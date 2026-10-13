@@ -2,6 +2,10 @@
   "Internal owned opening/closure only. No common turn API or serialized reference."
   (:require [clajent.internal.session-request :as request]
             [clajent.internal.session-data :as data]
+            [clajent.internal.turn-request :as turn-request]
+            [clajent.internal.codex-experimental :as experimental]
+            [clajent.internal.claude-turn :as claude-turn]
+            [clajent.internal.claude-control :as claude-control]
             [clajent.internal.codex-initialize :as initialize]
             [clajent.internal.codex-connection :as codex]
             [clajent.internal.codex-thread :as thread]
@@ -124,3 +128,32 @@
                       {:provider provider :transport transport :connection (connection-facts conn)
                        :identity {:requested-id (when (= provider :claude) (:requested-session-id conn))
                                   :observed (observed-identity provider conn (.-thread ^OwnedSession handle))}}))))
+
+(defn turn-plan
+  "Read-only literal turn intent plus current local availability checks. No lease,
+  RPC, input, worker or identity adoption. This observation reserves nothing;
+  native execution must validate ownership/state again at admission/write."
+  [handle turn-request-value]
+  (owned-handle! handle)
+  (turn-request/validate-envelope! turn-request-value)
+  (let [conn (.-connection ^OwnedSession handle)
+        owned-thread (.-thread ^OwnedSession handle)
+        {:keys [provider transport]} (.-plan ^OwnedSession handle)]
+    (when (= provider :codex)
+      (locking (:lock conn)
+        (try (thread/validate-owned! (:connection-id @(:state conn)) owned-thread)
+             (catch clojure.lang.ExceptionInfo e (turn-request/native-error! (ex-data e) [:session] :thread-not-owned)))))
+    (let [native (turn-request/native-plan provider (:id owned-thread) turn-request-value)]
+      (locking (:lock conn)
+        (try
+          (stdio/validate-message-consumer! @(:state conn) @(:consumer conn))
+          (case provider
+            :claude (do (claude-control/handover! (:controls conn))
+                        (claude-turn/validate-write-state! @(:state conn)))
+            :codex (experimental/validate-turn-state! @(:state conn) (experimental/turn-feature (:params native))))
+          (catch clojure.lang.ExceptionInfo e
+            (turn-request/native-error! (ex-data e)
+                                        (if (= :experimental-api-required (:reason (ex-data e))) [:provider-options] [:session])
+                                        :connection-not-ready)))
+        {:status :planned :provider provider :transport transport :request turn-request-value
+         :connection-id (:connection-id @(:state conn)) :native-options native}))))

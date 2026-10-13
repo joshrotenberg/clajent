@@ -3001,7 +3001,7 @@ reference unchanged. No paid/provider CLI calls; latest native remains11:19Z. Lo
 gate checkpoint, Actions quota unchanged; verified checkpoint/private push, milestone open.
 Docs/source bundle updated with raw scratch excluded. Earlier native failures/limits preserved.
 
-## Current checkpoint — October 13, 2026, eighty-eighth checkpoint
+## Checkpoint — October 13, 2026, eighty-eighth checkpoint
 
 On unified-session-contracts/prior159128e, added internal.session/snapshot over opaque
 owned handles. Reads bounded managed connection state and identity under native lock;
@@ -3049,26 +3049,72 @@ Local checks gate checkpoint; Actions quota unchanged; verified checkpoint/priva
 milestone open. Latest paid native remains11:19Z, earlier failures/coverage limits preserved.
 Docs/source bundle refreshed excluding raw scratch.
 
+## Current checkpoint — October 13, 2026, eighty-ninth checkpoint
+
+On unified-session-contracts/prior0c4eb22, added pure internal.turn-request envelope/native
+mapping plus session/turn-plan using opaque owned context. Closed plain request requires
+exact nonblank NUL-free prompt, optional plain provider-options; nil/records/unknown top-level
+identity/raw input reject. Claude has no per-turn option container, explicit empty map also
+rejects; native text-turn intent retains exact prompt without copied envelope machinery.
+Codex reuses existing24-field params with actual owned thread ID, exact null/false/JSON/data/
+conflicts/omission; no defaults/capability enablement/setting-adoption/delegation claim.
+Returned planned request/provider/transport/connection/native options contains no created
+turn/global/session identity, acknowledgment/delivery/completion fact.
+
+Extracted pure current-message-consumer guard from stdio claim, owned-thread guard from
+Codex launch into thread authority, experimental-state guard into existing experimental
+module, and Claude pending raw-write guard into native turn authority. Native callers use
+same checks/errors at their existing admission/write points; stable experimental requests
+retain no-op gate, queue branch/legacy saved3-arity starter path unchanged. Common planning
+uses these plus existing read-only control handover under connection lock. Typed mapping
+runs outside lock; plan takes no message lease/registers no RPC/writes no input/creates no
+worker/increments no local turn index/adopts no queued init. Current state observation is
+not a reservation; eventual native execution must revalidate. Bounded native errors prefix
+provider-options/session, replace opaque/oversized keys, omit values/payloads and cap feature
+marker length. Public one-shot/native transport contracts unchanged.
+
+Six new tests116assertions pass: envelope/plain/nil/identity ownership, both actual synthetic
+owned plans under no-lease/RPC/write/worker/start/frame-consumption assertions, unchanged
+native state/consumer/Claude index-ID/no inputs; exact stable and all nine experimental
+empty-value/null cases both opt-ins; bounded unknown keys; extracted native domains/messages/
+error data including record threads/no-op stable gate; foreign ownership/consumer/poller/
+closed/raw-write/control-uncertainty rejection; wrong handles before read/shape. Test record
+renamed NativeThread before JVM checks to avoid Java Thread name collision; no failed tests.
+Focused BB6tests116assertions; final JVM/BB each **546 tests / 10,980 assertions**, zero
+failures/errors. Optional Malli both **5 tests / 300 assertions**, separate counts, compiled
+common turn shape/explainer parity leaves native/provider semantics outside shape. Existing
+JVM nREPL narrow stdio/connection/thread/experimental/native-turn/turn-request/common reload
+and pure false/null/exact prompt/guard/no-handle assertions pass without process reload or
+provider resources. No initial failures/paid/native CLI calls/real model turns.
+
+Due policy read/direct caller work; no Due runtime/worker/A-B/independent review or empirical
+finding claimed, review unperformed. Prior pinned clean source reference unchanged. Local
+checks gate checkpoint; Actions quota unchanged; verified checkpoint/private push, milestone
+open. Latest paid native remains11:19Z; prior failures/coverage limits preserved. Docs/source
+bundle refreshed excluding raw scratch.
+
 ## Next bounded checkpoint
 
-Add one pure common managed text-turn request/plan slice before sending anything.
-Inspect native Claude turn/start! and Codex turn/params/start! signatures/admission semantics;
-use the actual owned connection/thread from the opaque handle, never caller-provided identity.
-Define a minimal closed plain turn request with exact nonblank NUL-free prompt and explicit
-provider-native options ownership. Claude currently has no typed per-turn option map:
-reject unsupported provider options, do not silently inject prompt/system/queue/control
-settings. Codex reuses the existing24-field typed turn authority and experimental intent
-guards; preserve omission/null/false/native JSON data without duplicated native validators,
-auto-opt-in or model/policy defaults. Plan cannot claim negotiated readiness, deliver input,
-allocate a message lease/worker/RPC/write or create native identity. Keep pure contract errors
-bounded; wrong handle and closed/nonready/foreign thread admission must remain explicit
-separate state checks. Shared descriptors/predicates supply optional Malli shape parity with
-native provider semantics separate. Fixture-check exact plans, provider rejection, owned
-IDs and valid/invalid no-write/worker/admission mutation JVM/BB. Then implement the common
-managed-turn adapter and normalized result/control contracts as separate bounded slices.
-Public one-shot unchanged; no paid calls for this pure slice. Preserve opening/snapshot/
-cleanup budgets/identity distinctions/native limits and earlier failures. Future app work
-waits direction; Due stays source reference unless delegation separately scoped.
+Implement one bounded internal common managed text-turn start adapter over native
+starters, using turn-plan for caller review/preflight but reusing native admission at
+actual execution. Preserve literal request/provider options/owned connection+thread,
+legacy native arities and exact omission/null/false. Claude has local written promise,
+observed session context and root result, no native turn-start acknowledgment; Codex has
+separate written/start acknowledgment/observed turn/result. Do not manufacture a shared
+ack or treat context/receipt as completion. Return an internal opaque operation with
+provider/transport and scoped access to native promises or separate clearly named facts;
+no automatic background retry, queue/steer fallback or provider turn timeout/termination.
+Keep ownership/capability/state rechecks and no write on invalid/busy/closed inputs.
+Fixture-test both provider exact actual input/start params, root completed versus error,
+sequential reuse, overlap/closed rejection, actual owned identities and after-preflight
+closure/capability race JVM/BB. Distinguish operation result projection from later common
+normalized result/event/control contracts; preserve raw native evidence only in explicitly
+native containers, never shared diagnostics. No paid calls needed for synthetic adapter
+validation; design separately gated bounded common-path smoke only after scoped result
+contracts are independently checked. Public one-shot unchanged; no public promotion until
+common lifecycle/control contracts are coherent. Keep prior native limitations/failures,
+explicit setup/cleanup waits and all current snapshot/identity distinctions. Future app
+work waits direction; Due stays read-only reference unless delegation separately scoped.
 
 ## Ordered backlog
 

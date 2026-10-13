@@ -5,6 +5,7 @@
             [clajent.internal.session-request :as session]
             [clajent.internal.session-data :as session-data]
             [clajent.session-data-test :as fact-fixtures]
+            [clajent.internal.turn-request :as turn-request]
             [malli.core :as m]))
 
 (def settings {:provider :claude :cwd "/tmp"})
@@ -88,6 +89,31 @@
       (when problems
         (is (every? #(not (contains? % :schema)) (:problems problems)))
         (is (not (contains? problems :value)))))))
+
+(deftest managed-turn-envelope-shape-and-native-semantics-stay-separate
+  (let [validate (m/validator turn-request/envelope-schema)
+        check (example/checker turn-request/envelope-schema)
+        values [{:prompt "λ\n$(literal)"} {:prompt "literal" :provider-options {}}
+                {:prompt "literal" :provider-options {:output-schema false :permissions nil}}
+                {:prompt "literal" :provider-options {:future "shape-only"}}
+                nil {} (->Opening :claude "/tmp")
+                {:prompt nil} {:prompt false} {:prompt "  "} {:prompt "x\u0000y"}
+                {:prompt "literal" :provider-options nil} {:prompt "literal" :provider-options []}
+                {:prompt "literal" :provider-options (->Opening :claude "/tmp")}
+                {:prompt "literal" :thread-id "caller"} {:prompt "literal" :provider :codex}
+                {:prompt "literal" :input []}]]
+    (doseq [value values]
+      (let [valid? (try (turn-request/validate-envelope! value) true (catch clojure.lang.ExceptionInfo _ false))
+            problems (check value)]
+        (is (= valid? (validate value)))
+        (is (= valid? (nil? problems)))
+        (when problems
+          (is (not (contains? problems :value)))
+          (is (every? #(not (contains? % :schema)) (:problems problems))))))
+    (is (validate {:prompt "literal" :provider-options {}}))
+    (is (= :unsupported-provider-option
+           (try (turn-request/native-plan :claude nil {:prompt "literal" :provider-options {}})
+                (catch clojure.lang.ExceptionInfo e (:reason (ex-data e))))))))
 
 (defn -main [& _]
   (let [r (run-tests 'clajent.malli-example-test)]

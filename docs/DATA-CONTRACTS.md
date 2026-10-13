@@ -80,7 +80,7 @@ the opening-envelope descriptors/shared predicates. Default pure validation and 
 Malli validator/explainer agree on required keys, closed maps, plain-map records, nil,
 provider and lexical cwd domains. Existing native authorities validate option semantics;
 the optional schema is not a second native validator. Core dependencies/public one-shot
-API unchanged. Optional suite now4tests/238assertions on JVM/BB; default counts separate.
+API unchanged. Optional suite now5tests/300assertions on JVM/BB; default counts separate.
 This is not portable JSON Schema export for arbitrary predicates. See
 [managed contract scope](UNIFIED-SESSIONS.md) before implementing a common opener.
 
@@ -99,7 +99,7 @@ The internal session opener returns an opaque resource handle alongside plain op
 facts; the handle is not a serialized reference or JSON Schema payload. Current setup
 failure and cleanup summaries omit raw native exceptions/resources/requests. Shared snapshot/identity/opening/cleanup shapes now exist internally; text-turn/result
 contracts remain separate before public API promotion. Optional shape counts are
-4tests/238assertions; native state validation is
+5tests/300assertions; native state validation is
 explicit and is not replaced by the pilot schema.
 
 `internal.session-data` is one descriptor/predicate authority for closed plain shared
@@ -109,3 +109,11 @@ Native temporal/correlation/ownership semantics remain in native authorities; ou
 shape acceptance does not establish those facts. Identity observations over1024characters
 are explicitly withheld, never truncated or rejected by changing native ID domains.
 Opaque handles/raw requests/config/stderr are outside these plain fact schemas.
+
+`internal.turn-request/envelope-schema` supplies the minimal closed literal prompt/native
+options shape from shared descriptors. Optional shape acceptance does not validate native
+24-field semantics or provider-specific ownership: a shape-valid Claude option container
+still rejects at planning. Current availability/experimental/thread/raw-write authorities
+are shared with native transport admission; planning does not reserve or mutate resources.
+Optional suite5tests/300assertions remains separate from default tests and adds no core
+Malli dependency or duplicate native parameter validator.

@@ -2313,3 +2313,22 @@ assertions**, zero failures/errors. Optional Malli both **4 tests / 238 assertio
 counts, tagged fact-shape/explainer parity. JVM nREPL narrow fact/common reload/pure checker/
 wrong-handle assertions passed without process reload/resources. No paid/provider CLI calls,
 no Due runtime/worker/A-B/independent review claim; prior native limits unchanged.
+
+
+## Pure common managed text-turn planning — October 13
+
+Closed literal prompt/native-options envelope maps on opaque owned provider context; no
+caller identity/raw-input override. Claude supplied option container rejects even empty;
+Codex existing24-field mapping preserves absent/null/false/literal JSON/conflicts. Pure
+availability/thread/experimental/raw-write guards are extracted/shared with native admission;
+existing control handover read-only. No message lease/RPC/write/worker/index/session adoption,
+no readiness/delivery/completion reservation; native execution must recheck at admission.
+Six new tests116assertions pass exact plans/no effects/current state/provider rejection,
+all nine experimental empty/null cases both opt-ins, native guard domains/messages/errors,
+foreign/busy/closed/raw-write/uncertain control/wrong handle/bounded diagnostics. Test record
+renamed before JVM check; no initial failures. Focused BB6/116, final JVM/BB each **546 tests /
+10,980 assertions**, zero failures/errors. Optional Malli both **5 tests / 300 assertions**
+separate counts proves shape/explainer parity and native semantic boundary. Existing JVM
+nREPL narrow guard/native/common reload/pure exact false-null/no-handle checks pass without
+process reload/resources. No paid/provider CLI calls/Due runtime/worker/A-B/independent
+review claim. Common actual turn operation/result/control facade follows separately.

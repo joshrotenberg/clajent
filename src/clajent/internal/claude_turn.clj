@@ -125,6 +125,12 @@
                  :native {:partial-text (:partial-text collected) :event-count (:event-count collected)}}
                 (recur collected)))))))
 
+(defn validate-write-state!
+  "Pure existing raw-write handover guard; caller owns locking/lease admission."
+  [state]
+  (when (seq (:pending-writes state))
+    (throw (ex-info "Raw writes are still pending" {:kind :busy :reason :pending-writes}))))
+
 (defn start!
   "One literal root text turn. :written is local flush; :session is observed context,
   not a native turn-start ack. Result is separate. No retry, queue or steer fallback."
@@ -147,8 +153,7 @@
                      (control/handover! (:controls conn))
                      (when-not (identical? owner (:owner @(:consumer conn)))
                        (throw (ex-info "Turn no longer owns the connection" (issue :invalid-input :turn-not-active))))
-                     (when (seq (:pending-writes @(:state conn)))
-                       (throw (ex-info "Raw writes are still pending" {:kind :busy :reason :pending-writes})))
+                     (validate-write-state! @(:state conn))
                      (reset! (:permission-owner conn) (:permissions turn))
                      (loop [frames []]
                        (if-let [frame (stdio/next-message! conn 0 owner)]

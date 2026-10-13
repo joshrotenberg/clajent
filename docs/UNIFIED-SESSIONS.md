@@ -186,6 +186,47 @@ alone proves neither provider/state consistency nor thread/session ownership, co
 remote readiness or completion; existing native admission/observation logic owns those
 semantics. Schemas contain local predicates and are not a portable JSON Schema export.
 
+`session/turn-plan` reads one opaque owned handle plus a closed plain turn request.
+Required `:prompt` is an exact nonblank NUL-free string; optional `:provider-options`
+is a plain map. Nil/records/unknown top-level keys reject. Caller thread/session/connection
+IDs and raw input cannot replace the context stored in the handle.
+
+```clojure
+;; With an existing Codex handle:
+(managed/turn-plan handle
+                   {:prompt "Return a small answer"
+                    :provider-options {:model nil :summary "none"
+                                       :output-schema false}})
+```
+
+Claude currently has no typed per-turn option container: even a supplied empty map
+rejects rather than being ignored. Its native intent is `{:stage :text-turn :prompt ...}`,
+leaving input-envelope construction to the authoritative native starter. Codex uses the
+existing 24-field `codex-turn/params` authority with the actual owned thread UUID, returning
+`:stage :turn-start` and exact params. Omission/null/false/literal JSON and native conflicts
+remain unchanged; no model/policy/effort defaults, capability enablement or prompt-system
+injection. Native metadata attribution does not replace acknowledged native identity or
+authorize delegation. Output-schema mapping is intent, not provider semantic support.
+
+The returned `:status :planned` includes exact original request, provider/transport,
+connection ID and native intent; no new turn/session ID, acknowledgment or delivery fact.
+Typed mapping occurs outside the connection lock. Under that lock, planning checks the
+current owned thread, shared message availability, existing read-only Claude control/
+raw-write handover guards, or Codex source-aligned experimental opt-in. Experimental
+null/omission stays stable; present empty/false granular data uses native feature markers.
+Native guards now reuse extracted pure authorities with unchanged accepted domains/errors.
+
+Planning performs no stream claim, RPC registration, input/write, worker, queue/steer
+fallback, counter increment or session-init adoption. It observes current availability,
+not a reservation or a complete future write-admission guarantee. Native execution must
+recheck ownership/state/admission before writing; they can change after planning. No
+common turn execution/result/control facade is exposed in this slice yet. Shape validation
+and optional Malli schema come from common descriptors; native option semantics remain
+in their typed authority. Native input/state error paths are bounded/prefixed by
+`:provider-options` or `:session`; opaque/oversized keys become `:unknown-key`, raw values/
+exception payloads are omitted and feature markers are bounded. Wrong handles reject before
+native reads or request validation. Existing public one-shot/native APIs retain behavior.
+
 Error data contains bounded indexed paths/reasons, with native paths prefixed by
 `:provider-options` and opaque/oversized native keys replaced by `:unknown-key`. It
 omits original values, bulk unknown-key lists and native exception payloads. Original
