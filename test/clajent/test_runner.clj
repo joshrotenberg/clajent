@@ -18,6 +18,7 @@
             clajent.codex-rpc-test
             clajent.codex-connection-test
             clajent.codex-thread-test
+            clajent.codex-turn-metadata-test
             clajent.codex-turn-roots-test
             clajent.codex-turn-plugins-test
             clajent.codex-turn-sandbox-test
@@ -51,6 +52,7 @@
                                'clajent.jsonl-test 'clajent.artifact-test 'clajent.codex-rpc-test
                                'clajent.codex-connection-test
                                'clajent.codex-thread-test
+                               'clajent.codex-turn-metadata-test
                                'clajent.codex-turn-roots-test
                                'clajent.codex-turn-plugins-test
                                'clajent.codex-turn-sandbox-test

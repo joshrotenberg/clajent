@@ -2265,7 +2265,7 @@ remain unchanged. Local tests remain merge gate because Actions hours exhausted.
 Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
 Work log/validation/reference/source ZIP refreshed, ignored raw traces excluded.
 
-## Current checkpoint — October 13, 2026, sixty-ninth checkpoint
+## Completed checkpoint — October 13, 2026, sixty-ninth checkpoint
 
 On native-turn-options/prior19cba0c, added nullable :runtime-workspace-roots mapping
 with a shared internal.codex-path lexical absolute-root/vector authority. Sandbox
@@ -2296,19 +2296,51 @@ limits unchanged; local tests remain merge gate because Actions quota exhausted.
 Verified checkpoint/private push on native-turn-options; no main merge, milestone open.
 Docs/reference/source bundle updated with ignored raw traces excluded.
 
+## Current checkpoint — October 13, 2026, seventieth checkpoint
+
+On native-turn-options/prior0bc7b9f, added nullable :client-user-message-id/:turn-trigger
+mapping to clientUserMessageId/turnTrigger using existing exact NUL-free string domain.
+Preserve absence/null/empty/non-UUID/whitespace/future text without generated IDs,
+coercion/trimming/enumeration or native metadata adoption claims. Native0.162.0 handler
+places caller ID in TurnInput::UserInput client_id and trigger in TurnStartOptions;
+schema describes trigger as source classification for starts, ignored on steering.
+Separate steer/queue APIs unchanged. Caller metadata does not replace observed thread/
+turn identity, create lineage, suppress replay locally or authorize delegation.
+Audit now15 optional mappings/2owned/10pending out of27 fields. Core/public/Malli unchanged.
+
+Read schema/release-tag handler and pinned Rust8af7cfb generic extras/Elixir5a886b5
+exec telemetry boundary; no reference edits. Due caller policy read; direct caller
+implementation/review, no Due finding/delegation/A-B/independent provider review claimed.
+No paid/model/tool/provider metadata-effect probe; latest native remains05:27Z.
+
+Five focused BB tests/73assertions passed: exact text/presence/domain, invalid pre-admission
+values/aliases, actual combined/current/legacy empty/null/omission wire, observed IDs
+independent of caller turn-99, unrelated terminal filtering/foreign connection rejection
+without write, oversized metadata/no-write/lease+RPC release/reuse and responsive
+snapshot/close during encoding/no-write/stopped child. Existing JVM nREPL narrow turn
+refresh and pure literal non-UUID/null-trigger assertions passed without process reload.
+Full JVM/BB each **455 tests / 9,422 assertions**, zero failures/errors.
+No observed failures. Existing native effectiveness/runtime/
+approval/descendant and earlier failure limitations remain explicit.
+
+Verified checkpoint/private push on native-turn-options; no main merge/milestone open.
+Docs/validation/reference/source ZIP refreshed, raw traces excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :client-user-message-id -> clientUserMessageId and :turn-trigger ->
-turnTrigger literal NUL-free strings, preserving absent/null/empty/exact caller input
-without generated IDs, coercion or correlation/classification-effect claims. Inspect
-version-aligned schema/handler and pinned generic-extra/exec boundaries first; avoid
-inventing UUID or trigger enum requirements from names alone. These are caller metadata,
-not native thread/turn identity or delegation authority. Fixture-test domains/wire/
-current option+legacy reuse/omission/pre-admission/closure guards JVM/BB. Keep main/core/
-public/Malli unchanged. Structured context/ResponsesAPI metadata reserved keys,
-collaboration/environment/lineage/tool-output/program/deprecated fields remain typed
-bounded contracts per audit. Later gated structured-answer native probe must validate
-returned JSON locally; no paid invocation needed for pure metadata mapping.
+Add nullable :additional-context -> additionalContext supported plain string-keyed map
+of opaque source IDs to exact typed kind/value objects. Inspect version-aligned
+AdditionalContextEntry/Kind and map_additional_context semantics before implementation;
+kind untrusted/application, value string, preserve empty map/strings/null/absence and
+literal JSON string content without injecting context into root prompt or assigning
+local trust/authorization. Reject malformed/records/unknown entry keys as explicit
+supported subset, not a native extension prohibition. Native context may alter prompt
+semantics; keep intent and observed effects separate, never infer delegation or
+permission authority from kind. Fixture-test exact nested wire/current+legacy/omission,
+pre-admission invalid values and frame/close guards JVM/BB. Core/public/Malli unchanged;
+no paid probe needed for pure mapping. ResponsesAPI metadata reserved keys and remaining
+collaboration/environment/lineage/toolOutput/program/deprecated fields remain separate.
+Later bounded gated native structured-answer probe must validate returned JSON locally.
 
 ## Ordered backlog
 

@@ -1,0 +1,94 @@
+(ns clajent.codex-turn-metadata-test
+  (:require [clojure.test :refer :all]
+            [clojure.data.json :as json]
+            [clajent.codex-connection-test :as peer]
+            [clajent.codex-turn-test :as support]
+            [clajent.process-test :as fixture]
+            [clajent.internal.codex-connection :as connection]
+            [clajent.internal.codex-turn :as turn]
+            [clajent.internal.jsonl :as jsonl]
+            [clajent.internal.process :as process]))
+(def thread-id "019b1e96-6935-7a02-a61e-325504b0b832")
+(def fields [[:client-user-message-id "clientUserMessageId"] [:turn-trigger "turnTrigger"]])
+(defn turn-calls [cwd] (filter #(= "turn/start" (get % "method")) (peer/seen cwd)))
+(deftest nullable-exact-text-domain-does-not-invent-identifiers-or-enums
+  (doseq [[key native] fields]
+    (is (not (contains? (turn/params thread-id "literal") native)))
+    (doseq [value [nil "" " not-a-uuid λ " "future/source\n$(literal)"]]
+      (let [wire (turn/params thread-id "literal" {key value})]
+        (is (contains? wire native))
+        (is (= value (get wire native)))))))
+(deftest invalid-metadata-and-aliases-fail-before-admission
+  (with-redefs [connection/claim-messages! (fn [& _] (throw (AssertionError. "Must not claim")))
+                connection/request! (fn [& _] (throw (AssertionError. "Must not write")))
+                process/daemon! (fn [& _] (throw (AssertionError. "Must not launch")))]
+    (doseq [[key _] fields value [false true 7 :source [] {} "nul\u0000"]]
+      (is (= {:kind :invalid-input :path [key] :reason :invalid-value}
+             (support/cause #(turn/start! nil {:id thread-id} "literal" {key value})))))
+    (doseq [key [:clientUserMessageId :turnTrigger "clientUserMessageId" "turnTrigger"
+                "client-user-message-id" "turn-trigger"]]
+      (is (= {:kind :invalid-input :path [key] :reason :unsupported-option}
+             (support/cause #(turn/start! nil {:id thread-id} "literal" {key nil})))))))
+(deftest actual-wire-keeps-caller-metadata-separate-from-root-identity
+  (peer/with-peer [conn cwd {}]
+    (let [ref (support/create! conn cwd)
+          opts [{:client-user-message-id "turn-99" :turn-trigger "future/source λ"
+                 :model nil :effort "low" :summary "none" :output-schema false :cwd "relative"
+                 :service-tier "future" :service-tier-for-turn "default" :approval-policy "never"
+                 :approvals-reviewer "user" :permissions nil :sandbox-policy {"type" "readOnly"}
+                 :disabled-plugin-ids [] :runtime-workspace-roots []}
+                {} {:client-user-message-id nil :turn-trigger nil}
+                {:client-user-message-id "" :turn-trigger ""} :legacy]
+          results (mapv (fn [options]
+                          (deref (:result (if (= options :legacy) (turn/start! conn ref "literal")
+                                             (turn/start! conn ref "literal" options))) 2000 ::stuck)) opts)
+          wire (mapv #(get % "params") (turn-calls cwd))]
+      (is (= (repeat 5 :completed) (map :status results)))
+      (is (= wire (mapv :start-params results)))
+      (is (= "turn-99" (get (first wire) "clientUserMessageId")))
+      (is (= "future/source λ" (get (first wire) "turnTrigger")))
+      (is (= ["turn-1" "turn-2" "turn-3" "turn-4" "turn-5"] (mapv :turn-id results)))
+      (is (every? #(= ref (:thread %)) results))
+      (is (every? #(>= (get-in % [:native :unrelated-count]) 2) results))
+      (doseq [[_ native] fields]
+        (is (not (contains? (second wire) native)))
+        (is (contains? (nth wire 2) native))
+        (is (nil? (get (nth wire 2) native)))
+        (is (= "" (get (nth wire 3) native)))
+        (is (not (contains? (last wire) native))))
+      (let [before (count (turn-calls cwd))]
+        (is (= :invalid-input (:kind (support/cause #(turn/start! conn (assoc ref :connection-id "foreign") "literal"
+                                                                              {:client-user-message-id (:id ref) :turn-trigger "user"})))))
+        (is (= before (count (turn-calls cwd)))))
+      (is (= :ready (:phase (connection/snapshot conn)))))))
+(deftest oversized-metadata-releases-lease-and-permits-reuse
+  (peer/with-peer [conn cwd {}]
+    (let [ref (support/create! conn cwd)
+          error (support/cause #(turn/start! conn ref "literal"
+                                            {:turn-trigger (apply str (repeat jsonl/frame-limit-bytes "x"))}))]
+      (is (= :write-too-large (:reason error)))
+      (is (< (count (pr-str error)) 400))
+      (is (nil? (:owner @(:consumer conn))))
+      (is (= 0 (get-in (connection/snapshot conn) [:rpc :pending-count])))
+      (is (empty? (turn-calls cwd)))
+      (is (= :completed (:status (deref (:result (turn/start! conn ref "reuse" {:turn-trigger nil})) 2000 ::stuck)))))))
+(deftest close-during-metadata-encoding-is-responsive-and-never-sends
+  (peer/with-peer [conn cwd {}]
+    (let [ref (support/create! conn cwd) entered (promise) release (promise) original json/write-str]
+      (with-redefs [json/write-str (fn [value & args]
+                                    (when (= "turn/start" (get value "method")) (deliver entered true) @release)
+                                    (apply original value args))]
+        (let [task (future (support/cause #(turn/start! conn ref "literal" {:client-user-message-id "literal" :turn-trigger nil})))]
+          (try
+            (is (= true (deref entered 1000 ::stuck)))
+            (is (map? (deref (future (connection/snapshot conn)) 500 ::stuck)))
+            (is (= true (deref (future (connection/close! conn)) 500 ::stuck)))
+            (deliver release true)
+            (let [error (deref task 2000 ::stuck) done (deref (:done conn) 4000 ::stuck)]
+              (is (= :local-close (:reason error)))
+              (is (= :closed (:phase done)))
+              (is (nil? (:owner @(:consumer conn))))
+              (is (= 0 (get-in (connection/snapshot conn) [:rpc :pending-count])))
+              (is (empty? (turn-calls cwd)))
+              (is (false? (fixture/fixture-alive? cwd))))
+            (finally (deliver release true))))))))

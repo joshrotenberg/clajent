@@ -776,14 +776,14 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers thirteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
-serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy and
-disabledPluginIds and runtimeWorkspaceRoots. threadId/input remain owned by the managed text API. The twelve
+covers fifteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
+disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId and turnTrigger.
+threadId/input remain owned by the managed text API. The ten
 remaining native fields are rejected locally until their separate contracts are added:
 
 | Native fields | Required contract work |
 |---|---|
-| clientUserMessageId, turnTrigger | literal caller metadata, server correlation/classification semantics |
 | additionalContext | map of opaque sources to typed kind/value entries |
 | responsesapiClientMetadata | string map with reserved-key restrictions and native metadata placement |
 | collaborationMode | experimental typed mode/settings and precedence over other settings |
@@ -831,3 +831,38 @@ containers/relative/non-string/NUL paths before admission, literal roots/[]/null
 current options/legacy reuse and actual unchanged child cwd. Oversize/encoding-close
 checks preserve no-write, lease/RPC release/reuse and child stopping. No paid/native
 workspace/permission/provider/tool test this mapping; main/core/public/Malli unchanged.
+
+
+## Caller message ID and turn trigger
+
+Managed text options `:client-user-message-id` and `:turn-trigger` map to
+clientUserMessageId and turnTrigger. Both accept nil or exact NUL-free strings,
+including empty/non-UUID/whitespace/future values. Omitted fields stay omitted;
+explicit nil emits null. No generated IDs, UUID requirement, trigger enum, aliases,
+trimming or local defaults. Invalid containers/types/NUL values and native-name keys
+fail before lease/RPC/worker admission with indexed errors that omit original values.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:client-user-message-id "ui-message-17"
+                   :turn-trigger "user"})
+```
+
+The0.162.0 handler places clientUserMessageId in user-input client_id and turnTrigger
+in TurnStartOptions. The latter's schema describes caller source classification for
+new starts, ignored when an already-active turn is steered. This chunk extends only
+managed turn/start options; it does not add metadata to the separate steer/queue APIs.
+Raw native handling may reject/interpret text beyond the local supported boundary.
+Retained start-params are requested metadata, not observed correlation/classification,
+root/turn identity, replay suppression, lineage or authorization to delegate work.
+Observed native IDs still scope completion; caller IDs cannot replace them or the
+connection-bound owned thread reference. No effective metadata fields are synthesized.
+
+Pinned Rust8af7cfb TurnStartParams uses generic extras for these fields; Elixir5a886b5
+has no app-server counterpart (exec telemetry metadata is separate). Reference repos
+unchanged. JVM/BB synthetic children verify exact combined/current/legacy wire, empty/
+null/omission and observed turn IDs independent from caller IDs, unrelated terminal
+filtering and foreign connection rejection without a write. Oversize/encoding-close
+checks preserve lease/RPC release/reuse, responsiveness/no write and stopped child.
+No paid provider or native classification/replay experiment for this mapping; existing
+core/public/thread/Malli contracts remain unchanged.

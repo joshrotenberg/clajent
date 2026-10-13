@@ -1932,3 +1932,18 @@ nREPL narrow path/policy/turn refresh and pure assertions passed without process
 Full JVM/BB each **450 tests / 9,349 assertions**, zero failures/errors.
 No observed failures or paid calls; latest native remains05:27Z.
 Native workspace effectiveness/remaining contracts and earlier failure records unchanged.
+
+
+## Managed caller message ID and trigger — checkpoint70
+
+Native0.162.0 nullable string schema/handler and pinned wrapper boundaries inspected.
+Five focused BBtests/73assertions pass: exact non-UUID/future/empty/null/omission domains,
+indexed rejection before admission, combined/current/legacy wire, caller ID independent
+of observed native turn identity, unrelated terminal filtering/foreign connection
+rejection/no write, oversized metadata/release/reuse and encoding-close/no-write/stopped
+child. Existing JVM nREPL narrow turn refresh/pure literal+null assertions pass without
+process reload. Full JVM/BB each **455 tests / 9,422 assertions**, zero failures/errors.
+No observed failures/paid call/native metadata
+adoption/replay/classification claim. Current27-field audit now15optional/2owned/10pending;
+previous runtime/parameter/approval/descendant/failure records unchanged. Direct caller
+review only; no independent model review claim. Latest native batch remains05:27Z.
