@@ -1067,3 +1067,11 @@ Requested model/settings remain separate from reported init and terminal usage/c
 metadata; resumed aggregate counters must not be added to earlier counters. See
 [native coverage](NATIVE-COVERAGE.md) and [bounded live evidence](LIVE-TESTS.md) for
 remaining JVM interrupt, durability and descendant limits.
+
+
+Native controlled interrupt/root-error-settlement/reuse now has JVM and BB observations.
+The bounded probe rejects natural-success or unrelated-error terminals after an ack,
+then requires native root-success marker reuse on the same connection/session at the
+next local index. Claude raw error status remains failed; it is not converted into a
+Codex-style native interrupted state. Success traces and raw metadata stay local, and
+zero interrupted-result accounting does not prove zero model activity or charges.

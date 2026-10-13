@@ -2752,7 +2752,7 @@ explicit. Latest native10:45Z, no unchanged interrupt repeat before about11:45Z;
 steer10:32Z and structured10:20Z retain their own windows. Docs/reference/source bundle
 refreshed, raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, eighty-second checkpoint
+## Completed checkpoint — October 13, 2026, eighty-second checkpoint
 
 On native-runtime-parity/prior88d4fa0, hardened Claude continuation live evidence and
 acceptance. Save success/failure per-child open/result/close stages, requested settings/
@@ -2801,23 +2801,74 @@ unexplained initial one-shot Codex failure unchanged. Latest native11:03Z, no un
 continuation repeat before about12:03Z; prior native group windows remain separate.
 Docs/reference/source bundle refreshed; raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, eighty-third checkpoint
+
+On native-runtime-parity/prior358cae5, hardened Claude control acceptance and retained
+success/failure evidence. The older harness admitted any scoped terminal after an ack;
+now require written/correlated captured session/connection/local-index acknowledgment,
+then scoped root failed/error_during_execution/is_error=true with no child marker before
+reuse. Natural success and other native error subtypes cannot pass this bounded probe.
+Reuse requires native root success/exact marker/same observed session+connection/next
+local index. Claude has no Codex-style interrupted status/expected-turn ID; local index
+is managed evidence, not native echo or general causal interruption proof. Save opened/
+active/written/ack/terminal/reuse/closed stages and available side frames, requested
+settings/exposed init/raw terminal metadata; current-operation catch snapshots cover early
+failures. Launch failure and2048-record overflow (plus bounded failure/closure summaries)
+prevent reuse. No retry/fallback/third turn. Existing90s active-root-reuse/10s control/
+5s cleanup, haiku/safe/dontAsk/tools[]/strict-MCP/budget settings unchanged. Public/core/
+process/session APIs and optional Malli unchanged.
+
+Expanded BB6tests/59assertions and intermediate full JVM/BB513/10203 passed. Added launch
+failure and wrong reuse marker/no third turn cases; final BB8tests/70assertions and
+full JVM/BB each **515 tests / 10,214 assertions**, zero failures/errors. No initial
+failures. Fixture optional controlled_terminal extension preserves default behavior.
+Python compile/disabled entrypoints/existing JVM nREPL narrow helper/gate checks passed
+without process namespace reload. Read-only Claude version2.1.296 exit0.
+
+One purposeful authorized JVM native batch at2026-10-13T11:19Z passed1test/22assertions:
+observed requested session6bf703db-7729-4b1d-8cfc-9479332cf215, connection
+f85a6248-5e73-4e43-9b7b-115e87e7b0ae/PID59957, active partial at local index0,
+control50a46fb6-bc6c-44ab-842f-51fb6959ade0 written/acknowledged/captured target matched.
+Matching root failed/error_during_execution/is_error=true, then exact completed marker
+at index1 on same connection/session. Child closed/stopped, cwd empty; two turns/one
+interrupt/no retry. Raw17 available records local ignored
+work/live-runs/claude-control-8407a33e-5409-4ce5-8d97-659deb27e055.edn, never stage/upload.
+Requested haiku; init reports claude-haiku-5-5/dontAsk/version2.1.296. Error diagnostic
+is opaque ([ede_diagnostic] result_type=user/last_content_type=n/a/stop_reason=null),
+not a dedicated native interruption-cause code. Controlled ordering/settlement/reuse
+passed; do not relabel raw failed status to interrupted. Interrupted root reports zero
+usage/cost despite observed partial, so no free-generation/billing completeness claim.
+Reuse reported total_cost_usd0.0001396 and raw usage/modelUsage retained separately;
+effective generation identity/normalized usage/invoice accounting remain unknown.
+
+Core scoped native text-control/recall baseline now has JVM/BB evidence; remaining queue
+runtime/full parameter effects/native approvals/descendants/structured-JVM/toolOutput
+limits remain explicit in coverage matrix. Due policy read/direct caller work; no Due
+delegation/A-B/independent provider review or invented finding. Local checks gate merge,
+Actions quota unchanged. Save/private push checkpoint, coherent native-runtime-parity
+merge commit/private main push, then prepare unified-session-contracts. Earlier failed
+idle-selected queue assumption and unexplained initial one-shot Codex failure retained.
+Latest native11:19Z; no unchanged Claude control repeat before about12:19Z or recall
+before12:03Z. Docs/reference/source bundle refreshed; raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Close JVM Claude interrupt/root-error-settlement/same-connection reuse parity. Review
-existing control group, add bounded success/available per-stage evidence and requested
-versus reported fields if needed; keep native control acknowledgment separate from root
-result and safe reuse. Fixture-check JVM/BB first, then one gated JVM native group at most
-two toy turns/one interrupt on one owned connection. Require observed active partial,
-correlated control acknowledgment, matching observed session/root native error result
-before reuse, then completed exact marker on same connection. Claude protocol has no
-Codex-style native interrupted status/expected-turn ID; do not invent one or weaken
-root settlement into receipt-only success. Existing tools[]/dontAsk/safe-mode/strict-MCP/
-haiku/budget/time bounds/no retry/fallback/permission or tool activity test. Stop direct
-child/check empty cwd, raw ignored local evidence; standing authorization only runner
-tests/no unrelated delegation. Then coherent green parity milestone merge with remaining
-experimental queue runtime/full parameter effects/native approvals/descendants/structured-
-JVM/toolOutput limits explicit before common interface work. Preserve shared API and
-optional Malli. No unchanged paid recall repeat inside its window.
+Start the unified interface with one pure managed-session request contract slice.
+Inspect current core one-shot request/result contracts, both owned native transports
+and Due src/request.rs/src/contracts.rs at a recorded source commit/dirty state as a
+read-only reference (not delegation/runtime compatibility authority). Define a minimal
+closed common opening-request envelope, explicit provider/transport capability boundary
+and provider-native option ownership; retain exact absence/null/false/native extension
+semantics via existing typed authorities. Implement/check one side-effect-free plan/
+validation slice on JVM/BB with no process launch/write/paid calls. Follow DATA-CONTRACTS
+optional Malli pilot and Spec-compatible checker/semantic-state rules; prove envelope
+shape/explainer compatibility before adding a production dependency or parallel validators.
+Keep existing public one-shot start!/run!/cancel! unchanged; host termination and native
+interrupt remain different operations, receipts never imply terminal completion. Do not
+invent universal Claude steering/queue support, native submission echo, ancestry or
+permission authority. Preserve raw fields in designated open containers and indexed
+bounded errors. Tests must prove invalid requests do not launch or touch provider
+state. Keep future application ideas for user direction. No need repeat paid baseline.
 
 ## Ordered backlog
 

@@ -9,7 +9,7 @@ A receipt or requested setting alone is not a completed root or verified effect.
 | --- | --- | --- | --- |
 | Basic owned managed turns | Claude sequential + Codex marker passed03:10Z | Later provider control groups verify owned starts; basic group not separately repeated | Full parameter effects remain separate |
 | Claude close/resume token recall | Passed11:03Z | Passed03:35Z | Immediate toy recall; durability and broad persistence unverified |
-| Claude interrupt/settlement/reuse | Pending | Passed03:40Z | No tool interruption or general mid-turn steering proof |
+| Claude interrupt/settlement/reuse | Passed11:19Z | Passed03:40Z | No tool interruption or general mid-turn steering proof |
 | Codex steer/exact final effect/reuse | Passed03:52Z | Passed10:32Z | Native input acknowledgment is separate from observed marker effect |
 | Codex interrupt/matching interrupted root/reuse | Passed10:45Z | Passed04:05Z | No descendant/tool termination proof |
 | Codex structured final JSON | Pending | Passed10:20Z | Exact nonce/integer probe; not every schema/model/setting |
@@ -36,8 +36,8 @@ Codex text steer and interrupt now have scoped native evidence on both runtimes.
 10:45Z JVM interrupt reply reports reviewer user as explicitly requested; this is a
 reported thread setting, not approval/reviewer execution evidence.
 
-Before promoting the common control contracts, close the core JVM Claude
-interrupt/control runtime gap with a separately bounded group. Experimental queues
+The core scoped text-control/recall runtime baseline is now verified on JVM and BB,
+allowing bounded common-contract work. Experimental queues
 retain their stated native coverage and version/capability limits. Native approvals,
 complete parameter effects, Claude queue/steer semantics and full descendant containment
 remain explicit capabilities or unsupported boundaries rather than inferred parity.
@@ -50,3 +50,11 @@ reported init model claude-haiku-5-5 for requested haiku. Native usage/modelUsag
 fields are retained separately; resumed aggregate modelUsage differs from per-result
 usage, so no summing or billing equivalence is claimed. Both distinct child PIDs stopped,
 exact token omitted from second prompt recalled; broader history durability unverified.
+
+
+Claude JVM11:19Z control passed correlated ack/scoped native root error settlement/
+same-connection index1 marker reuse/stopped child. Raw native status remains failed,
+with error_during_execution/is_error true and opaque diagnostic, not a dedicated native
+interrupted state or universal causality proof. Zero interrupted-result usage/cost does
+not account for observed partial generation; metadata is retained without normalization.
+The baseline milestone excludes the unverified cells above and remaining broad capabilities.

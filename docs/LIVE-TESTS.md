@@ -767,3 +767,35 @@ Native toy history intentionally remains, no manual auth/history reads/deletion.
 closes immediate JVM recall parity with earlier BB subset, not durable/general persistence,
 tools/permissions/descendants. Latest native11:03Z; no unchanged recall repeat before
 about12:03Z. Next new JVM Claude control counterpart is a separately bounded group.
+
+
+## JVM Claude control counterpart and strict root settlement — October 13
+
+Updated control group retains success/failure opened/active/written/acknowledged/terminal/
+reuse/closed stages and available side observations.2048 guard plus bounded failure/
+closure summaries; same90s active/root/reuse,10s control,5s cleanup and no-retry bounds.
+Ack must match captured session/connection/local index and follow written status. Require
+scoped failed root type result/subtype error_during_execution/is_error true before reuse;
+natural success and unrelated error subtype fail without second turn. Reuse requires
+native root success/exact marker/same session+connection/next local index. No invented
+Codex interrupted status/native turn ID/cause code; this is controlled settlement evidence,
+not universal interruption causality or tool/descendant proof. Requested settings and
+reported init/raw terminal usage/modelUsage/cost fields remain distinct. Synthetic8tests/
+70assertions and full JVM/BB515/10214 pass, no initial failures. Both disabled entrypoints
+skip; Python compile/existing JVM nREPL narrow helper/gate pass without process reload.
+
+One purposeful JVM group at2026-10-13T11:19Z passed1test/22assertions: session
+6bf703db-7729-4b1d-8cfc-9479332cf215, PID59957, owned connection
+f85a6248-5e73-4e43-9b7b-115e87e7b0ae, active partial/index0, control
+50a46fb6-bc6c-44ab-842f-51fb6959ade0 written/correlated acknowledged, matching root
+failed/error_during_execution/is_error true, then same-connection/session completed
+exact marker at index1, child stopped/cwd empty. Two turns/one interrupt/no retry.
+Raw17records ignored work/live-runs/claude-control-8407a33e-5409-4ce5-8d97-659deb27e055.edn.
+Init reports claude-haiku-5-5/dontAsk/2.1.296 for requested haiku. Native error text is
+opaque EDE diagnostic with result_type=user/last_content_type=n/a/stop_reason=null, not
+interruption-cause enum. Error terminal reports zero usage/cost despite observed partial;
+no billing completeness/free activity claim. Reuse total_cost_usd0.0001396 and raw usage/
+modelUsage retained separately; no summed invoice or effective identity inference.
+Core controlled text settlement/reuse now has JVM/BB evidence. Latest native11:19Z;
+no unchanged control repeat before about12:19Z. Recall11:03Z has its own window; common
+contract mapping work requires no paid repeat. Remaining limitations in NATIVE-COVERAGE.

@@ -2188,3 +2188,31 @@ no manual auth/history reads/deletion. Managed observation is not full wire capt
 long-term durability/approval/tool/descendant proof. No Due delegation/comparison/review
 findings claimed. Private milestone stays open for JVM Claude interrupt, local checks
 merge gate and older Codex failures remain explicit.
+
+
+## JVM Claude control parity and strict settlement acceptance — October 13
+
+Control probe now requires written/correlated captured target ack, scoped failed native
+root error_during_execution/is_error true before same-connection/session next-index
+root-success marker reuse. Reject natural success/other error subtype, launch failure,
+recorder overflow or bad reuse without retry/third turn. Local index is managed state,
+not expected native turn ID. Success/failure stages/bounded side frames/requested settings/
+reported init/raw terminal metadata/current-op catch snapshot retained. BB6/59 and initial
+JVM/BB513/10203 passed; added launch/wrong-reuse cases final BB8/70/full JVM/BB **515 tests /
+10,214 assertions**, zero failures/errors. No initial failures. Optional fixture terminal
+override leaves defaults intact. Python compile/disabled entrypoints/existing JVM nREPL
+narrow helper/gate pass without process reload; Claude2.1.296 read-only version exit0.
+
+JVM native11:19Z1test/22assertions passed active partial/correlated interrupt ack/scoped
+root error settlement/same connection+session index1 completed exact marker/stopped child/
+empty cwd. Session6bf703db-7729-4b1d-8cfc-9479332cf215/PID59957, two turns/one interrupt/
+no retry. Raw17records ignored claude-control-8407a33e-5409-4ce5-8d97-659deb27e055.edn.
+Requested haiku, reported init claude-haiku-5-5/dontAsk/version2.1.296. Native error reason
+is opaque EDE diagnostic, not interruption-cause enum; raw failed status retained. Error
+root reports zero usage/cost despite observed partial; no free generation/accounting
+completeness claim. Reuse raw total_cost_usd0.0001396/usage/modelUsage preserved, no
+normalization/invoice/effective identity inference. Core recall/controls runtime baseline
+ready for common-contract work; native approvals/full parameters/queue parity/descendants/
+structured-JVM/alternate toolOutput remain explicit. No Due delegation/comparison/review
+findings claimed. Private green parity merge/local checks gate/no Actions; prior native
+failures remain documented rather than reclassified success.

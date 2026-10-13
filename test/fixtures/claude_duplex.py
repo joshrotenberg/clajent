@@ -40,6 +40,7 @@ def finish_active():
               "subtype": "error_during_execution" if interrupted else "success",
               "is_error": interrupted,
               "result": "synthetic interrupted" if interrupted else "Controlled final answer"}
+    result.update(config.get("controlled_terminal", {}))
     if interrupted:
         result["errors"] = ["synthetic interruption"]
     previous_result = result
