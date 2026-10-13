@@ -655,3 +655,42 @@ and model options, nil/omission/legacy sequential requests, invalid pre-admissio
 and unchanged actual child cwd/PID. `fixture/cwd` is a synthetic peer diagnostic, not a
 native app-server method or evidence that the provider ignores requested cwd. Public
 core/Malli unchanged; no native parameter-effect test or paid provider call this chunk.
+
+## Turn approval policy and reviewer
+
+`:approval-policy` and `:approvals-reviewer` map to nullable approvalPolicy and
+approvalsReviewer. Omitted keys remain omitted; present nil emits null on turns.
+Thread creation keeps its existing explicit-nil rejection. Both requests now share
+one internal approval-policy predicate and reviewer set.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:approval-policy {"granular" {"sandbox_approval" false
+                                                 "rules" true
+                                                 "mcp_elicitations" false}}
+                   :approvals-reviewer "user"})
+```
+
+Policy accepts untrusted/on-request/never strings or the supported exact string-keyed
+granular object. Required sandbox_approval/rules/mcp_elicitations and optional
+request_permissions/skill_approval values must be booleans. Preserve false and optional
+absence; no default insertion, nil flags, key coercion or extra fields. This retains
+the existing thread predicate's accepted shape and indexed errors. Reviewer accepts
+user/auto_review/guardian_subagent, with the legacy spelling forwarded exactly. No
+reviewer default or alias normalization is invented. Invalid options/native key aliases
+fail before turn lease/RPC/worker admission.
+
+The0.162.0 schema describes policy and reviewer overrides as applying to this and later
+turns. Retained start-params represent requested intent, not effective routing, native
+permission grants or an approval receipt. Mapping settings sends no command-approval
+reply. Explicit responses still require matching pending request/turn/connection and
+expire with terminal/close. Native auto_review may use a provider reviewer; this chunk
+executes no native reviewer/model/delegation or paid test, and synthetic fixtures do not
+establish its provider behavior. Caller authorization remains separate from parameter
+availability.
+
+Pinned Rust8af7cfb exposes typed approval_policy/raw extras; Elixir5a886b5 exec emits a
+config override, with no equivalent app-server transport. Shared JVM/BB fixtures verify
+policy/reviewer domains and thread compatibility, exact flags/null/omission/legacy wire,
+manual response separation, pending requests and root-terminal expiry. Core/public API,
+Malli pilot and approval control state machine remain unchanged.

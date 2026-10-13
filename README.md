@@ -590,3 +590,7 @@ local final-answer validation remains a separate caller step.
 Managed turn cwd and sticky/per-turn service tiers now have separate nullable mappings.
 Requested native cwd remains separate from the connection's process cwd; no local path
 resolution or inferred tier/cost effects are introduced.
+
+Turn approval policy and reviewer overrides reuse thread policy validation, retaining
+nullable turn intent and exact granular flags. These settings do not send approval
+responses; pending requests still require explicit scoped decisions and expire normally.

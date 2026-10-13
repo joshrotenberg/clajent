@@ -2137,7 +2137,7 @@ remaining stable fields, no main merge. Docs/reference/source ZIP refreshed, ign
 traces excluded. Earlier native failure records and runtime/approval/descendant limits
 remain explicit; mapping fixtures do not establish native structured-answer enforcement.
 
-## Current checkpoint — October 12, 2026, sixty-fifth checkpoint
+## Completed checkpoint — October 12, 2026, sixty-fifth checkpoint
 
 On native-turn-options/priordbbe15d, added nullable :cwd/:service-tier/:service-tier-for-turn
 managed turn options with explicit native names cwd/serviceTier/serviceTierForTurn.
@@ -2168,24 +2168,57 @@ pending remaining stable fields, no main merge. Docs/reference/source ZIP refres
 raw traces excluded. Native parameter effectiveness and earlier runtime/approval/
 descendant/failure limits remain explicit.
 
+## Current checkpoint — October 12, 2026, sixty-sixth checkpoint
+
+On native-turn-options/prior006cc26, added nullable :approval-policy/:approvals-reviewer
+turn mappings to approvalPolicy/approvalsReviewer. Exact absent/null/named/granular policy
+flags and compatibility reviewer spelling preserved without coercion/defaults. Extracted
+existing thread predicate verbatim into internal.codex-policy, with shared reviewer set
+looked up by both validators; accepted thread domain/error paths and explicit nil rejection
+unchanged, while turn nil is valid. Settings retain requested sticky intent, not native
+routing/grants/local approval authority or a response. Core/public/Malli and existing
+pending-request/identity/expiry/control state machine unchanged.
+
+Read native0.162.0 nullable AskForApproval/ApprovalsReviewer descriptions, pinned Rust
+approval_policy setter/raw extras and Elixir exec config mapping. Supported granular
+subset retains required booleans sandbox_approval/rules/mcp_elicitations and optional
+request_permissions/skill_approval, absent optional flags/explicit false; nested nil and
+unknown flags rejected by unchanged client predicate. Reviewer user/auto_review/
+guardian_subagent stays exact. No reference/provider/auto-review/delegation execution.
+Due caller policy read; direct caller review, no A/B or independent provider review claim.
+
+Four focused BB tests/85assertions passed: shared thread-turn domains/nullability,
+invalid indexed pre-admission cases/aliases, real flags/reviewer/null/legacy/schema wire,
+setting intent versus explicit command-response and pending terminal expiry. Synthetic
+never/auto_review fixture deliberately still requests approval; no local automatic reply
+is synthesized, only explicit scoped decline sent, remaining request expires after root
+terminal. This does not establish native auto-review behavior. Full JVM/BB each
+**435 tests / 9,114 assertions**, zero failures/errors; no observed failures. Existing
+JVM nREPL narrow policy/thread/turn refresh and pure mappings passed without process
+namespace reload. No new paid calls; latest native remains05:27Z.
+
+Verified checkpoint/private push on active native-turn-options; milestone open/no main
+merge. Docs/reference/source ZIP refreshed, raw traces excluded. Earlier native limits/
+failure records and actual parameter effectiveness remain explicit.
+
 ## Next bounded checkpoint
 
-Add nullable managed turn/start :approval-policy/:approvals-reviewer with exact native
-approvalPolicy/approvalsReviewer mapping. Read native AskForApproval/ApprovalsReviewer
-and pinned Rust approval_policy/Elixir exec config guidance. Reuse/factor existing typed
-thread approval predicate into one shared internal authority without changing accepted
-thread shape/error behavior; turn nil remains valid while thread's existing nil rule
-stays unchanged. Preserve untrusted/on-request/never or exact granular string-keyed
-required boolean sandbox_approval/rules/mcp_elicitations and optional request_permissions/
-skill_approval. Preserve policy-level null, optional-flag absence and explicit false;
-reject nil flag values without coercion/default insertion. Reviewer nullable
-user/auto_review/guardian_subagent, retaining compatibility spelling without alias
-normalization. Both override native turn/subsequent intent, not approval receipts or
-local authorization. Fixture-test exact granular/current/legacy mapping, unknown/invalid
-rejection before admission, thread compatibility and pending approval response/state
-expiry behavior on JVM/BB. No paid/auto-review provider activity for pure mapping;
-standing runner-test authorization does not cover unrelated delegation. Remaining
-permissions/sandbox/turn fields and unified contracts stay separate.
+Add nullable :permissions named-profile intent and typed supported :sandbox-policy ->
+sandboxPolicy JSON object. Inspect version-aligned schema/handler and wrapper guides
+before defining conflicts: permissions and inline sandboxPolicy cannot both be selected;
+preserve absence versus nil and verify native non-null conflict semantics. Map exact
+NUL-free profile strings without local lookup; validate supported tagged policy variants
+readOnly/dangerFullAccess/externalSandbox/workspaceWrite with native fields and optional
+booleans, restricted/enabled external network enum, absolute writableRoots strings as
+local supported boundary. Preserve optional omission/false/empty arrays, no default
+insertion/coercion/normalization/directory creation or native permission-grant claim.
+Reject malformed/unknown policy fields locally as explicit supported subset, not a
+claim that native schema forbids all extensions. Fixture-test all variants/wire/null/
+conflicts/pre-admission errors/legacy-current compatibility and frame/close guards on
+JVM/BB; keep core/public/Malli unchanged. No paid/model/tool/auto-review activity for
+mapping. Native structured-answer validation and other turn fields/common contracts
+remain later bounded work; preserve ownership/state guards rather than inferring safety
+from a schema-valid request.
 
 ## Ordered backlog
 

@@ -2,6 +2,7 @@
   "One managed text or queued turn per connection, with identity-gated completion evidence."
   (:require [clajent.internal.codex-connection :as connection]
             [clajent.internal.codex-id :as id]
+            [clajent.internal.codex-policy :as policy]
             [clajent.internal.data :as data]
             [clajent.internal.codex-queue :as queue]
             [clajent.internal.codex-approval :as approval]
@@ -182,6 +183,8 @@
                      :effort (or (nil? value) (and (string? value) (seq value) (not (str/includes? value "\u0000"))))
                      :summary (or (nil? value) (contains? #{"auto" "concise" "detailed" "none"} value))
                      :output-schema (data/json-data? value)
+                     :approval-policy (or (nil? value) (policy/approval-policy? value))
+                     :approvals-reviewer (or (nil? value) (contains? policy/reviewers value))
                      (throw (ex-info "Unsupported turn/start option"
                                      {:kind :invalid-input :path [key] :reason :unsupported-option})))]
         (when-not valid?
@@ -190,6 +193,8 @@
                       :output-schema "outputSchema"
                       :service-tier "serviceTier"
                       :service-tier-for-turn "serviceTierForTurn"
+                      :approval-policy "approvalPolicy"
+                      :approvals-reviewer "approvalsReviewer"
                       (name key)) value)))
     {"threadId" thread-id "input" [{"type" "text" "text" prompt}]} options)))
 

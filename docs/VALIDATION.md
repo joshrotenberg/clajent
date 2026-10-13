@@ -1862,3 +1862,24 @@ compile and existing JVM nREPL narrow turn refresh/pure mapping pass without pro
 reload. No observed failures/paid calls; latest native05:27Z unchanged. Checkpoint/private
 push on active native-turn-options, no main merge; docs/source ZIP refreshed. Next
 approval policy/reviewer with shared validation and preserved thread compatibility.
+
+
+## Managed approval policy and reviewer parameters — October 12, 2026
+
+Added nullable approvalPolicy/approvalsReviewer intent on turns, exact granular boolean
+flags/optional absence/false and legacy reviewer spelling. Extracted existing thread
+predicate verbatim/shared reviewer set, preserving thread input shapes/indexed errors/
+nil rejection while turn null remains valid. Pinned Rust/Elixir and native0.162.0
+AskForApproval/ApprovalsReviewer inspected read-only. No policy normalization/default,
+automatic command response/local authorization/grant inference, core/Malli change or
+provider/auto-review/delegation/A-B/independent review execution.
+
+Four BB focused tests/85assertions passed. Shared domains/request nullability, invalid
+pre-admission errors, exact real flags/reviewer/null/legacy wire, explicit scoped decline
+separate from never/auto_review requested intent, and remaining pending approval expiry
+at root terminal. Synthetic requests do not prove native reviewer behavior. Full JVM/BB
+each **435 tests / 9,114 assertions**, zero failures/errors; no observed failures. Existing
+JVM nREPL narrow policy/thread/turn refresh/pure mappings passed without process reload.
+No paid batch; latest native05:27Z unchanged. Verified checkpoint/private push on active
+native-turn-options, no main merge; docs/source ZIP refreshed. Next permissions/inline
+sandbox policy with explicit conflict/subset semantics.
