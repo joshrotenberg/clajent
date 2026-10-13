@@ -2724,3 +2724,68 @@ remain separate. Local merge gate only while Actions quota exhausted.
 Git completion: public checkpointd526e60/private push, milestone merge4f97ba0/main push
 confirmed; merged tree matches the tested checkpoint exactly. Active next branch
 unified-session-live-controls/base4f97ba0, documentation-only handoff. No fetch/ref repair.
+
+
+## October 13 — separately gated public native control harness
+
+New group selects exactly one provider, exact opt-in before creation; at most two start attempts
+and one interrupt attempt, no retry/third turn/steer/queue fallback. Public API drives lifecycle,
+original native signals only diagnostic. Active known identity/partial/pending root required;
+written/correlated raw-request receipt and matching actual native root settlement separately
+required before exact-marker/same-connection distinct observed reuse. Source-specific Claude
+root error versus Codex interrupted state retained. Existing common side capture reused,2048
+normal cap plus two bounded failure/closed summaries; no universal wire/action/inactivity claim.
+Synthetic Claude fixture adds explicit complete-after-ack case; older cases unchanged.
+
+Six new synthetic tests169assertions cover exact gate/selection/invalid preflight, literal factory
+settings, both successful public stages/raw traces/stopped children; early natural completion,
+rejection, ack-only timeout, wrong native settlement, wrong or failed reuse/no third start, injected
+foreign projected identities, deferred permission/approval actions and bounded overflow. Initial
+load had missing condition delimiter, fixed before execution. First focused5/139 had4failures in
+trace-cap test: native active partial reached acceptance before cap. Test-only preview suppression
+now keeps polling to exercise2048 guard; no acceptance weakening. Focused5/139 then6/169 pass.
+Full JVM/BB each602tests12413assertions pass, optional Malli each6tests595assertions separate;
+Python compile/disabled entrypoints pass. Existing JVM nREPL first helper load met old alias
+internal/public conflict; removed only that harness alias/private metadata and narrow-loaded
+helpers, then pure selection/factory/gate assertions pass, no process reload/resources.
+
+
+## Public common Codex interrupt batch — October 13, 15:30Z
+
+One new separately selected BB Codex batch passed1test/15assertions through public common
+open/start/snapshot/side poll/interrupt/await-control/await-turn/close. Two start attempts yielded
+observed distinct native roots, one interrupt attempt/request3 written and correlated to exact
+active thread/turn/connection; matching native interrupted terminal settled before reuse.
+Reuse completed exact random marker, same owned thread/connection, distinct start-observed and
+terminal ID, stopped direct child exit0/empty cwd. No retry or provider fallback.
+Connectiondee48d08-e2ee-417a-90cc-f83108181d72/PID88523,
+thread01a135e3-15bd-7741-82f6-c79263f94fac,
+interrupted01a135e3-1814-7aa2-831b-85295da6bbac,
+reuse01a135e3-2cb4-7f70-a6cb-58847fa6017f. Reuse snapshotcompleted/result-realized/event-count36,
+command callback counts0/closed tracker; not execution/grant/descendant proof.
+Raw53records ignored common-control-codex-2b562d9d-ff17-4561-becb-1b793a611ecc.edn.
+
+Acceptance action detection covers managed request/control-request frames, tool-use blocks and
+non-text tool items, not every kind of CLI activity. Native user-source sessionStart hook
+started/completed is explicitly observed, duration7ms; hook effects/commands were not investigated
+or inferred.24 MCP startup status notifications are present, not an audit of MCP availability or
+a tool-disable guarantee. No detected tool/request action under this predicate is not global
+inactivity or hook suppression. Detection cannot undo actions. Read-only CLI0.162.0 check exit0
+warned PATH alias creation permission/no mutation/retry. Requested never/user/read-only/ephemeral/
+low/disabled features are retained; creation config/effective generation model/invoice unknown.
+
+One raw thread/tokenUsage/updated notification is scoped to reuse turn: total/last both18335
+(total input18302/cached input14592/cache-write input0/output33/reasoning output0), context
+window258400. Retained as native report only, not normalized accounting: interrupted root usage
+unknown, no summing/reconstruction/free-generation or invoice claim. Common report accounting
+fields remain unknown even though this raw notification is exposed. Claude common receipt and
+JVM Codex common receipt counterparts remain separate. Latest paid batch15:30Z; no unchanged
+common Codex control repeat before16:30Z. Ordinary common root group's14:38Z window remains
+separate; no ordinary-root repeat this interval.
+
+Due policy read/direct work, no runtime/worker/A-B/independent review/empirical Due claim;
+review unperformed/comparison deferred without delegated task. Native configured hook evidence
+is provider-layer behavior, not a Due finding. Local synthetic checks gate verified checkpoint/
+private push, milestone remains open for Claude public counterpart. Main4f97ba0 unchanged;
+duplicate local origin tracking-ref/fetch issue preserved/unrepaired, no metadata deletion.
+Source bundle163files current/raw excluded; local gate/Actions quota unchanged.

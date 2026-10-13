@@ -71,3 +71,37 @@ Requested JVM14:38Z common pair passed22assertions, actual native marker roots b
 turn-state snapshots, no observed action/stopped children/empty cwd. Claude cleanup exit137
 was after native success; direct child stop is confirmed, graceful termination stage unretained.
 Raw provider usage/cost remains native/un-normalized. Prior limits stay open.
+
+
+## Public common Codex interrupt batch — October 13, 15:30Z
+
+One new separately selected BB Codex batch passed1test/15assertions through public common
+open/start/snapshot/side poll/interrupt/await-control/await-turn/close. Two start attempts yielded
+observed distinct native roots, one interrupt attempt/request3 written and correlated to exact
+active thread/turn/connection; matching native interrupted terminal settled before reuse.
+Reuse completed exact random marker, same owned thread/connection, distinct start-observed and
+terminal ID, stopped direct child exit0/empty cwd. No retry or provider fallback.
+Connectiondee48d08-e2ee-417a-90cc-f83108181d72/PID88523,
+thread01a135e3-15bd-7741-82f6-c79263f94fac,
+interrupted01a135e3-1814-7aa2-831b-85295da6bbac,
+reuse01a135e3-2cb4-7f70-a6cb-58847fa6017f. Reuse snapshotcompleted/result-realized/event-count36,
+command callback counts0/closed tracker; not execution/grant/descendant proof.
+Raw53records ignored common-control-codex-2b562d9d-ff17-4561-becb-1b793a611ecc.edn.
+
+Acceptance action detection covers managed request/control-request frames, tool-use blocks and
+non-text tool items, not every kind of CLI activity. Native user-source sessionStart hook
+started/completed is explicitly observed, duration7ms; hook effects/commands were not investigated
+or inferred.24 MCP startup status notifications are present, not an audit of MCP availability or
+a tool-disable guarantee. No detected tool/request action under this predicate is not global
+inactivity or hook suppression. Detection cannot undo actions. Read-only CLI0.162.0 check exit0
+warned PATH alias creation permission/no mutation/retry. Requested never/user/read-only/ephemeral/
+low/disabled features are retained; creation config/effective generation model/invoice unknown.
+
+One raw thread/tokenUsage/updated notification is scoped to reuse turn: total/last both18335
+(total input18302/cached input14592/cache-write input0/output33/reasoning output0), context
+window258400. Retained as native report only, not normalized accounting: interrupted root usage
+unknown, no summing/reconstruction/free-generation or invoice claim. Common report accounting
+fields remain unknown even though this raw notification is exposed. Claude common receipt and
+JVM Codex common receipt counterparts remain separate. Latest paid batch15:30Z; no unchanged
+common Codex control repeat before16:30Z. Ordinary common root group's14:38Z window remains
+separate; no ordinary-root repeat this interval.

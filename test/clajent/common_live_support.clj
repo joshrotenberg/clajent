@@ -15,7 +15,7 @@
     :codex {:provider :codex :cwd cwd
             :provider-options (dissoc (structured/thread-options cwd) :cwd)
             :initialization {:params managed/client :timeout-ms 10000} :thread-timeout-ms 10000}))
-(defn- retain! [trace value]
+(defn retain! [trace value]
   (when (>= (count @trace) 2048) (throw (ex-info "Common smoke trace limit" {:kind :capacity :reason :trace-limit})))
   (swap! trace conj value))
 (defn- inspect! [provider trace observation]
@@ -33,7 +33,7 @@
                 (some #(= "tool_use" (get % "type")) blocks))
         (throw (ex-info "Common smoke observed action" {:kind :acceptance :reason :unexpected-action}))))
     (throw (ex-info "Invalid common observation outcome" {:kind :acceptance :reason :observation-outcome}))))
-(defn- drain! [provider trace turn]
+(defn drain! [provider trace turn]
   ;; Bounded batch; empty ends this local drain, not the root wait or future evidence.
   (loop [remaining 64]
     (when (pos? remaining)

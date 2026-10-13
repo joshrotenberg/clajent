@@ -190,3 +190,9 @@ opening/native authorities and common projections. Static descriptor surface cha
 from internal to public and includes pure plan; same optional6tests/595assertions check the
 updated exact schemas. Default596tests/12244assertions per runtime. Public opaque handles/raw
 native promise views remain outside plain shared schemas and serialization claims.
+
+
+Public control harness adds no production shape/validator/dependency; native/common authorities
+still own correlation and plain projections. Synthetic six-test169assertion group brings defaults
+to602tests12413assertions; optional Malli remains6tests595assertions. Receipt and actual native
+terminal/reuse are independently checked by the harness, not equated by shape acceptance.

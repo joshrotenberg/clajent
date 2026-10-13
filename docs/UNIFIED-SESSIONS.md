@@ -527,3 +527,10 @@ The gated common smoke harness now imports this public namespace. Prior14:38Z JV
 success is the underlying internal path, not a new public-facade native batch. Synthetic peers
 exercise the full public lifecycle/interrupt/receipt/root separation/reuse/close for both
 transports. New public-path paid probes remain separately gated and bounded.
+
+
+The separately gated public control harness now has one BB Codex native batch15:30Z: correlated
+request receipt, matching interrupted root, distinct marker reuse and stopped child. Public
+receipt remains separate from root proof; native configured user sessionStart hook execution was
+also observed. Action detection covers tool/request evidence, not hook suppression/global activity.
+Claude public common receipt/JVM counterpart remain separate; see LIVE-TESTS/NATIVE-COVERAGE.

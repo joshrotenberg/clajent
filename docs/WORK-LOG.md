@@ -3491,7 +3491,7 @@ tracking-ref/fetch issue preserved/unrepaired; specific private push only, no me
 Checkpoint committed/pushed on active milestone branch; main remains89fb954, public core/native
 APIs unchanged. Source bundle158files/docs refreshed, raw work excluded. Actions quota unchanged.
 
-## Current checkpoint — October 13, 2026, ninety-eighth checkpoint
+## Checkpoint — October 13, 2026, ninety-eighth checkpoint
 
 On unified-session-capabilities/base89fb954, promoted thin public clajent.session facade over
 the tested owned common/native path. Fourteen documented functions preserve fixed arities/
@@ -3528,23 +3528,82 @@ with no-ff commit4f97ba0 and pushed. Main merge tree is identical to verified d5
 with git diff --exit-code, no redundant broad/paid repeat. New active branch
 unified-session-live-controls/base4f97ba0 contains this documentation-only handoff.
 
+## Current checkpoint — October 13, 2026, ninety-ninth checkpoint
+
+On unified-session-live-controls/base4f97ba0, added separately gated public native interrupt
+harness and runner/tasks. One selected provider, exact opt-in, two start attempts/one interrupt
+attempt ceiling/no retry or fallback. Public lifecycle/control calls only; original native
+signals diagnostic. Scoped active partial/pending root -> written/correlated exact request
+receipt -> independently matching native settlement -> explicit same-connection distinct observed
+marker reuse. Claude session/local index/root error differs from Codex turn ID/interrupted status.
+2048 normal trace guard plus two bounded summaries/raw ignored; action detector covers tool/
+request evidence, not all native config/hooks/MCP activity or complete wire/descendant proof.
+
+Six fixtures169assertions and full JVM/BB each602tests12413assertions pass; optional Malli each
+6tests595assertions unchanged separate. Initial missing condition delimiter repaired before run;
+first5/139 had4failures from trace-cap fixture reaching active partial before overflow; test-only
+preview suppression corrected setup, no production acceptance weakening. Final5/139 then6/169
+pass. Python compile/disabled entrypoints pass. First narrow JVM nREPL load hit stale harness
+internal/public alias; removed that alias/private metadata only and loaded pure helper checks,
+selection/factory/gate pass without process reload/resources.
+
+
+## Public common Codex interrupt batch — October 13, 15:30Z
+
+One new separately selected BB Codex batch passed1test/15assertions through public common
+open/start/snapshot/side poll/interrupt/await-control/await-turn/close. Two start attempts yielded
+observed distinct native roots, one interrupt attempt/request3 written and correlated to exact
+active thread/turn/connection; matching native interrupted terminal settled before reuse.
+Reuse completed exact random marker, same owned thread/connection, distinct start-observed and
+terminal ID, stopped direct child exit0/empty cwd. No retry or provider fallback.
+Connectiondee48d08-e2ee-417a-90cc-f83108181d72/PID88523,
+thread01a135e3-15bd-7741-82f6-c79263f94fac,
+interrupted01a135e3-1814-7aa2-831b-85295da6bbac,
+reuse01a135e3-2cb4-7f70-a6cb-58847fa6017f. Reuse snapshotcompleted/result-realized/event-count36,
+command callback counts0/closed tracker; not execution/grant/descendant proof.
+Raw53records ignored common-control-codex-2b562d9d-ff17-4561-becb-1b793a611ecc.edn.
+
+Acceptance action detection covers managed request/control-request frames, tool-use blocks and
+non-text tool items, not every kind of CLI activity. Native user-source sessionStart hook
+started/completed is explicitly observed, duration7ms; hook effects/commands were not investigated
+or inferred.24 MCP startup status notifications are present, not an audit of MCP availability or
+a tool-disable guarantee. No detected tool/request action under this predicate is not global
+inactivity or hook suppression. Detection cannot undo actions. Read-only CLI0.162.0 check exit0
+warned PATH alias creation permission/no mutation/retry. Requested never/user/read-only/ephemeral/
+low/disabled features are retained; creation config/effective generation model/invoice unknown.
+
+One raw thread/tokenUsage/updated notification is scoped to reuse turn: total/last both18335
+(total input18302/cached input14592/cache-write input0/output33/reasoning output0), context
+window258400. Retained as native report only, not normalized accounting: interrupted root usage
+unknown, no summing/reconstruction/free-generation or invoice claim. Common report accounting
+fields remain unknown even though this raw notification is exposed. Claude common receipt and
+JVM Codex common receipt counterparts remain separate. Latest paid batch15:30Z; no unchanged
+common Codex control repeat before16:30Z. Ordinary common root group's14:38Z window remains
+separate; no ordinary-root repeat this interval.
+
+Due policy read/direct work, no runtime/worker/A-B/independent review or empirical finding;
+review unperformed, comparison deferred without delegated task. Native configured hook evidence
+belongs to provider layer, not a Due issue. Verified checkpoint committed/pushed on active branch;
+main4f97ba0 unchanged, milestone open for Claude public counterpart. Duplicate local tracking-ref
+fetch failure still preserved/unrepaired, no metadata removal. Bundle163files/raw excluded/docs
+current; local checks merge gate while Actions quota exhausted. No app work.
+
 ## Next bounded checkpoint
 
-Build a separately gated common/public native interrupt receipt smoke helper before live activity.
-One explicitly selected provider per invocation, at most two fresh toy root starts and one interrupt
-on one owned connection; bounded setup/active partial/control/root/reuse/cleanup waits/no retry or
-fallback. Synthetic fixtures JVM/BB first; common open/start/turn snapshot/observation/interrupt/
-await-control/await-turn/close only, raw native signals for explicit local diagnostics. Require
-observed active partial before interrupt, correlated acknowledgment separate from matching scoped
-native root settlement, then same-connection explicit distinct-turn marker reuse. Claude native
-root error is not Codex interrupted status/expected-turn-ID; no common invented causality/grants.
-Document exact opt-in/group limits, raw trace cap and requested-versus-exposed settings/no-edit
-inputs/action detection/accounting limits before one useful BB targeted Codex batch. Do not silently
-bundle both providers/ordinary roots/steer/submissions/retries. Existing common root smoke remains
-one turn/provider with its own cadence, latest14:38Z/no unchanged group before15:38Z. Common Claude
-receipt counterpart separate later. Public facade no extra native capability/API expansion needed;
-full parameters/approvals/descendants/alternate toolOutput/runtime gaps and previous failures retained.
-Application work waits direction; Due remains reference unless delegation separately scoped.
+Close one public common control gap with separately selected Claude BB harness batch after review
+of live bounds/requests/current evidence. Fixture-check source-specific root-error/ack/session/index
+correlation and explicit marker reuse if new changes are needed; no paid Codex repeat. Preserve
+native configured hook/MCP activity scope, no universal tool-disable/inactivity/descendant assertion.
+At most two starts and one native interrupt on one owned toy connection, exact opt-in/bounded waits/
+no retry/fallback; root error_during_execution/is_error true independent from correlated receipt,
+then same observed session/connection/next local index/native success/exact random marker.
+Retain requested-versus-reported init/raw usage/cost separately, no normalization/summing or invented
+interrupted enum. Success and failure stages/raw53record Codex evidence remain local ignored.
+Common JVM receipt counterparts later, runtime gaps/full parameters/approvals/toolOutput separate.
+Merge coherent public control milestone only after appropriate scoped native evidence/local green
+checks; no unrelated delegation/app work. Latest native15:30Z BB Codex public group, no unchanged
+repeat before16:30Z; ordinary common14:38Z group keeps its own scope/window. Earlier failed idle
+assumption/unexplained one-shot failure/local ref issue unchanged. Due review remains unperformed.
 
 ## Ordered backlog
 
