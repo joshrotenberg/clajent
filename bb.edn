@@ -3,6 +3,8 @@
  :tasks
  {test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
+  test:live:codex:queue:selection {:doc "Opt-in non-head queue selection and automatic tail: three expected total turns."
+                                :task (apply (requiring-resolve 'clajent.codex-queue-selection-runner/-main) *command-line-args*)}
   test:live:codex:queue:mutation {:doc "Opt-in interrupted queue update/reorder/delete: one root start and three inputs."
                                 :task (apply (requiring-resolve 'clajent.codex-queue-mutation-runner/-main) *command-line-args*)}
   test:live:codex:queue:control {:doc "Opt-in mid-turn queue/interrupt/selected start: at most two starts and one interrupt."

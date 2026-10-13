@@ -554,3 +554,69 @@ assumption and unexplained initial Codex one-shot failure remain explicit. Lates
 batch05:10Z, no unchanged repeat before approximately06:10Z; relevant new probes are
 separate. No Due delegation/comparison/independent provider review. Local checks are merge
 gate, no Actions usage or public publication.
+
+## Non-head selected consumption and remaining automatic turn
+
+```sh
+clojure -Srepro -M:live-codex-queue-selection
+bb test:live:codex:queue:selection
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-codex-queue-selection
+```
+
+Separate exact-opt-in group on one fresh owned non-ephemeral read-only/never thread.
+Observe active partial/correlated interrupt/matching native interrupted terminal, then
+add two literal random marker inputs with distinct caller IDs. Require exact complete
+listing of both inputs, explicitly select the second ID while first remains queued,
+and require matching distinct completed root with second marker. Observe the first
+input's automatic matching-thread start/distinct-turn final first marker/completed
+terminal; require final complete empty queue page. Two explicit starts, two submissions,
+one interrupt and three expected total root turns including the automatic one. No
+ordinary replacement/steer/retry/selection substitution, no invented native submission-
+to-turn echo or public automatic adoption API. Existing auth only, disabled web/multi_agent,
+requested low effort/no-tool/no-edit inputs. Native toy history may persist; no manual
+history/auth reads. Disposable cwd removed without following symlinks.
+
+Collect managed side observations while awaiting selected start and terminal, retain
+pre-ack frames and replay them after the selected turn ID is known, then drain the final
+managed side queue before claiming the connection lease. The automatic remaining turn
+may already have started or completed at handover. Bind only matching-thread observed
+start; exclude interrupted/selected IDs and require a sole distinct automatic ID.
+Foreign/unbound terminal frames cannot establish completion; missing start times out.
+Wrong selected/remaining marker, interrupted remaining terminal, extra observed start
+or nonempty final queue fails. Available RPC/native terminals/raw side observations stay
+in ignored local work/live-runs even on success, not a full wire capture.2048 observation
+record guard/10s setup and start/90s active-root-automatic waits/5s cleanup; no permanent
+inactivity or known billing/model claim. Unobserved activity/accounting stays unknown.
+
+Four fixture tests/60assertions cover gate, exact second-ID wire selection, scoped two
+answers/empty queue and automatic events before selected acknowledgment/managed handover,
+wrong selected/remaining answer, interrupted remaining root, extra turn, leftover queue,
+missing/foreign start timeout. New explicit auto_tail fixture setting leaves default
+behavior unchanged. Initial helper parse failed due to one missing close delimiter;
+repaired before any execution/native calls, then focused BB4/60 passed. Native outcome
+is recorded separately below.
+
+Default JVM/BB each418tests/8766assertions passed, zero failures/errors; both disabled
+entrypoints skip and Python fixture compile passes. Existing JVM nREPL helper load/
+disabled gate verified without process namespace reload.
+
+One new bounded JVM native batch at2026-10-13T05:27Z passed1test/16assertions. Fresh
+thread01a133ba-6d45-7e10-b07e-859f84c638d5, interrupted root
+01a133ba-6fc3-7131-8d89-0354e565573a. Exact complete listing held submissions
+01a133ba-80c0-73a1-8a54-9a7ceeb73e88 (first),
+01a133ba-80c2-71d2-bffd-c8cca58b06e8 (second). Explicit second-ID selection completed
+on turn01a133ba-80c6-7432-9961-45f6caaa5c37 with exact second marker. Remaining first
+input automatically started on distinct turn01a133ba-90e2-7502-9355-d1b92fbbfccf,
+observed through the connection lease, and completed with exact first marker; final
+complete queue empty, child closed/stopped, disposable cwd empty. Two explicit starts,
+two submissions, one interrupt, three observed roots, no retry/fallback. Raw available
+evidence local ignored work/live-runs/codex-queue-selection-1cf76c20-cc52-4560-a683-3ced061ee3ad.edn;
+managed scoped deltas are projected, not full wire capture. Model/usage/cost unknown.
+Installed Codex reference0.162.0. This verifies JVM two-item non-head selection plus
+automatic remaining consumption on this owned thread, not arbitrary concurrent queues,
+native submission-to-turn ID echo or public adoption API. BB selection parity, JVM
+mutation parity, approvals/full parameter effects/descendants remain separate. Older
+idle-selected probe's wrong listing assumption remains a recorded failure and initial
+Codex one-shot failure unexplained. Latest paid05:27Z; no unchanged repeat before06:27Z.
+No Due delegation/comparison/independent provider review; local checks gate merges,
+no Actions usage or public publication.

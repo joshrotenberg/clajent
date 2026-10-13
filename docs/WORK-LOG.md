@@ -1970,7 +1970,7 @@ Verified checkpoint/private push, coherent native queue subset merge commit/main
 then active native-queue-mutations branch. Tested tree must equal merge tree. No Actions,
 raw trace staging, public publication or separate chats. Docs/source ZIP refreshed.
 
-## Current checkpoint — October 12, 2026, sixty-first checkpoint
+## Completed checkpoint — October 12, 2026, sixty-first checkpoint
 
 On native-queue-mutations/base51563f0, added separately gated interrupted-thread queue
 mutation probe. Observe active partial/correlated interrupt/matching interrupted native
@@ -2019,22 +2019,70 @@ active native-queue-selection branch. Tested merge tree equals checkpoint tree. 
 bundle/reference refreshed; raw traces excluded, clean checkout. No independent model
 review or Due reporting/A-B outcome invented for direct caller work.
 
+## Current checkpoint — October 12, 2026, sixty-second checkpoint
+
+On native-queue-selection/baseed2dd01, added separately gated two-item non-head selected
+consumption plus automatic remaining turn. Fresh owned non-ephemeral read-only/never
+no-tool/no-edit thread, active partial/correlated native interruption/matching terminal,
+two exact listed random-marker inputs and explicit second-ID selection. Require scoped
+completed second marker, sole distinct matching-thread automatic start/final first
+marker/completed root then empty complete queue. Retain pre-ack/managed side observations
+while waiting selected start/root, replay after ID is known, drain final side queue before
+connection lease claim. Missing/foreign starts cannot establish completion. Two explicit
+starts/two submissions/one interrupt/three expected roots, bounded waits/2048 observations/
+cleanup, no substitution/fallback/retry/general public adoption API. Toy native history
+may persist; existing auth only/no manual history or auth reads. Shared API/Malli unchanged.
+
+Opt-in fixture auto_tail setting preserves defaults and covers events before/after selected
+acknowledgment. Initial helper parse failed for one missing close delimiter; repaired
+before any execution/native call. Focused BB4/60 passed, default JVM/BB each **418 tests /
+8,766 assertions**, zero failures/errors. Tests cover exact second ID/both markers, side
+handover/pre-ack retention, wrong answers/remaining interrupted terminal/extra turn/leftover
+input/missing or foreign start timeout. Python fixture compile/both disabled runners and
+existing JVM nREPL helper load/gate passed without process namespace reload.
+
+One new bounded JVM native batch at2026-10-13T05:27Z passed1test/16assertions. Fresh
+thread01a133ba-6d45-7e10-b07e-859f84c638d5, interrupted root
+01a133ba-6fc3-7131-8d89-0354e565573a. Exact complete listing held submissions
+01a133ba-80c0-73a1-8a54-9a7ceeb73e88 (first),
+01a133ba-80c2-71d2-bffd-c8cca58b06e8 (second). Explicit second-ID selection completed
+on turn01a133ba-80c6-7432-9961-45f6caaa5c37 with exact second marker. Remaining first
+input automatically started on distinct turn01a133ba-90e2-7502-9355-d1b92fbbfccf,
+observed through the connection lease, and completed with exact first marker; final
+complete queue empty, child closed/stopped, disposable cwd empty. Two explicit starts,
+two submissions, one interrupt, three observed roots, no retry/fallback. Raw available
+evidence local ignored work/live-runs/codex-queue-selection-1cf76c20-cc52-4560-a683-3ced061ee3ad.edn;
+managed scoped deltas are projected, not full wire capture. Model/usage/cost unknown.
+Installed Codex reference0.162.0. This verifies JVM two-item non-head selection plus
+automatic remaining consumption on this owned thread, not arbitrary concurrent queues,
+native submission-to-turn ID echo or public adoption API. BB selection parity, JVM
+mutation parity, approvals/full parameter effects/descendants remain separate. Older
+idle-selected probe's wrong listing assumption remains a recorded failure and initial
+Codex one-shot failure unexplained. Latest paid05:27Z; no unchanged repeat before06:27Z.
+No Due delegation/comparison/independent provider review; local checks gate merges,
+no Actions usage or public publication.
+
+Verified checkpoint/private push, coherent selection subset merge commit/main push, then
+active native-turn-options branch. Merge tree equals tested checkpoint tree. Source bundle/
+reference refreshed, clean checkout/raw traces excluded. No Due finding/report or A/B
+outcome invented for direct caller work.
+
 ## Next bounded checkpoint
 
-Add separately gated two-item non-head selected consumption plus remaining automatic
-dispatch probe. Fresh owned non-ephemeral thread, first active partial/correlated native
-interrupt/matching interrupted terminal; then two exact listed random marker inputs.
-Explicitly select the second ID while first remains pending, require scoped completed
-second marker, then observe the remaining first input's unsolicited matching-thread
-start/distinct-turn final marker/completed terminal and empty complete queue. Preserve
-pre-ack and managed side observations so a fast automatic start after selected completion
-is not lost when the managed root releases its lease. At most two explicit starts and
-two submissions; at most three total root turns including the expected automatic one,
-one interrupt. No ordinary replacement/steer/retry or selection substitution. Fixture-test
-JVM/BB first, then one new bounded native probe; unknown model/accounting and additional
-unexpected activity remain explicit failures. This tests non-head selector effects,
-not a general native submission-to-turn echo or public automatic adoption API. Remaining
-runtime/approval/descendant coverage stays separate before unified boundary promotion.
+Fill the first managed turn/start option slice: optional closed options map with model,
+effort and summary, preserving the existing three-argument start! call. Read version-aligned
+TurnStartParams schema and pinned Rust/Elixir wrapper transport references. Preserve omitted
+versus explicit nil, exact native strings and sticky native setting intent; effort schema
+is nonempty model-advertised string, not a fixed invented enum. Summary is nullable native
+auto/concise/detailed/none. Reject unknown/owned threadId/input keys before admission and
+retain exact start-params without claiming effective model/config adoption. Fixture-test
+JVM/BB validation, exact wire, legacy arity, sequential reuse and no launch/write on invalid
+options; keep core/public API unchanged. No additional live run needed for pure typed
+mapping until a useful bounded native parameter-effect probe is designed. Remaining turn
+fields, runtime parity/approvals/descendants and common interactive contracts stay explicit;
+complete this parameter slice before unified boundary promotion. Reference paths recorded
+in work/codex-rust-inventory.md and work/codex-elixir-inventory.md; a guessed shorter Rust
+path was absent, actual pinned reference path is under github.com/joshrotenberg/.
 
 ## Ordered backlog
 

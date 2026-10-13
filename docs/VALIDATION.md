@@ -1758,3 +1758,45 @@ gate, no Actions usage or public publication.
 Verified checkpoint/private push, coherent mutation subset merge commit/main push,
 then native-queue-selection branch. Merge tree must match tested checkpoint tree.
 Docs/reference/source ZIP refreshed, raw traces excluded.
+
+
+## Non-head selected queued input and automatic remainder — October 12, 2026
+
+Separate exact-gated fresh-owned-thread probe: matching active interruption, two exact
+listed marker inputs, explicit second-ID start/scoped completed second marker, then
+sole distinct matching-thread automatic start/final first marker/completed root/empty
+queue. Capture pre-ack/managed side messages and replay after selected ID resolves;
+drain before connection lease handover. Two explicit starts/two submissions/one interrupt,
+three expected roots, no fallback/retry/general adoption API. New opt-in fixture tail
+setting preserves defaults and emits remainder either before or after selected reply.
+Four tests/60assertions cover exact selector and both answers/retention, wrong answers,
+wrong remaining terminal, extra turn, leftover input and missing/foreign starts. Initial
+helper parse failed for one missing closing delimiter; fixed before execution/native
+calls. Focused BB4/60 passed, default JVM/BB **418 tests / 8,766 assertions**, zero failures/
+errors. Both disabled entrypoints skip; Python compile and existing JVM nREPL load/gate
+pass without process reload. Native proof separate from fixtures.
+
+One new bounded JVM native batch at2026-10-13T05:27Z passed1test/16assertions. Fresh
+thread01a133ba-6d45-7e10-b07e-859f84c638d5, interrupted root
+01a133ba-6fc3-7131-8d89-0354e565573a. Exact complete listing held submissions
+01a133ba-80c0-73a1-8a54-9a7ceeb73e88 (first),
+01a133ba-80c2-71d2-bffd-c8cca58b06e8 (second). Explicit second-ID selection completed
+on turn01a133ba-80c6-7432-9961-45f6caaa5c37 with exact second marker. Remaining first
+input automatically started on distinct turn01a133ba-90e2-7502-9355-d1b92fbbfccf,
+observed through the connection lease, and completed with exact first marker; final
+complete queue empty, child closed/stopped, disposable cwd empty. Two explicit starts,
+two submissions, one interrupt, three observed roots, no retry/fallback. Raw available
+evidence local ignored work/live-runs/codex-queue-selection-1cf76c20-cc52-4560-a683-3ced061ee3ad.edn;
+managed scoped deltas are projected, not full wire capture. Model/usage/cost unknown.
+Installed Codex reference0.162.0. This verifies JVM two-item non-head selection plus
+automatic remaining consumption on this owned thread, not arbitrary concurrent queues,
+native submission-to-turn ID echo or public adoption API. BB selection parity, JVM
+mutation parity, approvals/full parameter effects/descendants remain separate. Older
+idle-selected probe's wrong listing assumption remains a recorded failure and initial
+Codex one-shot failure unexplained. Latest paid05:27Z; no unchanged repeat before06:27Z.
+No Due delegation/comparison/independent provider review; local checks gate merges,
+no Actions usage or public publication.
+
+Verified checkpoint/private push, coherent non-head-selection merge commit/main push,
+then native-turn-options branch. Tested merge tree must equal checkpoint tree; source
+bundle/reference refreshed, raw traces excluded.

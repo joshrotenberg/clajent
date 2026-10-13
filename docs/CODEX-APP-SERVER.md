@@ -402,7 +402,8 @@ Shared JVM/Babashka fixtures cover exact/default/null selection, exclusivity bef
 and after acknowledgment, controls/approvals, early terminal events, queue/text
 sequential reuse, native errors, bad IDs, bounded early events, EOF, encoding/close
 and writer saturation. Native sole-item selected consumption and BB automatic consumption now pass bounded
-probes; multiple-item selector effects and remaining runtime coverage stay separate.
+probes; JVM two-item non-head selection and remaining automatic consumption now also pass;
+arbitrary concurrent queues and remaining runtime coverage stay separate.
 
 ## Explicit queued-text replacement
 
@@ -521,5 +522,17 @@ and empty final page. One interrupted root and three queued inputs, no selected 
 or queued-delivery claim. An owned message watcher fails on unexpected turn activity;
 observation is bounded, not permanent inactivity proof. Mutation receipts remain distinct
 from fresh listing effects. Raw stages stay local, and shared internal/public API is
-unchanged. See LIVE-TESTS.md for exact evidence and limits. JVM mutation parity, non-head
-selected consumption, structured inputs and native approval effects remain separate.
+unchanged. See LIVE-TESTS.md for exact evidence and limits. JVM mutation parity, BB non-head selection parity, structured inputs and native approval
+effects remain separate.
+
+
+## Native non-head selection and automatic remainder
+
+JVM now verifies selecting the second of two exact listed inputs by native submission
+ID, matching completed second marker, then distinct unsolicited matching-thread start/
+completed first marker and empty queue. Available managed side/pre-ack observations are
+retained across lease handover; a fast remaining start need not wait for local adoption.
+This is scoped test evidence without a public automatic adoption API or native ID echo.
+Two explicit starts/one interrupt/two inputs and three observed roots, no substitution/
+retry. See LIVE-TESTS.md for exact limits/evidence. BB parity, arbitrary concurrent queues,
+remaining turn parameter fields, native approvals and descendant cleanup stay separate.
