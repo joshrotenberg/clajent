@@ -316,6 +316,9 @@ for line in sys.stdin:
             while not pathlib.Path("turn-release").exists():
                 time.sleep(0.01)
             pathlib.Path("turn-release").unlink()
+        if "action_type" in case:
+            event("item/started", {"threadId": tid, "turnId": turn_id,
+                  "item": {"type": case["action_type"], "id": "unexpected-action"}})
         if not case.get("omit_final", False):
             item(case.get("text", "Final fixture answer"), "final_answer")
         terminal = {"id": turn_id, "status": case.get("status", "completed"), "items": []}

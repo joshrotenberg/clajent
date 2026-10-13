@@ -1,7 +1,9 @@
 {:min-bb-version "1.13.225"
  :paths ["src" "examples" "test"]
  :tasks
- {test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
+ {test:live:codex:structured {:doc "Opt-in managed structured final JSON: one fresh turn, no retry."
+                               :task (apply (requiring-resolve 'clajent.codex-structured-live-test-runner/-main) *command-line-args*)}
+  test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
   test:live:codex:queue:selection {:doc "Opt-in non-head queue selection and automatic tail: three expected total turns."
                                 :task (apply (requiring-resolve 'clajent.codex-queue-selection-runner/-main) *command-line-args*)}

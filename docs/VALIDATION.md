@@ -2086,3 +2086,25 @@ empty-null assertions pass without process reload. No paid/provider/model/tool/p
 probe; latest native05:27Z. Internal capability mutation is synthetic only, not a public
 reconfiguration API. Source guards not entitlement/effectiveness proof; previous limits/
 failure records unchanged. Direct caller review, no independent model review/Due claim.
+
+
+## Managed structured-answer harness and BB native validation — October 13
+
+Five synthetic tests/61assertions validate exact gate/no launch, full JSON consumption,
+nonce/integer/required/no-extra contract, scoped final identity, exact schema/control
+wire, raw evidence retention, rejection/timeout/missing answer/native failed terminal/
+unexpected-action failure and no fallback. Initial BB5/60 had4failures from undersized
+PushbackReader and raw-string versus managed keyword frame access; repaired harness,
+then focused5/60/full JVM+BB503/10106 passed. Native BB one turn at10:20Z passed1/12,
+matching completed thread/turn/final random-marker JSON, no observed actions/stopped
+child/empty cwd. Raw ignored artifact and bounds in LIVE-TESTS.md. Native creation reply
+reports gpt-6-astra; curated observed-thread-settings projection and one fixture assertion
+added afterward, no paid repeat. Final JVM/BB each **503 tests / 10,107 assertions**, zero
+failures/errors. Python fixture compile/disabled entrypoints/JVM nREPL exact JSON and
+trailing-document checker pass without process reload. Source confirmed shell/apps/
+multi_agent controls; no universal tool-disable claim or MCP audit. Requested settings
+remain distinct from observed thread config and unknown effective generation/usage/cost.
+Version0.162.0 check exit0 warned alias creation not permitted; no mutation/retry. Due
+policy read, no delegation/A-B/independent provider review/Due findings claim. Local gate,
+private checkpoint/milestone merge; broader runtime/settings/approvals/descendants and
+original native failures remain explicit. Raw trace/source scratch never stage/upload.

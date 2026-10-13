@@ -1232,3 +1232,8 @@ lease, writes no turn frame and permits stable reuse without closing the peer. N
 initialize does not offer mutable capability updates; the test mutates internal state
 to verify final admission recheck. Existing encoding-close/frame limits remain intact.
 Local guards do not prove server entitlement, effective settings or native sampling.
+
+Managed structured-answer effectiveness is checked separately with the opt-in
+`test:live:codex:structured` / `:live-codex-structured` group; see
+[LIVE-TESTS.md](LIVE-TESTS.md). Literal outputSchema mapping does not validate native
+answers automatically. The harness parses the scoped final answer independently.

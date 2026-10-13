@@ -2575,7 +2575,7 @@ approval/descendant and original failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed, ignored raw/source traces excluded.
 
-## Current checkpoint — October 13, 2026, seventy-eighth checkpoint
+## Completed checkpoint — October 13, 2026, seventy-eighth checkpoint
 
 On native-turn-options/prior0fdb9b7, added internal.codex-experimental source-aligned
 first-feature detection and managed text preflight/write-admission checks. Read0.162.0
@@ -2610,23 +2610,71 @@ runtime/parameter/approval/descendant/failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, seventy-ninth checkpoint
+
+On native-turn-options/priorfa815e7, added separately gated managed structured-answer
+support/runner and five default synthetic harness tests. One owned ephemeral fresh
+thread/one explicit turn, no retry/steer/queue/replacement; random marker and integer7
+outputSchema independently checked from the whole scoped final JSON answer. Matching
+native acknowledged turn/thread/completed terminal, close/stopped child and empty cwd
+required. Generic output-schema mapping remains literal, not automatic validation.
+Retain requested start/thread settings, bounded side observations and managed final
+projection locally on success/failure. Observed native thread settings are distinct
+from effective generation model/usage/accounting, which remain unknown.
+
+Read0.162.0 features/config source. Disable shell_tool/multi_agent/apps/web search,
+request read-only/never/user and no-tool/no-file/no-network/no-delegation input. No single
+all-tools-off turn control exists; MCP availability is not audited and requested controls
+do not prove universal tool absence. Fail observed request/non-answer action frames or
+terminal tool items; detection cannot undo actions. No program/reviewer/delegation work.
+2048 retained records,10s setup/start,90s root/5s cleanup bounds. No public/core/thread/
+Malli API changes. Fixture optional action_type setting leaves defaults unchanged.
+
+Initial focused BB5tests/60assertions had4failures: one-character PushbackReader buffer
+was too small for the BB JSON shim, and managed side frames use keyword :params/:type
+rather than raw string keys. Corrected buffer/key access while preserving strict
+contract; focused BB5/60 passed. Full JVM/BB each503tests/10106assertions initially passed.
+Both disabled live entrypoints skip; Python compile and existing JVM nREPL helper load/
+exact JSON/trailing-document assertions passed without process namespace reload.
+
+One purposeful authorized BB native invocation at2026-10-13T10:20Z passed1test/12assertions:
+owned thread01a134c6-961c-76a3-b9f2-b3aeaefd5865, matching completed turn
+01a134c6-9836-7943-9a52-5c2c957a760e; exact random marker/integer7 JSON answer, requested
+schema retained, no observed action items, stopped child/empty disposable cwd.44 retained
+records in ignored work/live-runs/codex-structured-52e1459c-8baf-496d-a985-c7174f7f4299.edn.
+Raw creation reply reports thread model gpt-6-astra; curated observed-thread-settings
+projection added afterward with one extra fixture assertion, without another paid call.
+That reports server thread settings, not effective generation-model identity. Usage/
+cost unknown. codex --version0.162.0 exit0 emitted PATH-alias permission warning; no
+retry/escalation to change aliases. Raw observations are not full wire capture; no native
+proof for every parameter, JVM structured parity, approvals or descendants is implied.
+
+The added projection assertion initially assumed an empty synthetic thread reply; both
+full suites503/10107 had1failure. Corrected the expectation to the fixture's existing
+reported model/provider/approval/sandbox map, without changing production or native
+acceptance. Final full JVM/BB each **503 tests / 10,107 assertions**, zero failures/errors.
+Due caller policy read; direct caller implementation. Independent provider review/A-B/
+Due execution not performed or claimed. No Due finding invented from native evidence.
+Local checks are the merge gate, Actions quota unchanged. Save/private push checkpoint,
+then coherent text-options milestone merge commit/private main push; prepare next branch
+native-runtime-parity. Earlier failed idle-selected assumption and unexplained initial
+one-shot Codex failure remain documented, not relabeled success. Docs/source bundle
+refreshed; raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Design/add separately gated managed Codex structured-answer harness, fixture-test JVM/BB
-before one purposeful bounded native probe. Exact CLAJENT_LIVE_TESTS=1 opt-in, one fresh
-owned ephemeral disposable no-edit/no-tool thread/one explicit turn, bounded waits/no
-retry, approval never/reviewer user/read-only settings with no delegated/auto-review/
-program activity. Use supported outputSchema object requiring exact random marker and
-small typed value, then independently parse/validate scoped final answer (not ack or
-partial). Preserve requested schema/start params, actual matching thread/turn/completed
-terminal, effective model/usage/accounting unknown unless exposed, timeout/close/error
-honestly, child stopped and disposable cwd effects. Keep raw bounded diagnostics only
-ignored work/live-runs, document new group/bounds separately. Do not send fallback or
-repeat unchanged paid groups; standing authorization covers bounded runner test only.
-If native schema/provider rejects, preserve failure and investigate rather than weaken
-checker. Coherent green text-options milestone merge follows appropriate native
-validation; toolOutput stays explicit separate named-input boundary and broader runtime/
-permission/descendant scope remains. Core/public/thread/Malli unchanged.
+Close a bounded native runtime-parity gap: run the existing separately gated Babashka
+Codex steer/observed nonce effect/same-thread new-turn reuse group after reviewing its
+bounds and most recent batch. At most two explicit starts/one steering input, no retry/
+replacement fallback, retain acknowledgment separate from matching completed final effect.
+Current JVM steer and BB interrupt evidence do not establish BB steer parity. Preserve
+low/read-only/never/no-delegation settings and honest effective-model/accounting limits;
+standing authorization covers the runner test, not unrelated delegation. Do not repeat
+the unchanged structured group within about an hour of10:20Z. Then address JVM interrupt
+or Claude continuation/control parity as separate useful groups; keep native approvals/
+descendants/parameter effects and toolOutput alternate-input contracts explicit before
+unified interface promotion. Shared API/optional Malli unchanged. Update work log, checks,
+Git state and source bundle each interval.
 
 ## Ordered backlog
 

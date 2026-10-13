@@ -620,3 +620,64 @@ idle-selected probe's wrong listing assumption remains a recorded failure and in
 Codex one-shot failure unexplained. Latest paid05:27Z; no unchanged repeat before06:27Z.
 No Due delegation/comparison/independent provider review; local checks gate merges,
 no Actions usage or public publication.
+
+## Managed Codex structured final answer
+
+```sh
+clojure -Srepro -M:live-codex-structured
+bb test:live:codex:structured
+CLAJENT_LIVE_TESTS=1 bb test:live:codex:structured
+```
+
+Separately selected exact-opt-in group: one fresh owned ephemeral thread and one explicit
+turn/start, no retry, steer, queue, continuation or replacement. Disposable toy input
+asks for a JSON object with a random marker and integer value7. outputSchema requires
+both properties, exact enum values and no extras. The harness independently parses the
+entire scoped final answer and checks that exact contract, including integer type and
+no trailing document. It is a checker for this probe, not a general JSON Schema engine.
+Start acknowledgment/partial text cannot pass; matching acknowledged thread/turn and
+native completed terminal are required. Requested schema and exact start params retained;
+effective model, usage and cost remain unknown unless separately exposed.
+
+Requests read-only sandbox, approval never/reviewer user, low effort/summary none,
+ephemeral thread; disables shell_tool, multi_agent, apps and web search using version-
+aligned feature/config names. Prompt/developer instructions request no tools/files/
+network/delegation. These are requested controls, not proof that every tool is absent:
+there is no universal disable-all-tools field in this typed turn API, and configured MCP
+availability is not audited by this probe. Observed request frames or non-answer tool/
+action items fail the probe and close the child; this is detection, not rollback of any
+already executed action. No program, auto-review or delegated task is requested.
+
+10s setup/start waits,90s root wait,2048 retained observation records,5s cleanup. Raw
+available side frames, requested settings, managed final projection and closure saved
+locally under ignored work/live-runs on success or failure; not a complete wire capture.
+Disposable cwd is checked for unexpected files then removed without following symlinks.
+Existing authentication only; no manual auth/history reads. Default/CI excludes this
+paid group; standing user authorization covers this bounded native runner test.
+
+Five synthetic tests/61assertions cover exact gate/no launch, independent schema-marker/
+type/extra/trailing-text checking, nested exact wire and controls, foreign completion
+filtering through existing fixture, receipt/rejection/missing-final/failed-root/timeout/
+unexpected-action cases and no replacement/retry. Initial BB run had4failures from a
+small PushbackReader buffer and incorrect raw-string access to managed keyword frame
+keys; fixed the harness, preserving acceptance requirements. Focused BB then passed5tests/60assertions; one later observed-thread-settings
+assertion brings this group to61. The added projection assertion initially wrongly expected an empty fixture reply; both
+full503/10107 had1failure. Corrected it to the existing synthetic model/provider/approval/
+sandbox reply; final full JVM/BB503tests/10107assertions pass.
+Both disabled entrypoints skip; native evidence follows.
+
+Sources: [0.162.0 feature names](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/features/src/lib.rs),
+[turn parameters](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/app-server-protocol/src/protocol/v2.rs).
+
+One purposeful BB native invocation at2026-10-13T10:20Z passed1test/12assertions:
+thread01a134c6-961c-76a3-b9f2-b3aeaefd5865, turn01a134c6-9836-7943-9a52-5c2c957a760e,
+matching completed terminal, exact random marker/integer7 final JSON, requested schema
+retained/no observed actions/stopped child/empty cwd.44 available records saved only at
+ignored work/live-runs/codex-structured-52e1459c-8baf-496d-a985-c7174f7f4299.edn.
+Native thread/start reply reports gpt-6-astra; after this run the harness adds a curated
+observed-thread-settings field, fixture-checked without another paid call. Effective
+generation identity/usage/cost remain unknown. Native version0.162.0; read-only version
+check exit0 emitted PATH-alias permission warning. No retry or alias mutation. This
+verifies that BB structured-final subset, not every setting's effect/JVM parity/approvals/
+descendants. Latest paid batch10:20Z; no unchanged repeat before about11:20Z. Other useful
+new parity groups remain separately bounded. Earlier native failures remain explicit.
