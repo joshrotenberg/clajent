@@ -46,7 +46,7 @@
              (support/cause #(turn/start! nil {:id thread-id} "literal" {key nil})))))))
 (deftest actual-wire-retains-compatibility-separate-from-root-prompt-and-reuses
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           opts [{:multi-agent-mode context :personality "friendly"
                  :additional-context {"source" {"kind" "untrusted" "value" "text"}}
                  :responsesapi-client-metadata {"source" "ui"} :environments []
@@ -82,7 +82,7 @@
       (is (= :ready (:phase (connection/snapshot conn)))))))
 (deftest oversized-custom-releases-lease-and-permits-reuse
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           error (support/cause #(turn/start! conn ref "literal"
                                             {:multi-agent-mode {"custom" (apply str (repeat jsonl/frame-limit-bytes "x"))}}))]
       (is (= :write-too-large (:reason error)))
@@ -93,7 +93,7 @@
       (is (= :completed (:status (deref (:result (turn/start! conn ref "reuse" {:multi-agent-mode {"custom" ""}})) 2000 ::stuck)))))))
 (deftest close-during-custom-encoding-is-responsive-and-never-sends
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd) entered (promise) release (promise) original json/write-str]
+    (let [ref (support/create-experimental! conn cwd) entered (promise) release (promise) original json/write-str]
       (with-redefs [json/write-str (fn [value & args]
                                     (when (= "turn/start" (get value "method")) (deliver entered true) @release)
                                     (apply original value args))]

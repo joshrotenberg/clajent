@@ -1155,7 +1155,7 @@ environments, runtimeWorkspaceRoots, permissions, collaborationMode, multiAgentM
 and nested approval variants. Local mapping does not automatically enable capabilities
 or claim that default non-experimental initialization accepts these values. Synthetic
 mapping peers do not model native experimental rejection. Source-aligned local admission
-checks for those fields are the next bounded hardening step; native failures remain
+checks now protect managed text starts for those fields; native failures remain
 failures, without automatic reinitialize/retry/fallback.
 
 Pinned Rust8af7cfb uses generic turn extras; Elixir5a886b5 has no corresponding app-server
@@ -1182,3 +1182,53 @@ All27 native fields are now accounted for:24 optional text-turn mappings,2 owned
 1 explicit alternate-input boundary. This is request coverage, not full parameter
 runtime effectiveness. Native structured-answer validation and broader approvals/
 runtime/descendant checks remain separate before unified contract promotion.
+
+
+## Experimental text-turn admission
+
+Managed turn/start now checks native experimental usage before claiming its message
+lease or registering an RPC, then rechecks the captured feature under the connection
+lock at write admission. The predicate uses validated wire values and the0.162.0
+ExperimentalApi derive's declaration order. Non-null values require an explicitly
+opted-in ready connection, including empty maps/vectors/strings; omitted/null values
+do not. Granular approval policy always requires the nested askForApproval.granular
+feature, including all-false flags. Stable personality, disabled-plugin IDs, lineage,
+tiers and outputSchema remain outside this gate. Output schema contents are literal
+data and are never scanned for similarly named protocol fields.
+
+| Field | Feature marker |
+|---|---|
+| responsesapiClientMetadata | turn/start.responsesapiClientMetadata |
+| additionalContext | turn/start.additionalContext |
+| environments | turn/start.environments |
+| runtimeWorkspaceRoots | turn/start.runtimeWorkspaceRoots |
+| approvalPolicy granular variant | askForApproval.granular |
+| permissions | turn/start.permissions |
+| collaborationMode | turn/start.collaborationMode |
+| multiAgentMode | turn/start.multiAgentMode |
+| cyberAccessProgram | turn/start.cyberAccessProgram |
+
+```clojure
+(codex-connection/initialize!
+ conn {"clientInfo" {"name" "my-client" "version" "0.1"}
+       "capabilities" {"experimentalApi" true}}
+ 2000)
+```
+
+Missing/false opt-in returns a bounded invalid-input error with reason
+:experimental-api-required, the option path and native feature marker. No caller values,
+capability upgrade, extra initialize request, fallback, retry or worker is added. Closed/
+nonready experimental connections reject before admission. Pure params functions stay
+capability-independent and preserve exact values/null presence; legacy stable starts
+remain valid on non-experimental connections. This guard covers managed text turn/start;
+queue endpoints retain their existing guard and raw/thread APIs retain their own contracts.
+
+Synthetic option fixtures now explicitly initialize experimental capability where they
+exercise experimental requests. Six new JVM/BB fixtures verify declaration-order/nested
+usage detection, absent/null/false capability no lease/RPC/write/worker plus peer reuse,
+stable/null/legacy admission, explicit empty-value admission, closed readiness and a
+synthetic capability change during encoding. The latter abandons the waiter, releases
+lease, writes no turn frame and permits stable reuse without closing the peer. Normal
+initialize does not offer mutable capability updates; the test mutates internal state
+to verify final admission recheck. Existing encoding-close/frame limits remain intact.
+Local guards do not prove server entitlement, effective settings or native sampling.

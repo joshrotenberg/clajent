@@ -31,7 +31,7 @@
              (support/cause #(turn/start! nil {:id thread-id} "literal" {key nil})))))))
 (deftest actual-wire-keeps-caller-metadata-separate-from-root-identity
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           opts [{:client-user-message-id "turn-99" :turn-trigger "future/source λ"
                  :model nil :effort "low" :summary "none" :output-schema false :cwd "relative"
                  :service-tier "future" :service-tier-for-turn "default" :approval-policy "never"

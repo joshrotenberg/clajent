@@ -48,7 +48,7 @@
              (support/cause #(turn/start! nil {:id thread-id} "literal" {key nil})))))))
 (deftest actual-wire-retains-metadata-nested-without-wire-flattening-and-reuses
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           opts [{:responsesapi-client-metadata context :additional-context {"source" {"kind" "untrusted" "value" "text"}}
                  :client-user-message-id "ui" :turn-trigger "user"
                  :output-schema false :model nil :effort "low" :summary "none" :cwd "relative"
@@ -77,7 +77,7 @@
       (is (= :ready (:phase (connection/snapshot conn)))))))
 (deftest oversized-context-releases-lease-and-permits-reuse
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           error (support/cause #(turn/start! conn ref "literal"
                                             {:responsesapi-client-metadata {"source" (apply str (repeat jsonl/frame-limit-bytes "x"))}}))]
       (is (= :write-too-large (:reason error)))
@@ -88,7 +88,7 @@
       (is (= :completed (:status (deref (:result (turn/start! conn ref "reuse" {:responsesapi-client-metadata {}})) 2000 ::stuck)))))))
 (deftest close-during-context-encoding-is-responsive-and-never-sends
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd) entered (promise) release (promise) original json/write-str]
+    (let [ref (support/create-experimental! conn cwd) entered (promise) release (promise) original json/write-str]
       (with-redefs [json/write-str (fn [value & args]
                                     (when (= "turn/start" (get value "method")) (deliver entered true) @release)
                                     (apply original value args))]

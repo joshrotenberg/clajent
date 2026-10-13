@@ -2067,3 +2067,22 @@ pure enum-null assertions pass without process reload. Full JVM/BB each
 paid/program/provider/model/tool/access test; latest native05:27Z. Earlier limits/failure
 records unchanged. Direct caller review only, independent provider review/Due finding
 unclaimed. Native provider/auth policy may ignore/forward/reject intent; no grant inference.
+
+
+## Managed experimental capability admission — checkpoint78
+
+Read0.162.0 trait/derive/official gate tests. Source-aligned detection8 direct markers+
+granular variant: Some(empty) requires opt-in, null/omission stable; schemas not scanned.
+Pre-lease/RPC/worker and final locked write checks; no auto-enable/reinitialize/fallback.
+Explicit synthetic opt-in added only where intended, stable helpers unchanged. Extra
+new test delimiter corrected before focused execution. Focused BB6tests/94assertions
+pass markers/false-null-absent cap no side effects/reuse/stable+null+legacy/true empty
+admission/closed readiness/encoding capability race no-write+RPC abandon+lease release.
+Initial full JVM/BB each498tests/10033assertions had1error: named-profile sandbox fixture
+missing opt-in; setup corrected, guard retained. Focused sandbox5tests/99assertions pass.
+Final full JVM/BB each **498 tests / 10,046 assertions**, zero failures/errors.
+Existing JVM nREPL narrow experimental/turn refresh/pure
+empty-null assertions pass without process reload. No paid/provider/model/tool/program
+probe; latest native05:27Z. Internal capability mutation is synthetic only, not a public
+reconfiguration API. Source guards not entitlement/effectiveness proof; previous limits/
+failure records unchanged. Direct caller review, no independent model review/Due claim.

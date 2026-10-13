@@ -2535,7 +2535,7 @@ no-effort assertions passed without process reload. Full JVM/BB each **486 tests
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed, raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, seventy-seventh checkpoint
+## Completed checkpoint — October 13, 2026, seventy-seventh checkpoint
 
 On native-turn-options/prior1bf307d, added nullable :cyber-access-program mapping with
 exact standard/daybreakBlue/daybreakRed strings/null/omission. No alias/default/model/
@@ -2575,23 +2575,58 @@ approval/descendant and original failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed, ignored raw/source traces excluded.
 
+## Current checkpoint — October 13, 2026, seventy-eighth checkpoint
+
+On native-turn-options/prior0fdb9b7, added internal.codex-experimental source-aligned
+first-feature detection and managed text preflight/write-admission checks. Read0.162.0
+ExperimentalApi trait/derive/official gate tests: Option::Some counts even empty map/
+vector/string, None/null stable, nested granular variant always experimental regardless
+flag values. Detection follows declaration order for8 direct markers plus granular,
+does not scan literal schemas and leaves stable/null/legacy fields unchanged. Missing/
+false opt-in fails before lease/RPC/write/worker with bounded indexed feature error;
+ready/closed checks explicit, captured feature rechecked under lock at send admission.
+No auto-enable/reinitialize/retry/fallback. Pure params remain capability-independent;
+queue/raw/thread contracts/public core/Malli unchanged.
+
+Added explicit create-experimental! synthetic helper, changed only experimental option
+fixtures to opt in. Default helper/stable cases keep prior initialization. Initial new
+test load had an extra closing delimiter, corrected before execution. Focused BB6tests/
+94assertions pass including native-order/empty/null/nested markers, three non-opted cap
+shapes/no side effects/peer reuse, stable/null/legacy, true opt-in, closed readiness and
+synthetic capability revocation during encoding/no write/RPC abandon/lease release/
+stable reuse. Initial full JVM/BB each498tests/10033assertions had1error from named-
+permissions sandbox fixture not yet opted in; corrected that fixture setup without
+weakening guard. Its focused5tests/99assertions pass. Final full JVM/BB each
+**498 tests / 10,046 assertions**, zero failures/errors.
+
+Existing JVM nREPL narrow experimental/turn refresh and empty-versus-null pure assertions
+pass without process namespace reload. Public release-tag source read only into ignored
+scratch. Due caller policy read; direct caller review/no delegation/A-B/independent
+provider review/Due finding claim. No paid/provider/model/program/tool run, latest
+native05:27Z. Normal initialize has immutable opt-in lifecycle; direct state mutation
+is test-only race evidence, not supported live capability update. Previous native
+runtime/parameter/approval/descendant/failure limitations remain explicit.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Harden known experimental turn-option admission before a live structured-answer probe.
-Read version-aligned ExperimentalApi derive/gate semantics (Option null versus present
-empty values, nested approval variants) rather than assuming from names. Add bounded
-local guard for only source-confirmed experimental fields on an explicitly opted-in
-owned ready connection, before lease/RPC/write/worker; do not auto-enable, reinitialize,
-retry or weaken error. Preserve pure params and existing stable/legacy/null behavior.
-Update affected synthetic option fixtures to explicitly request experimental capability
-where intended, while retaining non-experimental rejection/omission/null tests and
-closure/capability state checks. JVM/BB full checks; keep core/public/thread/Malli shared.
-Then design separately gated managed Codex structured-answer test with disposable
-no-edit/no-tool prompt, bounded waits/no retry and local JSON marker/schema validation;
-record requested/effective unknown settings and raw traces only ignored work/live-runs.
-No paid program or unrelated delegation. toolOutput stays explicit alternate-input
-boundary until separate named-input contract. Merge coherent green text-options milestone
-only after appropriate native validation; full runtime/permission/descendant scope remains.
+Design/add separately gated managed Codex structured-answer harness, fixture-test JVM/BB
+before one purposeful bounded native probe. Exact CLAJENT_LIVE_TESTS=1 opt-in, one fresh
+owned ephemeral disposable no-edit/no-tool thread/one explicit turn, bounded waits/no
+retry, approval never/reviewer user/read-only settings with no delegated/auto-review/
+program activity. Use supported outputSchema object requiring exact random marker and
+small typed value, then independently parse/validate scoped final answer (not ack or
+partial). Preserve requested schema/start params, actual matching thread/turn/completed
+terminal, effective model/usage/accounting unknown unless exposed, timeout/close/error
+honestly, child stopped and disposable cwd effects. Keep raw bounded diagnostics only
+ignored work/live-runs, document new group/bounds separately. Do not send fallback or
+repeat unchanged paid groups; standing authorization covers bounded runner test only.
+If native schema/provider rejects, preserve failure and investigate rather than weaken
+checker. Coherent green text-options milestone merge follows appropriate native
+validation; toolOutput stays explicit separate named-input boundary and broader runtime/
+permission/descendant scope remains. Core/public/thread/Malli unchanged.
 
 ## Ordered backlog
 

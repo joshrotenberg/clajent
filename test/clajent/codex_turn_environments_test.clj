@@ -46,7 +46,7 @@
              (support/cause #(turn/start! nil {:id thread-id} "literal" {key nil})))))))
 (deftest actual-wire-retains-environments-separate-from-root-prompt-and-reuses
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           opts [{:environments context :additional-context {"source" {"kind" "untrusted" "value" "text"}}
                  :responsesapi-client-metadata {"source" "ui"}
                  :collaboration-mode {"mode" "default" "settings" {"model" "nested"}}
@@ -78,7 +78,7 @@
       (is (= :ready (:phase (connection/snapshot conn)))))))
 (deftest oversized-environments-releases-lease-and-permits-reuse
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           error (support/cause #(turn/start! conn ref "literal"
                                             {:environments [{"environmentId" "local" "cwd" "/work"
                                                            "runtimeWorkspaceRoots" [(apply str (repeat jsonl/frame-limit-bytes "x"))]}]}))]
@@ -90,7 +90,7 @@
       (is (= :completed (:status (deref (:result (turn/start! conn ref "reuse" {:environments []})) 2000 ::stuck)))))))
 (deftest close-during-environment-encoding-is-responsive-and-never-sends
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd) entered (promise) release (promise) original json/write-str]
+    (let [ref (support/create-experimental! conn cwd) entered (promise) release (promise) original json/write-str]
       (with-redefs [json/write-str (fn [value & args]
                                     (when (= "turn/start" (get value "method")) (deliver entered true) @release)
                                     (apply original value args))]

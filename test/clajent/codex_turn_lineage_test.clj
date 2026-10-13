@@ -38,7 +38,7 @@
              (support/cause #(turn/start! nil {:id thread-id} "literal" {key nil})))))))
 (deftest actual-wire-keeps-requested-lineage-separate-from-root-identity
   (peer/with-peer [conn cwd {"turn_cases" [{"root_turn_id" "provider-root"}]}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           opts [{:parent-turn-id "turn-99" :root-turn-id "other-turn"
                  :client-user-message-id "ui" :turn-trigger "user"
                  :environments [] :collaboration-mode {"mode" "default" "settings" {"model" "nested"}}

@@ -5,6 +5,7 @@
             [clajent.internal.codex-policy :as policy]
             [clajent.internal.codex-path :as path]
             [clajent.internal.codex-metadata :as metadata]
+            [clajent.internal.codex-experimental :as experimental]
             [clajent.internal.data :as data]
             [clajent.internal.codex-queue :as queue]
             [clajent.internal.codex-approval :as approval]
@@ -115,12 +116,24 @@
                :native {:partial-text (:partial evidence) :event-count (:event-count evidence)}}
               (recur evidence nil))))))))))
 
+(defn- require-experimental! [conn feature]
+  ;; Caller holds the lock; initialize records an exact boolean opt-in.
+  (when feature
+    (let [s @(:state conn)]
+      (when (or (:closed? s) (not= :ready (:phase s)))
+        (throw (ex-info "Turn connection is not ready" {:kind :invalid-input :reason :connection-not-ready})))
+      (when-not (true? (:experimental-api? s))
+        (throw (ex-info "Experimental turn setting requires explicit capability"
+                        (merge (issue :invalid-input :experimental-api-required) feature)))))))
+
 (defn- launch!
   [conn thread method wire]
-  (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))]
+  (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))
+        feature (when (= method "turn/start") (experimental/turn-feature wire))]
     (when-not (and (map? thread) (= :codex (:provider thread)) (id/uuid-string? (:id thread))
                    (= conn-id (:connection-id thread)))
       (throw (ex-info "Owned thread required" {:kind :invalid-input})))
+    (locking (:lock conn) (require-experimental! conn feature))
     (when (= method "thread/queue/start")
       (locking (:lock conn) (queue/require-ready! conn thread)))
     (connection/claim-messages! conn owner)
@@ -130,6 +143,7 @@
                                             (when-not (identical? owner (:owner @(:consumer conn)))
                                               (throw (ex-info "Turn consumer changed"
                                                               (issue :invalid-input :turn-not-owned))))
+                                            (require-experimental! conn feature)
                                             (when (= method "thread/queue/start")
                                               (queue/require-ready! conn thread))))
             turn {:thread thread :connection conn :owner owner

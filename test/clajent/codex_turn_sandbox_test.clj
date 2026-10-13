@@ -57,7 +57,7 @@
                                                {:permissions "" :sandbox-policy {"type" "readOnly"}})))))))
 (deftest real-wire-retains-variants-null-omission-legacy-and-current-options
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           opts (concat (map #(hash-map :sandbox-policy %) policies)
                        [{:permissions "no-local-lookup λ" :sandbox-policy nil :approval-policy "never"
                          :approvals-reviewer "user" :cwd "relative" :service-tier "future"

@@ -45,7 +45,7 @@
              (support/cause #(turn/start! nil {:id thread-id} "literal" {key nil})))))))
 (deftest real-wire-preserves-granular-flags-reviewer-spelling-and-reuse
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           opts [{:approval-policy granular :approvals-reviewer "guardian_subagent" :output-schema false :summary "none"}
                 {:approval-policy "never" :approvals-reviewer "auto_review"}
                 {:approval-policy nil :approvals-reviewer nil} :legacy]

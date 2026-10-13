@@ -35,7 +35,7 @@
              (support/cause #(turn/start! nil {:id thread-id} "literal" {key []})))))))
 (deftest actual-child-wire-retains-selection-clearing-null-and-omitted-reuse
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           opts [{:runtime-workspace-roots selection :output-schema false :model nil :effort "low" :summary "none"
                  :cwd "relative" :service-tier "future" :service-tier-for-turn "default"
                  :approval-policy "never" :approvals-reviewer "user" :permissions nil
@@ -60,7 +60,7 @@
       (is (= :ready (:phase (connection/snapshot conn)))))))
 (deftest oversized-selection-releases-lease-and-allows-clearing-request
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd)
+    (let [ref (support/create-experimental! conn cwd)
           error (support/cause #(turn/start! conn ref "literal"
                                             {:runtime-workspace-roots [(str "/" (apply str (repeat jsonl/frame-limit-bytes "x")))]}))]
       (is (= :write-too-large (:reason error)))
@@ -71,7 +71,7 @@
       (is (= :completed (:status (deref (:result (turn/start! conn ref "reuse" {:runtime-workspace-roots []})) 2000 ::stuck)))))))
 (deftest close-during-selection-encoding-is-responsive-and-never-sends
   (peer/with-peer [conn cwd {}]
-    (let [ref (support/create! conn cwd) entered (promise) release (promise) original json/write-str]
+    (let [ref (support/create-experimental! conn cwd) entered (promise) release (promise) original json/write-str]
       (with-redefs [json/write-str (fn [value & args]
                                     (when (= "turn/start" (get value "method")) (deliver entered true) @release)
                                     (apply original value args))]
