@@ -1996,3 +1996,21 @@ Full JVM/BB each **470 tests / 9,656 assertions**, zero failures/errors.
 No failures/paid/native mode/model/tool/delegation probe, latest
 native05:27Z.18optional/2owned/7pending native fields; earlier limits/failures unchanged.
 Direct caller review only; independent provider review/Due finding unclaimed.
+
+
+## Managed environment vector — checkpoint74
+
+Read0.162.0 request helper/core ID validator/LegacyAppPathString and wrapper boundaries.
+Raw literal mapping preserves foreign path strings/order/roots/nested absence/null;
+known-ID/path interpretation/native defaults/dedup/byte validation are server-owned.
+Duplicate environment IDs reject locally; shape success does not establish absolute
+path acceptance or environment access. Initial alias fixture incorrectly targeted valid
+:environments keyword, producing1error on intentionally nil connection; corrected test.
+Final focused BB5tests/70assertions pass domains/malformed+duplicate pre-admission errors,
+actual nested combined/current+legacy/empty/null/omission wire/unchanged input+child cwd,
+oversize release+reuse and encoding-close/no-write/stopped child. Existing JVM nREPL
+narrow turn refresh/pure vector assertions passed without process reload. Full JVM/BB
+each **475 tests / 9,726 assertions**, zero failures/errors. No unresolved failures/paid/
+native environment/path/remote test; latest05:27Z.
+19optional/2owned/6pending fields; earlier limits/failure records unchanged. Direct caller
+review only; no independent provider review or Due finding claim.

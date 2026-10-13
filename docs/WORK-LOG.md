@@ -2395,7 +2395,7 @@ Prior native runtime/parameter/approval/descendant/failure limits unchanged.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed, raw traces/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, seventy-third checkpoint
+## Completed checkpoint — October 13, 2026, seventy-third checkpoint
 
 On native-turn-options/priorb061265, added nullable :collaboration-mode mapping of
 supported exact mode/settings JSON object. plan/default modes; required settings.model
@@ -2429,22 +2429,60 @@ parameter/approval/descendant/failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, seventy-fourth checkpoint
+
+On native-turn-options/priorfae9e62, added nullable :environments typed vector mapping.
+Supported plain entries require native environmentId/cwd strings with optional nullable
+runtimeWorkspaceRoots vector. NUL-free raw ID/path strings preserved exactly, including
+foreign/empty/relative text, entry order/root duplicates/null/[]/absence; no host path
+parsing/lookup/normalization/default insertion/cwd mutation. Duplicate environment IDs
+rejected before admission from native validation evidence; unknown IDs/path acceptance/
+cwd byte limits remain server-owned. Closed plain entry subset rejects records/missing/
+unknown/malformed fields; no universal native extension ban. Audit19optional/2owned/
+6pending out of27. Core/public/thread/Malli and controls/separate steer/queue unchanged.
+
+Read0.162.0 request_processors.rs resolve_turn_environment_requests, core environment
+selection validator and LegacyAppPathString source: raw string deserialization, then
+absolute POSIX/Windows conversion, interpreted root dedup, missing/null roots defaultcwd,
+known-ID/duplicate/byte validation. Relative/empty local path intent may fail native
+resolution; synthetic raw acceptance is not native path validity. Explicit environment
+lists own roots, first selection/order matters per schema, [] distinct from absence;
+top-level cwd affects native fallback and runtime roots are compatibility inputs for
+default environments. Read pinned Rust8af7cfb extras/Elixir5a886b5 exec cwd/add-dir boundary;
+refs unchanged. Sources fetched only into ignored scratch. Due caller policy read;
+direct caller review/no delegated model/A-B/independent review/Due finding claim. No
+paid/model/tool/native environment/remote execution; latest batch remains05:27Z.
+
+Initial focused run had1error because copied alias test treated valid :environments
+keyword as unsupported and reached its intentionally nil connection. Corrected test
+aliases without changing production mapping. Final focused BB5tests/70assertions pass:
+raw path/ID domains, malformed/duplicate-ID pre-admission errors, actual foreign path/
+root duplicates/order/combined settings/current+legacy/empty/null/omission nested wire,
+unchanged input/child cwd, oversize no-write/lease+RPC release/reuse and responsive
+encoding-close/no-write/stopped child. Existing JVM nREPL narrow turn refresh/pure Windows
+vector/root presence assertions passed without process reload. Full JVM/BB each
+**475 tests / 9,726 assertions**, zero failures/errors.
+No unresolved failures. Prior native/runtime/parameter/approval/descendant/failure
+limitations unchanged; Actions quota exhausted/local checks remain merge gate.
+
+Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed, raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :environments vector of supported plain TurnEnvironmentParams objects,
-reading version-aligned resolve_turn_environment_requests/environment-path schema and
-handler before constraints. Required environmentId/cwd strings; optional nullable
-runtimeWorkspaceRoots vector uses environment-native LegacyAppPathString, not necessarily
-local absolute-root shape. Preserve exact values/array order/null/[]/absence/optional
-nested roots without local lookup/path resolution/normalization/default insertion or
-access adoption claims. Inspect native duplicate/unknown-ID/path handling before
-inventing conflicts. Native omission uses sticky environments, [] disables access for
-this turn, first nonempty entry selects current environment; explicit environment roots
-own their selection and top-level runtimeWorkspaceRoots are compatibility input.
-Fixture-test supported domains/exact nested wire/current+legacy/pre-admission/frame-close
-checks JVM/BB. Keep core/public/thread/Malli unchanged; no paid pure mapping probe.
-Lineage/toolOutput/program/deprecated contracts and later gated locally validated
-structured-answer native probe remain separate work.
+Add nullable :parent-turn-id/:root-turn-id -> parentTurnId/rootTurnId exact caller
+attribution strings after reading native on_start/core lineage handling. Preserve
+absent/null/empty/exact NUL-free text under declared schema; do not invent UUID/pairing
+requirements or silently derive IDs from names. Native description: parent attributes
+work on behalf of another turn, user-direct work leaves it unset; root uses known chain
+root when available, omitted new starts become own root, both ignored on steering.
+This mapping does not authorize delegation or prove parent/ancestry; observed root
+completion must still use actual matching native IDs and connection-owned thread.
+Inspect any source validation before deciding local conflicts. Fixture-test exact wire/
+current+legacy/omission/pre-admission/root identity/foreign completion/closure JVM/BB.
+Core/public/thread/Malli unchanged; no paid pure mapping or unrelated delegation.
+Remaining toolOutput/program/deprecated contracts and later gated locally validated
+structured-answer native probe stay separate.
 
 ## Ordered backlog
 

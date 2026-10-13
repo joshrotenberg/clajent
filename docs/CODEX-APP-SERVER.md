@@ -776,16 +776,15 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers eighteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+covers nineteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
 serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
 disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId, turnTrigger and
-additionalContext, responsesapiClientMetadata and collaborationMode. threadId/input
-remain owned by the managed text API. The seven
+additionalContext, responsesapiClientMetadata, collaborationMode and environments.
+threadId/input remain owned by the managed text API. The six
 remaining native fields are rejected locally until their separate contracts are added:
 
 | Native fields | Required contract work |
 |---|---|
-| environments | typed environment selection; omitted, empty and nonempty behavior differ |
 | parentTurnId, rootTurnId | attribution/lineage ownership for delegated work; no fabricated ancestry |
 | toolOutput | a different input path, conflicts with nonempty text input; separate operation |
 | cyberAccessProgram | experimental authorized program intent; does not grant access |
@@ -1004,3 +1003,48 @@ wire with different top-level versus mode model/effort, legacy reuse/unchanged r
 input/no injected defaults, oversize lease/RPC release/reuse and responsive encoding-
 close/no-write/stopped child. No paid/native mode-effect/model/tool/delegation test;
 core/public/thread/Malli unchanged.
+
+
+## Typed turn environments
+
+Nullable `:environments` maps to environments as a vector of supported plain objects.
+Each entry requires native environmentId/cwd string keys, and optionally accepts
+runtimeWorkspaceRoots as nil or a vector of strings. IDs and paths must be NUL-free;
+strings are forwarded exactly, including empty or foreign-platform text. Entry order,
+root duplicates, optional absence, nil and [] remain exact. Duplicate environment IDs
+are rejected before admission, matching native validation. Unknown IDs are not looked
+up locally. Records/missing/wrong/extra keys and malformed values fail with bounded
+indexed errors; the closed entry shape is a local supported subset.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:environments [{"environmentId" "remote"
+                                   "cwd" "C:\\workspace"
+                                   "runtimeWorkspaceRoots" ["C:\\workspace"]}]})
+```
+
+LegacyAppPathString deserialization preserves raw strings; turn resolution later
+requires parseable absolute POSIX or Windows syntax. This mapper preserves request
+text rather than parsing with the caller's host filesystem. Relative/empty paths may
+pass the local raw-string boundary and then fail native resolution; no native path
+validity is claimed. The0.162.0 resolve_turn_environment_requests helper converts paths,
+deduplicates interpreted roots, defaults missing/null roots to cwd, and validates cwd
+byte limits/duplicate IDs/known environments. These are server operations, not locally
+simulated parsing/defaults/lookup. Root [] differs from omitted/null on the native path.
+
+The schema describes absent environments as using sticky environments, [] disabling
+access for this turn and the first nonempty entry as current environment. Native
+build_environment_override handles simultaneous cwd/runtime roots separately; explicit
+environment requests own their roots, top-level runtimeWorkspaceRoots is compatibility
+input for defaults, and fallback cwd can still be affected by top-level cwd. The client
+adds no invented conflicts, roots or changes to ProcessBuilder cwd. Requested selection
+is not proof of native environment startup, access grants, permissions or provider use.
+
+Pinned Rust8af7cfb uses generic turn extras; Elixir5a886b5 exec --cd/--add-dir are distinct
+transport settings, not an app-server environment vector. Reference files unchanged.
+JVM/BB synthetic children verify literal POSIX/Windows/UNC text/order/duplicate roots,
+empty/null/omitted/nested-root presence, mixed settings/current+legacy reuse, unchanged
+root prompt/actual child cwd, duplicate-ID/malformed rejection before admission and
+oversize/encoding-close no-write/release/reuse/stopped child. Fake peers intentionally
+accept raw relative text; this does not establish native path acceptance. No paid/native
+environment/path/remote execution probe; core/public/thread/Malli unchanged.

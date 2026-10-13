@@ -186,6 +186,22 @@
               (or (nil? effort) (and (string? effort) (seq effort) (not (str/includes? effort "\u0000"))))
               (or (nil? instructions) (string? instructions))))))
 
+(defn- environment-text? [x]
+  ;; Legacy environment paths may use a foreign convention; do not parse locally.
+  (and (string? x) (not (str/includes? x "\u0000"))))
+
+(defn- environments? [x]
+  (and (vector? x)
+       (every? (fn [entry]
+                 (and (map? entry) (not (record? entry))
+                      (every? #{"environmentId" "cwd" "runtimeWorkspaceRoots"} (keys entry))
+                      (environment-text? (get entry "environmentId"))
+                      (environment-text? (get entry "cwd"))
+                      (let [roots (get entry "runtimeWorkspaceRoots")]
+                        (or (nil? roots) (and (vector? roots) (every? environment-text? roots)))))) x)
+       ;; Native validation rejects duplicates; unknown IDs remain server-owned.
+       (= (count x) (count (distinct (map #(get % "environmentId") x))))))
+
 (defn params
   "Pure text turn/start mapping. Preserve nullable overrides and literal JSON
   outputSchema; native setting effects and schema semantics remain server-owned."
@@ -213,6 +229,7 @@
                                (and (vector? value)
                                     (every? #(and (string? %) (not (str/includes? % "\u0000"))) value)))
                            :responsesapi-client-metadata (or (nil? value) (metadata/client-metadata? value))
+                           :environments (or (nil? value) (environments? value))
                            :collaboration-mode (or (nil? value) (collaboration-mode? value))
                            :additional-context (or (nil? value) (additional-context? value))
                            :output-schema (data/json-data? value)
