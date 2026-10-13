@@ -4,8 +4,9 @@ This is an internal, fixture-validated transport under development, separate fro
 `codex exec`. Common CLI requests/native facades remain unchanged. A JVM native
 smoke now passed initialize, thread creation, one managed text turn and stopped-child
 cleanup. A JVM native steer/reuse probe now also passes active partial input, matched
-acknowledgment, exact steered final marker and same-thread/new-turn reuse. Interrupt/
-approval/queue actions remain unverified live. Installed
+acknowledgment, exact steered final marker and same-thread/new-turn reuse. A Babashka
+native interrupt probe now passes acknowledgment, matching interrupted terminal and
+new-turn reuse. Approval/queue actions remain unverified live. Installed
 0.162.0 schemas and Rust wrapper guide broader mappings; see LIVE-TESTS.md.
 
 ## Owned connection and request outcomes
@@ -168,8 +169,12 @@ Standing test authorization is available. A separately gated JVM text-steer/reus
 probe now verifies captured active turn, matched acknowledgment, scoped completed
 terminal with a fresh marker supplied only in the steering input, then same-thread
 marker reuse with a new turn ID. Both child cleanup and empty cwd passed. See
-LIVE-TESTS.md for actual IDs/settings and limits. Native interrupt and BB control
-coverage remain separate. Synthetic interruption events are fixtures, not live evidence.
+LIVE-TESTS.md for actual IDs/settings and limits. A separate Babashka probe now passes observed active partial, correlated interrupt
+acknowledgment, matching native/projected interrupted terminal and same-thread/new-turn
+marker reuse, followed by stopped-child/empty-cwd cleanup. Interrupt acknowledgment
+retains the captured target; the native response does not echo a turn ID. JVM native
+interrupt and BB steering coverage remain separate. Neither text probe proves tool
+termination or descendant containment. Synthetic events remain fixture evidence only.
 
 ## Explicit command approval responses
 

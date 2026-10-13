@@ -1592,3 +1592,30 @@ input, no retry, model/usage/cost unprojected/unknown. This native subset leaves
 control parity, interrupt/approvals/queues/descendants unverified. Prior one-shot Codex
 failure remains unexplained. Docs/source bundle and checkpoint on native-codex-controls
 (base/main3c8fa96) saved to private origin; no Actions usage or premature unified facade.
+
+
+## Babashka Codex native interruption and reuse — October 12, 2026
+
+Separate gated two-turn-start probe captures observed active partial/thread/turn ID,
+checks local write and correlated RPC ack separately, requires matching root native
+and projected interrupted terminal before same-thread/distinct-turn marker reuse.
+A completed/failed terminal after ack fails without reuse; early completion is
+not-exercised, preserving its original settled result in local failure diagnostics.
+No retry/queue/start fallback or host cleanup relabeled native interruption. Shared
+bounded Codex harness waits/prompt do not change the public or production interface.
+
+Seven new synthetic tests/56assertions cover those boundaries and wrong reuse marker.
+Fixture terminal_status override preserves defaults. Focused BB13/102 passed; final
+JVM/BB each **395 tests / 8,498 assertions**, zero failures/errors. Both disabled
+entrypoints skip; existing JVM nREPL load/disabled gate passed without process reload.
+No observed failures this chunk, prior fixture log-race correction remains green.
+Caller direct reference/implementation review, no Due/delegated/other-provider review.
+
+New targeted BB native04:05Z passed1test/18assertions, two turn starts/no retry: active
+partial, written/correlated ack/captured target, matching root interrupted terminal,
+same-thread/new-turn exact marker completion, stopped child/empty cwd. LIVE-TESTS.md
+records IDs/settings. Native model/usage/cost unknown. Evidence is limited to BB text
+interrupt/reuse; JVM interrupt, BB steer, approvals, queue consumption, full settings
+and descendant cleanup remain separate. Earlier Codex failure remains unexplained.
+Commit/private push and local-green Codex controls milestone merge/main push, followed
+by native-codex-queues branch; merge tree matches tested tree, no Actions usage.

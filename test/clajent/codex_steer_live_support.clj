@@ -16,18 +16,22 @@
   (str "Stop the previous counting task. Your final answer must be exactly " marker
        ". Do not use tools, read or modify files, access the network, or delegate."))
 
-(defn- await! [value timeout]
+(defn await!
+  "Bounded harness promise wait; never retries or changes native state."
+  [value timeout]
   (let [r (deref value timeout ::timeout)]
     (when (= ::timeout r) (throw (ex-info "Codex steer wait expired" {:kind :harness-timeout})))
     r))
-(defn- await-active! [op timeout]
+(defn await-active!
+  "Observe an unfinished managed Codex turn with root partial text before control."
+  [op timeout]
   (let [deadline (+ (System/nanoTime) (* timeout 1000000))]
     (loop []
       (dotimes [_ 64] (turn/next-message! op 0))
       (let [s (turn/snapshot op)]
         (cond
           (realized? (:result op))
-          (throw (ex-info "Turn finished before steer" {:kind :not-exercised :reason :turn-already-finished}))
+          (throw (ex-info "Turn finished before control" {:kind :not-exercised :reason :turn-already-finished}))
           (and (= :running (:phase s)) (seq (:turn-id s)) (seq (:text-preview s))) s
           (>= (System/nanoTime) deadline)
           (throw (ex-info "No active Codex partial observed" {:kind :harness-timeout :reason :no-active-partial}))

@@ -310,7 +310,7 @@ for line in sys.stdin:
         else:
             emit({"id": frame["id"], "result": response})
             if case.get("complete_after_ack", False):
-                finish_active()
+                finish_active(case.get("terminal_status"))
     elif method == "fixture/complete":
         emit({"id": frame["id"], "result": {}})
         finish_active(frame.get("params", {}).get("status"))
