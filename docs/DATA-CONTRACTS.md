@@ -257,3 +257,12 @@ Optional compiled shape/explainer cases reject removed operation, wrong format/s
 validation. No native validator changes or production dependency; report descriptors remain unchanged.
 
 Current optional capability/report shape and explainer parity: JVM/BB8tests725assertions passed.
+
+
+Named structured-work checking reuses existing structured-turn-result plain descriptor and work
+nil-pass/Spec-compatible output then acceptance machinery. No new fact descriptor/Malli dependency/
+native causality validator. Original input/report/exact decoded nil/false data retained, callbacks
+skipped for noncompleted/nondecoded/no-checks. Optional schema root intent checked with shared
+object-or-boolean predicate before callbacks, not a generic schema validator or provider adoption
+proof. New checker errors omit exception messages/data and bound class label; legacy diagnostics
+unchanged. Optional report/capability8tests725assertions baseline unchanged, no schema change/repeat.

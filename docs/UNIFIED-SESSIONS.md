@@ -655,3 +655,12 @@ intent and schema-validation not-performed. No default/negotiation/current state
 Synthetic public roots prove original promises, exact false data, retained reports after reuse/close,
 text coexistence, local Codex decode error without root rewrite, invalid pre-wait intent/no sends and
 legacy one-shot compatibility. This promotion has no new live efficacy evidence; work remains text-only.
+
+
+Structured work checking now has its own work/check-structured-session entrypoint over the plain
+structured report, using exact decoded value and original input/report in shared existing nil-pass
+output-then-acceptance machinery. Shape/schema-root policy checks precede callbacks; no schema
+validator/native adoption/matching/capability changes. Pending/noncompleted/local decode errors are
+not evaluated; local rejection/error remains separate from native root success. Text/legacy APIs
+retain accepted domains and diagnostics. Structured exception messages/data omitted, kind/bounded
+class retained; caller functions ordinary host code. Preparation still separate; see STRUCTURED-WORK.

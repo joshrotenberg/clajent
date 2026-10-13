@@ -2,6 +2,7 @@
   "Optional work definitions and local checks. Functions are ordinary host code,
   never a sandbox or an interpreted contract language."
   (:require [clajent.internal.request :as request]
+            [clajent.internal.data :as data]
             [clajent.internal.session-data :as session-data]
             [clajent.internal.turn-request :as turn-request]
             [clojure.string :as str]))
@@ -154,6 +155,28 @@
     (turn-request/validate-envelope! prepared)
     {:work-id (:id spec) :request prepared}))
 
+(defn- check-output-value [spec input execution-result value]
+  (let [base {:work-id (:id spec) :checks []}
+        output-check (get-in spec [:output :check])
+        acceptance-check (:accept spec)
+        output-result (when output-check (perform-check :output output-check value))
+        checks (cond-> [] output-result (conj output-result))]
+    (if (and output-result (not= :passed (:status output-result)))
+      (cond-> (assoc base :status (:status output-result) :checks checks)
+        (= :error (:status output-result))
+        (assoc :stage :output :error (:error output-result)))
+      (let [acceptance-result (when acceptance-check
+                                (perform-check :acceptance acceptance-check
+                                               {:input input :result execution-result :value value}))
+            checks (cond-> checks acceptance-result (conj acceptance-result))]
+        (cond-> (assoc base :status (if (and acceptance-result
+                                             (not= :passed (:status acceptance-result)))
+                                      (:status acceptance-result)
+                                      :accepted)
+                       :checks checks)
+          (= :error (:status acceptance-result))
+          (assoc :stage :acceptance :error (:error acceptance-result)))))))
+
 (defn- check-value [spec input execution-result structured? value-key]
   (let [base {:work-id (:id spec) :checks []}
         output-check (get-in spec [:output :check])
@@ -170,25 +193,7 @@
       (not (or output-check acceptance-check))
       (assoc base :status :not-evaluated :reason :no-checks)
 
-      :else
-      (let [value (get execution-result value-key)
-            output-result (when output-check (perform-check :output output-check value))
-            checks (cond-> [] output-result (conj output-result))]
-        (if (and output-result (not= :passed (:status output-result)))
-          (cond-> (assoc base :status (:status output-result) :checks checks)
-            (= :error (:status output-result))
-            (assoc :stage :output :error (:error output-result)))
-          (let [acceptance-result (when acceptance-check
-                                    (perform-check :acceptance acceptance-check
-                                                   {:input input :result execution-result :value value}))
-                checks (cond-> checks acceptance-result (conj acceptance-result))]
-            (cond-> (assoc base :status (if (and acceptance-result
-                                                 (not= :passed (:status acceptance-result)))
-                                          (:status acceptance-result)
-                                          :accepted)
-                           :checks checks)
-              (= :error (:status acceptance-result))
-              (assoc :stage :acceptance :error (:error acceptance-result)))))))))
+      :else (check-output-value spec input execution-result (get execution-result value-key)))))
 
 (defn check
   "Return a separate local contract report without changing the execution result.
@@ -220,3 +225,47 @@
     (fail! "Structured managed work needs a separate output contract"
            {:kind :invalid-request :stage :check :reason :structured-session-output-unsupported}))
   (check-value spec input session-result false :answer))
+
+(defn- bounded-check-errors [report]
+  ;; New structured reports omit arbitrary caller exception messages/data. Legacy
+  ;; work reports retain their existing diagnostic behavior.
+  (let [sanitize (fn [error]
+                   (if (= :checker-exception (:kind error))
+                     (cond-> {:kind :checker-exception}
+                       (:class error) (assoc :class (subs (:class error) 0 (min 240 (count (:class error))))))
+                     error))]
+    (cond-> (update report :checks
+                    #(mapv (fn [check] (cond-> check (:error check) (update :error sanitize))) %))
+      (:error report) (update :error sanitize))))
+
+(defn check-structured-session
+  "Check a plain await-structured-turn report, without waiting or parsing text.
+  Shared report shape and any declared work JSON schema root validate before host
+  callbacks. Schema may be absent or object/boolean intent; no schema validation,
+  matching to requested native schema, adoption or grant is inferred.
+  Only settled completed decoded output is checked, preserving exact nil/false data.
+  Output then acceptance share nil-pass semantics; acceptance receives original
+  input/report/value. Pending/noncompleted/decode-error/no-checks skip callbacks.
+  Separate local report never rewrites the root or output. Caller functions are
+  ordinary host code, not sandboxed/pure; exception messages/data are omitted."
+  [spec input structured-result]
+  (validate-spec! spec)
+  (session-data/validate! session-data/structured-turn-result structured-result)
+  (when (and (contains? (:output spec) :json-schema)
+             (not (data/json-schema? (get-in spec [:output :json-schema]))))
+    (fail! "Structured work schema intent must be object or boolean JSON data"
+           {:kind :invalid-work :stage :check :key :output/json-schema :reason :invalid-value}))
+  (let [base {:work-id (:id spec) :checks []}]
+    (cond
+      (or (not= :settled (:status structured-result))
+          (not= :completed (get-in structured-result [:root :status])))
+      (assoc base :status :not-evaluated :reason :execution-not-completed)
+
+      (not= :decoded (get-in structured-result [:output :status]))
+      (assoc base :status :not-evaluated :reason :structured-output-not-decoded)
+
+      (not (or (get-in spec [:output :check]) (:accept spec)))
+      (assoc base :status :not-evaluated :reason :no-checks)
+
+      :else (bounded-check-errors
+             (check-output-value spec input structured-result (get-in structured-result [:output :data]))))))

@@ -3,8 +3,8 @@
 The internal `clajent.internal.structured-request/plan` inspects schema-stage intent
 without any provider activity. It does not open a session, render a prompt, send a
 request, extract output or run a JSON Schema validator. Existing text-work preparation
-and checking still explicitly reject schema intent. This is not a public structured
-work API or an executable managed turn request.
+and checking still explicitly reject schema intent. This planner is not an executable managed turn request. The separately named public
+structured result checker below does not add structured preparation.
 
 ```clojure
 (structured/plan {:provider :codex :output-schema false})
@@ -32,7 +32,7 @@ semantic JSON Schema verification. Local shape success is not provider schema ad
 
 | Managed transport | Current client schema stage | Intent outcome | Current output boundary |
 | --- | --- | --- | --- |
-| Codex app-server | turn/start literal outputSchema | planned fragment | Explicit whole JSON document from matching completed final answer with trailing data rejection; work checking pending |
+| Codex app-server | turn/start literal outputSchema | planned fragment | Explicit whole JSON document from matching completed final answer with trailing data rejection; caller-owned work checking implemented below |
 | Claude duplex | launch-time encoded --json-schema | planned opening fragment | Scoped terminal structured_output with presence preserved; native requested structured projection implemented; common text waiter stays text-only |
 
 A Codex fragment must later be combined with an owned session's request and pass its
@@ -78,7 +78,7 @@ argv; the schema-only intent planner itself still does no encoding. Opening crea
 same owned process as before, not a native structured turn or observed session. Claude turn
 options remain unsupported, so the opening option cannot mutate an active turn. Tests verify
 synthetic exact argv, no user input from opening and stopped direct-child cleanup, not native
-schema effects or structured-only completion. Structured extraction/checking remains pending.
+schema effects or structured-only completion. The separate public waiter/checker below does not make this opening fixture a native efficacy probe.
 
 
 ## Native Claude structured terminal projection
@@ -142,3 +142,41 @@ Static capabilities now list await-structured-turn as implemented and expose pro
 structured-result format/schema stage/required object-or-boolean intent/schema-validation not-performed.
 This is implemented client scope, not current admission, native schema effectiveness or model/grant
 support. Public promotion adds no worker/promise copies, schema mutation or automatic work conversion.
+
+
+## Local structured work checking
+
+`work/check-structured-session` takes `[work-definition original-input structured-report]`.
+It validates the existing closed structured-turn-result authority before callbacks and checks only
+settled, completed, decoded data. Exact nil/false/scalars/arrays/objects/string data is preserved;
+JSON-looking strings are never parsed. Acceptance gets {:input original-input :result original-report
+:value exact-data}; no current session, newer identity or fabricated root status is substituted.
+Output checking precedes acceptance with existing nil-pass semantics. Non-nil finite plain EDN
+problems reject, exceptions/malformed/infinite returns error. Rejection never changes the native
+completed root or output. Pending/noncompleted skip as execution-not-completed; local decode errors
+skip as structured-output-not-decoded; no-checks skip. Input checking and rendering are not rerun.
+
+```clojure
+(require '[clajent.work :as work])
+(work/check-structured-session
+ {:id :local/flag :prompt (constantly "unused at checking")
+  :output {:check #(when-not (boolean? %) {:expected :boolean})}}
+ original-input structured-report)
+;; Separate {:work-id :local/flag :status :accepted :checks [...]}
+```
+
+Schema policy: an optional work output :json-schema is supported object-or-boolean JSON intent,
+validated with the existing shared root predicate before any callbacks, including skipped reports.
+Explicit null/string/array/resource/nonfinite/malformed roots reject. Absence is allowed. This does
+not compare work intent to the requested native schema, run a generic JSONSchema validator, insert
+constraints into prompts, prove native schema adherence or make false schema automatically reject.
+Caller output/acceptance functions are the explicit local validation authority. Shape checking is
+not independently established native completion, ownership, permission or grant evidence.
+
+Caller checkers remain ordinary host code and may deliberately perform caller-authorized I/O; no
+sandbox/purity guarantee. The library adds no launch/wait/parse/write/worker/control/retry. New
+structured checker exception reports omit arbitrary message/data and retain kind plus a bounded
+240-code-unit class label. Malformed-return diagnostics remain fixed/bounded; finite caller problem
+data retains existing work semantics/traversal budget. Legacy text/one-shot checker diagnostics,
+ordering and prepared schema domains are unchanged. Structured preparation/native efficacy probes
+and independent review remain separate before complete milestone integration.

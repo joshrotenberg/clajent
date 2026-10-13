@@ -3971,24 +3971,57 @@ No primary REPL/resources/artifacts touched, paid activity unchanged16:08Z. Loca
 bundle current bytes/CRC verified, excludes apps/private/raw/build; primary outputs unchanged.
 Direct diff/contract checks, not independent review; full structured milestone not merge-ready.
 
+## Current checkpoint — October 13, 2026, one hundred and eleventh checkpoint
+
+Public work/check-structured-session validates shared closed structured report before callbacks,
+uses only settled completed decoded exact JSON value and original input/report context in shared
+nil-pass output/acceptance machinery. Native root/result/identity separate from local accepted/
+rejected/error/not-evaluated work report; pending/noncompleted/decode error/no checks skip. Optional
+work JSON schema absent or shared object/boolean JSON root intent; explicit null/wrong shape rejects
+before callbacks even on skipped reports, no generic validator/native schema matching/adoption.
+Legacy text/oneshot behavior preserved by extracted shared callback helper and deferred value lookup.
+New structured exception reports omit message/data, retain kind/bounded240class; legacy diagnostics
+unchanged. Caller functions ordinary host code/no sandbox-purity guarantee; no parse/render/input
+rerun/wait/native calls/workers/control/retry/dependency/new fact descriptor. Six fixtures308assertions
+cover20 provider-values/pointer input-report-data/null-false/JSON-looking literals/nil-pass/rejection/
+error/infinite returns/bounded exception/shape-resource-record/schema errors/skip/no-check/Spec/
+legacy parity/two actual public synthetic roots/local rejection/no sends/stopped children. Source
+helper and test missing delimiters fixed before assertions. Focused BB34tests793assertions then
+new-only6/308 passed zero failures/errors; full/app results below when complete. Optional8/725
+shape baseline unchanged/no new descriptors or redundant repeat. Policy read/direct work; no Due
+runtime/worker/A-B/empirical finding/independent review, review pending before complete candidate.
+No paid/primary REPL/artifact/app source/build/serve/trial operations. Library branch only, milestone
+open/not merge-ready, known Git metadata issue unrepaired/not rechecked, Actions local gate retained.
+
+
+Final library JVM/Babashka each644tests13941assertions passed zero failures/errors/exit0.
+Dashboard direct JVM63tests407assertions passed/exit0; app source still byte-identical to imported
+mainba5f3e0, no app build/serve/browser/product-state claim. Optional report/capability8tests725
+assertions prior baseline unchanged/no new shape or repeat. Library-only fresh runtimes, primary
+nREPL/evidence/artifacts untouched/no paid activity. Curated174-file local library bundle current
+bytes/CRC verified/excludes apps/private/raw/build; primary outputs unchanged. Verified checkpoint
+private branch push only, preparation/native efficacy/independent review pending/not merge-ready.
+
 ## Next bounded checkpoint
 
-One pure structured-work result checking slice before preparation or native probes: inspect existing
-work/check-session and shared structured-turn-result authority. Define separately named public checker
-accepting explicit structured report, exact decoded JSON value and original input/report context;
-reuse existing nil-pass output/acceptance checker order without altering text/legacy work APIs. Validate
-closed report before callbacks, skip pending/noncompleted/local decode errors and preserve exact
-nil/false/scalars/arrays/objects/identity/native root vs local output. Do not parse text, rerun input/
-render callbacks, turn schema into implicit local validator or treat decoding as schema acceptance.
-Caller checkers ordinary host code, no sandbox/purity/provider authority claim. Explicit schema-policy
-boundary must be documented before callbacks; no generic JSONSchema dependency or automatic schema
-lookup/validation. Fixture-test accepted/rejected/error/not-evaluated and bounded malformed reports/
-callback return errors, exact original preservation/no native effects/legacy text+oneshot compatibility
-JVM/BB, shared optional parity only if needed. Preparation provider opening-vs-turn ownership separately;
-purposeful gated native schema probes and independent Due review before complete candidate integration.
-No paid call for pure checker. Primary/app/storage/runtime owned by coordinator, first product loop
-independent, no3/3 replay/primary REPL/artifact writes. Preserve prior evidence/failures/local Actions
-merge gate/Git metadata issue/raw privacy. Report readiness here without cross-thread messaging.
+One pure named structured-work preparation slice: inspect work/prepare-session/schema intent planner
+and shared provider option ownership. Design explicit provider/schema stage fragments separately
+from executable common turn envelope; work owns prompt and declared supported schema, optional
+provider-native options retain exact omission/null/false and reject conflicting schema override
+before callbacks. Claude schema belongs opening, never existing handle mutation/reopen/per-turn
+container. Codex schema belongs turn/start on actual owned session later; no caller IDs/provider/
+cwd/metadata/work-id injected into closed turn request. Reuse input/render/schema/option authorities,
+plain closed option container before callbacks, local provenance separate; not negotiated/current
+readiness/delivery/native schema compliance. Text/legacy preparation/checking unchanged. No file/
+JSON text parse/config lookup/IO/launch/write/worker/control/retry/implicit generic validation.
+Fixture-test exact schema-prompt-options/absence-false/input checker and render errors/invalid before
+callbacks/provider ownership/current native turn-plan compatibility/no effects JVM/BB and optional
+parity only if new shared descriptor. Then coherent workflow example, purposeful separately gated
+native schema effectiveness/local-validation probes and independent Due review before reporting
+complete integration candidate. No paid calls for pure preparation, app product loop independent.
+Primary/main/app/restarts/trial3/3/storage/evidence/nREPL remain coordinator-owned; report readiness
+here with no inferred cross-thread message authority. Preserve native limits/prior failures/local
+Actions gate/Git metadata/raw privacy. Product memory/one-off result persistence outside library scope.
 
 ## Ordered backlog
 

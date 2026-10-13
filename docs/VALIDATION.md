@@ -3254,3 +3254,26 @@ app source byte-identical to imported mainba5f3e0, no build/serve/browser/runnin
 No primary REPL/resources/artifacts touched, paid activity unchanged16:08Z. Local173-file portable
 bundle current bytes/CRC verified, excludes apps/private/raw/build; primary outputs unchanged.
 Direct diff/contract checks, not independent review; full structured milestone not merge-ready.
+
+
+## Structured work result checking — library slice October 13, 2026
+
+Six new fixtures308assertions for named checker/shared report authority/exact decoded values/original
+context/nil-pass output-acceptance/local rejection-error/skip states/schema intent/Spec/legacy parity/
+real synthetic public roots/no added sends/stopped children. Shared work callback helper extracted
+without altering legacy conditional lookup/domains/order/diagnostics. New structured exceptions
+omit raw messages/data, retain bounded class/kind; callback finite EDN problems retain old semantics.
+Source/helper and test missing delimiters fixed before assertions; focused BB34/793 then6/308 pass
+zero failures/errors. Full library/dashboard results below. Optional8/725 descriptor baseline
+unchanged; no new schema/dependency or repeat. No paid/provider activity/primary REPL/app source/
+serve/build/browser/trial/primary artifact operations. Direct caller work/Due policy read/no runtime/
+worker/A-B/empirical findings, independent review pending. Milestone not merge-ready; preparation/
+native efficacy still separate, primary integration owned by coordinator.
+
+Final library JVM/Babashka each644tests13941assertions passed zero failures/errors/exit0.
+Dashboard direct JVM63tests407assertions passed/exit0; app source still byte-identical to imported
+mainba5f3e0, no app build/serve/browser/product-state claim. Optional report/capability8tests725
+assertions prior baseline unchanged/no new shape or repeat. Library-only fresh runtimes, primary
+nREPL/evidence/artifacts untouched/no paid activity. Curated174-file local library bundle current
+bytes/CRC verified/excludes apps/private/raw/build; primary outputs unchanged. Verified checkpoint
+private branch push only, preparation/native efficacy/independent review pending/not merge-ready.

@@ -125,6 +125,13 @@ not-evaluated. Completed `:answer` is checked exactly, while noncompleted/pendin
 skip checks. Acceptance receives the original managed result and input. Structured work
 is a separate boundary: this text entrypoint does not parse JSON-looking answers.
 
+Structured results have a separately named local checker:
+`(work/check-structured-session work-definition input structured-report)`, where the report
+comes from `session/await-structured-turn`. It checks exact decoded data with the same nil-pass
+output/acceptance ordering; pending, noncompleted and local decode errors skip callbacks.
+Optional schema intent does not run a generic validator or prove native adherence. See
+[structured work contracts](docs/STRUCTURED-WORK.md). Structured preparation remains separate.
+
 The runnable [managed text-work example](examples/clajent/managed_work.clj) prints only
 prepared intent by default:
 
