@@ -571,3 +571,9 @@ occurs. An explicit Claude `:fallback-model` delegates fallback to the native CL
 Smallest next experiment: use this REPL against another fixed diff and add one
 caller-owned acceptance check against observable evidence. Keep execution status,
 local contract outcome, and human review quality as separate observations.
+
+Native queue validation now covers BB automatic idle consumption and JVM sole-item
+mid-turn enqueue/interruption/explicit selected consumption. Final answer markers,
+matching terminals and fresh empty queue pages are checked separately from receipts.
+See [live test limits and evidence](docs/LIVE-TESTS.md); queue mutations, multiple-item
+selection and remaining runtime coverage stay separate.

@@ -3,6 +3,12 @@
  :tasks
  {test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
+  test:live:codex:queue:control {:doc "Opt-in mid-turn queue/interrupt/selected start: at most two starts and one interrupt."
+                                :task (apply (requiring-resolve 'clajent.codex-queue-control-runner/-main) *command-line-args*)}
+  test:live:codex:queue:observe {:doc "Opt-in automatic queue-turn observation: one submission, no explicit start."
+                                :task (apply (requiring-resolve 'clajent.codex-queue-observe-runner/-main) *command-line-args*)}
+  test:live:codex:queue {:doc "Opt-in owned idle queue consumption: one submission and at most one selected start."
+                        :task (apply (requiring-resolve 'clajent.codex-queue-live-test-runner/-main) *command-line-args*)}
   test:live:codex:interrupt {:doc "Opt-in Codex native interrupt/settlement/reuse: at most two turn starts."
                             :task (apply (requiring-resolve 'clajent.codex-interrupt-live-test-runner/-main) *command-line-args*)}
   test:live:codex:steer {:doc "Opt-in Codex steer/reuse: at most two turn starts and one steering input."
