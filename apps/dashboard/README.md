@@ -39,5 +39,5 @@ Based on the Electric v3 starter (MIT-0, retained in LICENSE). Electric itself
 has its own upstream license. This app owns JVM/browser dependencies; the root
 library remains usable from JVM Clojure and Babashka without Electric.
 
-The first deterministic code-work helper is documented in [CODE-WORK.md](CODE-WORK.md).
-It prepares/retains candidates and runs named checks with exact-source evidence; it is not connected to agent execution or the UI yet.
+The deterministic code-work sequence is documented in [CODE-WORK.md](CODE-WORK.md).
+Worker/check/review coordination and explicit acceptance are fixture-tested; the serialized server runtime and UI are next. No live self-development trial has run.

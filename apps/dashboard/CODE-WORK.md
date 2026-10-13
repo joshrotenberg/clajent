@@ -92,6 +92,53 @@ escaped processes. Checks must be finite commands that do not start background
 services. Evidence records this limited cleanup coverage. Worktree isolation is
 not an operating-system sandbox or an authorization to run arbitrary repositories.
 
-Next: connect one public Clajent worker, the check runner, other-provider review,
-UI and explicit acceptance. The old document trial stays independent. No code
-worker, live self-development result or acceptance UI has been verified yet.
+## One code-work sequence
+
+`lab.code-work/run!` now connects preparation, one fresh worker, candidate capture,
+retention, caller checks, one opposite-provider review, and local review validation.
+It writes a private `work.edn` plus raw result/check artifacts in a new run directory
+outside the source checkout. Its successful terminal state is `:ready`, awaiting a
+separate decision. There is no automatic retry, scheduler or resume.
+
+The public Clajent starter is disabled by default. An authorized product caller must
+set `:live-authorized? true`; fixture tests inject `:start` and a command catalog.
+Records distinguish `:live` from `:injected` execution. The declared per-task budget
+is one worker call (ten minutes) and one review call (five minutes), plus the named
+check deadlines. No cost cap is claimed. The review prompt includes acceptance,
+exact base/tree/commit, actual check facts and the full diff, limited to 64 KiB.
+Oversized diffs stop for inspection rather than sending an incomplete review.
+
+Claude workers get file-reading/editing tools with native `acceptEdits`, no Bash,
+Agent or MCP tools. Codex workers get native workspace-write with no approvals,
+network access or native agents enabled. Those policies are not equivalent OS
+sandboxes. Reviewer prompts request no tools; Claude tools are disabled and Codex
+uses native read-only permissions. The app still inherits the host/provider setup.
+These invocation plans are fixture-tested, not live-provider-verified in this slice.
+
+The caller must serialize admission and supply a `:handle` atom. `:on-state` publishes
+saved stage transitions; `:stopped?` prevents starting subsequent stages. Stop does
+not interrupt a running check command. The caller may cancel an owned turn through
+public Clajent APIs, then wait for `run!` to return. If cancellation/waiting throws,
+the coordinator retains the unsettled handle and records `:interrupted`; admission
+must stay closed until that handle is settled. `read-work` marks records left in
+running phases as interrupted without changing the file or replaying a turn.
+
+```clojure
+(require '[lab.code-work :as work])
+;; After the coordinator has returned :ready and all writers have stopped:
+(work/decide! run-directory :accept) ; production catalog rechecked
+;; Or explicitly decline a ready / changes-needed result:
+(work/decide! run-directory :reject)
+```
+
+Acceptance revalidates source, checks, matching review, and the clean pinned target.
+It creates `refs/clajent/accepted/<candidate-id>` and saves that identity. It never
+moves the running checkout or merges a branch. Unknown persistence/Git outcomes
+remain unknown with the intended ref recorded, and cannot be retried automatically.
+Manual integration must recheck the target again before merge/restart.
+
+Verified so far: deterministic fake-provider sequences, actual disposable Git
+changes/checks, acceptance/rejection and recovery paths. Next: the serialized
+server runtime and task/status/diff/check/review UI, rehearsed with injected
+providers and clearly marked fixture results before a separate bounded live task.
+The old paused document trial stays independent.

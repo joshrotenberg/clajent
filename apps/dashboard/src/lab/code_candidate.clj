@@ -214,3 +214,20 @@
   (prepare! (merge (:task candidate)
                    {:repository (:repository candidate) :base (:commit retained)
                     :directory directory})))
+
+
+(defn accept-ref!
+  "Record acceptance under a local ref only. Does not merge, update a branch or
+  restart the app. Caller must first validate checks and review, with all writers
+  stopped. Reject an advanced/dirty source target; integration must check again."
+  [candidate retained]
+  (assert-retained! candidate retained)
+  (let [repository (:repository candidate)
+        target {:directory repository :base (:base candidate)
+                :git-dir (git-text repository "rev-parse" "--absolute-git-dir")
+                :task (:task candidate)}
+        ref (str/replace-first (:ref retained) "refs/clajent/candidates/" "refs/clajent/accepted/")]
+    (when-not (= :unchanged (:status (capture! target)))
+      (fail! :dirty-target "Target has local changes; acceptance requires a clean pinned base." {}))
+    (git repository {} "update-ref" ref (:commit retained) (apply str (repeat (count (:commit retained)) "0")))
+    {:ref ref :commit (:commit retained) :base (:base retained) :tree (:tree retained)}))

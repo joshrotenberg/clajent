@@ -8,7 +8,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "Current candidate-check slice remains next. Reuse existing execution/state/artifacts for one-offs; no new live trial or Custode migration triggered."},
+  "Current code-work runtime/UI slice remains next; one-off outcomes reuse existing execution and persistence later."},
  :purpose
  "Use the Electric dashboard to develop its own frontend and the Clajent library, starting with one reviewable code change at a time.",
  :layout
@@ -66,7 +66,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Candidate capture, retention and caller-run check evidence verified in the development worktree. One public worker/review and task/result UI next; see work-log.edn.",
+ "Worker/check/review/explicit acceptance sequence verified with injected providers. Serialized server admission and Electric task/result UI next; see work-log.edn.",
  :review
  {:via :due,
   :provider :claude,
@@ -109,7 +109,7 @@
    :fixture-first
    "Deterministically rehearse success, failed check, disallowed changed path, stale base, interruption and rejection without live providers. A separate checkout is not itself a security sandbox.",
    :implemented-slice
-   "Pinned candidate checkout, actual source-tree/diff/path capture, retained commit/ref, fixed caller check catalog, bounded command logs/deadlines, fresh verification checkout and stale evidence rejection, with deterministic fixtures. No provider/UI wiring or acceptance yet.",
+   "Candidate capture/retention, caller checks and a synchronous public-Clajent worker/opposite-review coordinator, exact review validation and explicit local-ref acceptance/rejection, verified with injected fake providers. No UI/runtime admission or live product execution yet.",
    :integration
    "Acceptance pins the candidate and base revisions, rechecks current target state and rejects stale/dirty/conflicting application rather than overwriting work. Retain rejected or failed candidates. Define the exact accept operation before implementing its button.",
    :verification
