@@ -3165,3 +3165,25 @@ switch/merge/restart). Relevant combined checks and exact merge evidence recorde
 milestone still not merge-ready; common structured extraction/work integration/native effectiveness/
 review pending. Product code loop may use one-shot APIs independently. Preserve original paused3/3
 trial and primary evidence. Last paid16:08Z/native limits/Git fetch issue/Actions local gate retained.
+
+
+## Library integration checkpoint — October 13
+
+Native checkpoint ca48ade preserved, then no-ff main-to-library merge dd51dad incorporated
+coordinated mainba5f3e07bb2c63d07037868f11841deb731b6434 without conflicts. apps/dashboard,
+bb.edn, AGENTS.md and DEVELOPMENT.md exactly match imported main; no dashboard source edits.
+Combined portable suites JVM/BB each630tests13237assertions pass zero failures/errors; optional
+JVM/BB7tests665assertions pass (BB uses JVM-resolved classpath to avoid denied home cache write).
+Dashboard wrapper test command returned0 and63tests407assertions pass, then printed sandbox-denied
+sysctl cleanup-hook warning. Direct underlying app JVM test rerun63/407 passes cleanly/exit0,
+not a code/provider failure or product restart. No Electric rebuild needed for byte-identical
+imported frontend; no claim of new browser/runtime verification. Python fixture compile/diff pass.
+No primary nREPL/model/provider/product trial activity. Main/runtime controlled by integration
+session; old paused exhausted3/3 state/evidence untouched. Current library branch still not full
+structured milestone merge-ready: native slice verified, common structured API/work/native probe/
+independent review pending. Product one-shot code loop remains independent.
+
+Library-local curated bundle includes portable src/test/examples/root docs and instructions,
+excludes dashboard app/runtime/private archives/raw evidence/build output. Primary ignored outputs
+remain untouched. README/root tasks describe full Clajent; use Git for full product source. Specific
+branch push saves combined checkpoint; no switch/merge/restart or push of primary main by this session.

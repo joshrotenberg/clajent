@@ -58,7 +58,7 @@ bb review:fixture /absolute/temporary/artifact-directory
 The test runner includes pure request/work/parser cases, actual Python fixture
 processes, and explicit portable handle tests. The toolbox adds pinned Git
 context and explicit artifact checks. Test fixtures never launch Claude or Codex.
-Both complete test runs passed **624 tests / 13,027 assertions**, zero failures or
+Both complete test runs passed **630 tests / 13,237 assertions**, zero failures or
 errors. All four toolbox tasks were exercised through their real `bb.edn` entry
 points. A separate worker discovered the tasks with `bb tasks`, ran the synthetic
 fixture, and recollected identical findings in another invocation. This is task
