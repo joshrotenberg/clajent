@@ -1,7 +1,12 @@
 (ns clajent.malli-example-test
   (:require [clojure.test :refer :all]
             [clajent.malli-example :as example]
-            [clajent.work :as work]))
+            [clajent.work :as work]
+            [clajent.internal.session-request :as session]
+            [clajent.internal.session-data :as session-data]
+            [clajent.session-data-test :as fact-fixtures]
+            [clajent.internal.turn-request :as turn-request]
+            [malli.core :as m]))
 
 (def settings {:provider :claude :cwd "/tmp"})
 (def valid-result {:status :completed :data {"revision" "abc" "answer" "Reviewed"}})
@@ -27,6 +32,88 @@
       (is (= :output (get-in report [:checks 0 :kind])))
       (is (seq (get-in report [:checks 0 :problems :problems])))))
   (is (= :not-evaluated (:status (work/check example/work-definition {} {:status :failed})))))
+
+
+(defrecord Opening [provider cwd])
+(deftest managed-envelope-schema-parity-without-parallel-native-validation
+  (let [validate (m/validator session/envelope-schema)
+        check (example/checker session/envelope-schema)
+        values [{:provider :claude :cwd "/does-not-have-to-exist/../literal"}
+                {:provider :codex :cwd "/tmp" :provider-options {}}
+                {:provider :codex :cwd "/tmp" :provider-options {:ephemeral false :config {"literal" nil}}}
+                {:provider :claude :cwd "/tmp" :provider-options {:model nil}}
+                {:provider :codex :cwd "/tmp" :initialization {:params {} :timeout-ms 1}}
+                {:provider :claude :cwd "/tmp" :initialization {:params {} :timeout-ms Integer/MAX_VALUE}}
+                {:provider :codex :cwd "/tmp" :initialization {:params {"clientInfo" {"name" "x" "version" "1"} "capabilities" nil} :timeout-ms 123}}
+                {:provider :codex :cwd "/tmp" :initialization nil}
+                {:provider :codex :cwd "/tmp" :initialization {}}
+                {:provider :codex :cwd "/tmp" :initialization {:params {} :timeout-ms false}}
+                {:provider :codex :cwd "/tmp" :initialization {:params nil :timeout-ms 1}}
+                {:provider :codex :cwd "/tmp" :initialization {:params {} :timeout-ms 1 :extra false}}
+                {:provider :claude :cwd "/tmp" :binary " ./missing --literal "}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms 1}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms Integer/MAX_VALUE :binary "~/literal"}
+                {:provider :claude :cwd "/tmp" :thread-timeout-ms 1}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms nil}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms 0}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms (inc (bigint Integer/MAX_VALUE))}
+                {:provider :claude :cwd "/tmp" :binary nil}
+                {:provider :claude :cwd "/tmp" :binary "\u0000"}
+                {:provider :claude :cwd "/tmp" :binary "  "}
+                nil {} (->Opening :claude "/tmp")
+                {:provider "claude" :cwd "/tmp"} {:provider :claude :cwd "relative"}
+                {:provider :claude :cwd "/a\u0000b"} {:provider :claude :cwd "/tmp" :provider-options nil}
+                {:provider :claude :cwd "/tmp" :prompt "unknown-opening-key"}]]
+    (doseq [value values]
+      (let [valid? (try (session/validate-envelope! value) true (catch clojure.lang.ExceptionInfo _ false))
+            problems (check value)]
+        (is (= valid? (validate value)))
+        (is (= valid? (nil? problems)))
+        (when problems
+          (is (not (contains? problems :value)))
+          (is (every? #(not (contains? % :schema)) (:problems problems))))))
+    ;; Shape allows a plain map; existing native authority rejects its model semantics.
+    (is (true? (validate {:provider :claude :cwd "/tmp" :provider-options {:model nil}})))
+    (is (= [:provider-options :model]
+           (try (session/plan {:provider :claude :cwd "/tmp" :provider-options {:model nil}})
+                (catch clojure.lang.ExceptionInfo e (:path (ex-data e))))))))
+
+(deftest plain-session-fact-schema-and-explainer-parity
+  (doseq [[spec value expected?] fact-fixtures/cases]
+    (let [validate (m/validator (:schema spec))
+          check (example/checker (:schema spec))
+          problems (check value)]
+      (is (= expected? (nil? ((session-data/checker spec) value))))
+      (is (= expected? (validate value)))
+      (is (= expected? (nil? problems)))
+      (when problems
+        (is (every? #(not (contains? % :schema)) (:problems problems)))
+        (is (not (contains? problems :value)))))))
+
+(deftest managed-turn-envelope-shape-and-native-semantics-stay-separate
+  (let [validate (m/validator turn-request/envelope-schema)
+        check (example/checker turn-request/envelope-schema)
+        values [{:prompt "λ\n$(literal)"} {:prompt "literal" :provider-options {}}
+                {:prompt "literal" :provider-options {:output-schema false :permissions nil}}
+                {:prompt "literal" :provider-options {:future "shape-only"}}
+                nil {} (->Opening :claude "/tmp")
+                {:prompt nil} {:prompt false} {:prompt "  "} {:prompt "x\u0000y"}
+                {:prompt "literal" :provider-options nil} {:prompt "literal" :provider-options []}
+                {:prompt "literal" :provider-options (->Opening :claude "/tmp")}
+                {:prompt "literal" :thread-id "caller"} {:prompt "literal" :provider :codex}
+                {:prompt "literal" :input []}]]
+    (doseq [value values]
+      (let [valid? (try (turn-request/validate-envelope! value) true (catch clojure.lang.ExceptionInfo _ false))
+            problems (check value)]
+        (is (= valid? (validate value)))
+        (is (= valid? (nil? problems)))
+        (when problems
+          (is (not (contains? problems :value)))
+          (is (every? #(not (contains? % :schema)) (:problems problems))))))
+    (is (validate {:prompt "literal" :provider-options {}}))
+    (is (= :unsupported-provider-option
+           (try (turn-request/native-plan :claude nil {:prompt "literal" :provider-options {}})
+                (catch clojure.lang.ExceptionInfo e (:reason (ex-data e))))))))
 
 (defn -main [& _]
   (let [r (run-tests 'clajent.malli-example-test)]

@@ -1,0 +1,384 @@
+# Managed-session contract work
+
+Opening request inspection is internal and pure: `clajent.internal.session-request/plan`.
+Existing public one-shot `clajent.core/plan`, `start!`, `run!`, `snapshot` and host
+`cancel!` retain their current contracts. An internal owned opener/closer now sits in
+`clajent.internal.session`; public session/turn contracts are still being developed.
+
+```clojure
+(require '[clajent.internal.session-request :as session])
+(session/plan {:provider :codex
+               :cwd "/tmp"
+               :provider-options {:ephemeral false
+                                  :config {"future_extension" [false nil "literal"]}}})
+```
+
+The closed ordinary-map envelope requires `:provider` (`:claude` or `:codex`) and an
+absolute, nonblank, NUL-free `:cwd` string. Optional `:provider-options` must be an
+ordinary map; absent and empty remain distinct in the retained request. Explicit nil,
+records, wrong provider types and unknown opening fields reject without coercion.
+Cwd is lexical host-path validation only: it is not resolved, normalized, checked for
+existence, created or read. Real launch still requires an existing directory.
+
+Provider options have an explicit stage boundary:
+
+| Provider | Transport | Option authority/stage | Planned process |
+| --- | --- | --- | --- |
+| Claude | `:claude-duplex` | Existing `claude-duplex/argv`, spawn-time typed options | `claude` plus pinned stream-json args |
+| Codex | `:codex-app-server` | Existing `codex-thread/params`, typed thread/start options | `codex app-server --listen stdio://` |
+
+Common cwd is explicitly mapped to process cwd and Codex thread/start cwd. Native
+`:binary`, `:cwd` and `:argv` overrides inside provider options reject as owned fields.
+The pure plan uses provider-named binaries when :binary is absent. The internal opener
+executes initialization/thread creation and native filesystem admission as described below. It
+injects no model/approval/persistence/effort/capability settings. Thread option false
+values and designated string-keyed JSON config extension data retain native types and
+presence. Claude launch options keep their existing typed/conflict validation. Unsupported
+turn-only fields do not become opening options just because another transport accepts them.
+
+The returned plan contains `:status :planned`, the exact original `:request`, provider/
+transport, a process description and `:native-options` with `:stage :launch` or
+`:thread-start`. It contains no observed session, connection ID or initialized/ready
+fact. This pins a local implementation path, not a runtime capability negotiation or
+native setting-adoption proof. Explicit native interrupt and host termination remain
+separate operations; Claude steering/queues are not invented by this envelope.
+
+Codex accepts an optional explicit initialization intent:
+
+```clojure
+{:provider :codex :cwd "/tmp"
+ :initialization {:params {"clientInfo" {"name" "clajent" "version" "0.0"}
+                           "capabilities" {"experimentalApi" false}}
+                  :timeout-ms 2000}}
+```
+
+`:initialization` is a closed ordinary map requiring ordinary-map `:params` and
+`:timeout-ms` (an integer from 1 through Integer/MAX_VALUE). Absence keeps the earlier
+plan unchanged and inserts no initializer or wait. Explicit nil rejects. Claude rejects
+this Codex-only container. A successful plan retains exact params/wait under
+`:initialization` with `:stage :initialize`; it neither executes a handshake nor reports
+capabilities/ready state. No capability is automatically enabled.
+
+`codex-initialize/validate!` is the single pure native input authority, also called by
+`codex-connection/initialize!` before phase mutation/RPC/write. It preserves the existing
+direct-native domains/errors: clientInfo name/version strings (including empty/NUL),
+capabilities omitted/null/map, experimentalApi omitted or exact boolean, and unknown
+native extension fields. Explicit nil experimentalApi remains invalid. Direct-native
+map records remain accepted; the common outer params container requires an ordinary map.
+Native extension data remains opaque: this input check does not prove JSON encodability,
+server schema compatibility or capability negotiation. Serialization/server validation
+still apply when a caller executes the native transport. Requested capability values do
+not become negotiated facts during planning.
+
+Optional top-level `:binary` selects one exact nonblank NUL-free command string. It
+is preserved as the process executable, without lookup, path normalization, shell
+splitting, home expansion or reading an executable. Relative/absolute command names,
+spaces and literal punctuation are permitted; a string containing command-like words
+is still one executable name. Omission uses the provider name. Explicit nil/false,
+blank strings and NUL reject. Provider-options binary/argv/cwd overrides remain owned,
+and selecting a binary never changes the pinned protocol arguments or native options.
+
+Optional `:thread-timeout-ms` is Codex-only and uses the same bounded integer domain
+as initialization waits. It appears beside thread-start params as `:native-options`
+`:timeout-ms`, never inside the RPC params. It limits the opener's local wait on the projected
+thread creation result, separately from `:initialization :timeout-ms`. Existing native
+thread/start still returns distinct write/reply/result promises and has no added wait or
+retry. A timeout is not evidence of remote cancellation or absence of thread effects.
+
+`open-plan` checks complete setup intent before opening: Codex requires both explicit
+initialization and a thread wait. It returns the same planned description, without a
+ready/executable-availability fact. `plan` keeps partial inspection compatible when
+setup fields are absent. Claude needs no Codex setup intent and rejects supplied Codex
+waits/initialization. Filesystem admission, encoding/server acceptance, bounded cleanup
+and process ownership belong to execution; this check performs none of them.
+
+```clojure
+(session/open-plan
+ {:provider :codex :cwd "/tmp" :binary "./codex-wrapper"
+  :initialization {:params {"clientInfo" {"name" "clajent" "version" "0.0"}}
+                   :timeout-ms 2000}
+  :thread-timeout-ms 3000})
+```
+
+The internal `session/open!` takes an opening request and an explicit cleanup wait:
+
+```clojure
+(require '[clajent.internal.session :as managed])
+(let [opened (managed/open! {:provider :claude :cwd "/tmp"
+                             :provider-options {:tools []}} 5000)]
+  (when (= :opened (:status opened))
+    (try
+      ;; Use the owned handle in later managed operations.
+      (:opening-facts opened)
+      (finally (managed/close! (:handle opened))))))
+```
+
+Invalid cleanup budgets/incomplete request intent throw bounded local input errors
+before launch. Native existing-directory admission and executable launch still apply.
+Setup execution failures return `:status :failed`, `:stage :launch/:initialize/:thread-start`,
+a small error summary and `:cleanup`; no raw native message/data/stderr, request or handle
+appears in that failure result. Numeric RPC codes are retained only within signed32-bit
+bounds. Unsupported native kind/reason values become local fallbacks rather than leaking
+exception data. No retry/fallback/turn/tool response is issued.
+
+Claude opening establishes local owned-process state only. It neither waits for/adopts a
+native session init event nor drains/answers startup requests. Codex opening performs the
+exact native handshake, starts one owned thread and waits on its projected result using
+the independent thread budget. Success returns `:status :opened`, an opaque internal
+`:handle` and `:opening-facts`. Connection ID/PID/phase/closed-admission/alive/exit-code are observations of
+native managed state at setup completion; they are not perpetual liveness guarantees.
+Codex facts additionally report initialization completed and the created thread's actual
+UUID/connection owner. Creation is not model turn completion, persistence or effective
+model/policy adoption. Claude facts include no invented observed session/thread.
+
+The handle holds native resources internally and is not a serialized public session
+reference or an authorization boundary. Callers must close successful handles explicitly.
+`close!` closes local admission and uses the cleanup budget supplied to `open!` to await
+native direct-child supervisor settlement. It is repeatable: `:closed` confirms the settled
+child is stopped; `:timeout`, `:incomplete` (settled but still alive), or `:failed` remains
+explicit. A close is host termination, not native turn interruption or descendant proof.
+Setup failure performs the same cleanup when a native connection was returned. Before
+an owned handle exists, known native input/launch refusal reports `:not-started`; an
+unexpected exception reports cleanup `:unavailable`, without claiming no process effects.
+Remote thread/init effects can remain after timeout/closure. Cleanup waits bound local
+waiting on settlement, not arbitrary scheduler/lock latency or total native execution.
+
+`session/snapshot` returns current plain bounded managed state under the native
+connection lock. It does not poll/drain events, send protocol frames, create workers,
+bind a queued init event or mutate the connection. Opening facts stay unchanged when
+current state later closes. `:connection` includes native `:phase`, `:closed?` admission,
+`:alive?`, nullable `:exit-code` and a nullable sanitized `:close-error`, plus owned
+connection UUID/PID. Close cause uses the shared bounded error whitelist; raw native
+messages/data/stderr are omitted. Closing admission
+can be true while the cached managed state still says the direct child is alive;
+only settled cleanup confirms stopped-child state.
+
+```clojure
+{:provider :claude :transport :claude-duplex
+ :connection {:connection-id "019b1e96-6935-7a02-a61e-325504b0b832"
+              :pid 42 :phase :ready :closed? false :alive? true :exit-code nil :close-error nil}
+ :identity {:requested-id nil :observed {:status :unknown}}}
+```
+
+Identity is explicit: `:requested-id` is the exact caller-selected Claude session/resume
+UUID, or nil; it never supplies an observed ID. Codex `:observed` is `:known` after the
+acknowledged thread creation, with `:kind :thread` and `:source :thread-start`. Claude
+remains `:unknown` until existing native managed-turn code binds the observed session
+init; then `:kind :session`/`:source :managed-init` and the exact ID are retained. Known
+observations carry their native connection owner. They remain historical observations
+after close, not a live remote session, ancestry or persistence guarantee. Local turn
+indices are not exposed as invented common native IDs.
+
+The shared observation limit is 1024 UTF-16 string code units. A longer native ID remains
+valid in its native transport and is not truncated/coerced: snapshot returns
+`{:status :withheld :reason :identity-too-large :observed-length n}`. Invalid identity
+text is likewise withheld explicitly. Requested UUID domains and native identity
+validation stay unchanged. No request/config/prompt/stderr/raw resource appears in the
+snapshot. Wrong handle types reject before native reads; opaque handles remain internal,
+and are not an authorization or serialization boundary.
+
+`session-data` defines the shared closed ordinary-map connection/opening/snapshot/
+cleanup shapes. The same descriptors/predicates supply a pure nil-pass checker,
+shape validation with bounded first path/reason, and optional Malli schemas. Original
+values and opaque keys are omitted from diagnostics. Runtime output checks guard plain
+opening/cleanup/snapshot projections; core has no Malli dependency. Shape acceptance
+alone proves neither provider/state consistency nor thread/session ownership, correlation,
+remote readiness or completion; existing native admission/observation logic owns those
+semantics. Schemas contain local predicates and are not a portable JSON Schema export.
+
+`session/turn-plan` reads one opaque owned handle plus a closed plain turn request.
+Required `:prompt` is an exact nonblank NUL-free string; optional `:provider-options`
+is a plain map. Nil/records/unknown top-level keys reject. Caller thread/session/connection
+IDs and raw input cannot replace the context stored in the handle.
+
+```clojure
+;; With an existing Codex handle:
+(managed/turn-plan handle
+                   {:prompt "Return a small answer"
+                    :provider-options {:model nil :summary "none"
+                                       :output-schema false}})
+```
+
+Claude currently has no typed per-turn option container: even a supplied empty map
+rejects rather than being ignored. Its native intent is `{:stage :text-turn :prompt ...}`,
+leaving input-envelope construction to the authoritative native starter. Codex uses the
+existing 24-field `codex-turn/params` authority with the actual owned thread UUID, returning
+`:stage :turn-start` and exact params. Omission/null/false/literal JSON and native conflicts
+remain unchanged; no model/policy/effort defaults, capability enablement or prompt-system
+injection. Native metadata attribution does not replace acknowledged native identity or
+authorize delegation. Output-schema mapping is intent, not provider semantic support.
+
+The returned `:status :planned` includes exact original request, provider/transport,
+connection ID and native intent; no new turn/session ID, acknowledgment or delivery fact.
+Typed mapping occurs outside the connection lock. Under that lock, planning checks the
+current owned thread, shared message availability, existing read-only Claude control/
+raw-write handover guards, or Codex source-aligned experimental opt-in. Experimental
+null/omission stays stable; present empty/false granular data uses native feature markers.
+Native guards now reuse extracted pure authorities with unchanged accepted domains/errors.
+
+Planning performs no stream claim, RPC registration, input/write, worker, queue/steer
+fallback, counter increment or session-init adoption. It observes current availability,
+not a reservation or a complete future write-admission guarantee. Native execution must
+recheck ownership/state/admission before writing; they can change after planning. The internal native turn adapter below now executes this intent; normalized result/
+event/control facades remain separate. Shape validation
+and optional Malli schema come from common descriptors; native option semantics remain
+in their typed authority. Native input/state error paths are bounded/prefixed by
+`:provider-options` or `:session`; opaque/oversized keys become `:unknown-key`, raw values/
+exception payloads are omitted and feature markers are bounded. Wrong handles reject before
+native reads or request validation. Existing public one-shot/native APIs retain behavior.
+
+`session/start-turn!` now starts once through the native starter after `turn-plan`
+preflight and returns an opaque internal `OwnedTurn`. Claude uses its native two-argument
+starter. Codex preserves legacy three-argument calls when provider-options are absent and
+uses four arguments only when that container is explicitly present. Actual starters still
+validate ownership, availability, experimental state and write admission; preflight is not
+a reservation. Closure/capability changes after preflight reject without turn input.
+No retry, queue/steer fallback, implicit turn timeout or automatic termination is added.
+
+```clojure
+(let [op (managed/start-turn! handle {:prompt "Return a small answer"})
+      native (:native (managed/turn-signals op))]
+  (deref (:result native) 5000 ::still-running))
+```
+
+`turn-signals` reads an owned operation without creating a worker or consuming events.
+It returns provider/transport and an explicitly `:native` container of original promises:
+
+| Provider | Native signals | Meaning |
+| --- | --- | --- |
+| Claude | `:written`, `:session-context`, `:result` | Local flush, observed session context, scoped native root result |
+| Codex | `:written`, `:start-ack`, `:observed-turn`, `:result` | Local flush, RPC acknowledgment, validated observed start identity or failure, scoped native root result |
+
+These are the same native promises, not copied/projected values or newly manufactured
+receipts. Claude context is not a native turn-start acknowledgment. Codex acknowledgment/
+observed start is not terminal completion. Waiting with a timeout leaves the operation
+running; it neither cancels nor retries. Native root statuses/errors/evidence remain unchanged
+under this explicit native view, including partial text on failed/interrupted roots.
+Plain terminal results are now available below; event streams/control methods and serialized
+public operation references remain later contracts. Do not serialize handles or native promise/resource objects.
+
+Preflight invalid/busy/closed input throws bounded existing diagnostics before native start.
+Known synchronous native input/admission failures are also bounded/prefixed; native oversized
+frames report `:write-too-large` without sending input or retaining prompt in error data.
+A native failed start can advance local bookkeeping (Claude's local index, for example),
+so no generic rollback or provider turn-ID inference is claimed. Explicit later caller reuse
+is distinct from automatic retry. Unexpected synchronous native failure reports a sanitized
+transport/classification/stage with `:native-effects :unknown`; it does not expose native
+exception messages/payloads/resources or infer no effects. The caller still owns the session
+and can close it explicitly. No operation handle is fabricated on these failures.
+
+Error data contains bounded indexed paths/reasons, with native paths prefixed by
+`:provider-options` and opaque/oversized native keys replaced by `:unknown-key`. It
+omits original values, bulk unknown-key lists and native exception payloads. Original
+request/config remains in a successful plan for caller inspection, not diagnostic output.
+
+`envelope-schema` is optional Malli shape data derived from the envelope descriptors and
+shared predicates. Core has no Malli runtime dependency. The optional pilot proves shape/
+explainer parity; it does not duplicate native option validation or export a portable
+JSON Schema for arbitrary predicates. Native semantic/state/identity validation remains
+in existing authorities. Spec-compatible nil-pass work checkers remain unchanged.
+
+Source reference: clean Due commit `76d33d410319d860425a2dd3609863a4ba5ca565`,
+`src/request.rs`, `src/contracts.rs`, `schemas/run-request.schema.json`. Useful design
+boundaries are a closed request shape, omission/null distinctions, shape validation
+separate from merged semantic validation, and offline contract inspection. Due's partial
+profile/CLI overlays, nullable defaults, relative cwd, effort enum and native-args surface
+are not copied into this managed-session contract. This was read-only source inspection;
+no Due execution, worker review, A/B trial or runtime interoperability is claimed.
+
+
+`session/await-turn` waits only on the operation's original native result promise. The explicit
+budget bounds local waiting, with `{:status :pending :wait-status :expired ...}` when it
+expires. That outcome does not cancel, retry, terminate, or imply native failure. Repeated
+waits can later return the terminal result. Written/context/start signals cannot satisfy it.
+
+```clojure
+(let [turn (managed/start-turn! handle {:prompt "Return a small answer"})
+      result (managed/await-turn turn 5000)]
+  (when (= :completed (:status result)) (:answer result)))
+```
+
+The plain terminal contract includes provider/transport/status/identity/answer/partial-text/
+error. Completed roots require an exact string answer and nil error. Other native terminal
+statuses (`:failed`, `:interrupted`, `:closed`) require nil answer; native output is retained
+as partial/error text, never promoted to success. Missing final answers remain native failure.
+Raw evidence and provider-reported usage/cost/settings stay in the native signal view; no
+common normalized accounting fields or effective generation identity are manufactured.
+Answer/partial data remains exact under native transport limits, not truncated for diagnostics.
+
+Identity uses the result's historical observation, never current next-turn state or requested
+IDs. Observed session/thread source and owner remain explicit. Codex has bounded actual
+native-turn-id/source start-ack; Claude has nullable local-turn-index, not a native turn ID.
+Absent IDs are unknown, oversized IDs withheld under the1024-code-unit rule without altering
+native domains. A completed old result remains stable during later reuse. Error summaries
+retain bounded kind/reason/transport and optional signed32 RPC code, omitting native payloads.
+Malformed native result data raises a bounded contract error instead of invented completion.
+
+`session-data/turn-result` defines shared closed plain predicates, nil-pass checker, runtime
+projection validation and optional Malli shape. Shape validation is not provider correlation,
+ancestry/authority/liveness/persistence proof; those native semantics are unchanged. Handles
+and raw native evidence are excluded. Common controls/events and public promotion remain open.
+
+
+`session/interrupt!` accepts only the opaque owned turn and invokes its native interrupt
+once with the original native operation and owning connection. It returns an opaque control,
+not terminal settlement, causal interruption proof or host termination. Native active-turn,
+ownership, handover and write-admission guards remain unchanged. No caller identity, retry,
+steer/queue fallback, implicit wait or session restart is added.
+
+```clojure
+(let [control (managed/interrupt! turn)
+      receipt (deref (get-in (managed/control-signals control)
+                            [:native :acknowledgment]) 5000 ::pending)
+      root (managed/await-turn turn 5000)]
+  {:native-receipt receipt :root root})
+```
+
+`control-signals` exposes provider/transport/action interrupt plus explicitly native original
+`:written`, `:reply` and `:acknowledgment` promises. The acknowledgment promise can resolve
+acknowledged, failed or closed; it is never the root result. Raw native identity/error/evidence
+is provider-scoped. Native Claude root interruption evidence is an error terminal, not a
+Codex-style interrupted status/cause. Failed control receipt need not fail/settle the root.
+
+Late acknowledgment retains the original request and turn scope. Claude pending/uncertain
+controls conservatively block reuse until native handover permits it; Codex native receipts
+can settle independently after a root has completed and a later turn begins. The wrapper does
+not unify these temporal contracts. Settled/preack targets reject before control writing;
+settlement during serialization still triggers native admission rechecks. Wrong handles reject
+before native calls; shared diagnostics omit payloads and prefix known errors with `:turn`.
+Unexpected synchronous failure retains sanitized stage/classification/native-effects unknown,
+with caller still owning the session. No automatic close/retry or inferred absent effects.
+
+Control handles/promises/raw native receipts remain outside plain fact serialization. The bounded common receipt/wait contract is described below; event/capability/public
+promotion work remains separate.
+
+
+`session/await-control` waits on the original native projected control receipt with an
+explicit integer1..Integer/MAX_VALUE budget. It returns acknowledged/failed/closed, or
+pending/wait-status expired. Neither written/raw replies nor root completion satisfy it.
+A receipt never establishes native interruption causality, tool termination or permission.
+
+```clojure
+(let [control (managed/interrupt! turn)
+      receipt (managed/await-control control 5000)
+      root (managed/await-turn turn 5000)]
+  {:receipt receipt :root root})
+```
+
+Plain receipts contain provider/transport/action/status/request-id/identity/error. Request
+IDs preserve exact strings or signed64 integers under source native-control; absent IDs are
+unknown, oversized/invalid values withheld, never coerced to a universal UUID/control ID.
+This is a bounded shared observation domain, not a change to native request ID acceptance.
+Claude identity/local index comes from the historical receipt; Codex thread identity is the
+original native operation's immutable creation observation, and turn ID comes from the
+receipt. Mutable current/next-turn state never fills missing fields. An acknowledged receipt
+requires nil error; failed/closed errors are sanitized with known reasons and optional RPC
+code. Raw native evidence remains available via control-signals. Malformed native receipt
+raises bounded contract errors. Closed predicates/runtime validation/optional Malli share one
+authority; shapes do not duplicate native temporal/correlation/authority validation.
+
+The separately opted-in common smoke group uses common opening/start/await-turn/snapshot/
+close for one fresh toy turn per provider. Native starter wrappers capture diagnostics only,
+without bypassing common execution/admission. Bounded side observations detect unexpected
+tool/control activity; detection cannot undo an action and does not prove universal inactivity.
+This group validates completed random-marker roots and cleanup, not live interrupt receipts.

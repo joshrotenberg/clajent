@@ -2801,7 +2801,7 @@ unexplained initial one-shot Codex failure unchanged. Latest native11:03Z, no un
 continuation repeat before about12:03Z; prior native group windows remain separate.
 Docs/reference/source bundle refreshed; raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, eighty-third checkpoint
+## Completed checkpoint — October 13, 2026, eighty-third checkpoint
 
 On native-runtime-parity/prior358cae5, hardened Claude control acceptance and retained
 success/failure evidence. The older harness admitted any scoped terminal after an ack;
@@ -2845,30 +2845,453 @@ Core scoped native text-control/recall baseline now has JVM/BB evidence; remaini
 runtime/full parameter effects/native approvals/descendants/structured-JVM/toolOutput
 limits remain explicit in coverage matrix. Due policy read/direct caller work; no Due
 delegation/A-B/independent provider review or invented finding. Local checks gate merge,
-Actions quota unchanged. Save/private push checkpoint, coherent native-runtime-parity
-merge commit/private main push, then prepare unified-session-contracts. Earlier failed
+Actions quota unchanged. Checkpointb08d643 privately pushed; native-runtime-parity merged with --no-ff as
+e4d8872 and private main pushed. Merged tree exactly matches the tested checkpoint.
+Active next unified-session-contracts branch created/tracked/pushed frome4d8872. Earlier failed
 idle-selected queue assumption and unexplained initial one-shot Codex failure retained.
 Latest native11:19Z; no unchanged Claude control repeat before about12:19Z or recall
 before12:03Z. Docs/reference/source bundle refreshed; raw/source scratch excluded.
 
+## Checkpoint — October 13, 2026, eighty-fourth checkpoint
+
+On unified-session-contracts/prior0bd0e36, added internal.session-request pure opening
+envelope/plan. Closed plain request requires provider keyword and lexical absolute
+NUL-free/nonblank cwd; optional plain provider-options rejects explicit nil/records.
+Retain exact request/presence/false/literal native config, no filesystem existence/read/
+normalization/creation/binary lookup/provider launch/worker/write. Native option stage
+is explicit: Claude spawn via existing duplex/argv authority, Codex thread/start via
+existing thread/params. Common cwd owns process and Codex thread cwd; provider-options
+binary/cwd/argv overrides reject. Pinned process command uses provider-named binaries;
+no model/policy/persistence/experimental defaults or native capability-adoption claim.
+Status planned contains no session/connection/ready fact. Current public core one-shot/
+host cancel/native controls unchanged; no common opener yet.
+
+Envelope descriptors provide shared predicates/optional Malli schema data. Default
+planner validation and optional compiled Malli shape/explainer match; native semantics
+stay in existing typed authorities, no new production dependency/parallel native rules.
+Errors prefix bounded indexed paths and omit native values/bulk keys/exception payload;
+huge unknown key maps to unknown-key. Four new default tests43assertions cover domains/
+omission/exact native plans/literal extensions/bounded errors and valid+invalid plans
+under explicit launch/write/RPC/worker assertion guards. Final JVM/BB each **519 tests /
+10,257 assertions**, zero failures/errors. Optional Malli both runtimes **3 tests /
+63 assertions**, separate from default counts, proves envelope shape/explainer parity
+and leaves invalid native options to their authority. Existing JVM nREPL narrow planner
+reload/exact request/false/no-session assertions passed without process reload. No
+initial failures, paid calls, CLI probes or provider/config/auth/file reads by the plan.
+
+Read Due request/contracts/schema source at clean commit
+76d33d410319d860425a2dd3609863a4ba5ca565 (source dirty status empty at start/end). Referenced
+closed shapes, null-versus-omission and shape/semantic/offline contract boundaries; did
+not copy partial overlays/relative cwd/defaults/effort enum/native_args. Due caller policy
+read; direct caller source inspection/implementation, no Due runtime/worker/A-B/independent
+review/interoperability finding claim or public issue from an unperformed trial. Added
+UNIFIED-SESSIONS.md scope/reference. Verified checkpoint/private push, milestone open;
+local checks gate merges/Actions quota unchanged. Last paid native remains11:19Z.
+Earlier native coverage/failures/limits stay explicit. Docs/source bundle refreshed,
+raw/source scratch excluded.
+
+## Checkpoint — October 13, 2026, eighty-fifth checkpoint
+
+On unified-session-contracts/prior2067859, extracted internal.codex-initialize pure
+input authority. Native initialize! calls it before phase mutation/RPC/write; original
+accepted map/record/extension domains, bounded integer wait and exact error messages/data
+remain unchanged. ClientInfo name/version are strings including empty/NUL; capabilities
+may be absent/null/map; exact experimentalApi false/true accepted, explicit nil rejected.
+Unknown extensions remain opaque and are not JSON encodability/server acceptance proof.
+
+Pure session-request now accepts optional closed initialization {:params ... :timeout-ms ...}
+for Codex; params is a plain map, wait1..Integer/MAX_VALUE. Common outer records/nil/unknown
+keys reject with bounded paths. Claude rejects Codex intent without ignoring it. Successful
+plan retains exact request/params/null/false/extensions/wait and stage initialize, absence
+inserts nothing. No negotiated capabilities/ready/session fact, launch/state mutation/RPC/
+write/worker/encoding/provider activity. Existing core/native semantic/state checks unchanged.
+Shape descriptors supply optional nested Malli schema; native semantics stay in shared
+authority, no parallel native validator/dependency/export promise. Direct native root records
+remain accepted while common outer params records reject as an explicit common boundary.
+
+Five new default tests177assertions: pure direct domains/error identity; watched fake-state
+zero mutations/no RPC/write/close; invalid inputs on four actual owned synthetic peers leave
+snapshot unchanged and seen.jsonl absent, followed by valid exact handshake and capability flag;
+common exact plans/bounded errors/unsupported provider/no effects. Focused BB9tests220assertions
+pass. Initial focused test load had one extra delimiter, fixed before tests ran. Final JVM/BB
+each **524 tests / 10,434 assertions**, zero failures/errors. Optional Malli both **3 tests /
+89 assertions**, separate counts, passes expanded nested shape/explainer parity. Existing
+JVM nREPL narrow initialize/connection/session reload and pure exact-request/false/no-ready
+assertions pass without process namespace reload. No paid calls/native CLI probes.
+
+Due caller policy read; direct caller implementation, no Due worker/runtime/A-B/independent
+provider review or invented Due finding; independent review remains unperformed. Previous
+clean76d33d410319d860425a2dd3609863a4ba5ca565 source reference unchanged. Local checks gate
+checkpoint; Actions quota unchanged. Verified checkpoint/private push, milestone stays open.
+Last native batch remains11:19Z, prior coverage/failures unchanged. Docs and source bundle
+refreshed; raw traces/source scratch excluded.
+
+## Checkpoint — October 13, 2026, eighty-sixth checkpoint
+
+On unified-session-contracts/priorb7c31d7, added optional top-level common-owned binary
+and Codex thread-timeout-ms to the pure opening envelope. Binary is one exact nonblank
+NUL-free string; relative/absolute/home-like/spaced command text remains literal without
+lookup/normalization/expansion/tokenization/launch. Omission still uses provider name;
+explicit nil/false/blank/NUL reject. Existing pinned argv/native params and provider-options
+binary/cwd/argv ownership rules unchanged.
+
+Thread wait uses bounded1..Integer/MAX_VALUE integer domain, preserves exact numeric data,
+and sits beside thread-start params as timeout-ms, never inside RPC params. It is separate
+from initialization wait, optional for partial plan, rejected for Claude. Native thread/start
+still has distinct write/reply/result promises and no new native waiting/retry. A timeout
+would limit local waiting, not prove no remote effect/cancellation. New pure open-plan checks
+complete Codex initialization and thread wait before future opening; partial plan compatibility
+unchanged. No executable availability/ready/session/capability fact or hidden setup default.
+No actual opener/resource/encoding/filesystem admission/state mutation/provider activity yet.
+
+Three new default tests113assertions cover literal binaries/owned argv/domain errors,
+independent exact waits/min/max/omissions/complete versus partial setup/Claude rejection and
+no launch/RPC/write/worker/mutation/file-read guards. Focused BB9tests217assertions passes.
+Final JVM/BB each **527 tests / 10,547 assertions**, zero failures/errors. Optional Malli
+both **3 tests / 121 assertions**, separate counts; expanded descriptor-derived shape/
+explainer parity retains provider/completeness semantic checks in planner. Existing JVM
+nREPL narrow planner reload/pure exact binary/wait/no-ready assertions pass without process
+reload. No initial failures or paid/native CLI probes. Inspected stdio launch admission
+and native thread projection/promises read-only; direct transports/public core unchanged.
+
+Due caller policy read/direct caller implementation; no Due runtime/delegation/A-B/independent
+provider review or empirical findings claimed, review remains unperformed. Prior pinned
+clean source reference unchanged. Local checks gate checkpoint; Actions quota unchanged.
+Verified checkpoint/private push, milestone open. Last paid native remains11:19Z; earlier
+coverage/failures preserved. Docs/source bundle refreshed, raw scratch excluded.
+
+## Checkpoint — October 13, 2026, eighty-seventh checkpoint
+
+On unified-session-contracts/priora26f0a3, added internal.session/open! and close! over
+owned Claude/Codex transports. Pure complete opening intent and required explicit bounded
+cleanup wait validate before launch. Claude returns local process state only without
+adopting session init/answering controls. Codex executes exact handshake then one thread/start
+and bounded projected-result wait; no turn/tool response/retry. Success returns opaque
+OwnedSession resource plus scoped opening-facts: provider/transport and bounded connection
+ID/PID/phase/alive/exit data, plus Codex initialization completed/created actual thread and
+connection owner. These are setup observations, not perpetual liveness/provider-ready/
+setting-adoption/turn-completion/persistence facts. Public core/native APIs unchanged.
+
+Setup failures return failed stage and sanitized kind/reason/bounded signed32 RPC code;
+no raw message/data/stderr/request/handle leaks. Owned connection is closed and cleanup
+settlement awaited with explicit budget. Repeatable close returns closed only for settled
+stopped direct child; timeout/incomplete/failed explicit. Before ownership, known native
+input/launch refusal reports not-started; unexpected failure reports unavailable rather
+than asserting absence of process effects. Remote init/thread effects may survive wait/
+closure; host termination is distinct from native interrupt and descendant cleanup proof.
+One fixture-only hang thread-case was added after unrelated notification, preserving all
+existing cases and demonstrating that notification/ack-only observations cannot create a
+common session without matching RPC thread result.
+
+Seven new default tests157assertions pass: real provider opening/exact argv-init-thread
+frames/no turn writes/repeatable stopped child; preflight invalid/incomplete/no launch;
+missing executable/no owned PID/path leakage; init rejection/hang, thread RPC rejection/
+invalid UUID/missing ID/hang/EOF all stop child without retry; serialization failure reaps
+without write; withheld cleanup promise cannot claim closed despite separate actual native
+supervisor settlement; huge native exception/resource payload redaction/unavailable cleanup.
+Focused BB7tests157assertions passed, then repeated after improving unknown pre-ownership
+failure to unavailable. No initial failures. Final JVM/BB each **534 tests / 10,704 assertions**,
+zero failures/errors. Optional Malli both **3 tests / 121 assertions**, unchanged separate
+counts. Python compile and existing JVM nREPL narrow common namespace load/no-launch invalid
+intent/cleanup/wrong-handle checks passed without process reload; no real provider there.
+
+Due policy read/direct caller implementation, no Due runtime/worker/A-B/independent review
+or empirical findings claimed; independent review unperformed. Previous pinned source
+reference unchanged. No paid/provider CLI calls; latest native remains11:19Z. Local checks
+gate checkpoint, Actions quota unchanged; verified checkpoint/private push, milestone open.
+Docs/source bundle updated with raw scratch excluded. Earlier native failures/limits preserved.
+
+## Checkpoint — October 13, 2026, eighty-eighth checkpoint
+
+On unified-session-contracts/prior159128e, added internal.session/snapshot over opaque
+owned handles. Reads bounded managed connection state and identity under native lock;
+no polling/draining/frame send/worker/state mutation. Connection facts now include explicit
+closed? admission and nullable sanitized close-error alongside phase/alive/exit-code,
+including opening/cleanup projections. Close causes retain only shared whitelisted
+classification/signed32 RPC code, no raw native error payload/stderr.
+Requested Claude UUID remains exact separate data or nil, never supplies observed ID. Codex
+known thread identity comes from acknowledged thread/start and owner; Claude remains unknown
+until existing managed-turn init binding, then exact native ID/owner/source managed-init.
+After closure identity stays historical observation, not remote liveness/persistence/ancestry.
+No global turn ID/capability/grant/provider-ready or settings-adoption facts invented.
+
+Shared observation bound1024UTF-16 code units does not change native ID domains: longer
+native Claude ID still completes a synthetic managed turn; shared snapshot withholds it with
+explicit reason/length, no truncated prefix identity. Invalid identity text likewise withheld.
+Snapshots omit request/config/prompt/stderr/raw resources. Wrong handle types reject before
+native read. New internal.session-data owns closed plain connection/opening/snapshot/cleanup
+shapes, shared predicates/optional Malli schema/nil-pass first bounded problem checker.
+Runtime projection validates these shapes; native state/provider/correlation/ownership semantics
+remain in native authorities, no new core Malli dependency/duplicate native state validator.
+Common whitelisted error enums moved to shared fact authority; raw native shapes unchanged.
+
+Six new default tests initially156assertions: shape tables/records/nil/unknown fields/bounds/
+plain diagnostics; actual provider known/unknown identity and no consuming/write/requests;
+explicit locked closing then stopped/stable closed snapshot and unchanged opening facts;
+requested uppercase UUID versus bound lowercase native session; native2048-character ID
+completion versus common withheld; wrong handles before native read. Initial namespace load
+caught extra delimiter in withheld-shape, corrected before tests. Focused BB13tests313assertions
+passed; first full BB540/10860 passed, JVM540/10860 had1failure due asynchronous startup
+notification changing queued message count between whole native snapshot comparisons. Test
+now compares stable connection fields and permits only increasing unread count, retains
+no-send/no-consume guards and actual managed-binding evidence. No production rule weakened.
+After that fix both full suites540/10862 and focused BB13/315 passed. Added sanitized
+close causes to connection facts and repeated relevant checks after this projection change.
+Final focused BB13tests317assertions and final JVM/BB each **540 tests / 10,864 assertions**
+pass, zero failures/errors. Optional Malli both **4 tests / 238 assertions**, separate counts,
+compiled fact-shape/explainer parity across valid/invalid tagged cases. Existing JVM nREPL
+narrow fact/common reload and pure checker/shape/wrong-handle assertions pass without process
+reload or provider resources. No paid/native CLI calls or real model turns.
+
+Due policy read/direct caller work; no Due runtime/worker/A-B/independent review or empirical
+findings claimed; independent review unperformed. Previous pinned source reference unchanged.
+Local checks gate checkpoint; Actions quota unchanged; verified checkpoint/private push,
+milestone open. Latest paid native remains11:19Z, earlier failures/coverage limits preserved.
+Docs/source bundle refreshed excluding raw scratch.
+
+## Checkpoint — October 13, 2026, eighty-ninth checkpoint
+
+On unified-session-contracts/prior0c4eb22, added pure internal.turn-request envelope/native
+mapping plus session/turn-plan using opaque owned context. Closed plain request requires
+exact nonblank NUL-free prompt, optional plain provider-options; nil/records/unknown top-level
+identity/raw input reject. Claude has no per-turn option container, explicit empty map also
+rejects; native text-turn intent retains exact prompt without copied envelope machinery.
+Codex reuses existing24-field params with actual owned thread ID, exact null/false/JSON/data/
+conflicts/omission; no defaults/capability enablement/setting-adoption/delegation claim.
+Returned planned request/provider/transport/connection/native options contains no created
+turn/global/session identity, acknowledgment/delivery/completion fact.
+
+Extracted pure current-message-consumer guard from stdio claim, owned-thread guard from
+Codex launch into thread authority, experimental-state guard into existing experimental
+module, and Claude pending raw-write guard into native turn authority. Native callers use
+same checks/errors at their existing admission/write points; stable experimental requests
+retain no-op gate, queue branch/legacy saved3-arity starter path unchanged. Common planning
+uses these plus existing read-only control handover under connection lock. Typed mapping
+runs outside lock; plan takes no message lease/registers no RPC/writes no input/creates no
+worker/increments no local turn index/adopts no queued init. Current state observation is
+not a reservation; eventual native execution must revalidate. Bounded native errors prefix
+provider-options/session, replace opaque/oversized keys, omit values/payloads and cap feature
+marker length. Public one-shot/native transport contracts unchanged.
+
+Six new tests116assertions pass: envelope/plain/nil/identity ownership, both actual synthetic
+owned plans under no-lease/RPC/write/worker/start/frame-consumption assertions, unchanged
+native state/consumer/Claude index-ID/no inputs; exact stable and all nine experimental
+empty-value/null cases both opt-ins; bounded unknown keys; extracted native domains/messages/
+error data including record threads/no-op stable gate; foreign ownership/consumer/poller/
+closed/raw-write/control-uncertainty rejection; wrong handles before read/shape. Test record
+renamed NativeThread before JVM checks to avoid Java Thread name collision; no failed tests.
+Focused BB6tests116assertions; final JVM/BB each **546 tests / 10,980 assertions**, zero
+failures/errors. Optional Malli both **5 tests / 300 assertions**, separate counts, compiled
+common turn shape/explainer parity leaves native/provider semantics outside shape. Existing
+JVM nREPL narrow stdio/connection/thread/experimental/native-turn/turn-request/common reload
+and pure false/null/exact prompt/guard/no-handle assertions pass without process reload or
+provider resources. No initial failures/paid/native CLI calls/real model turns.
+
+Due policy read/direct caller work; no Due runtime/worker/A-B/independent review or empirical
+finding claimed, review unperformed. Prior pinned clean source reference unchanged. Local
+checks gate checkpoint; Actions quota unchanged; verified checkpoint/private push, milestone
+open. Latest paid native remains11:19Z; prior failures/coverage limits preserved. Docs/source
+bundle refreshed excluding raw scratch.
+
+## Checkpoint — October 13, 2026, ninetieth checkpoint
+
+On unified-session-contracts/priorc030bac, added session/start-turn! plus opaque OwnedTurn
+and provider-scoped turn-signals. Preflight uses owned turn-plan, then exactly one native
+starter rechecks actual admission. Claude uses native2-arity, Codex legacy3-arity for absent
+options/4-arity for explicit map; no defaults/coercion/wire escape hatch/queue-steer fallback.
+Native original promises remain under explicit native view: both written/result; Claude
+session-context (not start ack); Codex start-ack and observed-turn (not completion). No
+new projection worker/universal acknowledgment/generated ID/implicit timeout/retry/termination.
+Raw native values/evidence remain explicitly native, normalized result/event/control contracts
+still separate. Public core/native starters unchanged.
+
+Synchronous native known input/state failures get bounded existing paths/classification;
+serialization/write-too-large reasons retained without values. Unexpected native exception
+gets sanitized kind/transport/turn-start stage/native-effects unknown, no raw message/payload/
+request/handle and no automatic session close/restart. Caller retains owned session. Native
+failed admission can advance local bookkeeping; Claude local index not rolled back/invented
+as provider identity. Native byte-bound rejection sends no input/releases lease and permits
+explicit different caller reuse, no auto retry. Shared error whitelist adds turn-start.
+
+Seven new tests146assertions pass: exact actual literal frames/params/original promise identity/
+provider-specific signal keys and pending root despite context/start; scoped completed roots
+against unrelated/child terminals; same context distinct native turn/local-index reuse and
+native2/3/4 arities; overlap/closed no extra input; native failed root stays failed then reuse;
+actual closure and experimental-cache fault after preflight reject before write/lease/RPC;
+wrong handle/request/operation no native start; unexpected huge native exception redaction/
+unknown effects/one call; oversized frame no write/stream release/different explicit reuse
+with unchanged native local-index semantics. Fault injection is test-only, no public capability
+update API or permanent-inactivity proof. Focused BB initially6/125, final7tests146assertions.
+Final JVM/BB each **553 tests / 11,126 assertions**, zero failures/errors. Optional Malli
+both **5 tests / 300 assertions** unchanged separate counts. Existing JVM nREPL narrow
+fact/request/common reload/wrong-handle-operation preflight pass without process reload or
+provider resources. No initial failures/paid/native CLI calls/real model turns.
+
+Due policy read/direct caller work; no Due runtime/worker/A-B/independent review/empirical
+finding claim; review unperformed. Prior pinned source reference unchanged. Local checks
+gate checkpoint; Actions quota unchanged; verified checkpoint/private push, milestone open.
+Latest paid native remains11:19Z; previous failures/limits retained. Docs/source bundle
+refreshed with raw scratch excluded.
+
+## Checkpoint — October 13, 2026, ninety-first checkpoint
+
+On unified-session-contracts/prior2e1bd92, added internal session/await-turn and shared
+session-data/turn-result descriptors/checker/optional schema. Only the original operation's
+native root result promise is awaited with explicit integer1..Integer/MAX_VALUE budget.
+Expired local wait returns pending/wait-status expired, not failure/cancel/completion;
+no worker/lease/RPC/write/retry/termination/automatic session close. Repeated waits retain
+same terminal data even after next-turn reuse; native operation arities/signals unchanged.
+
+Completed root alone supplies exact string answer (including literal whitespace/NUL/empty
+shape domain), with nullable error required nil. Failed/interrupted/closed roots have nil
+answer and separate partial/error text. Native missing-final-answer remains failed; child/
+foreign/narration evidence is not promoted. Sanitized provider/transport/protocol/RPC errors
+retain whitelisted classifications/reasons/signed32 code, never native payload/message/resources.
+Unknown cause falls back turn-result. Malformed native result throws bounded contract error,
+not fabricated completion. Raw terminal/evidence/usage/cost/settings remain accessible only
+via explicitly native turn-signals result; no normalization/summing/effective identity claim.
+Answer/partial strings retain native transport bounds and exact data; only diagnostics and
+identity observations receive common bounds, not an invented small answer limit.
+
+Terminal identity comes from that native result only, never mutable session/next turn or
+requested IDs. Claude observed session/source managed-init plus local-turn-index is distinct
+from Codex observed thread/source thread-start and actual native-turn-id/source start-ack.
+Unknown/oversized IDs remain unknown/withheld using1024UTF-16-code-unit rule, no truncation/
+UUID constraint on native turn text/global ID fabrication. Shapes are closed plain maps;
+Malli/checker parity is shape proof, native authorities retain temporal/ownership/correlation.
+
+Six new fixture tests130assertions pass: gated context/start receipts and repeated pending
+waits without new starts/write/RPC/leases/workers; scoped success/sequential reuse/stable old
+identities; failures/missing final/interrupted/EOF/preack closure retain partial and no answer;
+exact literal answer/2048-character Claude ID withholding without changing native acceptance;
+wrong handles/budgets; huge error redaction/RPC code/unknown identity/malformed result bounds.
+Additional16 shape cases cover completed/other/pending domains, malformed/records/raw-extra
+rejection and native turn ID bounds, compiled optional parity. Two unmatched test delimiters
+fixed before execution. Initial focused BB6tests106assertions had2failures/1error because
+broad no-effects fixture intercepted the already-running native worker's next-message reads;
+replaced with no-new-effects guard preserving native reads (production unchanged). Final
+focused BB6/130 and full JVM/BB each **559 tests / 11,312 assertions** pass, zero failures/errors.
+Optional Malli both **5 tests / 364 assertions**, separate counts. Existing JVM nREPL narrow
+fact/common reload/pending shape/wrong operation assertions pass without process reload/resources.
+No paid/native CLI/provider activity. Due policy read/direct caller work; no Due runtime/
+worker/A-B/independent review or empirical finding claim; review unperformed. Prior clean
+pinned source reference unchanged. Local checks gate verified checkpoint/private push;
+Actions quota unchanged/milestone open. Latest paid batch remains11:19Z/prior failures and
+coverage limits preserved. Source bundle150files refreshed, raw scratch excluded.
+
+## Checkpoint — October 13, 2026, ninety-second checkpoint
+
+On unified-session-contracts/prior4db7fac, added session/interrupt! over original OwnedTurn
+and OwnedControl/control-signals. Exactly one native interrupt receives the turn's original
+operation and owned connection; native active-state/ownership/correlation and write-admission
+checks remain authoritative. No caller IDs/universal ack/host kill/automatic retry/fallback/
+implicit waiting or termination. The opaque internal control retains original provider-native
+written/raw reply/projected acknowledgment promises; no copied promises/common projection
+worker. None is the root result; await-turn remains separate scoped terminal proof. Native
+Claude session/local index versus Codex actual turn ID/receipt shapes stay explicit.
+
+Known native invalid-input/busy errors receive bounded turn-prefixed paths/classifications,
+including turn-not-active/wrong-connection/local-close, no raw payloads. Unexpected native
+failure uses whitelisted classification/transport/interrupt stage/native-effects unknown,
+omits message/request/resources and never automatically closes/restarts the owned session.
+This unknown-effects classification does not assert a control was absent. Raw failed/closed
+control receipts remain in native views, no root failure/completion substitution. Early
+completed/preack-starting/settled old turn rejects without new control input. Native temporal
+semantics are preserved: Claude pending/uncertain control blocks managed handover; Codex can
+retain a late scoped reply independently after root settlement and later turn reuse.
+
+Seven fixture tests151assertions cover observed active partial/actual connection+operation
+identity/native invocation once/original promises/exact wire IDs/scoped acknowledgment versus
+pending root; native settlement then explicit reuse; terminal-before-ack and provider-specific
+handover/late original identity; rejected/invalid replies with current root still pending,
+Claude unknown response keeps unsafe reuse blocked; early-completed/closed/preack targets no
+write; EOF closes receipt/root/stopped child; settlement during encoding rechecks before queue
+admission/no wire control; wrong resources/huge native exception sanitized/no retry/automatic
+close. Two surplus test delimiters fixed before execution. Initial BB7tests103assertions
+had0failures/5errors because helper expected Claude-only controlled-ready sentinel for Codex;
+corrected helper to provider-specific readiness and actual running partial state, production
+unchanged. Final focused BB7/151, full JVM/BB each **566 tests / 11,463 assertions** pass,
+zero failures/errors. Optional Malli both **5 tests / 364 assertions**, separate unchanged
+shape counts; no raw-control handle schema invented. Existing JVM nREPL narrow request/fact/
+common reload/wrong turn-control preflight assertions pass without process reload/resources.
+No paid/native CLI/provider activity. Due policy read/direct work, no Due runtime/worker/A-B/
+independent review/empirical finding claimed; review unperformed. Prior pinned clean source
+reference unchanged. Local checks gate verified checkpoint/private push; Actions quota unchanged,
+milestone open/public core/native controls unchanged. Latest paid batch remains11:19Z; prior
+limits/failures preserved. Source bundle151files refreshed, raw scratch excluded.
+
+## Current checkpoint — October 13, 2026, ninety-third checkpoint
+
+On unified-session-contracts/priorc21f80f, added session/await-control with explicit bounded
+local wait on original native projected acknowledgment only, plus closed plain control-receipt
+spec/checker/optional Malli schema. Written/raw reply/root result never satisfy it. Acknowledged/
+failed/closed or pending/wait-status expired are control outcomes, not root completion/
+interruption causality/permission grants. Original native signals remain available; no worker/
+mutation/retry/termination. Native request IDs retain exact string/signed64 integer observation
+domains; unknown/oversized/invalid IDs explicitly withheld, no UUID/coercion/global identity.
+Claude session/index comes from receipt; Codex thread from original native operation's immutable
+creation observation and turn from receipt, never current/next-turn state. Whitelisted errors
+retain known native reasons/signed32 code, omit raw payload/resources. Malformed receipt throws
+bounded contract error rather than fabricated acknowledgment. Shapes are not temporal proof.
+
+Four additional control tests73assertions and12 shape cases cover late scope/reuse, request
+type/bounds, ack-only/root completion cannot satisfy pending receipt, invalid budgets/handles,
+failed/closed distinct from root, malformed data/huge error sanitization. Focused BB11tests224
+assertions pass. New common live harness and separately selected entrypoints use common open/
+start/await-turn/snapshot/close; native starter wrapper captures diagnostics only without bypass.
+Exact live gate before resources/two fresh roots max default/no retry/90s root/10s setup/5s
+cleanup/2048 recorder guard/disposable no-edit prompts. Native side action detection is bounded
+available evidence, cannot undo actions or prove universal inactivity. Three synthetic tests47
+assertions verify gate, scoped success/child cleanup/one input and marker/action/timeout failures
+without retry. One surplus test delimiter fixed before execution; no executed test failures.
+Full JVM/BB each **573 tests / 11,622 assertions** pass, zero failures/errors. Optional Malli
+both **5 tests / 410 assertions**, separate counts. Both disabled live entrypoints skip. Existing
+JVM nREPL narrow fact/common reload/pending receipt shape/wrong control assertions pass without
+process reload/resources. No synthetic behavior changes required after the live batch.
+
+One new authorized BB common group at2026-10-13T13:54Z passed2tests18assertions, one fresh
+Claude root plus one fresh Codex root/no retry/control call. Both common open/start/await/
+snapshot/close paths completed exact random markers, matching native terminal identities,
+stopped/closed direct children and empty disposable cwd; no action observed in available
+managed side/terminal evidence. Claude sessiona2daa417-d3fd-477b-aa28-fdd6fdcabe9f/localindex0,
+connectiond2f99100-a892-4d55-854f-42c4ea324968/PID63247. Requested haiku/init reports
+claude-haiku-5-5/dontAsk/2.1.296; raw result usage/modelUsage/cost retained, total_cost_usd
+0.0004932500000000001. No normalized invoice/effective generation identity inference.
+Codex thread01a1358b-1a67-7991-add4-5519451cf051/turn01a1358b-1c25-72e3-964d-c7b30724ff9d,
+connection819c1b46-bd4f-4c6f-bb01-873b0d92c4aa/PID63638; generation model/usage/cost unknown,
+native creation configuration is not retained by this common harness. Raw4/40records ignored
+common-claude-a40b2f7b-29ae-4dc5-9dd1-408fa3538a7d.edn and
+common-codex-7b3039fb-196a-4b3e-839c-5387a2bb221b.edn. No universal tool-disable/MCP audit/
+complete wire/inactivity/descendant/interruption/permission/every-parameter claim. Native
+versions2.1.296/0.162.0 exit0; Codex read-only version check warned PATH alias permission,
+no alias mutation/retry. BB common smoke closes this bounded basic-path gap; JVM common live
+counterpart remains separate. No live interrupt/control receipt or reviewer execution claim.
+Latest paid batch13:54Z; no unchanged common repeat before about14:54Z.
+
+Due policy read/direct caller work; no Due runtime/worker/A-B/independent review or empirical
+finding claim; review unperformed. Native tests are scoped runner tests, not delegation.
+Prior native failures/remaining matrix limits retained. Local green checks gate verified
+checkpoint/private push and coherent internal opening-turn-result-control milestone merge to
+main/private push. Public one-shot/native APIs unchanged; event/capability/public promotion
+work remains separate. Next milestone branch unified-session-events. Source bundle154files
+refreshed with raw scratch excluded; Actions quota unchanged.
+
 ## Next bounded checkpoint
 
-Start the unified interface with one pure managed-session request contract slice.
-Inspect current core one-shot request/result contracts, both owned native transports
-and Due src/request.rs/src/contracts.rs at a recorded source commit/dirty state as a
-read-only reference (not delegation/runtime compatibility authority). Define a minimal
-closed common opening-request envelope, explicit provider/transport capability boundary
-and provider-native option ownership; retain exact absence/null/false/native extension
-semantics via existing typed authorities. Implement/check one side-effect-free plan/
-validation slice on JVM/BB with no process launch/write/paid calls. Follow DATA-CONTRACTS
-optional Malli pilot and Spec-compatible checker/semantic-state rules; prove envelope
-shape/explainer compatibility before adding a production dependency or parallel validators.
-Keep existing public one-shot start!/run!/cancel! unchanged; host termination and native
-interrupt remain different operations, receipts never imply terminal completion. Do not
-invent universal Claude steering/queue support, native submission echo, ancestry or
-permission authority. Preserve raw fields in designated open containers and indexed
-bounded errors. Tests must prove invalid requests do not launch or touch provider
-state. Keep future application ideas for user direction. No need repeat paid baseline.
+Start unified-session-events with one bounded provider-scoped managed side-observation API
+from OwnedTurn. Inspect existing native next-message! queue/closure/overflow semantics first.
+Explicit nonnegative poll budget, observed-versus-empty outcome and raw native envelope in
+an explicit native container; no fabricated normalized token stream/root completion/ack or
+universal event type. This is managed side evidence, not all wire frames. Preserve queue
+ordering/loss/consumer ownership and historical turn scope without another lease/worker/
+callback/replay or consuming root/control promises. Define shape/semantic boundaries and
+fixture-test no effects beyond one selected poll, provider-native events/requests/unrelated
+frames/empty/closed/reuse/bounds/errors on JVM/BB. Public serialized session/capability facade
+and application work remain separate; no paid repeat needed for pure/synthetic slice. Prior
+live basic common evidence is BB only, not JVM/control-receipt coverage. Latest paid common
+13:54Z; no unchanged group before about14:54Z. Keep explicit waits/cleanup/current-versus-opening/
+requested-versus-observed identities/native limits/prior failures. Due remains source reference
+unless separately scoped delegation.
 
 ## Ordered backlog
 

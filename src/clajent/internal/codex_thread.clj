@@ -67,6 +67,13 @@
                         :error {:kind :rpc :transport :codex-app-server :rpc-error (:error reply)})
       (assoc base :status :closed :error (:error reply)))))
 
+(defn validate-owned!
+  "Pure existing managed-turn ownership check, not persistence or ancestry proof."
+  [connection-id thread]
+  (when-not (and (map? thread) (= :codex (:provider thread)) (id/uuid-string? (:id thread))
+                 (= connection-id (:connection-id thread)))
+    (throw (ex-info "Owned thread required" {:kind :invalid-input}))))
+
 (defn start!
   "Return separate write/reply/result promises. Created means a valid RPC thread ID,
   not turn completion or verified persistence. Timed deref never retries."

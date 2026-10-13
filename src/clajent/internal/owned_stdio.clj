@@ -79,12 +79,17 @@
   ([connection native admit!] (enqueue! connection native admit! nil))
   ([connection native admit! commit!] (enqueue! connection native admit! commit!)))
 
+(defn validate-message-consumer!
+  "Pure current availability check; does not reserve a stream or validate delivery."
+  [state consumer]
+  (when (or (:closed? state) (not= :ready (:phase state)))
+    (throw (ex-info "Connection is not ready" {:kind :invalid-input :reason :connection-not-ready})))
+  (when (or (:owner consumer) (pos? (:pollers consumer)))
+    (throw (ex-info "Connection message stream already in use" {:kind :busy :reason :message-consumer}))))
+
 (defn claim-messages! [{:keys [lock state consumer]} owner]
   (locking lock
-    (when (or (:closed? @state) (not= :ready (:phase @state)))
-      (throw (ex-info "Connection is not ready" {:kind :invalid-input :reason :connection-not-ready})))
-    (when (or (:owner @consumer) (pos? (:pollers @consumer)))
-      (throw (ex-info "Connection message stream already in use" {:kind :busy :reason :message-consumer})))
+    (validate-message-consumer! @state @consumer)
     (swap! consumer assoc :owner owner)))
 
 (defn release-messages! [{:keys [lock consumer]} owner]

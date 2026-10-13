@@ -25,3 +25,14 @@
                  (contains? (get wire "approvalPolicy") "granular"))
         {:path [:approval-policy] :feature "askForApproval.granular"})
       (direct-feature wire after-approval)))
+
+(defn validate-turn-state!
+  "Pure source-aligned experimental gate. Stable requests retain existing no-op behavior;
+  callers own locking/admission and must recheck before a write. No capability mutation."
+  [state feature]
+  (when feature
+    (when (or (:closed? state) (not= :ready (:phase state)))
+      (throw (ex-info "Turn connection is not ready" {:kind :invalid-input :reason :connection-not-ready})))
+    (when-not (true? (:experimental-api? state))
+      (throw (ex-info "Experimental turn setting requires explicit capability"
+                      (merge {:kind :invalid-input :transport :codex-app-server :reason :experimental-api-required} feature))))))

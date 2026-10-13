@@ -83,7 +83,10 @@ for line in sys.stdin:
                   "turns": [], "status": {"type": "idle"}, "extra": {"kept": True}}
         # Unrelated notifications cannot supply an RPC request's identity.
         emit({"method": "thread/started", "params": {"thread": {"id": "019b1e96-6935-7a02-a61e-325504b0b833"}}})
-        if case.get("mode") == "eof":
+        if case.get("mode") == "hang":
+            while True:
+                time.sleep(0.01)
+        elif case.get("mode") == "eof":
             sys.exit(0)
         elif case.get("mode") == "rpc-error":
             emit({"id": frame["id"], "error": {"code": -32001, "message": "synthetic thread rejection", "data": None}})

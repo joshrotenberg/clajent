@@ -1,6 +1,7 @@
 (ns clajent.internal.codex-turn
   "One managed text or queued turn per connection, with identity-gated completion evidence."
   (:require [clajent.internal.codex-connection :as connection]
+            [clajent.internal.codex-thread :as thread-owner]
             [clajent.internal.codex-id :as id]
             [clajent.internal.codex-policy :as policy]
             [clajent.internal.codex-path :as path]
@@ -118,21 +119,13 @@
 
 (defn- require-experimental! [conn feature]
   ;; Caller holds the lock; initialize records an exact boolean opt-in.
-  (when feature
-    (let [s @(:state conn)]
-      (when (or (:closed? s) (not= :ready (:phase s)))
-        (throw (ex-info "Turn connection is not ready" {:kind :invalid-input :reason :connection-not-ready})))
-      (when-not (true? (:experimental-api? s))
-        (throw (ex-info "Experimental turn setting requires explicit capability"
-                        (merge (issue :invalid-input :experimental-api-required) feature)))))))
+  (experimental/validate-turn-state! @(:state conn) feature))
 
 (defn- launch!
   [conn thread method wire]
   (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))
         feature (when (= method "turn/start") (experimental/turn-feature wire))]
-    (when-not (and (map? thread) (= :codex (:provider thread)) (id/uuid-string? (:id thread))
-                   (= conn-id (:connection-id thread)))
-      (throw (ex-info "Owned thread required" {:kind :invalid-input})))
+    (thread-owner/validate-owned! conn-id thread)
     (locking (:lock conn) (require-experimental! conn feature))
     (when (= method "thread/queue/start")
       (locking (:lock conn) (queue/require-ready! conn thread)))
