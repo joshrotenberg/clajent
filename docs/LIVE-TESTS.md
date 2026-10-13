@@ -489,3 +489,68 @@ earlier one-shot Codex failure remains unexplained. Latest batch04:57Z; no uncha
 repeat before approximately05:57Z. Local synthetic checks gate the scoped milestone;
 no Actions usage. Next bounded group is queue mutations after observed interruption, removing all toy
 inputs without intentionally starting them. Unexpected automatic activity must be reported.
+
+## Interrupted owned queue mutation group
+
+```sh
+clojure -Srepro -M:live-codex-queue-mutation
+bb test:live:codex:queue:mutation
+CLAJENT_LIVE_TESTS=1 bb test:live:codex:queue:mutation
+```
+
+Separate exact-opt-in group on one fresh owned non-ephemeral no-edit/no-tool thread.
+Observe active partial, send one correlated interrupt and require matching native
+interrupted terminal before enqueue. Three fresh caller IDs/literal toy inputs; require
+a complete exact initial page, replace second input and require fresh complete content,
+reorder IDs third/first/second and require fresh independent order/content. Require
+three native deleted=true receipts and a final complete empty page. Mutation receipts
+cannot establish listing effects or delivery. No selected start/steer/replacement-root
+fallback, automatic retry or consumption claim. Existing read-only/never/web-disabled/
+multi_agent-disabled/requested low-effort settings and auth; native toy history may
+persist, no manual history/auth reads/deletion. Disposable cwd cleanup does not follow
+symlinks. One explicit root start, three submissions, one update/reorder/interrupt and
+at most three deletes. Unexpected automatic generation from submitted inputs remains
+possible and fails the probe, rather than implying a no-charge outcome.
+
+Claim the message lease after interrupted root settlement; retain bounded raw side
+notifications while awaiting mutation RPC results. Reject unexpected owned turn starts/
+other turn IDs and stop further mutations once observed. Notifications may race RPC
+replies, so up to three inputs may already be admitted before detection.2048 observation
+record guard,10s setup/RPC/start waits,90s active/root waits,200ms final observation after
+empty listing,5s cleanup. This finite observation window is not permanent inactivity
+proof. Available native replies/terminals and side observations retained in ignored local
+work/live-runs even on success, never staged/uploaded; managed scoped deltas are projected,
+not a full wire recording. Remaining queue state/effects after failed mutations may be
+unknown; no automatic rollback/delete retry.
+
+Four fixtures/54assertions cover exact gate, mutation sequence/explicit order and fresh
+content checks, wrong interrupted terminal, rejected update/reorder, missing update/
+reorder effects despite receipt, false delete receipt, and unsolicited turn detection
+without start/steer fallback. Existing fixture modes suffice; no public/API changes.
+Native evidence is recorded separately below.
+
+Both default suites pass414tests/8706assertions, zero failures/errors; disabled entrypoints
+skip, existing JVM nREPL helper load/disabled gate verified without process reload.
+Final focused fixtures pass on both runtimes after allowing the bounded notification/
+RPC race in the unsolicited-start test. That race is not a provider retry.
+
+One new bounded Babashka native batch at2026-10-13T05:10Z passed1test/17assertions.
+Thread01a133ab-49a6-7183-bc20-2c3060b3cca2, interrupted root
+01a133ab-4bb8-7881-93e7-8d88e0276a20; native submissions
+01a133ab-5ba0-7a90-8420-728ab058ede5,
+01a133ab-5ba2-7782-ab2c-95638086cce4,
+01a133ab-5ba2-7782-ab2c-9589b373d90a. Fresh initial/replacement/reordered listings all
+matched exact IDs/caller IDs/text; update receipt updated, reorder acknowledged,
+three delete receipts true, fresh empty page. No unexpected owned turn observed during
+RPC/final200ms window, child closed/stopped, disposable cwd empty. One explicit root
+start, three submissions, one update/reorder/interrupt and three deletes, no selected
+start/steer/retry. No queued input consumption or permanent inactivity claim. Raw trace
+local ignored work/live-runs/codex-queue-mutation-caa24f75-4558-4092-94b5-9015e841ffb8.edn;
+managed scoped deltas are projected, not a complete wire capture. Model/usage/cost unknown.
+Installed Codex reference0.162.0. This verifies BB interrupted-thread text mutation effects;
+JVM native mutation parity, multiple-item selected consumption, approvals, parameter
+runtime effectiveness and descendants remain separate. Earlier failed idle-selected
+assumption and unexplained initial Codex one-shot failure remain explicit. Latest paid
+batch05:10Z, no unchanged repeat before approximately06:10Z; relevant new probes are
+separate. No Due delegation/comparison/independent provider review. Local checks are merge
+gate, no Actions usage or public publication.

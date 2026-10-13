@@ -1717,3 +1717,44 @@ Checkpoint/private push, coherent queue subset milestone merge with merge commit
 push, then native-queue-mutations branch. Merge tree must match tested checkpoint tree;
 full queue/runtime/parameter/approval/descendant completeness is not a merge claim.
 Source bundle/reference refreshed, ignored raw trace excluded.
+
+
+## Native interrupted queue mutation effects — October 12, 2026
+
+Separate exact-opt-in group after matching native interruption: three inputs, complete
+initial listing, one replacement/fresh content listing, explicit reorder/fresh order and
+content listing, three true deletions/fresh empty listing. Watch owned unsolicited turns
+while awaiting replies; bounded observation/cleanup/local raw evidence. No receipt-only
+effect inference, selected start/retry/consumption claim or public API changes. Existing
+fixture modes suffice. Four tests/54assertions include gates, native-shaped effects,
+rejected mutations, receipt without listed effect, false deletion and unexpected starts.
+Initial focused fixtures passed; relaxed an overly strict single-add count to the true
+three-input bound because unsolicited notification can race RPC replies before detection.
+No observed test failures. Default JVM/BB each **414 tests / 8,706 assertions**, zero
+failures/errors; final focused JVM/BB each4/54 pass. Both opt-out entrypoints skip, existing
+JVM nREPL load/gate verified without process reload.
+
+One new bounded Babashka native batch at2026-10-13T05:10Z passed1test/17assertions.
+Thread01a133ab-49a6-7183-bc20-2c3060b3cca2, interrupted root
+01a133ab-4bb8-7881-93e7-8d88e0276a20; native submissions
+01a133ab-5ba0-7a90-8420-728ab058ede5,
+01a133ab-5ba2-7782-ab2c-95638086cce4,
+01a133ab-5ba2-7782-ab2c-9589b373d90a. Fresh initial/replacement/reordered listings all
+matched exact IDs/caller IDs/text; update receipt updated, reorder acknowledged,
+three delete receipts true, fresh empty page. No unexpected owned turn observed during
+RPC/final200ms window, child closed/stopped, disposable cwd empty. One explicit root
+start, three submissions, one update/reorder/interrupt and three deletes, no selected
+start/steer/retry. No queued input consumption or permanent inactivity claim. Raw trace
+local ignored work/live-runs/codex-queue-mutation-caa24f75-4558-4092-94b5-9015e841ffb8.edn;
+managed scoped deltas are projected, not a complete wire capture. Model/usage/cost unknown.
+Installed Codex reference0.162.0. This verifies BB interrupted-thread text mutation effects;
+JVM native mutation parity, multiple-item selected consumption, approvals, parameter
+runtime effectiveness and descendants remain separate. Earlier failed idle-selected
+assumption and unexplained initial Codex one-shot failure remain explicit. Latest paid
+batch05:10Z, no unchanged repeat before approximately06:10Z; relevant new probes are
+separate. No Due delegation/comparison/independent provider review. Local checks are merge
+gate, no Actions usage or public publication.
+
+Verified checkpoint/private push, coherent mutation subset merge commit/main push,
+then native-queue-selection branch. Merge tree must match tested checkpoint tree.
+Docs/reference/source ZIP refreshed, raw traces excluded.

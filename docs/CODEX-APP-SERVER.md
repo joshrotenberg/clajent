@@ -401,8 +401,8 @@ interrupt or host-kill fallback is invented.
 Shared JVM/Babashka fixtures cover exact/default/null selection, exclusivity before
 and after acknowledgment, controls/approvals, early terminal events, queue/text
 sequential reuse, native errors, bad IDs, bounded early events, EOF, encoding/close
-and writer saturation. Native queue selection, consumption and provider behavior
-remain unverified pending fresh bounded live authorization.
+and writer saturation. Native sole-item selected consumption and BB automatic consumption now pass bounded
+probes; multiple-item selector effects and remaining runtime coverage stay separate.
 
 ## Explicit queued-text replacement
 
@@ -437,8 +437,8 @@ remain bounded caller/turn-side messages, without response fallback.
 Both-runtime synthetic checks verify targeted replacement and later ordered listing,
 retained client ID/metadata, active-turn separation, differing returned input,
 identity mismatch/malformed/native errors, opt-in/endpoint guards, waits without
-retry, EOF, oversized frames, encoding/closure and saturated writers. Actual native
-queue mutation and input delivery remain unverified pending bounded live approval.
+retry, EOF, oversized frames, encoding/closure and saturated writers. BB native interrupted-thread text mutation effects now pass a bounded probe; JVM
+mutation parity and model input delivery remain separate.
 
 ## Explicit queue reordering
 
@@ -475,7 +475,8 @@ contents/client IDs, pending active turns, matching/foreign hints, empty and met
 objects, malformed/native error replies, duplicate wire preservation, guards,
 wait-only timeouts, EOF, size limits, encoding-close and writer saturation. The
 fixture's complete-permutation rule is a synthetic test rule, not a native contract
-or local wrapper restriction. Live reorder/delivery behavior remains unverified.
+or local wrapper restriction. BB interrupted-thread native reorder now passes a fresh-listing check; model delivery
+and remaining runtime coverage stay separate.
 All six installed queue methods now have internal typed mappings for the supported
 text-input subset; full structured inputs and native provider validation remain.
 
@@ -510,3 +511,15 @@ item after interruption, exact-ID selected start/scoped marker completion and em
 queue. The older idle-selected probe's wrong assumption remains a recorded failure.
 This supplies sole-item native evidence; multiple-item selection and mutation effects
 are not inferred from it.
+
+
+## Native interrupted-thread queue mutation effects
+
+BB now verifies exact initial input listing, replacement text/preserved caller IDs,
+explicit third/first/second order through independent listing, three true deletions
+and empty final page. One interrupted root and three queued inputs, no selected start
+or queued-delivery claim. An owned message watcher fails on unexpected turn activity;
+observation is bounded, not permanent inactivity proof. Mutation receipts remain distinct
+from fresh listing effects. Raw stages stay local, and shared internal/public API is
+unchanged. See LIVE-TESTS.md for exact evidence and limits. JVM mutation parity, non-head
+selected consumption, structured inputs and native approval effects remain separate.

@@ -1924,7 +1924,7 @@ Codex failure is unexplained. JVM automatic parity, mid-turn queue/selected star
 mutations/approvals/descendants remain separate. Last native04:44Z; no unchanged repeat
 before05:44Z. Docs/ZIP/checkpoint private commit/push, keep queue milestone active/unmerged.
 
-## Current checkpoint — October 12, 2026, sixtieth checkpoint
+## Completed checkpoint — October 12, 2026, sixtieth checkpoint
 
 On native-codex-queues (prior checkpointfe6c7e8), added separate exact-gated mid-turn
 queue/interrupt/selected-start harness. Require active observed partial and complete
@@ -1970,21 +1970,71 @@ Verified checkpoint/private push, coherent native queue subset merge commit/main
 then active native-queue-mutations branch. Tested tree must equal merge tree. No Actions,
 raw trace staging, public publication or separate chats. Docs/source ZIP refreshed.
 
+## Current checkpoint — October 12, 2026, sixty-first checkpoint
+
+On native-queue-mutations/base51563f0, added separately gated interrupted-thread queue
+mutation probe. Observe active partial/correlated interrupt/matching interrupted native
+terminal before adding three inputs. Require exact complete initial listing, replacement
+receipt plus fresh content listing, reorder acknowledgment plus fresh order/content,
+three true delete receipts then empty complete page. Claim message lease after root
+settlement; watch bounded available notifications while waiting RPC promises and reject
+unexpected owned starts/turn IDs.2048 observation guard/10s RPC/90s active/root/200ms final
+window/5s cleanup. No selected start, retry, queued-delivery/permanent inactivity claim.
+Fresh owned non-ephemeral read-only/never no-edit/no-tool thread, web/multi_agent disabled,
+requested low effort, existing auth. Native toy history may persist, no manual history/
+auth reads. Raw available RPC/side/native terminal evidence local-only even on success.
+Public/shared JVM/BB API and optional Malli pilot unchanged; direct caller work.
+
+Existing fixture modes suffice, four tests/54assertions cover gates/sequence/effects,
+wrong interrupted root, rejected mutations, missing fresh listing effects, false delete
+and unsolicited start/no fallback. Initial focused fixtures passed; corrected an overly
+strict one-add count to actual three-input bound because notifications can race RPC
+replies before detection. No observed failures. Default JVM/BB each **414 tests / 8,706
+assertions**, zero failures/errors. Final focused JVM/BB4/54 pass; disabled live entrypoints
+skip, existing JVM nREPL helper load/disabled gate verified without process reload.
+
+One new bounded Babashka native batch at2026-10-13T05:10Z passed1test/17assertions.
+Thread01a133ab-49a6-7183-bc20-2c3060b3cca2, interrupted root
+01a133ab-4bb8-7881-93e7-8d88e0276a20; native submissions
+01a133ab-5ba0-7a90-8420-728ab058ede5,
+01a133ab-5ba2-7782-ab2c-95638086cce4,
+01a133ab-5ba2-7782-ab2c-9589b373d90a. Fresh initial/replacement/reordered listings all
+matched exact IDs/caller IDs/text; update receipt updated, reorder acknowledged,
+three delete receipts true, fresh empty page. No unexpected owned turn observed during
+RPC/final200ms window, child closed/stopped, disposable cwd empty. One explicit root
+start, three submissions, one update/reorder/interrupt and three deletes, no selected
+start/steer/retry. No queued input consumption or permanent inactivity claim. Raw trace
+local ignored work/live-runs/codex-queue-mutation-caa24f75-4558-4092-94b5-9015e841ffb8.edn;
+managed scoped deltas are projected, not a complete wire capture. Model/usage/cost unknown.
+Installed Codex reference0.162.0. This verifies BB interrupted-thread text mutation effects;
+JVM native mutation parity, multiple-item selected consumption, approvals, parameter
+runtime effectiveness and descendants remain separate. Earlier failed idle-selected
+assumption and unexplained initial Codex one-shot failure remain explicit. Latest paid
+batch05:10Z, no unchanged repeat before approximately06:10Z; relevant new probes are
+separate. No Due delegation/comparison/independent provider review. Local checks are merge
+gate, no Actions usage or public publication.
+
+Verified checkpoint/private push, coherent mutation subset merge commit/main push, then
+active native-queue-selection branch. Tested merge tree equals checkpoint tree. Source
+bundle/reference refreshed; raw traces excluded, clean checkout. No independent model
+review or Due reporting/A-B outcome invented for direct caller work.
+
 ## Next bounded checkpoint
 
-Add separately gated queue mutation probe on a fresh owned non-ephemeral thread after
-active partial/native interrupt/matching interrupted settlement. Version-aligned source
-excludes interrupted-idle auto dispatch. Add three disposable queued text inputs,
-require complete exact listing, update one, reorder explicit IDs and verify fresh
-order/content independently from receipts. Delete all queued inputs and require empty
-complete page, without intentionally consuming them. At most one explicit root start,
-three queued submissions, one update, one reorder, three deletes and one interrupt;
-unexpected auto-dispatch can generate from submitted inputs and must remain a failure
-with actual activity/accounting recorded, never an assumed zero-charge outcome. No
-selected start, replacement/steer fallback or retry. Fixture-test JVM/BB first, then
-one new bounded native probe. Multiple-item selected consumption and remaining runtime/
-approval/descendant coverage remain separate. Preserve current native lifecycle evidence
-before deciding the next unified contract boundary.
+Add separately gated two-item non-head selected consumption plus remaining automatic
+dispatch probe. Fresh owned non-ephemeral thread, first active partial/correlated native
+interrupt/matching interrupted terminal; then two exact listed random marker inputs.
+Explicitly select the second ID while first remains pending, require scoped completed
+second marker, then observe the remaining first input's unsolicited matching-thread
+start/distinct-turn final marker/completed terminal and empty complete queue. Preserve
+pre-ack and managed side observations so a fast automatic start after selected completion
+is not lost when the managed root releases its lease. At most two explicit starts and
+two submissions; at most three total root turns including the expected automatic one,
+one interrupt. No ordinary replacement/steer/retry or selection substitution. Fixture-test
+JVM/BB first, then one new bounded native probe; unknown model/accounting and additional
+unexpected activity remain explicit failures. This tests non-head selector effects,
+not a general native submission-to-turn echo or public automatic adoption API. Remaining
+runtime/approval/descendant coverage stays separate before unified boundary promotion.
 
 ## Ordered backlog
 
