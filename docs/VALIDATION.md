@@ -2214,5 +2214,6 @@ completeness claim. Reuse raw total_cost_usd0.0001396/usage/modelUsage preserved
 normalization/invoice/effective identity inference. Core recall/controls runtime baseline
 ready for common-contract work; native approvals/full parameters/queue parity/descendants/
 structured-JVM/alternate toolOutput remain explicit. No Due delegation/comparison/review
-findings claimed. Private green parity merge/local checks gate/no Actions; prior native
+findings claimed. Private checkpointb08d643/parity mergee4d8872 (identical tested tree) both pushed;
+active next unified-session-contracts tracked/pushed. Local checks gate/no Actions; prior native
 failures remain documented rather than reclassified success.

@@ -2845,8 +2845,9 @@ Core scoped native text-control/recall baseline now has JVM/BB evidence; remaini
 runtime/full parameter effects/native approvals/descendants/structured-JVM/toolOutput
 limits remain explicit in coverage matrix. Due policy read/direct caller work; no Due
 delegation/A-B/independent provider review or invented finding. Local checks gate merge,
-Actions quota unchanged. Save/private push checkpoint, coherent native-runtime-parity
-merge commit/private main push, then prepare unified-session-contracts. Earlier failed
+Actions quota unchanged. Checkpointb08d643 privately pushed; native-runtime-parity merged with --no-ff as
+e4d8872 and private main pushed. Merged tree exactly matches the tested checkpoint.
+Active next unified-session-contracts branch created/tracked/pushed frome4d8872. Earlier failed
 idle-selected queue assumption and unexplained initial one-shot Codex failure retained.
 Latest native11:19Z; no unchanged Claude control repeat before about12:19Z or recall
 before12:03Z. Docs/reference/source bundle refreshed; raw/source scratch excluded.
