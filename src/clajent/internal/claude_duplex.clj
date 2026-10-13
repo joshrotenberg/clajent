@@ -125,6 +125,7 @@
            :permission-owner permission-owner
            :controls controls
            :requested-session-id (or (:session-id options) (:resume options))
+           :structured-output-requested? (contains? options :json-schema)
            :session-state (atom {:id nil :next-turn 0 :terminal-uuids []}))))
 
 (defn write!

@@ -1091,3 +1091,11 @@ requires terminal result text; raw structured_output evidence is not a supported
 structured answer. Scope-preserving extraction and public structured work contracts follow
 separately. No schema semantics/reference resolution/local validation or provider effectiveness
 is inferred. Shared spawn/one-shot defaults and exact native errors remain unchanged.
+
+
+Native schema-requested turns now retain original successful root structured_output as :data
+with presence (null/false/scalars/objects/arrays), and :text nil if the terminal has no text.
+Missing requested field fails explicitly; malformed present text/provider failure cannot pass.
+Without schema request, legacy text projection unchanged/unexpected structured field remains raw.
+Raw schema is not added to snapshots. The common text waiter raises :structured-only-result for
+structured-only completion without rewriting native status; separately typed structured API pending.

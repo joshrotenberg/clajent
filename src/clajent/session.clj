@@ -53,7 +53,9 @@
 (defn await-turn
   "Wait only for the original root result, with explicit positive bounded ms.
   Pending/expired does not cancel. Completed carries exact answer; noncompleted
-  carries nil answer and separate partial/error text, retaining historical scope."
+  carries nil answer and separate partial/error text, retaining historical scope.
+  Structured-only native completion raises :structured-only-result; use native
+  signals for raw evidence until a separate structured result API is implemented."
   [turn timeout-ms] (managed/await-turn turn timeout-ms))
 
 (defn turn-snapshot

@@ -234,3 +234,10 @@ structured intent's Claude opening fragment is planned rather than unsupported. 
 opening provider-options remains an open native container and existing optional shape baseline
 7tests662assertions is unchanged. Native provider semantics are not duplicated in Malli. Current
 text projector/work rejection and native result boundaries unchanged; no JSON answer extraction.
+
+
+The bounded shared error-reason domain now includes missing-structured-output, with one additional
+shape parity case. Native structured values remain under native result :data, not the closed common
+text result. Text wait rejects structured-only completion explicitly; no empty-text invention/data
+promotion. Exact native presence/root correlation stays native authority, no parallel JSONSchema
+validator. Optional Malli final7tests665assertions passed JVM/BB; no production dependency.

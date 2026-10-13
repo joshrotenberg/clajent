@@ -9,7 +9,8 @@
                :identity {:requested-id nil :observed {:status :unknown}}})
 (defrecord Facts [provider])
 (def cases
-  [[data/opening opening true]
+  [[data/error {:kind :protocol :reason :missing-structured-output :transport :claude-duplex} true]
+   [data/opening opening true]
    [data/opening (assoc opening :provider :codex :transport :codex-app-server :initialization :completed
                                :thread {:provider :codex :status :created :id connection-id :connection-id connection-id}) true]
    [data/opening (assoc opening :native {"secret" "value"}) false]

@@ -186,6 +186,8 @@ for line in sys.stdin:
             del result["session_id"]
         if case.get("omit_result", False):
             del result["result"]
+        if "structured_output" in case:
+            result["structured_output"] = case["structured_output"]
         if result["is_error"]:
             result["errors"] = ["synthetic provider failure"]
         for key in ["usage", "modelUsage", "total_cost_usd"]:

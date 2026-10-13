@@ -227,7 +227,12 @@
   ;; another promise, or requested IDs to fill missing terminal observations.
   (let [{:keys [provider transport]} p
         ref (case provider :claude (:session result) :codex (:thread result))
-        completed? (= :completed (:status result))]
+        completed? (= :completed (:status result))
+        _ (when (and (= provider :claude) completed? (contains? result :data)
+                     (not (string? (:text result))))
+            (throw (ex-info "Structured-only native completion has no common text answer"
+                            {:kind :unsupported-configuration :stage :turn-result
+                             :reason :structured-only-result})))]
     (data/validate!
      data/turn-result
      {:provider provider :transport transport :status (:status result)

@@ -3131,3 +3131,37 @@ preserving absent/null/false/scalar/object/array without text JSON parsing/coerc
 structured preparation/checking and bounded native probe later. Docs/bundle169files current/raw
 excluded; last paid16:08Z/native scoped limits/prior failures/Actions merge gate/Git fetch issue
 unchanged, no metadata cleanup/application work.
+
+
+## October 13 — owned native Claude structured terminal projection in library worktree
+
+Work confined to explicit clajent-worktrees/library; primary/app/dashboard/primary nREPL/evidence
+untouched. Connection stores only local launch schema presence (false counts), not raw schema
+in snapshots. Original successful matching root projects exact structured_output as native :data
+only when requested/present, including null/false/scalars/empty and nested JSON values. Structured-
+only :text nil, actual text retained; malformed present text/missing requested field/provider failed
+root cannot pass. Unrequested structured field stays raw and legacy text final rules unchanged.
+Common text await raises unsupported structured-only-result rather than inventing empty answer
+or rewriting original native completion; common text shape/work/capabilities unchanged. Error reason
+missing-structured-output whitelisted in bounded diagnostic authority; callback/root admission unchanged.
+
+Six fixtures208assertions: ten value/presence cases/sequential local identity, missing/native failed/
+malformed text and explicit reuse, no-schema compatibility, orphan/child/foreign/replay exclusion,
+common raw completion vs unsupported text/exact text alongside data/missing requested output,
+actual native frame overflow/stopped child/no extra send. Python fixture adds only opt-in field copy;
+prior frames unchanged. FocusedBB6/208, initial full JVM/BB630tests13235assertions zero failures/errors.
+Then added one diagnostic shape case: focusedBB2/334 and optional JVM/BB7/665 pass; combined-tree
+full checks follow main incorporation below. Initial orchestration reference error ran no shell or
+file writes and was corrected. Python compile()/diff checks pass. No paid/provider calls, no primary
+nREPL reuse or reload. BB contracts:test initially exited1 on denied home .clojure cache write;
+using library JVM-resolved classpath with bb -m same runner avoided outside writes and passed,
+not a provider/code failure or permission bypass. JVM optional passed. No production dependency.
+
+Due policy read/direct work/no runtime/worker/A-B/independent review/empirical findings, review
+unperformed. Integration session advanced primary/origin-main to ba5f3e0 with dashboard colocation/
+closeout while library work isolated. Read incoming AGENTS/DEVELOPMENT ownership/integration rules;
+commit verified library checkpoint first, then merge latest main into library (no rebase/primary
+switch/merge/restart). Relevant combined checks and exact merge evidence recorded afterward. Structured
+milestone still not merge-ready; common structured extraction/work integration/native effectiveness/
+review pending. Product code loop may use one-shot APIs independently. Preserve original paused3/3
+trial and primary evidence. Last paid16:08Z/native limits/Git fetch issue/Actions local gate retained.

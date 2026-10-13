@@ -1,5 +1,5 @@
 (ns clajent.internal.claude-turn
-  "One managed root-scoped text turn; native Claude results have no expected-turn ID."
+  "One managed root-scoped turn; native Claude results have no expected-turn ID."
   (:require [clajent.internal.owned-stdio :as stdio]
             [clajent.internal.process :as process]
             [clajent.internal.evidence :as evidence]
@@ -88,17 +88,24 @@
 (defn- project [conn turn collected]
   (let [terminal (:terminal collected) subtype (get terminal "subtype")
         text (get terminal "result") error? (get terminal "is_error")
+        schema-requested? (true? (:structured-output-requested? conn))
+        structured? (contains? terminal "structured_output")
         _ (when-not (and (nonblank? subtype) (boolean? error?)) (fail! :invalid-terminal))
         error (cond
                 (or error? (not= subtype "success"))
                 (assoc (issue :provider :turn-failed) :native-subtype subtype
                        :native-errors (get terminal "errors"))
-                (not (string? text)) (issue :protocol :missing-final-answer))]
-    {:status (if error :failed :completed) :turn-index (:turn-index @(:state turn))
-     :session (session-ref conn) :text (if (string? text) text "")
+                (and schema-requested? (not structured?)) (issue :protocol :missing-structured-output)
+                (or (and (contains? terminal "result") (not (string? text)))
+                    (and (not (string? text)) (not (and schema-requested? structured?))))
+                (issue :protocol :missing-final-answer))]
+    (cond-> {:status (if error :failed :completed) :turn-index (:turn-index @(:state turn))
+     :session (session-ref conn) :text (if (string? text) text (when error ""))
      :usage nil :cost-usd nil :error error
      :native {:terminal terminal :partial-text (:partial-text collected)
-              :event-count (:event-count collected) :side-count (:side-count collected)}}))
+              :event-count (:event-count collected) :side-count (:side-count collected)}}
+      (and (nil? error) schema-requested? structured?)
+      (assoc :data (get terminal "structured_output")))))
 
 (defn- run-turn [conn turn preexisting owner]
   ;; Frames queued at write admission are context/orphans, never this turn's result.

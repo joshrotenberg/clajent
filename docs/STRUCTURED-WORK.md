@@ -33,7 +33,7 @@ semantic JSON Schema verification. Local shape success is not provider schema ad
 | Managed transport | Current client schema stage | Intent outcome | Output boundary still to implement |
 | --- | --- | --- | --- |
 | Codex app-server | turn/start literal outputSchema | planned fragment | Explicit whole JSON document from matching completed final answer, trailing data rejection and local checking |
-| Claude duplex | launch-time encoded --json-schema | planned opening fragment | Scoped terminal structured_output with presence preserved; current text projector remains unchanged |
+| Claude duplex | launch-time encoded --json-schema | planned opening fragment | Scoped terminal structured_output with presence preserved; native requested structured projection implemented; common text waiter stays text-only |
 
 A Codex fragment must later be combined with an owned session's request and pass its
 actual native mapping/admission. The plan has no thread/connection/session IDs, readiness,
@@ -55,8 +55,7 @@ No automatic close/reopen to change a schema or claim that native constraints to
 - Previously saved version-aligned0.162.0 TurnStartParams declares Option<JsonValue>;
   turn processor passes it to final_output_json_schema. Generated stable schema describes
   final-answer constraint without a narrower value type. No CLI/provider probe this interval.
-- Clajent Claude duplex argv now encodes a validated object/boolean json-schema; its managed projector requires
-  terminal result text. Raw terminal structured_output remains native evidence only. One-shot
+- Clajent Claude duplex argv now encodes a validated object/boolean json-schema; its schema-requested managed projector now accepts scoped structured_output presence. Raw terminal structured_output remains native evidence only. One-shot
   evidence projection already handles structured_output presence and strict Codex JSON documents;
   those semantics must be reviewed before managed extraction, not automatically reused as proof.
 
@@ -80,3 +79,25 @@ same owned process as before, not a native structured turn or observed session. 
 options remain unsupported, so the opening option cannot mutate an active turn. Tests verify
 synthetic exact argv, no user input from opening and stopped direct-child cleanup, not native
 schema effects or structured-only completion. Structured extraction/checking remains pending.
+
+
+## Native Claude structured terminal projection
+
+The owned connection retains only a local schema-requested boolean using key presence: false
+schema is requested. The raw schema is not exposed by connection/turn snapshots. With that
+intent, the original successful matching session/root terminal must contain structured_output;
+nil/false/scalars/objects/arrays are preserved exactly as native result :data, including field
+presence. No text JSON parsing, coercion, shape filtering or schema semantics validation.
+A structured-only terminal has native :text nil; actual terminal text, when present, stays exact.
+An explicitly present nonstring result remains malformed. Missing requested structured field
+fails with :missing-structured-output, even when result looks like JSON; provider failures never
+get normalized data. Without schema intent, legacy missing-final/text behavior is preserved and
+unexpected structured_output stays raw only. Session/local index/connection are original owned
+observations; orphan/child/foreign/replayed terminals do not substitute for the selected root.
+
+The common text await-turn cannot invent text from structured-only completion: it raises bounded
+:unsupported-configuration/:structured-only-result while the original native promise remains
+completed with data. Text alongside data still projects exact text without adding common :data.
+Current public text result shape and work guards unchanged; a separately typed structured waiter/
+checker follows later. Existing native frame byte bounds and stopped-child handling apply.
+This synthetic support is not a live schema effectiveness, model/usage/permission/causality proof.

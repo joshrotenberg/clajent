@@ -628,3 +628,11 @@ Structured work starts with a separate internal schema-stage intent, documented 
 [STRUCTURED-WORK.md](STRUCTURED-WORK.md). Codex literal turn-option staging is planned;
 Claude managed launch schema mapping is now implemented at opening only. Text-work APIs, native
 raw option domains, ownership/admission and public capabilities unchanged; no answer extraction.
+
+
+Native Claude schema-requested root completion may now be structured-only. Common await-turn
+remains a text API: it raises bounded :unsupported-configuration/:structured-only-result instead
+of fabricating an empty answer or adding :data. Original native signals retain completed status
+and exact data/presence. Common projection of real text alongside data stays text-only. Missing
+requested output projects a failed result with bounded :missing-structured-output diagnostic.
+No normalized structured waiter/checker yet; existing work schema guards and capability facts retained.

@@ -3850,7 +3850,7 @@ Policy read/direct work/no Due runtime/worker/A-B/independent review/empirical f
 unperformed. Checkpoint/private push, mainf876707 unchanged/structured milestone open; bundle168
 current/raw excluded. Paid16:08Z/prior scoped proofs/failures/Actions local gate/Git issue retained.
 
-## Current checkpoint — October 13, 2026, one hundred and seventh checkpoint
+## Historical checkpoint — October 13, 2026, one hundred and seventh checkpoint
 
 Claude duplex optional json-schema launch mapping with shared object/boolean JSON root, exact
 encoded argv/omission-vs-false/true/empty/nested literal content and preflight validation. Existing
@@ -3868,24 +3868,45 @@ no Due runtime/worker/A-B/review/empirical findings, independent review unperfor
 private push/mainf876707 unchanged/structured milestone open. Bundle169files/current/raw excluded;
 last paid16:08Z/prior scopes/failures/Actions gate/Git duplicate ref/fetch issue retained/unrepaired.
 
+## Current checkpoint — October 13, 2026, one hundred and eighth checkpoint
+
+Owned native Claude structured root projection implemented in library worktree only. Requested
+schema key presence tracked (false is present), no raw schema in snapshots; matching successful
+terminal preserves structured_output presence/exact null/false/scalar/object/array as native data.
+Missing field/provider error/malformed text cannot pass. Structured-only text nil; old unrequested
+text semantics/raw field preserved. Common text waiter explicitly rejects structured-only completion
+without rewriting native result or inventing empty text/data promotion. Shared diagnostic reason
+bounded; byte/root/callback guards unchanged. Six tests208assertions cover values/identity/reuse/
+missing-failure-malformed/legacy/orphan-child-foreign-replay/common text boundary/oversize stopped child.
+Focused6/208/full JVM-BB630/13235 pass, then diagnostic case focused2/334/optional7/665 passed.
+Initial BB optional failed home cache permission; same runner with JVM-resolved classpath passed
+without outside write. Python compile/diff passes; orchestration reference error before writes fixed.
+No paid call/primary nREPL/library server/app edit/restart. Due policy read/direct work/review pending.
+
+Commit this checkpoint then merge latest coordinated mainba5f3e0 into this library branch, preserving
+history/combined checks. Primary/app owned by integration session, no independent primary merges/
+restarts. Product one-shot loop independent from this structured milestone. Source bundle rebuilt
+library-local only; prior raw evidence remains primary. Main incorporation/combined evidence follows.
+Milestone not merge-ready: common structured extraction/work/native schema effects/review pending.
+
 ## Next bounded checkpoint
 
-Implement one bounded native Claude structured terminal projection slice over actual owned root
-operation. Inspect bind/init/root/terminal identity plus evidence projector and current scope before
-changing success domain. Track explicit schema-requested launch presence (false is present) as local
-intent if needed, never adoption/grant; no raw schema added to shared snapshots/errors. Preserve
-legacy text-only missing-final behavior when schema not requested. For schema-requested original
-successful terminal, retain structured_output presence and exact null/false/scalar/object/array data,
-not map/list-only filtering or JSON parsing of result text. Missing structured field/native failure/
-foreign-child terminal cannot pass or be promoted. Decide exact native result keys/contracts before
-common extraction, retaining original session/local index and owned connection; common text result
-schema must not silently gain a structured shape or accept arbitrary callback/receipt completion.
-No callback grant/turn/control/retry/extra worker/native probe for synthetic slice. Fixtures JVM/BB
-cover presence distinctions/missing/failed/malformed result/foreign terminal/sequential reuse/old
-text compatibility/no new native effects and bounds/cleanup. Public structured await/check/preparation
-and gated native schema smoke remain separately designed later, no generic JSONSchema validation or
-production dependency. Preserve native limits/prior failures/raw privacy/latest paid windows/Due-only
-delegation/review unperformed/Git issue/local merge gate; future app work awaits direction.
+Define one separately typed common structured-result extraction/wait slice over original OwnedTurn
+native result, leaving common text await/root/identity and work text guards intact. Read original
+native Claude data presence and Codex explicit whole-document JSON decoder/terminal fields before
+choosing descriptor: no automatic JSON-looking text parse, schema-semantic validation or invented
+root identity. Explicit structured format/intent and provider-owned completed root required; pending/
+failed/closed not completion. Preserve native success versus local decode/check errors and exact
+null/false/scalars/objects/arrays/presence; use bounded whole-document/trailing-data rejection for
+Codex only under explicit format, not arbitrary text. Shared plain descriptors/nil-pass checker/
+optional Malli parity without production dependency/parallel native causality validator. No provider
+launch/write/worker/control/retry/paid call for synthetic slice. Fixture-test JVM/BB owned IDs/scope/
+sequential reuse/noncompleted/unsupported-malformed-exact cases, no new effects/legacy one-shot/app
+compatibility. Public work structured preparation/checking and native smoke remain later. Integrate
+main changes only into assigned library branch at clean boundary; report merge readiness to primary
+owner, never independently merge/switch/restart primary or edit apps/dashboard/replay3/3 trial.
+Follow merged AGENTS/DEVELOPMENT/local gate/Due-only policy; independent review pending. Preserve
+primary raw evidence/latest paid windows/native gaps/Git issue; library does not gate product code loop.
 
 ## Ordered backlog
 
