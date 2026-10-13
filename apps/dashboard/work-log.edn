@@ -1,0 +1,54 @@
+{:updated-at "2026-10-13T17:39:26.353600Z",
+ :trial-state-sha256
+ "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
+ :checkpoint-policy
+ "Keep :current compact and replace it at each verified stopping point. Before replacement, retain the previous checkpoint as a dated EDN file under work-log-history/. Read historical details only when needed. Record checks actually run and unknowns honestly; do not append whole transcripts or raw traces to the current checkpoint.",
+ :project-root
+ "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent/apps/dashboard",
+ :purpose
+ "Clajent frontend and backend in one repository; use public portable library APIs.",
+ :authorizations
+ {:claude-transmission
+  {:authorized? true,
+   :user-statement "I can authorize all sending to Claude",
+   :scope
+   "Task-related prompts, code and project evidence needed for authorized Claude delegation; use Due under the standing policy. Do not ask again solely to transmit such material.",
+   :boundary
+   "This transmission authorization does not reset the exhausted product trial, enable its schedule, replay a failed/unknown turn or authorize unrelated disclosures."},
+  :repository-workflow
+  {:scope
+   "User explicitly authorized coordinating with the Clajent session, colocating frontend/backend, worktree development, verified merges and idle restarts.",
+   :boundary
+   "Does not reset or replay the exhausted document trial. Code-task live calls need their own bounded scope and native permissions once implemented."}},
+ :development-root
+ "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-worktrees/dashboard",
+ :references
+ {:plan "plans/self-development.edn",
+  :guide "OPERATOR-GUIDE.md",
+  :implementation "DEMO.md",
+  :previous-details
+  "work-log-history/2026-10-13-before-colocation.edn"},
+ :cadence
+ {:minutes 15,
+  :report [:done :next :decisions :blockers :snippet-or-screenshot]},
+ :current
+ {:done
+  ["Copied Electric source, tests, optional spike and operator docs into apps/dashboard."
+   "Relative ../.. library dependency; isolated Electric deps; root dashboard build/test/serve tasks."
+   "Library development moved to its own worktree; primary checkout reserved for main."],
+  :checks
+  ["63 dashboard tests / 407 assertions pass."
+   "Root JVM and Babashka each pass 617 tests / 12794 assertions on main's library baseline."
+   "Electric production build passes: 166 files, zero compiler warnings; known duplicate logback config warning retained."
+   "Candidate at port 4315 renders prior state with disabled Wake, paused schedule and 3/3 cap. Original and copied state SHA-256 are identical."
+   "Due Claude migration review completed and independently schema-validated; caller assessed each conditional finding and restored scoped authorization documentation."],
+  :next
+  "Finish migration review, integrate at idle boundary, preserve local state and verify the app from primary main. Then implement the first deterministic code-work path.",
+  :decisions
+  ["Clajent means frontend and backend."
+   "Develop in worktrees; serialize main integration and restart."
+   "Old document trial remains paused/exhausted at 3/3. Never reset it for code work."],
+  :blockers []},
+ :version 1,
+ :archive-root
+ "/Users/joshrotenberg/Documents/Codex/2026-10-12/cljs-demos/electric"}

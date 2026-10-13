@@ -1,5 +1,10 @@
 # Clajent
 
+Clajent now includes the frontend and backend in one project. The portable library
+lives at the repository root; the Electric dashboard is in [apps/dashboard](apps/dashboard).
+Use `bb dashboard:test`, `bb dashboard:build`, and `bb dashboard:serve` from here.
+Work in separate worktrees while the primary checkout runs `main`.
+
 A bounded Clojure proof of concept for JVM Clojure and Babashka, wrapping Claude Code and Codex CLI turns.
 One package exposes provider-native calls, a common execution API, and optional
 work contracts. It delegates reasoning and tools to the installed CLIs.
