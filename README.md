@@ -93,6 +93,39 @@ client's implemented surface, not current readiness or permission grants.
 See [managed-session contracts](docs/UNIFIED-SESSIONS.md) for the public operation
 signatures, native signal boundaries and explicit failure/cleanup outcomes.
 
+Text work contracts can check an already awaited managed result locally:
+
+```clojure
+(require '[clajent.work :as work])
+(def text-work {:id :literal/reply :prompt (constantly "Reply exactly FOUR. Do not use tools.")
+                :output {:check #(when-not (= "FOUR" %) {:expected "FOUR"})}})
+(def prepared (work/prepare-session text-work {} {}))
+;; Review/send (:request prepared) with session/turn-plan and start-turn!.
+;; result is a plain map returned by session/await-turn:
+(work/check-session text-work {} result)
+```
+
+Preparation checks input and renders the prompt without provider I/O. Its `:work-id`
+stays local; only `:request` is passed to the owned session. Preparation accepts an
+optional `:provider-options` container; provider semantics remain session-owned.
+
+The native result stays unchanged; a separate local report is accepted/rejected/error or
+not-evaluated. Completed `:answer` is checked exactly, while noncompleted/pending results
+skip checks. Acceptance receives the original managed result and input. Structured work
+is a separate boundary: this text entrypoint does not parse JSON-looking answers.
+
+The runnable [managed text-work example](examples/clajent/managed_work.clj) prints only
+prepared intent by default:
+
+```sh
+bb -m clajent.managed-work
+clojure -M:repl -m clajent.managed-work
+```
+
+Its REPL forms show one explicitly owned handle, one turn and a bounded wait, followed
+by local checking and explicit cleanup. A successful native root may be locally rejected;
+checking never resubmits. Provider activity in those forms requires the exact live opt-in.
+
 ## Same work, both providers
 
 [examples/clajent/repl.clj](examples/clajent/repl.clj) is both a stepwise REPL

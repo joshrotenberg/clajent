@@ -3698,7 +3698,7 @@ unrepaired/no metadata removal. Source bundle163files/raw excluded/docs current,
 unchanged/local tests merge gate; prior incorrect idle-selected assumption/unexplained one-shot
 failure and full parameter/approval/descendant/toolOutput limits retained. No app/delegation work.
 
-## Current checkpoint — October 13, 2026, one hundred and second checkpoint
+## Checkpoint — October 13, 2026, one hundred and second checkpoint
 
 On unified-session-control-parity/basef23a9ca/starting91cf23f, closed remaining scoped public
 control runtime gap with one selected JVM Claude batch. No production/test code/acceptance or
@@ -3749,27 +3749,98 @@ unified-session-work-contracts for one pure library contract boundary, no applic
 Source bundle163files/raw excluded/docs current. Actions quota unchanged/local merge gate.
 Prior failed idle-selected assumption/unexplained one-shot failure and broader native limits intact.
 
+Git handoff: parity checkpoint30b84ed pushed, no-ff milestone merge3d8cc26/main push
+confirmed. Merge tree exactly matches checkpoint; src/test/deps/bb code tree also unchanged
+from priorf23a9ca baseline, verified by git diff --exit-code. No redundant broad/paid run.
+Active unified-session-work-contracts/base3d8cc26 contains this documentation-only handoff.
+
+## Historical checkpoint — October 13, 2026, one hundred and third checkpoint
+
+On unified-session-work-contracts/base3d8cc26/startingb7d5a53, added work/check-session for
+text results using existing work checker engine and shared closed turn-result shape. Original
+result/input/identity and exact :answer whitespace/NUL/JSON-looking string retained, separate
+local accepted/rejected/error/not-evaluated report. No native result rewrite or parsed/coerced
+text/default identity/permission inference. Noncompleted/pending skip callbacks; receipts/
+snapshots/records/resources/malformed values reject before checker, shape itself not native
+proof. Completed structured output schema presence (nil/false included) explicitly unsupported;
+noncompleted remains not-evaluated. Caller checker functions ordinary host code, not a sandbox/
+automatically pure; adapter performs no provider I/O/wait/poll/worker/turn/control.
+
+Private check-value shares output-then-acceptance/nil-pass/error behavior and defers value-key
+lookup until completion/no-checks/structured-presence gates to preserve legacy work/check
+ordering/domain/errors/context/explicit structured nil. Existing prepare/core/session/native
+APIs unchanged. Six new tests134assertions: exact result/input/value context, partial-not-answer,
+not-evaluated/no-checks/schema presence, false/empty rejection/short circuit/errors/malformed or
+infinite checker returns, legacy report equality, Spec-alpha, bounded malformed/record/resource/
+receipt/opaque-key errors, actual public synthetic success/native failure on both providers.
+Focused BB6/134/full JVM-BB each610tests12563assertions/optional Malli6tests595assertions pass,
+zero failures/errors/no initial failures. Existing JVM nREPL narrow work reload/exact references/
+pending skip assertions pass without process namespace reload/resources. No paid/CLI probe.
+
+Due request/contracts source read at clean76d33d410319d860425a2dd3609863a4ba5ca565 start/end,
+closed/presence/offline patterns referenced, no overlays/defaults/native_args adoption. Policy
+read/direct caller work/no runtime/worker/A-B/independent review or empirical findings; review
+unperformed/comparison deferred without delegation. Verified checkpoint committed/private push,
+active work-contract milestone open for text preparation; main3d8cc26 unchanged. Bundle164files/
+raw excluded/docs current; local ref/fetch issue preserved/unrepaired/no metadata deletion.
+Latest paid16:08Z JVM Claude group/windows unchanged; native broader limits/prior failures and
+Actions quota/local merge gate intact. No future application work or unrelated delegation.
+
+## Historical checkpoint — October 13, 2026, one hundred and fourth checkpoint
+
+Pure managed text preparation implemented as work/prepare-session with exact request and separate
+local work-id. Shared turn-request descriptor validation for closed options before host callbacks;
+existing definition/input/render helpers reused. Provider-native validation/admission stays owned
+session authority, work-id not request metadata/native ID. Absent/empty/nullfalse/native options and
+literal prompt kept exactly; native output-schema/work json-schema presence rejects before callbacks.
+No defaults/lookup/JSONparse/native launch/send/wait/worker or production dependency. Callback host
+functions are not automatically pure/sandboxed. Legacy work.prepare/check/check-session unchanged.
+
+Four new fixtures106assertions; first focused10/238 had1error/1failure from wrong null-schema legacy
+expectation and native plan key, corrected tests only. Final focused10/240/full JVM-BB each614/12669/
+optionalMalli6/595 pass zero failures/errors. Existing nREPL narrow work/turn-request reload/exact
+prompt/native container/local provenance passes without process reload/resources. No paid/CLI probes.
+Policy read/direct caller work, no Due runtime/worker/A-B/review/empirical findings; review unperformed.
+Checkpoint committed/private push, main3d8cc26 unchanged/work milestone open. Docs/bundle164files
+refreshed/raw excluded; duplicate local ref/fetch remains preserved/unrepaired/specific push works.
+Latest paid16:08Z prior scoped public control baseline/windows/broader limits/failures unchanged.
+
+## Current checkpoint — October 13, 2026, one hundred and fifth checkpoint
+
+Runnable managed text-work example added: require and -main only prepare/print, explicit caller
+owned lifecycle/root wait/cleanup in exact opt-in REPL forms. Three composition tests125assertions
+cover both actual synthetic public transports: native success/local output or acceptance rejection,
+accepted exact text/original input-result-historical identity, failed root skip and pending wait
+skip then explicit same-turn await. No resubmit/kill/rewrite; exact outbound prompt and count per
+explicit start, stopped child separate. First focused13/365 had1failure from wrong Claude content
+shape; corrected fixture string path only, final13/365 passes. Full JVM-BB each617/12794 pass;
+optional6/595 previous unchanged baseline/no shape change/redundant repeat. Both pure CLI entrypoints
+and narrow existing JVM nREPL example load/preparation assertions pass without process reload.
+No paid/CLI-provider calls/new API/dependency/schema parsing/defaults. Due policy read/direct work;
+no runtime/worker/A-B/independent review/empirical findings, review unperformed. Local contract/diff/
+composition checks gate coherent milestone, not independent provider review/full capability proof.
+Remote main3d8cc26 verified directly, existing malformed duplicate ref/fetch preserved/unrepaired.
+Checkpoint/private push then no-ff coherent text-work merge/main push/identical tested tree;
+structured-contract milestone next. Bundle165files/raw excluded; paid16:08Z/prior failures retained.
+
 ## Next bounded checkpoint
 
-Begin one pure text-result/work-check boundary after reading existing clajent.work and common
-turn-result shape authorities plus recorded Due source/contracts reference at actual commit/dirty
-state. Existing work/check consumes :text/:data while common await-turn supplies exact :answer;
-define an explicit adapter/checking entrypoint without silently treating pending/receipt/preview/
-error as completed output. Reuse nil-pass/Spec-compatible checker and optional Malli direction,
-shared result shape, existing work-definition/check semantics; no duplicate native validator,
-provider launch/write/worker/JSON parsing/coercion/defaults/identity or grant inference. Text only
-first; structured work/outputSchema/raw structured_output staging remains separately designed,
-not inferred from arbitrary JSON-looking answer. Preserve original common result/identity and
-exact whitespace/text, return separate local contract report; caller-owned checker functions
-remain ordinary host code, not a sandbox or automatically pure. Reject malformed/record/resource/
-receipt shapes before any checker; noncompleted/pending outcomes not evaluated; no automatic
-turn/control/retry or acceptance from schema shape alone. Fixture-check JVM/BB valid/rejected/
-checker error/not-evaluated paths and old work/core/public-session compatibility, optional shape
-parity if new shape descriptor added. No new production Malli dependency or paid call needed.
-Runtime/native baseline now scoped and merged; full params/approvals/descendants/queue parity/
-structured-JVM/toolOutput remain open separately. Raw native evidence stays ignored, no paid
-baseline repeat/no unchanged JVM Claude before17:08Z/Codex before16:53Z/BB windows separate.
-Future app ideas wait user direction; Due independent review unperformed unless separately scoped.
+Begin separately typed structured-work intent with source/authority audit and one pure supported
+staging slice, before any native sends or generic answer extraction. Read existing one-shot schema
+root validation, actual Claude duplex launch/result structured_output support and Codex managed
+outputSchema/raw final-answer boundaries using pinned sources. Distinguish provider schema stage
+(opening versus turn), output presence/null/false/boolean-object/native JSON domain, and explicit
+unsupported provider paths; do not pretend text prepare-session supports either schema alias.
+Choose a minimal named closed intent descriptor shared with optional Malli if useful, reusing
+existing JSON/native authorities, no new production dependency/parallel schema validator. Preserve
+text APIs/legacy one-shot/owned provider and identity/experimental gates; planning is not completion,
+effective schema adoption or local schema validation. No automatic JSON-looking text parse, prompt
+instructions/defaults/coercion/IO/launch/worker/turn/control/retry or paid call needed for pure slice.
+Actual extraction/checking require explicit format and original scoped completed root, separately
+verified before integration/live probe; whole-document/trailing-data/structured_output distinctions
+must be designed, not guessed. Fixture-check pure literal schema values/presence/ownership/errors/
+unsupported/no-effects JVM/BB. Broader native limits, raw privacy, last paid windows, Due-only
+delegation/pending review, known Git issue/local merge gate remain; app work awaits direction.
 
 ## Ordered backlog
 

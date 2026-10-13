@@ -556,3 +556,69 @@ error and same-session next-index marker reuse. Public control/runtime baseline 
 providers/JVM/BB scopes. Direct child stopped exit137 after completed reuse, no retained termination
 stage/graceful claim. Raw accounting remains per terminal/unknown normalized fields. Work-check
 integration/full parameter effects/approvals/descendants/structured-JVM/toolOutput remain separate.
+
+
+## Local text work checking
+
+`clajent.work/check-session` accepts `[work-definition input common-turn-result]` and returns
+a separate local contract report. It validates the shared closed turn-result shape before any
+checker. Receipt/snapshot/record/resource/malformed values reject with existing bounded shape
+paths; shape validity is not evidence of native completion/permission. Use actual await-turn
+output when checking a real operation, retaining its original historical identity.
+
+Completed exact `:answer` is supplied to output checking; `:partial-text` is never an answer.
+Acceptance receives `{:input original-input :result original-result :value exact-answer}`,
+without renaming/copying the native result or trimming/parsing/coercing text. Output rejection
+short-circuits acceptance, and nil alone passes; nonnil plain problems reject while exceptions/
+invalid checker returns are errors under the existing work semantics. The native result status
+is never rewritten to reflect local acceptance. Noncompleted/pending outcomes are not-evaluated;
+completed results without checks return no-checks. Prompt/input preparation is not rerun.
+
+On completed results, presence of `:output/:json-schema`, including nil/false, rejects with
+`:structured-session-output-unsupported` before invoking a checker. Structured extraction and
+native schema stage ownership remain separate work. Noncompleted results still skip evaluation
+regardless of schema intent. JSON-looking answer strings remain strings. Checkers are ordinary
+caller host code and may intentionally perform verification I/O; no purity/sandbox/authorization
+is implied. The adapter itself does not wait/poll/launch/write/create worker/control a provider.
+Existing one-shot work/prepare and work/check retain domains/reports/order/errors/context behavior.
+
+
+## Local text work preparation
+
+`work/prepare-session` takes `[work-definition input options]` and returns
+`{:work-id local-id :request common-turn-request}`. The work ID is local provenance;
+it never enters native metadata, identity, lineage or permissions. Options must be
+an explicit closed plain map: `{}` or `{:provider-options plain-native-map}`.
+Absence and an explicit empty container stay distinct. Nil/records/unknown top-level
+keys reject before input checking or rendering. The common turn's field predicates
+also validate the exact rendered prompt, including its NUL restriction.
+
+Existing work definition, nil-pass input checking and prompt rendering authorities
+are reused, with legacy error/cause behavior. Exact prompt whitespace and original
+native option containers are preserved. No provider/cwd/identity/defaults are added.
+Native option values, ownership and admission remain `session/turn-plan` and
+`start-turn!` authorities: preparing an empty Claude container or invalid Codex option
+is possible, but session planning rejects it. Preparation does not reserve admission,
+create a worker, read config, launch or send. Caller functions remain host code and
+may have effects; this API does not make them pure or sandboxed.
+
+Presence of work `:output/:json-schema` or native `:provider-options/:output-schema`,
+even nil/false, explicitly rejects before callbacks. This text boundary does not
+stage schema output or parse JSON-looking answers. Legacy one-shot `work/prepare`
+retains its existing metadata/schema/domain/ordering; `check-session` remains separate.
+
+
+## Composed text workflow example
+
+`examples/clajent/managed_work.clj` requires and runs its command-line entrypoint without
+provider activity: it only prepares/prints one text request. REPL execution forms require
+`CLAJENT_LIVE_TESTS=1` and an explicitly caller-owned handle; no opening/start/cleanup defaults.
+The flow is prepare-session -> turn-plan -> explicit start-turn! -> bounded await-turn ->
+check-session, with close! owned by the caller. The example is not a live-test harness or an
+observation/action audit. Text input/output/acceptance are ordinary nil-pass host callbacks.
+
+Synthetic composition covers both transports with actual scoped roots: output rejection and
+acceptance rejection leave native completion intact, accepted exact text preserves input/result/
+historical identity, failed roots skip checks, and pending waits can be explicitly awaited again
+without cancellation or extra inputs. Stopped direct children are checked separately from roots.
+This closes the text work milestone; structured staging/extraction remains separately unsupported.
