@@ -37,8 +37,9 @@ Use milestone branches with one focused verified commit per interval. Push each
 checkpoint branch commit; merge a completed green milestone with --no-ff into main
 and push main. Start a new branch for the next milestone. No force-push, reset or
 rewriting user commits. Preserve user edits and inspect status before staging.
-The first milestone branch is native-runner-stabilization. After its managed smoke
-passed, it closes with a merge commit/main push. Next active branch: native-continuation-controls. Its first group covers explicit bare
+The first milestone branch native-runner-stabilization completed at658e62d and merged
+to main as2681804; both were pushed. Active branch: native-continuation-controls,
+created/tracked from that merge. The merged tree was identical to the tested branch. Its first group covers explicit bare
 mode, fresh session identity and the opt-in native smoke foundation; subsequent milestones can remain
 small instead of waiting for every experimental capability. Document fixture-only
 limits when merging; a merge does not establish live provider validation.
@@ -1610,7 +1611,7 @@ a small first group; broader continuation/fork belongs to the following group. N
 managed smoke must verify actual native behavior before closing this milestone.
 Verified checkpoint/docs/bundle saved on native-runner-stabilization and pushed.
 
-## Current checkpoint — October 12, 2026, fifty-second checkpoint
+## Completed checkpoint — October 12, 2026, fifty-second checkpoint
 
 Added separate :live-managed / bb test:live:managed gate, helper guards and optional
 single-provider selection. At most two Claude sequential turns and one Codex managed
@@ -1644,16 +1645,51 @@ Checkpoint committed/pushed, then merge commit/main push and new continuation/co
 branch after clean status/remote inspection. Docs/ZIP refreshed; no public publication
 or Actions usage. Merge does not claim all native functionality stable.
 
+## Current checkpoint — October 12, 2026, fifty-third checkpoint
+
+On native-continuation-controls (base/main merge2681804), added exact duplex resume
+UUID selection. Both clean pinned wrappers provide resume setters/shared emission;
+cached native help allows wider picker forms but Clajent accepts only canonical UUID
+strings preserving case. Factored the existing print UUID check into shared internal
+validate-session-id!, leaving print behavior unchanged. Resume validates before spawn,
+emits after model/before shared settings, and passes request-level session context to
+shared combination validation. Diagnostic session key maps to top-level resume; fresh
+ID plus resume conflicts even if equal. Fork/latest/PR/raw selectors remain unsupported.
+
+Resume uses the separate requested-session-id target slot. Root identity must match
+case-insensitively; native spelling/default IDs/strict changed init preserved. Missing/
+mismatched context closes/reaps without substitution/retry. Literal sequential input
+has no injected session ID or resumed/history/durable/fork metadata. No local history
+lookup/name selection/availability check; no guessed conflict with no-session-persistence.
+Matching ID is identity evidence, not loaded-history/durability/fallback-effects proof.
+As before, inspection follows write admission and can follow prompt delivery.
+
+Three tests /108assertions replace one obsolete unknown-selector assertion (net107).
+Unsupported-name test fixtures now use unknown resume-selector so no accidental launch.
+Cover exact actual argv/order, UUID boundaries, shared conflict and false/true persistence
+intent, sequential literal inputs/case-preserved references, missing/mismatch/changed
+init and stopped-child rejection of later admission. Focused BB77/2404 passed; no test
+failure. Existing JVM nREPL options/duplex/turn reload and uppercase/name/conflict cases
+passed without process namespace reset. Final `clojure -Srepro -M:test` and `bb test`
+each **374 tests / 8,338 assertions**, zero failures/errors.
+Caller direct source/contract/allowlist review; no Due delegation/execution/reporting/
+independent review claimed. No paid calls this interval; last managed03:10Z just completed.
+Native resume/history loading remains unverified; earlier Codex failure unclassified.
+Optional Malli/live groups unchanged. Docs/ZIP and verified checkpoint branch refreshed.
+
 ## Next bounded checkpoint
 
-On native-continuation-controls, add bounded exact Claude duplex resume selection and
-requested/observed identity, preserving fresh selector conflicts and default behavior.
-Use wrapper/shared print semantics; do not silently adopt latest/name lookups, copied
-history, durability or ancestry. Check synthetic both-runtime admission, argv, identity
-mismatch/cleanup and sequential behavior before a targeted live continuation group.
-Keep fork/latest selectors and broader controls separate. Future managed native BB
-smoke can alternate at a useful later batch, not duplicate this just-completed run.
-Commit/push each verified checkpoint and merge the next coherent green milestone.
+Add a separately gated Claude continuation live group with two bounded model turns:
+fresh persisted toy session, close/reap first connection, then exact resume on a new
+owned connection in the same disposable cwd. Seed a random synthetic recall token
+only in first prompt; independently check observed ID and second-turn token recall,
+without manually reading history/auth files. Request safe/tools[]/dontAsk/strictMCP,
+explicit persistence intent,90s waits/cleanup/no retry. Prove harness with invented
+fixtures on both runtimes, then run the targeted group on Babashka under standing
+test authorization. This new feature probe is distinct from unchanged hourly smoke.
+If it fails, retain local diagnostics and investigate before another deliberate run;
+never infer history from matching IDs alone. Fork/latest and broader controls stay
+separate; commit/push verified native-continuation-controls checkpoints.
 
 ## Ordered backlog
 

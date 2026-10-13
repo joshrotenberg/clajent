@@ -63,7 +63,7 @@
                            :include-partial-messages :include-hook-events :forward-subagent-text
                            :restricted :safe-mode :disable-slash-commands
                            :dangerously-skip-permissions :allow-dangerously-skip-permissions
-                           :advisor :autocompact :name :worktree :bare :session-id} (keys options))
+                           :advisor :autocompact :name :worktree :bare :session-id :resume} (keys options))
                  (or (not (contains? options :permission-prompts?))
                      (boolean? (:permission-prompts? options))))
     (throw (ex-info "Unsupported duplex launch options" {:kind :invalid-input})))
@@ -71,7 +71,10 @@
              (not (and (nonblank? (:model options))
                        (not (str/starts-with? (:model options) "-")))))
     (throw (ex-info "Invalid duplex model" {:kind :invalid-input :path [:model]})))
-  (let [shared (try (options/argv (select-keys options [:system-prompt :append-system-prompt
+  (let [shared (try
+                 (when (contains? options :resume)
+                   (options/validate-session-id! :resume (:resume options)))
+                 (options/argv (select-keys options [:system-prompt :append-system-prompt
                                                         :tools :allowed-tools :disallowed-tools :permission-mode
                                                         :max-turns :max-budget-usd :max-thinking-tokens
                                                         :effort :fallback-model
@@ -87,14 +90,19 @@
                                                         :include-partial-messages :include-hook-events :forward-subagent-text
                                                         :restricted :safe-mode :disable-slash-commands
                                                         :dangerously-skip-permissions :allow-dangerously-skip-permissions
-                                                        :advisor :autocompact :name :worktree :bare :session-id]) {})
+                                                        :advisor :autocompact :name :worktree :bare :session-id])
+                               (cond-> {} (:resume options)
+                                 (assoc :session {:provider :claude :id (:resume options)})))
                      (catch clojure.lang.ExceptionInfo e
                        ;; Launch keys are top-level here; share validation/emission
                        ;; with the print runner without misreporting their path.
                        (throw (ex-info (.getMessage e)
-                                       (update (ex-data e) :path #(vec (rest %))) e))))]
+                                       (cond-> (update (ex-data e) :path #(vec (rest %)))
+                                         (:keys (ex-data e))
+                                         (update :keys #(mapv (fn [key] (if (= key :session) :resume key)) %))) e))))]
     (cond-> ["--print" "--verbose" "--output-format" "stream-json" "--input-format" "stream-json"]
       (contains? options :model) (into ["--model" (:model options)])
+      (contains? options :resume) (into ["--resume" (:resume options)])
       true (into shared)
       (:permission-prompts? options) (into ["--permission-prompt-tool" "stdio"]))))
 
@@ -111,7 +119,7 @@
                                          (when-let [tracker @permission-owner] (permission/expire! tracker)))})
            :permission-owner permission-owner
            :controls controls
-           :requested-session-id (:session-id options)
+           :requested-session-id (or (:session-id options) (:resume options))
            :session-state (atom {:id nil :next-turn 0 :terminal-uuids []}))))
 
 (defn write!

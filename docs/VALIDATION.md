@@ -1491,3 +1491,33 @@ No Due delegation/execution/reporting/independent review claimed. Local merge ga
 plus scoped live smoke closes the first milestone: checkpoint commit/push, clean
 merge commit into main/main push, new native-continuation-controls branch. Source
 bundle/docs refreshed; no public publication or Actions usage.
+
+
+## Exact duplex resume mapping — October 12, 2026
+
+Typed resume canonical UUID emits --resume after model/before shared args. Both clean
+pinned wrappers expose resume; native cached help has wider optional picker forms,
+not adopted here. Existing print UUID check factored into shared internal helper,
+no print behavior change. Shared session combination validation supplies fresh/resume
+conflict with top-level keys/session remap; fork/latest/PR/raw remain unsupported.
+
+Three tests /108assertions replace one obsolete invalid-selector assertion (net107).
+Malformed-value rejection before launch, equal/different fresh selector conflicts,
+exact actual argv/order, case-preserved observed identity, false/true persistence
+intent, two literal turns/no injected ID and mismatch/missing/changed init closure
+with stopped child verified. Resume target stored separately from observed identity,
+never fabricated into missing context. Matching ID is not saved-history/durability/
+no-fallback-effects proof; no local history lookup or extra persistence conflict.
+Inspection still follows write admission and can follow prompt delivery.
+
+Focused BB **77 tests / 2,404 assertions** passed. Existing JVM nREPL options/duplex/
+turn reload and uppercase resume/name rejection/shared conflict probes passed without
+process namespace reset. Final `clojure -Srepro -M:test` and `bb test` each
+**374 tests / 8,338 assertions**, zero failures/errors. No observed failure this chunk.
+Caller direct source/contract/allowlist review; no Due delegation/execution/reporting/
+independent review claimed. No paid calls: last managed03:10Z just completed; native
+resume/history loading remains unverified and prior one-shot Codex failure unexplained.
+Optional Malli/live groups unchanged. Docs/audit/source ZIP refreshed; verified
+checkpoint committed/pushed on native-continuation-controls, base merge2681804.
+Next targeted BB continuation group separately checks closed-connection resume and
+random toy-token recall under standing test authorization.
