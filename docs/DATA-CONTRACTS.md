@@ -219,3 +219,11 @@ input/render helpers. No parallel native option validator or new fact shape/depe
 provider option semantics remain in the session/native authority. Local work provenance
 is outside the request. Schema presence explicitly rejects before host callbacks, which
 are ordinary code rather than a purity/security contract. Legacy preparation is unchanged.
+
+
+Structured schema intent now has one closed internal descriptor in structured-request, using
+shared data/json-schema? factored from one-shot request's object-or-boolean root domain. Nil-pass
+bounded checker and optional Malli schema share predicates; no JSON Schema semantics/dependency
+introduced. Planned Codex fragment versus unsupported current Claude launch boundary are semantic
+plan outcomes, not installed capability/adoption/readiness/completion facts. Native raw JSON turn
+option domain unchanged. See STRUCTURED-WORK.md; extraction and public work integration separate.

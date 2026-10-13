@@ -3805,7 +3805,7 @@ Checkpoint committed/private push, main3d8cc26 unchanged/work milestone open. Do
 refreshed/raw excluded; duplicate local ref/fetch remains preserved/unrepaired/specific push works.
 Latest paid16:08Z prior scoped public control baseline/windows/broader limits/failures unchanged.
 
-## Current checkpoint — October 13, 2026, one hundred and fifth checkpoint
+## Historical checkpoint — October 13, 2026, one hundred and fifth checkpoint
 
 Runnable managed text-work example added: require and -main only prepare/print, explicit caller
 owned lifecycle/root wait/cleanup in exact opt-in REPL forms. Three composition tests125assertions
@@ -3829,24 +3829,45 @@ main. Merged tree exactly matches tested checkpoint (git diff --exit-code); no r
 or paid rerun. Active unified-session-structured-contracts starts from f876707 for the next
 pure source/intent slice. This handoff changes documentation only; no native support claim.
 
+## Current checkpoint — October 13, 2026, one hundred and sixth checkpoint
+
+Pure structured-request intent descriptor/checker/validator/schema-stage plan added. Required closed
+provider/output-schema object-or-boolean JSON shape; shared data/json-schema? factors legacy root
+predicate without changing one-shot domain/errors. Native raw Codex JSON override remains wider.
+Codex planned turn-start fragment retains exact schema/original intent; Claude managed opening
+schema support explicitly unsupported, not universal provider inability. No owned ID/readiness/
+capability/grant/completion/encoding/IO/sends/worker/model/extraction/JSONSchema validation claims.
+Text work schema rejection unchanged. Four default tests141assertions/fifteen optional shape cases,
+initial missing test delimiter corrected before execution/extra EOF whitespace corrected. Final
+focused4/141/full JVM-BB each621/12935/optional7/662 pass zero failures/errors. Narrow nREPL data/
+intent reload/false-pointer/unsupported checks pass without process reload/resources/no paid/CLI.
+
+Rust/Elixir four recorded wrapper commits clean start/end read-only; saved0.162.0 native type/
+handler/schema re-read. Claude shared spawn carries flag but current Clajent managed argv rejects;
+current managed projector requires text, raw structured_output does not imply supported extraction.
+Codex Value setter distinct from exec schema paths. No scalar/null output filtering copied.
+Policy read/direct work/no Due runtime/worker/A-B/independent review/empirical findings; review
+unperformed. Checkpoint/private push, mainf876707 unchanged/structured milestone open; bundle168
+current/raw excluded. Paid16:08Z/prior scoped proofs/failures/Actions local gate/Git issue retained.
+
 ## Next bounded checkpoint
 
-Begin separately typed structured-work intent with source/authority audit and one pure supported
-staging slice, before any native sends or generic answer extraction. Read existing one-shot schema
-root validation, actual Claude duplex launch/result structured_output support and Codex managed
-outputSchema/raw final-answer boundaries using pinned sources. Distinguish provider schema stage
-(opening versus turn), output presence/null/false/boolean-object/native JSON domain, and explicit
-unsupported provider paths; do not pretend text prepare-session supports either schema alias.
-Choose a minimal named closed intent descriptor shared with optional Malli if useful, reusing
-existing JSON/native authorities, no new production dependency/parallel schema validator. Preserve
-text APIs/legacy one-shot/owned provider and identity/experimental gates; planning is not completion,
-effective schema adoption or local schema validation. No automatic JSON-looking text parse, prompt
-instructions/defaults/coercion/IO/launch/worker/turn/control/retry or paid call needed for pure slice.
-Actual extraction/checking require explicit format and original scoped completed root, separately
-verified before integration/live probe; whole-document/trailing-data/structured_output distinctions
-must be designed, not guessed. Fixture-check pure literal schema values/presence/ownership/errors/
-unsupported/no-effects JVM/BB. Broader native limits, raw privacy, last paid windows, Due-only
-delegation/pending review, known Git issue/local merge gate remain; app work awaits direction.
+Add one bounded Claude duplex schema-launch slice after native/reference inspection: optional
+:json-schema object-or-boolean JSON using shared data/json-schema?, exact --json-schema encoded
+argument at spawn only. Preserve omission versus explicit false/true/empty object; null invalid
+under supported local schema-root domain. No string/file shortcut/coercion/defaults/settings/model
+or local adoption claim. Keep one-shot/shared spawn boundaries/errors stable and no per-turn
+Claude option mutation. Common opening plan delegates existing duplex validation; no structured
+work promotion/automatic reopen/schema injection yet. Fixture-test argv/exact literal encoding/
+input preflight/no launch invalid/common opening ownership/process closure JVM/BB and optional
+parity if shared shape changes. No paid/native probe for mapping. Update schema-stage intent support
+only when facts justify it, never imply existing managed projector accepts structured-only terminal.
+Separate follow-on scoped terminal extraction with exact structured_output presence/null/false/scalar
+and actual original root identity, no arbitrary text JSON parsing or generic schema-validator claim.
+Public work structured preparation/checking and gated native schema smoke remain later. Preserve
+text API/legacy one-shot/typed native domain, no production Malli dependency/retry/worker. Native
+limits/prior failures/raw privacy/last paid windows/Due-only delegation/review unperformed/Git issue/
+local merge gate unchanged; future application work awaits direction.
 
 ## Ordered backlog
 

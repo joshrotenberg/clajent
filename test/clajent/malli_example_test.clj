@@ -8,6 +8,8 @@
             [clajent.internal.session-capabilities :as capability]
             [clajent.session-capabilities-test :as capability-fixtures]
             [clajent.internal.turn-request :as turn-request]
+            [clajent.internal.structured-request :as structured]
+            [clajent.structured-request-test :as structured-fixtures]
             [malli.core :as m]))
 
 (def settings {:provider :claude :cwd "/tmp"})
@@ -124,6 +126,18 @@
       (is (= valid? (validate value)))
       (is (= valid? (nil? (capability/check value))))
       (is (= valid? (nil? (check value)))))))
+
+(deftest structured-schema-intent-shape-and-explainer-parity
+  (let [validate (m/validator structured/schema)
+        check (example/checker structured/schema)]
+    (doseq [[intent valid?] structured-fixtures/cases]
+      (let [problems (check intent)]
+        (is (= valid? (validate intent)))
+        (is (= valid? (nil? (structured/check intent))))
+        (is (= valid? (nil? problems)))
+        (when problems
+          (is (not (contains? problems :value)))
+          (is (every? #(not (contains? % :schema)) (:problems problems))))))))
 
 (defn -main [& _]
   (let [r (run-tests 'clajent.malli-example-test)]

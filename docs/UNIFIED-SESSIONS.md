@@ -622,3 +622,9 @@ acceptance rejection leave native completion intact, accepted exact text preserv
 historical identity, failed roots skip checks, and pending waits can be explicitly awaited again
 without cancellation or extra inputs. Stopped direct children are checked separately from roots.
 This closes the text work milestone; structured staging/extraction remains separately unsupported.
+
+
+Structured work starts with a separate internal schema-stage intent, documented in
+[STRUCTURED-WORK.md](STRUCTURED-WORK.md). Codex literal turn-option staging is planned;
+Claude managed launch schema support remains explicitly unsupported. Text-work APIs, native
+raw option domains, ownership/admission and public capabilities unchanged; no answer extraction.

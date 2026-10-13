@@ -88,7 +88,7 @@
          (option-value! (:id session) [:session :id]))))
    (when (contains? request :output-schema)
      (let [schema (:output-schema request)]
-       (when-not (and (or (map? schema) (boolean? schema)) (json-data? schema))
+       (when-not (data/json-schema? schema)
          (invalid! "output-schema must be a JSON object or boolean; object keys must be strings"
                    {:path [:output-schema]}))))
    (when (contains? request :metadata)

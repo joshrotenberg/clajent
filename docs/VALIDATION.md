@@ -3062,3 +3062,41 @@ Git completion: checkpoint b04b4a5 pushed privately; no-ff milestone merge f8767
 main. Merged tree exactly matches tested checkpoint (git diff --exit-code); no redundant broad
 or paid rerun. Active unified-session-structured-contracts starts from f876707 for the next
 pure source/intent slice. This handoff changes documentation only; no native support claim.
+
+
+## October 13 — pure structured schema-stage intent
+
+Added internal structured-request closed provider/output-schema descriptor, nil-pass bounded
+checker/validator and schema-only plan. Codex planned turn-start fragment preserves exact schema;
+Claude current managed schema launch boundary unsupported/stage opening, not provider incapability
+or skipped successful request. No prompt/session/thread/readiness/capability/permission/completion
+facts, encoding/file/defaults/IO/launch/send/worker/extraction/model calls. Factored existing object-
+or-boolean JSON-compatible root predicate to data/json-schema? shared by old one-shot request;
+legacy domain/messages/error payload remain stable. Native Codex raw JSON domain unchanged.
+Text work prepare/check still reject schema presence; internal intent not executable/public API.
+
+Four default tests141assertions cover literal extensions/false/true/empty/nested null-NUL values,
+required presence/null/root/nonfinite/resource/record/opaque key bounded rejection, original pointer
+no effects/no encoding, one-shot domain/error equivalence and raw native broader domain, Claude
+current argv unsupported versus one-shot supported. Initial test namespace missing delimiter fixed
+before assertions; focusedBB4/141 passes without executed failures. Initial diff-check extra EOF
+blank removed, final diff-check passes. Full JVM/BB each621tests12935assertions and optional Malli
+JVM/BB each7tests662assertions pass zero failures/errors, compiled shape/explainer parity from same
+fields/predicates. Narrow existing JVM nREPL data/intent reload/false-pointer/unsupported assertions
+pass without process reload/resources. No paid/provider CLI calls or extra dependency/JSON decoder.
+
+Read wrapper/native source boundaries at clean start/end: Claude Rustc65e12ac14df95a0aa1b381ab8b19ecb9ef541b8,
+Claude Elixir150c1502d7533b9f314968f7d71ab22199d7a363, Codex Rust8af7cfbd54d87a5812f33196ece369160caee9d2,
+Codex Elixir5a886b560cc0509294d179562ec31b5516ca2e7d. Previously saved0.162.0 source/schema re-read:
+output_schema Option<JsonValue> -> final_output_json_schema, Rust app-server Value setter distinct
+from both exec wrappers' paths. Claude spawn_args retain json_schema, result helper drops scalar/
+false/null and is not copied. Current Clajent managed launch rejects flag/projector requires text;
+raw structured_output remains native. See STRUCTURED-WORK.md for exact non-extraction boundary.
+Several exploratory unmatched path/glob searches were corrected via rg --files; no provider effect.
+
+Due caller policy read/direct work/no runtime/worker/A-B/independent review/empirical findings;
+review unperformed/comparison deferred without delegation. Verified checkpoint/private branch push,
+mainf876707 unchanged/milestone open for Claude launch support before structured root extraction.
+Latest paid16:08Z/windows/native broader limits/prior failures retained. Known malformed local ref/
+fetch issue preserved/unrepaired, specific pushes work. Docs/source bundle168files current/raw
+excluded; no future application work/local Actions merge gate unchanged.
