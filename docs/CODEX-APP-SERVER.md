@@ -1237,3 +1237,10 @@ Managed structured-answer effectiveness is checked separately with the opt-in
 `test:live:codex:structured` / `:live-codex-structured` group; see
 [LIVE-TESTS.md](LIVE-TESTS.md). Literal outputSchema mapping does not validate native
 answers automatically. The harness parses the scoped final answer independently.
+
+
+Native text steering now has independently scoped JVM and BB marker-effect/reuse
+observations. Steer success traces are retained locally and reuse start acknowledgment/
+native completed IDs checked; future live plans explicitly select reviewer user.
+The latest BB run inherited auto_review and is not relabeled as reviewer validation.
+See [native coverage](NATIVE-COVERAGE.md) and [live evidence](LIVE-TESTS.md) for limits.

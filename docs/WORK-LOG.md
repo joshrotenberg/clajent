@@ -2610,7 +2610,7 @@ runtime/parameter/approval/descendant/failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, seventy-ninth checkpoint
+## Completed checkpoint — October 13, 2026, seventy-ninth checkpoint
 
 On native-turn-options/priorfa815e7, added separately gated managed structured-answer
 support/runner and five default synthetic harness tests. One owned ephemeral fresh
@@ -2661,20 +2661,67 @@ next branch native-runtime-parity is created/tracked/pushed from4207b99. Earlier
 one-shot Codex failure remain documented, not relabeled success. Docs/source bundle
 refreshed; raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, eightieth checkpoint
+
+On native-runtime-parity/prior703c30c, hardened Codex steer live evidence before the
+BB counterpart. Save available stages/managed side observations on success as well as
+failure; retain requested thread settings and separately reported native thread settings.
+Preserve start/active/control/terminal/reuse acknowledgments separately, explicit reuse
+ack-ID match/native completed status, and catch snapshots/settled results on early
+failure.2048 observation guard/10s setup/control/90s active-root-reuse/5s cleanup bounds;
+no retry, new-turn steering fallback or third start. Shared await-active! drains before
+its snapshot as before, so the recording is not full wire capture. Public runner/core/
+thread/Malli/process API unchanged.
+
+Baseline BB steer6tests/46assertions and JVM full503/10107 passed. New test source first
+had one missing closing delimiter, repaired before execution/native calls. Expanded
+BB steer7tests/64assertions passed success evidence/requested-versus-observed config/
+exact reuse IDs plus wrong/failed reuse/no third start; full JVM/BB504/10125 passed.
+Both disabled steer entrypoints skip. Existing JVM nREPL helper reload/gate/marker checks
+passed without process namespace reload. Version0.162.0 exit0 again warned PATH-alias
+creation denied; no alias mutation or retry.
+
+One purposeful BB native batch at2026-10-13T10:32Z passed1test/22assertions. Owned thread
+01a134d1-ab23-7081-afdb-ba72fbab886f, active partial on turn
+01a134d1-ad24-7810-8a3a-74e7ecf0fc18, steer request3 written/native acknowledged/matching
+expected ID. Matching root completed with exact newly supplied random marker; distinct
+reuse01a134d1-c683-7812-99d2-50470f865c75 start acknowledgment/final completed marker on
+same thread. Child closed/stopped, cwd empty. Two explicit starts/one steering input;
+input can cause additional model generation, so this is not a billed-call ceiling.
+Raw25 available records stay ignored at
+work/live-runs/codex-steer-fea3d382-051a-4e6a-b798-53ebadd2d526.edn, never stage/upload.
+Reports thread model gpt-6-astra/provider openai/low effort/never/readOnly networkAccess
+false/default tier, but inherited approvalsReviewer auto_review. No request frame was
+retained; incomplete wire/active-phase draining prevents a reviewer-execution claim.
+Effective generation model/usage/cost unknown. This establishes BB steer/effect/reuse
+parity with the prior JVM subset, not tool/approval/descendant/full-setting effects.
+
+After the paid run, added steer thread-options factory pinning reviewer user for future
+runs and a fixture-only plan assertion; no paid repetition/native reviewer validation
+claim. Final JVM/BB each **504 tests / 10,126 assertions**, zero failures/errors. Narrow
+JVM nREPL pin assertion passed without provider launch. Added NATIVE-COVERAGE.md matrix
+for verified runtime subsets and open boundaries. Due caller policy read; direct caller
+work, no delegation/A-B/independent provider review or invented Due findings. Latest
+native10:32Z; no unchanged steer repeat before about11:32Z (structured10:20Z before11:20Z).
+Private checkpoint push on native-runtime-parity; milestone remains open for core parity
+checks. Local checks gate merges, no Actions usage. Earlier native failures unchanged.
+Docs/reference/source bundle refreshed, raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Close a bounded native runtime-parity gap: run the existing separately gated Babashka
-Codex steer/observed nonce effect/same-thread new-turn reuse group after reviewing its
-bounds and most recent batch. At most two explicit starts/one steering input, no retry/
-replacement fallback, retain acknowledgment separate from matching completed final effect.
-Current JVM steer and BB interrupt evidence do not establish BB steer parity. Preserve
-low/read-only/never/no-delegation settings and honest effective-model/accounting limits;
-standing authorization covers the runner test, not unrelated delegation. Do not repeat
-the unchanged structured group within about an hour of10:20Z. Then address JVM interrupt
-or Claude continuation/control parity as separate useful groups; keep native approvals/
-descendants/parameter effects and toolOutput alternate-input contracts explicit before
-unified interface promotion. Shared API/optional Malli unchanged. Update work log, checks,
-Git state and source bundle each interval.
+Close JVM Codex interrupt/settlement/reuse parity. First review existing group and add
+bounded success evidence/reuse native terminal and explicit reviewer-user plan where
+needed, preserving shared waits/API and no retry/fallback. Fixture-check JVM/BB before
+one useful separately gated JVM native group: one fresh owned ephemeral no-edit toy
+thread, at most two explicit starts/one interrupt; observed active partial, correlated
+ack plus matching native interrupted root required before same-thread distinct-turn
+completed-marker reuse. Requested read-only/never/user/web-disabled/multi_agent-disabled/
+low settings remain distinct from reported config/effective model/accounting. Raw local
+ignored evidence, bounded waits/stopped child/cwd checks; no unrelated delegation or
+approval/tools test. Then JVM Claude continuation/control counterparts, keeping queued
+native/runtime/version, full parameter effects/approvals/descendants and alternate
+input limits explicit before common interface promotion. Do not repeat unchanged paid
+steer/structured groups within their windows; standing authorization only runner tests.
 
 ## Ordered backlog
 

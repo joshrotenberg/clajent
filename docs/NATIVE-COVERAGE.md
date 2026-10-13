@@ -1,0 +1,41 @@
+# Native runner coverage
+
+This is a map of bounded native evidence, not a promise that every parameter or tool
+works. Default synthetic checks exercise the shared JVM/Babashka implementation.
+Detailed limits, exact IDs, dates and paid-group bounds are in [LIVE-TESTS.md](LIVE-TESTS.md).
+A receipt or requested setting alone is not a completed root or verified effect.
+
+| Native behavior | JVM evidence | Babashka evidence | Remaining limit |
+| --- | --- | --- | --- |
+| Basic owned managed turns | Claude sequential + Codex marker passed03:10Z | Later provider control groups verify owned starts; basic group not separately repeated | Full parameter effects remain separate |
+| Claude close/resume token recall | Pending | Passed03:35Z | Immediate toy recall; durability and broad persistence unverified |
+| Claude interrupt/settlement/reuse | Pending | Passed03:40Z | No tool interruption or general mid-turn steering proof |
+| Codex steer/exact final effect/reuse | Passed03:52Z | Passed10:32Z | Native input acknowledgment is separate from observed marker effect |
+| Codex interrupt/matching interrupted root/reuse | Pending | Passed04:05Z | No descendant/tool termination proof |
+| Codex structured final JSON | Pending | Passed10:20Z | Exact nonce/integer probe; not every schema/model/setting |
+| Codex idle automatic queued turn | Automatic remainder on selection group passed05:27Z; idle-only group pending | Idle-only group passed04:44Z | No general submission-to-turn echo/adoption API |
+| Codex active enqueue/interrupt/pending/exact-ID start | Sole-item passed04:57Z | Pending | Version-bound experimental native behavior |
+| Codex queue update/reorder/delete/list effects | Pending | Passed05:10Z | Bounded interrupted-idle observation, not permanent inactivity |
+| Codex non-head selection + automatic remainder | Passed05:27Z | Pending | Two owned toy submissions; arbitrary concurrency unverified |
+
+Current Codex CLI source/reference version is0.162.0. The10:32Z steer batch reports
+thread model gpt-6-astra/provider openai/low effort/readOnly networkAccess false/never/
+auto_review/default tier. The harness now pins reviewer user for future runs; that
+post-run change is fixture-checked and not relabeled as native reviewer validation.
+No approval request was retained in that run's available25 records; active-phase
+side draining and managed projection prevent a complete wire or reviewer-activity claim.
+Effective generation model, usage and cost remain unknown. An inherited auto_review
+setting is not evidence that a reviewer actually executed.
+
+All27 native turn fields are accounted for in the text API:24 optional typed mappings,
+2 owned thread/input fields and1 unsupported alternate toolOutput boundary. Experimental
+opt-in gates are checked locally; fixtures do not establish server entitlement/adoption.
+The optional Malli pilot and semantic/state checks remain separate from native effects.
+
+Before promoting the common control contracts, close the core JVM interrupt and Claude
+continuation/control runtime gaps with separately bounded groups. Experimental queues
+retain their stated native coverage and version/capability limits. Native approvals,
+complete parameter effects, Claude queue/steer semantics and full descendant containment
+remain explicit capabilities or unsupported boundaries rather than inferred parity.
+The earlier idle-selected queue probe's false listing assumption remains a failure,
+and the initial one-shot Codex failure is still unexplained.

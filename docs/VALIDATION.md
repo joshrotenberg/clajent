@@ -2109,3 +2109,26 @@ policy read, no delegation/A-B/independent provider review/Due findings claim. L
 private checkpoint609a2b9/milestone merge4207b99 (identical tested tree), both pushed;
 active next native-runtime-parity tracked/pushed. Broader runtime/settings/approvals/descendants and
 original native failures remain explicit. Raw trace/source scratch never stage/upload.
+
+
+## BB native steer/reuse parity and success evidence — October 13
+
+Expanded steer harness to retain available stages/side observations on both success
+and failure, requested/reported thread settings, early failure snapshots and explicit
+reuse acknowledgment/native terminal matching.2048 observation guard, prior wait bounds,
+no third start/retry/fallback. Baseline BB6/46 and JVM503/10107 passed; new test source
+missing one delimiter repaired before execution. Expanded BB7/64 and JVM/BB504/10125
+passed. Disabled groups skip; existing JVM nREPL gate/marker checks passed without
+process reload. Native BB10:32Z one group/22assertions passed active partial/steer ack/
+scoped exact marker effect/same-thread distinct acknowledged completed reuse/stopped
+child/empty cwd. Two explicit starts/one input may include additional generation.
+Raw25records local ignored codex-steer-fea3d382-051a-4e6a-b798-53ebadd2d526.edn.
+Thread reply gpt-6-astra/openai/low/never/readOnly network false/default tier reports
+inherited auto_review; no retained request frame but full wire/reviewer-execution proof
+unavailable. Future runs now pin user via factory; fixture-only added assertion, no paid
+repeat/native reviewer validation. Final JVM/BB **504 tests / 10,126 assertions**, zero
+failures/errors. NATIVE-COVERAGE.md distinguishes runtime subsets/open gaps. Source
+version0.162.0; PATH-alias warning exit0, no mutation/retry. Effective generation model/
+usage/cost unknown. No Due delegation/comparison/review findings claimed. Milestone stays
+open on private native-runtime-parity; local checks gate merges. Original queue-selected/
+one-shot failures and approval/tool/descendant/full-parameter limits remain explicit.

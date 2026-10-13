@@ -681,3 +681,30 @@ check exit0 emitted PATH-alias permission warning. No retry or alias mutation. T
 verifies that BB structured-final subset, not every setting's effect/JVM parity/approvals/
 descendants. Latest paid batch10:20Z; no unchanged repeat before about11:20Z. Other useful
 new parity groups remain separately bounded. Earlier native failures remain explicit.
+
+
+## Babashka steer counterpart and retained success evidence — October 13
+
+Steer group now retains available stage replies/snapshots/managed terminal projections
+and after-control side observations on success and failure under ignored work/live-runs.
+2048 observation guard, same waits and two-start/one-input bounds, no third start/retry/
+fallback. Explicit reuse start acknowledgment ID and native completed terminal required.
+Requested settings and reported thread config are separate; effective generation model/
+usage/cost remain unknown. Active-phase side draining is unchanged; not full wire capture.
+Synthetic7tests/65assertions plus full JVM/BB504/10126 pass (one initial test delimiter
+repair before execution; no acceptance failures). Both disabled entrypoints skip.
+
+One purposeful BB group at2026-10-13T10:32Z passed1test/22assertions: thread
+01a134d1-ab23-7081-afdb-ba72fbab886f, steered turn01a134d1-ad24-7810-8a3a-74e7ecf0fc18,
+matching request3 acknowledged after observed active partial, exact random-marker final
+completed root. Distinct reuse01a134d1-c683-7812-99d2-50470f865c75 acknowledged/completed
+on same thread, fixed marker, child stopped/cwd empty. Two starts/one steering input;
+not guaranteed billed-call count. Raw25records ignored
+work/live-runs/codex-steer-fea3d382-051a-4e6a-b798-53ebadd2d526.edn, never staged/uploaded.
+Reported thread gpt-6-astra/openai/low/never/readOnly network false/default tier and
+inherited reviewer auto_review. No request frame retained; incomplete capture does not
+prove reviewer inactivity or execution. Future steer plans now explicitly pin user,
+fixture checked after this run with no paid repeat. Native reviewer behavior remains
+unverified. Last native10:32Z; no unchanged steer repeat before about11:32Z. This closes
+BB text steer/effect/reuse parity; broader tools/approvals/parameters/descendants remain.
+See [native coverage matrix](NATIVE-COVERAGE.md) for other runtime gaps.

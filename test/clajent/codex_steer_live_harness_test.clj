@@ -1,6 +1,7 @@
 (ns clajent.codex-steer-live-harness-test
   (:require [clojure.test :refer :all]
             [clojure.java.io :as io]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [clajent.live-support :as live]
             [clajent.managed-live-support :as managed]
@@ -13,8 +14,12 @@
 (def marker "CLAJENT_STEER_synthetic-λ")
 (def settings {"turn_cases" [{"mode" "controlled" "text" marker} {"text" managed/marker}]
                "control_cases" [{"complete_after_ack" true}]})
+(def diagnostics (atom []))
+(use-fixtures :each (fn [test] (reset! diagnostics [])
+                      (try (test) (finally (doseq [file @diagnostics] (.delete (io/file file)))))))
 (defn exercise! [cwd timeout]
-  (steer/exercise! {:binary peer/binary :cwd cwd} (managed/thread-options cwd) marker timeout))
+  (let [r (steer/exercise! {:binary peer/binary :cwd cwd} (steer/thread-options cwd) marker timeout)]
+    (when-let [file (:diagnostic-file r)] (swap! diagnostics conj file)) r))
 (defn control-methods [cwd]
   (filterv #{"turn/start" "turn/steer" "turn/interrupt" "thread/queue/add"}
            (mapv #(get % "method") (peer/seen cwd))))
@@ -27,7 +32,8 @@
   (is (not (str/includes? steer/generation-prompt marker)))
   (is (str/includes? (steer/steer-prompt marker) marker))
   (is (= "read-only" (:sandbox (managed/thread-options "/tmp"))))
-  (is (= "never" (:approval-policy (managed/thread-options "/tmp")))))
+  (is (= "never" (:approval-policy (managed/thread-options "/tmp"))))
+  (is (= "user" (:approvals-reviewer (steer/thread-options "/tmp")))))
 
 (deftest active-steer-effects-and-same-thread-new-turn-reuse
   (with-redefs [live/live-enabled? (constantly true)]
@@ -47,6 +53,15 @@
             (is (true? (:reuse-marker-ok? r)))
             (is (true? (:reuse-thread-matched? r)))
             (is (true? (:reuse-distinct-turn? r)))
+            (is (= :started (:reuse-started-status r)))
+            (is (true? (:reuse-start-matched? r)))
+            (is (= "completed" (:reuse-native-status r)))
+            (is (= "effective-fixture-model" (get-in r [:observed-thread-settings "model"])))
+            (is (= :unknown (:effective-model r)))
+            (let [saved (edn/read-string (slurp (:diagnostic-file r)))]
+              (is (= (:requested-thread-settings r) (get-in saved [:report :requested-thread-settings])))
+              (is (some #(= :acknowledged (:status %)) (:trace saved)))
+              (is (= 2 (count (filter #(= :completed (:status %)) (:trace saved))))))
             (is (= {"threadId" (:thread-id r) "expectedTurnId" (:turn-id r)
                     "input" [{"type" "text" "text" (steer/steer-prompt marker)}]} wire))
             (is (= ["turn/start" "turn/steer" "turn/start"] (control-methods cwd)))
@@ -109,3 +124,15 @@
               (is (= ["turn/start"] (control-methods cwd)))
               (is (false? (:child-alive? r)))
               (finally (.delete file)))))))))
+
+
+(deftest failed-reuse-remains-failed-without-third-start
+  (with-redefs [live/live-enabled? (constantly true)]
+    (doseq [case [{"text" "wrong"} {"text" managed/marker "status" "failed"}]]
+      (fixture/with-fixture [cwd (assoc-in settings ["turn_cases" 1] case)]
+        (let [r (exercise! cwd 2000)]
+          (is (= :failed (:status r)))
+          (is (true? (:steered-marker-ok? r)))
+          (is (= ["turn/start" "turn/steer" "turn/start"] (control-methods cwd)))
+          (is (false? (:child-alive? r)))
+          (is (.exists (io/file (:diagnostic-file r)))))))))
