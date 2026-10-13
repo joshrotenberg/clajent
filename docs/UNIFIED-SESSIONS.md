@@ -254,8 +254,8 @@ receipts. Claude context is not a native turn-start acknowledgment. Codex acknow
 observed start is not terminal completion. Waiting with a timeout leaves the operation
 running; it neither cancels nor retries. Native root statuses/errors/evidence remain unchanged
 under this explicit native view, including partial text on failed/interrupted roots.
-Normalized results/event streams/control methods and serialized public operation references
-are later contracts. Do not serialize handles or native promise/resource objects.
+Plain terminal results are now available below; event streams/control methods and serialized
+public operation references remain later contracts. Do not serialize handles or native promise/resource objects.
 
 Preflight invalid/busy/closed input throws bounded existing diagnostics before native start.
 Known synchronous native input/admission failures are also bounded/prefixed; native oversized
@@ -285,3 +285,36 @@ separate from merged semantic validation, and offline contract inspection. Due's
 profile/CLI overlays, nullable defaults, relative cwd, effort enum and native-args surface
 are not copied into this managed-session contract. This was read-only source inspection;
 no Due execution, worker review, A/B trial or runtime interoperability is claimed.
+
+
+`session/await-turn` waits only on the operation's original native result promise. The explicit
+budget bounds local waiting, with `{:status :pending :wait-status :expired ...}` when it
+expires. That outcome does not cancel, retry, terminate, or imply native failure. Repeated
+waits can later return the terminal result. Written/context/start signals cannot satisfy it.
+
+```clojure
+(let [turn (managed/start-turn! handle {:prompt "Return a small answer"})
+      result (managed/await-turn turn 5000)]
+  (when (= :completed (:status result)) (:answer result)))
+```
+
+The plain terminal contract includes provider/transport/status/identity/answer/partial-text/
+error. Completed roots require an exact string answer and nil error. Other native terminal
+statuses (`:failed`, `:interrupted`, `:closed`) require nil answer; native output is retained
+as partial/error text, never promoted to success. Missing final answers remain native failure.
+Raw evidence and provider-reported usage/cost/settings stay in the native signal view; no
+common normalized accounting fields or effective generation identity are manufactured.
+Answer/partial data remains exact under native transport limits, not truncated for diagnostics.
+
+Identity uses the result's historical observation, never current next-turn state or requested
+IDs. Observed session/thread source and owner remain explicit. Codex has bounded actual
+native-turn-id/source start-ack; Claude has nullable local-turn-index, not a native turn ID.
+Absent IDs are unknown, oversized IDs withheld under the1024-code-unit rule without altering
+native domains. A completed old result remains stable during later reuse. Error summaries
+retain bounded kind/reason/transport and optional signed32 RPC code, omitting native payloads.
+Malformed native result data raises a bounded contract error instead of invented completion.
+
+`session-data/turn-result` defines shared closed plain predicates, nil-pass checker, runtime
+projection validation and optional Malli shape. Shape validation is not provider correlation,
+ancestry/authority/liveness/persistence proof; those native semantics are unchanged. Handles
+and raw native evidence are excluded. Common controls/events and public promotion remain open.

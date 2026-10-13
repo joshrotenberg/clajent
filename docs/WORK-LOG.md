@@ -3093,7 +3093,7 @@ checks gate checkpoint; Actions quota unchanged; verified checkpoint/private pus
 open. Latest paid native remains11:19Z; prior failures/coverage limits preserved. Docs/source
 bundle refreshed excluding raw scratch.
 
-## Current checkpoint — October 13, 2026, ninetieth checkpoint
+## Checkpoint — October 13, 2026, ninetieth checkpoint
 
 On unified-session-contracts/priorc030bac, added session/start-turn! plus opaque OwnedTurn
 and provider-scoped turn-signals. Preflight uses owned turn-plan, then exactly one native
@@ -3133,28 +3133,70 @@ gate checkpoint; Actions quota unchanged; verified checkpoint/private push, mile
 Latest paid native remains11:19Z; previous failures/limits retained. Docs/source bundle
 refreshed with raw scratch excluded.
 
+## Current checkpoint — October 13, 2026, ninety-first checkpoint
+
+On unified-session-contracts/prior2e1bd92, added internal session/await-turn and shared
+session-data/turn-result descriptors/checker/optional schema. Only the original operation's
+native root result promise is awaited with explicit integer1..Integer/MAX_VALUE budget.
+Expired local wait returns pending/wait-status expired, not failure/cancel/completion;
+no worker/lease/RPC/write/retry/termination/automatic session close. Repeated waits retain
+same terminal data even after next-turn reuse; native operation arities/signals unchanged.
+
+Completed root alone supplies exact string answer (including literal whitespace/NUL/empty
+shape domain), with nullable error required nil. Failed/interrupted/closed roots have nil
+answer and separate partial/error text. Native missing-final-answer remains failed; child/
+foreign/narration evidence is not promoted. Sanitized provider/transport/protocol/RPC errors
+retain whitelisted classifications/reasons/signed32 code, never native payload/message/resources.
+Unknown cause falls back turn-result. Malformed native result throws bounded contract error,
+not fabricated completion. Raw terminal/evidence/usage/cost/settings remain accessible only
+via explicitly native turn-signals result; no normalization/summing/effective identity claim.
+Answer/partial strings retain native transport bounds and exact data; only diagnostics and
+identity observations receive common bounds, not an invented small answer limit.
+
+Terminal identity comes from that native result only, never mutable session/next turn or
+requested IDs. Claude observed session/source managed-init plus local-turn-index is distinct
+from Codex observed thread/source thread-start and actual native-turn-id/source start-ack.
+Unknown/oversized IDs remain unknown/withheld using1024UTF-16-code-unit rule, no truncation/
+UUID constraint on native turn text/global ID fabrication. Shapes are closed plain maps;
+Malli/checker parity is shape proof, native authorities retain temporal/ownership/correlation.
+
+Six new fixture tests130assertions pass: gated context/start receipts and repeated pending
+waits without new starts/write/RPC/leases/workers; scoped success/sequential reuse/stable old
+identities; failures/missing final/interrupted/EOF/preack closure retain partial and no answer;
+exact literal answer/2048-character Claude ID withholding without changing native acceptance;
+wrong handles/budgets; huge error redaction/RPC code/unknown identity/malformed result bounds.
+Additional16 shape cases cover completed/other/pending domains, malformed/records/raw-extra
+rejection and native turn ID bounds, compiled optional parity. Two unmatched test delimiters
+fixed before execution. Initial focused BB6tests106assertions had2failures/1error because
+broad no-effects fixture intercepted the already-running native worker's next-message reads;
+replaced with no-new-effects guard preserving native reads (production unchanged). Final
+focused BB6/130 and full JVM/BB each **559 tests / 11,312 assertions** pass, zero failures/errors.
+Optional Malli both **5 tests / 364 assertions**, separate counts. Existing JVM nREPL narrow
+fact/common reload/pending shape/wrong operation assertions pass without process reload/resources.
+No paid/native CLI/provider activity. Due policy read/direct caller work; no Due runtime/
+worker/A-B/independent review or empirical finding claim; review unperformed. Prior clean
+pinned source reference unchanged. Local checks gate verified checkpoint/private push;
+Actions quota unchanged/milestone open. Latest paid batch remains11:19Z/prior failures and
+coverage limits preserved. Source bundle150files refreshed, raw scratch excluded.
+
 ## Next bounded checkpoint
 
-Add one bounded plain common terminal-result projection/checker from opaque OwnedTurn,
-keeping raw provider evidence only under an explicitly native result/evidence container.
-Inspect native completed/failed/interrupted/closed outcomes and Claude session/local index
-versus Codex actual thread/turn IDs. Terminal projection must use the native result promise,
-never write/context/start receipt. Preserve exact successful answer; separate partial/error
-text on noncompleted outcomes, do not promote narration. Identity source/oversize withholding
-rules stay explicit; local Claude index never becomes fabricated native/global turn ID.
-Use shared descriptors/predicates/nil-pass bounded checker and optional Malli shape parity
-without duplicate native causal validation or core dependency. Waiting needs an explicit
-bounded budget and a distinct pending/wait-expired outcome that does not terminate/retry;
-no silent nil result or completion from receipt. Usage/cost/model settings stay unknown or
-separate raw provider-reported scope, no cross-provider normalization/summing/adoption claims.
-Fixture-test successful/scoped failed/interrupted/closed/missing-final/foreign-terminal/pending
-results, exact typed answer/identity/diagnostics and completed-root reuse JVM/BB. Keep native
-signals available distinctly and adapter arities/no-retry behavior unchanged. Plan later
-common event/control APIs and bounded opt-in common-path live smoke only after result
-contract is independently checked. No paid calls needed for this synthetic contract slice;
-public one-shot unchanged, no promotion/merge until coherent lifecycle/control milestone.
-Keep prior native limitations/failures, explicit waits, snapshot and identity distinctions.
-Future app work waits direction; Due stays read-only reference unless delegation scoped.
+Add one internal common native interrupt adapter over OwnedTurn, using the original native
+operation/owned connection and native admission/correlation guards. Inspect Claude control
+router and Codex turn interrupt entrypoints first. No caller-supplied turn/session/thread ID,
+host kill, automatic retry/fallback or interpretation of acknowledgment as settlement.
+Return an opaque control operation/provider-specific original written/reply signals with
+explicit scope; existing await-turn remains separate terminal proof. Claude local index/session
+correlation differs from Codex actual turn ID; do not invent common interrupted cause/status.
+Fixture-test active partial/correlated control replies/scoped root settlement/reuse, early
+completion/pending/rejected/wrong operation/closed handles/no extra start or write JVM/BB.
+Keep native reviewer/permissions/queue/steer capabilities distinct, no universal capabilities
+or grants. Normalize bounded control receipts later only after native distinctions checked.
+No paid calls needed for synthetic adapter; gated bounded common-path live smoke after
+coherent result/control contracts. Public one-shot unchanged; milestone remains open.
+Keep explicit waits/cleanup/current-versus-opening/requested-versus-observed identities,
+native coverage limits/prior failures. Future app work waits direction; Due stays source
+reference unless separately scoped delegation.
 
 ## Ordered backlog
 

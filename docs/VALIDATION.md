@@ -2352,3 +2352,50 @@ assertions** unchanged separate counts. Existing JVM nREPL narrow common reload/
 wrong handle/operation checks pass without process reload/resources. No initial failures,
 paid/provider CLI calls or Due runtime/worker/A-B/independent review claims. Normalized
 terminal result/event/control contracts remain next; previous native limits unchanged.
+
+
+## Internal common terminal result contract — October 13
+
+On unified-session-contracts/prior2e1bd92, added internal session/await-turn and shared
+session-data/turn-result descriptors/checker/optional schema. Only the original operation's
+native root result promise is awaited with explicit integer1..Integer/MAX_VALUE budget.
+Expired local wait returns pending/wait-status expired, not failure/cancel/completion;
+no worker/lease/RPC/write/retry/termination/automatic session close. Repeated waits retain
+same terminal data even after next-turn reuse; native operation arities/signals unchanged.
+
+Completed root alone supplies exact string answer (including literal whitespace/NUL/empty
+shape domain), with nullable error required nil. Failed/interrupted/closed roots have nil
+answer and separate partial/error text. Native missing-final-answer remains failed; child/
+foreign/narration evidence is not promoted. Sanitized provider/transport/protocol/RPC errors
+retain whitelisted classifications/reasons/signed32 code, never native payload/message/resources.
+Unknown cause falls back turn-result. Malformed native result throws bounded contract error,
+not fabricated completion. Raw terminal/evidence/usage/cost/settings remain accessible only
+via explicitly native turn-signals result; no normalization/summing/effective identity claim.
+Answer/partial strings retain native transport bounds and exact data; only diagnostics and
+identity observations receive common bounds, not an invented small answer limit.
+
+Terminal identity comes from that native result only, never mutable session/next turn or
+requested IDs. Claude observed session/source managed-init plus local-turn-index is distinct
+from Codex observed thread/source thread-start and actual native-turn-id/source start-ack.
+Unknown/oversized IDs remain unknown/withheld using1024UTF-16-code-unit rule, no truncation/
+UUID constraint on native turn text/global ID fabrication. Shapes are closed plain maps;
+Malli/checker parity is shape proof, native authorities retain temporal/ownership/correlation.
+
+Six new fixture tests130assertions pass: gated context/start receipts and repeated pending
+waits without new starts/write/RPC/leases/workers; scoped success/sequential reuse/stable old
+identities; failures/missing final/interrupted/EOF/preack closure retain partial and no answer;
+exact literal answer/2048-character Claude ID withholding without changing native acceptance;
+wrong handles/budgets; huge error redaction/RPC code/unknown identity/malformed result bounds.
+Additional16 shape cases cover completed/other/pending domains, malformed/records/raw-extra
+rejection and native turn ID bounds, compiled optional parity. Two unmatched test delimiters
+fixed before execution. Initial focused BB6tests106assertions had2failures/1error because
+broad no-effects fixture intercepted the already-running native worker's next-message reads;
+replaced with no-new-effects guard preserving native reads (production unchanged). Final
+focused BB6/130 and full JVM/BB each **559 tests / 11,312 assertions** pass, zero failures/errors.
+Optional Malli both **5 tests / 364 assertions**, separate counts. Existing JVM nREPL narrow
+fact/common reload/pending shape/wrong operation assertions pass without process reload/resources.
+No paid/native CLI/provider activity. Due policy read/direct caller work; no Due runtime/
+worker/A-B/independent review or empirical finding claim; review unperformed. Prior clean
+pinned source reference unchanged. Local checks gate verified checkpoint/private push;
+Actions quota unchanged/milestone open. Latest paid batch remains11:19Z/prior failures and
+coverage limits preserved. Source bundle150files refreshed, raw scratch excluded.

@@ -11,12 +11,12 @@
   (and (string? x) (<= (count x) identity-limit)
        (not (str/blank? x)) (not (str/includes? x "\u0000"))))
 (def error-kinds
-  #{:invalid-input :transport :protocol :rpc :timeout :executable :capacity :output-limit :cancelled})
+  #{:invalid-input :transport :protocol :rpc :timeout :executable :capacity :output-limit :cancelled :provider})
 (def error-reasons
   #{:initialize-error :initialize-reply :initialize-wait :initialize :stdin :stdout :stderr
     :serialization :frame-too-large :message-overflow :write-overflow :connection-not-ready
     :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup
-    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start})
+    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer})
 
 (defn- scalar [pred] {:schema [:fn pred] :problem #(when-not (pred %) {:path [] :reason :invalid-value})})
 (defn- enum [& values] (scalar (set values)))
@@ -96,3 +96,25 @@
 (def opening-schema (:schema opening))
 (def snapshot-schema (:schema snapshot))
 (def cleanup-schema (:schema cleanup))
+
+(def native-turn-id
+  (tagged {:unknown (shape [[:status true (enum :unknown)]])
+           :known (shape [[:status true (enum :known)] [:id true (scalar identity-text?)]
+                          [:source true (enum :start-ack)]])
+           :withheld (shape [[:status true (enum :withheld)]
+                             [:reason true (enum :identity-too-large :identity-invalid)]
+                             [:observed-length false (scalar #(and (integer? %) (<= 0 % Integer/MAX_VALUE)))]])}))
+(def turn-result
+  (let [common [[:provider true (enum :claude :codex)]
+                [:transport true (enum :claude-duplex :codex-app-server)]]
+        identity (shape [[:observed true observed] [:native-turn-id true native-turn-id]
+                         [:local-turn-index true (nullable (scalar #(and (integer? %) (<= 0 % Long/MAX_VALUE))))]])
+        terminal (fn [status answer error-spec]
+                   (shape (into common [[:status true status] [:identity true identity]
+                                        [:answer true answer] [:partial-text true (scalar string?)]
+                                        [:error true error-spec]])))
+        completed (terminal (enum :completed) (scalar string?) (scalar nil?))
+        other (terminal (enum :failed :interrupted :closed) (scalar nil?) (nullable error))]
+    (tagged {:completed completed :failed other :interrupted other :closed other
+             :pending (shape (into common [[:status true (enum :pending)] [:wait-status true (enum :expired)]]))})))
+(def turn-result-schema (:schema turn-result))

@@ -189,16 +189,65 @@
                         {:kind :transport :transport (:transport p) :reason :turn-start
                          :stage :turn-start :native-effects :unknown}))))))
 
+(defn- owned-turn! [turn]
+  (when-not (instance? OwnedTurn turn)
+    (throw (ex-info "An owned managed turn is required"
+                    {:kind :invalid-input :path [:turn] :reason :invalid-value})))
+  turn)
+
 (defn turn-signals
   "Provider-scoped native promises only. Deref waiting does not cancel a turn.
   Claude session-context is not a start ack; Codex start-ack/observed-turn are not
   terminal completion. Raw native values stay in the explicitly native container."
   [turn]
-  (when-not (instance? OwnedTurn turn)
-    (throw (ex-info "An owned managed turn is required"
-                    {:kind :invalid-input :path [:turn] :reason :invalid-value})))
+  (owned-turn! turn)
   (let [p (.-plan ^OwnedTurn turn) op (.-operation ^OwnedTurn turn)]
     {:provider (:provider p) :transport (:transport p)
      :native (cond-> {:written (:written op) :result (:result op)}
                (= :claude (:provider p)) (assoc :session-context (:session op))
                (= :codex (:provider p)) (assoc :start-ack (:ack op) :observed-turn (:started op)))}))
+
+(defn- bounded-id [native-id facts]
+  (cond
+    (nil? native-id) {:status :unknown}
+    (and (string? native-id) (> (count native-id) data/identity-limit))
+    {:status :withheld :reason :identity-too-large :observed-length (count native-id)}
+    (not (data/identity-text? native-id)) {:status :withheld :reason :identity-invalid}
+    :else (assoc facts :status :known :id native-id)))
+
+(defn- project-turn-result [p result]
+  ;; Native result owns correlation. Never consult mutable next-turn/session state,
+  ;; another promise, or requested IDs to fill missing terminal observations.
+  (let [{:keys [provider transport]} p
+        ref (case provider :claude (:session result) :codex (:thread result))
+        completed? (= :completed (:status result))]
+    (data/validate!
+     data/turn-result
+     {:provider provider :transport transport :status (:status result)
+      :identity {:observed (bounded-id (:id ref)
+                                      {:kind (case provider :claude :session :codex :thread)
+                                       :connection-id (:connection-id ref)
+                                       :source (case provider :claude :managed-init :codex :thread-start)})
+                 :native-turn-id (bounded-id (when (= provider :codex) (:turn-id result)) {:source :start-ack})
+                 :local-turn-index (when (= provider :claude) (:turn-index result))}
+      :answer (when completed? (:text result))
+      :partial-text (if completed? (or (get-in result [:native :partial-text]) "")
+                       (or (:text result) (get-in result [:native :partial-text]) ""))
+      :error (when-let [cause (:error result)] (error-summary cause transport :turn-result))})))
+
+(defn await-turn
+  "Wait only on this operation's native root result, with an explicit bounded budget.
+  :pending/:expired means local waiting expired, never cancellation or completion.
+  Successful answer is exact; noncompleted text is partial, never an answer. Raw
+  provider evidence/accounting remains accessible through turn-signals, not normalized."
+  [turn timeout-ms]
+  (owned-turn! turn)
+  (when-not (initialize/timeout? timeout-ms)
+    (throw (ex-info "A positive bounded turn wait is required"
+                    {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
+  (let [p (.-plan ^OwnedTurn turn)
+        result (deref (:result (.-operation ^OwnedTurn turn)) timeout-ms ::pending)]
+    (if (= ::pending result)
+      (data/validate! data/turn-result {:provider (:provider p) :transport (:transport p)
+                                      :status :pending :wait-status :expired})
+      (project-turn-result p result))))

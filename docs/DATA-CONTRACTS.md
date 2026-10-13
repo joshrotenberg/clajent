@@ -123,3 +123,14 @@ view of original promises. Those resources/raw native outcomes are not plain sha
 schemas or serialized references. Common normalized terminal result/event/control contracts
 remain separate; context/start acknowledgment must never satisfy a terminal checker.
 Optional shape suite remains5tests/300assertions, separate from adapter/native behavior tests.
+
+
+`internal.session-data/turn-result` now describes plain terminal/pending outcomes from the
+same predicates used at runtime. Completed answer/error domains differ from noncompleted
+partial/error output; pending wait expiry contains no fabricated result/identity. Observed
+session/thread and native-turn-ID versus local index stay explicit/bounded. Raw metadata
+stays in native signal views outside this shape; native correlation authority is unchanged.
+Six new behavior tests plus16 shape cases check this boundary; optional Malli suite now
+5tests/364assertions on each runtime, separate from559tests/11312default assertions. No new
+production dependency, native semantic validator, resource serialization or portable JSON
+schema claim. Existing Spec-compatible nil-pass work checkers remain unchanged.

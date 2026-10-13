@@ -43,6 +43,28 @@
    [data/cleanup {:status :invented} false]
    [data/cleanup nil false]])
 
+(def result {:status :completed :provider :claude :transport :claude-duplex
+             :identity {:observed {:status :unknown} :native-turn-id {:status :unknown} :local-turn-index 0}
+             :answer "exact" :partial-text "partial" :error nil})
+(def cases
+  (into cases
+        [[data/turn-result result true]
+         [data/turn-result (assoc result :answer "") true]
+         [data/turn-result (assoc result :status :failed :answer nil :error {:kind :provider :reason :turn-failed}) true]
+         [data/turn-result (assoc result :status :closed :answer nil) true]
+         [data/turn-result (assoc result :status :interrupted :answer nil) true]
+         [data/turn-result {:status :pending :wait-status :expired :provider :codex :transport :codex-app-server} true]
+         [data/turn-result (assoc result :status :failed) false]
+         [data/turn-result (assoc result :error {:kind :provider :reason :turn-failed}) false]
+         [data/turn-result (assoc result :answer nil) false]
+         [data/turn-result (assoc result :native {"private" "data"}) false]
+         [data/turn-result (assoc-in result [:identity :local-turn-index] -1) false]
+         [data/turn-result (assoc-in result [:identity :native-turn-id] {:status :known :id "exact-turn" :source :start-ack}) true]
+         [data/turn-result (assoc-in result [:identity :native-turn-id] {:status :withheld :reason :identity-too-large :observed-length 2048}) true]
+         [data/turn-result (assoc-in result [:identity :native-turn-id] {:status :known :id (apply str (repeat 1025 "x")) :source :start-ack}) false]
+         [data/turn-result {:status :pending :wait-status :expired :provider :claude :transport :claude-duplex :answer "receipt"} false]
+         [data/turn-result (map->Facts result) false]]))
+
 (deftest plain-fact-authorities-retain-data-and-reject-bounded-shape-errors
   (doseq [[spec value valid?] cases]
     (let [problems ((data/checker spec) value)]
