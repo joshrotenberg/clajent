@@ -38,7 +38,7 @@ checkpoint branch commit; merge a completed green milestone with --no-ff into ma
 and push main. Start a new branch for the next milestone. No force-push, reset or
 rewriting user commits. Preserve user edits and inspect status before staging.
 Current branch: native-runner-stabilization. Its first group covers explicit bare
-mode and session identity/continuity contract work; subsequent milestones can remain
+mode, fresh session identity and the opt-in native smoke foundation; subsequent milestones can remain
 small instead of waiting for every experimental capability. Document fixture-only
 limits when merging; a merge does not establish live provider validation.
 
@@ -1540,7 +1540,7 @@ under exhausted live-call authorization. Due policy read; no delegation, Due exe
 reporting or extra provider/model/auth probe. Source docs/bundle updated; this verified
 checkpoint is committed/pushed on the milestone branch after final diff inspection.
 
-## Current checkpoint — October 12, 2026, fiftieth checkpoint
+## Completed checkpoint — October 12, 2026, fiftieth checkpoint
 
 User granted standing live runner testing authorization and noted Actions hours are
 exhausted this month. Local JVM/Babashka checks are the merge gate; no configured
@@ -1574,15 +1574,52 @@ each364tests/8059assertions, zero failures/errors; optional paid suite counts ar
 runner changes. Direct caller work, no Due execution/reporting/delegation or public
 publication. Work/docs/bundle and verified checkpoint saved on active milestone branch.
 
+## Current checkpoint — October 12, 2026, fifty-first checkpoint
+
+Added duplex fresh session-id through shared print UUID validation/emission, guided
+by both clean pinned wrapper builders/shared emission and cached native help. String
+case preserved; nil, names, padded/compact/braced/URN/object values rejected before
+spawn with top-level path. No UUID version/history lookup/native duplicate check.
+Explicit caller target stored separately; default sessions still accept non-UUID
+observations. First root init compares case-insensitively before binding, retaining
+native spelling. Mismatch fails with expected/observed originals, closes/reaps child,
+never binds/fabricates requested context or retries. Existing exact changed-init rule
+retains precedence; matching provider failures preserve original projection/reuse.
+
+Four tests / 150 assertions plus one updated obsolete unknown-selector case. Verify
+exact actual argv, UUID boundaries, both case directions, sequential literal inputs,
+observed references and no session_id injection in user envelope. Child init retains
+raw side frame and cannot bind/rescue missing root identity. Missing/invalid/mismatch
+cases resolve waits, close/reap and reject later admission; provider failure and changed
+init covered. Inspection follows write admission/root-frame consumption: mismatch
+can follow prompt delivery, even queued startup init. No early-no-effects, handshake,
+persistence or stronger late-terminal correlation claim.
+
+First focused BB74/2283 passed, extended child coverage then final74/2297 passed.
+Existing JVM nREPL64642 reloaded duplex/turn only; uppercase/omission/invalid argv
+cases passed, no process-namespace reset. Final `clojure -Srepro -M:test` and `bb test`
+each **368 tests / 8,209 assertions**, zero failures/errors.
+Source allowlist/emitter parity and remaining15fields checked. No observed test failure.
+Caller direct source/contract review; no Due execution/delegation/reporting or independent
+other-provider review claimed. Optional Malli unchanged. No paid calls this interval;
+last batch02:43Z just completed; initial Codex failure remains unclassified.
+
+Milestone grouping clarified: bare/fresh identity and opt-in smoke foundation close
+a small first group; broader continuation/fork belongs to the following group. Next
+managed smoke must verify actual native behavior before closing this milestone.
+Verified checkpoint/docs/bundle saved on native-runner-stabilization and pushed.
+
 ## Next bounded checkpoint
 
-Resume Claude duplex requested/observed session-id contracts from checkpoint49,
-with exact UUID validation and preserved default sessions/error precedence. Add an
-opt-in managed duplex/app-server live group in a separate bounded chunk after synthetic
-coverage, using standing test authorization and no automatic retry. Investigate any
-future native failure using retained local diagnostics before another deliberate call;
-initial Codex failure remains unclassified. Keep last paid batch timestamp in view,
-local checks as merge gate, Malli optional, and commit/push verified branch checkpoints.
+Add a separately gated managed native smoke group: Claude duplex with explicit fresh
+UUID and two sequential literal root turns; Codex app-server initialize/thread/start
+and one managed text turn. Use existing standing testing authorization, bounded waits,
+disposable no-edit inputs, explicit cleanup/local diagnostics and no automatic retry.
+Verify synthetic gate/control plans on both runtimes first, then run one bounded live
+group (three turns) on one runtime; alternate runtime later. Receipt/init readiness is
+not completion. Record observed IDs/root text/stopped children and actual failures.
+If group and local checks pass, close this small milestone with merge commit/main push,
+then continue continuity/fork and broader controls on a new milestone branch.
 
 ## Ordered backlog
 
@@ -1602,7 +1639,7 @@ local checks as merge gate, Malli optional, and commit/push verified branch chec
    Native delivery and extra typed turn settings remain separate work.
 7. Claude duplex connection/root turns and sequential reuse are implemented,
    with correlated interrupt, guarded handover, typed deferred permissions and
-   model/system-prompt/tool/permission/budget/effort/directory/MCP/settings/hermetic/agent/prompt-file/subagent-prompt/snapshot/persistence/resource/plugin/beta/debug/event/safety/skill/advisor/compaction/name/worktree launch options. Audited active sends reject overlap; broader
+   model/system-prompt/tool/permission/budget/effort/directory/MCP/settings/hermetic/agent/prompt-file/subagent-prompt/snapshot/persistence/resource/plugin/beta/debug/event/safety/skill/advisor/compaction/name/worktree/fresh-ID launch options. Audited active sends reject overlap; broader
    native steering/queue evidence and late same-session correlation remain limits.
 8. Queue contracts and native endpoint ownership. `codex queue` exists, but that
    does not establish delivery to a standalone running exec process. Owned experimental text queue-add has receipt evidence only. Keep queue

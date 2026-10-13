@@ -878,7 +878,7 @@ and cost remain nil. No native advisor/compaction/provider call was performed.
 
 ## Remaining launch-field ownership audit
 
-After the explicit bare-mode addition below, 16 shared print descriptors remain outside the
+After the fresh-session addition below, 15 shared print descriptors remain outside the
 duplex allowlist.
 These are deliberate current exclusions, not a claim that all are inherently
 incompatible with native duplex. Public print options remain unchanged. Neither raw
@@ -887,7 +887,7 @@ argv nor print transport assertions are accepted as a way around duplex ownershi
 | Remaining print fields | Current duplex boundary / next work |
 | --- | --- |
 | `:permission-prompts`, `:permission-prompt-tool` | Dedicated boolean `:permission-prompts?` controls stdio exposure; observed requests and explicit replies are managed separately. Other prompt handlers need a distinct typed contract. |
-| `:continue-session`, `:from-pr`, `:session-id`, `:fork-session` | Native session selection needs requested/observed identity, continuation/fork admission and result contracts. Rust exposes resume/continue/new ID/fork while excluding from-pr; Elixir shared spawn forwards its query selectors. No implicit selector or identity inference. |
+| `:continue-session`, `:from-pr`, `:fork-session` | Native session selection needs requested/observed identity, continuation/fork admission and result contracts. Rust exposes resume/continue/new ID/fork while excluding from-pr; Elixir shared spawn forwards its query selectors. No implicit selector or identity inference. |
 | `:brief`, `:prompt-suggestions` | Rust explicitly excludes these from typed duplex while Elixir shared spawn forwards them. Communication/stream behavior requires separate evidence; do not reinterpret brief as answer length. |
 | `:chrome` | Integration selection is outside the current owned-process contract; no implicit browser interaction. |
 | `:output-format`, `:input-format`, `:verbose`, `:prompt-via-stdin`, `:replay-user-messages` | Fixed duplex transport and managed stream ownership. Print assertion values do not represent duplex format choices; replay needs correlation evidence. |
@@ -952,3 +952,47 @@ configuration filtering or claim of native minimal/auth adoption. Synthetic test
 verify exact argv, presets not implying bare, invalid values before launch, explicit
 child cwd, two sequential root turns and stopped-child cleanup. No effective auth
 metadata is fabricated. No live bare/auth/provider call was made.
+
+
+## Explicit fresh session identity
+
+`open!` accepts `:session-id` through the shared print UUID validator/emitter. Require
+a canonical hyphenated UUID string, preserving case; reject nil, whitespace, names,
+compact/URN/braced strings and UUID objects before process creation with top-level
+`:path [:session-id]`. No UUID version/ancestry requirement, saved-history lookup or
+native duplicate-ID check is invented. Absence retains current native-default session
+behavior, including non-UUID observed strings. Resume/latest/fork selectors remain
+separate, unsupported duplex launch fields in this checkpoint.
+
+```clojure
+{:session-id "c5bcce9c-3562-4d6f-b665-447d9b410333"}
+```
+
+Both pinned wrappers provide new-session ID setters and shared spawn emission.
+The connection stores caller intent as requested-session-id, separately from its
+initially nil observed session state. The first valid root system/init compares
+case-insensitively against an explicit request and binds only a match, retaining the
+native spelling in session/result/snapshot references. Subsequent root init changes
+retain the existing exact observed-identity rule and session-changed precedence.
+Child/foreign frames cannot supply root identity. Requested ID is never injected
+into user envelopes or substituted for missing observation.
+
+A mismatch produces protocol/session-mismatch with original expected-session-id and
+observed-session-id, then closes/reaps the owned child without retry or reuse. It
+leaves observed session state unbound and resolves session/result waits as failed.
+Missing/invalid root init retain their existing errors; matching root provider failures
+retain native error projection and permit the existing sequential reuse behavior.
+No local persistence or later resume guarantee follows from a requested fresh ID.
+
+Identity checking currently follows write admission and root-frame consumption,
+even when startup init was already queued. A rejected mismatch can follow prompt
+delivery; this is not an early no-effects guarantee or an initialization handshake.
+The observed mismatch stays in error diagnostics without binding it as accepted
+context. Native terminal matching and late same-session correlation limits remain
+unchanged.
+
+Synthetic checks cover exact argv, UUID boundaries, fresh intent versus observation,
+both case directions, sequential literal turns, child-init isolation, missing/root-
+invalid/mismatch closure and stopped child. Existing default sessions, provider errors
+and changed-init behavior remain covered. No live fresh-ID selection probe was run;
+standing test authorization exists, but the last paid batch was just completed.

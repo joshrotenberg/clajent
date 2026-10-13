@@ -445,7 +445,8 @@ files, appended-subagent prompts, snapshot/persistence settings, resource/plugin
 options, debug settings, event flags and safety/skill booleans through shared
 print-option validation, with advisor/autocompact extensions based on installed CLI
 evidence. Session label/worktree forms reuse shared literal validation and remain
-separate from observed identity and initial process cwd. Requested launch budgets stay separate from host timeout and observed accounting. Tool availability and stdio permission exposure
+separate from observed identity and initial process cwd. Explicit fresh session IDs
+now require a matching observed root identity, without substituting requested IDs. Requested launch budgets stay separate from host timeout and observed accounting. Tool availability and stdio permission exposure
 remain separate from native enforcement. The pinned
 wrappers reject active user sends and expose no steer/queue contract, so managed
 append/raw steer remain busy; this is a reference/current-path boundary. Broader

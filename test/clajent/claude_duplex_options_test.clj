@@ -1358,7 +1358,7 @@
         (is (= :invalid-input (:kind e)))
         (is (= [key] (:path e)))))
     (doseq [launch [{:worktree true :tmux false} {:worktree true :tmux true}
-                    {:name "review" :session-id "00000000-0000-0000-0000-000000000000"}
+                    {:name "review" :fresh-session-id "00000000-0000-0000-0000-000000000000"}
                     {:name "review" :resume "session"} {:worktree true :argv ["--tmux"]}
                     {:worktree true :worktree-name "wrong-level"} {:session-name "wrong-key"}]]
       (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} launch)))))))
@@ -1448,3 +1448,102 @@
       (let [closed (deref (:done conn) 5000 ::stuck)]
         (is (= :closed (:phase closed)))
         (is (false? (:alive? closed)))))))
+
+
+(def fresh-id "c5bcce9c-3562-4d6f-b665-447d9b410333")
+
+(deftest fresh-session-id-argv-shares-uuid-validation-and-preserves-spelling
+  (is (= base (duplex/argv {})))
+  (doseq [id [fresh-id (str/upper-case fresh-id) "00000000-0000-0000-0000-000000000000"]]
+    (is (= (into base ["--session-id" id]) (duplex/argv {:session-id id}))))
+  (let [launch {:session-id fresh-id :no-session-persistence true :name "review"}]
+    (is (= (into base ["--session-id" fresh-id "--no-session-persistence" "--name" "review"])
+           (duplex/argv launch)))
+    (is (= (into base (options/argv launch {})) (duplex/argv launch))))
+  (fixture/with-fixture [cwd {}]
+    (doseq [value [nil "" " " true 1 :session [] {} (java.util.UUID/fromString fresh-id)
+                   (str " " fresh-id) (str fresh-id " ") (str "urn:uuid:" fresh-id)
+                   (str "{" fresh-id "}") (str/replace fresh-id "-" "") "--session-id=x"]]
+      (let [e (peer/cause #(duplex/open! {:binary peer/binary :cwd cwd :session-id value}))]
+        (is (= :invalid-input (:kind e)))
+        (is (= [:session-id] (:path e)))))
+    (doseq [launch [{:session-id fresh-id :resume fresh-id} {:session-id fresh-id :continue-session true}
+                    {:session-id fresh-id :fork-session true} {:session-id fresh-id :argv ["--resume" fresh-id]}]]
+      (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} launch)))))))
+    (is (not (.exists (io/file cwd "pid"))))))
+
+(deftest requested-fresh-id-binds-only-native-observation-across-sequential-turns
+  (doseq [[requested observed] [[fresh-id (str/upper-case fresh-id)] [(str/upper-case fresh-id) fresh-id]]]
+    (with-options [conn cwd {"managed" true "session" observed
+                            "turn_cases" [{"extra_events" [{"type" "system" "subtype" "init"
+                                                           "session_id" "foreign-child" "parent_tool_use_id" "child-tool"}]} {}]}
+                  {:session-id requested :no-session-persistence true :name "requested label"}]
+      (is (= (into base ["--session-id" requested "--no-session-persistence" "--name" "requested label"])
+             (json/read-str (slurp (io/file cwd "argv.json")))))
+      (is (= requested (:requested-session-id conn)))
+      (is (nil? (:id @(:session-state conn))))
+      (doseq [[index prompt] (map-indexed vector ["first literal prompt" "second literal prompt"])]
+        (let [op (turn/start! conn prompt) r (deref (:result op) 2000 ::stuck)]
+          (is (= :completed (:status r)))
+          (is (= index (:turn-index r)))
+          (is (= observed (get-in r [:session :id])))
+          (is (= observed (:id (deref (:session op) 2000 ::stuck))))
+          (is (= "Final managed answer" (:text r)))
+          (is (nil? (:usage r)))
+          (is (nil? (:cost-usd r)))
+          (let [frames (loop [xs []] (if-let [frame (turn/next-message! op 10)] (recur (conj xs frame)) xs))]
+            (is (= (if (zero? index) ["foreign-child"] [])
+                   (mapv #(get-in % [:native "session_id"])
+                         (filter #(and (= "init" (get-in % [:native "subtype"]))
+                                       (= "child-tool" (get-in % [:native "parent_tool_use_id"]))) frames)))))))
+      (is (= ["first literal prompt" "second literal prompt"]
+             (mapv #(get-in % ["message" "content"]) (turns/seen cwd))))
+      (is (every? #(not (contains? % "session_id")) (turns/seen cwd)))
+      (is (= :ready (:phase (duplex/snapshot conn))))
+      (duplex/close! conn)
+      (is (false? (:alive? (deref (:done conn) 5000 ::stuck)))))))
+
+(deftest mismatch-missing-and-invalid-init-never-fabricate-requested-context
+  (doseq [[settings reason] [[{"session" "00000000-0000-0000-0000-000000000000"} :session-mismatch]
+                             [{"session" "synthetic-session"} :session-mismatch]
+                             [{"session" fresh-id "omit_init" true} :missing-observed-session]
+                             [{"session" fresh-id "omit_init" true
+                               "turn_cases" [{"extra_events" [{"type" "system" "subtype" "init"
+                                                               "session_id" fresh-id "parent_tool_use_id" "child-tool"}]}]}
+                              :missing-observed-session]
+                             [{"session" ""} :invalid-session-id]]]
+    (with-options [conn cwd (merge {"managed" true} settings) {:session-id fresh-id}]
+      (let [op (turn/start! conn "literal prompt") r (deref (:result op) 3000 ::stuck)
+            closed (deref (:done conn) 5000 ::stuck)]
+        (is (= :failed (:status r)))
+        (is (= reason (get-in r [:error :reason])))
+        (is (= reason (get-in closed [:close-error :reason])))
+        (is (nil? (:session r)))
+        (is (nil? (:id @(:session-state conn))))
+        (is (= :failed (:status (deref (:session op) 2000 ::stuck))))
+        (when (= :session-mismatch reason)
+          (is (= fresh-id (get-in r [:error :expected-session-id])))
+          (is (= (get settings "session") (get-in r [:error :observed-session-id]))))
+        (is (= :invalid-input (:kind (peer/cause #(turn/start! conn "no retry")))))
+        (is (false? (:alive? closed)))
+        (is (false? (fixture/fixture-alive? cwd)))
+        ;; Mismatch inspection follows admission: do not promise no delivery.
+        (is (<= (count (if (.exists (io/file cwd "seen.jsonl")) (turns/seen cwd) [])) 1))))))
+
+(deftest fresh-target-retains-provider-failure-and-existing-changed-init-precedence
+  (with-options [conn cwd {"managed" true "session" fresh-id
+                          "turn_cases" [{"is_error" true "subtype" "error_during_execution" "text" "native failure"} {}]}
+                {:session-id fresh-id}]
+    (let [r (deref (:result (turn/start! conn "first")) 2000 ::stuck)]
+      (is (= :failed (:status r)))
+      (is (= :turn-failed (get-in r [:error :reason])))
+      (is (= fresh-id (get-in r [:session :id])))
+      (is (= ["synthetic provider failure"] (get-in r [:error :native-errors]))))
+    (is (= :ready (:phase (duplex/snapshot conn))))
+    (is (= :completed (:status (deref (:result (turn/start! conn "next")) 2000 ::stuck)))))
+  (with-options [conn cwd {"managed" true "session" fresh-id "turn_cases" [{"mode" "changed-init"}]}
+                {:session-id fresh-id}]
+    (let [r (deref (:result (turn/start! conn "first")) 3000 ::stuck)]
+      (is (= :session-changed (get-in r [:error :reason])))
+      (is (= fresh-id (get-in r [:session :id])))
+      (is (false? (:alive? (deref (:done conn) 5000 ::stuck)))))))

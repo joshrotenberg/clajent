@@ -1430,3 +1430,34 @@ no Due delegation/execution/reporting or public publication. Existing heartbeat 
 for useful approximately-hourly paid batches alternating runtimes, last-batch check,
 no auto retry and local merge gate. Canonical docs/source ZIP refreshed; verified
 checkpoint committed/pushed on native-runner-stabilization.
+
+
+## Duplex explicit fresh session identity — October 12, 2026
+
+Fresh session-id reuses print UUID validation/emission, supported by clean pinned
+Rust/Elixir typed setters/shared emission and cached Claude2.1.296 help. Intent stored
+separately, observed state initially nil. First root init matches explicit UUID case-
+insensitively before binding and preserves actual spelling. Mismatch includes expected/
+observed originals, resolves failed/closes/reaps without context fabrication/retry.
+Default non-UUID observed sessions unchanged; known init change retains exact comparison/
+precedence. Missing/invalid root identity unchanged; matching provider error retains
+projection/reuse. Child init cannot bind/rescue root. No user-envelope ID injection.
+
+Four tests / 150 assertions plus updated obsolete unknown-selector fixture case:
+exact argv/UUID boundaries, both case directions, sequential inputs/observed references,
+parented init/raw side retention, mismatch/missing/invalid closure, provider failure and
+changed-init precedence. Delivery caveat explicit: check follows admission/consumption,
+so mismatch can follow prompt delivery even if startup init already queued. No early
+handshake, no-effects, persistence, version/ancestry/history or stronger late-terminal
+correlation guarantee. Caller directly inspected source/contract/allowlist alignment.
+
+Focused BB74/2283 first passed, then74/2297 after child isolation addition. Existing
+JVM nREPL64642 reloaded duplex/turn only; explicit uppercase/omission/malformed argv
+checks passed without process namespace reset. Final `clojure -Srepro -M:test` and
+`bb test` each **368 tests / 8,209 assertions**, zero failures/errors. No observed
+failures this checkpoint. Optional Malli unchanged. No live calls: last batch02:43Z
+just completed, and native fresh-ID/interactive behavior remains unverified. Original
+Codex intermittent failure remains unclassified. Due policy read; no delegation,
+Due execution/reporting or independent other-provider review claimed. Docs/audit/ZIP
+refreshed, verified checkpoint committed/pushed on native-runner-stabilization.
+Next separately gated managed native group closes the small milestone if green.
