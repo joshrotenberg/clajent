@@ -1761,7 +1761,9 @@ reuse, wrong answer after ack, ack-only timeout, RPC rejection and early complet
 Fixture controlled final text/complete-after-ack extensions preserve existing defaults.
 Initial JVM full388/8442 passed; BB full had one EOFException in prior Claude resume
 rejection test: stopped peer may leave empty/truncated input log, but an upper-bound
-assertion tried decoding JSON. Changed only that assertion to count physical records;
+assertion tried decoding JSON. Final diff inspection found the first edit matched the analogous fresh-ID assertion,
+while the failing resume assertion still parsed JSON. Corrected both upper-bound
+assertions to count physical records;
 no delivery/parsing guarantee is inferred from such a partial log. Renamed test helper
 that shadowed clojure.core/methods. Final `clojure -Srepro -M:test` and `bb test` each
 **388 tests / 8,442 assertions**, zero failures/errors. Both disabled entrypoints skip.
@@ -1779,7 +1781,8 @@ approvals, queue consumption, full parameter effectiveness or descendants. Earli
 initial JVM Codex one-shot failure remains unexplained; current success does not fix it.
 Most recent paid03:52Z; no unchanged repeat before approximately04:52Z. New relevant
 transport probes remain separate. Local checks gate; no Actions usage. Docs/ZIP and
-verified checkpoint commit/private push refreshed; keep branch active for next chunk.
+verified checkpointd815196 saved on private origin; the fixture assertion follow-up
+also committed/pushed without rewriting history. Keep branch active for next chunk.
 
 ## Next bounded checkpoint
 

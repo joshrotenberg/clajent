@@ -1578,8 +1578,9 @@ a corresponding steer path. No delegation/Due execution/other-provider review cl
 Six synthetic tests/46assertions cover false-success/timeout/rejection/early completion
 and no retry/fallback. Shared peer extensions preserve existing default behavior.
 Initial JVM388/8442 passed; BB had one EOFException in older Claude rejection test:
-peer stopped before input-log JSON completed. The relevant upper-bound check now counts
-physical records without parsing incomplete JSON; no production behavior changed.
+peer stopped before input-log JSON completed. Final diff inspection found the first edit matched the analogous fresh-ID assertion,
+leaving resume unchanged; corrected both upper-bound checks to count physical records
+without parsing incomplete JSON. No production behavior changed.
 Renamed helper shadowing clojure.core/methods. Final JVM/BB each
 **388 tests / 8,442 assertions**, zero failures/errors. Disabled entrypoints skip on both;
 existing JVM nREPL source load/disabled gate/prompt verified without process reload.

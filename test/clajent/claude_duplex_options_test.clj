@@ -1615,4 +1615,8 @@
           (is (= (get settings "session") (get-in r [:error :observed-session-id])))
           (is (nil? (:session r))))
         (is (= :invalid-input (:kind (peer/cause #(turn/start! conn "no fallback")))))
-        (is (<= (count (if (.exists (io/file cwd "seen.jsonl")) (turns/seen cwd) [])) 1))))))
+        ;; The stopped peer can leave an empty or incomplete JSON record here too.
+        (is (<= (if (.exists (io/file cwd "seen.jsonl"))
+                  (with-open [reader (io/reader (io/file cwd "seen.jsonl"))]
+                    (count (line-seq reader)))
+                  0) 1))))))
