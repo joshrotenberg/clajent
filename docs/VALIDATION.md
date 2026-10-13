@@ -2132,3 +2132,30 @@ version0.162.0; PATH-alias warning exit0, no mutation/retry. Effective generatio
 usage/cost unknown. No Due delegation/comparison/review findings claimed. Milestone stays
 open on private native-runtime-parity; local checks gate merges. Original queue-selected/
 one-shot failures and approval/tool/descendant/full-parameter limits remain explicit.
+
+
+## JVM Codex interrupt parity and success evidence — October 13
+
+Interrupt harness now retains success/failure stage and bounded after-control side
+observations, requested/reported thread config, current-operation failure snapshot,
+explicit user reviewer plan and exact reuse start/native completed ID agreement.
+Expanded10synthetic tests/76assertions cover success diagnostics, plan, false interrupted
+terminals, ack-only timeout/RPC rejection/early completion, wrong/failed reuse/no third
+start and observation overflow capped2048 plus failure summaries. JVM/BB each **507 tests /
+10,146 assertions**, zero failures/errors; no initial failures. Disabled entrypoints/
+existing JVM nREPL narrow load/pin/gate pass without process reload. Native CLI0.162.0
+version exit0 PATH-alias permission warning, no mutation/retry.
+
+One authorized JVM native10:45Z group passed1test/22assertions, active partial/correlated
+interrupt acknowledgment/matching native interrupted terminal before distinct same-thread
+acknowledged completed marker reuse/stopped child/empty cwd. Two starts/one interrupt,
+no retry. Thread01a134de-4819-7911-9427-be6bf2102ac1, interrupted
+01a134de-49e5-7153-b249-eb6310b2b668, reuse01a134de-5aaf-7600-8bb9-cabc2a197667.
+Raw19records ignored codex-interrupt-b42ea0d9-d716-405c-bb74-34e9654843d6.edn.
+Reports thread gpt-6-astra/openai/low/never/user/readOnly network false/default tier;
+requested/reported reviewer selection is not reviewer execution/approval behavior proof.
+Effective generation model/usage/cost unknown. Active-phase side draining and managed
+projection are not full wire capture or tool/descendant interruption proof. No Due
+execution/A-B/independent provider review claimed or native failure relabeled Due finding.
+Private milestone remains open for core Claude JVM gaps; local checks gate merge, prior
+unexplained one-shot/failed idle-selected queue assumptions stay explicit.

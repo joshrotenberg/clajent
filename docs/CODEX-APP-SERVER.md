@@ -1244,3 +1244,9 @@ observations. Steer success traces are retained locally and reuse start acknowle
 native completed IDs checked; future live plans explicitly select reviewer user.
 The latest BB run inherited auto_review and is not relabeled as reviewer validation.
 See [native coverage](NATIVE-COVERAGE.md) and [live evidence](LIVE-TESTS.md) for limits.
+
+
+Native text interrupt/settlement/reuse also now has scoped JVM and BB observations.
+The updated interrupt probe preserves success evidence and checks reuse start/native
+completion IDs before passing. JVM10:45Z requested/reported reviewer user; approval or
+reviewer execution and full tool/descendant interruption remain separate coverage.

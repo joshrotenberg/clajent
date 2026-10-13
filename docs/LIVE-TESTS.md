@@ -708,3 +708,31 @@ fixture checked after this run with no paid repeat. Native reviewer behavior rem
 unverified. Last native10:32Z; no unchanged steer repeat before about11:32Z. This closes
 BB text steer/effect/reuse parity; broader tools/approvals/parameters/descendants remain.
 See [native coverage matrix](NATIVE-COVERAGE.md) for other runtime gaps.
+
+
+## JVM interrupt counterpart and retained success evidence — October 13
+
+Interrupt group now saves available stage replies/snapshots/after-control side observations
+on success and failure under ignored work/live-runs.2048 observation guard plus bounded
+failure summaries; same10s setup/start/control,90s active/root/reuse and5s cleanup waits.
+Explicit user reviewer thread plan. Reuse requires its own start acknowledgment, matching
+ID and native completed terminal. No third start/retry/fallback on failed reuse or recorder
+limit. Synthetic10tests/76assertions and full JVM/BB507tests/10146assertions pass; no
+initial failures. Both disabled entrypoints skip; narrow existing JVM nREPL load/pin/gate
+pass without process reload. Active-phase side draining is unchanged, so this is available
+managed evidence rather than full wire capture.
+
+One purposeful JVM group at2026-10-13T10:45Z passed1test/22assertions: thread
+01a134de-4819-7911-9427-be6bf2102ac1, interrupted turn01a134de-49e5-7153-b249-eb6310b2b668,
+request3 written/native acknowledged/captured target matched after active partial.
+Matching projected/native interrupted root then distinct same-thread reuse
+01a134de-5aaf-7600-8bb9-cabc2a197667 acknowledged and completed with exact marker.
+Child closed/stopped, cwd empty; two explicit starts/one interrupt, no retry. Raw19records
+local ignored work/live-runs/codex-interrupt-b42ea0d9-d716-405c-bb74-34e9654843d6.edn.
+Native thread reply gpt-6-astra/openai/low/never/user/readOnly network false/default tier;
+no retained request frame. Reviewer user is requested/reported, not reviewer execution
+or native permission-effect validation. Effective generation model/usage/cost unknown.
+Version0.162.0 exit0 alias warning, no mutation/retry. This closes text interruption/reuse
+parity with prior BB group, not tool termination/full descendants/approvals/parameters.
+Latest native10:45Z; no unchanged interrupt repeat before about11:45Z. Earlier steer/
+structured windows and native failures stay separate; next JVM Claude recall/control.

@@ -2661,7 +2661,7 @@ next branch native-runtime-parity is created/tracked/pushed from4207b99. Earlier
 one-shot Codex failure remain documented, not relabeled success. Docs/source bundle
 refreshed; raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, eightieth checkpoint
+## Completed checkpoint — October 13, 2026, eightieth checkpoint
 
 On native-runtime-parity/prior703c30c, hardened Codex steer live evidence before the
 BB counterpart. Save available stages/managed side observations on success as well as
@@ -2707,21 +2707,67 @@ Private checkpoint push on native-runtime-parity; milestone remains open for cor
 checks. Local checks gate merges, no Actions usage. Earlier native failures unchanged.
 Docs/reference/source bundle refreshed, raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, eighty-first checkpoint
+
+On native-runtime-parity/priorde447a6, hardened the existing Codex interrupt live
+harness with success/failure stage retention, bounded after-control side observations,
+requested/reported thread settings and explicit reviewer-user factory. Reuse now has
+its own start acknowledgment/native completed status and exact ack/result ID checks;
+catch tracks the currently active reuse operation. No root reuse after acknowledgment
+alone, completed/failed terminal, early completion, RPC rejection, timeout or recorder
+overflow; no fallback/retry/third start. Shared active wait/public/core/thread/process/
+Malli APIs unchanged. Available trace guard2048 plus bounded failure summaries,10s setup/
+control/start,90s active-root-reuse,5s cleanup. Active-phase draining/managed projection
+remain partial observation, not full wire capture or tool/descendant interruption proof.
+
+Expanded synthetic10tests/76assertions passed gate/reviewer plan, success requested/
+reported config and stage retention, acknowledged interrupted versus completed/failed
+roots, exact reuse acknowledgment/completion, failed reuse/no third start and injected
+observation overflow with bounded2050-record failure artifact/stopped child. Final JVM/
+BB each **507 tests / 10,146 assertions**, zero failures/errors. No initial failures.
+Both disabled entrypoints skip. Existing JVM nREPL narrow helper load/reviewer pin/gate
+assertions passed without process namespace reload. Read-only version0.162.0 exit0
+emitted existing PATH-alias permission warning; no alias mutation or retry.
+
+One purposeful authorized JVM native batch at2026-10-13T10:45Z passed1test/22assertions:
+owned thread01a134de-4819-7911-9427-be6bf2102ac1, active partial on
+turn01a134de-49e5-7153-b249-eb6310b2b668, interrupt request3 written/correlated acknowledged,
+matching projected/native interrupted terminal. Same-thread distinct reuse
+01a134de-5aaf-7600-8bb9-cabc2a197667 acknowledged then matching completed exact marker.
+Child closed/stopped, disposable cwd empty. Two explicit starts/one interrupt, no retry.
+Raw19 available records local ignored
+work/live-runs/codex-interrupt-b42ea0d9-d716-405c-bb74-34e9654843d6.edn, never stage/upload.
+Thread reply reports gpt-6-astra/openai/low/never/user/readOnly networkAccess false/default
+tier. Reviewer user is requested and reported, not a test of reviewer execution or
+permission grants. No retained request frame; incomplete capture prevents global tool/
+reviewer inactivity claims. Effective generation model/usage/cost unknown. Closes JVM
+text interruption/reuse parity with prior BB subset, not native tool/descendant effects.
+
+Due caller policy read; direct caller work, no Due delegation/A-B/independent provider
+review or invented Due finding. Native coverage matrix updated. Verified checkpoint/
+private push on native-runtime-parity, milestone remains open for JVM Claude continuation/
+control counterparts. Local checks gate merges, Actions quota unchanged. Original failed
+idle-selected queue assumption and unexplained initial one-shot Codex failure remain
+explicit. Latest native10:45Z, no unchanged interrupt repeat before about11:45Z; prior
+steer10:32Z and structured10:20Z retain their own windows. Docs/reference/source bundle
+refreshed, raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Close JVM Codex interrupt/settlement/reuse parity. First review existing group and add
-bounded success evidence/reuse native terminal and explicit reviewer-user plan where
-needed, preserving shared waits/API and no retry/fallback. Fixture-check JVM/BB before
-one useful separately gated JVM native group: one fresh owned ephemeral no-edit toy
-thread, at most two explicit starts/one interrupt; observed active partial, correlated
-ack plus matching native interrupted root required before same-thread distinct-turn
-completed-marker reuse. Requested read-only/never/user/web-disabled/multi_agent-disabled/
-low settings remain distinct from reported config/effective model/accounting. Raw local
-ignored evidence, bounded waits/stopped child/cwd checks; no unrelated delegation or
-approval/tools test. Then JVM Claude continuation/control counterparts, keeping queued
-native/runtime/version, full parameter effects/approvals/descendants and alternate
-input limits explicit before common interface promotion. Do not repeat unchanged paid
-steer/structured groups within their windows; standing authorization only runner tests.
+Close JVM Claude close/resume token-recall parity. Review existing group and improve
+bounded success diagnostics/available per-child evidence where needed; retain requested
+settings separately from exposed native fields and actual observed session IDs/PIDs.
+Fixture-check JVM/BB before one useful gated JVM group: at most two fresh/resumed toy
+turns in distinct owned processes, first completed exact-token/ID/child cleanup required
+before resume. Seed a fresh token only in first input; second input must omit it, then
+require exact recall and same observed session with distinct stopped child PIDs. Existing
+tools[]/dontAsk/safe-mode/strict-MCP/haiku-budget limits,90s per-root/5s cleanup/no retry;
+native toy history intentionally persists, no manual auth/history reads/deletion. Raw
+ignored local evidence/stopped children/cwd checks; standing authorization only runner
+tests/no unrelated delegation. Then JVM Claude interrupt/settlement/reuse parity and
+coherent parity milestone merge, preserving queue/approval/tool/descendant/full-parameter/
+structured-JVM and alternate-input limits before common interface promotion. Keep shared
+API/optional Malli unchanged; do not repeat unchanged paid controls inside their windows.
 
 ## Ordered backlog
 

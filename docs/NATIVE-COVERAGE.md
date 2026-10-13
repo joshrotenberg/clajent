@@ -11,7 +11,7 @@ A receipt or requested setting alone is not a completed root or verified effect.
 | Claude close/resume token recall | Pending | Passed03:35Z | Immediate toy recall; durability and broad persistence unverified |
 | Claude interrupt/settlement/reuse | Pending | Passed03:40Z | No tool interruption or general mid-turn steering proof |
 | Codex steer/exact final effect/reuse | Passed03:52Z | Passed10:32Z | Native input acknowledgment is separate from observed marker effect |
-| Codex interrupt/matching interrupted root/reuse | Pending | Passed04:05Z | No descendant/tool termination proof |
+| Codex interrupt/matching interrupted root/reuse | Passed10:45Z | Passed04:05Z | No descendant/tool termination proof |
 | Codex structured final JSON | Pending | Passed10:20Z | Exact nonce/integer probe; not every schema/model/setting |
 | Codex idle automatic queued turn | Automatic remainder on selection group passed05:27Z; idle-only group pending | Idle-only group passed04:44Z | No general submission-to-turn echo/adoption API |
 | Codex active enqueue/interrupt/pending/exact-ID start | Sole-item passed04:57Z | Pending | Version-bound experimental native behavior |
@@ -32,7 +32,11 @@ All27 native turn fields are accounted for in the text API:24 optional typed map
 opt-in gates are checked locally; fixtures do not establish server entitlement/adoption.
 The optional Malli pilot and semantic/state checks remain separate from native effects.
 
-Before promoting the common control contracts, close the core JVM interrupt and Claude
+Codex text steer and interrupt now have scoped native evidence on both runtimes. The
+10:45Z JVM interrupt reply reports reviewer user as explicitly requested; this is a
+reported thread setting, not approval/reviewer execution evidence.
+
+Before promoting the common control contracts, close the core JVM Claude
 continuation/control runtime gaps with separately bounded groups. Experimental queues
 retain their stated native coverage and version/capability limits. Native approvals,
 complete parameter effects, Claude queue/steer semantics and full descendant containment
