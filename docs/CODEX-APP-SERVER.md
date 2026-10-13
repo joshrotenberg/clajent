@@ -536,3 +536,704 @@ This is scoped test evidence without a public automatic adoption API or native I
 Two explicit starts/one interrupt/two inputs and three observed roots, no substitution/
 retry. See LIVE-TESTS.md for exact limits/evidence. BB parity, arbitrary concurrent queues,
 remaining turn parameter fields, native approvals and descendant cleanup stay separate.
+
+## Managed turn model, effort and summary overrides
+
+The internal `codex-turn/start!` accepts an optional closed options map; the existing
+three-argument call retains the same wire request. `params` provides the pure mapping.
+
+```clojure
+(def op (codex-turn/start! conn created-thread "Literal prompt"
+                          {:model "requested-model" :effort "low" :summary "none"}))
+@(:result op) ; includes exact :start-params as requested intent
+```
+
+| Option | Accepted value | Native field |
+|---|---|---|
+| `:model` | nil or NUL-free string, including empty string | model |
+| `:effort` | nil or nonempty NUL-free string | effort |
+| `:summary` | nil or auto/concise/detailed/none string | summary |
+
+Absent options are omitted; present nil emits JSON null. Preserve strings exactly;
+no trimming, enum coercion, inferred defaults or local model availability check.
+Model's schema has no nonempty constraint. Effort's schema is model-advertised text,
+so future values and whitespace are forwarded as intent, not guaranteed native validity.
+The NUL guard is a local text boundary, not an upstream schema claim. Summary's native
+values are a closed set. Nil options map/records/unknown keys/string-key aliases and
+owned threadId/input overrides fail before message lease or RPC admission, with indexed
+paths and no original value in error data. Literal nonblank prompt and owned-thread
+checks remain. The exact `:start-params` are returned on success or failure; they do not
+prove observed model/effort/summary adoption, usage or cost.
+
+Version-aligned0.162.0 TurnStartParams describes these overrides as applying to this
+and subsequent turns. Local omission does not send a reset; explicit null and its native
+interpretation remain distinct from local default insertion. Queued start and steer
+have separate contracts; these options are not added to their requests. Start reply,
+root completion, lease release and existing backpressure/encoding/close guards remain.
+Reference Rust8af7cfb has typed model/effort setters and raw extra parameters (summary
+is not a typed setter); Elixir5a886b5 has exec model/config mappings and no app-server
+counterpart. Its builder semantics are not copied onto the managed transport. No
+reference code changed or provider generation occurred for this mapping chunk.
+
+JVM/BB fixtures verify pure domains/presence, exact wire/retained intent, legacy arity,
+sequential reuse, invalid admission without lease/write/worker, active exclusivity and
+native-shaped rejection without retry. Effective native settings remain unverified;
+remaining turn fields are separate work before unified interactive contracts.
+
+## Managed turn output schema
+
+`:output-schema` maps to the native `outputSchema` field as literal JSON-compatible
+data. It shares the optional closed turn options map and the existing `params` function.
+
+```clojure
+(def op (codex-turn/start! conn created-thread "Return the requested object"
+                          {:output-schema {"type" "object"
+                                           "properties" {"answer" {"type" "string"}}
+                                           "required" ["answer"]
+                                           "additionalProperties" false}
+                           :summary "none"}))
+```
+
+Absent key is omitted, present nil emits null and false/true remain boolean values.
+Nested string-keyed maps, vectors, strings and finite JSON numbers are forwarded exactly,
+including raw extension data and escaped NULs inside schema strings. Non-JSON runtime
+objects/functions/records/sets/lists/ratios/nonfinite floats and keyword-keyed objects
+fail before message lease/RPC/worker admission. Error paths identify :output-schema
+without retaining the original value. Native field names are explicitly mapped;
+`"output-schema"` and `"outputSchema"` string keys and the `:outputSchema` keyword alias
+remain unsupported.
+
+The installed0.162.0 field is a JSON Value without a narrower declared shape, and the
+pinned Rust8af7cfb setter accepts serde_json::Value. JSON compatibility is not JSON Schema
+semantic validation or a claim that a provider accepts every JSON value. The wrapper
+does not load a schema file, resolve references, infer an object type, insert defaults,
+compile Malli or validate the final answer automatically. Elixir5a886b5 exec output_schema
+is a file path emitted via --output-schema; it is a different transport contract.
+Native requested constraints and local answer checking stay distinct. The exact schema
+is retained in start-params; raw text completion remains raw text.
+
+Real fixture requests verify nested data, false/null/absence, model-option compatibility
+and sequential legacy reuse. Byte-counted exact1MiB request passes; excess fails without
+sending and releases the consumer/RPC waiter, allowing reuse. Close/snapshot during
+schema encoding remain responsive, with no turn request sent and the child stopped.
+Existing shared frame/encoding limits are unchanged. Core/public API/Malli pilot unchanged;
+no native structured-answer effectiveness claim or paid provider invocation this chunk.
+
+## Turn cwd and service tiers
+
+Managed turn options also include nullable `:cwd`, `:service-tier` and
+`:service-tier-for-turn`, mapped to cwd/serviceTier/serviceTierForTurn respectively.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:cwd "relative/workspace"
+                   :service-tier "requested-thread-tier"
+                   :service-tier-for-turn "default"})
+```
+
+All three accept nil or NUL-free strings, including empty strings. Preserve exact
+relative paths, whitespace and future tier values as caller intent; availability and
+native path validity remain server-owned. Unknown/string/native-name keyword aliases
+fail before lease/RPC/worker. Absence omits the field, nil emits null, false is rejected.
+The schema has no local cwd absolute-path or tier enumeration constraint.
+
+Version-aligned0.162.0 descriptions distinguish cwd/serviceTier overrides for this and
+subsequent turns from serviceTierForTurn, which applies only when starting this turn.
+Omitted/null per-turn tier inherits the thread tier without changing it, and does not
+change a turn being steered. Both tier fields may be sent independently/together;
+the client does not collapse them or infer native precedence/effects. Omitting them on
+later requests sends no reset. No inference of effective workspace/tier/latency/cost.
+
+This cwd is native turn intent. It does not change the connection's ProcessBuilder cwd,
+resolve paths, create/check directories or reload settings locally. Rust8af7cfb has a typed
+turn cwd setter and generic extras for tiers. Elixir5a886b5 separates exec --cd from
+Config.working_dir subprocess launch; neither is a typed app-server tier guide. Reference
+checkout files are unchanged.
+
+JVM/BB fixtures verify exact domains/names, literal relative cwd/both tiers with schema
+and model options, nil/omission/legacy sequential requests, invalid pre-admission values
+and unchanged actual child cwd/PID. `fixture/cwd` is a synthetic peer diagnostic, not a
+native app-server method or evidence that the provider ignores requested cwd. Public
+core/Malli unchanged; no native parameter-effect test or paid provider call this chunk.
+
+## Turn approval policy and reviewer
+
+`:approval-policy` and `:approvals-reviewer` map to nullable approvalPolicy and
+approvalsReviewer. Omitted keys remain omitted; present nil emits null on turns.
+Thread creation keeps its existing explicit-nil rejection. Both requests now share
+one internal approval-policy predicate and reviewer set.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:approval-policy {"granular" {"sandbox_approval" false
+                                                 "rules" true
+                                                 "mcp_elicitations" false}}
+                   :approvals-reviewer "user"})
+```
+
+Policy accepts untrusted/on-request/never strings or the supported exact string-keyed
+granular object. Required sandbox_approval/rules/mcp_elicitations and optional
+request_permissions/skill_approval values must be booleans. Preserve false and optional
+absence; no default insertion, nil flags, key coercion or extra fields. This retains
+the existing thread predicate's accepted shape and indexed errors. Reviewer accepts
+user/auto_review/guardian_subagent, with the legacy spelling forwarded exactly. No
+reviewer default or alias normalization is invented. Invalid options/native key aliases
+fail before turn lease/RPC/worker admission.
+
+The0.162.0 schema describes policy and reviewer overrides as applying to this and later
+turns. Retained start-params represent requested intent, not effective routing, native
+permission grants or an approval receipt. Mapping settings sends no command-approval
+reply. Explicit responses still require matching pending request/turn/connection and
+expire with terminal/close. Native auto_review may use a provider reviewer; this chunk
+executes no native reviewer/model/delegation or paid test, and synthetic fixtures do not
+establish its provider behavior. Caller authorization remains separate from parameter
+availability.
+
+Pinned Rust8af7cfb exposes typed approval_policy/raw extras; Elixir5a886b5 exec emits a
+config override, with no equivalent app-server transport. Shared JVM/BB fixtures verify
+policy/reviewer domains and thread compatibility, exact flags/null/omission/legacy wire,
+manual response separation, pending requests and root-terminal expiry. Core/public API,
+Malli pilot and approval control state machine remain unchanged.
+
+
+## Turn permissions profile and inline sandbox
+
+Managed text turn options accept nullable `:permissions` (native permissions) and
+`:sandbox-policy` (native sandboxPolicy). Profiles are literal NUL-free strings,
+including empty strings; the client does not look them up. Both fields preserve
+omission versus explicit null. The version-aligned handler rejects them together
+only when both are non-null; the client rejects this conflict before admission.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:sandbox-policy {"type" "workspaceWrite"
+                                    "writableRoots" ["/absolute/workspace"]
+                                    "networkAccess" false}
+                   :approval-policy "never"})
+```
+
+The supported string-keyed JSON object subset is:
+
+| type | Optional fields |
+|---|---|
+| dangerFullAccess | none |
+| readOnly | networkAccess boolean |
+| externalSandbox | networkAccess string restricted/enabled |
+| workspaceWrite | networkAccess, excludeSlashTmp, excludeTmpdirEnvVar booleans; writableRoots vector of absolute NUL-free strings |
+
+The type field is required. Preserve omitted fields, explicit false and empty roots;
+no defaults, key coercion, normalization or directory inspection/creation. Root checks
+are lexical host absolute-path checks, not canonicalization, existence checks or proof
+of the server's AbsolutePathBuf normalization. Records and malformed/unknown fields
+are rejected as a closed client-supported subset; the native schema does not declare
+all variant objects closed to extensions. Optional fields cannot be explicitly null.
+
+Both native settings apply to this and subsequent turns. Exact start-params retain
+requested intent, not effective permission grants, isolation or tool authorization.
+Thread-start sandbox enum strings and CLI --sandbox are distinct from this tagged
+turn object. Pinned Rust8af7cfb carries these fields through generic extras; Elixir5a886b5
+has CLI sandbox enums, with no app-server counterpart. The0.162.0
+[turn handler](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/app-server/src/request_processors/turn_processor.rs)
+checks non-null selection conflicts and loads named profiles on the server.
+
+JVM/BB synthetic children verify all variants and literal wire, current/legacy reuse,
+null/omission, indexed pre-admission errors, oversized frame lease/RPC release and
+close during encoding without writing/still stopping the child. No native permissions,
+filesystem/tool/model/auto-review activity was performed for this mapping. Existing
+core/public API, thread sandbox validation and Malli pilot remain unchanged.
+
+
+## Turn disabled plugin IDs
+
+`:disabled-plugin-ids` maps to disabledPluginIds as nil or a vector of NUL-free
+strings. Empty strings, duplicates, whitespace and order are forwarded exactly;
+there is no lookup, trimming, deduplication, plugin loading or default insertion.
+Omission emits no field and nil emits null. The0.162.0 schema describes omitted/null
+as preserving the thread list, while [] replaces it with an empty list. Requested
+settings remain intent; the client does not claim observed disabling or clearing.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:disabled-plugin-ids ["plugin-one" "plugin-two"]})
+;; A later explicit [] requests clearing; omission requests no list change.
+```
+
+Wrong containers, non-string members, embedded NULs and native-name/string aliases
+fail before lease/RPC/worker admission with indexed bounded errors. Actual synthetic
+child requests retain selections/duplicates/empty/null/omission and legacy/current
+option reuse. Oversize lists send no request, release lease/RPC and allow reuse;
+close during encoding remains responsive and stops the child without a turn write.
+Native tool/plugin enforcement remains untested by these fixtures.
+
+Pinned Rust8af7cfb TurnStartParams.param forwards arbitrary camelCase extras; there is
+no typed disabled-plugin setter. Elixir5a886b5 exec --disable selects feature flags,
+not this thread's plugin IDs. The version-aligned turn handler passes disabled_plugin_ids
+through thread settings preview/start without client-side selection rewriting. These
+transport boundaries do not establish native plugin effectiveness. No paid/model/tool
+or plugin execution for this mapping; public core and optional Malli remain unchanged.
+
+## Remaining turn/start surface audit
+
+This audit uses the installed0.162.0 experimental schema and release-tag handler,
+not a claim of complete runtime support. The closed managed text options map currently
+covers twenty-four optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
+disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId, turnTrigger and
+additionalContext, responsesapiClientMetadata, collaborationMode, environments,
+parentTurnId, rootTurnId, personality, multiAgentMode and cyberAccessProgram.
+threadId/input remain owned by the managed text API. The remaining toolOutput field
+is a different input path and is rejected by this text operation:
+
+| Native fields | Required contract work |
+|---|---|
+| toolOutput | a different input path, conflicts with nonempty text input; separate operation |
+
+The audit schedules distinct slices; it does not add a generic escape hatch to override
+managed input/identity or grant authorization. Model-accounting and native parameter
+adoption remain unknown where not observed. A later bounded structured-answer probe
+must check the returned JSON locally rather than treating a request/ack as enforcement.
+
+
+## Turn runtime workspace roots
+
+`:runtime-workspace-roots` maps to runtimeWorkspaceRoots as nil or a vector of
+literal host-absolute NUL-free strings. It shares lexical validation with sandbox
+writableRoots through internal.codex-path, preserving the sandbox accepted domain.
+Absent key is omitted, explicit nil emits null and [] is retained. Paths, duplicates
+and order remain exact; no normalization, tilde expansion, existence checks, directory
+creation or inferred access grants. The absolute-path check is a client-supported
+boundary, not proof of native AbsolutePathBuf normalization or adoption.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:cwd "relative/workspace"
+                   :runtime-workspace-roots ["/absolute/workspace"]})
+```
+
+The0.162.0 field describes replacing the thread's runtime roots for this and later
+turns. Native build_environment_override handles cwd and roots together: default
+environment updates use fallback roots, whereas explicit environment requests carry
+their own roots and make top-level runtimeWorkspaceRoots a compatibility input.
+The client does not invent a cwd conflict, calculate replacement roots or add/reset
+omitted roots. Explicit environment options remain a future typed contract. Runtime
+roots and sandbox writableRoots are separate fields and may carry different lists.
+These native settings do not change the owned child's ProcessBuilder cwd locally.
+
+Pinned Rust8af7cfb forwards this setting through TurnStartParams generic extras;
+Elixir5a886b5 exec --add-dir is a separate CLI directory setting. Reference files
+remain unchanged. JVM/BB fixtures verify shared sandbox domain compatibility, invalid
+containers/relative/non-string/NUL paths before admission, literal roots/[]/null/omission,
+current options/legacy reuse and actual unchanged child cwd. Oversize/encoding-close
+checks preserve no-write, lease/RPC release/reuse and child stopping. No paid/native
+workspace/permission/provider/tool test this mapping; main/core/public/Malli unchanged.
+
+
+## Caller message ID and turn trigger
+
+Managed text options `:client-user-message-id` and `:turn-trigger` map to
+clientUserMessageId and turnTrigger. Both accept nil or exact NUL-free strings,
+including empty/non-UUID/whitespace/future values. Omitted fields stay omitted;
+explicit nil emits null. No generated IDs, UUID requirement, trigger enum, aliases,
+trimming or local defaults. Invalid containers/types/NUL values and native-name keys
+fail before lease/RPC/worker admission with indexed errors that omit original values.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:client-user-message-id "ui-message-17"
+                   :turn-trigger "user"})
+```
+
+The0.162.0 handler places clientUserMessageId in user-input client_id and turnTrigger
+in TurnStartOptions. The latter's schema describes caller source classification for
+new starts, ignored when an already-active turn is steered. This chunk extends only
+managed turn/start options; it does not add metadata to the separate steer/queue APIs.
+Raw native handling may reject/interpret text beyond the local supported boundary.
+Retained start-params are requested metadata, not observed correlation/classification,
+root/turn identity, replay suppression, lineage or authorization to delegate work.
+Observed native IDs still scope completion; caller IDs cannot replace them or the
+connection-bound owned thread reference. No effective metadata fields are synthesized.
+
+Pinned Rust8af7cfb TurnStartParams uses generic extras for these fields; Elixir5a886b5
+has no app-server counterpart (exec telemetry metadata is separate). Reference repos
+unchanged. JVM/BB synthetic children verify exact combined/current/legacy wire, empty/
+null/omission and observed turn IDs independent from caller IDs, unrelated terminal
+filtering and foreign connection rejection without a write. Oversize/encoding-close
+checks preserve lease/RPC release/reuse, responsiveness/no write and stopped child.
+No paid provider or native classification/replay experiment for this mapping; existing
+core/public/thread/Malli contracts remain unchanged.
+
+
+## Typed additional context
+
+Managed text options accept nullable `:additional-context`, mapped to additionalContext.
+The supported shape is a plain string-keyed map from opaque source IDs to plain maps
+with exactly kind/value fields. kind must be the string untrusted or application;
+value must be a string. Neither source nor value is a path or identifier to resolve.
+Empty source/value strings and literal JSON content, including escaped NUL/newlines,
+are preserved. Absent key is omitted, present nil emits null, and {} remains empty.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:additional-context
+                   {"editor-selection" {"kind" "untrusted"
+                                        "value" "Selected source text"}}})
+```
+
+Records, non-string sources/values, missing fields, invalid kinds, keyword keys and
+extra entry fields fail before lease/RPC/worker admission with bounded indexed errors.
+Exact kind/value fields are a closed client-supported subset; the native schema does
+not declare entry extensions universally prohibited. No coercion/default kind, source
+renaming, file loading or local insertion into the root text prompt. The native mapper
+uses unwrap_or_default for omitted/null collections and copies source/value/kind into
+its ordered core context collection. Local presence is preserved on the request rather
+than imitating native internal defaults. Context is a turn input adjunct, not a sticky
+thread setting inferred by the client.
+
+Both kind labels can affect native prompt semantics. Shape validation does not establish
+local trust, isolation, provider adoption, permission grants or delegation authority.
+Retained start-params are caller intent. Native completion and owned-thread checks stay
+independent. Separate steer and queued-start contracts are unchanged. Pinned Rust8af7cfb
+uses TurnStartParams generic extras; Elixir5a886b5 has no equivalent app-server context
+map (its --add-dir option is a different transport setting). Reference files unchanged.
+
+JVM/BB fixtures verify exact nested literal wire, combined/current/legacy reuse,
+empty/null/omission, unchanged root input, malformed pre-admission rejection, oversize
+lease/RPC release/reuse and responsive encoding-close/no-write/stopped child. A plain
+fixture answer is not native context-effect evidence. No paid/provider/model/tool
+execution for this mapping; core/public/thread/Malli remain unchanged.
+
+
+## ResponsesAPI client metadata
+
+`:responsesapi-client-metadata` maps to the exact native responsesapiClientMetadata
+field as nil or a plain string-to-string map. Preserve omission/null/{}/empty strings,
+case and literal Unicode/NUL/newline JSON strings. Do not flatten entries into other
+turn/start keys, encode a metadata JSON string locally, insert defaults or infer native
+identity/model/usage/cost from caller metadata. Wrong types/records/keyword keys and
+blocked keys fail before lease/RPC/worker admission with bounded indexed errors.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:responsesapi-client-metadata {"source" "editor"
+                                                 "experiment" "toy-probe"}})
+```
+
+The version-aligned0.162.0
+[Responses metadata source](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/core/src/responses_metadata.rs)
+filters 36 exact reserved keys from app-server client metadata; the client rejects them
+instead of silently dropping input. internal.codex-metadata is the local authority:
+
+```text
+guardian_credits_requested mcp_attribution installation_id x-codex-installation-id
+session_id thread_id agent_name turn_id window_id window_number context_window_id
+x-codex-window-id x-codex-turn-metadata x-codex-parent-thread-id x-openai-subagent
+request_kind compaction code_mode_tool_names tool_namespaces_info turn_started_at_unix_ms
+history_ingest_requested analytics_enabled forked_from_thread_id forked_from_ordinal_exclusive
+parent_thread_id parent_turn_id root_turn_id subagent_kind thread_source turn_trigger
+sandbox sandbox_mode auto_review_enabled node_repl_auto_review_required node_repl_disabled workspaces
+```
+
+The client additionally excludes misalignment_override and parent_response_id because
+[turn metadata source](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/core/src/turn_metadata.rs)
+gives them specialized reviewed-block and Guardian semantics. These two exclusions
+are a local supported boundary, not members of the native reserved list. Their dedicated
+contracts remain unsupported by this ordinary metadata mapping. Checks are exact and
+case-sensitive, matching native reserved filtering; no key normalization is invented.
+
+Native validate_extra_metadata applies ASCII/16-entry/64-key-byte/128-value-byte limits
+to configuration metadata. App-server set_responsesapi_client_metadata instead calls
+filter_extra_metadata; those config-only restrictions are not imposed here. The shared
+1MiB outbound frame ceiling still applies. Native configuration metadata can take
+precedence over matching client keys, and effective execution settings can overwrite
+model/effort extras. Acknowledgment does not establish which values reach a provider.
+The native payload flattens accepted extras into its JSON string under
+client_metadata["x-codex-turn-metadata"], not arbitrary top-level client_metadata keys.
+The wrapper retains only exact requested start-params, not a native HTTP/ws capture.
+
+Pinned Rust8af7cfb uses TurnStartParams generic extras; Elixir5a886b5 exec telemetry is
+a different metadata boundary. Reference files unchanged. JVM/BB fixtures verify all36
+reserved plus2specialized exclusions, literal/config-limit separation, exact nested wire,
+no local flattening, current/legacy reuse/empty/null/omission, oversize lease/RPC release/
+reuse and responsive encoding-close/no-write/stopped child. No paid/native metadata-
+effect probe, reviewer or Guardian execution; core/public/thread/Malli unchanged.
+
+
+## Typed collaboration mode
+
+Nullable `:collaboration-mode` maps to collaborationMode as a plain object with
+exact mode/settings fields. mode is plan/default. settings is a plain object with
+required model (NUL-free string, including empty string), optional reasoning_effort
+(nil or nonempty NUL-free model-advertised string), and optional developer_instructions
+(nil or literal JSON string, including empty/escaped NUL/newline content). Nested
+names use native snake_case; no aliases, keyword coercion or field rewriting.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:collaboration-mode
+                   {"mode" "plan"
+                    "settings" {"model" "requested-model"
+                                "reasoning_effort" "low"
+                                "developer_instructions" nil}}})
+```
+
+Absent option is omitted and nil emits null. Preserve omitted optional settings,
+explicit null and empty strings exactly. Wrong types, records, required-field absence,
+unknown modes/keys and malformed nested values fail before lease/RPC/worker admission.
+The closed shape is a client-supported subset, not a universal native extension ban.
+Top-level model/effort may coexist and stay unchanged in the request. The0.162.0 schema
+says collaboration mode takes precedence over model/effort/developer instructions;
+the wrapper does not simulate that precedence, inject prompt text or infer adoption.
+
+The release-tag handler's normalize_collaboration_mode fills omitted/null developer
+instructions only when it finds a nonempty built-in preset. Explicit empty strings
+are not replaced by that normalizer. Native world-state instruction resolution can
+also select model-catalog instructions; empty/custom input does not prove which
+instructions reach the model. Native sticky setting intent and defaults are separate
+from exact local wire presence. Mode selection grants no local permission/delegation
+authority and does not alter owned thread/turn/control checks or separate steer/queue
+APIs. The mapping never starts auxiliary workers.
+
+Pinned Rust8af7cfb uses TurnStartParams generic extras; Elixir5a886b5 --model is a
+separate exec transport option without an app-server collaboration counterpart.
+References unchanged. JVM/BB fixtures verify exact plan/default/empty/null/omission,
+future efforts/literal instructions, malformed pre-admission rejection, real combined
+wire with different top-level versus mode model/effort, legacy reuse/unchanged root
+input/no injected defaults, oversize lease/RPC release/reuse and responsive encoding-
+close/no-write/stopped child. No paid/native mode-effect/model/tool/delegation test;
+core/public/thread/Malli unchanged.
+
+
+## Typed turn environments
+
+Nullable `:environments` maps to environments as a vector of supported plain objects.
+Each entry requires native environmentId/cwd string keys, and optionally accepts
+runtimeWorkspaceRoots as nil or a vector of strings. IDs and paths must be NUL-free;
+strings are forwarded exactly, including empty or foreign-platform text. Entry order,
+root duplicates, optional absence, nil and [] remain exact. Duplicate environment IDs
+are rejected before admission, matching native validation. Unknown IDs are not looked
+up locally. Records/missing/wrong/extra keys and malformed values fail with bounded
+indexed errors; the closed entry shape is a local supported subset.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:environments [{"environmentId" "remote"
+                                   "cwd" "C:\\workspace"
+                                   "runtimeWorkspaceRoots" ["C:\\workspace"]}]})
+```
+
+LegacyAppPathString deserialization preserves raw strings; turn resolution later
+requires parseable absolute POSIX or Windows syntax. This mapper preserves request
+text rather than parsing with the caller's host filesystem. Relative/empty paths may
+pass the local raw-string boundary and then fail native resolution; no native path
+validity is claimed. The0.162.0 resolve_turn_environment_requests helper converts paths,
+deduplicates interpreted roots, defaults missing/null roots to cwd, and validates cwd
+byte limits/duplicate IDs/known environments. These are server operations, not locally
+simulated parsing/defaults/lookup. Root [] differs from omitted/null on the native path.
+
+The schema describes absent environments as using sticky environments, [] disabling
+access for this turn and the first nonempty entry as current environment. Native
+build_environment_override handles simultaneous cwd/runtime roots separately; explicit
+environment requests own their roots, top-level runtimeWorkspaceRoots is compatibility
+input for defaults, and fallback cwd can still be affected by top-level cwd. The client
+adds no invented conflicts, roots or changes to ProcessBuilder cwd. Requested selection
+is not proof of native environment startup, access grants, permissions or provider use.
+
+Pinned Rust8af7cfb uses generic turn extras; Elixir5a886b5 exec --cd/--add-dir are distinct
+transport settings, not an app-server environment vector. Reference files unchanged.
+JVM/BB synthetic children verify literal POSIX/Windows/UNC text/order/duplicate roots,
+empty/null/omitted/nested-root presence, mixed settings/current+legacy reuse, unchanged
+root prompt/actual child cwd, duplicate-ID/malformed rejection before admission and
+oversize/encoding-close no-write/release/reuse/stopped child. Fake peers intentionally
+accept raw relative text; this does not establish native path acceptance. No paid/native
+environment/path/remote execution probe; core/public/thread/Malli unchanged.
+
+
+## Requested parent and root attribution
+
+Managed text options `:parent-turn-id` and `:root-turn-id` map to nullable parentTurnId
+and rootTurnId strings. Preserve absence, null, empty/whitespace and non-UUID NUL-free
+strings exactly. No trimming, derived/generated IDs, pairing requirement or ancestry
+lookup is invented locally. Each field may be supplied alone. Wrong types/NULs/native
+aliases fail before admission with bounded indexed errors; exact start-params retain
+requested attribution independently of observed turn/thread identity.
+
+```clojure
+;; For work actually performed on behalf of another turn, with known attribution:
+{:parent-turn-id "known-parent-turn"
+ :root-turn-id "known-causal-root"}
+```
+
+The0.162.0 descriptions say user-direct work leaves parent unset; use a known parent's
+root when available, and omitted new starts become their own root. The handler passes
+both fields into start-only options, ignored when steering an existing turn. Native
+TurnMetadataState setters ignore blank strings and retain nonblank text without UUID
+validation. Local mapping does not imitate blank filtering or derive a causal root.
+Native core uses parent presence in some ThreadSpawn/Review session admission branches;
+client RPCs have separate host gates. This is a request with contextual native semantics,
+not proof of parentage, a local grant, or authorization to delegate model work. Existing
+caller policies still govern any actual delegation.
+
+The managed operation's completion remains scoped to its actual acknowledged turn ID
+and owned thread/connection. Caller parent/root IDs never replace those targets, never
+promote another turn's completion, and are not projected as verified normalized lineage.
+Raw provider-shaped rootTurnId may remain in acknowledgment/terminal evidence; it does
+not establish causal ancestry. Separate steer/queue/control contracts remain unchanged.
+
+Pinned Rust8af7cfb generic extras and Elixir5a886b5 exec boundary inspected; references
+unchanged. JVM/BB fixtures verify independent field domains/presence, parent-only/root-
+only requests, mixed current/legacy/null/empty/omission wire, provider root distinct from
+requested root, actual turn identity/unrelated-terminal filtering/foreign connection
+rejection, oversize release/reuse and responsive encoding-close/no-write/stopped child.
+Synthetic provider root is explicit test configuration, not an echo or native ancestry
+probe. No paid/provider/model/tool/delegation run; core/public/thread/Malli unchanged.
+
+
+## Deprecated compatibility fields
+
+Nullable `:personality` maps to personality using none/friendly/pragmatic strings.
+Turn options accept explicit nil; thread/start keeps its earlier nil rejection. Both
+validators share the exact personality set in internal.codex-policy without changing
+the thread's accepted shapes/error paths. Nullable `:multi-agent-mode` maps to
+multiAgentMode as explicitRequestOnly/proactive strings or a plain exact custom object
+whose value is a literal string, including empty/NUL/newline text. Preserve omission,
+null, strings and object content without coercion, alias conversion or defaults.
+
+```clojure
+;; Compatibility request values, not a worker launch:
+{:personality "none"
+ :multi-agent-mode "explicitRequestOnly"}
+```
+
+The0.162.0 turn handler does not consume multi_agent_mode, matching its ignored-field
+schema description. No local conversion to effort ultra, instruction injection,
+permission change or auxiliary worker launch is performed. Actual delegation remains
+subject to caller authorization and policy. The compatibility field is not a means of
+controlling provider delegation. Personality is passed through thread overrides and
+stored by native step settings; it is not universally discarded. The API describes
+friendly/pragmatic as no longer selecting style and says updates do not rewrite
+existing instructions. Exact requested values are not evidence of effective style.
+
+The client supports the declared current MultiAgentMode schema. Core's lower-level
+legacy wire type also has a none->empty-custom conversion; that alias is outside this
+local subset and is rejected rather than silently translated. The declared custom
+object is closed; records, missing/unknown keys, non-string custom values and unknown
+enums fail before lease/RPC/worker admission. Only keyword option names are accepted;
+no native camelCase/string-key aliases. The separate steer/queue APIs remain unchanged.
+
+Pinned Rust8af7cfb forwards these via generic turn extras; Elixir5a886b5 has no app-server
+counterpart. Reference repos unchanged. JVM/BB fixtures verify exact enums/custom literals,
+thread personality compatibility/nil rule, mixed current/legacy/null/omission wire,
+proactive request without synthesized effort/instructions, root prompt unchanged,
+oversize release/reuse and responsive encoding-close/no-write/stopped child. No paid,
+native style/model/delegation experiment for ignored compatibility mapping; public core
+and optional Malli remain unchanged.
+
+
+## Cyber-program intent and native experimental boundaries
+
+Nullable `:cyber-access-program` maps to cyberAccessProgram as exact standard,
+daybreakBlue or daybreakRed strings. Absent field is omitted, nil emits null, and
+unknown/case-altered/snake_case/keyword values fail before admission. No defaults,
+program aliases, auth lookup, model selection or configuration feature changes.
+
+```clojure
+{:cyber-access-program "standard"}
+```
+
+The0.162.0 API converts camelCase values into corresponding core enum values and
+places them in start-only NewTurnContextOptions. Native provider/auth handling can
+ignore selection for unsupported providers/auth, forward supported selection or reject
+API-key sessions whose feature policy disables it. Entitlement/model restrictions stay
+server-owned. Request shape/acknowledgment does not grant access or establish effective
+program selection. The wrapper does not inspect authentication or enable features.
+
+The API marks this field experimental. Native validation must use an explicitly
+initialized experimental endpoint; the connection already supports
+capabilities.experimentalApi=true and records that opt-in. Several earlier mappings
+are also marked experimental in v2 source: responsesapiClientMetadata, additionalContext,
+environments, runtimeWorkspaceRoots, permissions, collaborationMode, multiAgentMode,
+and nested approval variants. Local mapping does not automatically enable capabilities
+or claim that default non-experimental initialization accepts these values. Synthetic
+mapping peers do not model native experimental rejection. Source-aligned local admission
+checks now protect managed text starts for those fields; native failures remain
+failures, without automatic reinitialize/retry/fallback.
+
+Pinned Rust8af7cfb uses generic turn extras; Elixir5a886b5 has no corresponding app-server
+program option. References unchanged. JVM/BB fixtures explicitly initialize experimental
+capability for program wire checks, verify all enums/null/omission, preserve existing
+sandbox/reviewer/other settings, reject malformed options and toolOutput aliases before
+admission, and verify combined oversize release/reuse/encoding-close no-write+stopped
+child. No paid/native program/provider/model/tool/access experiment; core/public/thread/
+Malli unchanged.
+
+## Final alternate-input audit
+
+The version-aligned handler rejects non-null toolOutput alongside nonempty input and
+requires nonempty toolOutput.name. Its supported name/optional namespace/output body
+is converted into a named FunctionCallOutput response item with id/call_id unset. It
+is client-supplied alternate input, not a receipt or a reply to a correlated pending
+Clajent tool call. The handler also checks text limits and rejects remote image URLs.
+The current text API always owns nonempty text input, so toolOutput remains unsupported,
+including explicit nil. No prompt replacement, fabricated callback completion or raw
+injection is added to turn/start. A later separate owned named-input operation needs
+its own content/state contract; approval replies and queue receipts are unchanged.
+
+All27 native fields are now accounted for:24 optional text-turn mappings,2 owned fields,
+1 explicit alternate-input boundary. This is request coverage, not full parameter
+runtime effectiveness. Native structured-answer validation and broader approvals/
+runtime/descendant checks remain separate before unified contract promotion.
+
+
+## Experimental text-turn admission
+
+Managed turn/start now checks native experimental usage before claiming its message
+lease or registering an RPC, then rechecks the captured feature under the connection
+lock at write admission. The predicate uses validated wire values and the0.162.0
+ExperimentalApi derive's declaration order. Non-null values require an explicitly
+opted-in ready connection, including empty maps/vectors/strings; omitted/null values
+do not. Granular approval policy always requires the nested askForApproval.granular
+feature, including all-false flags. Stable personality, disabled-plugin IDs, lineage,
+tiers and outputSchema remain outside this gate. Output schema contents are literal
+data and are never scanned for similarly named protocol fields.
+
+| Field | Feature marker |
+|---|---|
+| responsesapiClientMetadata | turn/start.responsesapiClientMetadata |
+| additionalContext | turn/start.additionalContext |
+| environments | turn/start.environments |
+| runtimeWorkspaceRoots | turn/start.runtimeWorkspaceRoots |
+| approvalPolicy granular variant | askForApproval.granular |
+| permissions | turn/start.permissions |
+| collaborationMode | turn/start.collaborationMode |
+| multiAgentMode | turn/start.multiAgentMode |
+| cyberAccessProgram | turn/start.cyberAccessProgram |
+
+```clojure
+(codex-connection/initialize!
+ conn {"clientInfo" {"name" "my-client" "version" "0.1"}
+       "capabilities" {"experimentalApi" true}}
+ 2000)
+```
+
+Missing/false opt-in returns a bounded invalid-input error with reason
+:experimental-api-required, the option path and native feature marker. No caller values,
+capability upgrade, extra initialize request, fallback, retry or worker is added. Closed/
+nonready experimental connections reject before admission. Pure params functions stay
+capability-independent and preserve exact values/null presence; legacy stable starts
+remain valid on non-experimental connections. This guard covers managed text turn/start;
+queue endpoints retain their existing guard and raw/thread APIs retain their own contracts.
+
+Synthetic option fixtures now explicitly initialize experimental capability where they
+exercise experimental requests. Six new JVM/BB fixtures verify declaration-order/nested
+usage detection, absent/null/false capability no lease/RPC/write/worker plus peer reuse,
+stable/null/legacy admission, explicit empty-value admission, closed readiness and a
+synthetic capability change during encoding. The latter abandons the waiter, releases
+lease, writes no turn frame and permits stable reuse without closing the peer. Normal
+initialize does not offer mutable capability updates; the test mutates internal state
+to verify final admission recheck. Existing encoding-close/frame limits remain intact.
+Local guards do not prove server entitlement, effective settings or native sampling.
+
+Managed structured-answer effectiveness is checked separately with the opt-in
+`test:live:codex:structured` / `:live-codex-structured` group; see
+[LIVE-TESTS.md](LIVE-TESTS.md). Literal outputSchema mapping does not validate native
+answers automatically. The harness parses the scoped final answer independently.

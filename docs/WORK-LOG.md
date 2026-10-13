@@ -2019,7 +2019,7 @@ active native-queue-selection branch. Tested merge tree equals checkpoint tree. 
 bundle/reference refreshed; raw traces excluded, clean checkout. No independent model
 review or Due reporting/A-B outcome invented for direct caller work.
 
-## Current checkpoint — October 12, 2026, sixty-second checkpoint
+## Completed checkpoint — October 12, 2026, sixty-second checkpoint
 
 On native-queue-selection/baseed2dd01, added separately gated two-item non-head selected
 consumption plus automatic remaining turn. Fresh owned non-ephemeral read-only/never
@@ -2067,22 +2067,614 @@ active native-turn-options branch. Merge tree equals tested checkpoint tree. Sou
 reference refreshed, clean checkout/raw traces excluded. No Due finding/report or A/B
 outcome invented for direct caller work.
 
+## Completed checkpoint — October 12, 2026, sixty-third checkpoint
+
+On native-turn-options/basefecc8e4, added pure managed turn/start params and optional
+closed four-argument start! options model/effort/summary, preserving three-argument call.
+Version-aligned0.162.0 schema permits nullable string model, nullable nonempty model-
+advertised effort and nullable auto/concise/detailed/none summary. Preserve explicit nil
+(JSON null) versus omission and exact empty model/whitespace/future effort strings;
+NUL-free text boundary is a local guard, not a native schema claim. Reject map records,
+unknown/owned threadId/input/string alias keys and wrong values before lease/RPC/worker,
+with indexed errors/no original value. Exact start-params retain requested intent on
+success/failure; no observed setting/model/adoption or sticky reset inference. Native
+availability remains server-owned; no fallback/retry, queued/steer option expansion,
+core/public API or Malli dependency change.
+
+Read pinned Rust8af7cfb app-server TurnStartParams: typed model/effort, sticky documentation
+and raw extra mapping; summary has no typed setter. Elixir5a886b5 exec model/config
+builder has no app-server counterpart. References clean/unchanged, no reference tests
+or provider calls. Corrected a guessed Elixir commands/exec path using rg --files.
+Reference Rust AGENTS read; its repo-specific Rust push requirements do not apply to
+Clajent or read-only source inspection. Due caller policy read; direct caller work,
+no delegated/model comparison or independent provider review claimed.
+
+Five focused BB fixtures/94assertions initially passed: pure presence/domains, no invalid
+lease/RPC/worker admission, real exact wire/captured intent/nulls/legacy/sequential reuse,
+invalid ready-peer writes, exclusivity and RPC rejection without retry. First full JVM/BB
+423tests/8860assertions each had7failures/0errors: three older early-completion fixtures
+save original three-arity start! inside a three-arity Var wrapper; new legacy arity had
+called global start! at arity4, causing ArityException instead of starting a fixture turn.
+Kept those meaningful fixtures unchanged. Legacy arity now calls pure mapping/launch
+directly, preserving saved-function wrappers. Full repaired JVM/BB each **423 tests / 8,860 assertions**, zero failures/errors.
+Existing JVM nREPL narrow turn namespace refresh/pure mapping passed without process
+namespace reload or live calls. No new paid batch; latest remains05:27Z.
+
+Verified checkpoint/private push on native-turn-options; keep this milestone branch
+active while filling remaining stable turn fields, no main merge yet. Docs/reference/
+source ZIP refreshed, raw live traces excluded. Native parameter effectiveness, remaining
+runtime parity, approvals and descendants remain separate.
+
+## Completed checkpoint — October 12, 2026, sixty-fourth checkpoint
+
+On native-turn-options/priorfaeca16, added :output-schema managed turn option mapped
+explicitly to outputSchema. Reuse internal.data/json-data? before lease/RPC/worker;
+retain omission, explicit null, false/true, nested string-keyed JSON/vectors/finite numbers
+and raw extension data exactly, without loading files/coercion/defaults/schema compilation
+or semantic/provider acceptance claim. Non-JSON objects/functions/records/sets/lists/
+ratios/nonfinite floats/keyword-keyed objects fail with bounded indexed errors/no value.
+Preserve previous model/effort/summary and legacy wrappers, exact start-params and raw
+text results; output schema request does not locally validate an answer. Core/public API,
+Malli pilot and transport/lifecycle guards unchanged.
+
+Inspected version-aligned0.162.0 outputSchema JSON Value definition, pinned Rust8af7cfb
+serde_json::Value setter and Elixir5a886b5 --output-schema file-path setter. No reference
+changes, provider calls or automatic native feature inference. Due caller policy read;
+direct caller implementation/review, no delegation/model comparison/provider-independent
+review claimed. Native effects remain a later bounded structured-answer validation probe.
+
+Five new BB focused tests/73assertions pass: literal domain/presence/native field name,
+invalid pre-admission values, real schema/false/null/legacy/combined wire and sequential
+reuse, request-valid versus plain fixture answer, exact1MiB outgoing request/oversize
+lease+RPC release/reuse, close/snapshot during schema encoding/no turn write/stopped child.
+Updated former unsupported-schema test to reject keyword-keyed schema now the field is
+supported. No observed failures. Full JVM/BB each **428 tests / 8,933 assertions**, zero
+failures/errors. Existing JVM nREPL narrow turn refresh/false-schema+null-model mapping
+passed without process namespace reload. No paid run; latest remains05:27Z.
+
+Verified checkpoint/private push on active native-turn-options; keep milestone open for
+remaining stable fields, no main merge. Docs/reference/source ZIP refreshed, ignored raw
+traces excluded. Earlier native failure records and runtime/approval/descendant limits
+remain explicit; mapping fixtures do not establish native structured-answer enforcement.
+
+## Completed checkpoint — October 12, 2026, sixty-fifth checkpoint
+
+On native-turn-options/priordbbe15d, added nullable :cwd/:service-tier/:service-tier-for-turn
+managed turn options with explicit native names cwd/serviceTier/serviceTierForTurn.
+Preserve missing/null/empty/exact NUL-free strings, relative paths and future tier values
+without normalization/local availability validation. Both tier fields remain distinct;
+0.162.0 schema describes cwd/serviceTier as sticky, serviceTierForTurn as start-only/
+inherited on omission-null without changing thread tier or a turn being steered. No
+injected reset on subsequent omission, precedence/adoption/latency/cost claims, path
+resolution/creation or ProcessBuilder cwd change. Reuse model nullable text validation;
+core/public API/Malli and all lifecycle/ownership limits remain unchanged.
+
+Read pinned Rust8af7cfb cwd setter/raw extras, Elixir5a886b5 exec --cd versus Config
+working_dir process launch, version-aligned field descriptions. No reference edits,
+provider execution or Due delegation/model comparison/independent model review. Due
+caller policy read. Initial guessed stdio paths absent; rg located owned_stdio.clj.
+
+Three focused BB tests/96assertions pass: exact domains/native names/null/absence,
+invalid values/aliases before lease/RPC/worker, real combined schema/model/tier requests,
+sequential omitted/null/legacy calls without local resets and unchanged child actual
+cwd/PID. Added explicit synthetic fixture/cwd diagnostic; not a native method or native
+workspace adoption claim. Default peer behavior unchanged. Full JVM/BB each **431 tests /
+9,029 assertions**, zero failures/errors; Python fixture compile and existing JVM nREPL
+narrow turn refresh/pure relative cwd/null sticky/default per-turn mapping pass without
+process namespace reload. No observed failures or paid calls; latest native remains05:27Z.
+
+Verified checkpoint/private push on active native-turn-options; keep milestone open
+pending remaining stable fields, no main merge. Docs/reference/source ZIP refreshed,
+raw traces excluded. Native parameter effectiveness and earlier runtime/approval/
+descendant/failure limits remain explicit.
+
+## Completed checkpoint — October 12, 2026, sixty-sixth checkpoint
+
+On native-turn-options/prior006cc26, added nullable :approval-policy/:approvals-reviewer
+turn mappings to approvalPolicy/approvalsReviewer. Exact absent/null/named/granular policy
+flags and compatibility reviewer spelling preserved without coercion/defaults. Extracted
+existing thread predicate verbatim into internal.codex-policy, with shared reviewer set
+looked up by both validators; accepted thread domain/error paths and explicit nil rejection
+unchanged, while turn nil is valid. Settings retain requested sticky intent, not native
+routing/grants/local approval authority or a response. Core/public/Malli and existing
+pending-request/identity/expiry/control state machine unchanged.
+
+Read native0.162.0 nullable AskForApproval/ApprovalsReviewer descriptions, pinned Rust
+approval_policy setter/raw extras and Elixir exec config mapping. Supported granular
+subset retains required booleans sandbox_approval/rules/mcp_elicitations and optional
+request_permissions/skill_approval, absent optional flags/explicit false; nested nil and
+unknown flags rejected by unchanged client predicate. Reviewer user/auto_review/
+guardian_subagent stays exact. No reference/provider/auto-review/delegation execution.
+Due caller policy read; direct caller review, no A/B or independent provider review claim.
+
+Four focused BB tests/85assertions passed: shared thread-turn domains/nullability,
+invalid indexed pre-admission cases/aliases, real flags/reviewer/null/legacy/schema wire,
+setting intent versus explicit command-response and pending terminal expiry. Synthetic
+never/auto_review fixture deliberately still requests approval; no local automatic reply
+is synthesized, only explicit scoped decline sent, remaining request expires after root
+terminal. This does not establish native auto-review behavior. Full JVM/BB each
+**435 tests / 9,114 assertions**, zero failures/errors; no observed failures. Existing
+JVM nREPL narrow policy/thread/turn refresh and pure mappings passed without process
+namespace reload. No new paid calls; latest native remains05:27Z.
+
+Verified checkpoint/private push on active native-turn-options; milestone open/no main
+merge. Docs/reference/source ZIP refreshed, raw traces excluded. Earlier native limits/
+failure records and actual parameter effectiveness remain explicit.
+
+## Completed checkpoint — October 12, 2026, sixty-seventh checkpoint
+
+On native-turn-options/prior60ba946, added nullable :permissions and :sandbox-policy
+turn mappings. Version-aligned0.162.0 turn handler checks both Rust Option fields
+is_some: local conflict requires both non-null, including empty profile selection;
+null/omission remains exact. Supported tagged JSON maps readOnly/dangerFullAccess/
+externalSandbox/workspaceWrite retain optional omission/false/empty roots with no
+coercion/defaults. Named profiles are NUL-free literal strings without local lookup;
+writableRoots are vectors of lexical host-absolute NUL-free strings, without path
+normalization/existence checks/creation or permission-grant inference. Closed policy
+subset rejects malformed/unknown fields/records; not an upstream extension prohibition.
+Shared policy namespace now hosts sandbox predicate; existing thread approval/sandbox
+contracts, public core and Malli unchanged.
+
+Read pinned Rust8af7cfb turn generic extras, Elixir5a886b5 CLI sandbox distinction and
+native release-tag turn source/schema. Source fetched only into ignored work scratch;
+reference checkouts unchanged. Due caller policy read; direct caller implementation/
+review, no Due delegation/findings/A/B/provider-independent review claimed. No paid,
+model/tool/auto-review execution. Latest native batch remains05:27Z.
+
+Initial focused test load found one missing closing test delimiter; corrected before
+execution. Five focused BB tests/99assertions pass: supported exact variants/null/conflict,
+invalid pre-admission values/aliases, actual child wire/current-option/legacy reuse,
+oversize policy/no write/lease+RPC release/reuse, responsive snapshot/close during encoding/
+no write/stopped child. Existing JVM nREPL narrow policy/turn refresh and pure sandbox/
+null profile mapping passed without process namespace reload. Full JVM/BB each
+**440 tests / 9,213 assertions**, zero failures/errors. No runtime test failures.
+
+Verified checkpoint/private push on active native-turn-options; milestone open/no main
+merge. Docs/reference/source ZIP refreshed with raw traces excluded. Mapping does not
+establish native permission effects; previous failure records/runtime/approval/descendant
+limits remain explicit.
+
+## Completed checkpoint — October 13, 2026, sixty-eighth checkpoint
+
+On native-turn-options/prior63809de, added nullable :disabled-plugin-ids mapping to
+native disabledPluginIds. Vector/string/NUL validation occurs before turn lease/RPC/
+worker; exact empty strings/order/duplicates/whitespace/null/absence/[] preserved.
+No lookup/loading/deduplication/default insertion or actual disabled-plugin claim.
+Native0.162.0 schema describes omission/null as preserving thread list and [] clearing;
+release-tag handler passes Option<Vec<String>> into thread settings preview/start.
+Pinned Rust8af7cfb uses generic param extras; Elixir5a886b5 --disable feature flags are
+not thread plugin IDs. Reference repos unchanged; no plugin/provider/model/tool run.
+Core/public/Malli unchanged. Due caller policy read; direct caller work, no delegated
+review/A/B or Due finding claimed; independent provider review remains unclaimed.
+
+Audited all27 turn/start fields:12 optional settings mapped,2 API-owned input/identity,
+13 remaining fields grouped by structured context/metadata/environment/collaboration/
+lineage/tool-output/authorized program/deprecated semantics. These stay locally rejected
+pending distinct typed contracts; no generic escape hatch or native effectiveness claim.
+
+Five focused BB tests/55assertions passed with no failures: exact nullable vector domain,
+malformed/indexed rejection before admission, actual synthetic wire/combined current
+options/legacy sequential selection/omission/[]/null, oversized list/no write/lease+RPC
+release/reuse, responsive snapshot/close during encoding/no write/stopped child. Existing
+JVM nREPL narrow turn refresh and duplicate/empty/omission mapping assertions passed
+without process namespace reload. Full JVM/BB each **445 tests / 9,268 assertions**,
+zero failures/errors. No paid calls; latest native
+batch remains2026-10-13T05:27Z. Prior runtime/approval/descendant/native failure limits
+remain unchanged. Local tests remain merge gate because Actions hours exhausted.
+
+Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
+Work log/validation/reference/source ZIP refreshed, ignored raw traces excluded.
+
+## Completed checkpoint — October 13, 2026, sixty-ninth checkpoint
+
+On native-turn-options/prior19cba0c, added nullable :runtime-workspace-roots mapping
+with a shared internal.codex-path lexical absolute-root/vector authority. Sandbox
+writableRoots uses the extracted predicate unchanged; turn nil valid while nested
+sandbox writableRoots nil remains invalid. Exact absence/null/[]/duplicate/absolute
+strings forwarded without normalization/existence checks/creation or workspace/access
+adoption inference. Runtime roots and sandbox roots remain independent. Native0.162.0
+build_environment_override accepts cwd+roots, uses fallback roots for default environments,
+and lets explicit environment requests own their roots. No invented cwd conflict,
+local injected roots/resets or ProcessBuilder cwd change. Current field audit updated
+to13 optional mappings,2 owned,12 pending contracts out of27native fields.
+
+Read native release-tag schema/handler and pinned Rust8af7cfb generic extras versus
+Elixir5a886b5 exec --add-dir boundary; reference repos unchanged. Due caller policy read;
+direct caller review, no delegation/A-B/independent provider review claimed. No paid/
+model/tool/filesystem/provider activity from mapping, latest native batch still05:27Z.
+
+Five new focused BB tests/81assertions plus existing sandbox5tests/99assertions pass:
+shared domain/nested-null compatibility, invalid pre-admission paths/containers/aliases,
+real combined wire/distinct sandbox roots/legacy/sequential omission/[]/null/unchanged
+child cwd, oversize/no-write/lease+RPC release/reuse, responsive snapshot/close during
+encoding/no-write/stopped child. Existing JVM nREPL narrow path/policy/turn refresh and
+pure mapping/domain assertions pass without process reload. Full JVM/BB each
+**450 tests / 9,349 assertions**, zero failures/errors.
+No observed failures. Existing native effectiveness/runtime/approval/descendant/failure
+limits unchanged; local tests remain merge gate because Actions quota exhausted.
+
+Verified checkpoint/private push on native-turn-options; no main merge, milestone open.
+Docs/reference/source bundle updated with ignored raw traces excluded.
+
+## Completed checkpoint — October 13, 2026, seventieth checkpoint
+
+On native-turn-options/prior0bc7b9f, added nullable :client-user-message-id/:turn-trigger
+mapping to clientUserMessageId/turnTrigger using existing exact NUL-free string domain.
+Preserve absence/null/empty/non-UUID/whitespace/future text without generated IDs,
+coercion/trimming/enumeration or native metadata adoption claims. Native0.162.0 handler
+places caller ID in TurnInput::UserInput client_id and trigger in TurnStartOptions;
+schema describes trigger as source classification for starts, ignored on steering.
+Separate steer/queue APIs unchanged. Caller metadata does not replace observed thread/
+turn identity, create lineage, suppress replay locally or authorize delegation.
+Audit now15 optional mappings/2owned/10pending out of27 fields. Core/public/Malli unchanged.
+
+Read schema/release-tag handler and pinned Rust8af7cfb generic extras/Elixir5a886b5
+exec telemetry boundary; no reference edits. Due caller policy read; direct caller
+implementation/review, no Due finding/delegation/A-B/independent provider review claimed.
+No paid/model/tool/provider metadata-effect probe; latest native remains05:27Z.
+
+Five focused BB tests/73assertions passed: exact text/presence/domain, invalid pre-admission
+values/aliases, actual combined/current/legacy empty/null/omission wire, observed IDs
+independent of caller turn-99, unrelated terminal filtering/foreign connection rejection
+without write, oversized metadata/no-write/lease+RPC release/reuse and responsive
+snapshot/close during encoding/no-write/stopped child. Existing JVM nREPL narrow turn
+refresh and pure literal non-UUID/null-trigger assertions passed without process reload.
+Full JVM/BB each **455 tests / 9,422 assertions**, zero failures/errors.
+No observed failures. Existing native effectiveness/runtime/
+approval/descendant and earlier failure limitations remain explicit.
+
+Verified checkpoint/private push on native-turn-options; no main merge/milestone open.
+Docs/validation/reference/source ZIP refreshed, raw traces excluded.
+
+## Completed checkpoint — October 13, 2026, seventy-first checkpoint
+
+On native-turn-options/prior7324963, added nullable :additional-context ->
+additionalContext supported plain string-keyed map of exact plain kind/value entries.
+Kinds untrusted/application and literal string values/source IDs preserved, including
+empty strings/escaped NUL/newlines/empty map/null/absence. Reject malformed/records/
+missing/unknown entry keys before lease/RPC/worker as a closed client-supported subset,
+not native extension prohibition. No file loading/default kind/root prompt injection/
+local trust/permission/delegation-authority inference. Read0.162.0 mapper: omitted/null
+unwrap to empty map internally, key/value/kind copied into core ordered collection;
+local request presence retained without imitating native internal defaults. Existing
+owned/root identity and separate steer/queue APIs unchanged. Audit16optional mappings/
+2owned/9pending out of27. Core/public/thread/Malli unchanged.
+
+Read pinned Rust8af7cfb generic extra setter/Elixir5a886b5 --add-dir transport distinction,
+native schema/release-tag map_additional_context. Reference repos unchanged. Due caller
+policy read; direct caller implementation/review, no Due finding/delegation/A-B or
+independent provider review claimed. No paid/model/tool/native context-effect run;
+latest native batch remains05:27Z.
+
+Five focused BBtests/62assertions pass: typed domains/absence/null/empty/literal strings,
+malformed pre-admission rejection, actual combined/current/legacy context wire separate
+from root prompt, oversize/no-write/lease+RPC release/reuse, responsive snapshot/close
+while encoding/no-write/stopped child. Native-shaped plain fixture answer is not context
+adoption proof. Existing JVM nREPL narrow turn refresh/pure literal context+unchanged
+input assertions passed without process namespace reload. Full JVM/BB each
+**460 tests / 9,484 assertions**, zero failures/errors.
+No observed failures. Earlier native runtime/parameter/approval/descendant/failure
+limitations unchanged; Actions quota exhausted/local checks remain merge gate.
+
+Verified checkpoint/private push on native-turn-options; no main merge/milestone open.
+Docs/validation/reference/source ZIP refreshed with ignored raw traces excluded.
+
+## Completed checkpoint — October 13, 2026, seventy-second checkpoint
+
+On native-turn-options/prioraf5b3d3, added nullable :responsesapi-client-metadata ->
+responsesapiClientMetadata plain string-map mapping with shared internal.codex-metadata.
+Read0.162.0 responses_metadata.rs/turn_metadata.rs/client.rs from public release-tag
+into ignored scratch and resolved36 exact reserved keys including five header constants.
+Local validator rejects all36 before admission, rather than mimicking native silent
+filtering. Additional2local specialized exclusions misalignment_override/parent_response_id
+have reviewed-block/Guardian behavior; these are not native reserved keys and their
+dedicated contracts remain unsupported. Ordinary empty/case/Unicode/NUL/newline string
+keys/values and nil/{}/absence preserved without flattening/coercion/defaults. Audit's
+17optional mappings/2owned/8pending out of27. Core/public/thread/Malli unchanged.
+
+Source distinction: config validate_extra_metadata enforces ASCII/count/key/value limits
+and tolerates3legacy reserved config keys; app-server filter_extra_metadata only removes
+all reserved keys. Do not copy config-only16/64/128limits onto this field. Native config
+precedence/execution model-effort enrichment can overwrite ordinary extras; no requested
+metadata adoption/accounting claim. Native flattens extras into x-codex-turn-metadata
+JSON string, local turn wire stays nested/exact and is not native HTTP/ws capture.
+Pinned Rust8af7cfb generic extras/Elixir5a886b5 telemetry boundary inspected, references
+unchanged. Due caller policy read; direct caller work/no delegation/A-B/independent
+provider review/Due finding claimed. No paid/model/tool/reviewer/Guardian run; latest
+native remains05:27Z. Source fetches are read-only, not provider activity.
+
+Five focused BBtests/96assertions pass: literal map/config-limit separation, malformed
+values/aliases/36reserved+2specialized pre-admission rejection, exact combined/current/
+legacy nested wire/no flattening/unchanged prompt, oversize/no-write/lease+RPC release/
+reuse and responsive encoding-close/no-write/stopped child. Existing JVM nREPL narrow
+metadata/turn refresh and reserved/specialized rejection/literal pure mapping assertions
+pass without process namespace reload. Full JVM/BB each **465 tests / 9,580 assertions**,
+zero failures/errors. No observed failures.
+Prior native runtime/parameter/approval/descendant/failure limits unchanged.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed, raw traces/source scratch excluded.
+
+## Completed checkpoint — October 13, 2026, seventy-third checkpoint
+
+On native-turn-options/priorb061265, added nullable :collaboration-mode mapping of
+supported exact mode/settings JSON object. plan/default modes; required settings.model
+NUL-free string including empty, optional nullable model-advertised nonempty reasoning_effort,
+optional nullable literal developer_instructions string. Preserve absent/null/empty/
+future effort/JSON instruction literals without coercion/defaults/prompt injection.
+Reject records/missing/unknown/malformed fields before admission as client subset, not
+universal upstream extension ban. Both top-level model/effort and nested settings remain
+exact in wire; native precedence/normalization not simulated. Audit18optional/2owned/
+7pending out of27. Core/public/thread/Malli and separate steer/queue unchanged.
+
+Read0.162.0 schema/normalize_collaboration_mode and fetched public release-tag core
+world-state collaboration source into ignored scratch. Handler fills absent/null
+instructions when a nonempty built-in preset exists; explicit empty is not filled by
+that normalizer. Core may select model-catalog instructions; no claim that explicit
+empty/custom instruction determines final native prompt. Schema's mode precedence is
+native setting intent, not observed adoption/delegation authority. Rust8af7cfb generic
+extras/Elixir5a886b5 --model boundary inspected, reference repos unchanged. Due caller
+policy read; direct caller review/no delegation/A-B/independent provider review/Due
+finding claimed. No paid/model/tool/native mode probe; latest batch remains05:27Z.
+
+Five focused BBtests/76assertions pass: typed plan/default/string/null/presence domains,
+malformed pre-admission values/aliases, actual combined/current+legacy wire/distinct
+model-effort fields/unchanged prompt/no optional instruction injection, oversize/no-write/
+lease+RPC release/reuse and responsive encoding-close/no-write/stopped child. Existing
+JVM nREPL narrow turn refresh/pure nested null+top-model mapping assertions passed
+without process reload. Full JVM/BB each **470 tests / 9,656 assertions**, zero failures/
+errors. No observed failures. Prior native/runtime/
+parameter/approval/descendant/failure limitations remain explicit.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
+
+## Completed checkpoint — October 13, 2026, seventy-fourth checkpoint
+
+On native-turn-options/priorfae9e62, added nullable :environments typed vector mapping.
+Supported plain entries require native environmentId/cwd strings with optional nullable
+runtimeWorkspaceRoots vector. NUL-free raw ID/path strings preserved exactly, including
+foreign/empty/relative text, entry order/root duplicates/null/[]/absence; no host path
+parsing/lookup/normalization/default insertion/cwd mutation. Duplicate environment IDs
+rejected before admission from native validation evidence; unknown IDs/path acceptance/
+cwd byte limits remain server-owned. Closed plain entry subset rejects records/missing/
+unknown/malformed fields; no universal native extension ban. Audit19optional/2owned/
+6pending out of27. Core/public/thread/Malli and controls/separate steer/queue unchanged.
+
+Read0.162.0 request_processors.rs resolve_turn_environment_requests, core environment
+selection validator and LegacyAppPathString source: raw string deserialization, then
+absolute POSIX/Windows conversion, interpreted root dedup, missing/null roots defaultcwd,
+known-ID/duplicate/byte validation. Relative/empty local path intent may fail native
+resolution; synthetic raw acceptance is not native path validity. Explicit environment
+lists own roots, first selection/order matters per schema, [] distinct from absence;
+top-level cwd affects native fallback and runtime roots are compatibility inputs for
+default environments. Read pinned Rust8af7cfb extras/Elixir5a886b5 exec cwd/add-dir boundary;
+refs unchanged. Sources fetched only into ignored scratch. Due caller policy read;
+direct caller review/no delegated model/A-B/independent review/Due finding claim. No
+paid/model/tool/native environment/remote execution; latest batch remains05:27Z.
+
+Initial focused run had1error because copied alias test treated valid :environments
+keyword as unsupported and reached its intentionally nil connection. Corrected test
+aliases without changing production mapping. Final focused BB5tests/70assertions pass:
+raw path/ID domains, malformed/duplicate-ID pre-admission errors, actual foreign path/
+root duplicates/order/combined settings/current+legacy/empty/null/omission nested wire,
+unchanged input/child cwd, oversize no-write/lease+RPC release/reuse and responsive
+encoding-close/no-write/stopped child. Existing JVM nREPL narrow turn refresh/pure Windows
+vector/root presence assertions passed without process reload. Full JVM/BB each
+**475 tests / 9,726 assertions**, zero failures/errors.
+No unresolved failures. Prior native/runtime/parameter/approval/descendant/failure
+limitations unchanged; Actions quota exhausted/local checks remain merge gate.
+
+Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed, raw/source scratch excluded.
+
+## Completed checkpoint — October 13, 2026, seventy-fifth checkpoint
+
+On native-turn-options/prior3b4f75e, added nullable :parent-turn-id/:root-turn-id mapping
+using exact existing NUL-free string boundary, including empty/whitespace/non-UUID.
+Preserve omission/null/independent fields without deriving IDs/pairing/ancestry lookup.
+Source0.162.0 handler passes into on_start; metadata setters ignore blank values and
+store nonblank text, schema start-only descriptions retain own-root fallback/leave-user-
+direct-parent-unset intent. Native ThreadSpawn/Review admission paths can use parent
+presence, with separate client host gates. Requested attribution is not verified
+ancestry and does not grant local delegation authority or bypass caller policy.
+Completion continues matching actual acknowledged ID plus owned thread/connection.
+Audit21optional/2owned/4pending out of27; core/public/thread/Malli/controls unchanged.
+
+Read pinned Rust8af7cfb extras/Elixir5a886b5 exec boundary, native schema/start-only
+protocol/core turn-input/metadata setter source. Public release-tag turn-input sources
+fetched into ignored scratch; refs unchanged. Due caller policy read; direct caller
+work/no delegation/A-B/independent review/Due finding claim. No paid/native lineage/
+model/tool/delegation execution; latest batch remains05:27Z.
+
+Added optional synthetic case root_turn_id to normal acknowledgment/terminal, preserving
+default frames. Six focused BBtests/79assertions and Python fixture compile pass:
+exact field domains/presence/independent pairing, invalid pre-admission errors/aliases,
+actual combined/current+legacy/null/empty/omission wire, distinct provider-root versus
+requested other-turn, actual turn identity/unrelated terminal filtering/foreign ownership
+no-write, oversized attribution/lease+RPC release/reuse and responsive encoding-close/
+no-write/stopped child. No normalized verified ancestry fields synthesized; raw root
+terminal retained. Synthetic root is configured evidence, not provider echo/delivery
+proof. Existing JVM nREPL narrow turn refresh/pure parent+null-root assertions passed
+without process reload. Full JVM/BB each **481 tests / 9,805 assertions**, zero failures/
+errors. No observed failures. Prior native runtime/
+parameter/approval/descendant/failure limits remain explicit.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed with ignored raw/source traces excluded.
+
+## Completed checkpoint — October 13, 2026, seventy-sixth checkpoint
+
+On native-turn-options/priordd37539, added nullable :personality/:multi-agent-mode
+compatibility mappings. Shared policy/personalities exact none/friendly/pragmatic set
+retains thread domain/errors/nil rejection while turn nil is valid. MultiAgentMode
+supports declared explicitRequestOnly/proactive strings or exact plain custom:string
+object; literal custom empty/NUL/newline text preserved, malformed/records/unknown
+keys rejected before admission. No effort-ultra translation/default/instruction injection/
+local permission or worker launch. Audit23optional/2owned/2pending out of27; core/public/
+Malli and thread accepted shapes/controls/separate steer/queue unchanged.
+
+Read0.162.0 handler/schema/core config types/thread and step settings. multi_agent_mode
+is not consumed by turn handler; personality does pass through and persist as setting
+intent, while schema disclaims friendly/pragmatic style selection/existing-instruction
+rewrites. Do not label personality universally ignored. Core legacy wire none alias
+maps empty custom, but declared API schema omits it; local subset rejects alias without
+translation. Read pinned Rust8af7cfb extras/Elixir5a886b5 no-counterpart guide; reference
+repos unchanged. Public source fetches only ignored scratch. Due caller policy read;
+direct caller review/no delegated models/A-B/independent provider review/Due finding
+claimed. No paid/native style/model/delegation probe; latest batch remains05:27Z.
+
+Five focused BBtests/83assertions pass: supported domains/thread personality nil contract,
+malformed pre-admission fields/aliases, exact combined/current+legacy/null/omission wire,
+proactive without inferred effort/instructions/unchanged prompt, oversize custom/no-write/
+lease+RPC release/reuse and responsive encoding-close/no-write/stopped child. Existing
+JVM nREPL narrow policy/thread/turn refresh and pure shared personality/null/proactive/
+no-effort assertions passed without process reload. Full JVM/BB each **486 tests /
+9,888 assertions**, zero failures/errors. No observed failures. Previous native runtime/parameter/approval/descendant/failure limits remain.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed, raw/source scratch excluded.
+
+## Completed checkpoint — October 13, 2026, seventy-seventh checkpoint
+
+On native-turn-options/prior1bf307d, added nullable :cyber-access-program mapping with
+exact standard/daybreakBlue/daybreakRed strings/null/omission. No alias/default/model/
+feature/auth changes or program/access adoption inference. Read0.162.0 v2 enum conversion
+into core enum, on_start/NewTurnContextOptions path and backend provider/auth feature
+handling. Selection may be ignored/forwarded/rejected under native provider/auth policy;
+entitlement/model constraints are server-owned. Sources public release-tag/ignored
+scratch; pinned Rust8af7cfb generic extras/Elixir5a886b5 no counterpart inspected, refs
+unchanged. Due caller policy read; direct caller review/no delegation/A-B/independent
+provider review/Due finding claimed. No paid/program/model/tool/access activity; latest
+native batch remains05:27Z.
+
+Final27-field text audit:24 optional mappings,2 owned threadId/input fields,1 alternate
+input boundary. Native non-null toolOutput conflicts with nonempty input; name must
+be nonempty, converted into named FunctionCallOutput with unset id/call_id. This is
+alternate client input, not correlated pending-call acknowledgment. Keep text API
+unsupported aliases/null rather than adding injection or pretending callback ownership.
+Remote image validation/text limits and future owned named-input/content/state contract
+remain separate. Core/public/thread/Malli and approval/queue/control contracts unchanged.
+
+Source audit also identified native experimental annotations across prior turn mappings.
+Connection already has explicit experimental capability, but mapping fixtures do not
+prove native gate behavior, and mapper never auto-enables it. Next hardening must inspect
+ExperimentalApi feature-detection generation and add source-aligned pre-admission checks;
+do not claim default initialization supports experimental settings. Program fixtures
+explicitly initialize experimental endpoint and retain that fact.
+
+Six focused BBtests/64assertions pass enums/null/presence/malformed pre-admission values,
+explicit experimental initialize/exact combined current+legacy wire/unchanged sandbox+
+approval settings, toolOutput unsupported aliases/null/non-null before admission,
+combined large-schema oversize release/reuse and encoding-close/no-write/stopped child.
+Existing JVM nREPL narrow turn refresh/pure enum/null assertions passed without process
+reload. Full JVM/BB each **492 tests / 9,952 assertions**, zero failures/errors.
+No observed failures. Earlier native runtime/parameter/
+approval/descendant and original failure limitations remain explicit.
+
+Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed, ignored raw/source traces excluded.
+
+## Completed checkpoint — October 13, 2026, seventy-eighth checkpoint
+
+On native-turn-options/prior0fdb9b7, added internal.codex-experimental source-aligned
+first-feature detection and managed text preflight/write-admission checks. Read0.162.0
+ExperimentalApi trait/derive/official gate tests: Option::Some counts even empty map/
+vector/string, None/null stable, nested granular variant always experimental regardless
+flag values. Detection follows declaration order for8 direct markers plus granular,
+does not scan literal schemas and leaves stable/null/legacy fields unchanged. Missing/
+false opt-in fails before lease/RPC/write/worker with bounded indexed feature error;
+ready/closed checks explicit, captured feature rechecked under lock at send admission.
+No auto-enable/reinitialize/retry/fallback. Pure params remain capability-independent;
+queue/raw/thread contracts/public core/Malli unchanged.
+
+Added explicit create-experimental! synthetic helper, changed only experimental option
+fixtures to opt in. Default helper/stable cases keep prior initialization. Initial new
+test load had an extra closing delimiter, corrected before execution. Focused BB6tests/
+94assertions pass including native-order/empty/null/nested markers, three non-opted cap
+shapes/no side effects/peer reuse, stable/null/legacy, true opt-in, closed readiness and
+synthetic capability revocation during encoding/no write/RPC abandon/lease release/
+stable reuse. Initial full JVM/BB each498tests/10033assertions had1error from named-
+permissions sandbox fixture not yet opted in; corrected that fixture setup without
+weakening guard. Its focused5tests/99assertions pass. Final full JVM/BB each
+**498 tests / 10,046 assertions**, zero failures/errors.
+
+Existing JVM nREPL narrow experimental/turn refresh and empty-versus-null pure assertions
+pass without process namespace reload. Public release-tag source read only into ignored
+scratch. Due caller policy read; direct caller review/no delegation/A-B/independent
+provider review/Due finding claim. No paid/provider/model/program/tool run, latest
+native05:27Z. Normal initialize has immutable opt-in lifecycle; direct state mutation
+is test-only race evidence, not supported live capability update. Previous native
+runtime/parameter/approval/descendant/failure limitations remain explicit.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
+
+## Current checkpoint — October 13, 2026, seventy-ninth checkpoint
+
+On native-turn-options/priorfa815e7, added separately gated managed structured-answer
+support/runner and five default synthetic harness tests. One owned ephemeral fresh
+thread/one explicit turn, no retry/steer/queue/replacement; random marker and integer7
+outputSchema independently checked from the whole scoped final JSON answer. Matching
+native acknowledged turn/thread/completed terminal, close/stopped child and empty cwd
+required. Generic output-schema mapping remains literal, not automatic validation.
+Retain requested start/thread settings, bounded side observations and managed final
+projection locally on success/failure. Observed native thread settings are distinct
+from effective generation model/usage/accounting, which remain unknown.
+
+Read0.162.0 features/config source. Disable shell_tool/multi_agent/apps/web search,
+request read-only/never/user and no-tool/no-file/no-network/no-delegation input. No single
+all-tools-off turn control exists; MCP availability is not audited and requested controls
+do not prove universal tool absence. Fail observed request/non-answer action frames or
+terminal tool items; detection cannot undo actions. No program/reviewer/delegation work.
+2048 retained records,10s setup/start,90s root/5s cleanup bounds. No public/core/thread/
+Malli API changes. Fixture optional action_type setting leaves defaults unchanged.
+
+Initial focused BB5tests/60assertions had4failures: one-character PushbackReader buffer
+was too small for the BB JSON shim, and managed side frames use keyword :params/:type
+rather than raw string keys. Corrected buffer/key access while preserving strict
+contract; focused BB5/60 passed. Full JVM/BB each503tests/10106assertions initially passed.
+Both disabled live entrypoints skip; Python compile and existing JVM nREPL helper load/
+exact JSON/trailing-document assertions passed without process namespace reload.
+
+One purposeful authorized BB native invocation at2026-10-13T10:20Z passed1test/12assertions:
+owned thread01a134c6-961c-76a3-b9f2-b3aeaefd5865, matching completed turn
+01a134c6-9836-7943-9a52-5c2c957a760e; exact random marker/integer7 JSON answer, requested
+schema retained, no observed action items, stopped child/empty disposable cwd.44 retained
+records in ignored work/live-runs/codex-structured-52e1459c-8baf-496d-a985-c7174f7f4299.edn.
+Raw creation reply reports thread model gpt-6-astra; curated observed-thread-settings
+projection added afterward with one extra fixture assertion, without another paid call.
+That reports server thread settings, not effective generation-model identity. Usage/
+cost unknown. codex --version0.162.0 exit0 emitted PATH-alias permission warning; no
+retry/escalation to change aliases. Raw observations are not full wire capture; no native
+proof for every parameter, JVM structured parity, approvals or descendants is implied.
+
+The added projection assertion initially assumed an empty synthetic thread reply; both
+full suites503/10107 had1failure. Corrected the expectation to the fixture's existing
+reported model/provider/approval/sandbox map, without changing production or native
+acceptance. Final full JVM/BB each **503 tests / 10,107 assertions**, zero failures/errors.
+Due caller policy read; direct caller implementation. Independent provider review/A-B/
+Due execution not performed or claimed. No Due finding invented from native evidence.
+Local checks are the merge gate, Actions quota unchanged. Save/private push checkpoint,
+then coherent text-options milestone merge commit/private main push; prepare next branch
+native-runtime-parity. Earlier failed idle-selected assumption and unexplained initial
+one-shot Codex failure remain documented, not relabeled success. Docs/source bundle
+refreshed; raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Fill the first managed turn/start option slice: optional closed options map with model,
-effort and summary, preserving the existing three-argument start! call. Read version-aligned
-TurnStartParams schema and pinned Rust/Elixir wrapper transport references. Preserve omitted
-versus explicit nil, exact native strings and sticky native setting intent; effort schema
-is nonempty model-advertised string, not a fixed invented enum. Summary is nullable native
-auto/concise/detailed/none. Reject unknown/owned threadId/input keys before admission and
-retain exact start-params without claiming effective model/config adoption. Fixture-test
-JVM/BB validation, exact wire, legacy arity, sequential reuse and no launch/write on invalid
-options; keep core/public API unchanged. No additional live run needed for pure typed
-mapping until a useful bounded native parameter-effect probe is designed. Remaining turn
-fields, runtime parity/approvals/descendants and common interactive contracts stay explicit;
-complete this parameter slice before unified boundary promotion. Reference paths recorded
-in work/codex-rust-inventory.md and work/codex-elixir-inventory.md; a guessed shorter Rust
-path was absent, actual pinned reference path is under github.com/joshrotenberg/.
+Close a bounded native runtime-parity gap: run the existing separately gated Babashka
+Codex steer/observed nonce effect/same-thread new-turn reuse group after reviewing its
+bounds and most recent batch. At most two explicit starts/one steering input, no retry/
+replacement fallback, retain acknowledgment separate from matching completed final effect.
+Current JVM steer and BB interrupt evidence do not establish BB steer parity. Preserve
+low/read-only/never/no-delegation settings and honest effective-model/accounting limits;
+standing authorization covers the runner test, not unrelated delegation. Do not repeat
+the unchanged structured group within about an hour of10:20Z. Then address JVM interrupt
+or Claude continuation/control parity as separate useful groups; keep native approvals/
+descendants/parameter effects and toolOutput alternate-input contracts explicit before
+unified interface promotion. Shared API/optional Malli unchanged. Update work log, checks,
+Git state and source bundle each interval.
 
 ## Ordered backlog
 

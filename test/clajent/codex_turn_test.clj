@@ -11,6 +11,11 @@
   (peer/init! conn cwd)
   (:thread (deref (:result (thread/start! conn {})) 2000 ::stuck)))
 
+(defn create-experimental! [conn cwd]
+  (connection/initialize! conn (assoc peer/client "capabilities" {"experimentalApi" true}) 2000)
+  (fixture/wait-ready! cwd)
+  (:thread (deref (:result (thread/start! conn {})) 2000 ::stuck)))
+
 (defn cause [f]
   (try (f) nil (catch clojure.lang.ExceptionInfo e (ex-data e))))
 

@@ -2,6 +2,7 @@
   "Typed thread creation on an owned ready connection. No turn or model generation."
   (:require [clajent.internal.codex-connection :as connection]
             [clajent.internal.codex-id :as id]
+            [clajent.internal.codex-policy :as policy]
             [clajent.internal.data :as data]
             [clajent.internal.process :as process]
             [clojure.java.io :as io]
@@ -12,13 +13,13 @@
    :model ["model" :nonblank]
    :model-provider ["modelProvider" :nonblank]
    :approval-policy ["approvalPolicy" :approval]
-   :approvals-reviewer ["approvalsReviewer" #{"user" "auto_review" "guardian_subagent"}]
+   :approvals-reviewer ["approvalsReviewer" :reviewer]
    :sandbox ["sandbox" #{"read-only" "workspace-write" "danger-full-access"}]
    :ephemeral ["ephemeral" :boolean]
    :base-instructions ["baseInstructions" :text]
    :developer-instructions ["developerInstructions" :text]
    :config ["config" :config]
-   :personality ["personality" #{"none" "friendly" "pragmatic"}]
+   :personality ["personality" policy/personalities]
    :service-name ["serviceName" :nonblank]
    :service-tier ["serviceTier" :nonblank]
    :session-start-source ["sessionStartSource" #{"startup" "clear"}]
@@ -30,15 +31,6 @@
 
 (defn- text? [x] (and (string? x) (not (str/includes? x "\u0000"))))
 (defn- nonblank? [x] (and (text? x) (not (str/blank? x))))
-
-(defn- approval? [x]
-  (or (#{"untrusted" "on-request" "never"} x)
-      (and (map? x) (= #{"granular"} (set (keys x)))
-           (let [g (get x "granular")
-                 required #{"sandbox_approval" "rules" "mcp_elicitations"}
-                 allowed (into required ["request_permissions" "skill_approval"])]
-             (and (map? g) (every? #(contains? g %) required)
-                  (every? allowed (keys g)) (every? boolean? (vals g)))))))
 
 (defn params
   "Pure mapping for the installed stable thread/start fields. Omit absent options;
@@ -55,7 +47,8 @@
                         :path (and (nonblank? value) (.isAbsolute (io/file value)))
                         :boolean (boolean? value)
                         :config (and (map? value) (data/json-data? value))
-                        :approval (approval? value)))]
+                        :approval (policy/approval-policy? value)
+                        :reviewer (contains? policy/reviewers value)))]
        (when-not valid? (fail-input! key :invalid-value))
        (assoc out native value)))
    {} options))

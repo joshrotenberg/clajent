@@ -286,7 +286,10 @@ for line in sys.stdin:
             automatic_tail()
             emit({"id": frame["id"], "result": {"turn": {"id": turn_id, "status": "inProgress", "items": []}}})
             continue
-        emit({"id": frame["id"], "result": {"turn": {"id": turn_id, "status": "inProgress", "items": []}}})
+        started_turn = {"id": turn_id, "status": "inProgress", "items": []}
+        if "root_turn_id" in case:
+            started_turn["rootTurnId"] = case["root_turn_id"]
+        emit({"id": frame["id"], "result": {"turn": started_turn}})
         if case.get("mode") == "terminal-before-ack":
             continue
         if case.get("mode") == "controlled":
@@ -313,9 +316,14 @@ for line in sys.stdin:
             while not pathlib.Path("turn-release").exists():
                 time.sleep(0.01)
             pathlib.Path("turn-release").unlink()
+        if "action_type" in case:
+            event("item/started", {"threadId": tid, "turnId": turn_id,
+                  "item": {"type": case["action_type"], "id": "unexpected-action"}})
         if not case.get("omit_final", False):
             item(case.get("text", "Final fixture answer"), "final_answer")
         terminal = {"id": turn_id, "status": case.get("status", "completed"), "items": []}
+        if "root_turn_id" in case:
+            terminal["rootTurnId"] = case["root_turn_id"]
         if terminal["status"] == "failed":
             terminal["error"] = {"message": "synthetic turn failure"}
         event("turn/completed", {"threadId": tid, "turn": terminal})
@@ -356,6 +364,8 @@ for line in sys.stdin:
         for response in delayed_controls:
             emit(response)
         delayed_controls.clear()
+    elif method == "fixture/cwd":
+        emit({"id": frame["id"], "result": os.getcwd()})
     elif method == "echo":
         emit({"method": "fixture/progress", "params": {"id": frame["id"]}})
         emit({"id": frame["id"], "result": frame.get("params")})

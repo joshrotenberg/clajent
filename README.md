@@ -577,3 +577,20 @@ mid-turn enqueue/interruption/explicit selected consumption. Final answer marker
 matching terminals and fresh empty queue pages are checked separately from receipts.
 See [live test limits and evidence](docs/LIVE-TESTS.md); BB mutation effects now also pass; JVM mutation parity, BB non-head selection parity and remaining runtime coverage stay separate. JVM
 two-item non-head selection and automatic remaining marker now also pass.
+
+Managed internal Codex turns also accept optional model, effort and summary overrides.
+Omission and explicit null remain distinct on the wire; retained start parameters are
+requested intent. See [managed parameter contracts](docs/CODEX-APP-SERVER.md) for domains
+and limits. The existing three-argument call and public core API remain available.
+
+Managed Codex turns accept `:output-schema` as literal JSON data, preserving null and
+boolean schema values. It uses the existing frame limits and retains requested intent;
+local final-answer validation remains a separate caller step.
+
+Managed turn cwd and sticky/per-turn service tiers now have separate nullable mappings.
+Requested native cwd remains separate from the connection's process cwd; no local path
+resolution or inferred tier/cost effects are introduced.
+
+Turn approval policy and reviewer overrides reuse thread policy validation, retaining
+nullable turn intent and exact granular flags. These settings do not send approval
+responses; pending requests still require explicit scoped decisions and expire normally.

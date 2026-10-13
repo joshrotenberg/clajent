@@ -2,6 +2,11 @@
   "One managed text or queued turn per connection, with identity-gated completion evidence."
   (:require [clajent.internal.codex-connection :as connection]
             [clajent.internal.codex-id :as id]
+            [clajent.internal.codex-policy :as policy]
+            [clajent.internal.codex-path :as path]
+            [clajent.internal.codex-metadata :as metadata]
+            [clajent.internal.codex-experimental :as experimental]
+            [clajent.internal.data :as data]
             [clajent.internal.codex-queue :as queue]
             [clajent.internal.codex-approval :as approval]
             [clajent.internal.process :as process]
@@ -111,12 +116,24 @@
                :native {:partial-text (:partial evidence) :event-count (:event-count evidence)}}
               (recur evidence nil))))))))))
 
+(defn- require-experimental! [conn feature]
+  ;; Caller holds the lock; initialize records an exact boolean opt-in.
+  (when feature
+    (let [s @(:state conn)]
+      (when (or (:closed? s) (not= :ready (:phase s)))
+        (throw (ex-info "Turn connection is not ready" {:kind :invalid-input :reason :connection-not-ready})))
+      (when-not (true? (:experimental-api? s))
+        (throw (ex-info "Experimental turn setting requires explicit capability"
+                        (merge (issue :invalid-input :experimental-api-required) feature)))))))
+
 (defn- launch!
   [conn thread method wire]
-  (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))]
+  (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))
+        feature (when (= method "turn/start") (experimental/turn-feature wire))]
     (when-not (and (map? thread) (= :codex (:provider thread)) (id/uuid-string? (:id thread))
                    (= conn-id (:connection-id thread)))
       (throw (ex-info "Owned thread required" {:kind :invalid-input})))
+    (locking (:lock conn) (require-experimental! conn feature))
     (when (= method "thread/queue/start")
       (locking (:lock conn) (queue/require-ready! conn thread)))
     (connection/claim-messages! conn owner)
@@ -126,6 +143,7 @@
                                             (when-not (identical? owner (:owner @(:consumer conn)))
                                               (throw (ex-info "Turn consumer changed"
                                                               (issue :invalid-input :turn-not-owned))))
+                                            (require-experimental! conn feature)
                                             (when (= method "thread/queue/start")
                                               (queue/require-ready! conn thread))))
             turn {:thread thread :connection conn :owner owner
@@ -161,14 +179,121 @@
       (catch Throwable t (connection/release-messages! conn owner) (throw t)))))
 
 
+(defn- additional-context? [x]
+  ;; Closed supported entry subset; classification does not grant local authority.
+  (and (map? x) (not (record? x))
+       (every? (fn [[source entry]]
+                 (and (string? source) (map? entry) (not (record? entry))
+                      (= #{"kind" "value"} (set (keys entry)))
+                      (contains? #{"untrusted" "application"} (get entry "kind"))
+                      (string? (get entry "value")))) x)))
+
+(defn- collaboration-mode? [x]
+  ;; Preserve typed mode intent; native normalization/precedence is server-owned.
+  (and (map? x) (not (record? x)) (= #{"mode" "settings"} (set (keys x)))
+       (contains? #{"plan" "default"} (get x "mode"))
+       (let [settings (get x "settings") model (get settings "model")
+             effort (get settings "reasoning_effort") instructions (get settings "developer_instructions")]
+         (and (map? settings) (not (record? settings)) (contains? settings "model")
+              (every? #{"model" "reasoning_effort" "developer_instructions"} (keys settings))
+              (string? model) (not (str/includes? model "\u0000"))
+              (or (nil? effort) (and (string? effort) (seq effort) (not (str/includes? effort "\u0000"))))
+              (or (nil? instructions) (string? instructions))))))
+
+(defn- environment-text? [x]
+  ;; Legacy environment paths may use a foreign convention; do not parse locally.
+  (and (string? x) (not (str/includes? x "\u0000"))))
+
+(defn- environments? [x]
+  (and (vector? x)
+       (every? (fn [entry]
+                 (and (map? entry) (not (record? entry))
+                      (every? #{"environmentId" "cwd" "runtimeWorkspaceRoots"} (keys entry))
+                      (environment-text? (get entry "environmentId"))
+                      (environment-text? (get entry "cwd"))
+                      (let [roots (get entry "runtimeWorkspaceRoots")]
+                        (or (nil? roots) (and (vector? roots) (every? environment-text? roots)))))) x)
+       ;; Native validation rejects duplicates; unknown IDs remain server-owned.
+       (= (count x) (count (distinct (map #(get % "environmentId") x))))))
+
+(defn params
+  "Pure text turn/start mapping. Preserve nullable overrides and literal JSON
+  outputSchema; native setting effects and schema semantics remain server-owned."
+  ([thread-id prompt] (params thread-id prompt {}))
+  ([thread-id prompt options]
+   (when-not (nonblank? prompt)
+     (throw (ex-info "Nonblank literal prompt required" {:kind :invalid-input})))
+   (when-not (id/uuid-string? thread-id)
+     (throw (ex-info "Valid thread ID required" {:kind :invalid-input :path [:thread-id] :reason :invalid-value})))
+   (when-not (and (map? options) (not (record? options)))
+     (throw (ex-info "Turn options must be a map" {:kind :invalid-input :path [:options] :reason :not-a-map})))
+   (let [wire
+         (reduce-kv
+          (fn [wire key value]
+            (let [valid? (case key
+                           (:model :cwd :service-tier :service-tier-for-turn :permissions
+                            :client-user-message-id :turn-trigger :parent-turn-id :root-turn-id)
+                           (or (nil? value) (and (string? value) (not (str/includes? value "\u0000"))))
+                           ;; Effort is model-advertised text, not a closed local enum.
+                           :effort (or (nil? value) (and (string? value) (seq value) (not (str/includes? value "\u0000"))))
+                           :summary (or (nil? value) (contains? #{"auto" "concise" "detailed" "none"} value))
+                           :runtime-workspace-roots (or (nil? value) (path/absolute-roots? value))
+                           :disabled-plugin-ids
+                           (or (nil? value)
+                               (and (vector? value)
+                                    (every? #(and (string? %) (not (str/includes? % "\u0000"))) value)))
+                           :responsesapi-client-metadata (or (nil? value) (metadata/client-metadata? value))
+                           :cyber-access-program (or (nil? value)
+                                                     (contains? #{"standard" "daybreakBlue" "daybreakRed"} value))
+                           :personality (or (nil? value) (contains? policy/personalities value))
+                           :multi-agent-mode (or (nil? value) (policy/multi-agent-mode? value))
+                           :environments (or (nil? value) (environments? value))
+                           :collaboration-mode (or (nil? value) (collaboration-mode? value))
+                           :additional-context (or (nil? value) (additional-context? value))
+                           :output-schema (data/json-data? value)
+                           :sandbox-policy (or (nil? value) (policy/sandbox-policy? value))
+                           :approval-policy (or (nil? value) (policy/approval-policy? value))
+                           :approvals-reviewer (or (nil? value) (contains? policy/reviewers value))
+                           (throw (ex-info "Unsupported turn/start option"
+                                           {:kind :invalid-input :path [key] :reason :unsupported-option})))]
+              (when-not valid?
+                (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
+              (assoc wire (case key
+                            :responsesapi-client-metadata "responsesapiClientMetadata"
+                            :collaboration-mode "collaborationMode"
+                            :additional-context "additionalContext"
+                            :cyber-access-program "cyberAccessProgram"
+                            :multi-agent-mode "multiAgentMode"
+                            :parent-turn-id "parentTurnId"
+                            :root-turn-id "rootTurnId"
+                            :client-user-message-id "clientUserMessageId"
+                            :turn-trigger "turnTrigger"
+                            :runtime-workspace-roots "runtimeWorkspaceRoots"
+                            :disabled-plugin-ids "disabledPluginIds"
+                            :sandbox-policy "sandboxPolicy"
+                            :output-schema "outputSchema"
+                            :service-tier "serviceTier"
+                            :service-tier-for-turn "serviceTierForTurn"
+                            :approval-policy "approvalPolicy"
+                            :approvals-reviewer "approvalsReviewer"
+                            (name key)) value)))
+          {"threadId" thread-id "input" [{"type" "text" "text" prompt}]} options)]
+     ;; Native Option fields conflict only when both selections are non-null.
+     (when (and (some? (:permissions options)) (some? (:sandbox-policy options)))
+       (throw (ex-info "Permissions profile and inline sandbox conflict"
+                       {:kind :invalid-input :path [:permissions :sandbox-policy] :reason :conflicting-options})))
+     wire)))
+
 (defn start!
-  "Start one explicit text turn. Start acknowledgment is separate from terminal
-  result. Timed deref is wait-only; no automatic queue fallback."
-  [conn thread prompt]
-  (when-not (nonblank? prompt)
-    (throw (ex-info "Nonblank literal prompt required" {:kind :invalid-input})))
-  (launch! conn thread "turn/start"
-           {"threadId" (:id thread) "input" [{"type" "text" "text" prompt}]}))
+  "Start one explicit text turn with typed nullable overrides and output-schema.
+  Overrides may persist natively; retained start-params are intent, not adoption.
+  Start acknowledgment is separate from terminal result; timed deref is wait-only."
+  ([conn thread prompt]
+   ;; Saved legacy functions can run inside a three-arity Var wrapper.
+   (launch! conn thread "turn/start" (params (:id thread) prompt {})))
+  ([conn thread prompt options]
+   ;; Validate before claiming the message lease or registering an RPC waiter.
+   (launch! conn thread "turn/start" (params (:id thread) prompt options))))
 
 (defn start-queued!
   "Explicitly start queued work on the opted-in owned endpoint. Optional selection
