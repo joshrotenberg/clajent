@@ -3448,6 +3448,17 @@ local tracking-ref/fetch issue remains preserved/unresolved; direct remote SHA v
 specific pushes used, no metadata deletion. Docs/source bundle156files refreshed excluding
 raw scratch; Actions quota unchanged. Application work awaits later user direction.
 
+### Observation milestone merge and capability handoff
+
+Checkpoint3bbd0d9 privately pushed; observation/visibility milestone merged as89fb954 and
+main pushed. Merge tree exactly matches the locally checked and live-JVM tested milestone
+(git diff unified-session-events HEAD exit0); no unchanged suite/native pair repeated.
+Active next branch unified-session-capabilities from89fb954, capability slice below unchanged.
+Direct remote main SHA verified before merge; duplicate invalid tracking-ref file remains
+preserved/unrepaired, no fetch attempted. Latest paid batch14:38Z/new JVM pair two roots;
+Claude post-root cleanup exit137 retained without graceful-termination claim. Public/core
+and native API scopes remain distinct; no application or unrelated delegation work.
+
 ## Next bounded checkpoint
 
 Begin unified-session-capabilities with one pure implemented-client capability/operation
