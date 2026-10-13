@@ -164,6 +164,15 @@
       (catch Throwable t (connection/release-messages! conn owner) (throw t)))))
 
 
+(defn- additional-context? [x]
+  ;; Closed supported entry subset; classification does not grant local authority.
+  (and (map? x) (not (record? x))
+       (every? (fn [[source entry]]
+                 (and (string? source) (map? entry) (not (record? entry))
+                      (= #{"kind" "value"} (set (keys entry)))
+                      (contains? #{"untrusted" "application"} (get entry "kind"))
+                      (string? (get entry "value")))) x)))
+
 (defn params
   "Pure text turn/start mapping. Preserve nullable overrides and literal JSON
   outputSchema; native setting effects and schema semantics remain server-owned."
@@ -190,6 +199,7 @@
                            (or (nil? value)
                                (and (vector? value)
                                     (every? #(and (string? %) (not (str/includes? % "\u0000"))) value)))
+                           :additional-context (or (nil? value) (additional-context? value))
                            :output-schema (data/json-data? value)
                            :sandbox-policy (or (nil? value) (policy/sandbox-policy? value))
                            :approval-policy (or (nil? value) (policy/approval-policy? value))
@@ -199,6 +209,7 @@
               (when-not valid?
                 (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
               (assoc wire (case key
+                            :additional-context "additionalContext"
                             :client-user-message-id "clientUserMessageId"
                             :turn-trigger "turnTrigger"
                             :runtime-workspace-roots "runtimeWorkspaceRoots"

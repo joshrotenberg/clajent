@@ -2296,7 +2296,7 @@ limits unchanged; local tests remain merge gate because Actions quota exhausted.
 Verified checkpoint/private push on native-turn-options; no main merge, milestone open.
 Docs/reference/source bundle updated with ignored raw traces excluded.
 
-## Current checkpoint — October 13, 2026, seventieth checkpoint
+## Completed checkpoint — October 13, 2026, seventieth checkpoint
 
 On native-turn-options/prior0bc7b9f, added nullable :client-user-message-id/:turn-trigger
 mapping to clientUserMessageId/turnTrigger using existing exact NUL-free string domain.
@@ -2326,21 +2326,53 @@ approval/descendant and earlier failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options; no main merge/milestone open.
 Docs/validation/reference/source ZIP refreshed, raw traces excluded.
 
+## Current checkpoint — October 13, 2026, seventy-first checkpoint
+
+On native-turn-options/prior7324963, added nullable :additional-context ->
+additionalContext supported plain string-keyed map of exact plain kind/value entries.
+Kinds untrusted/application and literal string values/source IDs preserved, including
+empty strings/escaped NUL/newlines/empty map/null/absence. Reject malformed/records/
+missing/unknown entry keys before lease/RPC/worker as a closed client-supported subset,
+not native extension prohibition. No file loading/default kind/root prompt injection/
+local trust/permission/delegation-authority inference. Read0.162.0 mapper: omitted/null
+unwrap to empty map internally, key/value/kind copied into core ordered collection;
+local request presence retained without imitating native internal defaults. Existing
+owned/root identity and separate steer/queue APIs unchanged. Audit16optional mappings/
+2owned/9pending out of27. Core/public/thread/Malli unchanged.
+
+Read pinned Rust8af7cfb generic extra setter/Elixir5a886b5 --add-dir transport distinction,
+native schema/release-tag map_additional_context. Reference repos unchanged. Due caller
+policy read; direct caller implementation/review, no Due finding/delegation/A-B or
+independent provider review claimed. No paid/model/tool/native context-effect run;
+latest native batch remains05:27Z.
+
+Five focused BBtests/62assertions pass: typed domains/absence/null/empty/literal strings,
+malformed pre-admission rejection, actual combined/current/legacy context wire separate
+from root prompt, oversize/no-write/lease+RPC release/reuse, responsive snapshot/close
+while encoding/no-write/stopped child. Native-shaped plain fixture answer is not context
+adoption proof. Existing JVM nREPL narrow turn refresh/pure literal context+unchanged
+input assertions passed without process namespace reload. Full JVM/BB each
+**460 tests / 9,484 assertions**, zero failures/errors.
+No observed failures. Earlier native runtime/parameter/approval/descendant/failure
+limitations unchanged; Actions quota exhausted/local checks remain merge gate.
+
+Verified checkpoint/private push on native-turn-options; no main merge/milestone open.
+Docs/validation/reference/source ZIP refreshed with ignored raw traces excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :additional-context -> additionalContext supported plain string-keyed map
-of opaque source IDs to exact typed kind/value objects. Inspect version-aligned
-AdditionalContextEntry/Kind and map_additional_context semantics before implementation;
-kind untrusted/application, value string, preserve empty map/strings/null/absence and
-literal JSON string content without injecting context into root prompt or assigning
-local trust/authorization. Reject malformed/records/unknown entry keys as explicit
-supported subset, not a native extension prohibition. Native context may alter prompt
-semantics; keep intent and observed effects separate, never infer delegation or
-permission authority from kind. Fixture-test exact nested wire/current+legacy/omission,
-pre-admission invalid values and frame/close guards JVM/BB. Core/public/Malli unchanged;
-no paid probe needed for pure mapping. ResponsesAPI metadata reserved keys and remaining
-collaboration/environment/lineage/toolOutput/program/deprecated fields remain separate.
-Later bounded gated native structured-answer probe must validate returned JSON locally.
+Add nullable :responsesapi-client-metadata -> exact native responsesapiClientMetadata
+plain string-to-string map. Inspect version-aligned schema/handler and core metadata
+merge/filter behavior first to identify actual reserved keys; descriptions list examples,
+not necessarily exhaustive names. Preserve absent/null/empty/literal map without
+coercion/defaults/flattening into other wire keys. Choose/document local supported
+reserved-key rejection from source evidence, never silently discard user values or
+claim native metadata adoption/accounting. Reject records/non-string entries before
+admission; preserve ordinary JSON string literals consistent with native schema.
+Fixture-test exact wire/current+legacy reuse/empty/null/omission/reserved keys and
+frame/close guards JVM/BB. Core/public/thread/Malli unchanged; no paid run needed for
+mapping. Collaboration/environment/lineage/toolOutput/program/deprecated fields remain
+separate contracts. Later gated structured-answer probe must locally validate output.
 
 ## Ordered backlog
 

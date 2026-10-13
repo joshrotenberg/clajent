@@ -776,15 +776,14 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers fifteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+covers sixteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
 serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
-disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId and turnTrigger.
-threadId/input remain owned by the managed text API. The ten
+disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId, turnTrigger and
+additionalContext. threadId/input remain owned by the managed text API. The nine
 remaining native fields are rejected locally until their separate contracts are added:
 
 | Native fields | Required contract work |
 |---|---|
-| additionalContext | map of opaque sources to typed kind/value entries |
 | responsesapiClientMetadata | string map with reserved-key restrictions and native metadata placement |
 | collaborationMode | experimental typed mode/settings and precedence over other settings |
 | environments | typed environment selection; omitted, empty and nonempty behavior differ |
@@ -866,3 +865,43 @@ filtering and foreign connection rejection without a write. Oversize/encoding-cl
 checks preserve lease/RPC release/reuse, responsiveness/no write and stopped child.
 No paid provider or native classification/replay experiment for this mapping; existing
 core/public/thread/Malli contracts remain unchanged.
+
+
+## Typed additional context
+
+Managed text options accept nullable `:additional-context`, mapped to additionalContext.
+The supported shape is a plain string-keyed map from opaque source IDs to plain maps
+with exactly kind/value fields. kind must be the string untrusted or application;
+value must be a string. Neither source nor value is a path or identifier to resolve.
+Empty source/value strings and literal JSON content, including escaped NUL/newlines,
+are preserved. Absent key is omitted, present nil emits null, and {} remains empty.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:additional-context
+                   {"editor-selection" {"kind" "untrusted"
+                                        "value" "Selected source text"}}})
+```
+
+Records, non-string sources/values, missing fields, invalid kinds, keyword keys and
+extra entry fields fail before lease/RPC/worker admission with bounded indexed errors.
+Exact kind/value fields are a closed client-supported subset; the native schema does
+not declare entry extensions universally prohibited. No coercion/default kind, source
+renaming, file loading or local insertion into the root text prompt. The native mapper
+uses unwrap_or_default for omitted/null collections and copies source/value/kind into
+its ordered core context collection. Local presence is preserved on the request rather
+than imitating native internal defaults. Context is a turn input adjunct, not a sticky
+thread setting inferred by the client.
+
+Both kind labels can affect native prompt semantics. Shape validation does not establish
+local trust, isolation, provider adoption, permission grants or delegation authority.
+Retained start-params are caller intent. Native completion and owned-thread checks stay
+independent. Separate steer and queued-start contracts are unchanged. Pinned Rust8af7cfb
+uses TurnStartParams generic extras; Elixir5a886b5 has no equivalent app-server context
+map (its --add-dir option is a different transport setting). Reference files unchanged.
+
+JVM/BB fixtures verify exact nested literal wire, combined/current/legacy reuse,
+empty/null/omission, unchanged root input, malformed pre-admission rejection, oversize
+lease/RPC release/reuse and responsive encoding-close/no-write/stopped child. A plain
+fixture answer is not native context-effect evidence. No paid/provider/model/tool
+execution for this mapping; core/public/thread/Malli remain unchanged.

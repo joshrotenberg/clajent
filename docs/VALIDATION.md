@@ -1947,3 +1947,18 @@ No observed failures/paid call/native metadata
 adoption/replay/classification claim. Current27-field audit now15optional/2owned/10pending;
 previous runtime/parameter/approval/descendant/failure records unchanged. Direct caller
 review only; no independent model review claim. Latest native batch remains05:27Z.
+
+
+## Managed additional context — checkpoint71
+
+Native0.162.0 schema/map_additional_context and pinned wrapper boundaries inspected.
+Closed client-supported plain source->kind/value maps preserve literal JSON strings,
+kind tags, empty/null/omitted presence; no local root prompt injection/trust/grants.
+Five focused BBtests/62assertions pass for domains/pre-admission errors/actual combined
+and legacy wire/unchanged root prompt/oversize lease release+reuse/encoding-close no-write
+and stopped child. JVM existing nREPL narrow turn refresh/pure context+input assertions
+passed without process reload. Full JVM/BB each **460 tests / 9,484 assertions**, zero
+failures/errors. No observed failures/paid calls or
+native context-effect claim; latest native remains05:27Z. Field audit16optional/2owned/
+9pending out of27; previous native/runtime/approval/descendant/failure limits unchanged.
+Direct caller review only; independent model review unclaimed.
