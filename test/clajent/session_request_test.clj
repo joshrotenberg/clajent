@@ -63,3 +63,52 @@
     (doseq [provider [:claude :codex]]
       (is (= :planned (:status (session/plan {:provider provider :cwd cwd}))))
       (is (= :invalid-input (:kind (error #(session/plan {:provider provider :cwd cwd :provider-options {:model nil}}))))))))
+
+(deftest explicit-initialization-intent-is-exact-and-not-negotiation
+  (let [client {"clientInfo" {"name" "" "version" "\u0000"}}
+        extension {"future" [false nil "literal"]}]
+    (doseq [caps [::absent nil {} {"experimentalApi" false} {"experimentalApi" true "extension" extension}]]
+      (let [params (cond-> (assoc client "future" extension)
+                     (not= ::absent caps) (assoc "capabilities" caps))
+            intent {:params params :timeout-ms 1234}
+            request {:provider :codex :cwd cwd :initialization intent}
+            plan (session/plan request)]
+        (is (identical? request (:request plan)))
+        (is (identical? params (get-in plan [:initialization :params])))
+        (is (= (assoc intent :stage :initialize) (:initialization plan)))
+        (is (not (contains? plan :initialized?)))
+        (is (not (contains? plan :experimental-api?)))))
+    (is (not (contains? (session/plan {:provider :codex :cwd cwd}) :initialization)))
+    (is (= :unsupported-provider-option
+           (:reason (error #(session/plan {:provider :claude :cwd cwd
+                                           :initialization {:params client :timeout-ms 1000}})))))))
+
+(deftest initialization-errors-are-bounded-before-any-effects
+  (let [request {:provider :codex :cwd cwd}
+        client {"clientInfo" {"name" "x" "version" "1"}}
+        init {:params client :timeout-ms 1000}
+        huge (apply str (repeat 10000 "private"))]
+    (with-redefs [claude/open! (fn [& _] (throw (AssertionError. "No launch")))
+                  codex/open! (fn [& _] (throw (AssertionError. "No launch")))
+                  codex/initialize! (fn [& _] (throw (AssertionError. "No state mutation")))
+                  codex/request! (fn [& _] (throw (AssertionError. "No RPC")))
+                  stdio/send! (fn [& _] (throw (AssertionError. "No write")))
+                  process/daemon! (fn [& _] (throw (AssertionError. "No worker")))]
+      (is (= :planned (:status (session/plan (assoc request :initialization init)))))
+      (doseq [[intent path reason]
+              [[nil [:initialization] :not-a-map]
+               [{} [:initialization :params] :missing-value]
+               [{:params client} [:initialization :timeout-ms] :missing-value]
+               [(assoc init :params nil) [:initialization :params] :invalid-value]
+               [(assoc init :params (->Request :claude cwd)) [:initialization :params] :invalid-value]
+               [(assoc init :timeout-ms false) [:initialization :timeout-ms] :invalid-value]
+               [(assoc init :timeout-ms 0) [:initialization :timeout-ms] :invalid-value]
+               [(assoc init :timeout-ms (inc (bigint Integer/MAX_VALUE))) [:initialization :timeout-ms] :invalid-value]
+               [(assoc init huge huge) [:initialization] :unsupported-option]
+               [(assoc init :params {}) [:initialization :params] :invalid-native-options]
+               [(assoc init :params (assoc client "capabilities" {"experimentalApi" nil}))
+                [:initialization :params] :experimental-capability]]]
+        (let [e (error #(session/plan (assoc request :initialization intent)))]
+          (is (= {:kind :invalid-input :path path :reason reason} e))
+          (is (< (count (pr-str e)) 250))
+          (is (not (.contains (pr-str e) huge))))))))

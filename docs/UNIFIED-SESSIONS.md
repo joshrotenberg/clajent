@@ -28,8 +28,8 @@ Provider options have an explicit stage boundary:
 
 Common cwd is explicitly mapped to process cwd and Codex thread/start cwd. Native
 `:binary`, `:cwd` and `:argv` overrides inside provider options reject as owned fields.
-The first slice uses provider-named binaries; binary customization, initialization,
-thread creation, filesystem admission and resource handles are later contracts. It
+The current slice uses provider-named binaries; binary customization, executing
+initialization/thread creation, filesystem admission and resource handles are later contracts. It
 injects no model/approval/persistence/effort/capability settings. Thread option false
 values and designated string-keyed JSON config extension data retain native types and
 presence. Claude launch options keep their existing typed/conflict validation. Unsupported
@@ -41,6 +41,33 @@ transport, a process description and `:native-options` with `:stage :launch` or
 fact. This pins a local implementation path, not a runtime capability negotiation or
 native setting-adoption proof. Explicit native interrupt and host termination remain
 separate operations; Claude steering/queues are not invented by this envelope.
+
+Codex accepts an optional explicit initialization intent:
+
+```clojure
+{:provider :codex :cwd "/tmp"
+ :initialization {:params {"clientInfo" {"name" "clajent" "version" "0.0"}
+                           "capabilities" {"experimentalApi" false}}
+                  :timeout-ms 2000}}
+```
+
+`:initialization` is a closed ordinary map requiring ordinary-map `:params` and
+`:timeout-ms` (an integer from 1 through Integer/MAX_VALUE). Absence keeps the earlier
+plan unchanged and inserts no initializer or wait. Explicit nil rejects. Claude rejects
+this Codex-only container. A successful plan retains exact params/wait under
+`:initialization` with `:stage :initialize`; it neither executes a handshake nor reports
+capabilities/ready state. No capability is automatically enabled.
+
+`codex-initialize/validate!` is the single pure native input authority, also called by
+`codex-connection/initialize!` before phase mutation/RPC/write. It preserves the existing
+direct-native domains/errors: clientInfo name/version strings (including empty/NUL),
+capabilities omitted/null/map, experimentalApi omitted or exact boolean, and unknown
+native extension fields. Explicit nil experimentalApi remains invalid. Direct-native
+map records remain accepted; the common outer params container requires an ordinary map.
+Native extension data remains opaque: this input check does not prove JSON encodability,
+server schema compatibility or capability negotiation. Serialization/server validation
+still apply when a caller executes the native transport. Requested capability values do
+not become negotiated facts during planning.
 
 Error data contains bounded indexed paths/reasons, with native paths prefixed by
 `:provider-options` and opaque/oversized native keys replaced by `:unknown-key`. It

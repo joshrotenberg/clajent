@@ -2852,7 +2852,7 @@ idle-selected queue assumption and unexplained initial one-shot Codex failure re
 Latest native11:19Z; no unchanged Claude control repeat before about12:19Z or recall
 before12:03Z. Docs/reference/source bundle refreshed; raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, eighty-fourth checkpoint
+## Checkpoint — October 13, 2026, eighty-fourth checkpoint
 
 On unified-session-contracts/prior0bd0e36, added internal.session-request pure opening
 envelope/plan. Closed plain request requires provider keyword and lexical absolute
@@ -2890,21 +2890,58 @@ local checks gate merges/Actions quota unchanged. Last paid native remains11:19Z
 Earlier native coverage/failures/limits stay explicit. Docs/source bundle refreshed,
 raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, eighty-fifth checkpoint
+
+On unified-session-contracts/prior2067859, extracted internal.codex-initialize pure
+input authority. Native initialize! calls it before phase mutation/RPC/write; original
+accepted map/record/extension domains, bounded integer wait and exact error messages/data
+remain unchanged. ClientInfo name/version are strings including empty/NUL; capabilities
+may be absent/null/map; exact experimentalApi false/true accepted, explicit nil rejected.
+Unknown extensions remain opaque and are not JSON encodability/server acceptance proof.
+
+Pure session-request now accepts optional closed initialization {:params ... :timeout-ms ...}
+for Codex; params is a plain map, wait1..Integer/MAX_VALUE. Common outer records/nil/unknown
+keys reject with bounded paths. Claude rejects Codex intent without ignoring it. Successful
+plan retains exact request/params/null/false/extensions/wait and stage initialize, absence
+inserts nothing. No negotiated capabilities/ready/session fact, launch/state mutation/RPC/
+write/worker/encoding/provider activity. Existing core/native semantic/state checks unchanged.
+Shape descriptors supply optional nested Malli schema; native semantics stay in shared
+authority, no parallel native validator/dependency/export promise. Direct native root records
+remain accepted while common outer params records reject as an explicit common boundary.
+
+Five new default tests177assertions: pure direct domains/error identity; watched fake-state
+zero mutations/no RPC/write/close; invalid inputs on four actual owned synthetic peers leave
+snapshot unchanged and seen.jsonl absent, followed by valid exact handshake and capability flag;
+common exact plans/bounded errors/unsupported provider/no effects. Focused BB9tests220assertions
+pass. Initial focused test load had one extra delimiter, fixed before tests ran. Final JVM/BB
+each **524 tests / 10,434 assertions**, zero failures/errors. Optional Malli both **3 tests /
+89 assertions**, separate counts, passes expanded nested shape/explainer parity. Existing
+JVM nREPL narrow initialize/connection/session reload and pure exact-request/false/no-ready
+assertions pass without process namespace reload. No paid calls/native CLI probes.
+
+Due caller policy read; direct caller implementation, no Due worker/runtime/A-B/independent
+provider review or invented Due finding; independent review remains unperformed. Previous
+clean76d33d410319d860425a2dd3609863a4ba5ca565 source reference unchanged. Local checks gate
+checkpoint; Actions quota unchanged. Verified checkpoint/private push, milestone stays open.
+Last native batch remains11:19Z, prior coverage/failures unchanged. Docs and source bundle
+refreshed; raw traces/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Extract Codex initialization's existing input checks into a pure reusable authority
-without changing accepted native shapes, timeout bounds or error behavior; keep initialize!
-calling it before phase mutation/RPC/write. Then extend the pure opening plan with one
-explicit Codex initialization-intent slice (native string-keyed params/handshake wait)
-using that authority and closed envelope ownership, preserving absent/null/false/unknown
-native extension data as existing contracts allow. Claude must reject Codex-only init
-fields rather than silently ignore them. Fixture-check direct native compatibility,
-opening error paths and invalid no-launch/no-state-mutation/no-write on JVM/BB; optional
-Malli schema/explainer parity from the same envelope descriptors. Do not negotiate or
-auto-enable capabilities or create resources as part of planning; no paid calls needed.
-Keep public one-shot API/native semantic-state checks unchanged. Complete opening intent
-before a common opener/session-reference/lifecycle contract. Future app work remains for
-user direction; Due stays a read-only reference unless delegation is separately scoped.
+Define the remaining pure execution intent needed before a common opener: optional
+common-owned executable selection (provider-named command when absent, exact nonblank
+NUL-free string when supplied) and an explicit bounded Codex thread-creation wait.
+Inspect shared stdio launch/native thread result and timeout semantics first; do not
+mix initialization wait with thread creation or inject hidden setup timeouts. Preserve
+existing plans when fields are absent, reject Codex-only waits for Claude, and keep
+provider-options binary/argv/cwd overrides owned. Future execution must require complete
+Codex setup intent before launch; a pure partial plan is not an executable-ready session.
+Fixture-check domains/no lookup/no launch/write/mutation and optional Malli parity JVM/BB.
+Then implement an internal common opener with explicit resource cleanup and separate
+local process-ready, initialized and owned-thread-created facts; no provider turn yet.
+Keep public one-shot/native checks unchanged and common session identity/lifecycle
+contracts separate. No paid calls needed for this pure slice. Future app work waits
+direction, Due remains a read-only reference unless delegation is separately scoped.
 
 ## Ordered backlog
 

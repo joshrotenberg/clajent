@@ -39,6 +39,14 @@
                 {:provider :codex :cwd "/tmp" :provider-options {}}
                 {:provider :codex :cwd "/tmp" :provider-options {:ephemeral false :config {"literal" nil}}}
                 {:provider :claude :cwd "/tmp" :provider-options {:model nil}}
+                {:provider :codex :cwd "/tmp" :initialization {:params {} :timeout-ms 1}}
+                {:provider :claude :cwd "/tmp" :initialization {:params {} :timeout-ms Integer/MAX_VALUE}}
+                {:provider :codex :cwd "/tmp" :initialization {:params {"clientInfo" {"name" "x" "version" "1"} "capabilities" nil} :timeout-ms 123}}
+                {:provider :codex :cwd "/tmp" :initialization nil}
+                {:provider :codex :cwd "/tmp" :initialization {}}
+                {:provider :codex :cwd "/tmp" :initialization {:params {} :timeout-ms false}}
+                {:provider :codex :cwd "/tmp" :initialization {:params nil :timeout-ms 1}}
+                {:provider :codex :cwd "/tmp" :initialization {:params {} :timeout-ms 1 :extra false}}
                 nil {} (->Opening :claude "/tmp")
                 {:provider "claude" :cwd "/tmp"} {:provider :claude :cwd "relative"}
                 {:provider :claude :cwd "/a\u0000b"} {:provider :claude :cwd "/tmp" :provider-options nil}

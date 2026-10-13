@@ -1,6 +1,7 @@
 (ns clajent.internal.codex-connection
   "Owned app-server connection over the shared bounded stdio process."
   (:require [clajent.internal.codex-rpc :as rpc]
+            [clajent.internal.codex-initialize :as initialize]
             [clajent.internal.codex-approval :as approval]
             [clajent.internal.owned-stdio :as stdio]))
 
@@ -58,18 +59,7 @@
   "One bounded local handshake wait. Ready means initialized was flushed, not acked.
   Failure/timeout closes this connection without retry; remote effects may exist."
   [{:keys [lock state] :as connection} params timeout-ms]
-  (when-not (and (integer? timeout-ms) (<= 1 timeout-ms Integer/MAX_VALUE)
-                 (map? params) (map? (get params "clientInfo"))
-                 (every? #(string? (get-in params ["clientInfo" %])) ["name" "version"]))
-    (throw (ex-info "Client info and a positive bounded handshake wait are required"
-                    {:kind :invalid-input})))
-  (let [caps (get params "capabilities")]
-    (when (and (contains? params "capabilities")
-               (not (or (nil? caps)
-                        (and (map? caps)
-                             (or (not (contains? caps "experimentalApi"))
-                                 (boolean? (get caps "experimentalApi")))))))
-      (throw (ex-info "Invalid experimental capability" {:kind :invalid-input :reason :experimental-capability}))))
+  (initialize/validate! params timeout-ms)
   (locking lock
     (when-not (= :open (:phase @state))
       (throw (ex-info "Connection cannot initialize in this phase" (error :invalid-input :phase))))

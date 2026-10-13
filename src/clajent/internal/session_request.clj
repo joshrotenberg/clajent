@@ -2,6 +2,7 @@
   "Pure first managed-session envelope/plan slice; no open, initialize or ready claim."
   (:require [clajent.internal.claude-duplex :as claude]
             [clajent.internal.codex-thread :as codex-thread]
+            [clajent.internal.codex-initialize :as initialize]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -9,33 +10,55 @@
 (defn cwd? [x]
   (and (string? x) (not (str/blank? x)) (not (str/includes? x "\u0000"))
        (.isAbsolute (io/file x))))
-(def ^:private fields
-  [[:provider true #(contains? #{:claude :codex} %) [:enum :claude :codex]]
-   [:cwd true cwd? [:fn cwd?]]
-   [:provider-options false plain-map? [:fn plain-map?]]])
-(def envelope-schema
-  "Optional Malli shape data derived from the same descriptors as envelope validation.
-  Native option semantics are checked separately by their existing authorities."
+(def ^:private initialization-fields
+  [[:params true plain-map? [:fn plain-map?]]
+   [:timeout-ms true initialize/timeout? [:fn initialize/timeout?]]])
+(defn- shape? [fields x]
+  (and (plain-map? x)
+       (every? (set (map first fields)) (keys x))
+       (every? (fn [[key required? valid?]]
+                 (if (contains? x key) (valid? (get x key)) (not required?))) fields)))
+(defn- shape-schema [fields]
   [:and [:fn plain-map?]
    (into [:map {:closed true}]
          (map (fn [[key required? _ schema]]
                 [key {:optional (not required?)} schema]) fields))])
+(def ^:private fields
+  [[:provider true #(contains? #{:claude :codex} %) [:enum :claude :codex]]
+   [:cwd true cwd? [:fn cwd?]]
+   [:provider-options false plain-map? [:fn plain-map?]]
+   [:initialization false #(shape? initialization-fields %) (shape-schema initialization-fields)]])
+(def envelope-schema
+  "Optional Malli shape data from the same descriptors; native semantics stay separate."
+  (shape-schema fields))
 
 (defn- invalid! [path reason]
   (throw (ex-info "Invalid managed-session opening request"
                   {:kind :invalid-input :path path :reason reason})))
-(defn validate-envelope!
-  "Closed envelope shape; required provider/cwd, optional plain native options.
-  Preserve original data/omission/false values. Lexical cwd only: no filesystem probe."
-  [request]
-  (when-not (plain-map? request) (invalid! [] :not-a-map))
-  (when-not (every? (set (map first fields)) (keys request))
-    (invalid! [] :unsupported-option))
+(defn- validate-fields! [fields value prefix]
+  (when-not (plain-map? value) (invalid! prefix :not-a-map))
+  (when-not (every? (set (map first fields)) (keys value))
+    (invalid! prefix :unsupported-option))
   (doseq [[key required? valid?] fields]
     (cond
-      (and required? (not (contains? request key))) (invalid! [key] :missing-value)
-      (and (contains? request key) (not (valid? (get request key)))) (invalid! [key] :invalid-value)))
-  request)
+      (and required? (not (contains? value key))) (invalid! (conj prefix key) :missing-value)
+      (and (contains? value key) (not (valid? (get value key))))
+      (if (= key :initialization)
+        (validate-fields! initialization-fields (get value key) [:initialization])
+        (invalid! (conj prefix key) :invalid-value))))
+  value)
+(defn validate-envelope!
+  "Closed opening shape with optional explicit initialization params/wait.
+  Preserve original data; lexical cwd only, no filesystem probe."
+  [request]
+  (validate-fields! fields request []))
+(defn- initialization-plan [provider intent]
+  (when-not (= provider :codex) (invalid! [:initialization] :unsupported-provider-option))
+  (try
+    (initialize/validate! (:params intent) (:timeout-ms intent))
+    (catch clojure.lang.ExceptionInfo e
+      (invalid! [:initialization :params] (or (:reason (ex-data e)) :invalid-native-options))))
+  (assoc intent :stage :initialize))
 (defn- safe-native-path [path]
   (into [:provider-options]
         (map #(if (and (keyword? %) (<= (count (str %)) 80)) %
@@ -61,9 +84,12 @@
   [request]
   (validate-envelope! request)
   (let [{:keys [provider cwd]} request options (get request :provider-options {})
-        native (native-plan provider cwd options)]
-    {:status :planned :request request :provider provider
+        native (native-plan provider cwd options)
+        initialization (when (contains? request :initialization)
+                         (initialization-plan provider (:initialization request)))]
+    (cond-> {:status :planned :request request :provider provider
      :transport (case provider :claude :claude-duplex :codex :codex-app-server)
      :process {:binary (name provider) :cwd cwd
                :argv (if (= provider :claude) (:argv native) ["app-server" "--listen" "stdio://"])}
-     :native-options native}))
+     :native-options native}
+      (contains? request :initialization) (assoc :initialization initialization))))

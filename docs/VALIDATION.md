@@ -2237,3 +2237,20 @@ closed/shape/semantic/offline boundaries referenced, not profile overlays/defaul
 path or runtime compatibility. No delegation/A-B/independent worker review or Due trial
 finding claimed. Scope in UNIFIED-SESSIONS.md; private milestone remains open, local gate/
 Actions quota/prior native limitations unchanged. Source bundle excludes raw scratch.
+
+
+## Pure Codex initialization authority and opening intent — October 13
+
+Extracted native initializer checks without domain/error changes; initialize! validates
+before phase/RPC/write. Common optional closed initialization container retains exact
+params/wait and requested capability absence/null/false, rejects Claude intent and exposes
+only a planned stage. Direct records/extensions remain native input-domain compatible;
+common params outer map is plain. Neither authority proves encoding/server compatibility.
+Five new tests177assertions cover direct domains/errors/no mutation and four synthetic
+peer invalid-then-valid exact handshakes plus bounded common errors/no-launch/write/worker.
+Focused BB9tests220assertions pass; initial load extra delimiter corrected before execution.
+Full JVM/BB each **524 tests / 10,434 assertions**, zero failures/errors; optional Malli
+both **3 tests / 89 assertions** separate counts, expanded nested shape/explainer parity.
+Existing JVM nREPL narrow authority/connection/planner reload and pure exact/null/false
+intent checks pass without process namespace reload. No paid/provider CLI probes. No
+Due runtime/worker/A-B/independent review claim; native coverage/prior failures unchanged.
