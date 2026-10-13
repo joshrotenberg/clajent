@@ -1372,3 +1372,30 @@ read; no delegation, Due execution/reporting/publication or extra paid/native mo
 Git/worktree/label call. Canonical docs/audit and byte/CRC-verified source bundle
 refreshed. Next explicit bare-mode boolean/auth semantics remain separate from
 hermetic/safe-mode, lifecycle/transport and unverified native effects.
+
+
+## Bare mode, optional contracts and Git checkpoint — October 12, 2026
+
+Explicit bare boolean added with shared validation, false/omission and preset
+independence. No auth/env/config mutation or native adoption inference. Two tests /
+53 assertions, plus two updated obsolete unknown-key cases. Initial focused BB found
+one remaining obsolete bare case; corrected test only, fixture child exited on stdin
+closure and independent process check found none left. Focused BB70/2147 passed.
+Existing JVM REPL reloaded duplex only and verified explicit/preset/invalid nil cases.
+Full `clojure -Srepro -M:test` and `bb test` each **360 tests / 8,023 assertions**,
+zero failures/errors. Optional Malli pilot separately passes **2 tests / 21 assertions
+on each runtime**, through `clojure -Srepro -M:contracts` and `bb contracts:test`.
+
+Malli0.20.1 is optional, selected from a cached verified pin; first BB invocation
+missed dependency classpath, next required cache write permission. Final dynamic-deps
+task passes. Closed input/output, generated closed/required JSON properties and plain
+checker diagnostics compose with unchanged work prepare/check. Existing Spec tests
+pass in core suite. No production schema migration/coercion/global instrumentation.
+Decision and primary documentation links in DATA-CONTRACTS.md.
+
+Verified remote private/empty; baseline15345a4 committed/pushed to main; milestone
+branch created. Git EOF whitespace check fixed three existing blank EOFs, no semantic
+changes. Local caches/ports/generated artifacts ignored. Cadence updated through app
+automation API for checkpoint branch commits/pushes and green milestone merges/main
+pushes. Caller direct review; other-provider/A/B still pending; no extra paid calls,
+Due execution/reporting or public publication. Canonical docs and source ZIP refreshed.

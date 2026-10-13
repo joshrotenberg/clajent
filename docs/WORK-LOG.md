@@ -25,6 +25,27 @@ probes. Native same-model review is independent work, not other-provider review
 or live provider evidence. Preserve this distinction in reporting. Due reporting
 rules still apply to actual Due findings; do not invent findings for an unused tool.
 
+## Git workflow — adopted October 12
+
+Remote origin is the verified private joshrotenberg/clajent repository; it had no
+branches when adopted. Saved the tested checkpoint48 baseline on main as15345a4 and
+pushed it. Local caches, nREPL port, generated outputs and work scratch stay ignored.
+Imported linter caches are ignored; source/docs/examples/tests are tracked.
+
+Use milestone branches with one focused verified commit per interval. Push each
+checkpoint branch commit; merge a completed green milestone with --no-ff into main
+and push main. Start a new branch for the next milestone. No force-push, reset or
+rewriting user commits. Preserve user edits and inspect status before staging.
+Current branch: native-runner-stabilization. Its first group covers explicit bare
+mode and session identity/continuity contract work; subsequent milestones can remain
+small instead of waiting for every experimental capability. Document fixture-only
+limits when merging; a merge does not establish live provider validation.
+
+The heartbeat now preserves this workflow and the data-contract direction in
+DATA-CONTRACTS.md. Optional Malli checks run when that pilot changes, alongside
+normal JVM/Babashka checks. Main currently contains the saved baseline; checkpoint
+work remains on the milestone branch until its group is complete.
+
 ## Completed checkpoint — October 12, 2026, first interval
 
 Implemented the first Codex parameter group in `internal/codex_options.clj`,
@@ -1453,7 +1474,7 @@ other-provider review/A/B pending under exhausted live-call authorization. Due p
 read; no delegation, Due execution/reporting/publication or extra live advisor/model/
 compaction probe. Canonical docs/audit and source bundle refreshed after verification.
 
-## Current checkpoint — October 12, 2026, forty-eighth interval
+## Completed checkpoint — October 12, 2026, forty-eighth interval
 
 Added duplex name/worktree using shared print validation/emission. Both clean pinned
 wrappers expose name and unnamed/named worktree builders and shared spawn emission;
@@ -1485,16 +1506,50 @@ call authorization. Due policy read; no delegation, Due execution/reporting/publ
 extra live provider/model/Git/worktree/label call. Canonical docs/audit and source bundle
 refreshed after verification. No claimed native workspace creation/auth/effects proof.
 
+## Current checkpoint — October 12, 2026, forty-ninth checkpoint
+
+User steering added Git and a Spec/Malli decision. Verified empty private remote,
+committed/pushed tested baseline15345a4 to main, then created native-runner-stabilization.
+Excluded local caches/nREPL port and fixed three EOF whitespace warnings only.
+Milestone grouping, checkpoint commits/branch pushes and green merge/main pushes
+are recorded above and persisted in the existing heartbeat. No public publication.
+
+Added explicit duplex bare boolean via shared print validation/emission. True flag,
+false/absence omission; hermetic/safe-mode never imply bare. No auth read/change,
+env override or inferred minimal/native auth effect. Two new tests/53 assertions
+cover omission/invalid/preset independence, exact argv, cwd, sequential roots/cleanup.
+Updated two obsolete unsupported-bare cases to a genuinely unknown bare-mode key.
+Initial focused test caught the second old case; its child exited on stdin closure
+when BB ended, verified no matching synthetic process remained. Final focused BB
+70tests/2147assertions passed. Existing JVM REPL checked explicit/preset/nil cases.
+
+Adopted Malli as the pilot direction for future unified data shapes; retain Spec-
+compatible work checker functions and explicit provider semantic/state validation.
+Optional0.20.1 example uses closed input/output schemas, compiled explainer adapted
+to bounded plain problem data, and string-keyed generated JSON Schema. No core Malli
+dependency or production validator migration. Both JVM :contracts and BB contracts:test
+passed2tests/21assertions. First BB -Sdeps/-cp invocation missed the library; dynamic
+dep loading then hit sandbox cache write permissions. Authorized cache access resolved
+it; the final documented BB task passes. These were harness/tooling failures, not
+Malli or runner defects. Decision/adoption gates/sources in DATA-CONTRACTS.md.
+
+Full JVM/Babashka suites each360tests/8023assertions, zero failures/errors; optional
+pilot counts are separate. Caller direct review; other-provider review/A/B pending
+under exhausted live-call authorization. Due policy read; no delegation, Due execution/
+reporting or extra provider/model/auth probe. Source docs/bundle updated; this verified
+checkpoint is committed/pushed on the milestone branch after final diff inspection.
+
 ## Next bounded checkpoint
 
-Add explicit bare-mode boolean as a bounded spawn choice using both wrapper builders,
-shared print validator and installed native auth/customization semantics. Preserve
-true/false/omission and separation from hermetic/safe-mode; never imply bare from other
-presets, modify/read authentication, set an env override or run a paid CLI/model probe.
-Verify exact argv, malformed-before-launch, unchanged explicit process cwd, sequential
-root observations/cleanup on JVM/Babashka and document that native minimal-mode/auth
-selection remains unverified. Keep continuity/fork selectors, communication/stream,
-Chrome and terminal integrations separate; update remaining-field inventory.
+Audit Claude duplex session selectors against both wrappers and observed identity
+handling. Start with explicit fresh session-id: UUID validation, caller intent versus
+observed session and mismatch/error precedence; preserve ordinary native-default
+sessions and sequential reuse. Implement only with a concrete requested/observed
+contract, documenting whether checking occurs before or after prompt delivery. Keep
+resume/latest/fork, replay, terminal/integration settings separate; no selector-ID
+fabrication. Check both runtimes, update inventory/evidence, commit/push the next
+bounded chunk on native-runner-stabilization. Keep Malli optional until unified shapes
+are designed; no new live paid calls or claimed other-provider validation.
 
 ## Ordered backlog
 

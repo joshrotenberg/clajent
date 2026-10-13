@@ -283,6 +283,10 @@ terminal events can precede process exit: the handle's result is authoritative
 for the library outcome. No unbounded event history is retained. Callers can
 collect their own events in an atom or file.
 
+Malli is being piloted for future unified data boundaries; Spec-compatible work
+checkers remain supported. See [data contract direction](docs/DATA-CONTRACTS.md) and
+run `clojure -Srepro -M:contracts` or `bb contracts:test` for the optional example.
+
 ## Work contracts
 
 `work/prepare` takes a definition, input and explicit common request settings.

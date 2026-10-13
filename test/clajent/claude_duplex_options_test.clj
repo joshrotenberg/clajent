@@ -522,7 +522,7 @@
         (is (= :conflicting-option (:reason e)))
         (is (= [] (:path e)))
         (is (= keys (:keys e)))))
-    (doseq [launch [{:hermetic-scope "full"} {:bare true} {:exclude-dynamic-system-prompt true}
+    (doseq [launch [{:hermetic-scope "full"} {:bare-mode true} {:exclude-dynamic-system-prompt true}
                     {:hermetic true :argv ["--bare"]}]]
       (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} launch)))))))
     (is (not (.exists (io/file cwd "pid"))))))
@@ -1184,7 +1184,7 @@
         (is (= :unsupported-configuration (:kind e)))
         (is (= [] (:path e)))
         (is (= [:restricted :permission-mode :dangerously-skip-permissions] (:keys e)))))
-    (doseq [launch [{:restricted true :bare true} {:safe-mode true :argv ["--print"]}
+    (doseq [launch [{:restricted true :bare-mode true} {:safe-mode true :argv ["--print"]}
                     {:disable-slash-commands true :disable-skills true}
                     {:allow-dangerously-skip-permissions true :permission-prompts "none"}]]
       (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} launch)))))))
@@ -1413,3 +1413,38 @@
         (let [closed (deref (:done conn) 5000 ::stuck)]
           (is (= :closed (:phase closed)))
           (is (false? (:alive? closed))))))))
+
+
+(deftest bare-mode-is-explicit-and-never-implied-by-hermetic-or-safe-mode
+  (is (= base (duplex/argv {})))
+  (is (= base (duplex/argv {:bare false})))
+  (is (= (conj base "--bare") (duplex/argv {:bare true})))
+  (doseq [preset [{:hermetic true} {:safe-mode true} {:hermetic "project" :safe-mode true}]]
+    (is (not (some #{"--bare"} (duplex/argv preset))))
+    (is (= (duplex/argv preset) (duplex/argv (assoc preset :bare false)))))
+  (is (= (into base ["--bare" "--safe-mode"])
+         (duplex/argv {:bare true :safe-mode true})))
+  (fixture/with-fixture [cwd {}]
+    (doseq [value [nil "true" 1 :true [] {}]]
+      (let [e (peer/cause #(duplex/open! {:binary peer/binary :cwd cwd :bare value}))]
+        (is (= :invalid-input (:kind e)))
+        (is (= [:bare] (:path e)))))
+    (is (not (.exists (io/file cwd "pid"))))))
+
+(deftest bare-spawn-intent-preserves-cwd-root-turns-and-owned-cleanup
+  (doseq [launch [{:bare false :safe-mode true} {:bare true :hermetic "project"}]]
+    (with-options [conn cwd {"managed" true "turn_cases" [{} {}]} launch]
+      (is (= (duplex/argv launch) (json/read-str (slurp (io/file cwd "argv.json")))))
+      (is (= (.getCanonicalPath (io/file cwd)) (slurp (io/file cwd "cwd.txt"))))
+      (doseq [[index prompt] (map-indexed vector ["first" "second"])]
+        (let [r (deref (:result (turn/start! conn prompt)) 2000 ::stuck)]
+          (is (= :completed (:status r)))
+          (is (= index (:turn-index r)))
+          (is (= "synthetic-session" (get-in r [:session :id])))
+          (is (= "Final managed answer" (:text r)))
+          (is (not-any? #(contains? r %) [:bare :auth-source :effective-settings]))))
+      (is (= ["first" "second"] (mapv #(get-in % ["message" "content"]) (turns/seen cwd))))
+      (duplex/close! conn)
+      (let [closed (deref (:done conn) 5000 ::stuck)]
+        (is (= :closed (:phase closed)))
+        (is (false? (:alive? closed)))))))
