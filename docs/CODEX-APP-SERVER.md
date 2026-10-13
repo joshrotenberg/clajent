@@ -776,16 +776,15 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers nineteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+covers twenty-one optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
 serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
 disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId, turnTrigger and
-additionalContext, responsesapiClientMetadata, collaborationMode and environments.
-threadId/input remain owned by the managed text API. The six
+additionalContext, responsesapiClientMetadata, collaborationMode, environments,
+parentTurnId and rootTurnId. threadId/input remain owned by the managed text API. The four
 remaining native fields are rejected locally until their separate contracts are added:
 
 | Native fields | Required contract work |
 |---|---|
-| parentTurnId, rootTurnId | attribution/lineage ownership for delegated work; no fabricated ancestry |
 | toolOutput | a different input path, conflicts with nonempty text input; separate operation |
 | cyberAccessProgram | experimental authorized program intent; does not grant access |
 | personality, multiAgentMode | deprecated compatibility fields; no style or delegation effect claims |
@@ -1048,3 +1047,43 @@ root prompt/actual child cwd, duplicate-ID/malformed rejection before admission 
 oversize/encoding-close no-write/release/reuse/stopped child. Fake peers intentionally
 accept raw relative text; this does not establish native path acceptance. No paid/native
 environment/path/remote execution probe; core/public/thread/Malli unchanged.
+
+
+## Requested parent and root attribution
+
+Managed text options `:parent-turn-id` and `:root-turn-id` map to nullable parentTurnId
+and rootTurnId strings. Preserve absence, null, empty/whitespace and non-UUID NUL-free
+strings exactly. No trimming, derived/generated IDs, pairing requirement or ancestry
+lookup is invented locally. Each field may be supplied alone. Wrong types/NULs/native
+aliases fail before admission with bounded indexed errors; exact start-params retain
+requested attribution independently of observed turn/thread identity.
+
+```clojure
+;; For work actually performed on behalf of another turn, with known attribution:
+{:parent-turn-id "known-parent-turn"
+ :root-turn-id "known-causal-root"}
+```
+
+The0.162.0 descriptions say user-direct work leaves parent unset; use a known parent's
+root when available, and omitted new starts become their own root. The handler passes
+both fields into start-only options, ignored when steering an existing turn. Native
+TurnMetadataState setters ignore blank strings and retain nonblank text without UUID
+validation. Local mapping does not imitate blank filtering or derive a causal root.
+Native core uses parent presence in some ThreadSpawn/Review session admission branches;
+client RPCs have separate host gates. This is a request with contextual native semantics,
+not proof of parentage, a local grant, or authorization to delegate model work. Existing
+caller policies still govern any actual delegation.
+
+The managed operation's completion remains scoped to its actual acknowledged turn ID
+and owned thread/connection. Caller parent/root IDs never replace those targets, never
+promote another turn's completion, and are not projected as verified normalized lineage.
+Raw provider-shaped rootTurnId may remain in acknowledgment/terminal evidence; it does
+not establish causal ancestry. Separate steer/queue/control contracts remain unchanged.
+
+Pinned Rust8af7cfb generic extras and Elixir5a886b5 exec boundary inspected; references
+unchanged. JVM/BB fixtures verify independent field domains/presence, parent-only/root-
+only requests, mixed current/legacy/null/empty/omission wire, provider root distinct from
+requested root, actual turn identity/unrelated-terminal filtering/foreign connection
+rejection, oversize release/reuse and responsive encoding-close/no-write/stopped child.
+Synthetic provider root is explicit test configuration, not an echo or native ancestry
+probe. No paid/provider/model/tool/delegation run; core/public/thread/Malli unchanged.

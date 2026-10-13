@@ -218,7 +218,7 @@
           (fn [wire key value]
             (let [valid? (case key
                            (:model :cwd :service-tier :service-tier-for-turn :permissions
-                            :client-user-message-id :turn-trigger)
+                            :client-user-message-id :turn-trigger :parent-turn-id :root-turn-id)
                            (or (nil? value) (and (string? value) (not (str/includes? value "\u0000"))))
                            ;; Effort is model-advertised text, not a closed local enum.
                            :effort (or (nil? value) (and (string? value) (seq value) (not (str/includes? value "\u0000"))))
@@ -244,6 +244,8 @@
                             :responsesapi-client-metadata "responsesapiClientMetadata"
                             :collaboration-mode "collaborationMode"
                             :additional-context "additionalContext"
+                            :parent-turn-id "parentTurnId"
+                            :root-turn-id "rootTurnId"
                             :client-user-message-id "clientUserMessageId"
                             :turn-trigger "turnTrigger"
                             :runtime-workspace-roots "runtimeWorkspaceRoots"

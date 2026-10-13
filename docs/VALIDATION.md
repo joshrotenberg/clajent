@@ -2014,3 +2014,21 @@ each **475 tests / 9,726 assertions**, zero failures/errors. No unresolved failu
 native environment/path/remote test; latest05:27Z.
 19optional/2owned/6pending fields; earlier limits/failure records unchanged. Direct caller
 review only; no independent provider review or Due finding claim.
+
+
+## Managed parent/root attribution — checkpoint75
+
+Inspected native0.162.0 schema/start-only/core lineage and setter behavior plus pinned
+wrapper boundaries. Nullable exact independent strings, no derived IDs/pairing/ancestry
+proof; parent presence has native subagent admission semantics, not local authority.
+Six focused BBtests/79assertions and Python fixture compile pass. Optional synthetic
+root_turn_id config supplies distinct provider root in normal ack/terminal while default
+frames unchanged; tests confirm requested other-turn does not replace actual turn target,
+unrelated terminals ignored/foreign ownership rejected, current+legacy/null/empty/omission
+wire, independent fields, invalid admission, oversize release+reuse and encoding-close/
+no-write/stopped child. JVM existing nREPL narrow turn refresh/pure parent+null-root
+assertions passed without process reload. Full JVM/BB each **481 tests / 9,805 assertions**,
+zero failures/errors. No observed failures/
+paid/native lineage/delegation probe; latest native05:27Z.21optional/2owned/4pending fields,
+previous limits/failure records unchanged. Direct caller review only, no model review/Due
+finding claim. Synthetic raw roots do not establish native causal ancestry.

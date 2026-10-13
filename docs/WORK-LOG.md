@@ -2429,7 +2429,7 @@ parameter/approval/descendant/failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, seventy-fourth checkpoint
+## Completed checkpoint — October 13, 2026, seventy-fourth checkpoint
 
 On native-turn-options/priorfae9e62, added nullable :environments typed vector mapping.
 Supported plain entries require native environmentId/cwd strings with optional nullable
@@ -2468,21 +2468,55 @@ limitations unchanged; Actions quota exhausted/local checks remain merge gate.
 Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed, raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, seventy-fifth checkpoint
+
+On native-turn-options/prior3b4f75e, added nullable :parent-turn-id/:root-turn-id mapping
+using exact existing NUL-free string boundary, including empty/whitespace/non-UUID.
+Preserve omission/null/independent fields without deriving IDs/pairing/ancestry lookup.
+Source0.162.0 handler passes into on_start; metadata setters ignore blank values and
+store nonblank text, schema start-only descriptions retain own-root fallback/leave-user-
+direct-parent-unset intent. Native ThreadSpawn/Review admission paths can use parent
+presence, with separate client host gates. Requested attribution is not verified
+ancestry and does not grant local delegation authority or bypass caller policy.
+Completion continues matching actual acknowledged ID plus owned thread/connection.
+Audit21optional/2owned/4pending out of27; core/public/thread/Malli/controls unchanged.
+
+Read pinned Rust8af7cfb extras/Elixir5a886b5 exec boundary, native schema/start-only
+protocol/core turn-input/metadata setter source. Public release-tag turn-input sources
+fetched into ignored scratch; refs unchanged. Due caller policy read; direct caller
+work/no delegation/A-B/independent review/Due finding claim. No paid/native lineage/
+model/tool/delegation execution; latest batch remains05:27Z.
+
+Added optional synthetic case root_turn_id to normal acknowledgment/terminal, preserving
+default frames. Six focused BBtests/79assertions and Python fixture compile pass:
+exact field domains/presence/independent pairing, invalid pre-admission errors/aliases,
+actual combined/current+legacy/null/empty/omission wire, distinct provider-root versus
+requested other-turn, actual turn identity/unrelated terminal filtering/foreign ownership
+no-write, oversized attribution/lease+RPC release/reuse and responsive encoding-close/
+no-write/stopped child. No normalized verified ancestry fields synthesized; raw root
+terminal retained. Synthetic root is configured evidence, not provider echo/delivery
+proof. Existing JVM nREPL narrow turn refresh/pure parent+null-root assertions passed
+without process reload. Full JVM/BB each **481 tests / 9,805 assertions**, zero failures/
+errors. No observed failures. Prior native runtime/
+parameter/approval/descendant/failure limits remain explicit.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed with ignored raw/source traces excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :parent-turn-id/:root-turn-id -> parentTurnId/rootTurnId exact caller
-attribution strings after reading native on_start/core lineage handling. Preserve
-absent/null/empty/exact NUL-free text under declared schema; do not invent UUID/pairing
-requirements or silently derive IDs from names. Native description: parent attributes
-work on behalf of another turn, user-direct work leaves it unset; root uses known chain
-root when available, omitted new starts become own root, both ignored on steering.
-This mapping does not authorize delegation or prove parent/ancestry; observed root
-completion must still use actual matching native IDs and connection-owned thread.
-Inspect any source validation before deciding local conflicts. Fixture-test exact wire/
-current+legacy/omission/pre-admission/root identity/foreign completion/closure JVM/BB.
-Core/public/thread/Malli unchanged; no paid pure mapping or unrelated delegation.
-Remaining toolOutput/program/deprecated contracts and later gated locally validated
-structured-answer native probe stay separate.
+Add nullable deprecated :personality and :multi-agent-mode compatibility mappings after
+reading native handler/schema. Personality none/friendly/pragmatic exact strings;
+multiAgentMode explicitRequestOnly/proactive strings or exact plain {custom:string}
+object under version-aligned schema. Preserve null/absence/empty custom string/JSON
+literal data without translating to effort ultra, injecting instructions, claiming
+style change or authorizing/starting workers. Native descriptions say personality
+friendly/pragmatic no longer select style and multiAgentMode is ignored; verify actual
+handler consumption before documenting. Use client-supported subset for malformed/
+records/unknown custom fields, exact alias spellings only. Fixture-test domains/wire/
+current+legacy/omission/pre-admission/close guards JVM/BB, core/public/thread/Malli unchanged.
+No paid model/delegation activity for ignored-field mapping. Program/toolOutput input
+contracts and later gated locally validated structured-answer probe remain separate.
 
 ## Ordered backlog
 
