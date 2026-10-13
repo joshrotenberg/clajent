@@ -681,3 +681,121 @@ check exit0 emitted PATH-alias permission warning. No retry or alias mutation. T
 verifies that BB structured-final subset, not every setting's effect/JVM parity/approvals/
 descendants. Latest paid batch10:20Z; no unchanged repeat before about11:20Z. Other useful
 new parity groups remain separately bounded. Earlier native failures remain explicit.
+
+
+## Babashka steer counterpart and retained success evidence — October 13
+
+Steer group now retains available stage replies/snapshots/managed terminal projections
+and after-control side observations on success and failure under ignored work/live-runs.
+2048 observation guard, same waits and two-start/one-input bounds, no third start/retry/
+fallback. Explicit reuse start acknowledgment ID and native completed terminal required.
+Requested settings and reported thread config are separate; effective generation model/
+usage/cost remain unknown. Active-phase side draining is unchanged; not full wire capture.
+Synthetic7tests/65assertions plus full JVM/BB504/10126 pass (one initial test delimiter
+repair before execution; no acceptance failures). Both disabled entrypoints skip.
+
+One purposeful BB group at2026-10-13T10:32Z passed1test/22assertions: thread
+01a134d1-ab23-7081-afdb-ba72fbab886f, steered turn01a134d1-ad24-7810-8a3a-74e7ecf0fc18,
+matching request3 acknowledged after observed active partial, exact random-marker final
+completed root. Distinct reuse01a134d1-c683-7812-99d2-50470f865c75 acknowledged/completed
+on same thread, fixed marker, child stopped/cwd empty. Two starts/one steering input;
+not guaranteed billed-call count. Raw25records ignored
+work/live-runs/codex-steer-fea3d382-051a-4e6a-b798-53ebadd2d526.edn, never staged/uploaded.
+Reported thread gpt-6-astra/openai/low/never/readOnly network false/default tier and
+inherited reviewer auto_review. No request frame retained; incomplete capture does not
+prove reviewer inactivity or execution. Future steer plans now explicitly pin user,
+fixture checked after this run with no paid repeat. Native reviewer behavior remains
+unverified. Last native10:32Z; no unchanged steer repeat before about11:32Z. This closes
+BB text steer/effect/reuse parity; broader tools/approvals/parameters/descendants remain.
+See [native coverage matrix](NATIVE-COVERAGE.md) for other runtime gaps.
+
+
+## JVM interrupt counterpart and retained success evidence — October 13
+
+Interrupt group now saves available stage replies/snapshots/after-control side observations
+on success and failure under ignored work/live-runs.2048 observation guard plus bounded
+failure summaries; same10s setup/start/control,90s active/root/reuse and5s cleanup waits.
+Explicit user reviewer thread plan. Reuse requires its own start acknowledgment, matching
+ID and native completed terminal. No third start/retry/fallback on failed reuse or recorder
+limit. Synthetic10tests/76assertions and full JVM/BB507tests/10146assertions pass; no
+initial failures. Both disabled entrypoints skip; narrow existing JVM nREPL load/pin/gate
+pass without process reload. Active-phase side draining is unchanged, so this is available
+managed evidence rather than full wire capture.
+
+One purposeful JVM group at2026-10-13T10:45Z passed1test/22assertions: thread
+01a134de-4819-7911-9427-be6bf2102ac1, interrupted turn01a134de-49e5-7153-b249-eb6310b2b668,
+request3 written/native acknowledged/captured target matched after active partial.
+Matching projected/native interrupted root then distinct same-thread reuse
+01a134de-5aaf-7600-8bb9-cabc2a197667 acknowledged and completed with exact marker.
+Child closed/stopped, cwd empty; two explicit starts/one interrupt, no retry. Raw19records
+local ignored work/live-runs/codex-interrupt-b42ea0d9-d716-405c-bb74-34e9654843d6.edn.
+Native thread reply gpt-6-astra/openai/low/never/user/readOnly network false/default tier;
+no retained request frame. Reviewer user is requested/reported, not reviewer execution
+or native permission-effect validation. Effective generation model/usage/cost unknown.
+Version0.162.0 exit0 alias warning, no mutation/retry. This closes text interruption/reuse
+parity with prior BB group, not tool termination/full descendants/approvals/parameters.
+Latest native10:45Z; no unchanged interrupt repeat before about11:45Z. Earlier steer/
+structured windows and native failures stay separate; next JVM Claude recall/control.
+
+
+## JVM Claude recall counterpart and per-child success traces — October 13
+
+Continuation group now records success and failure with guarded2048 observations plus
+bounded failure/closure summaries. Per-child open/result/close stages and available side
+frames; local child-index is not a native turn ID. Retain requested settings/prompts,
+exposed init fields and raw terminal usage/modelUsage/total_cost_usd separately. Require
+root success/exact token/session/stopped child before resume and matching observed
+session/distinct positive child PIDs for completed aggregate. Launch failure, wrong
+identity/token, cleanup/timeout/recorder limit cannot start resume; no retry/third child.
+Existing90s root/5s cleanup, tools[]/dontAsk/safe-mode/strict-MCP/requested haiku/budget
+and intentional toy persistence limits unchanged. Managed projection is not full wire
+capture or broader history durability proof. Python fixture metadata extension leaves
+prior defaults unchanged. Synthetic8tests/56assertions and full JVM/BB511/10174 pass;
+one focused metadata expectation initially mismatched existing BigDecimal decoding,
+corrected expectation only. Both disabled entrypoints skip; JVM nREPL gate/prompt pass.
+
+One purposeful JVM group at2026-10-13T11:03Z passed1test/21assertions: observed requested
+session1bcb0f06-e0ad-4983-9a6a-fcdb824376ef both times; PIDs33596/34027 stopped/closed,
+root successes/index0/event-count2 each, exact random token recalled with second prompt
+omitting it, empty cwd. Two turns/no retry. Raw10records ignored
+work/live-runs/claude-continuation-26e76e55-909a-46a3-99f8-344e71be9703.edn. Init reports
+claude-haiku-5-5/dontAsk/2.1.296 for requested haiku. Native terminal usage/modelUsage/
+cost fields retained; reported totals0.00049565 and0.00064546, resumed modelUsage
+4 input/86 output versus resumed usage2 input/43 output. These counters have distinct
+reported scopes; do not sum across resume or infer billed invoice/effective identity.
+Native toy history intentionally remains, no manual auth/history reads/deletion. This
+closes immediate JVM recall parity with earlier BB subset, not durable/general persistence,
+tools/permissions/descendants. Latest native11:03Z; no unchanged recall repeat before
+about12:03Z. Next new JVM Claude control counterpart is a separately bounded group.
+
+
+## JVM Claude control counterpart and strict root settlement — October 13
+
+Updated control group retains success/failure opened/active/written/acknowledged/terminal/
+reuse/closed stages and available side observations.2048 guard plus bounded failure/
+closure summaries; same90s active/root/reuse,10s control,5s cleanup and no-retry bounds.
+Ack must match captured session/connection/local index and follow written status. Require
+scoped failed root type result/subtype error_during_execution/is_error true before reuse;
+natural success and unrelated error subtype fail without second turn. Reuse requires
+native root success/exact marker/same session+connection/next local index. No invented
+Codex interrupted status/native turn ID/cause code; this is controlled settlement evidence,
+not universal interruption causality or tool/descendant proof. Requested settings and
+reported init/raw terminal usage/modelUsage/cost fields remain distinct. Synthetic8tests/
+70assertions and full JVM/BB515/10214 pass, no initial failures. Both disabled entrypoints
+skip; Python compile/existing JVM nREPL narrow helper/gate pass without process reload.
+
+One purposeful JVM group at2026-10-13T11:19Z passed1test/22assertions: session
+6bf703db-7729-4b1d-8cfc-9479332cf215, PID59957, owned connection
+f85a6248-5e73-4e43-9b7b-115e87e7b0ae, active partial/index0, control
+50a46fb6-bc6c-44ab-842f-51fb6959ade0 written/correlated acknowledged, matching root
+failed/error_during_execution/is_error true, then same-connection/session completed
+exact marker at index1, child stopped/cwd empty. Two turns/one interrupt/no retry.
+Raw17records ignored work/live-runs/claude-control-8407a33e-5409-4ce5-8d97-659deb27e055.edn.
+Init reports claude-haiku-5-5/dontAsk/2.1.296 for requested haiku. Native error text is
+opaque EDE diagnostic with result_type=user/last_content_type=n/a/stop_reason=null, not
+interruption-cause enum. Error terminal reports zero usage/cost despite observed partial;
+no billing completeness/free activity claim. Reuse total_cost_usd0.0001396 and raw usage/
+modelUsage retained separately; no summed invoice or effective identity inference.
+Core controlled text settlement/reuse now has JVM/BB evidence. Latest native11:19Z;
+no unchanged control repeat before about12:19Z. Recall11:03Z has its own window; common
+contract mapping work requires no paid repeat. Remaining limitations in NATIVE-COVERAGE.

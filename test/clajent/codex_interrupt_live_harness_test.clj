@@ -13,14 +13,21 @@
 
 (def settings {"turn_cases" [{"mode" "controlled"} {"text" managed/marker}]
                "control_cases" [{"complete_after_ack" true}]})
+(def diagnostics (atom []))
+(use-fixtures :each (fn [test] (reset! diagnostics [])
+                      (try (test) (finally (doseq [file @diagnostics] (.delete (io/file file)))))))
 (defn exercise! [cwd timeout]
-  (interrupt/exercise! {:binary peer/binary :cwd cwd} (managed/thread-options cwd) timeout))
+  (let [r (interrupt/exercise! {:binary peer/binary :cwd cwd} (interrupt/thread-options cwd) timeout)]
+    (when-let [file (:diagnostic-file r)] (swap! diagnostics conj file)) r))
 
 (deftest exact-gate-never-launches
   (with-redefs [live/live-enabled? (constantly false)
                 connection/open! (fn [_] (throw (AssertionError. "Must not launch")))]
     (doseq [f [interrupt/run-smoke! #(exercise! "/tmp" 1000)]]
       (is (= :live-tests-disabled (try (f) (catch clojure.lang.ExceptionInfo e (:kind (ex-data e)))))))))
+
+(deftest explicit-reviewer-plan
+  (is (= "user" (:approvals-reviewer (interrupt/thread-options "/tmp")))))
 
 (deftest native-shaped-interrupted-terminal-and-new-turn-reuse
   (with-redefs [live/live-enabled? (constantly true)]
@@ -41,6 +48,16 @@
             (is (true? (:reuse-marker-ok? r)))
             (is (true? (:reuse-thread-matched? r)))
             (is (true? (:reuse-distinct-turn? r)))
+            (is (= :started (:reuse-started-status r)))
+            (is (true? (:reuse-start-matched? r)))
+            (is (= "completed" (:reuse-native-status r)))
+            (is (= "effective-fixture-model" (get-in r [:observed-thread-settings "model"])))
+            (is (= :unknown (:effective-model r)))
+            (let [saved (edn/read-string (slurp (:diagnostic-file r)))]
+              (is (= (:requested-thread-settings r) (get-in saved [:report :requested-thread-settings])))
+              (is (some #(= :acknowledged (:status %)) (:trace saved)))
+              (is (= [:interrupted :completed]
+                     (mapv :status (filter #(#{:interrupted :completed} (:status %)) (:trace saved))))))
             (is (= {"threadId" (:thread-id r) "turnId" (:turn-id r)} wire))
             (is (= ["turn/start" "turn/interrupt" "turn/start"] (steer-fixture/control-methods cwd)))
             (is (= :closed (:closed-phase r)))
@@ -117,3 +134,28 @@
           (is (= ["turn/start" "turn/interrupt" "turn/start"] (steer-fixture/control-methods cwd)))
           (is (false? (:child-alive? r)))
           (finally (.delete file)))))))
+
+
+(deftest failed-reuse-keeps-interrupted-evidence-without-third-start
+  (with-redefs [live/live-enabled? (constantly true)]
+    (fixture/with-fixture [cwd (assoc-in settings ["turn_cases" 1 "status"] "failed")]
+      (let [r (exercise! cwd 2000)]
+        (is (= :failed (:status r)))
+        (is (= :interrupted (:terminal-status r)))
+        (is (= "failed" (:reuse-native-status r)))
+        (is (= ["turn/start" "turn/interrupt" "turn/start"] (steer-fixture/control-methods cwd)))
+        (is (false? (:child-alive? r)))))))
+
+(deftest bounded-observation-overflow-fails-without-reuse
+  (with-redefs [live/live-enabled? (constantly true)]
+    (fixture/with-fixture [cwd (assoc settings "control_cases" [{}])]
+      (with-redefs [turn/next-message! (fn [& _] {:type :notification :method "fixture/side" :params nil})]
+        (let [r (exercise! cwd 2000)
+              saved (edn/read-string (slurp (:diagnostic-file r)))]
+          (is (= :failed (:status r)))
+          (is (= :trace-limit (get-in r [:error :reason])))
+          (is (= :capacity (get-in r [:error :kind])))
+          (is (= ["turn/start" "turn/interrupt"] (steer-fixture/control-methods cwd)))
+          ;;2048 guarded records plus bounded failure snapshot/exception summaries.
+          (is (<= (count (:trace saved)) 2050))
+          (is (false? (:child-alive? r))))))))

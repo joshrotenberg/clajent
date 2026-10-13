@@ -17,59 +17,95 @@
 (defn options [cwd id]
   (assoc (managed/claude-options cwd id) :no-session-persistence false))
 
-(defn- await-turn! [op timeout]
+(defn- retain! [trace value]
+  (when (>= (count @trace) 2048)
+    (throw (ex-info "Continuation observation limit" {:kind :capacity :reason :trace-limit})))
+  (swap! trace conj value))
+(defn- observe-side! [op trace index observed-init]
+  (when-let [frame (turn/next-message! op 0)]
+    (retain! trace {:stage :side :child-index index :frame frame})
+    (let [native (:native frame)]
+      (when (and (= "system" (get native "type")) (= "init" (get native "subtype"))
+                 (nil? (get native "parent_tool_use_id")))
+        (reset! observed-init (select-keys native ["session_id" "model" "permissionMode" "claude_code_version"]))))))
+(defn- await-turn! [op timeout trace index observed-init]
   (let [deadline (+ (System/nanoTime) (* timeout 1000000))]
     (loop []
-      (dotimes [_ 64] (turn/next-message! op 0))
+      (dotimes [_ 64] (observe-side! op trace index observed-init))
       (let [r (deref (:result op) 20 ::waiting)]
-        (cond (not= ::waiting r) r
-              (>= (System/nanoTime) deadline)
-              (throw (ex-info "Continuation wait expired" {:kind :harness-timeout}))
-              :else (recur))))))
+        (cond
+          (not= ::waiting r) (do (dotimes [_ 64] (observe-side! op trace index observed-init)) r)
+          (>= (System/nanoTime) deadline) (throw (ex-info "Continuation wait expired" {:kind :harness-timeout}))
+          :else (recur))))))
 
-(defn- one-turn! [settings prompt token timeout trace]
-  (let [conn (claude/open! settings) report (atom {}) closed (atom nil)]
+(defn- one-turn! [settings prompt token timeout trace index]
+  (let [conn (atom nil) op (atom nil) report (atom {}) observed-init (atom {})
+        closed (atom {:phase :not-opened :alive? false})]
     (try
-      (let [r (await-turn! (turn/start! conn prompt) timeout)
+      (let [c (claude/open! settings)
+            _ (reset! conn c)
+            _ (retain! trace {:stage :opened :child-index index :requested-settings settings
+                              :prompt prompt :pid (:pid (claude/snapshot c))})
+            active (turn/start! c prompt)
+            _ (reset! op active)
+            r (await-turn! active timeout trace index observed-init)
             expected (or (:session-id settings) (:resume settings))
-            observed (get-in r [:session :id])]
-        (swap! trace conj r)
+            observed (get-in r [:session :id])
+            terminal (get-in r [:native :terminal])
+            success? (and (= "result" (get terminal "type")) (= "success" (get terminal "subtype"))
+                          (false? (get terminal "is_error")) (nil? (get terminal "parent_tool_use_id")))]
+        (retain! trace {:stage :result :child-index index :result r})
         (reset! report {:status (:status r) :token-ok? (= token (str/trim (or (:text r) "")))
-                        :session-id observed :turn-index (:turn-index r)
-                        :requested-id-matched? (boolean (and (string? observed)
+                        :session-id observed :turn-index (:turn-index r) :root-success? (boolean success?)
+                        :requested-settings settings :observed-init @observed-init
+                        :reported-terminal-metadata (select-keys terminal ["usage" "modelUsage" "total_cost_usd"])
+                        :effective-generation-model :unknown
+                        :requested-id-matched? (boolean (and (string? expected) (string? observed)
                                                             (.equalsIgnoreCase ^String expected ^String observed)))
                         :event-count (get-in r [:native :event-count])
                         :error (select-keys (:error r) [:kind :reason])}))
       (catch Throwable t
-        (swap! trace conj {:exception (.getName (class t)) :data (ex-data t)})
-        (reset! report {:status :failed :error (select-keys (ex-data t) [:kind :reason])}))
+        (swap! trace conj {:stage :failure :child-index index :exception (.getName (class t)) :data (ex-data t)
+                          :turn-snapshot (when-let [active @op] (turn/snapshot active))
+                          :settled-result (when (and @op (realized? (:result @op))) @(:result @op))})
+        (reset! report {:status :failed :requested-settings settings :observed-init @observed-init
+                        :error (select-keys (ex-data t) [:kind :reason])}))
       (finally
-        (claude/close! conn)
-        (reset! closed (deref (:done conn) 5000 {:phase :cleanup-timeout :alive? true}))))
-    (assoc @report :pid (:pid (claude/snapshot conn))
+        (when-let [c @conn]
+          (claude/close! c)
+          (reset! closed (deref (:done c) 5000 {:phase :cleanup-timeout :alive? true})))
+        ;; Bounded closure summary survives observation overflow; no extra native action.
+        (swap! trace conj {:stage :closed :child-index index :closed @closed})))
+    (assoc @report :pid (when-let [c @conn] (:pid (claude/snapshot c)))
            :closed-phase (:phase @closed) :child-alive? (:alive? @closed))))
 
 (defn- passed? [r]
-  (and (= :completed (:status r)) (:token-ok? r) (:requested-id-matched? r)
+  (and (= :completed (:status r)) (:root-success? r) (:token-ok? r) (:requested-id-matched? r)
        (= :closed (:closed-phase r)) (false? (:child-alive? r))))
+(defn- same-session? [first-turn second-turn]
+  (let [a (:session-id first-turn) b (:session-id second-turn)]
+    (boolean (and (string? a) (string? b) (.equalsIgnoreCase ^String a ^String b)))))
+(defn- distinct-pids? [first-turn second-turn]
+  (let [a (:pid first-turn) b (:pid second-turn)]
+    (boolean (and (integer? a) (pos? a) (integer? b) (pos? b) (not= a b)))))
 
 (defn exercise! [settings token timeout]
   (managed/require-live!)
   (let [trace (atom [])
-        first-turn (one-turn! settings (seed-prompt token) token timeout trace)
-        ;; Do not open the resume process until the first result AND cleanup pass.
+        first-turn (one-turn! settings (seed-prompt token) token timeout trace 0)
+        ;; Never resume until first result, exact identity/token and cleanup pass.
         second-turn (when (passed? first-turn)
                       (one-turn! (-> settings (dissoc :session-id) (assoc :resume (:session-id settings)))
-                                 recall-prompt token timeout trace))
-        report {:provider :claude :status (if (and second-turn (passed? second-turn)) :completed :failed)
+                                 recall-prompt token timeout trace 1))
+        same? (same-session? first-turn second-turn) distinct? (distinct-pids? first-turn second-turn)
+        report {:provider :claude
+                :status (if (and second-turn (passed? second-turn) same? distinct?) :completed :failed)
                 :turns (cond-> [first-turn] second-turn (conj second-turn))
-                :resume-attempted? (boolean second-turn)
-                :distinct-children? (boolean (and second-turn (not= (:pid first-turn) (:pid second-turn))))}]
-    (if (= :completed (:status report)) report
-        (let [file (io/file "work/live-runs" (str "claude-continuation-" (java.util.UUID/randomUUID) ".edn"))]
-          (.mkdirs (.getParentFile file))
-          (spit file (pr-str {:report report :trace @trace}))
-          (assoc report :diagnostic-file (.getCanonicalPath file))))))
+                :resume-attempted? (boolean second-turn) :same-session? same? :distinct-children? distinct?}
+        file (io/file "work/live-runs" (str "claude-continuation-" (java.util.UUID/randomUUID) ".edn"))]
+    (.mkdirs (.getParentFile file))
+    (spit file (pr-str {:report report :trace @trace}))
+    (assoc report :diagnostic-file (.getCanonicalPath file))))
 
 (defn run-smoke! []
   (managed/require-live!)

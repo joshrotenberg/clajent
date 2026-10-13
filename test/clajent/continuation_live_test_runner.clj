@@ -10,11 +10,13 @@
       (is (= :completed (:status r)))
       (is (true? (:resume-attempted? r)))
       (is (true? (:distinct-children? r)))
+      (is (true? (:same-session? r)))
       (is (empty? (:unexpected-files r)))
       (is (= 2 (count (:turns r))))
       (is (= 1 (count (set (map :session-id (:turns r))))))
       (doseq [turn (:turns r)]
         (is (= :completed (:status turn)))
+        (is (true? (:root-success? turn)))
         (is (true? (:token-ok? turn)))
         (is (true? (:requested-id-matched? turn)))
         (is (= :closed (:closed-phase turn)))

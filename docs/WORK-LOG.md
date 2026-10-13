@@ -2610,7 +2610,7 @@ runtime/parameter/approval/descendant/failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, seventy-ninth checkpoint
+## Completed checkpoint — October 13, 2026, seventy-ninth checkpoint
 
 On native-turn-options/priorfa815e7, added separately gated managed structured-answer
 support/runner and five default synthetic harness tests. One owned ephemeral fresh
@@ -2655,26 +2655,220 @@ reported model/provider/approval/sandbox map, without changing production or nat
 acceptance. Final full JVM/BB each **503 tests / 10,107 assertions**, zero failures/errors.
 Due caller policy read; direct caller implementation. Independent provider review/A-B/
 Due execution not performed or claimed. No Due finding invented from native evidence.
-Local checks are the merge gate, Actions quota unchanged. Save/private push checkpoint,
-then coherent text-options milestone merge commit/private main push; prepare next branch
-native-runtime-parity. Earlier failed idle-selected assumption and unexplained initial
+Local checks are the merge gate, Actions quota unchanged. Checkpoint609a2b9 privately pushed; native-turn-options merged with --no-ff as4207b99
+and private main pushed. Merged tree exactly matches the tested checkpoint. Active
+next branch native-runtime-parity is created/tracked/pushed from4207b99. Earlier failed idle-selected assumption and unexplained initial
 one-shot Codex failure remain documented, not relabeled success. Docs/source bundle
 refreshed; raw/source scratch excluded.
 
+## Completed checkpoint — October 13, 2026, eightieth checkpoint
+
+On native-runtime-parity/prior703c30c, hardened Codex steer live evidence before the
+BB counterpart. Save available stages/managed side observations on success as well as
+failure; retain requested thread settings and separately reported native thread settings.
+Preserve start/active/control/terminal/reuse acknowledgments separately, explicit reuse
+ack-ID match/native completed status, and catch snapshots/settled results on early
+failure.2048 observation guard/10s setup/control/90s active-root-reuse/5s cleanup bounds;
+no retry, new-turn steering fallback or third start. Shared await-active! drains before
+its snapshot as before, so the recording is not full wire capture. Public runner/core/
+thread/Malli/process API unchanged.
+
+Baseline BB steer6tests/46assertions and JVM full503/10107 passed. New test source first
+had one missing closing delimiter, repaired before execution/native calls. Expanded
+BB steer7tests/64assertions passed success evidence/requested-versus-observed config/
+exact reuse IDs plus wrong/failed reuse/no third start; full JVM/BB504/10125 passed.
+Both disabled steer entrypoints skip. Existing JVM nREPL helper reload/gate/marker checks
+passed without process namespace reload. Version0.162.0 exit0 again warned PATH-alias
+creation denied; no alias mutation or retry.
+
+One purposeful BB native batch at2026-10-13T10:32Z passed1test/22assertions. Owned thread
+01a134d1-ab23-7081-afdb-ba72fbab886f, active partial on turn
+01a134d1-ad24-7810-8a3a-74e7ecf0fc18, steer request3 written/native acknowledged/matching
+expected ID. Matching root completed with exact newly supplied random marker; distinct
+reuse01a134d1-c683-7812-99d2-50470f865c75 start acknowledgment/final completed marker on
+same thread. Child closed/stopped, cwd empty. Two explicit starts/one steering input;
+input can cause additional model generation, so this is not a billed-call ceiling.
+Raw25 available records stay ignored at
+work/live-runs/codex-steer-fea3d382-051a-4e6a-b798-53ebadd2d526.edn, never stage/upload.
+Reports thread model gpt-6-astra/provider openai/low effort/never/readOnly networkAccess
+false/default tier, but inherited approvalsReviewer auto_review. No request frame was
+retained; incomplete wire/active-phase draining prevents a reviewer-execution claim.
+Effective generation model/usage/cost unknown. This establishes BB steer/effect/reuse
+parity with the prior JVM subset, not tool/approval/descendant/full-setting effects.
+
+After the paid run, added steer thread-options factory pinning reviewer user for future
+runs and a fixture-only plan assertion; no paid repetition/native reviewer validation
+claim. Final JVM/BB each **504 tests / 10,126 assertions**, zero failures/errors. Narrow
+JVM nREPL pin assertion passed without provider launch. Added NATIVE-COVERAGE.md matrix
+for verified runtime subsets and open boundaries. Due caller policy read; direct caller
+work, no delegation/A-B/independent provider review or invented Due findings. Latest
+native10:32Z; no unchanged steer repeat before about11:32Z (structured10:20Z before11:20Z).
+Private checkpoint push on native-runtime-parity; milestone remains open for core parity
+checks. Local checks gate merges, no Actions usage. Earlier native failures unchanged.
+Docs/reference/source bundle refreshed, raw/source scratch excluded.
+
+## Completed checkpoint — October 13, 2026, eighty-first checkpoint
+
+On native-runtime-parity/priorde447a6, hardened the existing Codex interrupt live
+harness with success/failure stage retention, bounded after-control side observations,
+requested/reported thread settings and explicit reviewer-user factory. Reuse now has
+its own start acknowledgment/native completed status and exact ack/result ID checks;
+catch tracks the currently active reuse operation. No root reuse after acknowledgment
+alone, completed/failed terminal, early completion, RPC rejection, timeout or recorder
+overflow; no fallback/retry/third start. Shared active wait/public/core/thread/process/
+Malli APIs unchanged. Available trace guard2048 plus bounded failure summaries,10s setup/
+control/start,90s active-root-reuse,5s cleanup. Active-phase draining/managed projection
+remain partial observation, not full wire capture or tool/descendant interruption proof.
+
+Expanded synthetic10tests/76assertions passed gate/reviewer plan, success requested/
+reported config and stage retention, acknowledged interrupted versus completed/failed
+roots, exact reuse acknowledgment/completion, failed reuse/no third start and injected
+observation overflow with bounded2050-record failure artifact/stopped child. Final JVM/
+BB each **507 tests / 10,146 assertions**, zero failures/errors. No initial failures.
+Both disabled entrypoints skip. Existing JVM nREPL narrow helper load/reviewer pin/gate
+assertions passed without process namespace reload. Read-only version0.162.0 exit0
+emitted existing PATH-alias permission warning; no alias mutation or retry.
+
+One purposeful authorized JVM native batch at2026-10-13T10:45Z passed1test/22assertions:
+owned thread01a134de-4819-7911-9427-be6bf2102ac1, active partial on
+turn01a134de-49e5-7153-b249-eb6310b2b668, interrupt request3 written/correlated acknowledged,
+matching projected/native interrupted terminal. Same-thread distinct reuse
+01a134de-5aaf-7600-8bb9-cabc2a197667 acknowledged then matching completed exact marker.
+Child closed/stopped, disposable cwd empty. Two explicit starts/one interrupt, no retry.
+Raw19 available records local ignored
+work/live-runs/codex-interrupt-b42ea0d9-d716-405c-bb74-34e9654843d6.edn, never stage/upload.
+Thread reply reports gpt-6-astra/openai/low/never/user/readOnly networkAccess false/default
+tier. Reviewer user is requested and reported, not a test of reviewer execution or
+permission grants. No retained request frame; incomplete capture prevents global tool/
+reviewer inactivity claims. Effective generation model/usage/cost unknown. Closes JVM
+text interruption/reuse parity with prior BB subset, not native tool/descendant effects.
+
+Due caller policy read; direct caller work, no Due delegation/A-B/independent provider
+review or invented Due finding. Native coverage matrix updated. Verified checkpoint/
+private push on native-runtime-parity, milestone remains open for JVM Claude continuation/
+control counterparts. Local checks gate merges, Actions quota unchanged. Original failed
+idle-selected queue assumption and unexplained initial one-shot Codex failure remain
+explicit. Latest native10:45Z, no unchanged interrupt repeat before about11:45Z; prior
+steer10:32Z and structured10:20Z retain their own windows. Docs/reference/source bundle
+refreshed, raw/source scratch excluded.
+
+## Completed checkpoint — October 13, 2026, eighty-second checkpoint
+
+On native-runtime-parity/prior88d4fa0, hardened Claude continuation live evidence and
+acceptance. Save success/failure per-child open/result/close stages, requested settings/
+actual prompt, bounded side frames and exposed root init/terminal metadata. Child-index
+is local trace annotation, not a native turn ID. Require root success type/subtype/error
+facts as well as exact token/session ID/cleanup before resume; overall completion also
+requires matching observed session and distinct positive integer child PIDs. Launch
+errors are captured with not-opened cleanup fact, and no resume follows launch, result,
+identity, token, cleanup or observation-limit failure. No retry/fallback/third child.
+2048 guarded observations plus bounded failure/closure summaries,90s root/5s cleanup;
+managed projection is not a full wire recording or descendant/durable-history proof.
+Public/core/process/session APIs and optional Malli unchanged.
+
+Expanded BB7tests/51assertions and intermediate full JVM/BB510/10169 passed stage
+retention, exact session/PIDs, launch failure/no resume, identical reported PID rejection
+and overflow/stopped first child. Added explicit fixture init/result metadata extension
+(defaults unchanged) to distinguish requested-model from reported-model/usage/cost.
+First focused BB8/56 had1failure because expectation used Double0.125 while existing
+strict JSON decoder returns BigDecimal0.125M. Corrected only expected literal; no
+coercion/parser change. Final focused BB8/56 and full JVM/BB each **511 tests / 10,174
+assertions**, zero failures/errors. Python compile/disabled entrypoints/existing JVM
+nREPL narrow helper/gate/prompt-separation assertions pass without process reload.
+Read-only Claude version2.1.296 exit0. One ad-hoc trace inspection passed a string to
+re-find; corrected to a compiled regex without provider activity.
+
+One purposeful authorized JVM native batch at2026-10-13T11:03Z passed1test/21assertions:
+requested/observed session1bcb0f06-e0ad-4983-9a6a-fcdb824376ef on both children,
+PIDs33596/34027, turn-index0/event-count2 each, root successes/exact random token recall.
+Recorded second prompt omits first token; first child closed/stopped before resume;
+both children closed/stopped, cwd empty. Two turns/no retry. Raw10 available records
+local ignored work/live-runs/claude-continuation-26e76e55-909a-46a3-99f8-344e71be9703.edn,
+never stage/upload. Requested haiku; init reports claude-haiku-5-5/dontAsk/2.1.296 on both.
+Raw terminal usage/modelUsage/total_cost_usd retained with exact numeric types. Reported
+cost fields0.00049565 then0.00064546; resumed modelUsage shows aggregate4 input/86 output
+while resumed usage is2 input/43 output. Do not sum counters/costs across resume or claim
+invoice/billing equivalence; effective generation identity/normalized usage remain
+unknown. Native toy history intentionally persists; no manual history/auth reads or
+deletes. This closes immediate JVM recall parity with BB, not broad durability/permissions/
+queue/steer/descendant behavior.
+
+Due caller policy read/direct caller work; no delegation/A-B/independent provider review
+or invented Due finding. Coverage matrix updated. Verified checkpoint/private push on
+native-runtime-parity; milestone remains open for JVM Claude interrupt/settlement/reuse.
+Local checks gate merge, no Actions quota usage. Original idle-selected failure and
+unexplained initial one-shot Codex failure unchanged. Latest native11:03Z, no unchanged
+continuation repeat before about12:03Z; prior native group windows remain separate.
+Docs/reference/source bundle refreshed; raw/source scratch excluded.
+
+## Current checkpoint — October 13, 2026, eighty-third checkpoint
+
+On native-runtime-parity/prior358cae5, hardened Claude control acceptance and retained
+success/failure evidence. The older harness admitted any scoped terminal after an ack;
+now require written/correlated captured session/connection/local-index acknowledgment,
+then scoped root failed/error_during_execution/is_error=true with no child marker before
+reuse. Natural success and other native error subtypes cannot pass this bounded probe.
+Reuse requires native root success/exact marker/same observed session+connection/next
+local index. Claude has no Codex-style interrupted status/expected-turn ID; local index
+is managed evidence, not native echo or general causal interruption proof. Save opened/
+active/written/ack/terminal/reuse/closed stages and available side frames, requested
+settings/exposed init/raw terminal metadata; current-operation catch snapshots cover early
+failures. Launch failure and2048-record overflow (plus bounded failure/closure summaries)
+prevent reuse. No retry/fallback/third turn. Existing90s active-root-reuse/10s control/
+5s cleanup, haiku/safe/dontAsk/tools[]/strict-MCP/budget settings unchanged. Public/core/
+process/session APIs and optional Malli unchanged.
+
+Expanded BB6tests/59assertions and intermediate full JVM/BB513/10203 passed. Added launch
+failure and wrong reuse marker/no third turn cases; final BB8tests/70assertions and
+full JVM/BB each **515 tests / 10,214 assertions**, zero failures/errors. No initial
+failures. Fixture optional controlled_terminal extension preserves default behavior.
+Python compile/disabled entrypoints/existing JVM nREPL narrow helper/gate checks passed
+without process namespace reload. Read-only Claude version2.1.296 exit0.
+
+One purposeful authorized JVM native batch at2026-10-13T11:19Z passed1test/22assertions:
+observed requested session6bf703db-7729-4b1d-8cfc-9479332cf215, connection
+f85a6248-5e73-4e43-9b7b-115e87e7b0ae/PID59957, active partial at local index0,
+control50a46fb6-bc6c-44ab-842f-51fb6959ade0 written/acknowledged/captured target matched.
+Matching root failed/error_during_execution/is_error=true, then exact completed marker
+at index1 on same connection/session. Child closed/stopped, cwd empty; two turns/one
+interrupt/no retry. Raw17 available records local ignored
+work/live-runs/claude-control-8407a33e-5409-4ce5-8d97-659deb27e055.edn, never stage/upload.
+Requested haiku; init reports claude-haiku-5-5/dontAsk/version2.1.296. Error diagnostic
+is opaque ([ede_diagnostic] result_type=user/last_content_type=n/a/stop_reason=null),
+not a dedicated native interruption-cause code. Controlled ordering/settlement/reuse
+passed; do not relabel raw failed status to interrupted. Interrupted root reports zero
+usage/cost despite observed partial, so no free-generation/billing completeness claim.
+Reuse reported total_cost_usd0.0001396 and raw usage/modelUsage retained separately;
+effective generation identity/normalized usage/invoice accounting remain unknown.
+
+Core scoped native text-control/recall baseline now has JVM/BB evidence; remaining queue
+runtime/full parameter effects/native approvals/descendants/structured-JVM/toolOutput
+limits remain explicit in coverage matrix. Due policy read/direct caller work; no Due
+delegation/A-B/independent provider review or invented finding. Local checks gate merge,
+Actions quota unchanged. Save/private push checkpoint, coherent native-runtime-parity
+merge commit/private main push, then prepare unified-session-contracts. Earlier failed
+idle-selected queue assumption and unexplained initial one-shot Codex failure retained.
+Latest native11:19Z; no unchanged Claude control repeat before about12:19Z or recall
+before12:03Z. Docs/reference/source bundle refreshed; raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Close a bounded native runtime-parity gap: run the existing separately gated Babashka
-Codex steer/observed nonce effect/same-thread new-turn reuse group after reviewing its
-bounds and most recent batch. At most two explicit starts/one steering input, no retry/
-replacement fallback, retain acknowledgment separate from matching completed final effect.
-Current JVM steer and BB interrupt evidence do not establish BB steer parity. Preserve
-low/read-only/never/no-delegation settings and honest effective-model/accounting limits;
-standing authorization covers the runner test, not unrelated delegation. Do not repeat
-the unchanged structured group within about an hour of10:20Z. Then address JVM interrupt
-or Claude continuation/control parity as separate useful groups; keep native approvals/
-descendants/parameter effects and toolOutput alternate-input contracts explicit before
-unified interface promotion. Shared API/optional Malli unchanged. Update work log, checks,
-Git state and source bundle each interval.
+Start the unified interface with one pure managed-session request contract slice.
+Inspect current core one-shot request/result contracts, both owned native transports
+and Due src/request.rs/src/contracts.rs at a recorded source commit/dirty state as a
+read-only reference (not delegation/runtime compatibility authority). Define a minimal
+closed common opening-request envelope, explicit provider/transport capability boundary
+and provider-native option ownership; retain exact absence/null/false/native extension
+semantics via existing typed authorities. Implement/check one side-effect-free plan/
+validation slice on JVM/BB with no process launch/write/paid calls. Follow DATA-CONTRACTS
+optional Malli pilot and Spec-compatible checker/semantic-state rules; prove envelope
+shape/explainer compatibility before adding a production dependency or parallel validators.
+Keep existing public one-shot start!/run!/cancel! unchanged; host termination and native
+interrupt remain different operations, receipts never imply terminal completion. Do not
+invent universal Claude steering/queue support, native submission echo, ancestry or
+permission authority. Preserve raw fields in designated open containers and indexed
+bounded errors. Tests must prove invalid requests do not launch or touch provider
+state. Keep future application ideas for user direction. No need repeat paid baseline.
 
 ## Ordered backlog
 
