@@ -1648,3 +1648,33 @@ Paid native selected-start group remains failing/unverified; keep queue branch u
 Source docs/ZIP/checkpoint on native-codex-queues (base29237d9) saved privately. Next
 bounded handler/notification investigation, no unchanged paid repeat before05:25Z.
 Earlier one-shot Codex failure remains unclassified. No Actions use/public publication.
+
+
+## Native automatic idle queue-consumption observation — October 12, 2026
+
+Version-aligned release source explains queue/add waking idle loaded thread and deleting
+submission upon successful automatic start; previous guessed handler paths404 were
+resolved using tag directory/tree index, not treated as missing release. Tagrust-v0.162.0/
+treec1382380de69521303b416720a52f42d51af6248; actual CLI0.162.0. Official OpenAI docs
+cover general lifecycle only; experimental source references in LIVE-TESTS.md. No
+source/binary identity beyond version alignment is claimed; earlier dropped events
+cannot be reconstructed. No Due delegation/comparison/independent provider review.
+
+Separate exact-opt-in fresh-owned-thread observation harness, one queued toy marker,
+no explicit start/steer/replacement, pre-ack event retention and local message lease,
+matching-thread start/same-turn final/completed marker then empty queue. Bounded waits/
+frame count/cleanup, persistent native toy history permitted, raw traces local-only even
+on success. Fixture automatic modes default-preserving;4tests/28assertions cover wrong
+marker, missing start, foreign thread, receipt-only timeout and retained success events.
+Final JVM/BB **406 tests / 8,587 assertions**, zero failures/errors; both opt-out entrypoints
+skip, existing JVM nREPL load/gate pass without process reset. No test failures.
+
+One new BB native04:44Z passed1test/12assertions, receipt/unsolicited start/scoped exact
+marker completion/post-terminal empty queue/stopped child/empty cwd. Curated IDs in
+LIVE-TESTS.md; raw trace ignored/local, model/usage/cost unprojected. Native subset is BB
+idle auto-consumption, not JVM parity or mid-turn/selected start/mutations/approvals/
+descendants. Earlier explicit-idle probe still fails its pre-start listing assumption;
+ephemeral rejection remains a native restriction and one-shot Codex failure unexplained.
+Commit/private push on native-codex-queues, milestone active/unmerged; docs/source ZIP
+refreshed. Next mid-turn queue/interrupt/remaining-item selected-start probe, no unchanged
+native repeat before05:44Z; no Actions usage or public publication.

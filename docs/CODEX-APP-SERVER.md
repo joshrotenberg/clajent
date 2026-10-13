@@ -8,7 +8,10 @@ acknowledgment, exact steered final marker and same-thread/new-turn reuse. A Bab
 native interrupt probe now passes acknowledgment, matching interrupted terminal and
 new-turn reuse. Approval actions and queue completion remain unverified live. A JVM queue probe
 observed ephemeral-thread rejection, then a non-ephemeral receipt followed by an empty
-listing before explicit start. That group is still failing; see LIVE-TESTS.md. Installed
+listing before explicit start. Version-aligned source explains automatic idle dispatch,
+and a separate BB observation probe now passes unsolicited start/scoped marker completion/
+post-terminal empty queue without start RPC. Prior selected-idle group remains failing;
+see LIVE-TESTS.md. Installed
 0.162.0 schemas and Rust wrapper guide broader mappings; see LIVE-TESTS.md.
 
 ## Owned connection and request outcomes
@@ -475,3 +478,18 @@ fixture's complete-permutation rule is a synthetic test rule, not a native contr
 or local wrapper restriction. Live reorder/delivery behavior remains unverified.
 All six installed queue methods now have internal typed mappings for the supported
 text-input subset; full structured inputs and native provider validation remain.
+
+
+## Native idle queue automatic dispatch
+
+Version-aligned0.162.0 queue service enqueue wakes loaded idle threads; idle dispatch
+starts the next item and removes it when starting succeeds. A receipt may already be
+absent from listing by the time it is read. Explicit selected start requires a remaining
+queued item and idle thread; it is not a required step for automatic dispatch. Interrupted
+idle lifecycle does not automatically dispatch, which remains the next native probe.
+A separate BB test now observes unsolicited matching-thread start, matching-turn final
+marker/completed terminal and post-terminal empty queue on one fresh owned thread/sole
+input, without explicit start/steer/replacement. It retains raw trace locally. This is
+scoped native test evidence, not a public automatic-turn adoption/correlation API or
+submission-ID echo guarantee. Prior failed selected-idle sequence stays documented;
+source links and exact limits/outcomes are in LIVE-TESTS.md.

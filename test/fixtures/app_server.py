@@ -117,6 +117,17 @@ for line in sys.stdin:
         result = case.get("reply", {"queuedSubmission": submission, "extra": {"kept": True}})
         emit({"method": "thread/queue/changed", "params": {"threadId": frame["params"]["threadId"]}})
         emit({"id": frame["id"], "result": result})
+        if case.get("mode") in ["auto-complete", "auto-missing-start", "auto-wrong-thread"]:
+            tid = frame["params"]["threadId"]
+            queued_submissions[tid] = []
+            observed_tid = "019b1e96-6935-7a02-a61e-325504b0b833" if case.get("mode") == "auto-wrong-thread" else tid
+            if case.get("mode") != "auto-missing-start":
+                emit({"method": "turn/started", "params": {"threadId": observed_tid,
+                      "turn": {"id": "automatic-1", "status": "inProgress", "items": []}}})
+            emit({"method": "item/completed", "params": {"threadId": observed_tid, "turnId": "automatic-1",
+                  "item": {"type": "agentMessage", "id": "auto-answer", "phase": "final_answer", "text": case.get("text", "auto")}}})
+            emit({"method": "turn/completed", "params": {"threadId": observed_tid,
+                  "turn": {"id": "automatic-1", "status": "completed", "items": []}}})
     elif method == "thread/queue/list":
         cases = config.get("queue_list_cases", [{}])
         case = cases[min(queue_list_count, len(cases) - 1)]

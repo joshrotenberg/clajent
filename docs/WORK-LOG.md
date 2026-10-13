@@ -1831,7 +1831,7 @@ usage; local checks remain the merge gate. Docs/source bundle refreshed; shared 
 JVM/BB API preserved, unified facade not promoted yet. Remaining runtime coverage and
 experimental boundaries are explicit rather than implied by a milestone merge.
 
-## Current checkpoint — October 12, 2026, fifty-eighth checkpoint
+## Completed checkpoint — October 12, 2026, fifty-eighth checkpoint
 
 On native-codex-queues (base/main29237d9; prior control checkpoint3f0e336), added a
 separate exact-opt-in idle queue-consumption probe. One fresh owned thread/submission,
@@ -1878,19 +1878,66 @@ Most recent native04:25Z; no unchanged repeat before approximately05:25Z. Earlie
 one-shot Codex failure also remains unclassified. No Actions usage; local source/docs/
 ZIP and checkpoint committed/pushed, keep queue milestone unmerged pending validation.
 
+## Current checkpoint — October 12, 2026, fifty-ninth checkpoint
+
+Investigated queue receipt/empty listing before another native run. Official OpenAI
+app-server docs fetched: general notification/terminal lifecycle, no thread/queue
+experimental details. Installed codex-cli0.162.0 confirmed (read-only version emitted
+nonfatal PATH-alias permission warning). Guessed old processor paths returned404;
+release source index confirmed tag exists and handler moved to request_processors/
+thread_queue_processor.rs. Version-aligned ref rust-v0.162.0, tree
+c1382380de69521303b416720a52f42d51af6248. Handler rejects ephemeral threads; queue service
+ext/queue/src/service.rs enqueue wakes a loaded idle thread, idle lifecycle dispatch
+starts queued input, deletes it on successful start. Source supports the prior empty
+listing explanation, without reconstructing earlier dropped native events. Explicit
+selected start operates on remaining queued input/idle state; it is not required for
+idle automatic dispatch. Source also excludes interrupted-idle dispatch, guiding next
+bounded mid-turn/interrupt/selected-start probe. Read-only upstream source scratch stays
+ignored; no Due delegation, model comparison or independent provider review claimed.
+
+Added separate automatic observation group, leaving prior failed selected-start group
+unchanged. One fresh owned non-ephemeral thread/sole queued marker, local message lease
+claimed before enqueue, preexisting-turn guard, preserve pre-ack starts/completions,
+bind only matching-thread observed turn/started; require same-turn final agent answer,
+completed root terminal/exact random marker then complete empty queue page. No explicit
+turn/start, queue/start, replacement or steer. No invented submission-to-turn native
+echo/general adoption API.90s/2048frames observation,10s RPC,5s cleanup. Raw trace always
+retained locally even on success; toy native history may persist, no history/auth reads.
+Fixture automatic modes preserve existing defaults. Four tests/28assertions cover gate,
+start/final/empty queue without start RPC, wrong marker, terminal before start, foreign
+thread and receipt-only timeout, retained evidence/stopped child. Initial patch context
+mismatch repaired before tests; no test failures. Final JVM/BB each
+**406 tests / 8,587 assertions**, zero failures/errors. Both disabled entrypoints skip;
+existing JVM nREPL helper load/disabled gate passed without process reload.
+
+One new purposeful BB diagnostic at2026-10-13T04:44Z passed **1test/12assertions**:
+thread01a13392-ce66-7f72-8719-f46a2f1e1950,
+receipt01a13392-d0dc-7401-9025-1f32314ed076,
+unsolicited turn01a13392-d0e1-7e81-8994-7dfe807cebcc, matching completed/exact marker,
+post-completion empty queue, stopped child/empty cwd. One queue/add, no explicit start/
+replacement/steer, no retry. Raw trace local ignored
+codex-queue-observe-dbf55667-78f7-4dab-9120-ce086de1fd92.edn. Model/usage/cost unprojected.
+This verifies this BB fresh idle automatic queue-consumption subset. Older explicit-idle
+probe remains failed because its pre-start listing assumption does not hold here;
+not weakened into success/skip. Prior ephemeral limitation remains, and earlier one-shot
+Codex failure is unexplained. JVM automatic parity, mid-turn queue/selected start,
+mutations/approvals/descendants remain separate. Last native04:44Z; no unchanged repeat
+before05:44Z. Docs/ZIP/checkpoint private commit/push, keep queue milestone active/unmerged.
+
 ## Next bounded checkpoint
 
-Investigate idle native queue receipt followed by empty listing before explicit start.
-First inspect version-matched handler/source/schema semantics; use final bounded raw
-notification recorder for one new purposeful owned toy diagnostic, retaining unsolicited
-turn/started/completed and queue-change observations. At most one fresh non-ephemeral
-no-tool submission; do not send a replacement/ordinary turn/steer or selected start
-when listing is empty. Determine whether native auto-consumption exists and correlate
-exact owned thread/observed turn/root marker before adapting the lifecycle contract.
-Do not weaken the failed selected-start probe into a skip/success or infer delivery
-from receipt/removal alone. Root activity/accounting unknown until observed. Keep raw
-traces local; avoid unchanged paid repeats. Mid-turn queue behavior follows verified
-native semantics, before queue milestone merge/unified contract promotion.
+Add separately gated mid-turn queue/interrupt/selected-start probe, at most two root
+turn starts (one ordinary, one selected queued turn) and one interrupt. Fresh owned
+non-ephemeral no-tool thread, active partial gate, enqueue exact marker while first turn
+runs and require listed exact receipt/input before interruption. Require correlated
+interrupt ack and matching interrupted root terminal, then list again to establish
+item remains. Version-aligned service avoids auto-dispatch for Interrupted idle state;
+only after observed pending listing explicitly start its exact ID and require matching
+completed marker/empty queue. Fixture-test JVM/BB before new bounded live invocation.
+No early-completion success, replacement/steer fallback or automatic retry. Preserve
+all native stages and raw observations locally. Explicit selector enforcement across
+multiple items, queue mutations and further runtime parity remain separate; merge only
+coherent green native queue milestone before unified contract hardening.
 
 ## Ordered backlog
 

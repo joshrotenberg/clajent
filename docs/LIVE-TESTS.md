@@ -378,3 +378,63 @@ Final default JVM/BB402/8559 pass. Last native batch04:25Z; no unchanged repeat 
 approximately05:25Z. Next bounded investigation targets handler semantics and retained
 notifications without creating another turn when listing is empty. Native queue
 milestone stays unmerged; earlier initial Codex one-shot failure remains unexplained.
+
+
+## Automatic owned queue-turn observation
+
+```sh
+clojure -Srepro -M:live-codex-queue-observe
+bb test:live:codex:queue:observe
+CLAJENT_LIVE_TESTS=1 bb test:live:codex:queue:observe
+```
+
+This separate diagnostic submits one no-tool marker input on a fresh owned non-ephemeral
+thread, with explicit experimental opt-in and prior read-only/never/web/multi_agent/low
+settings. No turn/start, thread/queue/start, replacement input or steer is sent. Claim
+local incoming-message ownership before enqueue, reject any preexisting fresh-thread
+turn, preserve pre-ack notifications and bind only matching-thread turn/started.
+Require the observed turn ID for final agent message and root completed terminal,
+exact random marker, then a fresh complete empty queue page. Missing start, foreign
+thread, receipt-only or wrong marker fails. One fresh thread/sole queued input provides
+bounded test correlation; no native submission-to-turn ID echo or general adoption
+contract is invented.90s/2048frames root observation,10s setup/receipt/list,5s cleanup.
+Native history may persist; no manual auth/history reads. Raw trace retained locally
+under ignored work/live-runs even on success, never staged/uploaded.
+
+Four fixture tests/28assertions cover gated launch, automatic start/completion without
+explicit start, retained events, wrong marker, terminal before start, foreign-thread
+ignore/timeout and receipt-only timeout. Shared fixture automatic modes leave other
+modes unchanged. Default JVM/BB406/8587 pass; both disabled entrypoints skip. Existing
+JVM nREPL helper load/disabled gate verified without process reload.
+
+Source investigation found the installed native version0.162.0 and matching public
+release ref rust-v0.162.0 (treec1382380de69521303b416720a52f42d51af6248). Guessed old
+codex_message_processor.rs paths returned404; source index located the moved handler.
+Version-aligned thread_queue_processor.rs rejects ephemeral threads and calls the
+queue service. ext/queue/src/service.rs enqueue wakes a loaded idle thread; the idle
+lifecycle dispatch starts the next queued input and deletes it when starting succeeds.
+Thus a receipt can precede an empty listing without establishing final completion.
+Explicit selected start also requires idle state and an item that remains queued;
+it is not required for automatic idle dispatch. Source explains the earlier empty
+listing, but original dropped notifications still cannot prove those past turns.
+Official OpenAI app-server docs establish the general notification/terminal lifecycle,
+not these experimental queue details. No delegated/Due execution or model comparison.
+
+
+New purposeful Babashka diagnostic at2026-10-13T04:44Z passed1test/12assertions:
+thread01a13392-ce66-7f72-8719-f46a2f1e1950, receipt
+01a13392-d0dc-7401-9025-1f32314ed076, unsolicited automatic turn
+01a13392-d0e1-7e81-8994-7dfe807cebcc, same-turn completed/exact random marker, complete
+post-terminal empty queue page, stopped child/empty cwd. One submission, no explicit
+start/steer/replacement and no retry. Raw complete observation trace stays ignored at
+work/live-runs/codex-queue-observe-dbf55667-78f7-4dab-9120-ce086de1fd92.edn. Model/usage/
+cost unprojected/unknown. This verifies that BB idle automatic-consumption subset;
+JVM automatic parity, mid-turn queue/selected start, mutations/approvals/descendants
+remain separate. Prior selected-idle probe still fails its wrong pre-start listing
+assumption and is not relabeled success. Native ephemeral limitation remains. Last
+batch04:44Z; avoid unchanged repeats before05:44Z. Next new mid-turn/interrupt/selected
+start group uses observed pending state and version-aligned interrupted-idle behavior.
+
+References: [official app-server lifecycle](https://learn.chatgpt.com/docs/app-server),
+[0.162.0 queue request processor](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/app-server/src/request_processors/thread_queue_processor.rs),
+[0.162.0 queue service](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/ext/queue/src/service.rs).
