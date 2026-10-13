@@ -61,6 +61,38 @@ For Codex use `:provider :codex` and native options
 Codex's native Git trust check still applies. No model key means the native CLI
 default. The library does not inherit a model from the manager conversation.
 
+## Owned native sessions
+
+`clajent.session` exposes reusable Claude duplex and Codex app-server connections.
+Opening, turns, native interrupts, bounded receipts, observations and closure use
+opaque local handles; printable views retain provider-specific identity and scope.
+
+```clojure
+(require '[clajent.session :as session])
+
+(def opening
+  {:provider :claude :cwd "/absolute/existing/disposable-directory"
+   :provider-options {:tools [] :permission-mode "dontAsk" :max-turns 3}})
+(session/plan opening) ; pure intent, no launch
+(let [opened (session/open! opening 5000)] ; explicit cleanup wait
+  (if (= :opened (:status opened))
+    (let [handle (:handle opened)]
+      (try
+        (let [turn (session/start-turn! handle {:prompt "Reply exactly FOUR. Do not use tools."})]
+          (session/await-turn turn 90000)) ; pending wait does not cancel
+        (finally (session/close! handle))))
+    opened))
+```
+
+Codex additionally requires explicit `:initialization {:params {"clientInfo"
+{"name" "clajent" "version" "0.1"}} :timeout-ms 10000}` and
+`:thread-timeout-ms 10000` in the opening request. A pure partial plan may omit
+these, but opening rejects incomplete setup before launch. Native turn options
+remain provider-specific and separately validated. Capabilities describe this
+client's implemented surface, not current readiness or permission grants.
+See [managed-session contracts](docs/UNIFIED-SESSIONS.md) for the public operation
+signatures, native signal boundaries and explicit failure/cleanup outcomes.
+
 ## Same work, both providers
 
 [examples/clajent/repl.clj](examples/clajent/repl.clj) is both a stepwise REPL

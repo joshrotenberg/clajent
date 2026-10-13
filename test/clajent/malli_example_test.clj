@@ -5,6 +5,8 @@
             [clajent.internal.session-request :as session]
             [clajent.internal.session-data :as session-data]
             [clajent.session-data-test :as fact-fixtures]
+            [clajent.internal.session-capabilities :as capability]
+            [clajent.session-capabilities-test :as capability-fixtures]
             [clajent.internal.turn-request :as turn-request]
             [malli.core :as m]))
 
@@ -114,6 +116,14 @@
     (is (= :unsupported-provider-option
            (try (turn-request/native-plan :claude nil {:prompt "literal" :provider-options {}})
                 (catch clojure.lang.ExceptionInfo e (:reason (ex-data e))))))))
+
+(deftest implemented-client-capability-shape-parity
+  (let [validate (m/validator capability/schema)
+        check (example/checker capability/schema)]
+    (doseq [[value valid?] capability-fixtures/cases]
+      (is (= valid? (validate value)))
+      (is (= valid? (nil? (capability/check value))))
+      (is (= valid? (nil? (check value)))))))
 
 (defn -main [& _]
   (let [r (run-tests 'clajent.malli-example-test)]
