@@ -2234,7 +2234,7 @@ merge. Docs/reference/source ZIP refreshed with raw traces excluded. Mapping doe
 establish native permission effects; previous failure records/runtime/approval/descendant
 limits remain explicit.
 
-## Current checkpoint — October 13, 2026, sixty-eighth checkpoint
+## Completed checkpoint — October 13, 2026, sixty-eighth checkpoint
 
 On native-turn-options/prior63809de, added nullable :disabled-plugin-ids mapping to
 native disabledPluginIds. Vector/string/NUL validation occurs before turn lease/RPC/
@@ -2265,20 +2265,50 @@ remain unchanged. Local tests remain merge gate because Actions hours exhausted.
 Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
 Work log/validation/reference/source ZIP refreshed, ignored raw traces excluded.
 
+## Current checkpoint — October 13, 2026, sixty-ninth checkpoint
+
+On native-turn-options/prior19cba0c, added nullable :runtime-workspace-roots mapping
+with a shared internal.codex-path lexical absolute-root/vector authority. Sandbox
+writableRoots uses the extracted predicate unchanged; turn nil valid while nested
+sandbox writableRoots nil remains invalid. Exact absence/null/[]/duplicate/absolute
+strings forwarded without normalization/existence checks/creation or workspace/access
+adoption inference. Runtime roots and sandbox roots remain independent. Native0.162.0
+build_environment_override accepts cwd+roots, uses fallback roots for default environments,
+and lets explicit environment requests own their roots. No invented cwd conflict,
+local injected roots/resets or ProcessBuilder cwd change. Current field audit updated
+to13 optional mappings,2 owned,12 pending contracts out of27native fields.
+
+Read native release-tag schema/handler and pinned Rust8af7cfb generic extras versus
+Elixir5a886b5 exec --add-dir boundary; reference repos unchanged. Due caller policy read;
+direct caller review, no delegation/A-B/independent provider review claimed. No paid/
+model/tool/filesystem/provider activity from mapping, latest native batch still05:27Z.
+
+Five new focused BB tests/81assertions plus existing sandbox5tests/99assertions pass:
+shared domain/nested-null compatibility, invalid pre-admission paths/containers/aliases,
+real combined wire/distinct sandbox roots/legacy/sequential omission/[]/null/unchanged
+child cwd, oversize/no-write/lease+RPC release/reuse, responsive snapshot/close during
+encoding/no-write/stopped child. Existing JVM nREPL narrow path/policy/turn refresh and
+pure mapping/domain assertions pass without process reload. Full JVM/BB each
+**450 tests / 9,349 assertions**, zero failures/errors.
+No observed failures. Existing native effectiveness/runtime/approval/descendant/failure
+limits unchanged; local tests remain merge gate because Actions quota exhausted.
+
+Verified checkpoint/private push on native-turn-options; no main merge, milestone open.
+Docs/reference/source bundle updated with ignored raw traces excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :runtime-workspace-roots -> runtimeWorkspaceRoots vector of lexical
-absolute NUL-free strings. Extract/reuse sandbox writableRoots lexical predicate into
-an appropriate shared internal authority without altering accepted policy shapes;
-preserve omission/null/[]/duplicates/exact strings without normalization/existence
-checks/creation or permission/workspace adoption claims. Inspect0.162.0 environment
-handler ordering/conflicts before choosing any interaction constraints with cwd or
-future environments; do not invent conflicts from schema alone. Fixture-test literal
-mapping/domains/wire/current settings/legacy/sequential omission/invalid pre-admission
-and frame/close guards both runtimes. Keep main/core/public/Malli unchanged. Remaining
-metadata/context/collaboration/environment/lineage/tool-output/deprecated fields stay
-separate bounded contracts per audit. Design a later gated native structured-answer
-probe with local validation; pure mapping does not require a paid run.
+Add nullable :client-user-message-id -> clientUserMessageId and :turn-trigger ->
+turnTrigger literal NUL-free strings, preserving absent/null/empty/exact caller input
+without generated IDs, coercion or correlation/classification-effect claims. Inspect
+version-aligned schema/handler and pinned generic-extra/exec boundaries first; avoid
+inventing UUID or trigger enum requirements from names alone. These are caller metadata,
+not native thread/turn identity or delegation authority. Fixture-test domains/wire/
+current option+legacy reuse/omission/pre-admission/closure guards JVM/BB. Keep main/core/
+public/Malli unchanged. Structured context/ResponsesAPI metadata reserved keys,
+collaboration/environment/lineage/tool-output/program/deprecated fields remain typed
+bounded contracts per audit. Later gated structured-answer native probe must validate
+returned JSON locally; no paid invocation needed for pure metadata mapping.
 
 ## Ordered backlog
 

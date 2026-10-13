@@ -1,7 +1,6 @@
 (ns clajent.internal.codex-policy
   "Supported native approval and sandbox setting shapes; validation grants no permissions."
-  (:require [clojure.string :as str])
-  (:import (java.io File)))
+  (:require [clajent.internal.codex-path :as path]))
 
 (def reviewers #{"user" "auto_review" "guardian_subagent"})
 
@@ -17,10 +16,6 @@
              (and (map? g) (every? #(contains? g %) required)
                   (every? allowed (keys g)) (every? boolean? (vals g)))))))
 
-(defn- absolute-root? [x]
-  ;; A lexical local boundary only: do not normalize or inspect the filesystem.
-  (and (string? x) (not (str/includes? x "\u0000")) (.isAbsolute (File. ^String x))))
-
 (defn sandbox-policy?
   "Closed client-supported tagged JSON subset. Optional fields remain absent;
   native extensions, defaults and effective permission enforcement are not inferred."
@@ -32,7 +27,7 @@
                       "externalSandbox" {"networkAccess" #(contains? #{"restricted" "enabled"} %)}
                       "workspaceWrite" {"networkAccess" boolean? "excludeSlashTmp" boolean?
                                         "excludeTmpdirEnvVar" boolean?
-                                        "writableRoots" #(and (vector? %) (every? absolute-root? %))}
+                                        "writableRoots" path/absolute-roots?}
                       nil)]
          (and (some? fields)
               (every? (conj (set (keys fields)) "type") (keys x))

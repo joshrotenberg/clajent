@@ -1915,3 +1915,20 @@ No observed failures or paid calls; latest paid remains2026-10-13T05:27Z. No nat
 plugin adoption/enforcement or independent model review claim. Audit records all27
 native fields (12 optional mappings,2 owned,13 pending contracts) with no arbitrary
 managed parameter escape hatch; prior evidence and unresolved failures unchanged.
+
+
+## Managed turn runtime workspace roots — checkpoint69
+
+Extracted sandbox absolute-root/vector validation into internal.codex-path without
+changing accepted policy domain, added nullable runtimeWorkspaceRoots mapping. Inspected
+native0.162.0 schema/environment handler and pinned wrapper transport boundaries; cwd+
+roots accepted, explicit native environments own their roots, top-level roots remain
+compatibility inputs for default environments. No local roots/cwd mutation or permission
+inference. New focused BB5tests/81assertions and existing sandbox5tests/99assertions pass,
+covering shared domains/nested-null distinction, invalid pre-admission values, exact
+combined/legacy wire, []/null/omission, distinct sandbox lists/unchanged child cwd,
+oversize/no-write release/reuse and encoding-close/no-write/stopped child. Existing JVM
+nREPL narrow path/policy/turn refresh and pure assertions passed without process reload.
+Full JVM/BB each **450 tests / 9,349 assertions**, zero failures/errors.
+No observed failures or paid calls; latest native remains05:27Z.
+Native workspace effectiveness/remaining contracts and earlier failure records unchanged.

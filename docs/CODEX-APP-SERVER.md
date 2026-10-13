@@ -776,14 +776,13 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers twelve optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+covers thirteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
 serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy and
-disabledPluginIds. threadId/input remain owned by the managed text API. The thirteen
+disabledPluginIds and runtimeWorkspaceRoots. threadId/input remain owned by the managed text API. The twelve
 remaining native fields are rejected locally until their separate contracts are added:
 
 | Native fields | Required contract work |
 |---|---|
-| runtimeWorkspaceRoots | nullable absolute roots, sticky environment effects; next bounded mapping |
 | clientUserMessageId, turnTrigger | literal caller metadata, server correlation/classification semantics |
 | additionalContext | map of opaque sources to typed kind/value entries |
 | responsesapiClientMetadata | string map with reserved-key restrictions and native metadata placement |
@@ -798,3 +797,37 @@ The audit schedules distinct slices; it does not add a generic escape hatch to o
 managed input/identity or grant authorization. Model-accounting and native parameter
 adoption remain unknown where not observed. A later bounded structured-answer probe
 must check the returned JSON locally rather than treating a request/ack as enforcement.
+
+
+## Turn runtime workspace roots
+
+`:runtime-workspace-roots` maps to runtimeWorkspaceRoots as nil or a vector of
+literal host-absolute NUL-free strings. It shares lexical validation with sandbox
+writableRoots through internal.codex-path, preserving the sandbox accepted domain.
+Absent key is omitted, explicit nil emits null and [] is retained. Paths, duplicates
+and order remain exact; no normalization, tilde expansion, existence checks, directory
+creation or inferred access grants. The absolute-path check is a client-supported
+boundary, not proof of native AbsolutePathBuf normalization or adoption.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:cwd "relative/workspace"
+                   :runtime-workspace-roots ["/absolute/workspace"]})
+```
+
+The0.162.0 field describes replacing the thread's runtime roots for this and later
+turns. Native build_environment_override handles cwd and roots together: default
+environment updates use fallback roots, whereas explicit environment requests carry
+their own roots and make top-level runtimeWorkspaceRoots a compatibility input.
+The client does not invent a cwd conflict, calculate replacement roots or add/reset
+omitted roots. Explicit environment options remain a future typed contract. Runtime
+roots and sandbox writableRoots are separate fields and may carry different lists.
+These native settings do not change the owned child's ProcessBuilder cwd locally.
+
+Pinned Rust8af7cfb forwards this setting through TurnStartParams generic extras;
+Elixir5a886b5 exec --add-dir is a separate CLI directory setting. Reference files
+remain unchanged. JVM/BB fixtures verify shared sandbox domain compatibility, invalid
+containers/relative/non-string/NUL paths before admission, literal roots/[]/null/omission,
+current options/legacy reuse and actual unchanged child cwd. Oversize/encoding-close
+checks preserve no-write, lease/RPC release/reuse and child stopping. No paid/native
+workspace/permission/provider/tool test this mapping; main/core/public/Malli unchanged.

@@ -3,6 +3,7 @@
   (:require [clajent.internal.codex-connection :as connection]
             [clajent.internal.codex-id :as id]
             [clajent.internal.codex-policy :as policy]
+            [clajent.internal.codex-path :as path]
             [clajent.internal.data :as data]
             [clajent.internal.codex-queue :as queue]
             [clajent.internal.codex-approval :as approval]
@@ -183,6 +184,7 @@
                            ;; Effort is model-advertised text, not a closed local enum.
                            :effort (or (nil? value) (and (string? value) (seq value) (not (str/includes? value "\u0000"))))
                            :summary (or (nil? value) (contains? #{"auto" "concise" "detailed" "none"} value))
+                           :runtime-workspace-roots (or (nil? value) (path/absolute-roots? value))
                            :disabled-plugin-ids
                            (or (nil? value)
                                (and (vector? value)
@@ -196,6 +198,7 @@
               (when-not valid?
                 (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
               (assoc wire (case key
+                            :runtime-workspace-roots "runtimeWorkspaceRoots"
                             :disabled-plugin-ids "disabledPluginIds"
                             :sandbox-policy "sandboxPolicy"
                             :output-schema "outputSchema"
