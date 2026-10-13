@@ -94,3 +94,10 @@ Executable/thread-wait envelope fields reuse descriptor predicates in the option
 schema. Provider-specific and complete-opening requirements remain semantic checks:
 shape validation can accept a Claude request carrying a bounded Codex wait, while plan
 rejects it; open-plan rejects incomplete Codex setup without changing partial plan.
+
+The internal session opener returns an opaque resource handle alongside plain opening
+facts; the handle is not a serialized reference or JSON Schema payload. Current setup
+failure and cleanup summaries omit raw native exceptions/resources/requests. The next
+contract slice will specify shared snapshot/identity/result shapes before public API
+promotion. Optional shape counts remain3tests/121assertions; native state validation is
+explicit and is not replaced by the pilot schema.

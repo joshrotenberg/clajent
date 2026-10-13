@@ -2271,3 +2271,23 @@ JVM nREPL narrow planner reload/pure literal binary/separate waits/no-ready chec
 without process reload. No initial failures/paid calls/native CLI probes. Inspected shared
 stdio launch admission/native thread promise projection; actual opening/cleanup still later.
 No Due runtime/worker/A-B/independent review claims; prior native limitations unchanged.
+
+
+## Internal common owned opener/closer — October 13
+
+Complete pure intent plus explicit cleanup wait validates pre-launch. Claude opens local
+owned process only; Codex exact handshake + one acknowledged thread creation uses separate
+budgets. Opaque handle/scoped opening facts on success; sanitized staged failure and honest
+cleanup status on failure. Host close/repeated close awaits direct-child supervisor, no
+native interrupt/descendant/remote-effect/persistence/generation promise. Unexpected failure
+before a connection returns reports cleanup unavailable, not assumed no effects.
+Seven new tests157assertions cover real synthetic provider success/exact frames/closure,
+invalid no-launch, executable rejection, init/thread RPC/timeout/invalid IDs/EOF, serialization
+cleanup, missing supervisor settlement and raw error/resource redaction. Fixture-only thread
+hang sends an unrelated notification before withholding reply; no notification substitution.
+Focused BB7/157 passed before/after the unknown cleanup-status refinement. Full JVM/BB each
+**534 tests / 10,704 assertions**, zero failures/errors; optional Malli both **3 tests /
+121 assertions** unchanged separate counts. Python compile/existing JVM nREPL narrow common
+load/no-launch preflight/wrong-handle checks pass without process reload. No initial failures
+or paid/provider CLI calls. Scope/remaining common snapshots/identity in UNIFIED-SESSIONS.md.
+No Due runtime/worker/A-B/independent review claim; prior native failures/limits unchanged.

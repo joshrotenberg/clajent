@@ -1,8 +1,9 @@
 # Managed-session contract work
 
-The first slice is internal and pure: `clajent.internal.session-request/plan`.
+Opening request inspection is internal and pure: `clajent.internal.session-request/plan`.
 Existing public one-shot `clajent.core/plan`, `start!`, `run!`, `snapshot` and host
-`cancel!` retain their current contracts. No common session opener is implemented yet.
+`cancel!` retain their current contracts. An internal owned opener/closer now sits in
+`clajent.internal.session`; public session/turn contracts are still being developed.
 
 ```clojure
 (require '[clajent.internal.session-request :as session])
@@ -28,8 +29,8 @@ Provider options have an explicit stage boundary:
 
 Common cwd is explicitly mapped to process cwd and Codex thread/start cwd. Native
 `:binary`, `:cwd` and `:argv` overrides inside provider options reject as owned fields.
-The current slice uses provider-named binaries when :binary is absent. Executing
-initialization/thread creation, filesystem admission and resource handles are later contracts. It
+The pure plan uses provider-named binaries when :binary is absent. The internal opener
+executes initialization/thread creation and native filesystem admission as described below. It
 injects no model/approval/persistence/effort/capability settings. Thread option false
 values and designated string-keyed JSON config extension data retain native types and
 presence. Claude launch options keep their existing typed/conflict validation. Unsupported
@@ -79,17 +80,17 @@ and selecting a binary never changes the pinned protocol arguments or native opt
 
 Optional `:thread-timeout-ms` is Codex-only and uses the same bounded integer domain
 as initialization waits. It appears beside thread-start params as `:native-options`
-`:timeout-ms`, never inside the RPC params. It limits a future local wait on the projected
+`:timeout-ms`, never inside the RPC params. It limits the opener's local wait on the projected
 thread creation result, separately from `:initialization :timeout-ms`. Existing native
 thread/start still returns distinct write/reply/result promises and has no added wait or
 retry. A timeout is not evidence of remote cancellation or absence of thread effects.
 
-`open-plan` checks complete setup intent for a future opener: Codex requires both explicit
+`open-plan` checks complete setup intent before opening: Codex requires both explicit
 initialization and a thread wait. It returns the same planned description, without a
 ready/executable-availability fact. `plan` keeps partial inspection compatible when
 setup fields are absent. Claude needs no Codex setup intent and rejects supplied Codex
 waits/initialization. Filesystem admission, encoding/server acceptance, bounded cleanup
-and process ownership still belong to execution; this check performs none of them.
+and process ownership belong to execution; this check performs none of them.
 
 ```clojure
 (session/open-plan
@@ -98,6 +99,49 @@ and process ownership still belong to execution; this check performs none of the
                    :timeout-ms 2000}
   :thread-timeout-ms 3000})
 ```
+
+The internal `session/open!` takes an opening request and an explicit cleanup wait:
+
+```clojure
+(require '[clajent.internal.session :as managed])
+(let [opened (managed/open! {:provider :claude :cwd "/tmp"
+                             :provider-options {:tools []}} 5000)]
+  (when (= :opened (:status opened))
+    (try
+      ;; Use the owned handle in later managed operations.
+      (:opening-facts opened)
+      (finally (managed/close! (:handle opened))))))
+```
+
+Invalid cleanup budgets/incomplete request intent throw bounded local input errors
+before launch. Native existing-directory admission and executable launch still apply.
+Setup execution failures return `:status :failed`, `:stage :launch/:initialize/:thread-start`,
+a small error summary and `:cleanup`; no raw native message/data/stderr, request or handle
+appears in that failure result. Numeric RPC codes are retained only within signed32-bit
+bounds. Unsupported native kind/reason values become local fallbacks rather than leaking
+exception data. No retry/fallback/turn/tool response is issued.
+
+Claude opening establishes local owned-process state only. It neither waits for/adopts a
+native session init event nor drains/answers startup requests. Codex opening performs the
+exact native handshake, starts one owned thread and waits on its projected result using
+the independent thread budget. Success returns `:status :opened`, an opaque internal
+`:handle` and `:opening-facts`. Connection ID/PID/phase/alive/exit-code are observations of
+native managed state at setup completion; they are not perpetual liveness guarantees.
+Codex facts additionally report initialization completed and the created thread's actual
+UUID/connection owner. Creation is not model turn completion, persistence or effective
+model/policy adoption. Claude facts include no invented observed session/thread.
+
+The handle holds native resources internally and is not a serialized public session
+reference or an authorization boundary. Callers must close successful handles explicitly.
+`close!` closes local admission and uses the cleanup budget supplied to `open!` to await
+native direct-child supervisor settlement. It is repeatable: `:closed` confirms the settled
+child is stopped; `:timeout`, `:incomplete` (settled but still alive), or `:failed` remains
+explicit. A close is host termination, not native turn interruption or descendant proof.
+Setup failure performs the same cleanup when a native connection was returned. Before
+an owned handle exists, known native input/launch refusal reports `:not-started`; an
+unexpected exception reports cleanup `:unavailable`, without claiming no process effects.
+Remote thread/init effects can remain after timeout/closure. Cleanup waits bound local
+waiting on settlement, not arbitrary scheduler/lock latency or total native execution.
 
 Error data contains bounded indexed paths/reasons, with native paths prefixed by
 `:provider-options` and opaque/oversized native keys replaced by `:unknown-key`. It

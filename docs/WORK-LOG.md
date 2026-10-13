@@ -2926,7 +2926,7 @@ checkpoint; Actions quota unchanged. Verified checkpoint/private push, milestone
 Last native batch remains11:19Z, prior coverage/failures unchanged. Docs and source bundle
 refreshed; raw traces/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, eighty-sixth checkpoint
+## Checkpoint — October 13, 2026, eighty-sixth checkpoint
 
 On unified-session-contracts/priorb7c31d7, added optional top-level common-owned binary
 and Codex thread-timeout-ms to the pure opening envelope. Binary is one exact nonblank
@@ -2960,26 +2960,65 @@ clean source reference unchanged. Local checks gate checkpoint; Actions quota un
 Verified checkpoint/private push, milestone open. Last paid native remains11:19Z; earlier
 coverage/failures preserved. Docs/source bundle refreshed, raw scratch excluded.
 
+## Current checkpoint — October 13, 2026, eighty-seventh checkpoint
+
+On unified-session-contracts/priora26f0a3, added internal.session/open! and close! over
+owned Claude/Codex transports. Pure complete opening intent and required explicit bounded
+cleanup wait validate before launch. Claude returns local process state only without
+adopting session init/answering controls. Codex executes exact handshake then one thread/start
+and bounded projected-result wait; no turn/tool response/retry. Success returns opaque
+OwnedSession resource plus scoped opening-facts: provider/transport and bounded connection
+ID/PID/phase/alive/exit data, plus Codex initialization completed/created actual thread and
+connection owner. These are setup observations, not perpetual liveness/provider-ready/
+setting-adoption/turn-completion/persistence facts. Public core/native APIs unchanged.
+
+Setup failures return failed stage and sanitized kind/reason/bounded signed32 RPC code;
+no raw message/data/stderr/request/handle leaks. Owned connection is closed and cleanup
+settlement awaited with explicit budget. Repeatable close returns closed only for settled
+stopped direct child; timeout/incomplete/failed explicit. Before ownership, known native
+input/launch refusal reports not-started; unexpected failure reports unavailable rather
+than asserting absence of process effects. Remote init/thread effects may survive wait/
+closure; host termination is distinct from native interrupt and descendant cleanup proof.
+One fixture-only hang thread-case was added after unrelated notification, preserving all
+existing cases and demonstrating that notification/ack-only observations cannot create a
+common session without matching RPC thread result.
+
+Seven new default tests157assertions pass: real provider opening/exact argv-init-thread
+frames/no turn writes/repeatable stopped child; preflight invalid/incomplete/no launch;
+missing executable/no owned PID/path leakage; init rejection/hang, thread RPC rejection/
+invalid UUID/missing ID/hang/EOF all stop child without retry; serialization failure reaps
+without write; withheld cleanup promise cannot claim closed despite separate actual native
+supervisor settlement; huge native exception/resource payload redaction/unavailable cleanup.
+Focused BB7tests157assertions passed, then repeated after improving unknown pre-ownership
+failure to unavailable. No initial failures. Final JVM/BB each **534 tests / 10,704 assertions**,
+zero failures/errors. Optional Malli both **3 tests / 121 assertions**, unchanged separate
+counts. Python compile and existing JVM nREPL narrow common namespace load/no-launch invalid
+intent/cleanup/wrong-handle checks passed without process reload; no real provider there.
+
+Due policy read/direct caller implementation, no Due runtime/worker/A-B/independent review
+or empirical findings claimed; independent review unperformed. Previous pinned source
+reference unchanged. No paid/provider CLI calls; latest native remains11:19Z. Local checks
+gate checkpoint, Actions quota unchanged; verified checkpoint/private push, milestone open.
+Docs/source bundle updated with raw scratch excluded. Earlier native failures/limits preserved.
+
 ## Next bounded checkpoint
 
-Implement one bounded internal common opener/closer over the owned native transports,
-using session-request/open-plan before launch. Give cleanup a required explicit bounded
-wait (e.g. separate opener argument), never hidden setup/cleanup defaults. Claude open
-establishes local process ownership only; no observed provider session/readiness until
-native evidence. Codex opens, initializes with the exact supplied intent, starts one
-owned thread and waits on its projected result with the separate specified budget;
-created is not turn completion/persistence. On setup failure/timeout close the owned
-connection and retain honest bounded cleanup outcome/stopped-child evidence; no retry,
-no turn/model activity. Preserve write/reply/result distinctions and possible remote
-effects. Reject invalid/incomplete input before launch and avoid leaking resource handles
-or raw native exception data in shared diagnostics. Return an internal owned handle with
-explicit provider/transport and fact scope, not a public serialized session reference yet.
-Fixture-test both provider successful opening, exact init/thread frames, missing-input
-no launch, init/thread rejection/timeout, closure and stopped children JVM/BB. Shared
-public one-shot/native controls remain unchanged. No paid calls needed; use only synthetic
-fixtures. Later common identity/snapshot/turn/result/control capabilities stay separate.
-Due remains read-only source reference unless delegation is separately scoped; app work
-waits direction. Keep native coverage/prior failures explicit.
+Add one bounded common managed-session snapshot/identity contract slice. Inspect native
+Codex thread ownership and Claude session-state observation first; expose only plain bounded
+facts from opaque owned handles, separating opening facts from current phase/closure and
+requested session IDs from actually observed session IDs. Codex creation ID/connection owner
+is known; Claude open alone does not adopt queued init events or invent an ID/ready proof.
+Keep provider-native status/identity semantics, no synthetic global turn ID, capability/grant/
+ancestry/persistence claims. Define shared descriptors/predicates and optional Malli shape/
+explainer parity for plain snapshot/opening/cleanup data without serializing handles or
+maintaining a duplicate native state validator. Validate wrong handles before any native
+read, avoid exposing request/config/stderr/raw native objects, retain closure/liveness facts
+and bounded diagnostics honestly. Fixture-check opening/closing/closed snapshots, repeated
+closure, identity/source distinctions and malformed handles on JVM/BB. Opaque handles stay
+internal, public one-shot unchanged; common text-turn/request/result/control contracts and
+public promotion follow separately. No paid calls needed; only synthetic fixtures. Keep
+explicit setup/cleanup budgets, remote-effect limits and prior native coverage/failures.
+Due reference remains read-only unless delegation separately scoped; app work waits direction.
 
 ## Ordered backlog
 
