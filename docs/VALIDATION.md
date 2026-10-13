@@ -2998,3 +2998,35 @@ checkpoint committed/private push, main3d8cc26 unchanged. Known duplicate local 
 failure preserved/unrepaired, specific pushes work/no metadata deletion. Current source bundle
 164files/raw excluded; native limits/last16:08Z paid batch and Actions quota/local merge gate
 remain unchanged. Future app work awaits direction.
+
+
+## October 13 — pure managed text work preparation
+
+Added work/prepare-session(spec,input,options) returning separate local work-id and exact
+common request. Only explicit closed plain optional provider-options container accepted;
+shared turn-request descriptors check options before callbacks and rendered prompt afterward.
+No provider/cwd/metadata/native ID injection, defaults, JSON parsing, launch/send/worker/wait.
+Provider-specific options/admission remain session/turn-plan/start authorities, no reservation.
+Schema presence in work output or native output-schema including nil/false rejects before input
+check/render. Host callbacks are ordinary code, not automatically pure or sandboxed.
+
+Factored legacy check-input!/render-prompt! without changing input nil-pass/problem/error behavior,
+render exception cause or old prompt domain/schema/metadata order. Four new fixtures106assertions
+preserve exact whitespace/JSON-looking strings/order/input/native container identity/empty-absent
+nullfalse values/local provenance; invalid options/records/opaque keys/schema presence before
+callbacks; input/render error equality with legacy prepare, old false schema metadata behavior;
+real synthetic owned turn-plan on both providers proves native mapping/rejections remain separate.
+First focused10tests238assertions had1error from expecting legacy null schema acceptance and1failure
+from wrong planned native map key. Corrected fixtures to supported false schema and native-options,
+production unchanged. Final focusedBB10tests240assertions/full JVM-BB each614tests12669assertions/
+optional Malli each6tests595assertions pass, zero failures/errors. Narrow existing JVM nREPL work/
+turn-request reload/exact prompt/container/provenance assertions pass without process reload or
+native resources. No paid/provider CLI calls, no new dependency/native validator/fact schema.
+
+Due caller policy read/direct caller work; no delegation/runtime/A-B/independent review or empirical
+finding claim, independent review unperformed/comparison deferred without delegation. Earlier source
+reference remains recorded; no new Due source trial or availability claim. Work milestone remains
+open for one runnable example/end-to-end synthetic public preparation-root-checking boundary before
+coherent merge. Checkpoint committed/private push, main3d8cc26 unchanged; Git duplicate tracking ref/
+fetch failure preserved/unrepaired, specific pushes used. Current source bundle164files/raw excluded,
+latest paid16:08Z and native limits/prior failures/local Actions merge gate unchanged. No app work.

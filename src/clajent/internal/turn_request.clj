@@ -16,7 +16,7 @@
 (defn- invalid! [path reason]
   (throw (ex-info "Invalid managed text-turn request"
                   {:kind :invalid-input :path path :reason reason})))
-(defn validate-envelope! [request]
+(defn- validate-fields! [request fields]
   (when-not (plain-map? request) (invalid! [] :not-a-map))
   (when-not (every? (set (map first fields)) (keys request)) (invalid! [] :unsupported-option))
   (doseq [[key required? valid?] fields]
@@ -24,6 +24,12 @@
       (and required? (not (contains? request key))) (invalid! [key] :missing-value)
       (and (contains? request key) (not (valid? (get request key)))) (invalid! [key] :invalid-value)))
   request)
+(defn validate-envelope! [request] (validate-fields! request fields))
+(defn validate-options!
+  "Pure preparation options: only the optional native provider-options container.
+  Native contents and current provider admission remain native-plan's authority."
+  [options]
+  (validate-fields! options (rest fields)))
 (def ^:private reasons
   #{:invalid-value :not-a-map :unsupported-option :conflicting-options :experimental-api-required
     :connection-not-ready :message-consumer :pending-writes :interrupt-pending :interrupt-uncertain

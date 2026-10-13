@@ -134,3 +134,95 @@
             (is (= :not-evaluated (:status report)))
             (is (= :execution-not-completed (:reason report)))
             (is (identical? r (:result @context)))))))))
+
+(deftest managed-preparation-preserves-literals-options-and-local-provenance
+  (let [input {:raw " λ\n{\"literal\":false} "} calls (atom [])
+        options {:provider-options {:summary nil :disabled-plugin-ids [] :output-schema nil}}
+        spec {:id {:local :work} :input-check (fn [v] (swap! calls conj [:check v]) nil)
+              :prompt (fn [v] (swap! calls conj [:render v]) (:raw v))}]
+    (doseq [opts [{} {:provider-options {}}
+                  (update options :provider-options dissoc :output-schema)]]
+      (reset! calls [])
+      (let [prepared (no-managed-effects (work/prepare-session spec input opts)) req (:request prepared)]
+        (is (= {:local :work} (:work-id prepared)))
+        (is (= (assoc opts :prompt (:raw input)) req))
+        (is (identical? (:raw input) (:prompt req)))
+        (is (= [:check :render] (mapv first @calls)))
+        (is (every? #(identical? input (second %)) @calls))
+        (is (= (contains? opts :provider-options) (contains? req :provider-options)))
+        (when (contains? opts :provider-options)
+          (is (identical? (:provider-options opts) (:provider-options req))))
+        (is (not (contains? req :work-id)))
+        (is (not (contains? req :metadata))))))
+  (is (= {:work-id nil :request {:prompt "exact"}}
+         (work/prepare-session {:prompt (constantly "exact")} {} {}))))
+
+(deftest invalid-preparation-containers-and-structured-intent-precede-caller-functions
+  (let [calls (atom 0) spec {:prompt (fn [_] (swap! calls inc) "exact")
+                            :input-check (fn [_] (swap! calls inc) nil)}]
+    (doseq [options [nil false [] (->Result nil nil) {:provider-options nil}
+                     {:provider-options false} {:provider-options (->Result nil nil)}
+                     {:provider :codex} {:cwd "/tmp"} {:prompt "caller"}
+                     {:thread-id "caller"} {:output-schema nil} {:metadata {}}
+                     {(Object.) (Object.)}]]
+      (let [error (no-managed-effects (support/error #(work/prepare-session spec {} options)))]
+        (is (= :invalid-input (:kind error)))
+        (is (< (count (pr-str error)) 150))))
+    (doseq [schema [nil false true {}]]
+      (doseq [[definition options] [[(assoc spec :output {:json-schema schema}) {}]
+                                  [spec {:provider-options {:output-schema schema}}]]]
+        (is (= {:kind :invalid-request :stage :preparation
+                :reason :structured-session-output-unsupported}
+               (support/error #(work/prepare-session definition {} options))))))
+    (is (zero? @calls))))
+
+(deftest managed-input-and-render-errors-share-legacy-preparation-semantics
+  (doseq [[checker expected] [[(constantly false) :input-rejected]
+                             [(constantly {}) :input-rejected]
+                             [(constantly (Object.)) :preparation-error]
+                             [(fn [_] (throw (Exception. "input failed"))) :preparation-error]]]
+    (let [renders (atom 0) spec {:input-check checker :prompt (fn [_] (swap! renders inc) "unused")}
+          managed (support/failure #(work/prepare-session spec {} {}))
+          legacy (support/failure #(work/prepare spec {} {:provider :claude :cwd "/tmp"}))]
+      (is (= expected (:kind (second managed))))
+      (is (= managed legacy))
+      (is (zero? @renders))))
+  (doseq [render [(constantly nil) (constantly false) (constantly " \n")
+                  (fn [_] (throw (Exception. "render failed")))]]
+    (let [spec {:prompt render} managed (support/failure #(work/prepare-session spec {} {}))]
+      (is (= :preparation-error (:kind (second managed))))
+      (is (= managed (support/failure #(work/prepare spec {} {:provider :claude :cwd "/tmp"}))))))
+  ;; Existing one-shot validation owns its old domain; managed prompt authority rejects NUL.
+  (is (= {:kind :invalid-input :path [:prompt] :reason :invalid-value}
+         (support/error #(work/prepare-session {:prompt (constantly "x\u0000y")} {} {}))))
+  (let [spec {:id :local :prompt (constantly "exact") :output {:json-schema false}}
+        legacy (work/prepare spec {} {:provider :claude :cwd "/tmp"})]
+    (is (contains? legacy :output-schema))
+    (is (= false (:output-schema legacy)))
+    (is (= {:work-id :local} (:metadata legacy)))))
+
+(deftest preparation-leaves-provider-validation-and-admission-to-owned-turn-plan
+  (doseq [provider [:claude :codex]]
+    (support/with-session [h conn cwd provider {} false]
+      (let [spec {:id :local :prompt (fn [input] (:literal input))}
+            input {:literal " λ\n$(literal) "}
+            prepared (no-managed-effects (work/prepare-session spec input {}))
+            p (support/no-turn-effects (session/turn-plan h (:request prepared)))]
+        (is (= :planned (:status p)))
+        (is (identical? (:request prepared) (:request p)))
+        (is (= provider (:provider p)))
+        (is (= :local (:work-id prepared)))
+        (let [options (case provider :claude {} :codex {:summary nil :disabled-plugin-ids []})
+              prepared (no-managed-effects (work/prepare-session spec input {:provider-options options}))]
+          (if (= provider :claude)
+            (is (= :unsupported-provider-option
+                   (:reason (support/error #(session/turn-plan h (:request prepared))))))
+            (let [p (support/no-turn-effects (session/turn-plan h (:request prepared)))]
+              (is (= :planned (:status p)))
+              (is (= nil (get-in p [:native-options :params "summary"])))
+              (is (= [] (get-in p [:native-options :params "disabledPluginIds"]))))))
+        ;; Preparation preserves native invalid values; no duplicate option authority.
+        (let [prepared (no-managed-effects
+                         (work/prepare-session spec input {:provider-options {:model false}}))]
+          (is (= false (get-in prepared [:request :provider-options :model])))
+          (is (= :invalid-input (:kind (support/error #(session/turn-plan h (:request prepared)))))))))))

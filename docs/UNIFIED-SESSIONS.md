@@ -581,3 +581,28 @@ regardless of schema intent. JSON-looking answer strings remain strings. Checker
 caller host code and may intentionally perform verification I/O; no purity/sandbox/authorization
 is implied. The adapter itself does not wait/poll/launch/write/create worker/control a provider.
 Existing one-shot work/prepare and work/check retain domains/reports/order/errors/context behavior.
+
+
+## Local text work preparation
+
+`work/prepare-session` takes `[work-definition input options]` and returns
+`{:work-id local-id :request common-turn-request}`. The work ID is local provenance;
+it never enters native metadata, identity, lineage or permissions. Options must be
+an explicit closed plain map: `{}` or `{:provider-options plain-native-map}`.
+Absence and an explicit empty container stay distinct. Nil/records/unknown top-level
+keys reject before input checking or rendering. The common turn's field predicates
+also validate the exact rendered prompt, including its NUL restriction.
+
+Existing work definition, nil-pass input checking and prompt rendering authorities
+are reused, with legacy error/cause behavior. Exact prompt whitespace and original
+native option containers are preserved. No provider/cwd/identity/defaults are added.
+Native option values, ownership and admission remain `session/turn-plan` and
+`start-turn!` authorities: preparing an empty Claude container or invalid Codex option
+is possible, but session planning rejects it. Preparation does not reserve admission,
+create a worker, read config, launch or send. Caller functions remain host code and
+may have effects; this API does not make them pure or sandboxed.
+
+Presence of work `:output/:json-schema` or native `:provider-options/:output-schema`,
+even nil/false, explicitly rejects before callbacks. This text boundary does not
+stage schema output or parse JSON-looking answers. Legacy one-shot `work/prepare`
+retains its existing metadata/schema/domain/ordering; `check-session` remains separate.

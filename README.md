@@ -97,11 +97,17 @@ Text work contracts can check an already awaited managed result locally:
 
 ```clojure
 (require '[clajent.work :as work])
-(def text-work {:id :literal/reply :prompt (constantly "unused by checking")
+(def text-work {:id :literal/reply :prompt (constantly "Reply exactly FOUR. Do not use tools.")
                 :output {:check #(when-not (= "FOUR" %) {:expected "FOUR"})}})
+(def prepared (work/prepare-session text-work {} {}))
+;; Review/send (:request prepared) with session/turn-plan and start-turn!.
 ;; result is a plain map returned by session/await-turn:
 (work/check-session text-work {} result)
 ```
+
+Preparation checks input and renders the prompt without provider I/O. Its `:work-id`
+stays local; only `:request` is passed to the owned session. Preparation accepts an
+optional `:provider-options` container; provider semantics remain session-owned.
 
 The native result stays unchanged; a separate local report is accepted/rejected/error or
 not-evaluated. Completed `:answer` is checked exactly, while noncompleted/pending results

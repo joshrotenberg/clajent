@@ -211,3 +211,11 @@ and separate local acceptance report remain distinct. Exact answer/original resu
 is retained; malformed/receipt/resource shapes reject before checkers and structured decoding
 is intentionally unsupported here. A new Spec-alpha checker fixture verifies compatibility.
 Existing optional Malli6tests595assertions still pass; default610tests12563assertions each runtime.
+
+
+Managed text preparation reuses turn-request field descriptors through validate-options!
+(closed optional container) and validate-envelope! (rendered request), plus existing work
+input/render helpers. No parallel native option validator or new fact shape/dependency:
+provider option semantics remain in the session/native authority. Local work provenance
+is outside the request. Schema presence explicitly rejects before host callbacks, which
+are ordinary code rather than a purity/security contract. Legacy preparation is unchanged.

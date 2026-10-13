@@ -3754,7 +3754,7 @@ confirmed. Merge tree exactly matches checkpoint; src/test/deps/bb code tree als
 from priorf23a9ca baseline, verified by git diff --exit-code. No redundant broad/paid run.
 Active unified-session-work-contracts/base3d8cc26 contains this documentation-only handoff.
 
-## Current checkpoint — October 13, 2026, one hundred and third checkpoint
+## Historical checkpoint — October 13, 2026, one hundred and third checkpoint
 
 On unified-session-work-contracts/base3d8cc26/startingb7d5a53, added work/check-session for
 text results using existing work checker engine and shared closed turn-result shape. Original
@@ -3786,25 +3786,41 @@ raw excluded/docs current; local ref/fetch issue preserved/unrepaired/no metadat
 Latest paid16:08Z JVM Claude group/windows unchanged; native broader limits/prior failures and
 Actions quota/local merge gate intact. No future application work or unrelated delegation.
 
+## Current checkpoint — October 13, 2026, one hundred and fourth checkpoint
+
+Pure managed text preparation implemented as work/prepare-session with exact request and separate
+local work-id. Shared turn-request descriptor validation for closed options before host callbacks;
+existing definition/input/render helpers reused. Provider-native validation/admission stays owned
+session authority, work-id not request metadata/native ID. Absent/empty/nullfalse/native options and
+literal prompt kept exactly; native output-schema/work json-schema presence rejects before callbacks.
+No defaults/lookup/JSONparse/native launch/send/wait/worker or production dependency. Callback host
+functions are not automatically pure/sandboxed. Legacy work.prepare/check/check-session unchanged.
+
+Four new fixtures106assertions; first focused10/238 had1error/1failure from wrong null-schema legacy
+expectation and native plan key, corrected tests only. Final focused10/240/full JVM-BB each614/12669/
+optionalMalli6/595 pass zero failures/errors. Existing nREPL narrow work/turn-request reload/exact
+prompt/native container/local provenance passes without process reload/resources. No paid/CLI probes.
+Policy read/direct caller work, no Due runtime/worker/A-B/review/empirical findings; review unperformed.
+Checkpoint committed/private push, main3d8cc26 unchanged/work milestone open. Docs/bundle164files
+refreshed/raw excluded; duplicate local ref/fetch remains preserved/unrepaired/specific push works.
+Latest paid16:08Z prior scoped public control baseline/windows/broader limits/failures unchanged.
+
 ## Next bounded checkpoint
 
-Add one pure managed text-turn preparation slice sharing existing work-definition/input checker/
-prompt rendering authorities instead of duplicating them. Inspect turn-request option descriptors
-before choosing minimal public preparation shape. Managed handle owns provider/connection/thread;
-do not inject provider/cwd/prompt/schema/native IDs/work metadata into the closed turn envelope.
-Preserve exact absent/empty/false/native options while validating closed option container before
-caller checks/rendering; actual provider semantics/admission remain turn-plan/start authority.
-Work identity is local contract provenance, never native identity/lineage/grant. Text only first,
-structured schema request staging separately designed and explicitly unsupported, no automatic
-JSON parsing/prompt instructions/defaults/provider launch/write/worker/turn/control/retry.
-Keep old work/prepare/check/check-session behavior and errors stable. Caller functions remain
-host code/not inherently pure or sandboxed; validate input/rendered prompt with shared guards,
-return explicit intent/report provenance and exact common turn request. Fixture-test JVM/BB input
-rejection/render error/invalid options/exact literal and null-presence behavior/provider mapping
-through public turn-plan/legacy compatibility/no adapter-native effects. Optional schema parity
-only if adding descriptor, no production Malli dependency/no paid call needed. Merge coherent
-work milestone after preparation/checking behavior is reviewable and locally green; native limits/
-raw diagnostics/source bundle/Git issue retained, app work waits user direction/Due review pending.
+Finish one runnable text-work example and bounded end-to-end synthetic managed workflow using
+public work/prepare-session -> session/turn-plan/start-turn! -> await-turn -> check-session.
+No implicit opening/starting/retry: caller owns the explicit lifecycle/waits/cleanup, option values
+and schema boundary remain native/work authorities. Fixture-test both providers with exact input/
+prompt, successful root but rejected local output/acceptance, accepted report and failed/pending
+not evaluated; no local rejection resubmits/cancels/rewrites native root or historical identity.
+Retain exact preparation provenance/input/result/prompt and stopped direct child, old one-shot
+behavior/no additional shape/dependency if unnecessary. Example requiring namespace must launch
+nothing; avoid provider activity without separately selected exact live opt-in. No paid call needed
+for synthetic composition. Then review coherent text preparation/checking milestone and merge with
+no-ff/private pushes if green, independent review still unperformed. Structured work/schema staging
+and native extraction next require separately designed contracts; no arbitrary JSON parsing or
+implicit schema injection. Preserve native limits/prior failures/Git issue/raw privacy/bundle/local
+merge gate/Due-only delegation rules; future application work awaits direction.
 
 ## Ordered backlog
 
