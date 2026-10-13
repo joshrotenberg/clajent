@@ -536,3 +536,46 @@ This is scoped test evidence without a public automatic adoption API or native I
 Two explicit starts/one interrupt/two inputs and three observed roots, no substitution/
 retry. See LIVE-TESTS.md for exact limits/evidence. BB parity, arbitrary concurrent queues,
 remaining turn parameter fields, native approvals and descendant cleanup stay separate.
+
+## Managed turn model, effort and summary overrides
+
+The internal `codex-turn/start!` accepts an optional closed options map; the existing
+three-argument call retains the same wire request. `params` provides the pure mapping.
+
+```clojure
+(def op (codex-turn/start! conn created-thread "Literal prompt"
+                          {:model "requested-model" :effort "low" :summary "none"}))
+@(:result op) ; includes exact :start-params as requested intent
+```
+
+| Option | Accepted value | Native field |
+|---|---|---|
+| `:model` | nil or NUL-free string, including empty string | model |
+| `:effort` | nil or nonempty NUL-free string | effort |
+| `:summary` | nil or auto/concise/detailed/none string | summary |
+
+Absent options are omitted; present nil emits JSON null. Preserve strings exactly;
+no trimming, enum coercion, inferred defaults or local model availability check.
+Model's schema has no nonempty constraint. Effort's schema is model-advertised text,
+so future values and whitespace are forwarded as intent, not guaranteed native validity.
+The NUL guard is a local text boundary, not an upstream schema claim. Summary's native
+values are a closed set. Nil options map/records/unknown keys/string-key aliases and
+owned threadId/input overrides fail before message lease or RPC admission, with indexed
+paths and no original value in error data. Literal nonblank prompt and owned-thread
+checks remain. The exact `:start-params` are returned on success or failure; they do not
+prove observed model/effort/summary adoption, usage or cost.
+
+Version-aligned0.162.0 TurnStartParams describes these overrides as applying to this
+and subsequent turns. Local omission does not send a reset; explicit null and its native
+interpretation remain distinct from local default insertion. Queued start and steer
+have separate contracts; these options are not added to their requests. Start reply,
+root completion, lease release and existing backpressure/encoding/close guards remain.
+Reference Rust8af7cfb has typed model/effort setters and raw extra parameters (summary
+is not a typed setter); Elixir5a886b5 has exec model/config mappings and no app-server
+counterpart. Its builder semantics are not copied onto the managed transport. No
+reference code changed or provider generation occurred for this mapping chunk.
+
+JVM/BB fixtures verify pure domains/presence, exact wire/retained intent, legacy arity,
+sequential reuse, invalid admission without lease/write/worker, active exclusivity and
+native-shaped rejection without retry. Effective native settings remain unverified;
+remaining turn fields are separate work before unified interactive contracts.

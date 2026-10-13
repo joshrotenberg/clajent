@@ -2019,7 +2019,7 @@ active native-queue-selection branch. Tested merge tree equals checkpoint tree. 
 bundle/reference refreshed; raw traces excluded, clean checkout. No independent model
 review or Due reporting/A-B outcome invented for direct caller work.
 
-## Current checkpoint — October 12, 2026, sixty-second checkpoint
+## Completed checkpoint — October 12, 2026, sixty-second checkpoint
 
 On native-queue-selection/baseed2dd01, added separately gated two-item non-head selected
 consumption plus automatic remaining turn. Fresh owned non-ephemeral read-only/never
@@ -2067,22 +2067,57 @@ active native-turn-options branch. Merge tree equals tested checkpoint tree. Sou
 reference refreshed, clean checkout/raw traces excluded. No Due finding/report or A/B
 outcome invented for direct caller work.
 
+## Current checkpoint — October 12, 2026, sixty-third checkpoint
+
+On native-turn-options/basefecc8e4, added pure managed turn/start params and optional
+closed four-argument start! options model/effort/summary, preserving three-argument call.
+Version-aligned0.162.0 schema permits nullable string model, nullable nonempty model-
+advertised effort and nullable auto/concise/detailed/none summary. Preserve explicit nil
+(JSON null) versus omission and exact empty model/whitespace/future effort strings;
+NUL-free text boundary is a local guard, not a native schema claim. Reject map records,
+unknown/owned threadId/input/string alias keys and wrong values before lease/RPC/worker,
+with indexed errors/no original value. Exact start-params retain requested intent on
+success/failure; no observed setting/model/adoption or sticky reset inference. Native
+availability remains server-owned; no fallback/retry, queued/steer option expansion,
+core/public API or Malli dependency change.
+
+Read pinned Rust8af7cfb app-server TurnStartParams: typed model/effort, sticky documentation
+and raw extra mapping; summary has no typed setter. Elixir5a886b5 exec model/config
+builder has no app-server counterpart. References clean/unchanged, no reference tests
+or provider calls. Corrected a guessed Elixir commands/exec path using rg --files.
+Reference Rust AGENTS read; its repo-specific Rust push requirements do not apply to
+Clajent or read-only source inspection. Due caller policy read; direct caller work,
+no delegated/model comparison or independent provider review claimed.
+
+Five focused BB fixtures/94assertions initially passed: pure presence/domains, no invalid
+lease/RPC/worker admission, real exact wire/captured intent/nulls/legacy/sequential reuse,
+invalid ready-peer writes, exclusivity and RPC rejection without retry. First full JVM/BB
+423tests/8860assertions each had7failures/0errors: three older early-completion fixtures
+save original three-arity start! inside a three-arity Var wrapper; new legacy arity had
+called global start! at arity4, causing ArityException instead of starting a fixture turn.
+Kept those meaningful fixtures unchanged. Legacy arity now calls pure mapping/launch
+directly, preserving saved-function wrappers. Full repaired JVM/BB each **423 tests / 8,860 assertions**, zero failures/errors.
+Existing JVM nREPL narrow turn namespace refresh/pure mapping passed without process
+namespace reload or live calls. No new paid batch; latest remains05:27Z.
+
+Verified checkpoint/private push on native-turn-options; keep this milestone branch
+active while filling remaining stable turn fields, no main merge yet. Docs/reference/
+source ZIP refreshed, raw live traces excluded. Native parameter effectiveness, remaining
+runtime parity, approvals and descendants remain separate.
+
 ## Next bounded checkpoint
 
-Fill the first managed turn/start option slice: optional closed options map with model,
-effort and summary, preserving the existing three-argument start! call. Read version-aligned
-TurnStartParams schema and pinned Rust/Elixir wrapper transport references. Preserve omitted
-versus explicit nil, exact native strings and sticky native setting intent; effort schema
-is nonempty model-advertised string, not a fixed invented enum. Summary is nullable native
-auto/concise/detailed/none. Reject unknown/owned threadId/input keys before admission and
-retain exact start-params without claiming effective model/config adoption. Fixture-test
-JVM/BB validation, exact wire, legacy arity, sequential reuse and no launch/write on invalid
-options; keep core/public API unchanged. No additional live run needed for pure typed
-mapping until a useful bounded native parameter-effect probe is designed. Remaining turn
-fields, runtime parity/approvals/descendants and common interactive contracts stay explicit;
-complete this parameter slice before unified boundary promotion. Reference paths recorded
-in work/codex-rust-inventory.md and work/codex-elixir-inventory.md; a guessed shorter Rust
-path was absent, actual pinned reference path is under github.com/joshrotenberg/.
+Add managed turn/start :output-schema with exact native outputSchema JSON value mapping,
+using existing internal.data/json-data? before lease/admission; preserve omission versus
+explicit nil, boolean JSON schemas and raw native extension data without coercion or
+claiming JSON Schema semantic/provider support. Read pinned Rust Value output_schema
+setter/Elixir schema-file exec distinction and version-aligned native definition. Fixture-
+test literal nested string-keyed data/false/null, non-JSON/record/nonfinite/keyword-keyed
+rejection, retained start-params, legacy/model option compatibility and outbound frame/
+closure limits on JVM/BB. Keep public core API and optional Malli pilot unchanged, no
+paid call needed for mapping alone. Later design one bounded native structured-answer
+probe with local answer validation. Remaining turn fields and interactive common request/
+response contracts stay separate; preserve explicit lifecycle/identity/state guards.
 
 ## Ordered backlog
 

@@ -1800,3 +1800,24 @@ no Actions usage or public publication.
 Verified checkpoint/private push, coherent non-head-selection merge commit/main push,
 then native-turn-options branch. Tested merge tree must equal checkpoint tree; source
 bundle/reference refreshed, raw traces excluded.
+
+
+## Managed turn model, effort and summary parameters — October 12, 2026
+
+Added optional closed turn/start model/effort/summary map and pure params while preserving
+legacy arity. Native nullable fields/exact omission/null/string domain verified from
+0.162.0 schema; model includes empty string, effort accepts nonempty future/whitespace
+strings rather than invented enum, summary closed set. Local NUL guard/documentation,
+indexed errors without values, no invalid lease/RPC/worker admission or native adoption
+claim. Pinned Rust8af7cfb typed model/effort/raw extras and Elixir5a886b5 exec-only model/
+config guides inspected read-only; no app-server counterpart invented for Elixir. No
+new live provider calls or Due delegation/comparison/independent model review.
+
+Five focused fixtures/94assertions passed. Initial full JVM/BB each423/8860 had7failures/
+0errors: legacy start! delegated to its redefined Var at arity4 inside older three-arity
+fixtures, causing ArityException. Preserved those fixtures and corrected legacy call to
+pure mapping/launch directly. Final repaired JVM/BB each **423 tests / 8,860 assertions**, zero failures/errors. Existing JVM nREPL
+narrow turn namespace refresh/pure null/effort/summary mapping passed; process marker/
+namespace not reloaded. Latest paid batch remains05:27Z, no repeat this chunk. Core/public
+API and optional Malli unchanged. Checkpoint/private push, branch native-turn-options
+active pending next outputSchema slice; no main merge. Docs/source bundle refreshed.

@@ -161,14 +161,41 @@
       (catch Throwable t (connection/release-messages! conn owner) (throw t)))))
 
 
+(defn params
+  "Pure text turn/start mapping. Nullable model/effort/summary overrides retain
+  presence and exact spelling; native availability and sticky effects are unverified."
+  ([thread-id prompt] (params thread-id prompt {}))
+  ([thread-id prompt options]
+   (when-not (nonblank? prompt)
+     (throw (ex-info "Nonblank literal prompt required" {:kind :invalid-input})))
+   (when-not (id/uuid-string? thread-id)
+     (throw (ex-info "Valid thread ID required" {:kind :invalid-input :path [:thread-id] :reason :invalid-value})))
+   (when-not (and (map? options) (not (record? options)))
+     (throw (ex-info "Turn options must be a map" {:kind :invalid-input :path [:options] :reason :not-a-map})))
+   (reduce-kv
+    (fn [wire key value]
+      (let [valid? (case key
+                     :model (or (nil? value) (and (string? value) (not (str/includes? value "\u0000"))))
+                     ;; Effort is model-advertised text, not a closed local enum.
+                     :effort (or (nil? value) (and (string? value) (seq value) (not (str/includes? value "\u0000"))))
+                     :summary (or (nil? value) (contains? #{"auto" "concise" "detailed" "none"} value))
+                     (throw (ex-info "Unsupported turn/start option"
+                                     {:kind :invalid-input :path [key] :reason :unsupported-option})))]
+        (when-not valid?
+          (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
+        (assoc wire (name key) value)))
+    {"threadId" thread-id "input" [{"type" "text" "text" prompt}]} options)))
+
 (defn start!
-  "Start one explicit text turn. Start acknowledgment is separate from terminal
-  result. Timed deref is wait-only; no automatic queue fallback."
-  [conn thread prompt]
-  (when-not (nonblank? prompt)
-    (throw (ex-info "Nonblank literal prompt required" {:kind :invalid-input})))
-  (launch! conn thread "turn/start"
-           {"threadId" (:id thread) "input" [{"type" "text" "text" prompt}]}))
+  "Start one explicit text turn with optional nullable model/effort/summary.
+  Overrides may persist natively; retained start-params are intent, not adoption.
+  Start acknowledgment is separate from terminal result; timed deref is wait-only."
+  ([conn thread prompt]
+   ;; Saved legacy functions can run inside a three-arity Var wrapper.
+   (launch! conn thread "turn/start" (params (:id thread) prompt {})))
+  ([conn thread prompt options]
+   ;; Validate before claiming the message lease or registering an RPC waiter.
+   (launch! conn thread "turn/start" (params (:id thread) prompt options))))
 
 (defn start-queued!
   "Explicitly start queued work on the opted-in owned endpoint. Optional selection
