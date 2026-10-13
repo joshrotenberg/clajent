@@ -1491,3 +1491,75 @@ No Due delegation/execution/reporting/independent review claimed. Local merge ga
 plus scoped live smoke closes the first milestone: checkpoint commit/push, clean
 merge commit into main/main push, new native-continuation-controls branch. Source
 bundle/docs refreshed; no public publication or Actions usage.
+
+
+## Exact duplex resume mapping — October 12, 2026
+
+Typed resume canonical UUID emits --resume after model/before shared args. Both clean
+pinned wrappers expose resume; native cached help has wider optional picker forms,
+not adopted here. Existing print UUID check factored into shared internal helper,
+no print behavior change. Shared session combination validation supplies fresh/resume
+conflict with top-level keys/session remap; fork/latest/PR/raw remain unsupported.
+
+Three tests /108assertions replace one obsolete invalid-selector assertion (net107).
+Malformed-value rejection before launch, equal/different fresh selector conflicts,
+exact actual argv/order, case-preserved observed identity, false/true persistence
+intent, two literal turns/no injected ID and mismatch/missing/changed init closure
+with stopped child verified. Resume target stored separately from observed identity,
+never fabricated into missing context. Matching ID is not saved-history/durability/
+no-fallback-effects proof; no local history lookup or extra persistence conflict.
+Inspection still follows write admission and can follow prompt delivery.
+
+Focused BB **77 tests / 2,404 assertions** passed. Existing JVM nREPL options/duplex/
+turn reload and uppercase resume/name rejection/shared conflict probes passed without
+process namespace reset. Final `clojure -Srepro -M:test` and `bb test` each
+**374 tests / 8,338 assertions**, zero failures/errors. No observed failure this chunk.
+Caller direct source/contract/allowlist review; no Due delegation/execution/reporting/
+independent review claimed. No paid calls: last managed03:10Z just completed; native
+resume/history loading remains unverified and prior one-shot Codex failure unexplained.
+Optional Malli/live groups unchanged. Docs/audit/source ZIP refreshed; verified
+checkpoint committed/pushed on native-continuation-controls, base merge2681804.
+Next targeted BB continuation group separately checks closed-connection resume and
+random toy-token recall under standing test authorization.
+
+
+## Babashka Claude close/resume recall — October 12, 2026
+
+Separately gated two-turn group uses explicit persisted fresh UUID then exact resume
+on a different owned child after first completion/reaping, same disposable cwd. Random
+toy token appears only in first prompt; identity and recall checks separate. Timeout
+prevents resume, wrong recall fails despite matching ID, no automatic retry. Raw failed
+traces stay ignored locally. No history/auth reads; native toy history intentionally
+persists. Scope remains two bounded model turns with no-edit controls.
+
+Synthetic4tests/28assertions pass both runtimes; final default JVM/BB each
+**378 tests / 8,366 assertions**, zero failures/errors. Both disabled entrypoints skip.
+Existing JVM nREPL pure launch/prompt checks passed without process reload.
+BB native at03:35Z passed1test/18assertions: two completed turns, same observed ID,
+different PIDs, token recalled without reseeding, closed children/empty cwd. See
+LIVE-TESTS.md for curated IDs/settings. Usage/cost/model observation unknown; no claim
+of broader durability, JVM native resume, controls or descendants. Prior initial
+Codex failure stays unclassified. Caller direct review; no delegated/Due work. Branch
+native-continuation-controls checkpoint committed/pushed, source bundle refreshed.
+
+
+## Babashka Claude native interrupt and reuse — October 12, 2026
+
+Separate opt-in two-turn group: observed session and root partial on pending result
+before typed control, then correlated acknowledgment plus scoped root terminal before
+marker reuse. The original terminal remains failed/error_during_execution, not locally
+relabeled. Ack-only timeout prevents reuse, early completion is not-exercised failure,
+no automatic retry. Safe/tools[]/dontAsk/strict MCP/no persistence/no-edit inputs remain.
+Four harness tests/30assertions cover those boundaries with invented owned children.
+Existing bounded side-draining wait shared by managed/control harnesses.
+
+Final JVM/BB default suites each **382 tests / 8,396 assertions**, zero failures/errors;
+both disabled control entrypoints skip. Existing JVM nREPL load/gate passed without
+process reload. Targeted BB native03:40Z passed1test/14assertions, two model turns,
+partial/written/acknowledged/root error terminal then same-session marker completion
+at index1, stopped child/empty cwd. LIVE-TESTS.md records IDs and limits. This establishes
+that text-control subset, not tools/permissions/steering/descendants or JVM native
+controls. Earlier Codex one-shot failure still unknown. Caller direct validation,
+no Due/delegated/other-provider review claimed; four Claude turns this batch, no retry.
+Commit/push Claude continuation/control checkpoint and merge coherent green milestone
+into main; new native-codex-controls branch, local tests gate/no Actions usage.

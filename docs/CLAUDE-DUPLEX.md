@@ -962,8 +962,8 @@ a canonical hyphenated UUID string, preserving case; reject nil, whitespace, nam
 compact/URN/braced strings and UUID objects before process creation with top-level
 `:path [:session-id]`. No UUID version/ancestry requirement, saved-history lookup or
 native duplicate-ID check is invented. Absence retains current native-default session
-behavior, including non-UUID observed strings. Resume/latest/fork selectors remain
-separate, unsupported duplex launch fields in this checkpoint.
+behavior, including non-UUID observed strings. Exact resume selection is described below; latest/fork selectors remain unsupported
+duplex launch fields in this checkpoint.
 
 ```clojure
 {:session-id "c5bcce9c-3562-4d6f-b665-447d9b410333"}
@@ -998,3 +998,63 @@ invalid/mismatch closure and stopped child. Existing default sessions, provider 
 and changed-init behavior remain covered. The subsequent JVM managed smoke observed
 the requested fresh UUID through two completed root turns; see LIVE-TESTS.md for the
 exact subset and limits. No live mismatch, continuation/fork or control probe yet.
+
+
+## Exact resume selection
+
+`open!` accepts `:resume` as a canonical hyphenated UUID string. It emits
+`--resume ID` after optional model, before shared spawn settings. Preserve caller
+case; reject names, latest/picker values, booleans, nil, padded/compact/URN/braced
+strings and UUID objects before process creation with top-level path `[:resume]`.
+Both pinned wrappers provide resume setters and shared emission; installed help
+also has an optional interactive picker form. This API deliberately implements
+only the bounded explicit-ID path, not every native selector form.
+
+```clojure
+{:resume "c5bcce9c-3562-4d6f-b665-447d9b410333"}
+```
+
+Fresh and resume UUID syntax use the same internal validator, with existing print
+UUID behavior unchanged. Shared print session-combination validation receives resume
+as request-level session context; its diagnostic key is remapped to `:resume` for
+this top-level API. Resume plus `:session-id` conflicts even for identical IDs before
+launch: kind unsupported-configuration, root path[], reason conflicting-option,
+keys session-id/resume/fork-session. Fork remains unsupported here, so this checkpoint
+allows neither fresh-plus-resume nor fork selection. Latest/from-PR/raw overrides
+remain outside the typed duplex surface.
+
+The explicit resumed ID feeds the same requested-session-id intent slot as fresh
+selection. Observed state stays nil until matching root init, case-insensitive against
+intent and native spelling preserved. Mismatch/invalid/missing root identity retains
+existing failure/closure; no requested ID substitutes for missing context. Changed init
+identity still follows the existing strict rule. Sequential turns use the observed
+context, with no ID injection into user messages or local retry/fallback.
+
+No saved-history lookup, reconstruction, name resolution, availability check or native
+resume fallback is performed by Clajent. Matching observed ID is identity evidence;
+it does not prove copied/loaded history, durable persistence or absence of native
+fallback effects. No extra conflict is invented with no-session-persistence: this flag
+requests future native history behavior without establishing whether prior state loads.
+Inspection remains after write admission and may follow prompt delivery.
+
+Synthetic checks cover exact argv, selector conflict/UUID boundaries, case-preserved
+observations, false/true persistence intent, sequential literal inputs, mismatch/missing/
+changed-init closure and stopped children. Current default/fresh and shared print tests
+pass on both runtimes. A separately gated Babashka live probe now passes immediate
+close/resume token recall: two distinct owned children, same observed session, random
+token in first prompt only, both stopped. See LIVE-TESTS.md for exact evidence. This
+validates that toy native history path, not generalized durability or fallback behavior.
+
+
+## Native interrupt/reuse evidence
+
+A separately gated Babashka native probe observed root partial text on an active turn,
+sent the typed interrupt, received its correlated acknowledgment and awaited the scoped
+root terminal: error_during_execution/is_error=true, projected failed. A subsequent
+marker turn completed at index1 with the same session on that connection. The child
+then closed/stopped, disposable cwd empty. See LIVE-TESTS.md for the exact run/settings.
+This establishes the observed BB text interrupt/settlement/reuse subset. Acknowledgment
+alone is not completion; terminal status is preserved rather than relabeled. It does
+not prove tool termination, permission behavior, steering or descendant cleanup. JVM
+native control testing remains separate. Synthetic harnesses exercise ack-only timeout
+blocking reuse and completion-before-control failure without retry.

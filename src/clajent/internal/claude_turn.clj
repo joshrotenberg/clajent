@@ -34,7 +34,7 @@
         (when-not (= known id) (fail! :session-changed)))
       (when-let [requested (:requested-session-id conn)]
         (when-not (.equalsIgnoreCase ^String requested ^String id)
-          (throw (ex-info "Observed Claude session does not match requested fresh ID"
+          (throw (ex-info "Observed Claude session does not match requested ID"
                           (assoc (issue :protocol :session-mismatch)
                                  :expected-session-id requested :observed-session-id id)))))
       (swap! (:session-state conn) assoc :id id)

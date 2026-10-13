@@ -48,7 +48,7 @@
         (is (= [key] (:path error)))))
     (doseq [setting [{:steer "unsupported"} {:queue true} {:append "unsupported"}
                      {:set-model "unsupported"} {:provider-options {:model "wrong-level"}}
-                     {:argv ["--input-format" "text"]} {:resume "unsupported"}]]
+                     {:argv ["--input-format" "text"]} {:resume-selector "unsupported"}]]
       (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} setting)))))))
     (is (not (.exists (io/file cwd "pid"))))))
 
@@ -859,7 +859,7 @@
         (is (= :unsupported-configuration (:kind e)))
         (is (= [:system-prompt-snapshot] (:path e)))))
     (doseq [launch [{:prompt-snapshot "off"} {:session-persistence false} {:ephemeral true}
-                    {:no-session-persistence true :resume "unsupported"}
+                    {:no-session-persistence true :resume-selector "unsupported"}
                     {:no-session-persistence true :argv ["--system-prompt-snapshot" "off"]}]]
       (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} launch)))))))
     (is (not (.exists (io/file cwd "pid"))))))
@@ -1359,7 +1359,7 @@
         (is (= [key] (:path e)))))
     (doseq [launch [{:worktree true :tmux false} {:worktree true :tmux true}
                     {:name "review" :fresh-session-id "00000000-0000-0000-0000-000000000000"}
-                    {:name "review" :resume "session"} {:worktree true :argv ["--tmux"]}
+                    {:name "review" :resume-selector "session"} {:worktree true :argv ["--tmux"]}
                     {:worktree true :worktree-name "wrong-level"} {:session-name "wrong-key"}]]
       (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} launch)))))))
     (is (not (.exists (io/file cwd "pid"))))
@@ -1467,7 +1467,7 @@
       (let [e (peer/cause #(duplex/open! {:binary peer/binary :cwd cwd :session-id value}))]
         (is (= :invalid-input (:kind e)))
         (is (= [:session-id] (:path e)))))
-    (doseq [launch [{:session-id fresh-id :resume fresh-id} {:session-id fresh-id :continue-session true}
+    (doseq [launch [{:session-id fresh-id :continue-session true}
                     {:session-id fresh-id :fork-session true} {:session-id fresh-id :argv ["--resume" fresh-id]}]]
       (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} launch)))))))
     (is (not (.exists (io/file cwd "pid"))))))
@@ -1547,3 +1547,67 @@
       (is (= :session-changed (get-in r [:error :reason])))
       (is (= fresh-id (get-in r [:session :id])))
       (is (false? (:alive? (deref (:done conn) 5000 ::stuck)))))))
+
+
+(deftest exact-resume-argv-uses-the-shared-uuid-shape-and-selector-conflict
+  (doseq [id [fresh-id (str/upper-case fresh-id) "00000000-0000-0000-0000-000000000000"]]
+    (is (= (into base ["--resume" id]) (duplex/argv {:resume id}))))
+  (is (= (into base ["--model" "haiku" "--resume" fresh-id "--no-session-persistence" "--name" "label"])
+         (duplex/argv {:resume fresh-id :model "haiku" :no-session-persistence true :name "label"})))
+  (fixture/with-fixture [cwd {}]
+    (doseq [value [nil "" " " true 1 :last [] {} (java.util.UUID/fromString fresh-id)
+                   (str " " fresh-id) (str fresh-id " ") (str "urn:uuid:" fresh-id)
+                   (str "{" fresh-id "}") (str/replace fresh-id "-" "") "latest" "session name" "--continue"]]
+      (let [e (peer/cause #(duplex/open! {:binary peer/binary :cwd cwd :resume value}))]
+        (is (= :invalid-input (:kind e)))
+        (is (= [:resume] (:path e)))))
+    (doseq [id [fresh-id "00000000-0000-0000-0000-000000000000"]]
+      (let [e (peer/cause #(duplex/open! {:binary peer/binary :cwd cwd :resume fresh-id :session-id id}))]
+        (is (= :unsupported-configuration (:kind e)))
+        (is (= [] (:path e)))
+        (is (= :conflicting-option (:reason e)))
+        (is (= [:session-id :resume :fork-session] (:keys e)))))
+    (doseq [launch [{:resume fresh-id :continue-session true} {:resume fresh-id :fork-session true}
+                    {:resume fresh-id :from-pr "123"} {:resume fresh-id :argv ["--continue"]}]]
+      (is (= :invalid-input (:kind (peer/cause #(duplex/open! (merge {:binary peer/binary :cwd cwd} launch)))))))
+    (is (not (.exists (io/file cwd "pid"))))))
+
+(deftest resumed-context-remains-observed-with-literal-sequential-input
+  (doseq [persist? [false true]]
+    (let [observed (str/upper-case fresh-id)]
+      (with-options [conn cwd {"managed" true "session" observed "turn_cases" [{} {}]}
+                    {:resume fresh-id :no-session-persistence persist?}]
+        (is (= (cond-> (into base ["--resume" fresh-id]) persist? (conj "--no-session-persistence"))
+               (json/read-str (slurp (io/file cwd "argv.json")))))
+        (is (= fresh-id (:requested-session-id conn)))
+        (is (nil? (:id @(:session-state conn))))
+        (doseq [[index prompt] (map-indexed vector ["first resumed input" "second resumed input"])]
+          (let [op (turn/start! conn prompt) r (deref (:result op) 2000 ::stuck)]
+            (is (= :completed (:status r)))
+            (is (= index (:turn-index r)))
+            (is (= observed (get-in r [:session :id])))
+            (is (= observed (:id (deref (:session op) 2000 ::stuck))))
+            (is (= "Final managed answer" (:text r)))
+            (is (not-any? #(contains? r %) [:resumed? :history-loaded? :durable? :forked?]))))
+        (is (= ["first resumed input" "second resumed input"] (mapv #(get-in % ["message" "content"]) (turns/seen cwd))))
+        (is (every? #(not (contains? % "session_id")) (turns/seen cwd)))
+        (duplex/close! conn)
+        (is (false? (:alive? (deref (:done conn) 5000 ::stuck))))))))
+
+(deftest resume-never-adopts-a-different-or-missing-native-context
+  (doseq [[settings reason] [[{"session" "00000000-0000-0000-0000-000000000000"} :session-mismatch]
+                             [{"session" fresh-id "omit_init" true} :missing-observed-session]
+                             [{"session" fresh-id "turn_cases" [{"mode" "changed-init"}]} :session-changed]]]
+    (with-options [conn cwd (merge {"managed" true} settings) {:resume fresh-id}]
+      (let [r (deref (:result (turn/start! conn "resumed input")) 3000 ::stuck)
+            closed (deref (:done conn) 5000 ::stuck)]
+        (is (= :failed (:status r)))
+        (is (= reason (get-in r [:error :reason])))
+        (is (= reason (get-in closed [:close-error :reason])))
+        (is (false? (:alive? closed)))
+        (when (= :session-mismatch reason)
+          (is (= fresh-id (get-in r [:error :expected-session-id])))
+          (is (= (get settings "session") (get-in r [:error :observed-session-id])))
+          (is (nil? (:session r))))
+        (is (= :invalid-input (:kind (peer/cause #(turn/start! conn "no fallback")))))
+        (is (<= (count (if (.exists (io/file cwd "seen.jsonl")) (turns/seen cwd) [])) 1))))))

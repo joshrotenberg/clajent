@@ -394,7 +394,8 @@ Starting/settled/cross-connection targets fail before sending; a final admission
 check also rejects settlement during encoding. Native rejection or malformed control
 acknowledgment does not fail/restart the turn or invoke host termination. Late replies
 retain the original target identity even after a new turn begins. There is no queue
-fallback, and live provider control behavior remains unverified.
+fallback. A bounded Babashka Claude interrupt/settlement/reuse probe now passes;
+Codex native controls and broader provider behavior remain separate validation.
 
 Explicit internal Codex command approval replies now accept four native decision
 strings for exact observed, active server RPC IDs. Numeric/string identities stay
@@ -449,7 +450,9 @@ options, debug settings, event flags and safety/skill booleans through shared
 print-option validation, with advisor/autocompact extensions based on installed CLI
 evidence. Session label/worktree forms reuse shared literal validation and remain
 separate from observed identity and initial process cwd. Explicit fresh session IDs
-now require a matching observed root identity, without substituting requested IDs. Requested launch budgets stay separate from host timeout and observed accounting. Tool availability and stdio permission exposure
+now require a matching observed root identity, without substituting requested IDs.
+Exact duplex resume uses the same target/observation separation. A bounded Babashka
+live probe now verifies token recall after closing and resuming on a new process. Requested launch budgets stay separate from host timeout and observed accounting. Tool availability and stdio permission exposure
 remain separate from native enforcement. The pinned
 wrappers reject active user sends and expose no steer/queue contract, so managed
 append/raw steer remain busy; this is a reference/current-path boundary. Broader

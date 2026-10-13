@@ -4,6 +4,8 @@
  :aliases {:test {:extra-paths ["test" "examples"]
                   :main-opts ["-m" "clajent.test-runner"]}
            :repl {:extra-paths ["examples"]}
+           :live-controls {:extra-paths ["test"] :main-opts ["-m" "clajent.control-live-test-runner"]}
+           :live-continuation {:extra-paths ["test"] :main-opts ["-m" "clajent.continuation-live-test-runner"]}
            :live-managed {:extra-paths ["test"] :main-opts ["-m" "clajent.managed-live-test-runner"]}
            :live {:extra-paths ["test"] :main-opts ["-m" "clajent.live-test-runner"]}
            :contracts {:extra-paths ["test" "examples"]

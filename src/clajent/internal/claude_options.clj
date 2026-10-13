@@ -112,6 +112,14 @@
 (defn- source-values [value]
   (if (string? value) (if (= "" value) [] (str/split value #"," -1)) value))
 
+(defn validate-session-id!
+  "Shared internal UUID syntax check; never selects or creates a native session."
+  [key value]
+  (string! key value false)
+  (when-not (re-matches #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" value)
+    (invalid! key "Expected a UUID string"))
+  value)
+
 (defn- validate-type! [key value type]
   (if (set? type)
     (do (when-not (string? value) (invalid! key "Native enum options must be strings"))
@@ -147,9 +155,7 @@
             (invalid! key "Expected a vector or comma-separated string of setting sources"))
           (doseq [source (source-values value)]
             (validate-type! key source #{"user" "project" "local"})))
-      :uuid (do (string! key value false)
-                (when-not (re-matches #"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" value)
-                  (invalid! key "Expected a UUID string")))
+      :uuid (validate-session-id! key value)
       :interactive-selection
       (do (string! key value false)
           (unsupported! key "PR-linked session lookup is only implemented in the native interactive path, not print mode"

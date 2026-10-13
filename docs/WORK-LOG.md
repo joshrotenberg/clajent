@@ -19,12 +19,10 @@ allows bounded integration tests on both providers; see LIVE-TESTS.md. Regular c
 remain synthetic, with explicit opt-in periodic native runs and no automatic retry.
 This supersedes the old testing cap, not authorization for unrelated delegation.
 
-October 12 user override: when Due blocks delegated implementation/review, use
-native subagents. This latest human instruction supersedes the earlier Due-only
-mechanism in that situation; it does not authorize extra live Claude/Codex CLI
-probes. Native same-model review is independent work, not other-provider review
-or live provider evidence. Preserve this distinction in reporting. Due reporting
-rules still apply to actual Due findings; do not invent findings for an unused tool.
+The latest supplied AGENTS instructions require Due exclusively for delegated model
+work; direct caller implementation remains allowed. That supersedes the earlier
+conditional native-subagent fallback. No delegation or Due execution is needed for
+these runner integration probes, and they create no Due trial findings.
 
 ## Git workflow — adopted October 12
 
@@ -37,10 +35,13 @@ Use milestone branches with one focused verified commit per interval. Push each
 checkpoint branch commit; merge a completed green milestone with --no-ff into main
 and push main. Start a new branch for the next milestone. No force-push, reset or
 rewriting user commits. Preserve user edits and inspect status before staging.
-The first milestone branch is native-runner-stabilization. After its managed smoke
-passed, it closes with a merge commit/main push. Next active branch: native-continuation-controls. Its first group covers explicit bare
-mode, fresh session identity and the opt-in native smoke foundation; subsequent milestones can remain
-small instead of waiting for every experimental capability. Document fixture-only
+The first milestone branch native-runner-stabilization completed at658e62d and merged
+to main as2681804; both were pushed. The following native-continuation-controls milestone now completes the Claude
+close/resume and interrupt/reuse subset. Active next branch: native-codex-controls,
+created/tracked from its green merge. The merged trees are identical to the tested
+checkpoint trees. The first milestone covers explicit bare mode, fresh identity and
+the smoke foundation; the second covers exact Claude resume/recall and interrupt/reuse.
+Subsequent milestones can remain small instead of waiting for every experimental capability. Document fixture-only
 limits when merging; a merge does not establish live provider validation.
 
 The heartbeat now preserves this workflow and the data-contract direction in
@@ -1610,7 +1611,7 @@ a small first group; broader continuation/fork belongs to the following group. N
 managed smoke must verify actual native behavior before closing this milestone.
 Verified checkpoint/docs/bundle saved on native-runner-stabilization and pushed.
 
-## Current checkpoint — October 12, 2026, fifty-second checkpoint
+## Completed checkpoint — October 12, 2026, fifty-second checkpoint
 
 Added separate :live-managed / bb test:live:managed gate, helper guards and optional
 single-provider selection. At most two Claude sequential turns and one Codex managed
@@ -1644,16 +1645,109 @@ Checkpoint committed/pushed, then merge commit/main push and new continuation/co
 branch after clean status/remote inspection. Docs/ZIP refreshed; no public publication
 or Actions usage. Merge does not claim all native functionality stable.
 
+## Completed checkpoint — October 12, 2026, fifty-third checkpoint
+
+On native-continuation-controls (base/main merge2681804), added exact duplex resume
+UUID selection. Both clean pinned wrappers provide resume setters/shared emission;
+cached native help allows wider picker forms but Clajent accepts only canonical UUID
+strings preserving case. Factored the existing print UUID check into shared internal
+validate-session-id!, leaving print behavior unchanged. Resume validates before spawn,
+emits after model/before shared settings, and passes request-level session context to
+shared combination validation. Diagnostic session key maps to top-level resume; fresh
+ID plus resume conflicts even if equal. Fork/latest/PR/raw selectors remain unsupported.
+
+Resume uses the separate requested-session-id target slot. Root identity must match
+case-insensitively; native spelling/default IDs/strict changed init preserved. Missing/
+mismatched context closes/reaps without substitution/retry. Literal sequential input
+has no injected session ID or resumed/history/durable/fork metadata. No local history
+lookup/name selection/availability check; no guessed conflict with no-session-persistence.
+Matching ID is identity evidence, not loaded-history/durability/fallback-effects proof.
+As before, inspection follows write admission and can follow prompt delivery.
+
+Three tests /108assertions replace one obsolete unknown-selector assertion (net107).
+Unsupported-name test fixtures now use unknown resume-selector so no accidental launch.
+Cover exact actual argv/order, UUID boundaries, shared conflict and false/true persistence
+intent, sequential literal inputs/case-preserved references, missing/mismatch/changed
+init and stopped-child rejection of later admission. Focused BB77/2404 passed; no test
+failure. Existing JVM nREPL options/duplex/turn reload and uppercase/name/conflict cases
+passed without process namespace reset. Final `clojure -Srepro -M:test` and `bb test`
+each **374 tests / 8,338 assertions**, zero failures/errors.
+Caller direct source/contract/allowlist review; no Due delegation/execution/reporting/
+independent review claimed. No paid calls this interval; last managed03:10Z just completed.
+Native resume/history loading remains unverified; earlier Codex failure unclassified.
+Optional Malli/live groups unchanged. Docs/ZIP and verified checkpoint branch refreshed.
+
+## Completed checkpoint — October 12, 2026, fifty-fourth checkpoint
+
+Added separately gated Claude close/resume integration group with two bounded turns.
+Fresh UUID, persistence enabled, one random synthetic token in the first prompt only;
+close/reap first child before starting exact resume on a separate owned connection in
+the same disposable cwd. Check native identity and token equality independently.
+First-turn/cleanup failure prevents resume; wrong recall fails even with matching ID.
+90s waits,5s cleanup, no retry, same tools[]/dontAsk/safe/strict MCP/no-edit controls.
+Raw failures remain ignored local diagnostics; no manual history/auth reads. The toy
+session intentionally persists through native history; the harness deletes its cwd,
+not native history. Managed usage/cost remain unknown.
+
+Four harness tests/28assertions pass on JVM/Babashka; default suites each
+**378 tests / 8,366 assertions**, zero failures/errors. Both opt-out entrypoints skip
+without launch. Existing JVM nREPL loaded helper files and verified pure persistence/
+resume plans without process namespace reset. Caller direct review, no delegation.
+
+Explicitly requested BB live run at2026-10-13T03:35Z passed **1 test /18assertions**,
+two model turns, no retry: session86139b80-f03e-4c46-84e2-08ef5cf6d73b, distinct child
+PIDs71446/71899, each local turn-index0/event-count2, identity and exact recall passed,
+both closed/stopped, cwd empty. This establishes immediate close/resume toy history
+recall on BB with Claude2.1.296/requested haiku; not generalized persistence/durability
+or JVM native continuation proof. Earlier Codex native failure remains unclassified.
+Docs/source bundle refreshed; commit/push on native-continuation-controls.
+
+## Current checkpoint — October 12, 2026, fifty-fifth checkpoint
+
+Continued native controls with a separate opt-in Claude interrupt/settlement/reuse
+probe (at most two turns). Admit interrupt after observed session/root partial text
+while result remains pending; early completion fails not-exercised, not a skip/success.
+Await local flush and correlated acknowledgment separately; require scoped root terminal
+before a new marker turn. Preserve original terminal status/subtype/is_error, never
+relabel it or infer tool termination. Reuse checks marker/same identity/index1. Owned
+connection cleanup is bounded; failures retain raw diagnostics only in ignored work.
+90s active/terminal/reuse waits,10s control wait,5s cleanup; no retry/no tool calls.
+Existing managed bounded side-draining wait is shared as a documented harness helper.
+
+Four additional harness tests/30assertions pass on JVM/BB: active partial admission,
+ack-only timeout prevents reuse, terminal error then reuse, early completion fail,
+gating and cleanup. Final default `clojure -Srepro -M:test`/`bb test` each
+**382 tests / 8,396 assertions**, zero failures/errors. Both opt-out control entrypoints
+skip; existing JVM nREPL helper load and disabled gate passed, no process reload.
+Caller direct review; no delegated/Due execution/other-provider review claimed.
+
+Targeted BB live probe at2026-10-13T03:40Z passed **1 test /14assertions**, two turns
+without retry. Session2dd6ed64-c6d1-4493-983d-54f169d14fd9, control request
+f639dae2-6c5d-4476-b853-14776a2de429: observed active partial, written, acknowledged,
+root terminal failed/error_during_execution/is_error=true, then completed marker at
+index1/same session. Child closed/stopped, cwd empty. Usage/cost/observed model unknown;
+requested haiku, installed Claude2.1.296. This validates this BB Claude control subset,
+not tool termination, permissions, steering, descendants or JVM native controls.
+Four total Claude model turns this work batch (recall2,control2); no retries.
+Prior initial JVM Codex one-shot failure remains unexplained. Most recent paid03:40Z;
+no unchanged repeat before approximately04:40Z. New relevant transport probes separate.
+
+These coherent Claude continuation/control checkpoints close native-continuation-controls:
+commit/push, green merge commit into main/main push, then new native-codex-controls
+branch for the next bounded group. Local checks are the merge gate; no Actions usage.
+Docs/source bundle refreshed, with limits explicit. Keep broader native work ahead of
+unified interface promotion. Current scope adds test harnesses, not a new public facade.
+
 ## Next bounded checkpoint
 
-On native-continuation-controls, add bounded exact Claude duplex resume selection and
-requested/observed identity, preserving fresh selector conflicts and default behavior.
-Use wrapper/shared print semantics; do not silently adopt latest/name lookups, copied
-history, durability or ancestry. Check synthetic both-runtime admission, argv, identity
-mismatch/cleanup and sequential behavior before a targeted live continuation group.
-Keep fork/latest selectors and broader controls separate. Future managed native BB
-smoke can alternate at a useful later batch, not duplicate this just-completed run.
-Commit/push each verified checkpoint and merge the next coherent green milestone.
+On native-codex-controls, add a separately gated owned app-server steer/reuse probe.
+Use current typed start/steer settings, exact observed thread/turn IDs, no-tool read-only
+input and active partial gate. Check steering acknowledgment separately from matching
+root completion and literal steered-marker effect; then one same-thread marker turn.
+Fixture-test both runtimes before a targeted native run. Early completion/no observed
+effect is not success; no automatic retry. Then native Codex interrupt and experimental
+owned queue consumption with explicit IDs/receipts/start/completion separation. Keep
+permissions, broader effectiveness and descendant cleanup as separate unresolved work.
 
 ## Ordered backlog
 
