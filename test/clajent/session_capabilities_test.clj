@@ -24,7 +24,7 @@
 
 (deftest provider-contracts-describe-client-boundaries
   (is (= (:common claude) (:common codex)))
-  (is (= :internal (:surface claude)))
+  (is (= :public (:surface claude)))
   (is (= :implemented-client-contract (:source codex)))
   (is (= :no-options-container (:text-options claude)))
   (is (= {:validation :native-authority :experimental-fields :initialize-experimental-api-true}

@@ -183,3 +183,10 @@ from one static authority. Provider variants reject transport/status/opt-in/vers
 and extra keys, with no raw offending value in diagnostics. Fifteen cases prove compiled shape/
 explainer parity, not negotiated server support. Optional suite6tests/595assertions; default
 592tests/12090assertions per runtime. No production dependency or new native validation layer.
+
+
+Public `clajent.session` adds no shape validator or dependency: it delegates to the same pure
+opening/native authorities and common projections. Static descriptor surface changes deliberately
+from internal to public and includes pure plan; same optional6tests/595assertions check the
+updated exact schemas. Default596tests/12244assertions per runtime. Public opaque handles/raw
+native promise views remain outside plain shared schemas and serialization claims.

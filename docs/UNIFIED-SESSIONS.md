@@ -1,12 +1,15 @@
 # Managed-session contract work
 
-Opening request inspection is internal and pure: `clajent.internal.session-request/plan`.
+The public owned-session facade is `clajent.session`. It delegates to existing native
+ownership/admission authorities without changing request shapes, waits, handles or signals.
 Existing public one-shot `clajent.core/plan`, `start!`, `run!`, `snapshot` and host
-`cancel!` retain their current contracts. An internal owned opener/closer now sits in
-`clajent.internal.session`; public session/turn contracts are still being developed.
+`cancel!` retain their current contracts. Native interrupt and host cancellation are separate.
+Pure `clajent.session/plan` permits partial opening intent; actual `open!` requires complete
+Codex setup before launch. All following contract details apply to the public facade; earlier
+internal names remain implementation authorities.
 
 ```clojure
-(require '[clajent.internal.session-request :as session])
+(require '[clajent.session :as session])
 (session/plan {:provider :codex
                :cwd "/tmp"
                :provider-options {:ephemeral false
@@ -483,3 +486,44 @@ The unsupported table describes this client's missing native interfaces, not uni
 inability. Root streaming, serialized references, automatic turn adoption and alternate toolOutput
 remain unexposed. This descriptor proves no provider entitlement, model support, current readiness,
 permission/delegation grant, completion or billing fact. Public facade promotion remains separate.
+
+
+## Public facade signatures
+
+```clojure
+(require '[clajent.session :as managed])
+(managed/plan opening-request)                  ; pure, may be partial
+(managed/open! opening-request cleanup-ms)      ; complete intent, no model turn
+(managed/capabilities handle)                   ; static client contract
+(managed/snapshot handle)                       ; current process/historical identity
+(managed/turn-plan handle text-request)         ; pure preflight, no reservation
+(managed/start-turn! handle text-request)       ; one native start, opaque turn
+(managed/turn-signals turn)                     ; original raw provider promises
+(managed/await-turn turn positive-ms)           ; root only, pending != cancel
+(managed/turn-snapshot turn)                    ; local progress, preview != answer
+(managed/next-observation! turn nonnegative-ms) ; one poll, managed side evidence
+(managed/interrupt! turn)                       ; opaque native control, not host kill
+(managed/control-signals control)              ; original raw control promises
+(managed/await-control control positive-ms)     ; receipt only, not root settlement
+(managed/close! handle)                         ; stored explicit cleanup budget
+```
+
+Public capability descriptors now intentionally mark `:surface :public` and include pure
+`:plan`; all prior native-only/unexposed/unsupported tables and experimental boundaries remain.
+The namespace exports exactly these fourteen functions. It introduces no serialized references,
+new defaults/model settings, silent option translation, automatic retries, worker/projection
+promises, queue/steer fallbacks or timeout cancellation. Caller owns the handle after start/wait
+errors; use explicit closure and inspect its outcome. `open!` setup failure returns bounded
+cleanup/effect evidence; invalid preflight throws without launch. A local root timeout leaves
+the turn active. A receipt or preview cannot substitute for the awaited native root.
+
+`turn-signals` and `control-signals` are explicit native escape views, not normalized shared
+response data. Provider usage/cost/settings remain raw and differently scoped; do not sum or
+infer effective generation identity from requested settings. Opaque resource values are local,
+not serializable authorization tokens. Native-only controls and permission replies retain their
+existing internal/native entrypoints and admission; this public facade does not expose them.
+
+The gated common smoke harness now imports this public namespace. Prior14:38Z JVM native
+success is the underlying internal path, not a new public-facade native batch. Synthetic peers
+exercise the full public lifecycle/interrupt/receipt/root separation/reuse/close for both
+transports. New public-path paid probes remain separately gated and bounded.

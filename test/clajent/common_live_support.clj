@@ -3,7 +3,7 @@
   (:require [clajent.live-support :as live]
             [clajent.managed-live-support :as managed]
             [clajent.codex-structured-live-support :as structured]
-            [clajent.internal.session :as session]
+            [clajent.session :as session]
             [clojure.java.io :as io]
             [clojure.string :as str])
   (:import (java.nio.file Files) (java.nio.file.attribute FileAttribute)))

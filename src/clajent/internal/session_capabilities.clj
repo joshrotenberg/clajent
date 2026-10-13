@@ -3,7 +3,7 @@
   (:require [clajent.internal.session-data :as data]))
 
 (def common-operations
-  {:open! :implemented :close! :implemented :snapshot :implemented
+  {:plan :implemented :open! :implemented :close! :implemented :snapshot :implemented
    :turn-plan :implemented :start-turn! :implemented :turn-signals :implemented
    :await-turn :implemented :turn-snapshot :implemented :next-observation! :implemented
    :interrupt! :implemented :control-signals :implemented :await-control :implemented
@@ -23,7 +23,7 @@
                          :source-version "0.162.0"}}
                 {:permission-reply :unsupported}]]]
           [provider {:provider provider :transport transport
-                     :source :implemented-client-contract :surface :internal
+                     :source :implemented-client-contract :surface :public
                      :common common-operations :native-only native-only :unsupported unsupported
                      :text-options (if (= :claude provider) :no-options-container
                                      {:validation :native-authority

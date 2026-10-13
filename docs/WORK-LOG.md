@@ -3459,7 +3459,7 @@ preserved/unrepaired, no fetch attempted. Latest paid batch14:38Z/new JVM pair t
 Claude post-root cleanup exit137 retained without graceful-termination claim. Public/core
 and native API scopes remain distinct; no application or unrelated delegation work.
 
-## Current checkpoint — October 13, 2026, ninety-seventh checkpoint
+## Checkpoint — October 13, 2026, ninety-seventh checkpoint
 
 On unified-session-capabilities/base89fb954, added internal session-capabilities descriptor and
 session/capabilities. Static immutable provider selection needs no native state read/lock, binary/
@@ -3491,22 +3491,55 @@ tracking-ref/fetch issue preserved/unrepaired; specific private push only, no me
 Checkpoint committed/pushed on active milestone branch; main remains89fb954, public core/native
 APIs unchanged. Source bundle158files/docs refreshed, raw work excluded. Actions quota unchanged.
 
+## Current checkpoint — October 13, 2026, ninety-eighth checkpoint
+
+On unified-session-capabilities/base89fb954, promoted thin public clajent.session facade over
+the tested owned common/native path. Fourteen documented functions preserve fixed arities/
+exact arguments/errors/resource-return/native promise identities, explicit wait/cleanup budgets
+and owned opaque resources. Pure opening plan permits partial review, open! validates complete
+Codex initialization/thread wait. No automatic turn/retry/fallback/timeout kill/generated identity/
+normalized accounting or new worker. Static capability marker intentionally public, pure plan
+added; native-only steer/queues/callback replies and unexposed references/root streams untouched.
+Public one-shot core unchanged. Common smoke now imports public namespace; earlier14:38Z native
+pair remains underlying internal-path evidence, not a new public batch.
+
+Four new default tests154assertions: exact public exports/arities/delegation and errors; partial
+literal plan/incomplete wait-setup no launch and invalid no writes; real synthetic public active
+turn/partial/pending/one interrupt/correlated receipt distinctly pending root/explicit native root
+failure or interrupted settlement/sequential exact-marker reuse/snapshots/side poll/repeated close/
+closed admission; both existing one-shot native doubles still complete. FocusedBB4/154/full JVM
+and BB each596tests/12244assertions pass, optional Malli each6tests/595assertions separate. Disabled
+common entrypoints skip, existing JVM nREPL narrow capability/public reload/pure plan/export/wrong
+handle checks pass without process reload/resources. No executed failures. Two wrong exploratory
+fixture path reads corrected with rg inventory, no provider effect. No CLI/paid probe or repeat.
+
+Due policy read/direct work, no worker/runtime/A-B/independent review or empirical claim; review
+unperformed and comparison deferred without a delegated task. Direct contract/diff inspection and
+local checks gate milestone, not an independent review pass. Sandbox GitHub DNS lookup failed;
+read-only direct remote main verification succeeded with authorized network escalation. Duplicate
+local tracking-ref still preserved/unrepaired; no fetch/metadata removal. Checkpoint committed/
+pushed; coherent capability/public facade milestone no-ff merged/main pushed, identical tested
+tree checked. Next branch unified-session-live-controls. Bundle160files/raw excluded/docs current.
+Actions quota unchanged/local tests merge gate. Latest14:38Z JVM native roots/obs/snapshot and
+BB13:54Z old diagnostics retain exact scope and prior native failures/limits. No application work.
+
 ## Next bounded checkpoint
 
-Add a thin public clajent.session facade for the coherent owned common operations, preserving
-exact native delegation/arity, explicit setup/root/poll/control/cleanup waits and opaque handle
-ownership. Do not wrap public one-shot core or invent IDs/defaults/retries/timeouts/capabilities.
-Document pure opening review through current planner separately, native signals as explicit raw
-provider promises, and static capability descriptors as implemented internal/common surfaces;
-update surface marker deliberately with the public promotion, not incidental server negotiation.
-Verify exports/signatures/function behavior from the public namespace for both real synthetic
-providers, invalid no-launch/no-write paths and old public one-shot compatibility JVM/BB; keep
-native-only steer/queues/callback replies unpromoted. Optional Malli/checker parity remains shape
-only; no new dependency. No paid baseline repeat needed; common native interruption receipts/
-updated BB observation path remain separate bounded probes. Merge this coherent capability/public
-facade milestone after local green checks and explicit contract review; independent Due review
-unperformed unless separately scoped. Application work waits user direction. Preserve prior
-failures/native limits/local ref issue and latest14:38Z paid batch/no unchanged common before15:38Z.
+Build a separately gated common/public native interrupt receipt smoke helper before live activity.
+One explicitly selected provider per invocation, at most two fresh toy root starts and one interrupt
+on one owned connection; bounded setup/active partial/control/root/reuse/cleanup waits/no retry or
+fallback. Synthetic fixtures JVM/BB first; common open/start/turn snapshot/observation/interrupt/
+await-control/await-turn/close only, raw native signals for explicit local diagnostics. Require
+observed active partial before interrupt, correlated acknowledgment separate from matching scoped
+native root settlement, then same-connection explicit distinct-turn marker reuse. Claude native
+root error is not Codex interrupted status/expected-turn-ID; no common invented causality/grants.
+Document exact opt-in/group limits, raw trace cap and requested-versus-exposed settings/no-edit
+inputs/action detection/accounting limits before one useful BB targeted Codex batch. Do not silently
+bundle both providers/ordinary roots/steer/submissions/retries. Existing common root smoke remains
+one turn/provider with its own cadence, latest14:38Z/no unchanged group before15:38Z. Common Claude
+receipt counterpart separate later. Public facade no extra native capability/API expansion needed;
+full parameters/approvals/descendants/alternate toolOutput/runtime gaps and previous failures retained.
+Application work waits direction; Due remains reference unless delegation separately scoped.
 
 ## Ordered backlog
 

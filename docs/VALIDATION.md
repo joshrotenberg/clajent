@@ -2685,3 +2685,37 @@ BB observation path, full parameters/approvals/descendants remain separate. Dupl
 remote tracking-ref/fetch failure remains preserved/unrepaired; specific private pushes work.
 Capabilities milestone remains open for public API facade coherence. Source bundle158files
 refreshed excluding Git metadata/raw work; local tests remain gate while Actions quota exhausted.
+
+
+## October 13 — public owned-session facade
+
+Added `clajent.session` with exactly fourteen documented fixed-arity functions delegating to
+existing common/native authorities. Pure opening plan remains partial review; actual opening
+requires complete explicit Codex setup. Arguments/null/false/zero poll/exact native promise
+and returned resource identity/errors pass through unchanged; no defaults/retry/new state or
+worker. Public surface marker/plan operation promoted deliberately in static descriptors.
+Common live harness now imports public facade, retaining exact gate/bounds/diagnostic path;
+prior native evidence is not relabeled a new public paid run.
+
+Four default tests154assertions pass: exact exports/arities/single delegation/error and return
+identity; pure literal partial plan/incomplete cleanup/setup no launch; invalid owned/session/
+turn/control requests no write; real synthetic public opening/active partial/root pending/
+receipt acknowledgment without settlement/explicit interrupted or failed root/marker reuse/
+side observation/current and historical snapshots/repeated stopped close/closed admission for
+both transports. Existing one-shot core exports and both synthetic one-shot runs remain
+compatible. Focused BB4/154 and full JVM/BB each596tests/12244assertions pass. Optional Malli
+both6tests595assertions separate; disabled common entrypoints skip. Existing JVM nREPL narrow
+capability/public reload/pure plan/export agreement/wrong-handle checks pass without process
+reload or resources. No executed check failures. Two exploratory fixture filename guesses were
+wrong; corrected reads used rg inventory, no provider activity. No paid/native CLI probes.
+
+Due policy read/direct caller work; independent provider review/A-B unperformed. No delegated
+trial means no empirical Due findings reported. Direct diff/contract inspection plus local
+checks gate this coherent public capability milestone; do not claim independent review pass.
+Sandbox GitHub DNS lookup failed, same read-only remote verification succeeded with approved
+network escalation. Remote main89fb954 verified directly; duplicate local tracking-ref issue
+preserved/unrepaired. Commit/private push, then no-ff milestone merge/main push with identical
+tested tree; new unified-session-live-controls branch for next bounded common receipt probe.
+Source bundle160files refreshed/raw excluded. Latest paid batch remains14:38Z JVM pair;
+public native interrupt receipts, updated BB observation path, approvals/full params/descendants
+remain separate. Local merge gate only while Actions quota exhausted.
