@@ -3523,6 +3523,11 @@ tree checked. Next branch unified-session-live-controls. Bundle160files/raw excl
 Actions quota unchanged/local tests merge gate. Latest14:38Z JVM native roots/obs/snapshot and
 BB13:54Z old diagnostics retain exact scope and prior native failures/limits. No application work.
 
+Git handoff: public checkpointd526e60 pushed; capability/public milestone merged into main
+with no-ff commit4f97ba0 and pushed. Main merge tree is identical to verified d526e60, checked
+with git diff --exit-code, no redundant broad/paid repeat. New active branch
+unified-session-live-controls/base4f97ba0 contains this documentation-only handoff.
+
 ## Next bounded checkpoint
 
 Build a separately gated common/public native interrupt receipt smoke helper before live activity.

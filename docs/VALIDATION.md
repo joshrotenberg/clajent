@@ -2719,3 +2719,8 @@ tested tree; new unified-session-live-controls branch for next bounded common re
 Source bundle160files refreshed/raw excluded. Latest paid batch remains14:38Z JVM pair;
 public native interrupt receipts, updated BB observation path, approvals/full params/descendants
 remain separate. Local merge gate only while Actions quota exhausted.
+
+
+Git completion: public checkpointd526e60/private push, milestone merge4f97ba0/main push
+confirmed; merged tree matches the tested checkpoint exactly. Active next branch
+unified-session-live-controls/base4f97ba0, documentation-only handoff. No fetch/ref repair.
