@@ -2106,5 +2106,6 @@ multi_agent controls; no universal tool-disable claim or MCP audit. Requested se
 remain distinct from observed thread config and unknown effective generation/usage/cost.
 Version0.162.0 check exit0 warned alias creation not permitted; no mutation/retry. Due
 policy read, no delegation/A-B/independent provider review/Due findings claim. Local gate,
-private checkpoint/milestone merge; broader runtime/settings/approvals/descendants and
+private checkpoint609a2b9/milestone merge4207b99 (identical tested tree), both pushed;
+active next native-runtime-parity tracked/pushed. Broader runtime/settings/approvals/descendants and
 original native failures remain explicit. Raw trace/source scratch never stage/upload.

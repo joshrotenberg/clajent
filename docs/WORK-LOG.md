@@ -2655,9 +2655,9 @@ reported model/provider/approval/sandbox map, without changing production or nat
 acceptance. Final full JVM/BB each **503 tests / 10,107 assertions**, zero failures/errors.
 Due caller policy read; direct caller implementation. Independent provider review/A-B/
 Due execution not performed or claimed. No Due finding invented from native evidence.
-Local checks are the merge gate, Actions quota unchanged. Save/private push checkpoint,
-then coherent text-options milestone merge commit/private main push; prepare next branch
-native-runtime-parity. Earlier failed idle-selected assumption and unexplained initial
+Local checks are the merge gate, Actions quota unchanged. Checkpoint609a2b9 privately pushed; native-turn-options merged with --no-ff as4207b99
+and private main pushed. Merged tree exactly matches the tested checkpoint. Active
+next branch native-runtime-parity is created/tracked/pushed from4207b99. Earlier failed idle-selected assumption and unexplained initial
 one-shot Codex failure remain documented, not relabeled success. Docs/source bundle
 refreshed; raw/source scratch excluded.
 
