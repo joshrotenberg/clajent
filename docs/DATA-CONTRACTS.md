@@ -152,3 +152,26 @@ string/integer domains, bounded identity withholding and historical provider sco
 is not root completion/causality proof. Optional suite now5tests/410assertions each runtime,
 separate from573tests/11622default assertions. Native semantic/state authorities are unchanged.
 Raw promises/handles/provider metadata remain outside shared shape serialization.
+
+
+`session-data/side-observation` closes the common observed/empty wrapper and explicit native
+container, while leaving raw frame fields open under reused ordinary EDN-data/resource guards.
+No universal event type/native meaning validator is added. Source managed-side and local
+owner connection are distinct from each raw frame's native scope; empty is not terminal proof.
+Fourteen new cases prove compiled Malli/checker parity, including future fields and nested
+resource/record rejection. Optional suite now5tests/472assertions each runtime, separate from
+579tests/11797default assertions; no production Malli dependency or duplicate protocol schema.
+
+
+The common smoke harness consumes the existing side-observation envelope without new shape
+validators/native event normalization. Headers and raw frames stay separate in ignored diagnostics;
+failure summaries preserve root availability explicitly. Optional Malli remains5tests/472assertions;
+default synthetic suite now583tests/11847assertions each runtime. No production API/shape changes.
+
+
+`session-data/turn-snapshot` defines bounded read-only local phase/preview/counters/identity/
+callback statistics, current process facts and independent result realization. Phase and
+realization are not collapsed into completion proof. Twenty shape cases support optional
+Malli/checker parity without revalidating provider causality/admission. Optional suite now
+5tests/550assertions each runtime, separate from589tests/12037default assertions. No production
+Malli dependency/resource serialization or normalized cross-provider accounting contract.

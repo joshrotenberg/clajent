@@ -807,9 +807,10 @@ Commands: `CLAJENT_LIVE_TESTS=1 bb test:live:common` or
 `CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-common`. Optional provider selector claude/codex;
 default runs one fresh turn on each, no retries/replacement turns/control submissions.
 Exact environment gate applies before any resource creation; default/CI never runs this group.
-Common open/start/await/snapshot/close paths are used. Diagnostic-only native starter capture
-retains available original side/root observations under ignored work/live-runs, capped2048
-records plus failure summary. Setup has explicit10s initialization/thread waits; root90s,
+Common open/start/await/snapshot/close/next-observation paths are used. No native starter
+wrappers or direct side-queue calls remain in the harness. Available observation headers and
+raw native frames/root signals are retained under ignored work/live-runs, capped2048 normal
+records plus failure classification and available-root-or-pending summary (at most2050). Setup has explicit10s initialization/thread waits; root90s,
 cleanup5s. Claude first observed init is included in the root wait, not guaranteed at opening.
 Each uses a new disposable cwd/random literal marker, no-edit/no-tool/no-network/no-delegation
 prompt. Claude requested haiku/tools[]/dontAsk/safe-mode/strict-MCP/max-budget1/no persistence.
@@ -846,3 +847,42 @@ versions2.1.296/0.162.0 exit0; Codex read-only version check warned PATH alias p
 no alias mutation/retry. BB common smoke closes this bounded basic-path gap; JVM common live
 counterpart remains separate. No live interrupt/control receipt or reviewer execution claim.
 Latest paid batch13:54Z; no unchanged common repeat before about14:54Z.
+
+
+## Common observation-path harness migration — October 13
+
+The common harness now uses only common observation polling and original native root signal
+access, without rebinding native starters/direct polling. Existing bounds/settings/gate/no-retry
+are unchanged. Empty ends one local drain, not root waiting. Native request/action detection
+remains acceptance failure, future literal frames remain data. Failed root reports preserve
+common sanitized error; post-cleanup diagnostics retain available root or explicit pending,
+not assumed settlement from stopped child. Synthetic7tests97assertions and JVM/BB583/11847
+pass after correcting two test assumptions (four initial assertion failures); optional Malli
+5/472 unchanged. Disabled entrypoints skip. No native repeat this interval. The13:54Z two-root
+BB batch used prior native diagnostic capture and is not relabeled as new-path native proof.
+A separately bounded JVM common counterpart after about14:54Z remains useful before merge.
+
+
+## Requested JVM common-path observation/snapshot batch — October 13
+
+One explicitly requested new JVM counterpart batch started2026-10-13T14:38Z and passed
+2tests22assertions: one fresh root per provider/no retry or live control call. Common opening/
+start/observation/root wait/session snapshot/turn snapshot/close all exercised on JVM. Both
+matching native successful random-marker roots, completed local snapshot/result-realized true,
+callback counts0/closed trackers, no observed action, stopped direct children and empty cwd.
+Codex thread01a135b3-3cab-7113-8d17-6e39cbc1d942/turn01a135b3-3ee7-7cb0-adbb-11ac511e2794,
+connectiondd81923c-a332-4366-844a-9f0c59ba802f/PID76157; event-count38/cleanup exit0.
+Claude session82c95242-3b20-4944-bc8f-372c0f14ea41/localindex0,
+connectionaa050d45-8fba-46d4-ae53-434f2b0673da/PID77695; event-count2/cleanup exit137 after
+successful root. Closed/stopped child verified; graceful shutdown/termination stage not
+captured by common projection, do not claim graceful exit or treat cleanup exit as model root
+failure. Requested haiku/init reports claude-haiku-5-5/dontAsk/2.1.296; raw usage/modelUsage/
+total_cost_usd0.00017044 retained separately, no invoice/effective generation inference.
+Codex generation model/usage/cost/creation config remain unknown in this common harness.
+Raw40/4records ignored common-codex-442c386d-002b-4e4a-8c23-3603482f642d.edn and
+common-claude-1f82d5d5-4d02-4afd-bbd1-0dedb988264a.edn. Managed side evidence is not full
+wire/tool-disable/MCP/inactivity/descendant/approval/runtime parameter proof. CLI versions
+0.162.0/2.1.296 exit0; Codex alias permission warning/no alias mutation or retry.
+This is the requested new JVM observation/snapshot counterpart, not unchanged BB repeat:
+prior13:54Z BB batch retains its old diagnostic-path scope. No common live interruption receipt
+probe in this pair. Latest paid batch14:38Z; no unchanged common repeat before about15:38Z.

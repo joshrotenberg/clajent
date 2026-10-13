@@ -2498,3 +2498,162 @@ checkpoint/private push and coherent internal opening-turn-result-control milest
 main/private push. Public one-shot/native APIs unchanged; event/capability/public promotion
 work remains separate. Next milestone branch unified-session-events. Source bundle154files
 refreshed with raw scratch excluded; Actions quota unchanged.
+
+
+## Common managed side-observation polling — October 13
+
+On unified-session-events/priorb72a8b5, added internal session/next-observation! for one
+selected native turn side-queue poll with explicit integer0..Integer/MAX_VALUE budget. Zero
+is nonblocking; positive waits are local queue waits, no provider turn timeout/termination.
+Observed/empty envelope includes provider/transport/original owner connection/source managed-side;
+observed carries exact original raw frame under native/frame. Empty only means no returned
+observation, not completed root/closed stream/exhausted future events. Owning connection
+identifies the queue, not the native ancestry/identity of every frame; child/foreign/unrelated
+frames stay side evidence. No universal type/token stream/root-result/ack/capability/grant is
+synthesized. Polling consumes one queue entry at most, no replay/callback/worker/new lease/RPC/
+write and no root/control promise consumption. Closed/old turn queues remain readable without
+stealing the current turn's connection message lease; concurrent callers consume shared queue,
+not independent subscriptions. Timed poll is not a closure wakeup/sentinel contract.
+
+Shared session-data side-observation descriptors/checker/runtime validation/optional Malli
+shape keep closed common wrapper/native container with open exact frame data. Existing internal
+edn-data? authority excludes nested runtime resources/records/functions; no duplicate native
+frame type/protocol validator or portable JSON claim. Native payload/queue bounds remain in
+native transport. Original64-entry side queue overflow still fails/stops the native turn;
+shared errors now retain turn-message-overflow/pre-ack-overflow rather than generic fallback.
+Buffered observations remain drainable, with no invented reliable-delivery/drop count claim.
+Malformed raw-frame boundary throws bounded contract errors after polling, no automatic replay.
+Unexpected poll exception reports sanitized classification/stage/observation-effects unknown,
+no raw message/resource; interrupted local poll restores caller thread flag and reports local
+observation-interrupted, not provider root cancellation/host termination.
+
+Six new tests117assertions cover exact one-provider poll/original operation+frame pointer/FIFO/
+queue decrement/no new effects; foreign/child data versus successful root; old queue during
+current active reuse/after close without lease theft/root mutation; deferred permission/approval
+request literal false/null/Unicode observed without response/grant/pending-state change; actual
+64-entry overflow preserves failed/capacity reason and retained buffer; invalid handles/budgets
+no poll; raw future-field/domain preservation/resource rejection/large exception redaction/local
+thread flag. Initial focused BB6/117 had1failure because flag assertion occurred after earlier
+clojure.test reporting; captured flag immediately after poll, test-only correction/production
+unchanged. Final BB6/117 and combined observation/facts8tests382assertions pass. Fourteen added
+shape cases cover open-native/closed wrapper/source/owner/status/record-resource boundaries.
+Full JVM/BB each **579 tests / 11,797 assertions** pass, zero failures/errors. Optional Malli
+both **5 tests / 472 assertions**, separate counts. Existing JVM nREPL narrow fact/common reload/
+poll domain/wrong turn/empty shape/resource rejection assertions pass without process reload/
+resources. No paid/native CLI/provider calls or existing live harness rewrites this interval.
+
+Due policy read/direct work, no Due runtime/worker/A-B/independent review or empirical finding
+claim; review unperformed. Latest paid common batch13:54Z unchanged; no unchanged repeat before
+14:54Z. Existing native coverage/prior failures remain explicit. Local checks gate verified
+checkpoint/private push; milestone remains open/public core/native transports unchanged.
+Duplicate local remote-tracking ref/fetch failure remains preserved/unresolved; specific pushes
+are used, no metadata deletion/repair. Docs/source bundle155files refreshed excluding raw scratch;
+Actions quota unchanged. Application work still awaits later direction.
+
+
+## Common-only smoke observation diagnostics — October 13
+
+On unified-session-events/priord9f3b6d, migrated common live diagnostics to session/
+next-observation! and removed native starter capture/direct next-message! dependencies.
+Common open/start/await-turn/snapshot/close plus explicit native result signals remain
+unchanged. Each drain polls at most64 common side observations, stopping on empty only for
+that local drain; root wait continues independently. Trace retains common header separately
+from exact native-frame, owner is queue scope rather than asserted native ancestry. Existing
+raw action checks reject requests/tool items/tool-use content without translating unknown
+literal future envelopes into activity. Invalid observation outcome explicitly fails.
+Terminal acceptance/marker/scoped native success/cleanup/live gate/settings/bounded waits/
+no retry/two roots max remain unchanged. No production session/native API or shape changes.
+
+Root failures now expose their already-sanitized common error in curated smoke report,
+including native side overflow capacity/reason; not a silent generic failure. Recorder keeps
+2048 normal records plus at most failure-classification and missing-root availability records
+(2050 cap in fixture), raw diagnostics ignored locally. After failure/cleanup, available
+native root is retained if realized; otherwise explicit native-result-status pending. Stopped
+child alone does not prove managed promise already settled. No wait/retry/forced fabricated
+terminal for that inspection and no duplicate raw result when it was already retained.
+Failure exception summary contains class/kind/reason, not arbitrary exception payloads.
+
+Original smoke fixtures3tests47assertions pass after migration. Four new tests50assertions
+cover unwrapped native starter Vars/common polling/header-owner/native raw/root evidence/one
+input; deferred native Claude/Codex requests rejected/unknown literal data retained; gated
+record flood reaches cap and fails with cleanup/no retry; deterministic native64-entry side
+overflow through common reporter preserves capacity reason/retained observations/one input.
+First expanded BB7/97 had4failures: result-availability assertion assumed child-stop implied
+promise settlement, and flood used fast completed root that finished before recorder cap.
+Recorded pending explicitly/captured available-only semantics and kept flood root gated;
+no acceptance checks weakened into skip/success. Final focused BB7tests97assertions and
+full JVM/BB each **583 tests / 11,847 assertions** pass, zero failures/errors. Optional Malli
+both **5 tests / 472 assertions**, separate unchanged counts. Both disabled common live
+entrypoints skip. Initial JVM nREPL require lacked test namespaces on classpath; explicitly
+loaded four test support files in order and checked gate/no native aliases in one do block,
+passed without process namespace reload/resources. No paid/native CLI/provider calls.
+
+Prior13:54Z BB common batch remains old native diagnostic-capture evidence, not proof of
+new common observation-path native adoption. No unchanged common repeat before14:54Z; JVM
+common/native control receipt counterparts separate. Due policy read/direct caller work,
+no runtime/worker/A-B/independent review or empirical finding claimed; review unperformed.
+Public API/native transport unchanged, observation milestone open. Local checks gate verified
+checkpoint/private push; duplicate local remote ref/fetch issue still preserved/unresolved,
+specific pushes work. Native limits/prior failures retained, docs/source bundle155files refreshed,
+raw scratch excluded and Actions quota unchanged. App work awaits user's later direction.
+
+
+## Read-only common turn state and JVM common live counterpart — October 13
+
+On unified-session-events/prior1201dfe, added read-only common turn-snapshot over original
+OwnedTurn/native operation under native connection lock. Bounded local native phase/240-unit
+partial text-preview/event-count/result-promise-realized flag remain distinct observations;
+phase/preview never supplies completed answer/ack/causality/grant. Current owned connection
+PID/liveness/closure facts are separate from historical original turn identity. Claude session
+comes from original operation state, with local index; Codex original immutable thread ref plus
+observed native turn ID. Unknown/1024-unit withheld identities preserved, no requested/newer
+ID fill. Callback tracker counts/closed status expose permission or command-approval scope,
+no IDs/request payloads/authorization. Errors bounded/whitelisted, unknown extras/resources
+omitted; malformed preview/domain rejects with bounded contract path rather than truncation.
+No queues/promise consumption/worker/writes/RPC/permission reply/new admission validator.
+Shared closed descriptors/checker/optional Malli shape retain native state authority.
+
+Six new tests123assertions cover running preview/zero effects/FIFO untouched/owner unchanged;
+explicit reuse and historical identity/closure; genuine native result-delivery hold demonstrates
+completed phase with result-realized false and pending root, not manufactured completion;
+preack starting unknown native turn ID; failed/interrupted/EOF closed states; actual callback
+counts without revealing/answering IDs; oversized native accepted session withheld; huge error/
+unknown field/preview redaction and invalid handles. Twenty shape cases prove phase/result
+independence and closed/bounded plain shape parity, not provider-phase semantic proof. Focused
+BB6/123 and combined state/facts8tests455assertions pass. Full JVM/BB each **589 tests /
+12,037 assertions** pass, zero failures/errors. Optional Malli both **5 tests / 550 assertions**,
+separate counts. Disabled common live entrypoints skip. Existing JVM nREPL narrow fact/common
+reload/invalid turn/counter/missing shape checks pass without process reload/resources. No
+initial executed check failures. Common smoke now records terminal turn snapshot and asserts
+completed phase/result-realized only after actual awaited successful root (two added assertions
+per provider); no native trace/acceptance weakening or extra turn.
+
+One explicitly requested new JVM counterpart batch started2026-10-13T14:38Z and passed
+2tests22assertions: one fresh root per provider/no retry or live control call. Common opening/
+start/observation/root wait/session snapshot/turn snapshot/close all exercised on JVM. Both
+matching native successful random-marker roots, completed local snapshot/result-realized true,
+callback counts0/closed trackers, no observed action, stopped direct children and empty cwd.
+Codex thread01a135b3-3cab-7113-8d17-6e39cbc1d942/turn01a135b3-3ee7-7cb0-adbb-11ac511e2794,
+connectiondd81923c-a332-4366-844a-9f0c59ba802f/PID76157; event-count38/cleanup exit0.
+Claude session82c95242-3b20-4944-bc8f-372c0f14ea41/localindex0,
+connectionaa050d45-8fba-46d4-ae53-434f2b0673da/PID77695; event-count2/cleanup exit137 after
+successful root. Closed/stopped child verified; graceful shutdown/termination stage not
+captured by common projection, do not claim graceful exit or treat cleanup exit as model root
+failure. Requested haiku/init reports claude-haiku-5-5/dontAsk/2.1.296; raw usage/modelUsage/
+total_cost_usd0.00017044 retained separately, no invoice/effective generation inference.
+Codex generation model/usage/cost/creation config remain unknown in this common harness.
+Raw40/4records ignored common-codex-442c386d-002b-4e4a-8c23-3603482f642d.edn and
+common-claude-1f82d5d5-4d02-4afd-bbd1-0dedb988264a.edn. Managed side evidence is not full
+wire/tool-disable/MCP/inactivity/descendant/approval/runtime parameter proof. CLI versions
+0.162.0/2.1.296 exit0; Codex alias permission warning/no alias mutation or retry.
+This is the requested new JVM observation/snapshot counterpart, not unchanged BB repeat:
+prior13:54Z BB batch retains its old diagnostic-path scope. No common live interruption receipt
+probe in this pair. Latest paid batch14:38Z; no unchanged common repeat before about15:38Z.
+
+Due policy read/direct work; no Due runtime/worker/A-B/independent review/empirical finding
+claim, review unperformed. Local checks gate checkpoint/private push and coherent read-only
+observation/visibility milestone merge/main push; public core/native APIs unchanged. Next
+branch unified-session-capabilities. Native prior failures/limitations retained, duplicate
+local tracking-ref/fetch issue remains preserved/unresolved; direct remote SHA validation/
+specific pushes used, no metadata deletion. Docs/source bundle156files refreshed excluding
+raw scratch; Actions quota unchanged. Application work awaits later user direction.

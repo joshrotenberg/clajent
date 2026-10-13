@@ -7,7 +7,7 @@ A receipt or requested setting alone is not a completed root or verified effect.
 
 | Native behavior | JVM evidence | Babashka evidence | Remaining limit |
 | --- | --- | --- | --- |
-| Common managed opening/turn/result/snapshot/cleanup | Pending common JVM live group; synthetic contracts green | Passed13:54Z Claude + Codex, two random-marker roots | Basic common path only; no live common interrupt receipt claim |
+| Common managed opening/turn/result/snapshot/cleanup | Passed14:38Z Claude + Codex with common observation polling and turn snapshot | Passed13:54Z Claude + Codex, old diagnostic capture path | Basic roots only; no live common interrupt receipts, updated BB path remains separate |
 | Basic owned managed turns | Claude sequential + Codex marker passed03:10Z | Later provider control groups verify owned starts; basic group not separately repeated | Full parameter effects remain separate |
 | Claude close/resume token recall | Passed11:03Z | Passed03:35Z | Immediate toy recall; durability and broad persistence unverified |
 | Claude interrupt/settlement/reuse | Passed11:19Z | Passed03:40Z | No tool interruption or general mid-turn steering proof |
@@ -65,3 +65,9 @@ The first common-path BB pair passed13:54Z through internal shared opening/start
 close. Both provider roots completed scoped random markers with stopped children/empty cwd.
 Common control receipts are fixture-tested across runtimes; no live common interruption was
 attempted in this pair. Public event/capability promotion remains separate.
+
+
+Requested JVM14:38Z common pair passed22assertions, actual native marker roots before completed
+turn-state snapshots, no observed action/stopped children/empty cwd. Claude cleanup exit137
+was after native success; direct child stop is confirmed, graceful termination stage unretained.
+Raw provider usage/cost remains native/un-normalized. Prior limits stay open.

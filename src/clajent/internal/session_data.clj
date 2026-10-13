@@ -1,6 +1,7 @@
 (ns clajent.internal.session-data
   "Plain bounded shared fact shapes; not native state/identity proof or handle schemas."
   (:require [clajent.internal.codex-id :as id]
+            [clajent.internal.data :as values]
             [clojure.string :as str]))
 
 (defn plain-map? [x] (and (map? x) (not (record? x))))
@@ -16,7 +17,7 @@
   #{:initialize-error :initialize-reply :initialize-wait :initialize :stdin :stdout :stderr
     :serialization :frame-too-large :message-overflow :write-overflow :connection-not-ready
     :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup
-    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer :interrupt :turn-control :interrupt-rejected :invalid-control-response :control-projection})
+    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer :interrupt :turn-control :interrupt-rejected :invalid-control-response :control-projection :turn-message-overflow :turn-pre-ack-overflow :side-observation :observation-interrupted})
 
 (defn- scalar [pred] {:schema [:fn pred] :problem #(when-not (pred %) {:path [] :reason :invalid-value})})
 (defn- enum [& values] (scalar (set values)))
@@ -140,3 +141,32 @@
     (tagged {:acknowledged ack :failed other :closed other
              :pending (shape (into common [[:status true (enum :pending)] [:wait-status true (enum :expired)]]))})))
 (def control-receipt-schema (:schema control-receipt))
+
+(defn poll-timeout? [x] (and (integer? x) (<= 0 x Integer/MAX_VALUE)))
+(defn native-frame? [x] (and (plain-map? x) (values/edn-data? x)))
+(def side-observation
+  (let [common [[:provider true (enum :claude :codex)]
+                [:transport true (enum :claude-duplex :codex-app-server)]
+                [:connection-id true (scalar id/uuid-string?)]
+                [:source true (enum :managed-side)]]]
+    (tagged {:observed (shape (into common [[:status true (enum :observed)]
+                                           [:native true (shape [[:frame true (scalar native-frame?)]])]]))
+             :empty (shape (into common [[:status true (enum :empty)]]))})))
+(def side-observation-schema (:schema side-observation))
+
+(defn counter? [x] (and (integer? x) (<= 0 x Long/MAX_VALUE)))
+(def turn-snapshot
+  (shape [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
+          [:source true (enum :local-native-state)] [:connection true connection]
+          [:phase true (enum :starting :running :settling :closing :completed :failed :interrupted :closed)]
+          [:result-realized? true (scalar boolean?)]
+          [:text-preview true (scalar #(and (string? %) (<= (count %) 240)))]
+          [:event-count true (scalar counter?)]
+          [:identity true (shape [[:observed true observed] [:native-turn-id true native-turn-id]
+                                 [:local-turn-index true (nullable (scalar counter?))]])]
+          [:callbacks true (shape [[:kind true (enum :claude-permission :codex-command-approval)]
+                                  [:observed-count true (scalar counter?)] [:pending-count true (scalar counter?)]
+                                  [:encoding-count true (scalar counter?)] [:admitted-count true (scalar counter?)]
+                                  [:closed? true (scalar boolean?)]])]
+          [:error true (nullable error)]]))
+(def turn-snapshot-schema (:schema turn-snapshot))

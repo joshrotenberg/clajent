@@ -333,3 +333,60 @@
                            :native-turn-id (bounded-id (when (= provider :codex) (:turn-id result)) {:source :start-ack})
                            :local-turn-index (when (= provider :claude) (:turn-index result))}
                 :error (when-let [cause (:error result)] (error-summary cause transport :interrupt))))))))
+
+(defn next-observation!
+  "Poll at most one entry from this operation's native managed side queue. Explicit
+  0..Integer/MAX_VALUE local budget; empty is no observation, not root settlement or
+  stream closure. Frames retain provider scope and may be unrelated/untrusted. No
+  new lease/worker/RPC/replay and no consumption of root or control promises."
+  [turn timeout-ms]
+  (owned-turn! turn)
+  (when-not (data/poll-timeout? timeout-ms)
+    (throw (ex-info "A nonnegative bounded observation poll is required"
+                    {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
+  (let [{:keys [provider transport connection-id]} (.-plan ^OwnedTurn turn)
+        operation (.-operation ^OwnedTurn turn)
+        frame (try
+                ((case provider :claude claude-turn/next-message! :codex codex-turn/next-message!) operation timeout-ms)
+                (catch InterruptedException _
+                  (.interrupt (Thread/currentThread))
+                  (throw (ex-info "Observation poll interrupted"
+                                  {:kind :cancelled :transport transport :reason :observation-interrupted})))
+                (catch Throwable t
+                  (throw (ex-info "Native side observation failed"
+                                  (assoc (error-summary (ex-data t) transport :side-observation)
+                                         :stage :side-observation :observation-effects :unknown)))))]
+    (data/validate!
+     data/side-observation
+     (cond-> {:provider provider :transport transport :connection-id connection-id :source :managed-side
+              :status (if (nil? frame) :empty :observed)}
+       (some? frame) (assoc :native {:frame frame})))))
+
+(defn turn-snapshot
+  "Read-only bounded local native state of the original owned operation. Phase,
+  partial preview and promise realization are separate observations, not terminal
+  proof. Historical turn identity is never filled from requested/newer session IDs.
+  No queue/promise consumption, writes, workers, callback responses or permissions."
+  [turn]
+  (owned-turn! turn)
+  (let [{:keys [provider transport connection-id]} (.-plan ^OwnedTurn turn)
+        op (.-operation ^OwnedTurn turn)
+        conn (.-connection ^OwnedSession (.-session ^OwnedTurn turn))]
+    (locking (:lock conn)
+      (let [s ((case provider :claude claude-turn/snapshot :codex codex-turn/snapshot) op)
+            ref (case provider :claude {:id (:session-id s) :connection-id connection-id} :codex (:thread op))
+            callbacks (get s (case provider :claude :permissions :codex :approvals))]
+        (data/validate!
+         data/turn-snapshot
+         {:provider provider :transport transport :source :local-native-state :connection (connection-facts conn)
+          :phase (:phase s) :result-realized? (realized? (:result op))
+          :text-preview (:text-preview s) :event-count (:event-count s)
+          :identity {:observed (bounded-id (:id ref)
+                                          {:kind (case provider :claude :session :codex :thread)
+                                           :connection-id (:connection-id ref)
+                                           :source (case provider :claude :managed-init :codex :thread-start)})
+                     :native-turn-id (bounded-id (when (= provider :codex) (:turn-id s)) {:source :start-ack})
+                     :local-turn-index (when (= provider :claude) (:turn-index s))}
+          :callbacks (assoc (select-keys callbacks [:observed-count :pending-count :encoding-count :admitted-count :closed?])
+                            :kind (case provider :claude :claude-permission :codex :codex-command-approval))
+          :error (when-let [cause (:error s)] (error-summary cause transport :turn-result))})))))

@@ -378,7 +378,82 @@ raises bounded contract errors. Closed predicates/runtime validation/optional Ma
 authority; shapes do not duplicate native temporal/correlation/authority validation.
 
 The separately opted-in common smoke group uses common opening/start/await-turn/snapshot/
-close for one fresh toy turn per provider. Native starter wrappers capture diagnostics only,
-without bypassing common execution/admission. Bounded side observations detect unexpected
+close/next-observation for one fresh toy turn per provider. Native starter wrappers/direct
+side polling have been removed; raw root evidence remains in explicit native signal access. Bounded side observations detect unexpected
 tool/control activity; detection cannot undo an action and does not prove universal inactivity.
 This group validates completed random-marker roots and cleanup, not live interrupt receipts.
+
+
+`session/next-observation!` polls at most one entry from the owned turn's original native
+managed side queue with an explicit0..Integer/MAX_VALUE budget. Zero is nonblocking; a
+positive value bounds local waiting. It returns observed or empty. Empty is no returned
+observation, not root completion, permanent exhaustion or stream closure. Timed side polls
+have no special closure wakeup/sentinel; use explicit short budgets and separate result state.
+
+```clojure
+(let [observation (managed/next-observation! turn 0)]
+  (when (= :observed (:status observation))
+    (get-in observation [:native :frame])))
+```
+
+The closed wrapper includes provider/transport/connection-id/source managed-side/status, plus
+an explicitly native frame container for observations. Raw frame fields and provider type
+remain exact/open; no universal normalized event/token stream or acknowledgment is invented.
+Native frames can be foreign/child/unrelated/deferred tool or permission requests and must be
+treated as data. The header connection ID identifies the owned queue, not verified ancestry
+or authority of every frame. Observing a request neither grants it nor answers it. Root/control
+receipts use separate promises and wait APIs.
+
+One poll consumes one queued entry at most; native ordering/capacity/closure behavior is
+preserved with no duplicate lease/worker/subscriber/callback/replay. Concurrent callers share
+consumption, not independent subscriptions. Historical old-turn queues remain drainable after
+close or during newer turn reuse, without taking its connection stream lease. Native queues
+hold64 entries; overflow fails the native turn with explicit capacity reason and stops its
+child, buffered data remains observable. No drop count/reliable delivery/full wire claim.
+
+Shared descriptor/checker/optional Malli schema validates the common shape and uses existing
+EDN-data predicates to reject runtime resources in raw frame containers. This does not validate
+provider protocol meaning or export portable JSON. Malformed polled data produces bounded
+contract errors without automatic replay. Unexpected native poll errors are sanitized with
+observation-effects unknown. Interrupted local polling restores the calling thread's flag and
+reports observation-interrupted; it does not cancel the provider turn. Shared native root error
+summaries now retain explicit side/pre-ack overflow reasons. Public capability/reference/API
+promotion remains separate; common smoke diagnostics now use this observation API.
+
+
+The smoke recorder separates observation headers from raw native frames, bounds each drain
+to64 observations and ends it on empty while continuing the root wait. Its2048 normal-record
+cap fails explicitly; bounded failure/available-root-or-pending summaries can add two records.
+No claim that stopped-child cleanup means the managed result promise settled immediately.
+Failure reports retain common sanitized root errors, including queue overflow. Synthetic
+checks verify native starters remain unwrapped and no replacement starts/retries occur.
+The13:54Z BB native batch predates this diagnostic migration; new common observation-path
+native evidence, current turn snapshots and public capability/reference work remain separate.
+
+
+`session/turn-snapshot` reads the original owned operation's native state under its connection
+lock. Local phase, partial text-preview (native240-code-unit tail), event-count and original
+result promise realization are separate facts. A completed local phase may precede result
+delivery; preview is not final answer. Use await-turn for actual root completion. Connection
+process/liveness/closure facts are current observations, not perpetual readiness or ancestry.
+
+```clojure
+(let [view (managed/turn-snapshot turn)]
+  (select-keys view [:phase :text-preview :result-realized? :callbacks]))
+```
+
+Original Claude managed session/local index and Codex immutable created thread/observed native
+turn ID retain their provenance and unknown/withheld bounds. Requested or newer-turn IDs never
+fill missing identity. Pending/observed/encoding/admitted callback counts and tracker closure
+are scoped to native permission or command-approval tracker; no callback IDs/payloads/grants
+are returned. Raw config/request/resources are omitted, error summaries bounded. Invalid native
+preview/state domains throw bounded shape errors, with no new native semantic/admission checks.
+Snapshots do not consume queues/promises, launch workers, write or respond to callbacks. Signals
+can settle independently; this is local visibility, not an atomic provider-state transaction.
+
+The new snapshot and common observation diagnostic path have one bounded JVM live pair, passed
+14:38Z with native completed roots and stopped children. Prior BB13:54Z remains a separate old
+observation-harness scope. Claude cleanup exit137 follows a successful root; the common view
+proves child stopped, without retained graceful/forced termination-stage evidence. Common native
+interrupt receipt delivery, universal capability/permission/descendant claims and public API
+promotion remain separate.
