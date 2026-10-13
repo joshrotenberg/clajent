@@ -378,8 +378,8 @@ raises bounded contract errors. Closed predicates/runtime validation/optional Ma
 authority; shapes do not duplicate native temporal/correlation/authority validation.
 
 The separately opted-in common smoke group uses common opening/start/await-turn/snapshot/
-close for one fresh toy turn per provider. Native starter wrappers capture diagnostics only,
-without bypassing common execution/admission. Bounded side observations detect unexpected
+close/next-observation for one fresh toy turn per provider. Native starter wrappers/direct
+side polling have been removed; raw root evidence remains in explicit native signal access. Bounded side observations detect unexpected
 tool/control activity; detection cannot undo an action and does not prove universal inactivity.
 This group validates completed random-marker roots and cleanup, not live interrupt receipts.
 
@@ -418,4 +418,14 @@ contract errors without automatic replay. Unexpected native poll errors are sani
 observation-effects unknown. Interrupted local polling restores the calling thread's flag and
 reports observation-interrupted; it does not cancel the provider turn. Shared native root error
 summaries now retain explicit side/pre-ack overflow reasons. Public capability/reference/API
-promotion and common smoke-harness adoption remain separate.
+promotion remains separate; common smoke diagnostics now use this observation API.
+
+
+The smoke recorder separates observation headers from raw native frames, bounds each drain
+to64 observations and ends it on empty while continuing the root wait. Its2048 normal-record
+cap fails explicitly; bounded failure/available-root-or-pending summaries can add two records.
+No claim that stopped-child cleanup means the managed result promise settled immediately.
+Failure reports retain common sanitized root errors, including queue overflow. Synthetic
+checks verify native starters remain unwrapped and no replacement starts/retries occur.
+The13:54Z BB native batch predates this diagnostic migration; new common observation-path
+native evidence, current turn snapshots and public capability/reference work remain separate.

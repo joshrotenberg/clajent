@@ -2549,3 +2549,50 @@ checkpoint/private push; milestone remains open/public core/native transports un
 Duplicate local remote-tracking ref/fetch failure remains preserved/unresolved; specific pushes
 are used, no metadata deletion/repair. Docs/source bundle155files refreshed excluding raw scratch;
 Actions quota unchanged. Application work still awaits later direction.
+
+
+## Common-only smoke observation diagnostics — October 13
+
+On unified-session-events/priord9f3b6d, migrated common live diagnostics to session/
+next-observation! and removed native starter capture/direct next-message! dependencies.
+Common open/start/await-turn/snapshot/close plus explicit native result signals remain
+unchanged. Each drain polls at most64 common side observations, stopping on empty only for
+that local drain; root wait continues independently. Trace retains common header separately
+from exact native-frame, owner is queue scope rather than asserted native ancestry. Existing
+raw action checks reject requests/tool items/tool-use content without translating unknown
+literal future envelopes into activity. Invalid observation outcome explicitly fails.
+Terminal acceptance/marker/scoped native success/cleanup/live gate/settings/bounded waits/
+no retry/two roots max remain unchanged. No production session/native API or shape changes.
+
+Root failures now expose their already-sanitized common error in curated smoke report,
+including native side overflow capacity/reason; not a silent generic failure. Recorder keeps
+2048 normal records plus at most failure-classification and missing-root availability records
+(2050 cap in fixture), raw diagnostics ignored locally. After failure/cleanup, available
+native root is retained if realized; otherwise explicit native-result-status pending. Stopped
+child alone does not prove managed promise already settled. No wait/retry/forced fabricated
+terminal for that inspection and no duplicate raw result when it was already retained.
+Failure exception summary contains class/kind/reason, not arbitrary exception payloads.
+
+Original smoke fixtures3tests47assertions pass after migration. Four new tests50assertions
+cover unwrapped native starter Vars/common polling/header-owner/native raw/root evidence/one
+input; deferred native Claude/Codex requests rejected/unknown literal data retained; gated
+record flood reaches cap and fails with cleanup/no retry; deterministic native64-entry side
+overflow through common reporter preserves capacity reason/retained observations/one input.
+First expanded BB7/97 had4failures: result-availability assertion assumed child-stop implied
+promise settlement, and flood used fast completed root that finished before recorder cap.
+Recorded pending explicitly/captured available-only semantics and kept flood root gated;
+no acceptance checks weakened into skip/success. Final focused BB7tests97assertions and
+full JVM/BB each **583 tests / 11,847 assertions** pass, zero failures/errors. Optional Malli
+both **5 tests / 472 assertions**, separate unchanged counts. Both disabled common live
+entrypoints skip. Initial JVM nREPL require lacked test namespaces on classpath; explicitly
+loaded four test support files in order and checked gate/no native aliases in one do block,
+passed without process namespace reload/resources. No paid/native CLI/provider calls.
+
+Prior13:54Z BB common batch remains old native diagnostic-capture evidence, not proof of
+new common observation-path native adoption. No unchanged common repeat before14:54Z; JVM
+common/native control receipt counterparts separate. Due policy read/direct caller work,
+no runtime/worker/A-B/independent review or empirical finding claimed; review unperformed.
+Public API/native transport unchanged, observation milestone open. Local checks gate verified
+checkpoint/private push; duplicate local remote ref/fetch issue still preserved/unresolved,
+specific pushes work. Native limits/prior failures retained, docs/source bundle155files refreshed,
+raw scratch excluded and Actions quota unchanged. App work awaits user's later direction.

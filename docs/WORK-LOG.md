@@ -3292,7 +3292,7 @@ and separate from code/native test failures. Do not silently remove user/local m
 specific verified remote state until a bounded repair is scoped. Local working files are clean
 at saved checkpoints. Latest paid common batch13:54Z unchanged; no retry.
 
-## Current checkpoint — October 13, 2026, ninety-fourth checkpoint
+## Checkpoint — October 13, 2026, ninety-fourth checkpoint
 
 On unified-session-events/priorb72a8b5, added internal session/next-observation! for one
 selected native turn side-queue poll with explicit integer0..Integer/MAX_VALUE budget. Zero
@@ -3342,23 +3342,71 @@ Duplicate local remote-tracking ref/fetch failure remains preserved/unresolved; 
 are used, no metadata deletion/repair. Docs/source bundle155files refreshed excluding raw scratch;
 Actions quota unchanged. Application work still awaits later direction.
 
+## Current checkpoint — October 13, 2026, ninety-fifth checkpoint
+
+On unified-session-events/priord9f3b6d, migrated common live diagnostics to session/
+next-observation! and removed native starter capture/direct next-message! dependencies.
+Common open/start/await-turn/snapshot/close plus explicit native result signals remain
+unchanged. Each drain polls at most64 common side observations, stopping on empty only for
+that local drain; root wait continues independently. Trace retains common header separately
+from exact native-frame, owner is queue scope rather than asserted native ancestry. Existing
+raw action checks reject requests/tool items/tool-use content without translating unknown
+literal future envelopes into activity. Invalid observation outcome explicitly fails.
+Terminal acceptance/marker/scoped native success/cleanup/live gate/settings/bounded waits/
+no retry/two roots max remain unchanged. No production session/native API or shape changes.
+
+Root failures now expose their already-sanitized common error in curated smoke report,
+including native side overflow capacity/reason; not a silent generic failure. Recorder keeps
+2048 normal records plus at most failure-classification and missing-root availability records
+(2050 cap in fixture), raw diagnostics ignored locally. After failure/cleanup, available
+native root is retained if realized; otherwise explicit native-result-status pending. Stopped
+child alone does not prove managed promise already settled. No wait/retry/forced fabricated
+terminal for that inspection and no duplicate raw result when it was already retained.
+Failure exception summary contains class/kind/reason, not arbitrary exception payloads.
+
+Original smoke fixtures3tests47assertions pass after migration. Four new tests50assertions
+cover unwrapped native starter Vars/common polling/header-owner/native raw/root evidence/one
+input; deferred native Claude/Codex requests rejected/unknown literal data retained; gated
+record flood reaches cap and fails with cleanup/no retry; deterministic native64-entry side
+overflow through common reporter preserves capacity reason/retained observations/one input.
+First expanded BB7/97 had4failures: result-availability assertion assumed child-stop implied
+promise settlement, and flood used fast completed root that finished before recorder cap.
+Recorded pending explicitly/captured available-only semantics and kept flood root gated;
+no acceptance checks weakened into skip/success. Final focused BB7tests97assertions and
+full JVM/BB each **583 tests / 11,847 assertions** pass, zero failures/errors. Optional Malli
+both **5 tests / 472 assertions**, separate unchanged counts. Both disabled common live
+entrypoints skip. Initial JVM nREPL require lacked test namespaces on classpath; explicitly
+loaded four test support files in order and checked gate/no native aliases in one do block,
+passed without process namespace reload/resources. No paid/native CLI/provider calls.
+
+Prior13:54Z BB common batch remains old native diagnostic-capture evidence, not proof of
+new common observation-path native adoption. No unchanged common repeat before14:54Z; JVM
+common/native control receipt counterparts separate. Due policy read/direct caller work,
+no runtime/worker/A-B/independent review or empirical finding claimed; review unperformed.
+Public API/native transport unchanged, observation milestone open. Local checks gate verified
+checkpoint/private push; duplicate local remote ref/fetch issue still preserved/unresolved,
+specific pushes work. Native limits/prior failures retained, docs/source bundle155files refreshed,
+raw scratch excluded and Actions quota unchanged. App work awaits user's later direction.
+
 ## Next bounded checkpoint
 
-Migrate common live smoke diagnostics to common next-observation! instead of native starter
-capture/next-message!. Keep actual common open/start/await-turn/snapshot/close and original raw
-result signal for terminal/metadata acceptance, all existing two-root/live gate/no retry/explicit
-budget/recorder/disposable/no-edit bounds. Consume one observed-versus-empty wrapper at a time,
-retain provider-native frame separately, detect actions without assuming same-thread ancestry
-or complete wire. No test weakening/failure relabeling/native defaults or hidden capability.
-Fixture-test no native starter wrappers required, provider-native unknown/permission/request/
-item envelopes/action rejection/empty/root timeout/overflow/capacity/failure cleanup, then full
-JVM/BB if source behavior changes. Existing13:54Z BB native batch remains evidence of the old
-native diagnostic capture path, not claimed adoption of new common observation method; no
-unchanged paid repeat before14:54Z. A bounded relevant future JVM common-path counterpart or
-live control receipt probe is separate, not automatically bundled. Event/capability/public
-promotion/loss semantics remain explicit before merging this coherent observation milestone.
-Keep historical owner-versus-frame scope/explicit waits/native limits/prior failures and preserved
-local ref metadata issue. Due remains read-only source reference unless separately scoped delegation.
+Add one bounded read-only common turn-state snapshot from OwnedTurn for process/turn visibility.
+Inspect native snapshots/phases/current observed IDs and callback-pending state first. Use
+original owned operation under native lock, not requested IDs or newer session state. Expose
+explicit provider-native local phase/current partial text-preview/result-promise realization
+as separate local observations, no answer/root-completion/control acknowledgment inferred
+from phase or preview. Preserve Claude local index versus Codex observed turn-ID and unknown/
+withheld identity bounds; omit raw requests/config/callback IDs/payloads/resources. Reuse
+native state authority rather than duplicate admission/causality checks; shared closed plain
+shape/checker/optional Malli parity, no core dependency. Fixture-test starting/running/settling/
+completed-failed-interrupted-closed as supported, pending result/empty preview/current versus
+historical/close/reuse/no read consumption-writes-workers/invalid handles/redaction JVM/BB.
+No paid calls needed for this pure visibility slice. A bounded useful JVM common smoke using
+new observation path can be scheduled after about14:54Z separately before coherent milestone
+merge; no automatic repeat or unrelated delegation. Public capabilities/reference/API promotion,
+permission replies/streaming-root/loss contracts remain explicit separate slices. Preserve prior
+native limits/failures and local ref issue without metadata deletion. Due remains source reference
+unless separately scoped delegation.
 
 ## Ordered backlog
 

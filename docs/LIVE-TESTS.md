@@ -807,9 +807,10 @@ Commands: `CLAJENT_LIVE_TESTS=1 bb test:live:common` or
 `CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-common`. Optional provider selector claude/codex;
 default runs one fresh turn on each, no retries/replacement turns/control submissions.
 Exact environment gate applies before any resource creation; default/CI never runs this group.
-Common open/start/await/snapshot/close paths are used. Diagnostic-only native starter capture
-retains available original side/root observations under ignored work/live-runs, capped2048
-records plus failure summary. Setup has explicit10s initialization/thread waits; root90s,
+Common open/start/await/snapshot/close/next-observation paths are used. No native starter
+wrappers or direct side-queue calls remain in the harness. Available observation headers and
+raw native frames/root signals are retained under ignored work/live-runs, capped2048 normal
+records plus failure classification and available-root-or-pending summary (at most2050). Setup has explicit10s initialization/thread waits; root90s,
 cleanup5s. Claude first observed init is included in the root wait, not guaranteed at opening.
 Each uses a new disposable cwd/random literal marker, no-edit/no-tool/no-network/no-delegation
 prompt. Claude requested haiku/tools[]/dontAsk/safe-mode/strict-MCP/max-budget1/no persistence.
@@ -846,3 +847,17 @@ versions2.1.296/0.162.0 exit0; Codex read-only version check warned PATH alias p
 no alias mutation/retry. BB common smoke closes this bounded basic-path gap; JVM common live
 counterpart remains separate. No live interrupt/control receipt or reviewer execution claim.
 Latest paid batch13:54Z; no unchanged common repeat before about14:54Z.
+
+
+## Common observation-path harness migration — October 13
+
+The common harness now uses only common observation polling and original native root signal
+access, without rebinding native starters/direct polling. Existing bounds/settings/gate/no-retry
+are unchanged. Empty ends one local drain, not root waiting. Native request/action detection
+remains acceptance failure, future literal frames remain data. Failed root reports preserve
+common sanitized error; post-cleanup diagnostics retain available root or explicit pending,
+not assumed settlement from stopped child. Synthetic7tests97assertions and JVM/BB583/11847
+pass after correcting two test assumptions (four initial assertion failures); optional Malli
+5/472 unchanged. Disabled entrypoints skip. No native repeat this interval. The13:54Z two-root
+BB batch used prior native diagnostic capture and is not relabeled as new-path native proof.
+A separately bounded JVM common counterpart after about14:54Z remains useful before merge.

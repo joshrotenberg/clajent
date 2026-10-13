@@ -4,8 +4,6 @@
             [clajent.managed-live-support :as managed]
             [clajent.codex-structured-live-support :as structured]
             [clajent.internal.session :as session]
-            [clajent.internal.claude-turn :as claude]
-            [clajent.internal.codex-turn :as codex]
             [clojure.java.io :as io]
             [clojure.string :as str])
   (:import (java.nio.file Files) (java.nio.file.attribute FileAttribute)))
@@ -20,20 +18,31 @@
 (defn- retain! [trace value]
   (when (>= (count @trace) 2048) (throw (ex-info "Common smoke trace limit" {:kind :capacity :reason :trace-limit})))
   (swap! trace conj value))
-(defn- inspect! [provider trace frame]
-  (when frame
-    (retain! trace frame)
-    (let [raw (:native frame)
+(defn- inspect! [provider trace observation]
+  (case (:status observation)
+    :empty nil
+    :observed
+    (let [frame (get-in observation [:native :frame])
+          raw (:native frame)
           item (get-in frame [:params "item"])
           blocks (concat (get-in raw ["message" "content"]) [(get-in raw ["event" "content_block"])])]
+      (retain! trace {:observation (dissoc observation :native) :native-frame frame})
       (when (or (= :request (:type frame)) (= :control-request (:type frame)) (= "control_request" (get raw "type"))
                 (and (= provider :codex) (get item "type")
                      (not (#{"agentMessage" "reasoning" "userMessage"} (get item "type"))))
                 (some #(= "tool_use" (get % "type")) blocks))
-        (throw (ex-info "Common smoke observed action" {:kind :acceptance :reason :unexpected-action}))))))
+        (throw (ex-info "Common smoke observed action" {:kind :acceptance :reason :unexpected-action}))))
+    (throw (ex-info "Invalid common observation outcome" {:kind :acceptance :reason :observation-outcome}))))
+(defn- drain! [provider trace turn]
+  ;; Bounded batch; empty ends this local drain, not the root wait or future evidence.
+  (loop [remaining 64]
+    (when (pos? remaining)
+      (let [observation (session/next-observation! turn 0)]
+        (inspect! provider trace observation)
+        (when (= :observed (:status observation)) (recur (dec remaining)))))))
 (defn exercise! [request marker timeout-ms]
   (managed/require-live!)
-  (let [provider (:provider request) handle (atom nil) native-turn (atom nil)
+  (let [provider (:provider request) handle (atom nil) active (atom nil)
         trace (atom []) closed (atom nil)
         report (atom {:provider provider :status :failed :requested request
                       :effective-generation-model :unknown :usage :unknown :cost-usd :unknown})]
@@ -43,22 +52,17 @@
         (swap! report assoc :opening-status (:status opened) :opening-facts (:opening-facts opened))
         (when-not (= :opened (:status opened)) (throw (ex-info "Common opening failed" {:kind :acceptance :reason :opening})))
         (reset! handle (:handle opened))
-        (let [start (case provider :claude claude/start! :codex codex/start!)
-              capture (fn [& args] (let [op (apply start args)] (reset! native-turn op) op))
-              prompt (str "Reply exactly " marker ". Do not use tools, read or modify files, access the network, or delegate.")
-              op (with-redefs [claude/start! (if (= provider :claude) capture claude/start!)
-                               codex/start! (if (= provider :codex) capture codex/start!)]
-                   ;; Diagnostic capture only; all execution/admission uses common API.
-                   (session/start-turn! @handle {:prompt prompt}))
-              next-message! (case provider :claude claude/next-message! :codex codex/next-message!)
+        (let [prompt (str "Reply exactly " marker ". Do not use tools, read or modify files, access the network, or delegate.")
+              op (session/start-turn! @handle {:prompt prompt})
+              _ (reset! active op)
               deadline (+ (System/nanoTime) (* timeout-ms 1000000))
               result (loop []
-                       (dotimes [_ 64] (inspect! provider trace (next-message! @native-turn 0)))
+                       (drain! provider trace op)
                        (let [r (session/await-turn op 20)]
                          (cond (not= :pending (:status r)) r
                                (>= (System/nanoTime) deadline) (throw (ex-info "Common root wait expired" {:kind :harness-timeout}))
                                :else (recur))))
-              _ (dotimes [_ 64] (inspect! provider trace (next-message! @native-turn 0)))
+              _ (drain! provider trace op)
               raw @(get-in (session/turn-signals op) [:native :result])
               terminal (get-in raw [:native :terminal])
               _ (retain! trace {:common-result result :native-result raw})
@@ -76,13 +80,17 @@
               marker-ok? (= marker (str/trim (or (:answer result) "")))]
           (swap! report assoc :terminal-status (:status result) :identity (:identity result)
                  :marker-ok? marker-ok? :terminal-scoped? (boolean scoped?) :no-observed-actions? (not actions?)
-                 :snapshot (session/snapshot @handle)
+                 :error (:error result) :snapshot (session/snapshot @handle)
                  :status (if (and (= :completed (:status result)) scoped? marker-ok? (not actions?)) :completed :failed))))
       (catch Throwable t
-        (swap! trace conj {:exception (.getName (class t)) :data (ex-data t)})
+        (swap! trace conj {:exception (.getName (class t)) :data (select-keys (ex-data t) [:kind :reason])})
         (swap! report assoc :status :failed :error (select-keys (ex-data t) [:kind :reason])))
       (finally
         (when-let [h @handle] (reset! closed (session/close! h)))))
+    (when (and (= :failed (:status @report)) @active (not (some :native-result @trace)))
+      (let [root (get-in (session/turn-signals @active) [:native :result])]
+        (swap! trace conj (if (realized? root) {:available-native-result @root}
+                             {:native-result-status :pending}))))
     (let [r (assoc @report :cleanup @closed)
           r (if (and (= :closed (:status @closed)) (false? (get-in @closed [:connection :alive?]))) r (assoc r :status :failed))
           file (io/file "work/live-runs" (str "common-" (name provider) "-" (java.util.UUID/randomUUID) ".edn"))]

@@ -161,3 +161,9 @@ owner connection are distinct from each raw frame's native scope; empty is not t
 Fourteen new cases prove compiled Malli/checker parity, including future fields and nested
 resource/record rejection. Optional suite now5tests/472assertions each runtime, separate from
 579tests/11797default assertions; no production Malli dependency or duplicate protocol schema.
+
+
+The common smoke harness consumes the existing side-observation envelope without new shape
+validators/native event normalization. Headers and raw frames stay separate in ignored diagnostics;
+failure summaries preserve root availability explicitly. Optional Malli remains5tests/472assertions;
+default synthetic suite now583tests/11847assertions each runtime. No production API/shape changes.
