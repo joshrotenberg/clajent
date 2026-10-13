@@ -13,6 +13,8 @@
       (is (true? (:marker-ok? r)))
       (is (true? (:terminal-scoped? r)))
       (is (true? (:no-observed-actions? r)))
+      (is (= :completed (get-in r [:turn-snapshot :phase])))
+      (is (true? (get-in r [:turn-snapshot :result-realized?])))
       (is (= :closed (get-in r [:cleanup :status])))
       (is (false? (get-in r [:cleanup :connection :alive?])))
       (is (empty? (:unexpected-files r))))))

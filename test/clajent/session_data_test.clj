@@ -101,6 +101,28 @@
                [data/side-observation (assoc-in observation [:native :extra] "unknown container key") false]
                [data/side-observation (map->Facts observation) false]]))
 
+(def turn-state {:provider :claude :transport :claude-duplex :source :local-native-state :connection conn
+                 :phase :running :result-realized? false :text-preview "partial" :event-count 1
+                 :identity (:identity result)
+                 :callbacks {:kind :claude-permission :observed-count 0 :pending-count 0 :encoding-count 0 :admitted-count 0 :closed? false}
+                 :error nil})
+(def cases
+  (into cases (concat
+               (for [phase [:starting :running :settling :closing :completed :failed :interrupted :closed]]
+                 [data/turn-snapshot (assoc turn-state :phase phase) true])
+               [[data/turn-snapshot (assoc turn-state :phase :completed :result-realized? false) true]
+                [data/turn-snapshot (assoc turn-state :result-realized? true) true]
+                [data/turn-snapshot (assoc turn-state :phase :ready) false]
+                [data/turn-snapshot (assoc turn-state :source :provider-terminal) false]
+                [data/turn-snapshot (assoc turn-state :answer "preview") false]
+                [data/turn-snapshot (assoc turn-state :text-preview (apply str (repeat 241 "x"))) false]
+                [data/turn-snapshot (assoc turn-state :text-preview "\u0000literal") true]
+                [data/turn-snapshot (assoc-in turn-state [:callbacks :pending-count] -1) false]
+                [data/turn-snapshot (assoc-in turn-state [:callbacks :request-id] "private") false]
+                [data/turn-snapshot (assoc turn-state :event-count (inc (bigint Long/MAX_VALUE))) false]
+                [data/turn-snapshot (assoc turn-state :result-realized? nil) false]
+                [data/turn-snapshot (map->Facts turn-state) false]])))
+
 (deftest plain-fact-authorities-retain-data-and-reject-bounded-shape-errors
   (doseq [[spec value valid?] cases]
     (let [problems ((data/checker spec) value)]

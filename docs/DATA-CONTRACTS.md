@@ -167,3 +167,11 @@ The common smoke harness consumes the existing side-observation envelope without
 validators/native event normalization. Headers and raw frames stay separate in ignored diagnostics;
 failure summaries preserve root availability explicitly. Optional Malli remains5tests/472assertions;
 default synthetic suite now583tests/11847assertions each runtime. No production API/shape changes.
+
+
+`session-data/turn-snapshot` defines bounded read-only local phase/preview/counters/identity/
+callback statistics, current process facts and independent result realization. Phase and
+realization are not collapsed into completion proof. Twenty shape cases support optional
+Malli/checker parity without revalidating provider causality/admission. Optional suite now
+5tests/550assertions each runtime, separate from589tests/12037default assertions. No production
+Malli dependency/resource serialization or normalized cross-provider accounting contract.

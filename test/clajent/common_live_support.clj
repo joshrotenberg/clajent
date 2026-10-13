@@ -81,6 +81,7 @@
           (swap! report assoc :terminal-status (:status result) :identity (:identity result)
                  :marker-ok? marker-ok? :terminal-scoped? (boolean scoped?) :no-observed-actions? (not actions?)
                  :error (:error result) :snapshot (session/snapshot @handle)
+                 :turn-snapshot (session/turn-snapshot op)
                  :status (if (and (= :completed (:status result)) scoped? marker-ok? (not actions?)) :completed :failed))))
       (catch Throwable t
         (swap! trace conj {:exception (.getName (class t)) :data (select-keys (ex-data t) [:kind :reason])})

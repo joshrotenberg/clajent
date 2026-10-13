@@ -3342,7 +3342,7 @@ Duplicate local remote-tracking ref/fetch failure remains preserved/unresolved; 
 are used, no metadata deletion/repair. Docs/source bundle155files refreshed excluding raw scratch;
 Actions quota unchanged. Application work still awaits later direction.
 
-## Current checkpoint — October 13, 2026, ninety-fifth checkpoint
+## Checkpoint — October 13, 2026, ninety-fifth checkpoint
 
 On unified-session-events/priord9f3b6d, migrated common live diagnostics to session/
 next-observation! and removed native starter capture/direct next-message! dependencies.
@@ -3388,24 +3388,83 @@ checkpoint/private push; duplicate local remote ref/fetch issue still preserved/
 specific pushes work. Native limits/prior failures retained, docs/source bundle155files refreshed,
 raw scratch excluded and Actions quota unchanged. App work awaits user's later direction.
 
+## Current checkpoint — October 13, 2026, ninety-sixth checkpoint
+
+On unified-session-events/prior1201dfe, added read-only common turn-snapshot over original
+OwnedTurn/native operation under native connection lock. Bounded local native phase/240-unit
+partial text-preview/event-count/result-promise-realized flag remain distinct observations;
+phase/preview never supplies completed answer/ack/causality/grant. Current owned connection
+PID/liveness/closure facts are separate from historical original turn identity. Claude session
+comes from original operation state, with local index; Codex original immutable thread ref plus
+observed native turn ID. Unknown/1024-unit withheld identities preserved, no requested/newer
+ID fill. Callback tracker counts/closed status expose permission or command-approval scope,
+no IDs/request payloads/authorization. Errors bounded/whitelisted, unknown extras/resources
+omitted; malformed preview/domain rejects with bounded contract path rather than truncation.
+No queues/promise consumption/worker/writes/RPC/permission reply/new admission validator.
+Shared closed descriptors/checker/optional Malli shape retain native state authority.
+
+Six new tests123assertions cover running preview/zero effects/FIFO untouched/owner unchanged;
+explicit reuse and historical identity/closure; genuine native result-delivery hold demonstrates
+completed phase with result-realized false and pending root, not manufactured completion;
+preack starting unknown native turn ID; failed/interrupted/EOF closed states; actual callback
+counts without revealing/answering IDs; oversized native accepted session withheld; huge error/
+unknown field/preview redaction and invalid handles. Twenty shape cases prove phase/result
+independence and closed/bounded plain shape parity, not provider-phase semantic proof. Focused
+BB6/123 and combined state/facts8tests455assertions pass. Full JVM/BB each **589 tests /
+12,037 assertions** pass, zero failures/errors. Optional Malli both **5 tests / 550 assertions**,
+separate counts. Disabled common live entrypoints skip. Existing JVM nREPL narrow fact/common
+reload/invalid turn/counter/missing shape checks pass without process reload/resources. No
+initial executed check failures. Common smoke now records terminal turn snapshot and asserts
+completed phase/result-realized only after actual awaited successful root (two added assertions
+per provider); no native trace/acceptance weakening or extra turn.
+
+One explicitly requested new JVM counterpart batch started2026-10-13T14:38Z and passed
+2tests22assertions: one fresh root per provider/no retry or live control call. Common opening/
+start/observation/root wait/session snapshot/turn snapshot/close all exercised on JVM. Both
+matching native successful random-marker roots, completed local snapshot/result-realized true,
+callback counts0/closed trackers, no observed action, stopped direct children and empty cwd.
+Codex thread01a135b3-3cab-7113-8d17-6e39cbc1d942/turn01a135b3-3ee7-7cb0-adbb-11ac511e2794,
+connectiondd81923c-a332-4366-844a-9f0c59ba802f/PID76157; event-count38/cleanup exit0.
+Claude session82c95242-3b20-4944-bc8f-372c0f14ea41/localindex0,
+connectionaa050d45-8fba-46d4-ae53-434f2b0673da/PID77695; event-count2/cleanup exit137 after
+successful root. Closed/stopped child verified; graceful shutdown/termination stage not
+captured by common projection, do not claim graceful exit or treat cleanup exit as model root
+failure. Requested haiku/init reports claude-haiku-5-5/dontAsk/2.1.296; raw usage/modelUsage/
+total_cost_usd0.00017044 retained separately, no invoice/effective generation inference.
+Codex generation model/usage/cost/creation config remain unknown in this common harness.
+Raw40/4records ignored common-codex-442c386d-002b-4e4a-8c23-3603482f642d.edn and
+common-claude-1f82d5d5-4d02-4afd-bbd1-0dedb988264a.edn. Managed side evidence is not full
+wire/tool-disable/MCP/inactivity/descendant/approval/runtime parameter proof. CLI versions
+0.162.0/2.1.296 exit0; Codex alias permission warning/no alias mutation or retry.
+This is the requested new JVM observation/snapshot counterpart, not unchanged BB repeat:
+prior13:54Z BB batch retains its old diagnostic-path scope. No common live interruption receipt
+probe in this pair. Latest paid batch14:38Z; no unchanged common repeat before about15:38Z.
+
+Due policy read/direct work; no Due runtime/worker/A-B/independent review/empirical finding
+claim, review unperformed. Local checks gate checkpoint/private push and coherent read-only
+observation/visibility milestone merge/main push; public core/native APIs unchanged. Next
+branch unified-session-capabilities. Native prior failures/limitations retained, duplicate
+local tracking-ref/fetch issue remains preserved/unresolved; direct remote SHA validation/
+specific pushes used, no metadata deletion. Docs/source bundle156files refreshed excluding
+raw scratch; Actions quota unchanged. Application work awaits later user direction.
+
 ## Next bounded checkpoint
 
-Add one bounded read-only common turn-state snapshot from OwnedTurn for process/turn visibility.
-Inspect native snapshots/phases/current observed IDs and callback-pending state first. Use
-original owned operation under native lock, not requested IDs or newer session state. Expose
-explicit provider-native local phase/current partial text-preview/result-promise realization
-as separate local observations, no answer/root-completion/control acknowledgment inferred
-from phase or preview. Preserve Claude local index versus Codex observed turn-ID and unknown/
-withheld identity bounds; omit raw requests/config/callback IDs/payloads/resources. Reuse
-native state authority rather than duplicate admission/causality checks; shared closed plain
-shape/checker/optional Malli parity, no core dependency. Fixture-test starting/running/settling/
-completed-failed-interrupted-closed as supported, pending result/empty preview/current versus
-historical/close/reuse/no read consumption-writes-workers/invalid handles/redaction JVM/BB.
-No paid calls needed for this pure visibility slice. A bounded useful JVM common smoke using
-new observation path can be scheduled after about14:54Z separately before coherent milestone
-merge; no automatic repeat or unrelated delegation. Public capabilities/reference/API promotion,
-permission replies/streaming-root/loss contracts remain explicit separate slices. Preserve prior
-native limits/failures and local ref issue without metadata deletion. Due remains source reference
+Begin unified-session-capabilities with one pure implemented-client capability/operation
+contract descriptor for each common provider transport. Inspect common/native API surfaces
+and previous native gates before defining labels. Separate implemented common opening/text/
+wait/snapshot/observation/interrupt/close surface from native-only steer/queue/permission replies
+and unexposed root-stream/public references. Capabilities describe this client contract, never
+server entitlement/model/permission/delegation grant, negotiated readiness or current turn
+admission. Do not inspect credentials/config/files/binary or auto-enable experimental features.
+Keep queue opt-in/source-version/native-only boundaries explicit and Claude versus Codex native
+semantics distinct. Shared closed plain descriptors/checker/optional Malli shape parity;
+fixture-test provider-specific exact facts/unsupported or unexposed distinctions/invalid handle/
+no launch-read-write-consumption-state changes JVM/BB. Public namespace promotion after explicit
+operation/capability coherence, not application work yet. No paid repeat needed for this pure
+slice; latest requested JVM pair14:38Z/basic observation+snapshot only, common live interrupt
+receipts/updated BB path/full parameters/descendants remain separate. No unchanged common
+repeat before15:38Z. Keep prior failures and preserved ref issue; Due remains source reference
 unless separately scoped delegation.
 
 ## Ordered backlog

@@ -361,3 +361,32 @@
      (cond-> {:provider provider :transport transport :connection-id connection-id :source :managed-side
               :status (if (nil? frame) :empty :observed)}
        (some? frame) (assoc :native {:frame frame})))))
+
+(defn turn-snapshot
+  "Read-only bounded local native state of the original owned operation. Phase,
+  partial preview and promise realization are separate observations, not terminal
+  proof. Historical turn identity is never filled from requested/newer session IDs.
+  No queue/promise consumption, writes, workers, callback responses or permissions."
+  [turn]
+  (owned-turn! turn)
+  (let [{:keys [provider transport connection-id]} (.-plan ^OwnedTurn turn)
+        op (.-operation ^OwnedTurn turn)
+        conn (.-connection ^OwnedSession (.-session ^OwnedTurn turn))]
+    (locking (:lock conn)
+      (let [s ((case provider :claude claude-turn/snapshot :codex codex-turn/snapshot) op)
+            ref (case provider :claude {:id (:session-id s) :connection-id connection-id} :codex (:thread op))
+            callbacks (get s (case provider :claude :permissions :codex :approvals))]
+        (data/validate!
+         data/turn-snapshot
+         {:provider provider :transport transport :source :local-native-state :connection (connection-facts conn)
+          :phase (:phase s) :result-realized? (realized? (:result op))
+          :text-preview (:text-preview s) :event-count (:event-count s)
+          :identity {:observed (bounded-id (:id ref)
+                                          {:kind (case provider :claude :session :codex :thread)
+                                           :connection-id (:connection-id ref)
+                                           :source (case provider :claude :managed-init :codex :thread-start)})
+                     :native-turn-id (bounded-id (when (= provider :codex) (:turn-id s)) {:source :start-ack})
+                     :local-turn-index (when (= provider :claude) (:turn-index s))}
+          :callbacks (assoc (select-keys callbacks [:observed-count :pending-count :encoding-count :admitted-count :closed?])
+                            :kind (case provider :claude :claude-permission :codex :codex-command-approval))
+          :error (when-let [cause (:error s)] (error-summary cause transport :turn-result))})))))

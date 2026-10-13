@@ -153,3 +153,20 @@
                                            [:native true (shape [[:frame true (scalar native-frame?)]])]]))
              :empty (shape (into common [[:status true (enum :empty)]]))})))
 (def side-observation-schema (:schema side-observation))
+
+(defn counter? [x] (and (integer? x) (<= 0 x Long/MAX_VALUE)))
+(def turn-snapshot
+  (shape [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
+          [:source true (enum :local-native-state)] [:connection true connection]
+          [:phase true (enum :starting :running :settling :closing :completed :failed :interrupted :closed)]
+          [:result-realized? true (scalar boolean?)]
+          [:text-preview true (scalar #(and (string? %) (<= (count %) 240)))]
+          [:event-count true (scalar counter?)]
+          [:identity true (shape [[:observed true observed] [:native-turn-id true native-turn-id]
+                                 [:local-turn-index true (nullable (scalar counter?))]])]
+          [:callbacks true (shape [[:kind true (enum :claude-permission :codex-command-approval)]
+                                  [:observed-count true (scalar counter?)] [:pending-count true (scalar counter?)]
+                                  [:encoding-count true (scalar counter?)] [:admitted-count true (scalar counter?)]
+                                  [:closed? true (scalar boolean?)]])]
+          [:error true (nullable error)]]))
+(def turn-snapshot-schema (:schema turn-snapshot))

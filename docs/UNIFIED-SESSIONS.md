@@ -429,3 +429,31 @@ Failure reports retain common sanitized root errors, including queue overflow. S
 checks verify native starters remain unwrapped and no replacement starts/retries occur.
 The13:54Z BB native batch predates this diagnostic migration; new common observation-path
 native evidence, current turn snapshots and public capability/reference work remain separate.
+
+
+`session/turn-snapshot` reads the original owned operation's native state under its connection
+lock. Local phase, partial text-preview (native240-code-unit tail), event-count and original
+result promise realization are separate facts. A completed local phase may precede result
+delivery; preview is not final answer. Use await-turn for actual root completion. Connection
+process/liveness/closure facts are current observations, not perpetual readiness or ancestry.
+
+```clojure
+(let [view (managed/turn-snapshot turn)]
+  (select-keys view [:phase :text-preview :result-realized? :callbacks]))
+```
+
+Original Claude managed session/local index and Codex immutable created thread/observed native
+turn ID retain their provenance and unknown/withheld bounds. Requested or newer-turn IDs never
+fill missing identity. Pending/observed/encoding/admitted callback counts and tracker closure
+are scoped to native permission or command-approval tracker; no callback IDs/payloads/grants
+are returned. Raw config/request/resources are omitted, error summaries bounded. Invalid native
+preview/state domains throw bounded shape errors, with no new native semantic/admission checks.
+Snapshots do not consume queues/promises, launch workers, write or respond to callbacks. Signals
+can settle independently; this is local visibility, not an atomic provider-state transaction.
+
+The new snapshot and common observation diagnostic path have one bounded JVM live pair, passed
+14:38Z with native completed roots and stopped children. Prior BB13:54Z remains a separate old
+observation-harness scope. Claude cleanup exit137 follows a successful root; the common view
+proves child stopped, without retained graceful/forced termination-stage evidence. Common native
+interrupt receipt delivery, universal capability/permission/descendant claims and public API
+promotion remain separate.
