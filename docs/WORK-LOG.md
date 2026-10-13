@@ -2326,7 +2326,7 @@ approval/descendant and earlier failure limitations remain explicit.
 Verified checkpoint/private push on native-turn-options; no main merge/milestone open.
 Docs/validation/reference/source ZIP refreshed, raw traces excluded.
 
-## Current checkpoint — October 13, 2026, seventy-first checkpoint
+## Completed checkpoint — October 13, 2026, seventy-first checkpoint
 
 On native-turn-options/prior7324963, added nullable :additional-context ->
 additionalContext supported plain string-keyed map of exact plain kind/value entries.
@@ -2359,20 +2359,57 @@ limitations unchanged; Actions quota exhausted/local checks remain merge gate.
 Verified checkpoint/private push on native-turn-options; no main merge/milestone open.
 Docs/validation/reference/source ZIP refreshed with ignored raw traces excluded.
 
+## Current checkpoint — October 13, 2026, seventy-second checkpoint
+
+On native-turn-options/prioraf5b3d3, added nullable :responsesapi-client-metadata ->
+responsesapiClientMetadata plain string-map mapping with shared internal.codex-metadata.
+Read0.162.0 responses_metadata.rs/turn_metadata.rs/client.rs from public release-tag
+into ignored scratch and resolved36 exact reserved keys including five header constants.
+Local validator rejects all36 before admission, rather than mimicking native silent
+filtering. Additional2local specialized exclusions misalignment_override/parent_response_id
+have reviewed-block/Guardian behavior; these are not native reserved keys and their
+dedicated contracts remain unsupported. Ordinary empty/case/Unicode/NUL/newline string
+keys/values and nil/{}/absence preserved without flattening/coercion/defaults. Audit's
+17optional mappings/2owned/8pending out of27. Core/public/thread/Malli unchanged.
+
+Source distinction: config validate_extra_metadata enforces ASCII/count/key/value limits
+and tolerates3legacy reserved config keys; app-server filter_extra_metadata only removes
+all reserved keys. Do not copy config-only16/64/128limits onto this field. Native config
+precedence/execution model-effort enrichment can overwrite ordinary extras; no requested
+metadata adoption/accounting claim. Native flattens extras into x-codex-turn-metadata
+JSON string, local turn wire stays nested/exact and is not native HTTP/ws capture.
+Pinned Rust8af7cfb generic extras/Elixir5a886b5 telemetry boundary inspected, references
+unchanged. Due caller policy read; direct caller work/no delegation/A-B/independent
+provider review/Due finding claimed. No paid/model/tool/reviewer/Guardian run; latest
+native remains05:27Z. Source fetches are read-only, not provider activity.
+
+Five focused BBtests/96assertions pass: literal map/config-limit separation, malformed
+values/aliases/36reserved+2specialized pre-admission rejection, exact combined/current/
+legacy nested wire/no flattening/unchanged prompt, oversize/no-write/lease+RPC release/
+reuse and responsive encoding-close/no-write/stopped child. Existing JVM nREPL narrow
+metadata/turn refresh and reserved/specialized rejection/literal pure mapping assertions
+pass without process namespace reload. Full JVM/BB each **465 tests / 9,580 assertions**,
+zero failures/errors. No observed failures.
+Prior native runtime/parameter/approval/descendant/failure limits unchanged.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed, raw traces/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :responsesapi-client-metadata -> exact native responsesapiClientMetadata
-plain string-to-string map. Inspect version-aligned schema/handler and core metadata
-merge/filter behavior first to identify actual reserved keys; descriptions list examples,
-not necessarily exhaustive names. Preserve absent/null/empty/literal map without
-coercion/defaults/flattening into other wire keys. Choose/document local supported
-reserved-key rejection from source evidence, never silently discard user values or
-claim native metadata adoption/accounting. Reject records/non-string entries before
-admission; preserve ordinary JSON string literals consistent with native schema.
-Fixture-test exact wire/current+legacy reuse/empty/null/omission/reserved keys and
-frame/close guards JVM/BB. Core/public/thread/Malli unchanged; no paid run needed for
-mapping. Collaboration/environment/lineage/toolOutput/program/deprecated fields remain
-separate contracts. Later gated structured-answer probe must locally validate output.
+Add nullable :collaboration-mode -> collaborationMode supported typed mode/settings
+object. Inspect version-aligned normalization/precedence before implementation. Modes
+plan/default; settings requires model string and optionally nullable reasoning_effort
+(model-advertised nonempty string) and developer_instructions string. Preserve absent/
+null/empty/exact supported fields, JSON literals and no local defaults/coercion. Native
+mode takes precedence over model/effort/developer instructions; null developer instructions
+means built-in mode instructions per schema. Do not simulate prompt injection/precedence,
+claim mode adoption or delegation authority, or alter owned turn/control contracts.
+Reject records/unknown/malformed fields as local supported subset, not universal upstream
+extension ban. Fixture-test nested wire/domain/pre-admission/current+legacy reuse/frame-
+close guards JVM/BB. Core/public/thread/Malli unchanged; no paid mapping probe. Remaining
+environment/lineage/toolOutput/program/deprecated contracts and later locally validated
+native structured-answer probe remain separate work.
 
 ## Ordered backlog
 

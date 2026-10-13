@@ -776,15 +776,15 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers sixteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+covers seventeen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
 serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
 disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId, turnTrigger and
-additionalContext. threadId/input remain owned by the managed text API. The nine
+additionalContext and responsesapiClientMetadata. threadId/input remain owned
+by the managed text API. The eight
 remaining native fields are rejected locally until their separate contracts are added:
 
 | Native fields | Required contract work |
 |---|---|
-| responsesapiClientMetadata | string map with reserved-key restrictions and native metadata placement |
 | collaborationMode | experimental typed mode/settings and precedence over other settings |
 | environments | typed environment selection; omitted, empty and nonempty behavior differ |
 | parentTurnId, rootTurnId | attribution/lineage ownership for delegated work; no fabricated ancestry |
@@ -905,3 +905,58 @@ empty/null/omission, unchanged root input, malformed pre-admission rejection, ov
 lease/RPC release/reuse and responsive encoding-close/no-write/stopped child. A plain
 fixture answer is not native context-effect evidence. No paid/provider/model/tool
 execution for this mapping; core/public/thread/Malli remain unchanged.
+
+
+## ResponsesAPI client metadata
+
+`:responsesapi-client-metadata` maps to the exact native responsesapiClientMetadata
+field as nil or a plain string-to-string map. Preserve omission/null/{}/empty strings,
+case and literal Unicode/NUL/newline JSON strings. Do not flatten entries into other
+turn/start keys, encode a metadata JSON string locally, insert defaults or infer native
+identity/model/usage/cost from caller metadata. Wrong types/records/keyword keys and
+blocked keys fail before lease/RPC/worker admission with bounded indexed errors.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:responsesapi-client-metadata {"source" "editor"
+                                                 "experiment" "toy-probe"}})
+```
+
+The version-aligned0.162.0
+[Responses metadata source](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/core/src/responses_metadata.rs)
+filters 36 exact reserved keys from app-server client metadata; the client rejects them
+instead of silently dropping input. internal.codex-metadata is the local authority:
+
+```text
+guardian_credits_requested mcp_attribution installation_id x-codex-installation-id
+session_id thread_id agent_name turn_id window_id window_number context_window_id
+x-codex-window-id x-codex-turn-metadata x-codex-parent-thread-id x-openai-subagent
+request_kind compaction code_mode_tool_names tool_namespaces_info turn_started_at_unix_ms
+history_ingest_requested analytics_enabled forked_from_thread_id forked_from_ordinal_exclusive
+parent_thread_id parent_turn_id root_turn_id subagent_kind thread_source turn_trigger
+sandbox sandbox_mode auto_review_enabled node_repl_auto_review_required node_repl_disabled workspaces
+```
+
+The client additionally excludes misalignment_override and parent_response_id because
+[turn metadata source](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/core/src/turn_metadata.rs)
+gives them specialized reviewed-block and Guardian semantics. These two exclusions
+are a local supported boundary, not members of the native reserved list. Their dedicated
+contracts remain unsupported by this ordinary metadata mapping. Checks are exact and
+case-sensitive, matching native reserved filtering; no key normalization is invented.
+
+Native validate_extra_metadata applies ASCII/16-entry/64-key-byte/128-value-byte limits
+to configuration metadata. App-server set_responsesapi_client_metadata instead calls
+filter_extra_metadata; those config-only restrictions are not imposed here. The shared
+1MiB outbound frame ceiling still applies. Native configuration metadata can take
+precedence over matching client keys, and effective execution settings can overwrite
+model/effort extras. Acknowledgment does not establish which values reach a provider.
+The native payload flattens accepted extras into its JSON string under
+client_metadata["x-codex-turn-metadata"], not arbitrary top-level client_metadata keys.
+The wrapper retains only exact requested start-params, not a native HTTP/ws capture.
+
+Pinned Rust8af7cfb uses TurnStartParams generic extras; Elixir5a886b5 exec telemetry is
+a different metadata boundary. Reference files unchanged. JVM/BB fixtures verify all36
+reserved plus2specialized exclusions, literal/config-limit separation, exact nested wire,
+no local flattening, current/legacy reuse/empty/null/omission, oversize lease/RPC release/
+reuse and responsive encoding-close/no-write/stopped child. No paid/native metadata-
+effect probe, reviewer or Guardian execution; core/public/thread/Malli unchanged.

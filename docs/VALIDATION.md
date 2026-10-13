@@ -1962,3 +1962,21 @@ failures/errors. No observed failures/paid calls or
 native context-effect claim; latest native remains05:27Z. Field audit16optional/2owned/
 9pending out of27; previous native/runtime/approval/descendant/failure limits unchanged.
 Direct caller review only; independent model review unclaimed.
+
+
+## Managed ResponsesAPI client metadata — checkpoint72
+
+Read0.162.0 release-tag responses_metadata.rs/turn_metadata.rs/client.rs and resolved
+36 native reserved keys plus2documented local specialized exclusions. Distinguish native
+config ASCII/count/value validation from app-server reserved-only filtering; preserve
+ordinary exact JSON string map under responsesapiClientMetadata, no local flattening.
+Five focused BBtests/96assertions pass malformed/reserved/specialized pre-admission errors,
+config-limit separation, actual combined/current/legacy nested wire/unchanged prompt,
+null/empty/omission, oversize release+reuse and encoding-close/no-write/stopped child.
+Existing JVM nREPL narrow metadata/turn refresh/pure mapping+rejection assertions pass
+without process reload. Full JVM/BB each **465 tests / 9,580 assertions**, zero failures/
+errors. No observed failures or paid/native
+metadata/reviewer/Guardian test; latest native remains05:27Z. Native configuration/
+execution setting precedence is source evidence, not observed adoption; managed frames
+are not HTTP/ws capture.17optional/2owned/8pending fields; earlier limitations unchanged.
+Direct caller review only; no independent provider review or Due finding claim.

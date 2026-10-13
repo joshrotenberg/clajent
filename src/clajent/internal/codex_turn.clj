@@ -4,6 +4,7 @@
             [clajent.internal.codex-id :as id]
             [clajent.internal.codex-policy :as policy]
             [clajent.internal.codex-path :as path]
+            [clajent.internal.codex-metadata :as metadata]
             [clajent.internal.data :as data]
             [clajent.internal.codex-queue :as queue]
             [clajent.internal.codex-approval :as approval]
@@ -199,6 +200,7 @@
                            (or (nil? value)
                                (and (vector? value)
                                     (every? #(and (string? %) (not (str/includes? % "\u0000"))) value)))
+                           :responsesapi-client-metadata (or (nil? value) (metadata/client-metadata? value))
                            :additional-context (or (nil? value) (additional-context? value))
                            :output-schema (data/json-data? value)
                            :sandbox-policy (or (nil? value) (policy/sandbox-policy? value))
@@ -209,6 +211,7 @@
               (when-not valid?
                 (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
               (assoc wire (case key
+                            :responsesapi-client-metadata "responsesapiClientMetadata"
                             :additional-context "additionalContext"
                             :client-user-message-id "clientUserMessageId"
                             :turn-trigger "turnTrigger"
