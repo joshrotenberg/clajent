@@ -1,5 +1,6 @@
 (ns clajent.test-runner
   (:require [clojure.test :as test]
+            clajent.continuation-live-harness-test
             clajent.managed-live-harness-test
             clajent.live-harness-test
             clajent.request-test
@@ -31,7 +32,7 @@
             clajent.codex-options-test))
 
 (defn -main [& _]
-  (let [result (test/run-tests 'clajent.managed-live-harness-test 'clajent.live-harness-test 'clajent.request-test 'clajent.evidence-test
+  (let [result (test/run-tests 'clajent.continuation-live-harness-test 'clajent.managed-live-harness-test 'clajent.live-harness-test 'clajent.request-test 'clajent.evidence-test
                                'clajent.jsonl-test 'clajent.artifact-test 'clajent.codex-rpc-test
                                'clajent.codex-connection-test
                                'clajent.codex-thread-test

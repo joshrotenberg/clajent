@@ -1521,3 +1521,23 @@ Optional Malli/live groups unchanged. Docs/audit/source ZIP refreshed; verified
 checkpoint committed/pushed on native-continuation-controls, base merge2681804.
 Next targeted BB continuation group separately checks closed-connection resume and
 random toy-token recall under standing test authorization.
+
+
+## Babashka Claude close/resume recall — October 12, 2026
+
+Separately gated two-turn group uses explicit persisted fresh UUID then exact resume
+on a different owned child after first completion/reaping, same disposable cwd. Random
+toy token appears only in first prompt; identity and recall checks separate. Timeout
+prevents resume, wrong recall fails despite matching ID, no automatic retry. Raw failed
+traces stay ignored locally. No history/auth reads; native toy history intentionally
+persists. Scope remains two bounded model turns with no-edit controls.
+
+Synthetic4tests/28assertions pass both runtimes; final default JVM/BB each
+**378 tests / 8,366 assertions**, zero failures/errors. Both disabled entrypoints skip.
+Existing JVM nREPL pure launch/prompt checks passed without process reload.
+BB native at03:35Z passed1test/18assertions: two completed turns, same observed ID,
+different PIDs, token recalled without reseeding, closed children/empty cwd. See
+LIVE-TESTS.md for curated IDs/settings. Usage/cost/model observation unknown; no claim
+of broader durability, JVM native resume, controls or descendants. Prior initial
+Codex failure stays unclassified. Caller direct review; no delegated/Due work. Branch
+native-continuation-controls checkpoint committed/pushed, source bundle refreshed.

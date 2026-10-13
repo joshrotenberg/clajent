@@ -450,8 +450,8 @@ print-option validation, with advisor/autocompact extensions based on installed 
 evidence. Session label/worktree forms reuse shared literal validation and remain
 separate from observed identity and initial process cwd. Explicit fresh session IDs
 now require a matching observed root identity, without substituting requested IDs.
-Exact duplex resume uses the same target/observation separation; native history loading
-remains separate validation. Requested launch budgets stay separate from host timeout and observed accounting. Tool availability and stdio permission exposure
+Exact duplex resume uses the same target/observation separation. A bounded Babashka
+live probe now verifies token recall after closing and resuming on a new process. Requested launch budgets stay separate from host timeout and observed accounting. Tool availability and stdio permission exposure
 remain separate from native enforcement. The pinned
 wrappers reject active user sends and expose no steer/queue contract, so managed
 append/raw steer remain busy; this is a reference/current-path boundary. Broader

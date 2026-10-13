@@ -126,3 +126,37 @@ full parameter effectiveness and descendant cleanup remain separate validation.
 The earlier one-shot Codex failure is still unclassified; current success does not
 explain or prove it fixed. Most recent paid batch reference2026-10-13T03:10Z. Avoid
 unchanged periodic calls until approximately04:10Z; alternate runtime when useful.
+
+
+## Claude close/resume group — October 12, 2026, 20:35 PDT
+
+```sh
+# No launch without exact opt-in; separate from other groups:
+clojure -Srepro -M:live-continuation
+bb test:live:continuation
+CLAJENT_LIVE_TESTS=1 bb test:live:continuation
+```
+
+At most two Claude model turns, on distinct owned processes. Request a fresh random
+UUID and persistence enabled, seed a random toy recall token, await result and stop
+first child, then exact resume in the same disposable cwd with a prompt omitting the
+token. Check observed ID and exact token equality separately. First-turn or cleanup
+failure prevents resume.90s per turn/5s cleanup, no automatic retry, tools[], dontAsk,
+safe-mode, strict MCP, no edit/file/network/delegation inputs and existing auth.
+The toy session intentionally persists in native history; cleanup deletes the cwd,
+not native history. No manual history or authentication file reads are involved.
+
+Four synthetic harness tests/28assertions cover the gate, launch intent, close-before-
+resume, literal prompt separation, timeout preventing resume, and incorrect recall
+failing despite matching identity. Default suites each378/8366 pass; neither paid
+runner is included. Disabled entrypoints skip on both runtimes.
+
+Explicit user-requested Babashka native run at2026-10-13T03:35Z passed1test/18assertions,
+two turns without retry. Session86139b80-f03e-4c46-84e2-08ef5cf6d73b observed both times,
+distinct child PIDs71446/71899, each turn-index0/event-count2, exact recall passed.
+Both children closed/stopped; cwd empty. Installed Claude2.1.296, requested haiku;
+observed model/usage/cost remain unprojected/unknown. This establishes immediate toy
+history recall across process closure on BB; JVM native continuation, durability,
+interrupt/steer/permissions/queues and descendants remain separate. Earlier initial
+JVM Codex one-shot failure remains unexplained. Most recent paid batch03:35Z; avoid
+unchanged repeat before approximately04:35Z. New targeted control probes are separate.

@@ -1040,7 +1040,7 @@ Inspection remains after write admission and may follow prompt delivery.
 Synthetic checks cover exact argv, selector conflict/UUID boundaries, case-preserved
 observations, false/true persistence intent, sequential literal inputs, mismatch/missing/
 changed-init closure and stopped children. Current default/fresh and shared print tests
-pass on both runtimes. No native resume/history probe ran this interval. The next
-bounded opt-in continuation test should create persisted toy context, close, resume
-on a new connection and independently check identity plus token recall, without
-manually reading history files or claiming generalized durability.
+pass on both runtimes. A separately gated Babashka live probe now passes immediate
+close/resume token recall: two distinct owned children, same observed session, random
+token in first prompt only, both stopped. See LIVE-TESTS.md for exact evidence. This
+validates that toy native history path, not generalized durability or fallback behavior.

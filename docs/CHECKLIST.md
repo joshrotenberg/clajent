@@ -24,7 +24,7 @@ completed with the same session. See VALIDATION.md for scope and limitations.
 - [x] Exercise toolbox artifacts through one-shot tasks and document persistent REPL semantics.
 - [x] Record exact compatibility findings and refresh the source bundle; no new live calls.
 
-Current verification: **374 tests / 8,338 assertions passing on each runtime**
+Current verification: **378 tests / 8,366 assertions passing on each runtime**
 (JVM Clojure 1.12.5/JDK 21 and Babashka 1.13.225). All four toolbox tasks were
 executed; a second worker discovered and reused fixture/collect tasks. See
 PORTABILITY.md and TOOLBOX.md. Descendant process enumeration was sandbox-denied;
@@ -106,3 +106,5 @@ direct-child cancellation is verified, broader tree cleanup remains best effort.
 - [x] Add exact duplex resume UUID selection with shared syntax/conflicts, observed identity, sequential fixture reuse and mismatch/closure checks.
 - [ ] Finish remaining Codex config/exec-family options and runner lifecycle work.
 - [ ] Add tested live-control transports, then harden unified contracts.
+
+- [x] Verify Claude close/resume token recall on Babashka with two distinct stopped children and separately gated fixture-tested probe.

@@ -19,12 +19,10 @@ allows bounded integration tests on both providers; see LIVE-TESTS.md. Regular c
 remain synthetic, with explicit opt-in periodic native runs and no automatic retry.
 This supersedes the old testing cap, not authorization for unrelated delegation.
 
-October 12 user override: when Due blocks delegated implementation/review, use
-native subagents. This latest human instruction supersedes the earlier Due-only
-mechanism in that situation; it does not authorize extra live Claude/Codex CLI
-probes. Native same-model review is independent work, not other-provider review
-or live provider evidence. Preserve this distinction in reporting. Due reporting
-rules still apply to actual Due findings; do not invent findings for an unused tool.
+The latest supplied AGENTS instructions require Due exclusively for delegated model
+work; direct caller implementation remains allowed. That supersedes the earlier
+conditional native-subagent fallback. No delegation or Due execution is needed for
+these runner integration probes, and they create no Due trial findings.
 
 ## Git workflow — adopted October 12
 
@@ -1645,7 +1643,7 @@ Checkpoint committed/pushed, then merge commit/main push and new continuation/co
 branch after clean status/remote inspection. Docs/ZIP refreshed; no public publication
 or Actions usage. Merge does not claim all native functionality stable.
 
-## Current checkpoint — October 12, 2026, fifty-third checkpoint
+## Completed checkpoint — October 12, 2026, fifty-third checkpoint
 
 On native-continuation-controls (base/main merge2681804), added exact duplex resume
 UUID selection. Both clean pinned wrappers provide resume setters/shared emission;
@@ -1677,19 +1675,40 @@ independent review claimed. No paid calls this interval; last managed03:10Z just
 Native resume/history loading remains unverified; earlier Codex failure unclassified.
 Optional Malli/live groups unchanged. Docs/ZIP and verified checkpoint branch refreshed.
 
+## Current checkpoint — October 12, 2026, fifty-fourth checkpoint
+
+Added separately gated Claude close/resume integration group with two bounded turns.
+Fresh UUID, persistence enabled, one random synthetic token in the first prompt only;
+close/reap first child before starting exact resume on a separate owned connection in
+the same disposable cwd. Check native identity and token equality independently.
+First-turn/cleanup failure prevents resume; wrong recall fails even with matching ID.
+90s waits,5s cleanup, no retry, same tools[]/dontAsk/safe/strict MCP/no-edit controls.
+Raw failures remain ignored local diagnostics; no manual history/auth reads. The toy
+session intentionally persists through native history; the harness deletes its cwd,
+not native history. Managed usage/cost remain unknown.
+
+Four harness tests/28assertions pass on JVM/Babashka; default suites each
+**378 tests / 8,366 assertions**, zero failures/errors. Both opt-out entrypoints skip
+without launch. Existing JVM nREPL loaded helper files and verified pure persistence/
+resume plans without process namespace reset. Caller direct review, no delegation.
+
+Explicitly requested BB live run at2026-10-13T03:35Z passed **1 test /18assertions**,
+two model turns, no retry: session86139b80-f03e-4c46-84e2-08ef5cf6d73b, distinct child
+PIDs71446/71899, each local turn-index0/event-count2, identity and exact recall passed,
+both closed/stopped, cwd empty. This establishes immediate close/resume toy history
+recall on BB with Claude2.1.296/requested haiku; not generalized persistence/durability
+or JVM native continuation proof. Earlier Codex native failure remains unclassified.
+Docs/source bundle refreshed; commit/push on native-continuation-controls.
+
 ## Next bounded checkpoint
 
-Add a separately gated Claude continuation live group with two bounded model turns:
-fresh persisted toy session, close/reap first connection, then exact resume on a new
-owned connection in the same disposable cwd. Seed a random synthetic recall token
-only in first prompt; independently check observed ID and second-turn token recall,
-without manually reading history/auth files. Request safe/tools[]/dontAsk/strictMCP,
-explicit persistence intent,90s waits/cleanup/no retry. Prove harness with invented
-fixtures on both runtimes, then run the targeted group on Babashka under standing
-test authorization. This new feature probe is distinct from unchanged hourly smoke.
-If it fails, retain local diagnostics and investigate before another deliberate run;
-never infer history from matching IDs alone. Fork/latest and broader controls stay
-separate; commit/push verified native-continuation-controls checkpoints.
+Add a separate bounded Claude native interrupt/reuse group. Wait for observed session
+and root partial text on an unfinished active turn before sending the typed interrupt;
+if it completes too early, report the control was not exercised. Check local flush,
+correlated acknowledgment and root terminal separately, then one marker turn on the
+same connection only after both settle. Fixture-test on JVM/BB before a targeted live
+probe. No tool calls or permission rewriting, no automatic retry. Continue Codex
+steer/interrupt/owned queue validation after this, retaining experimental distinctions.
 
 ## Ordered backlog
 
