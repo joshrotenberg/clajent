@@ -3829,7 +3829,7 @@ main. Merged tree exactly matches tested checkpoint (git diff --exit-code); no r
 or paid rerun. Active unified-session-structured-contracts starts from f876707 for the next
 pure source/intent slice. This handoff changes documentation only; no native support claim.
 
-## Current checkpoint — October 13, 2026, one hundred and sixth checkpoint
+## Historical checkpoint — October 13, 2026, one hundred and sixth checkpoint
 
 Pure structured-request intent descriptor/checker/validator/schema-stage plan added. Required closed
 provider/output-schema object-or-boolean JSON shape; shared data/json-schema? factors legacy root
@@ -3850,24 +3850,42 @@ Policy read/direct work/no Due runtime/worker/A-B/independent review/empirical f
 unperformed. Checkpoint/private push, mainf876707 unchanged/structured milestone open; bundle168
 current/raw excluded. Paid16:08Z/prior scoped proofs/failures/Actions local gate/Git issue retained.
 
+## Current checkpoint — October 13, 2026, one hundred and seventh checkpoint
+
+Claude duplex optional json-schema launch mapping with shared object/boolean JSON root, exact
+encoded argv/omission-vs-false/true/empty/nested literal content and preflight validation. Existing
+one-shot/shared spawn behavior unchanged/no per-turn mutation/schema reset/reopen or effect claims.
+Pure schema intent now emits planned Claude opening fragment, no encoding/extraction/completion
+facts; managed text projector/public work structured guards/capability facts unchanged. Three new
+fixtures96assertions/updated intent expectations test actual argv/zero opens invalid/encoding failure
+before creation/common synthetic opening ownership/no session/input/per-turn rejection/stopped child.
+Extra test delimiter corrected before execution; focused7/233/full JVM-BB each624/13027 pass zero
+failures/errors. Optional7/662 previous unchanged shape baseline/no repeat. Narrow nREPL duplex/intent
+reload/false argv/opening-stage asserts pass without process reload/resources/no paid/CLI probes.
+
+Claude Rust/Elixir pinned source re-read clean start/end/no mutation; caller policy read/direct work,
+no Due runtime/worker/A-B/review/empirical findings, independent review unperformed. Verified checkpoint
+private push/mainf876707 unchanged/structured milestone open. Bundle169files/current/raw excluded;
+last paid16:08Z/prior scopes/failures/Actions gate/Git duplicate ref/fetch issue retained/unrepaired.
+
 ## Next bounded checkpoint
 
-Add one bounded Claude duplex schema-launch slice after native/reference inspection: optional
-:json-schema object-or-boolean JSON using shared data/json-schema?, exact --json-schema encoded
-argument at spawn only. Preserve omission versus explicit false/true/empty object; null invalid
-under supported local schema-root domain. No string/file shortcut/coercion/defaults/settings/model
-or local adoption claim. Keep one-shot/shared spawn boundaries/errors stable and no per-turn
-Claude option mutation. Common opening plan delegates existing duplex validation; no structured
-work promotion/automatic reopen/schema injection yet. Fixture-test argv/exact literal encoding/
-input preflight/no launch invalid/common opening ownership/process closure JVM/BB and optional
-parity if shared shape changes. No paid/native probe for mapping. Update schema-stage intent support
-only when facts justify it, never imply existing managed projector accepts structured-only terminal.
-Separate follow-on scoped terminal extraction with exact structured_output presence/null/false/scalar
-and actual original root identity, no arbitrary text JSON parsing or generic schema-validator claim.
-Public work structured preparation/checking and gated native schema smoke remain later. Preserve
-text API/legacy one-shot/typed native domain, no production Malli dependency/retry/worker. Native
-limits/prior failures/raw privacy/last paid windows/Due-only delegation/review unperformed/Git issue/
-local merge gate unchanged; future application work awaits direction.
+Implement one bounded native Claude structured terminal projection slice over actual owned root
+operation. Inspect bind/init/root/terminal identity plus evidence projector and current scope before
+changing success domain. Track explicit schema-requested launch presence (false is present) as local
+intent if needed, never adoption/grant; no raw schema added to shared snapshots/errors. Preserve
+legacy text-only missing-final behavior when schema not requested. For schema-requested original
+successful terminal, retain structured_output presence and exact null/false/scalar/object/array data,
+not map/list-only filtering or JSON parsing of result text. Missing structured field/native failure/
+foreign-child terminal cannot pass or be promoted. Decide exact native result keys/contracts before
+common extraction, retaining original session/local index and owned connection; common text result
+schema must not silently gain a structured shape or accept arbitrary callback/receipt completion.
+No callback grant/turn/control/retry/extra worker/native probe for synthetic slice. Fixtures JVM/BB
+cover presence distinctions/missing/failed/malformed result/foreign terminal/sequential reuse/old
+text compatibility/no new native effects and bounds/cleanup. Public structured await/check/preparation
+and gated native schema smoke remain separately designed later, no generic JSONSchema validation or
+production dependency. Preserve native limits/prior failures/raw privacy/latest paid windows/Due-only
+delegation/review unperformed/Git issue/local merge gate; future app work awaits direction.
 
 ## Ordered backlog
 

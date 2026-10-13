@@ -626,5 +626,5 @@ This closes the text work milestone; structured staging/extraction remains separ
 
 Structured work starts with a separate internal schema-stage intent, documented in
 [STRUCTURED-WORK.md](STRUCTURED-WORK.md). Codex literal turn-option staging is planned;
-Claude managed launch schema support remains explicitly unsupported. Text-work APIs, native
+Claude managed launch schema mapping is now implemented at opening only. Text-work APIs, native
 raw option domains, ownership/admission and public capabilities unchanged; no answer extraction.

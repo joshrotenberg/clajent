@@ -3100,3 +3100,34 @@ mainf876707 unchanged/milestone open for Claude launch support before structured
 Latest paid16:08Z/windows/native broader limits/prior failures retained. Known malformed local ref/
 fetch issue preserved/unrepaired, specific pushes work. Docs/source bundle168files current/raw
 excluded; no future application work/local Actions merge gate unchanged.
+
+
+## October 13 — Claude managed schema launch mapping
+
+Duplex now accepts optional :json-schema through shared object/boolean JSON-root predicate and
+emits one encoded --json-schema argument before process creation. Omission/false/true/empty/nested
+literal extensions preserved; null/preencoded JSON/filepath/record/non-JSON/nonfinite values reject
+at [:json-schema], common opening prefixes provider-options. Existing model/resume/shared spawn/
+one-shot ordering/domains unchanged, no per-turn Claude mutation/automatic schema reopen. Schema
+intent now planned Claude opening fragment rather than unsupported; pure intent still not encoded.
+Managed text result projector/work structured boundaries/public capability facts remain unchanged:
+launch mapping is not native adoption or structured-only completion/extraction/schema validation.
+
+Three new fixtures96assertions plus updated schema-intent expectations: literal argv/pinned fields/
+JSON escapes, invalid direct/common open zero stdio opens, forced encoding error before creation;
+real synthetic common opening exact argv/no observed session/no user input/per-turn rejection and
+stopped direct-child cleanup for false/true/empty/extension maps. Test edit extra closing delimiter
+corrected before execution; focusedBB7tests233assertions pass with no executed failures. Full JVM/BB
+each624tests13027assertions pass zero failures/errors. Optional schema shapes unchanged, prior7/662
+baseline retained/no redundant repeat. Existing JVM nREPL narrow duplex/schema-plan reload/false argv/
+opening-stage assertions pass without process namespace reload/resources. No paid/native CLI probes.
+
+Re-read Claude Rustc65e12ac14df95a0aa1b381ab8b19ecb9ef541b8 and Elixir150c1502d7533b9f314968f7d71ab22199d7a363
+spawn schema guidance, clean start/end/no reference edits. Due caller policy read/direct caller work,
+no runtime/worker/A-B/independent review/empirical findings; review unperformed/comparison deferred
+without delegation. Checkpoint/private push on active unified-session-structured-contracts,
+mainf876707 unchanged/milestone open. Next original owned Claude root structured_output projection,
+preserving absent/null/false/scalar/object/array without text JSON parsing/coercion/retry. Public
+structured preparation/checking and bounded native probe later. Docs/bundle169files current/raw
+excluded; last paid16:08Z/native scoped limits/prior failures/Actions merge gate/Git fetch issue
+unchanged, no metadata cleanup/application work.

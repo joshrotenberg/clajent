@@ -32,7 +32,8 @@
 (defn plan
   "Schema-only intent for an explicitly selected provider; no owned session facts.
   Codex fragment must later pass actual owned turn admission via native authorities.
-  Claude managed launch schema support is currently absent, so it is unsupported.
+  Claude fragment belongs to opening, not per-turn mutation. Neither plan proves
+  structured result extraction or effective native schema adoption.
   No encoding, opening, sending, extraction, JSON Schema validation or model activity."
   [intent]
   (validate! intent)
@@ -42,5 +43,5 @@
     (case provider
       :codex (assoc base :status :planned :stage :turn-start
                     :provider-options {:output-schema (:output-schema intent)})
-      :claude (assoc base :status :unsupported :stage :opening
-                     :reason :managed-schema-opening-unsupported))))
+      :claude (assoc base :status :planned :stage :opening
+                     :provider-options {:json-schema (:output-schema intent)}))))

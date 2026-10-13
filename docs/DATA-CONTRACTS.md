@@ -227,3 +227,10 @@ bounded checker and optional Malli schema share predicates; no JSON Schema seman
 introduced. Planned Codex fragment versus unsupported current Claude launch boundary are semantic
 plan outcomes, not installed capability/adoption/readiness/completion facts. Native raw JSON turn
 option domain unchanged. See STRUCTURED-WORK.md; extraction and public work integration separate.
+
+
+Claude duplex launch schema now reuses data/json-schema? with one JSON argv encoding, so the
+structured intent's Claude opening fragment is planned rather than unsupported. No shape change:
+opening provider-options remains an open native container and existing optional shape baseline
+7tests662assertions is unchanged. Native provider semantics are not duplicated in Malli. Current
+text projector/work rejection and native result boundaries unchanged; no JSON answer extraction.

@@ -1075,3 +1075,19 @@ then requires native root-success marker reuse on the same connection/session at
 next local index. Claude raw error status remains failed; it is not converted into a
 Codex-style native interrupted state. Success traces and raw metadata stay local, and
 zero interrupted-result accounting does not prove zero model activity or charges.
+
+
+## Structured schema at launch
+
+Optional `:json-schema` is a JSON-compatible string-keyed object or boolean using the same
+root predicate as one-shot output-schema. It emits `--json-schema` with one JSON-encoded argv
+value before process creation; absence omits, false/true/empty object retain presence.
+Null/preencoded strings/file paths/records/non-JSON values reject before launch. NULs inside
+schema strings are JSON escapes, not NUL argv bytes. Common opening uses
+`:provider-options {:json-schema schema}`; schema change is not a per-turn operation.
+
+This is requested launch intent only. The managed text projector is unchanged and still
+requires terminal result text; raw structured_output evidence is not a supported normalized
+structured answer. Scope-preserving extraction and public structured work contracts follow
+separately. No schema semantics/reference resolution/local validation or provider effectiveness
+is inferred. Shared spawn/one-shot defaults and exact native errors remain unchanged.

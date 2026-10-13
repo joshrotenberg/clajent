@@ -11,8 +11,8 @@ work API or an executable managed turn request.
 ;; :status :planned, :stage :turn-start,
 ;; :provider-options {:output-schema false}; original intent in :request
 (structured/plan {:provider :claude :output-schema {"type" "object"}})
-;; :status :unsupported, :stage :opening,
-;; :reason :managed-schema-opening-unsupported
+;; :status :planned, :stage :opening,
+;; :provider-options {:json-schema {"type" "object"}}
 ```
 
 The closed plain intent requires exactly `:provider` and `:output-schema`. Its supported
@@ -33,13 +33,14 @@ semantic JSON Schema verification. Local shape success is not provider schema ad
 | Managed transport | Current client schema stage | Intent outcome | Output boundary still to implement |
 | --- | --- | --- | --- |
 | Codex app-server | turn/start literal outputSchema | planned fragment | Explicit whole JSON document from matching completed final answer, trailing data rejection and local checking |
-| Claude duplex | launch-time schema option absent in current opener | unsupported | Typed launch support, then scoped terminal structured_output with presence preserved |
+| Claude duplex | launch-time encoded --json-schema | planned opening fragment | Scoped terminal structured_output with presence preserved; current text projector remains unchanged |
 
 A Codex fragment must later be combined with an owned session's request and pass its
 actual native mapping/admission. The plan has no thread/connection/session IDs, readiness,
 permission, capability, completion or effective setting facts. No automatic experimental
-opt-in or fallback. A Claude unsupported plan reflects this client implementation, not
-provider inability; it is not a silently skipped successful structured request.
+opt-in or fallback. The Claude fragment belongs to opening, not an existing connection or per-turn option map.
+Its launch mapping is implemented, but it does not establish structured result support.
+No automatic close/reopen to change a schema or claim that native constraints took effect.
 
 ## Source evidence inspected read-only
 
@@ -54,7 +55,7 @@ provider inability; it is not a silently skipped successful structured request.
 - Previously saved version-aligned0.162.0 TurnStartParams declares Option<JsonValue>;
   turn processor passes it to final_output_json_schema. Generated stable schema describes
   final-answer constraint without a narrower value type. No CLI/provider probe this interval.
-- Clajent Claude duplex argv currently rejects json-schema; its managed projector requires
+- Clajent Claude duplex argv now encodes a validated object/boolean json-schema; its managed projector requires
   terminal result text. Raw terminal structured_output remains native evidence only. One-shot
   evidence projection already handles structured_output presence and strict Codex JSON documents;
   those semantics must be reviewed before managed extraction, not automatically reused as proof.
@@ -62,3 +63,20 @@ provider inability; it is not a silently skipped successful structured request.
 No structured answer is extracted here, JSON-looking text remains text, and no model/settings/
 usage/permission claims follow from request intent. Future integration must distinguish terminal
 success from local decode/schema/check acceptance and preserve the original owned root identity.
+
+
+## Claude launch mapping
+
+Duplex `:json-schema` uses the shared supported root predicate before launch. Omitted means
+no flag; present false/true/empty object each emits exactly one encoded JSON argument.
+Explicit null, preencoded strings/file paths, records/non-JSON/nonfinite numeric values reject
+with `:path [:json-schema]`; common opening errors prefix provider-options. Existing shared
+spawn settings and one-shot schema ownership are unchanged. Encoding also happens before
+process creation; an encoding exception cannot create a child on this path.
+
+A common opening plan may now combine this fragment with existing caller options and encode
+argv; the schema-only intent planner itself still does no encoding. Opening creates only the
+same owned process as before, not a native structured turn or observed session. Claude turn
+options remain unsupported, so the opening option cannot mutate an active turn. Tests verify
+synthetic exact argv, no user input from opening and stopped direct-child cleanup, not native
+schema effects or structured-only completion. Structured extraction/checking remains pending.

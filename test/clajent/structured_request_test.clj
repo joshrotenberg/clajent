@@ -67,14 +67,13 @@
         (do (is (= :planned (:status p)))
             (is (= :turn-start (:stage p)))
             (is (identical? value (get-in p [:provider-options :output-schema]))))
-        (do (is (= :unsupported (:status p)))
+        (do (is (= :planned (:status p)))
             (is (= :opening (:stage p)))
-            (is (= :managed-schema-opening-unsupported (:reason p)))
-            (is (not (contains? p :provider-options))))))))
+            (is (identical? value (get-in p [:provider-options :json-schema]))))))))
 
-(deftest unsupported-claude-plan-reflects-current-duplex-boundary-not-provider-inability
-  (is (= :invalid-input (:kind (support/error #(claude/argv {:json-schema {"type" "object"}})))))
-  (is (= :unsupported (:status (structured/plan {:provider :claude :output-schema {}}))))
+(deftest claude-schema-plan-is-launch-only-with-one-shot-domain-unchanged
+  (is (= ["--json-schema" "false"] (take-last 2 (claude/argv {:json-schema false}))))
+  (is (= :opening (:stage (structured/plan {:provider :claude :output-schema {}}))))
   ;; One-shot mapping is still supported and owns JSON encoding, not this intent plan.
   (is (some #{"--json-schema"}
             (:argv (one-shot/plan {:provider :claude :cwd "/tmp" :prompt "literal" :output-schema false} {})))))

@@ -6,6 +6,7 @@
             [clajent.internal.claude-options :as options]
             [clajent.internal.claude-control :as control]
             [clajent.internal.claude-permission :as permission]
+            [clojure.data.json :as encoding]
             [clojure.string :as str]))
 
 (defn- nonblank? [x]
@@ -48,7 +49,7 @@
   [options]
   (when-not (and (map? options) (not (record? options))
                  (every? #{:binary :cwd :permission-prompts? :model
-                           :system-prompt :append-system-prompt :tools :allowed-tools
+                           :system-prompt :append-system-prompt :json-schema :tools :allowed-tools
                            :disallowed-tools :permission-mode :max-turns :max-budget-usd
                            :max-thinking-tokens :effort :fallback-model
                            :add-dir :mcp-config :strict-mcp-config
@@ -71,6 +72,9 @@
              (not (and (nonblank? (:model options))
                        (not (str/starts-with? (:model options) "-")))))
     (throw (ex-info "Invalid duplex model" {:kind :invalid-input :path [:model]})))
+  (when (and (contains? options :json-schema) (not (data/json-schema? (:json-schema options))))
+    (throw (ex-info "Invalid duplex JSON schema root"
+                    {:kind :invalid-input :path [:json-schema] :reason :invalid-value})))
   (let [shared (try
                  (when (contains? options :resume)
                    (options/validate-session-id! :resume (:resume options)))
@@ -104,6 +108,7 @@
       (contains? options :model) (into ["--model" (:model options)])
       (contains? options :resume) (into ["--resume" (:resume options)])
       true (into shared)
+      (contains? options :json-schema) (into ["--json-schema" (encoding/write-str (:json-schema options))])
       (:permission-prompts? options) (into ["--permission-prompt-tool" "stdio"]))))
 
 (defn open!
