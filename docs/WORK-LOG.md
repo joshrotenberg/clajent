@@ -3276,6 +3276,22 @@ main/private push. Public one-shot/native APIs unchanged; event/capability/publi
 work remains separate. Next milestone branch unified-session-events. Source bundle154files
 refreshed with raw scratch excluded; Actions quota unchanged.
 
+### Milestone merge and next branch handoff
+
+Verified checkpoint0f55ac0 privately pushed; coherent internal managed-session contract
+milestone merged with merge commit5e61463 and main pushed. Merge tree exactly matches the
+tested milestone tree (git diff unified-session-contracts HEAD exit0), so no unchanged broad
+or paid suite repeated. Active next branch unified-session-events from5e61463; no public API
+promotion/new application work. The next bounded side-observation slice above is unchanged.
+
+A private origin fetch failed with bad object refs/remotes/origin/unified-session-contracts 2.
+A duplicate local remote-tracking ref file exists; it is preserved without deletion/repair or
+claim about its cause. Direct git ls-remote verified remote main still exactlye4d8872 before
+merge; specific branch/main pushes succeeded. This metadata fetch failure remains unresolved
+and separate from code/native test failures. Do not silently remove user/local metadata; use
+specific verified remote state until a bounded repair is scoped. Local working files are clean
+at saved checkpoints. Latest paid common batch13:54Z unchanged; no retry.
+
 ## Next bounded checkpoint
 
 Start unified-session-events with one bounded provider-scoped managed side-observation API
