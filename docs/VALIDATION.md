@@ -2399,3 +2399,45 @@ worker/A-B/independent review or empirical finding claim; review unperformed. Pr
 pinned source reference unchanged. Local checks gate verified checkpoint/private push;
 Actions quota unchanged/milestone open. Latest paid batch remains11:19Z/prior failures and
 coverage limits preserved. Source bundle150files refreshed, raw scratch excluded.
+
+
+## Internal common native interrupt adapter — October 13
+
+On unified-session-contracts/prior4db7fac, added session/interrupt! over original OwnedTurn
+and OwnedControl/control-signals. Exactly one native interrupt receives the turn's original
+operation and owned connection; native active-state/ownership/correlation and write-admission
+checks remain authoritative. No caller IDs/universal ack/host kill/automatic retry/fallback/
+implicit waiting or termination. The opaque internal control retains original provider-native
+written/raw reply/projected acknowledgment promises; no copied promises/common projection
+worker. None is the root result; await-turn remains separate scoped terminal proof. Native
+Claude session/local index versus Codex actual turn ID/receipt shapes stay explicit.
+
+Known native invalid-input/busy errors receive bounded turn-prefixed paths/classifications,
+including turn-not-active/wrong-connection/local-close, no raw payloads. Unexpected native
+failure uses whitelisted classification/transport/interrupt stage/native-effects unknown,
+omits message/request/resources and never automatically closes/restarts the owned session.
+This unknown-effects classification does not assert a control was absent. Raw failed/closed
+control receipts remain in native views, no root failure/completion substitution. Early
+completed/preack-starting/settled old turn rejects without new control input. Native temporal
+semantics are preserved: Claude pending/uncertain control blocks managed handover; Codex can
+retain a late scoped reply independently after root settlement and later turn reuse.
+
+Seven fixture tests151assertions cover observed active partial/actual connection+operation
+identity/native invocation once/original promises/exact wire IDs/scoped acknowledgment versus
+pending root; native settlement then explicit reuse; terminal-before-ack and provider-specific
+handover/late original identity; rejected/invalid replies with current root still pending,
+Claude unknown response keeps unsafe reuse blocked; early-completed/closed/preack targets no
+write; EOF closes receipt/root/stopped child; settlement during encoding rechecks before queue
+admission/no wire control; wrong resources/huge native exception sanitized/no retry/automatic
+close. Two surplus test delimiters fixed before execution. Initial BB7tests103assertions
+had0failures/5errors because helper expected Claude-only controlled-ready sentinel for Codex;
+corrected helper to provider-specific readiness and actual running partial state, production
+unchanged. Final focused BB7/151, full JVM/BB each **566 tests / 11,463 assertions** pass,
+zero failures/errors. Optional Malli both **5 tests / 364 assertions**, separate unchanged
+shape counts; no raw-control handle schema invented. Existing JVM nREPL narrow request/fact/
+common reload/wrong turn-control preflight assertions pass without process reload/resources.
+No paid/native CLI/provider activity. Due policy read/direct work, no Due runtime/worker/A-B/
+independent review/empirical finding claimed; review unperformed. Prior pinned clean source
+reference unchanged. Local checks gate verified checkpoint/private push; Actions quota unchanged,
+milestone open/public core/native controls unchanged. Latest paid batch remains11:19Z; prior
+limits/failures preserved. Source bundle151files refreshed, raw scratch excluded.

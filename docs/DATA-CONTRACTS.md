@@ -134,3 +134,13 @@ Six new behavior tests plus16 shape cases check this boundary; optional Malli su
 5tests/364assertions on each runtime, separate from559tests/11312default assertions. No new
 production dependency, native semantic validator, resource serialization or portable JSON
 schema claim. Existing Spec-compatible nil-pass work checkers remain unchanged.
+
+
+The common interrupt adapter retains original native control promises under an explicit
+native view; opaque controls/raw receipts are not plain fact schema data. Admission and
+correlation remain native; receipt acknowledgment is distinct from terminal settlement.
+The shared diagnostic authority now permits turn-not-active/wrong-connection/local-close
+reasons and interrupt-stage failure classification without messages/payloads/resources.
+Optional Malli counts remain5tests/364assertions, separate from566tests/11463default assertions.
+A bounded plain receipt projection/checker follows separately, without duplicating native
+correlation semantics or serializing resources.

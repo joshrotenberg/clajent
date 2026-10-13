@@ -318,3 +318,36 @@ Malformed native result data raises a bounded contract error instead of invented
 projection validation and optional Malli shape. Shape validation is not provider correlation,
 ancestry/authority/liveness/persistence proof; those native semantics are unchanged. Handles
 and raw native evidence are excluded. Common controls/events and public promotion remain open.
+
+
+`session/interrupt!` accepts only the opaque owned turn and invokes its native interrupt
+once with the original native operation and owning connection. It returns an opaque control,
+not terminal settlement, causal interruption proof or host termination. Native active-turn,
+ownership, handover and write-admission guards remain unchanged. No caller identity, retry,
+steer/queue fallback, implicit wait or session restart is added.
+
+```clojure
+(let [control (managed/interrupt! turn)
+      receipt (deref (get-in (managed/control-signals control)
+                            [:native :acknowledgment]) 5000 ::pending)
+      root (managed/await-turn turn 5000)]
+  {:native-receipt receipt :root root})
+```
+
+`control-signals` exposes provider/transport/action interrupt plus explicitly native original
+`:written`, `:reply` and `:acknowledgment` promises. The acknowledgment promise can resolve
+acknowledged, failed or closed; it is never the root result. Raw native identity/error/evidence
+is provider-scoped. Native Claude root interruption evidence is an error terminal, not a
+Codex-style interrupted status/cause. Failed control receipt need not fail/settle the root.
+
+Late acknowledgment retains the original request and turn scope. Claude pending/uncertain
+controls conservatively block reuse until native handover permits it; Codex native receipts
+can settle independently after a root has completed and a later turn begins. The wrapper does
+not unify these temporal contracts. Settled/preack targets reject before control writing;
+settlement during serialization still triggers native admission rechecks. Wrong handles reject
+before native calls; shared diagnostics omit payloads and prefix known errors with `:turn`.
+Unexpected synchronous failure retains sanitized stage/classification/native-effects unknown,
+with caller still owning the session. No automatic close/retry or inferred absent effects.
+
+Control handles/promises/raw native receipts remain outside plain fact serialization. A
+bounded common receipt/wait contract and event/capability/public promotion work remain separate.

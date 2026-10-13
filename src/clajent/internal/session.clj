@@ -251,3 +251,44 @@
       (data/validate! data/turn-result {:provider (:provider p) :transport (:transport p)
                                       :status :pending :wait-status :expired})
       (project-turn-result p result))))
+
+(deftype OwnedControl [turn operation])
+
+(defn interrupt!
+  "Request once through this owned turn's native interrupt admission. The returned
+  opaque control is not terminal settlement, cancellation proof or host termination.
+  No caller IDs, retry, fallback or implicit waiting; caller retains session on error."
+  [turn]
+  (owned-turn! turn)
+  (let [handle (.-session ^OwnedTurn turn)
+        conn (.-connection ^OwnedSession handle)
+        op (.-operation ^OwnedTurn turn)
+        {:keys [provider transport]} (.-plan ^OwnedTurn turn)]
+    (try
+      (OwnedControl. turn (case provider
+                           :claude (claude-turn/interrupt! conn op)
+                           :codex (codex-turn/interrupt! conn op)))
+      (catch clojure.lang.ExceptionInfo e
+        (if (contains? #{:invalid-input :busy} (:kind (ex-data e)))
+          (turn-request/native-error! (ex-data e) [:turn] :turn-not-active)
+          (throw (ex-info "Native managed interrupt failed"
+                          (assoc (error-summary (ex-data e) transport :interrupt)
+                                 :stage :interrupt :native-effects :unknown)))))
+      (catch Throwable _
+        (throw (ex-info "Native managed interrupt failed"
+                        {:kind :transport :transport transport :reason :interrupt
+                         :stage :interrupt :native-effects :unknown}))))))
+
+(defn control-signals
+  "Original provider-native written/raw-reply/projected-acknowledgment promises.
+  None is the root result; use await-turn separately. No copied promises/worker.
+  Native identity/error/evidence shapes intentionally retain provider scope."
+  [control]
+  (when-not (instance? OwnedControl control)
+    (throw (ex-info "An owned managed control is required"
+                    {:kind :invalid-input :path [:control] :reason :invalid-value})))
+  (let [turn (.-turn ^OwnedControl control)
+        p (.-plan ^OwnedTurn turn)
+        op (.-operation ^OwnedControl control)]
+    {:provider (:provider p) :transport (:transport p) :action :interrupt
+     :native {:written (:written op) :reply (:reply op) :acknowledgment (:result op)}}))
