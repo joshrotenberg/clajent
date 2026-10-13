@@ -2201,7 +2201,7 @@ Verified checkpoint/private push on active native-turn-options; milestone open/n
 merge. Docs/reference/source ZIP refreshed, raw traces excluded. Earlier native limits/
 failure records and actual parameter effectiveness remain explicit.
 
-## Current checkpoint — October 12, 2026, sixty-seventh checkpoint
+## Completed checkpoint — October 12, 2026, sixty-seventh checkpoint
 
 On native-turn-options/prior60ba946, added nullable :permissions and :sandbox-policy
 turn mappings. Version-aligned0.162.0 turn handler checks both Rust Option fields
@@ -2234,20 +2234,51 @@ merge. Docs/reference/source ZIP refreshed with raw traces excluded. Mapping doe
 establish native permission effects; previous failure records/runtime/approval/descendant
 limits remain explicit.
 
+## Current checkpoint — October 13, 2026, sixty-eighth checkpoint
+
+On native-turn-options/prior63809de, added nullable :disabled-plugin-ids mapping to
+native disabledPluginIds. Vector/string/NUL validation occurs before turn lease/RPC/
+worker; exact empty strings/order/duplicates/whitespace/null/absence/[] preserved.
+No lookup/loading/deduplication/default insertion or actual disabled-plugin claim.
+Native0.162.0 schema describes omission/null as preserving thread list and [] clearing;
+release-tag handler passes Option<Vec<String>> into thread settings preview/start.
+Pinned Rust8af7cfb uses generic param extras; Elixir5a886b5 --disable feature flags are
+not thread plugin IDs. Reference repos unchanged; no plugin/provider/model/tool run.
+Core/public/Malli unchanged. Due caller policy read; direct caller work, no delegated
+review/A/B or Due finding claimed; independent provider review remains unclaimed.
+
+Audited all27 turn/start fields:12 optional settings mapped,2 API-owned input/identity,
+13 remaining fields grouped by structured context/metadata/environment/collaboration/
+lineage/tool-output/authorized program/deprecated semantics. These stay locally rejected
+pending distinct typed contracts; no generic escape hatch or native effectiveness claim.
+
+Five focused BB tests/55assertions passed with no failures: exact nullable vector domain,
+malformed/indexed rejection before admission, actual synthetic wire/combined current
+options/legacy sequential selection/omission/[]/null, oversized list/no write/lease+RPC
+release/reuse, responsive snapshot/close during encoding/no write/stopped child. Existing
+JVM nREPL narrow turn refresh and duplicate/empty/omission mapping assertions passed
+without process namespace reload. Full JVM/BB each **445 tests / 9,268 assertions**,
+zero failures/errors. No paid calls; latest native
+batch remains2026-10-13T05:27Z. Prior runtime/approval/descendant/native failure limits
+remain unchanged. Local tests remain merge gate because Actions hours exhausted.
+
+Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
+Work log/validation/reference/source ZIP refreshed, ignored raw traces excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :disabled-plugin-ids -> disabledPluginIds supported vector of NUL-free
-strings, preserving absence/null/empty/exact ordered strings without lookup/coercion/
-deduplication. Native description replaces thread list, omission/null preserves it,
-[] clears; no observed plugin disabling claim. Inspect version-aligned handler/schema
-and pinned wrapper generic-extra versus exec plugin boundary. Also audit remaining
-stable fields before choosing the next slice: personality is deprecated and does not
-select style; context/metadata/lineage/toolOutput/collaboration/environment fields have
-separate semantics and must not be treated as generic strings. Fixture-test literal
-mapping/domains/wire/pre-admission rejection/current options/legacy/sequential omission
-and shared frame/closure limits on JVM/BB. Keep core/public/Malli unchanged; no paid
-probe needed for pure mapping. Design a later bounded native structured-answer probe
-with local returned-answer validation before claiming parameter effectiveness.
+Add nullable :runtime-workspace-roots -> runtimeWorkspaceRoots vector of lexical
+absolute NUL-free strings. Extract/reuse sandbox writableRoots lexical predicate into
+an appropriate shared internal authority without altering accepted policy shapes;
+preserve omission/null/[]/duplicates/exact strings without normalization/existence
+checks/creation or permission/workspace adoption claims. Inspect0.162.0 environment
+handler ordering/conflicts before choosing any interaction constraints with cwd or
+future environments; do not invent conflicts from schema alone. Fixture-test literal
+mapping/domains/wire/current settings/legacy/sequential omission/invalid pre-admission
+and frame/close guards both runtimes. Keep main/core/public/Malli unchanged. Remaining
+metadata/context/collaboration/environment/lineage/tool-output/deprecated fields stay
+separate bounded contracts per audit. Design a later gated native structured-answer
+probe with local validation; pure mapping does not require a paid run.
 
 ## Ordered backlog
 

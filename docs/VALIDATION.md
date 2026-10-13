@@ -1899,3 +1899,19 @@ passed without process reload. Full JVM/BB each **440 tests / 9,213 assertions**
 failures/errors. No new paid/native parameter
 probe; latest paid remains2026-10-13T05:27Z. Direct caller review only; independent
 provider review remains unclaimed. Earlier native failures/coverage limits unchanged.
+
+
+## Managed turn disabled plugin IDs — checkpoint68
+
+Inspected installed0.162.0 schema, release-tag turn handler and pinned Rust/Elixir
+transport boundaries. Nullable vector mapping preserves exact selection/duplicates/
+empty/null/omission; native preservation/clear semantics remain requested intent.
+Five focused BB tests/55assertions pass: pure domains/pre-admission rejection, actual
+synthetic child frames/current+legacy reuse, oversize/no-write lease release/reuse and
+close during encoding/no-write/stopped child. JVM existing nREPL narrow turn refresh
+and pure mapping assertions passed without process reload. Full JVM/BB each
+**445 tests / 9,268 assertions**, zero failures/errors.
+No observed failures or paid calls; latest paid remains2026-10-13T05:27Z. No native
+plugin adoption/enforcement or independent model review claim. Audit records all27
+native fields (12 optional mappings,2 owned,13 pending contracts) with no arbitrary
+managed parameter escape hatch; prior evidence and unresolved failures unchanged.

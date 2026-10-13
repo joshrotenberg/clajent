@@ -741,3 +741,60 @@ null/omission, indexed pre-admission errors, oversized frame lease/RPC release a
 close during encoding without writing/still stopping the child. No native permissions,
 filesystem/tool/model/auto-review activity was performed for this mapping. Existing
 core/public API, thread sandbox validation and Malli pilot remain unchanged.
+
+
+## Turn disabled plugin IDs
+
+`:disabled-plugin-ids` maps to disabledPluginIds as nil or a vector of NUL-free
+strings. Empty strings, duplicates, whitespace and order are forwarded exactly;
+there is no lookup, trimming, deduplication, plugin loading or default insertion.
+Omission emits no field and nil emits null. The0.162.0 schema describes omitted/null
+as preserving the thread list, while [] replaces it with an empty list. Requested
+settings remain intent; the client does not claim observed disabling or clearing.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:disabled-plugin-ids ["plugin-one" "plugin-two"]})
+;; A later explicit [] requests clearing; omission requests no list change.
+```
+
+Wrong containers, non-string members, embedded NULs and native-name/string aliases
+fail before lease/RPC/worker admission with indexed bounded errors. Actual synthetic
+child requests retain selections/duplicates/empty/null/omission and legacy/current
+option reuse. Oversize lists send no request, release lease/RPC and allow reuse;
+close during encoding remains responsive and stops the child without a turn write.
+Native tool/plugin enforcement remains untested by these fixtures.
+
+Pinned Rust8af7cfb TurnStartParams.param forwards arbitrary camelCase extras; there is
+no typed disabled-plugin setter. Elixir5a886b5 exec --disable selects feature flags,
+not this thread's plugin IDs. The version-aligned turn handler passes disabled_plugin_ids
+through thread settings preview/start without client-side selection rewriting. These
+transport boundaries do not establish native plugin effectiveness. No paid/model/tool
+or plugin execution for this mapping; public core and optional Malli remain unchanged.
+
+## Remaining turn/start surface audit
+
+This audit uses the installed0.162.0 experimental schema and release-tag handler,
+not a claim of complete runtime support. The closed managed text options map currently
+covers twelve optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy and
+disabledPluginIds. threadId/input remain owned by the managed text API. The thirteen
+remaining native fields are rejected locally until their separate contracts are added:
+
+| Native fields | Required contract work |
+|---|---|
+| runtimeWorkspaceRoots | nullable absolute roots, sticky environment effects; next bounded mapping |
+| clientUserMessageId, turnTrigger | literal caller metadata, server correlation/classification semantics |
+| additionalContext | map of opaque sources to typed kind/value entries |
+| responsesapiClientMetadata | string map with reserved-key restrictions and native metadata placement |
+| collaborationMode | experimental typed mode/settings and precedence over other settings |
+| environments | typed environment selection; omitted, empty and nonempty behavior differ |
+| parentTurnId, rootTurnId | attribution/lineage ownership for delegated work; no fabricated ancestry |
+| toolOutput | a different input path, conflicts with nonempty text input; separate operation |
+| cyberAccessProgram | experimental authorized program intent; does not grant access |
+| personality, multiAgentMode | deprecated compatibility fields; no style or delegation effect claims |
+
+The audit schedules distinct slices; it does not add a generic escape hatch to override
+managed input/identity or grant authorization. Model-accounting and native parameter
+adoption remain unknown where not observed. A later bounded structured-answer probe
+must check the returned JSON locally rather than treating a request/ack as enforcement.

@@ -183,6 +183,10 @@
                            ;; Effort is model-advertised text, not a closed local enum.
                            :effort (or (nil? value) (and (string? value) (seq value) (not (str/includes? value "\u0000"))))
                            :summary (or (nil? value) (contains? #{"auto" "concise" "detailed" "none"} value))
+                           :disabled-plugin-ids
+                           (or (nil? value)
+                               (and (vector? value)
+                                    (every? #(and (string? %) (not (str/includes? % "\u0000"))) value)))
                            :output-schema (data/json-data? value)
                            :sandbox-policy (or (nil? value) (policy/sandbox-policy? value))
                            :approval-policy (or (nil? value) (policy/approval-policy? value))
@@ -192,6 +196,7 @@
               (when-not valid?
                 (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
               (assoc wire (case key
+                            :disabled-plugin-ids "disabledPluginIds"
                             :sandbox-policy "sandboxPolicy"
                             :output-schema "outputSchema"
                             :service-tier "serviceTier"
