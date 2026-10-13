@@ -3786,7 +3786,7 @@ raw excluded/docs current; local ref/fetch issue preserved/unrepaired/no metadat
 Latest paid16:08Z JVM Claude group/windows unchanged; native broader limits/prior failures and
 Actions quota/local merge gate intact. No future application work or unrelated delegation.
 
-## Current checkpoint — October 13, 2026, one hundred and fourth checkpoint
+## Historical checkpoint — October 13, 2026, one hundred and fourth checkpoint
 
 Pure managed text preparation implemented as work/prepare-session with exact request and separate
 local work-id. Shared turn-request descriptor validation for closed options before host callbacks;
@@ -3805,22 +3805,42 @@ Checkpoint committed/private push, main3d8cc26 unchanged/work milestone open. Do
 refreshed/raw excluded; duplicate local ref/fetch remains preserved/unrepaired/specific push works.
 Latest paid16:08Z prior scoped public control baseline/windows/broader limits/failures unchanged.
 
+## Current checkpoint — October 13, 2026, one hundred and fifth checkpoint
+
+Runnable managed text-work example added: require and -main only prepare/print, explicit caller
+owned lifecycle/root wait/cleanup in exact opt-in REPL forms. Three composition tests125assertions
+cover both actual synthetic public transports: native success/local output or acceptance rejection,
+accepted exact text/original input-result-historical identity, failed root skip and pending wait
+skip then explicit same-turn await. No resubmit/kill/rewrite; exact outbound prompt and count per
+explicit start, stopped child separate. First focused13/365 had1failure from wrong Claude content
+shape; corrected fixture string path only, final13/365 passes. Full JVM-BB each617/12794 pass;
+optional6/595 previous unchanged baseline/no shape change/redundant repeat. Both pure CLI entrypoints
+and narrow existing JVM nREPL example load/preparation assertions pass without process reload.
+No paid/CLI-provider calls/new API/dependency/schema parsing/defaults. Due policy read/direct work;
+no runtime/worker/A-B/independent review/empirical findings, review unperformed. Local contract/diff/
+composition checks gate coherent milestone, not independent provider review/full capability proof.
+Remote main3d8cc26 verified directly, existing malformed duplicate ref/fetch preserved/unrepaired.
+Checkpoint/private push then no-ff coherent text-work merge/main push/identical tested tree;
+structured-contract milestone next. Bundle165files/raw excluded; paid16:08Z/prior failures retained.
+
 ## Next bounded checkpoint
 
-Finish one runnable text-work example and bounded end-to-end synthetic managed workflow using
-public work/prepare-session -> session/turn-plan/start-turn! -> await-turn -> check-session.
-No implicit opening/starting/retry: caller owns the explicit lifecycle/waits/cleanup, option values
-and schema boundary remain native/work authorities. Fixture-test both providers with exact input/
-prompt, successful root but rejected local output/acceptance, accepted report and failed/pending
-not evaluated; no local rejection resubmits/cancels/rewrites native root or historical identity.
-Retain exact preparation provenance/input/result/prompt and stopped direct child, old one-shot
-behavior/no additional shape/dependency if unnecessary. Example requiring namespace must launch
-nothing; avoid provider activity without separately selected exact live opt-in. No paid call needed
-for synthetic composition. Then review coherent text preparation/checking milestone and merge with
-no-ff/private pushes if green, independent review still unperformed. Structured work/schema staging
-and native extraction next require separately designed contracts; no arbitrary JSON parsing or
-implicit schema injection. Preserve native limits/prior failures/Git issue/raw privacy/bundle/local
-merge gate/Due-only delegation rules; future application work awaits direction.
+Begin separately typed structured-work intent with source/authority audit and one pure supported
+staging slice, before any native sends or generic answer extraction. Read existing one-shot schema
+root validation, actual Claude duplex launch/result structured_output support and Codex managed
+outputSchema/raw final-answer boundaries using pinned sources. Distinguish provider schema stage
+(opening versus turn), output presence/null/false/boolean-object/native JSON domain, and explicit
+unsupported provider paths; do not pretend text prepare-session supports either schema alias.
+Choose a minimal named closed intent descriptor shared with optional Malli if useful, reusing
+existing JSON/native authorities, no new production dependency/parallel schema validator. Preserve
+text APIs/legacy one-shot/owned provider and identity/experimental gates; planning is not completion,
+effective schema adoption or local schema validation. No automatic JSON-looking text parse, prompt
+instructions/defaults/coercion/IO/launch/worker/turn/control/retry or paid call needed for pure slice.
+Actual extraction/checking require explicit format and original scoped completed root, separately
+verified before integration/live probe; whole-document/trailing-data/structured_output distinctions
+must be designed, not guessed. Fixture-check pure literal schema values/presence/ownership/errors/
+unsupported/no-effects JVM/BB. Broader native limits, raw privacy, last paid windows, Due-only
+delegation/pending review, known Git issue/local merge gate remain; app work awaits direction.
 
 ## Ordered backlog
 

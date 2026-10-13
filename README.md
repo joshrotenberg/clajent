@@ -114,6 +114,18 @@ not-evaluated. Completed `:answer` is checked exactly, while noncompleted/pendin
 skip checks. Acceptance receives the original managed result and input. Structured work
 is a separate boundary: this text entrypoint does not parse JSON-looking answers.
 
+The runnable [managed text-work example](examples/clajent/managed_work.clj) prints only
+prepared intent by default:
+
+```sh
+bb -m clajent.managed-work
+clojure -M:repl -m clajent.managed-work
+```
+
+Its REPL forms show one explicitly owned handle, one turn and a bounded wait, followed
+by local checking and explicit cleanup. A successful native root may be locally rejected;
+checking never resubmits. Provider activity in those forms requires the exact live opt-in.
+
 ## Same work, both providers
 
 [examples/clajent/repl.clj](examples/clajent/repl.clj) is both a stepwise REPL

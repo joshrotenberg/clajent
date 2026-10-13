@@ -3,6 +3,10 @@
             [clojure.spec.alpha :as s]
             [clojure.data.json :as json]
             [clajent.work :as work]
+            [clajent.managed-work :as example]
+            [clajent.session-turn-test :as turns]
+            [clajent.process-test :as fixture]
+            [clojure.java.io :as io]
             [clajent.session :as session]
             [clajent.core :as core]
             [clajent.turn-request-test :as support]))
@@ -226,3 +230,83 @@
                          (work/prepare-session spec input {:provider-options {:model false}}))]
           (is (= false (get-in prepared [:request :provider-options :model])))
           (is (= :invalid-input (:kind (support/error #(session/turn-plan h (:request prepared)))))))))))
+
+(deftest runnable-example-require-and-main-only-prepare-text
+  (no-managed-effects
+    (require 'clajent.managed-work :reload)
+    (let [printed (with-out-str (example/-main))]
+      (is (re-find #":work-id :example/literal-reply" printed))
+      (is (re-find #"Reply exactly FOUR" printed))))
+  (is (= :input-rejected
+         (:kind (support/error #(work/prepare-session example/literal-work {:expected nil} {}))))))
+
+(deftest composed-public-text-work-keeps-native-completion-separate-from-local-contract
+  (doseq [provider [:claude :codex]]
+    (let [failure (case provider :claude {"is_error" true "subtype" "error_during_execution"}
+                                  :codex {"status" "failed" "omit_final" true})
+          cases [{"text" ""} {"text" "WRONG"} {"text" " λ\nexact "} failure]]
+      (support/with-session [h conn cwd provider {"managed" true "turn_cases" cases} false]
+        (let [input {:expected " λ\nexact "}
+              prepared (no-managed-effects (work/prepare-session example/literal-work input {}))
+              planned (support/no-turn-effects (session/turn-plan h (:request prepared)))
+              seen-results (atom [])]
+          (is (identical? (:request prepared) (:request planned)))
+          (doseq [[index native-status report-status stage]
+                  [[0 :completed :rejected :output] [1 :completed :rejected :acceptance]
+                   [2 :completed :accepted nil] [3 :failed :not-evaluated nil]]]
+            ;; Each next start is an explicit caller choice, never a checker retry.
+            (let [turn (session/start-turn! h (:request prepared))
+                  r (session/await-turn turn 2000)
+                  identity (:identity r) context (atom nil)
+                  original-accept (:accept example/literal-work)
+                  spec (assoc example/literal-work :accept
+                              (fn [c] (reset! context c) (original-accept c)))
+                  report (no-managed-effects (work/check-session spec input r))]
+              (swap! seen-results conj r)
+              (is (= native-status (:status r)))
+              (is (= report-status (:status report)))
+              (is (= (:work-id prepared) (:work-id report)))
+              (is (= (inc index) (count (turns/inputs provider cwd))))
+              (is (= (:connection-id @(:state conn)) (get-in r [:identity :observed :connection-id])))
+              (is (= (if (= provider :claude) index nil) (get-in r [:identity :local-turn-index])))
+              (if (= provider :codex)
+                (is (= (str "turn-" (inc index)) (get-in r [:identity :native-turn-id :id])))
+                (is (= :unknown (get-in r [:identity :native-turn-id :status]))))
+              (when stage (is (= stage (:kind (last (:checks report))))))
+              (if (contains? #{1 2} index)
+                (do (is (identical? input (:input @context)))
+                    (is (identical? r (:result @context)))
+                    (is (identical? identity (get-in @context [:result :identity])))
+                    (is (identical? (:answer r) (:value @context))))
+                (is (nil? @context)))
+              (when (= 2 index) (is (= (:expected input) (:answer r))))
+              (is (true? (get-in (session/snapshot h) [:connection :alive?])))))
+          (is (= [:completed :completed :completed :failed] (mapv :status @seen-results)))
+          (is (every? #(= (get-in prepared [:request :prompt])
+                         (case provider :claude (get-in % ["message" "content"])
+                                        :codex (get-in % ["params" "input" 0 "text"])))
+                      (turns/inputs provider cwd)))
+          (let [closed (session/close! h)]
+            (is (= :closed (:status closed)))
+            (is (false? (get-in (session/snapshot h) [:connection :alive?])))
+            (is (false? (fixture/fixture-alive? cwd)))))))))
+
+(deftest composed-pending-work-is-not-evaluated-and-can-be-awaited-explicitly
+  (doseq [provider [:claude :codex]]
+    (support/with-session [h conn cwd provider {"managed" true "turn_cases" [{"mode" "gated" "text" "FOUR"}]} false]
+      (let [prepared (work/prepare-session example/literal-work example/example-input {})
+            turn (session/start-turn! h (:request prepared))
+            _ (fixture/wait-file! cwd "turn-ready")
+            pending (session/await-turn turn 1)
+            report (no-managed-effects (work/check-session example/literal-work example/example-input pending))]
+        (is (= :pending (:status pending)))
+        (is (= :not-evaluated (:status report)))
+        (is (= :execution-not-completed (:reason report)))
+        (is (= 1 (count (turns/inputs provider cwd))))
+        (is (true? (get-in (session/snapshot h) [:connection :alive?])))
+        (spit (io/file cwd "turn-release") "")
+        (let [r (session/await-turn turn 2000)]
+          (is (= :completed (:status r)))
+          (is (= :accepted (:status (no-managed-effects
+                                     (work/check-session example/literal-work example/example-input r)))))
+          (is (= 1 (count (turns/inputs provider cwd)))))))))

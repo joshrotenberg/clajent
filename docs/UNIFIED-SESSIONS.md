@@ -606,3 +606,19 @@ Presence of work `:output/:json-schema` or native `:provider-options/:output-sch
 even nil/false, explicitly rejects before callbacks. This text boundary does not
 stage schema output or parse JSON-looking answers. Legacy one-shot `work/prepare`
 retains its existing metadata/schema/domain/ordering; `check-session` remains separate.
+
+
+## Composed text workflow example
+
+`examples/clajent/managed_work.clj` requires and runs its command-line entrypoint without
+provider activity: it only prepares/prints one text request. REPL execution forms require
+`CLAJENT_LIVE_TESTS=1` and an explicitly caller-owned handle; no opening/start/cleanup defaults.
+The flow is prepare-session -> turn-plan -> explicit start-turn! -> bounded await-turn ->
+check-session, with close! owned by the caller. The example is not a live-test harness or an
+observation/action audit. Text input/output/acceptance are ordinary nil-pass host callbacks.
+
+Synthetic composition covers both transports with actual scoped roots: output rejection and
+acceptance rejection leave native completion intact, accepted exact text preserves input/result/
+historical identity, failed roots skip checks, and pending waits can be explicitly awaited again
+without cancellation or extra inputs. Stopped direct children are checked separately from roots.
+This closes the text work milestone; structured staging/extraction remains separately unsupported.

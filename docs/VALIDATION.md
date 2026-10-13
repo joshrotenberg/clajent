@@ -3030,3 +3030,29 @@ open for one runnable example/end-to-end synthetic public preparation-root-check
 coherent merge. Checkpoint committed/private push, main3d8cc26 unchanged; Git duplicate tracking ref/
 fetch failure preserved/unrepaired, specific pushes used. Current source bundle164files/raw excluded,
 latest paid16:08Z and native limits/prior failures/local Actions merge gate unchanged. No app work.
+
+
+## October 13 — composed public text-work example and milestone validation
+
+Added examples/clajent/managed_work.clj: namespace require and runnable -main only prepare/print;
+explicit REPL forms require exact live opt-in and caller-owned handle, one explicit turn/root wait
+and cleanup. No new production API/defaults/retries/schema parsing or bundled providers/live run.
+Three new fixtures125assertions exercise example require/CLI under no-managed-effects guard/input
+reject, and actual public composition on both synthetic transports: native completed output failure,
+acceptance rejection, accepted exact whitespace/Unicode input/result/identity, native failed skip;
+all sends counted and exact prompt frames verified, direct children stopped separately. Gated root
+pending report skips checks/no new input/no kill, then explicitly awaited same turn completes/checks.
+First focused13/365 had1failure from expecting Claude content blocks rather than actual string;
+fixture-only corrected path, final focused13/365 passes zero failures/errors. No production weakening.
+Full JVM/BB each617tests12794assertions pass; optional Malli6tests595assertions prior baseline
+unchanged/no descriptor changes/redundant repeat. Both JVM/BB runnable example CLIs print pure intent;
+existing JVM nREPL narrow example load/preparation assertions pass without process reload/resources.
+
+Due caller policy read/direct work, no runtime/worker/A-B/independent review/empirical findings;
+independent review unperformed/comparison deferred without delegated task. Direct contract/diff/local
+checks gate coherent text-work milestone, not provider review or structured/approval/full capability
+coverage. No paid/provider CLI calls. Latest paid16:08Z/windows/native previous failures unchanged.
+Private remote main3d8cc26 verified via ls-remote, malformed duplicate tracking ref preserved/no
+fetch repair. Checkpoint committed/pushed then coherent no-ff text-work milestone merged/main push,
+identical tested checkpoint tree verification; new structured-contract branch next source/intent
+slice, no speculative implementation or model call. Bundle165files/current/raw excluded.
