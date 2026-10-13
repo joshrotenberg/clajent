@@ -542,3 +542,17 @@ Receipt remains independent from actual terminal proof. Claude curated init/term
 is raw reported evidence with unknown normalized fields, no summing/free-interruption claim.
 Native public-control JVM counterparts remain separate from direct-native JVM baseline. Core
 public/session contracts unchanged; the coherent bounded BB control milestone is ready to merge.
+
+
+JVM Codex public control counterpart15:53Z passed1test16assertions, exact written/correlated
+receipt/matching interrupted native root/distinct same-thread marker reuse/stopped child.
+Codex public scoped control now has JVM and BB evidence; Claude JVM remains separate. No new
+public API or defaults. Native configured hook/MCP activity and raw usage remain separate from
+tool/request acceptance and normalized accounting. See LIVE-TESTS for exact source/runtime scope.
+
+
+JVM Claude public control counterpart16:08Z passed1test16assertions, matching receipt/native root
+error and same-session next-index marker reuse. Public control/runtime baseline now has both
+providers/JVM/BB scopes. Direct child stopped exit137 after completed reuse, no retained termination
+stage/graceful claim. Raw accounting remains per terminal/unknown normalized fields. Work-check
+integration/full parameter effects/approvals/descendants/structured-JVM/toolOutput remain separate.
