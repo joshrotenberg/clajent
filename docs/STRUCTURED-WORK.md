@@ -30,16 +30,16 @@ wider raw JSON domain (including null/scalars/arrays); that native authority is 
 The stricter structured-intent subset is local and is not universal native validation or
 semantic JSON Schema verification. Local shape success is not provider schema adoption.
 
-| Managed transport | Current client schema stage | Intent outcome | Output boundary still to implement |
+| Managed transport | Current client schema stage | Intent outcome | Current output boundary |
 | --- | --- | --- | --- |
-| Codex app-server | turn/start literal outputSchema | planned fragment | Explicit whole JSON document from matching completed final answer, trailing data rejection and local checking |
+| Codex app-server | turn/start literal outputSchema | planned fragment | Explicit whole JSON document from matching completed final answer with trailing data rejection; work checking pending |
 | Claude duplex | launch-time encoded --json-schema | planned opening fragment | Scoped terminal structured_output with presence preserved; native requested structured projection implemented; common text waiter stays text-only |
 
 A Codex fragment must later be combined with an owned session's request and pass its
 actual native mapping/admission. The plan has no thread/connection/session IDs, readiness,
 permission, capability, completion or effective setting facts. No automatic experimental
 opt-in or fallback. The Claude fragment belongs to opening, not an existing connection or per-turn option map.
-Its launch mapping is implemented, but it does not establish structured result support.
+Its launch mapping and scoped structured waiter are implemented; planning alone establishes neither returned data nor native schema effectiveness.
 No automatic close/reopen to change a schema or claim that native constraints took effect.
 
 ## Source evidence inspected read-only
@@ -98,22 +98,22 @@ observations; orphan/child/foreign/replayed terminals do not substitute for the 
 The common text await-turn cannot invent text from structured-only completion: it raises bounded
 :unsupported-configuration/:structured-only-result while the original native promise remains
 completed with data. Text alongside data still projects exact text without adding common :data.
-Current public text result shape and work guards unchanged; a separately typed structured waiter/
-checker follows later. Existing native frame byte bounds and stopped-child handling apply.
+Current public text result shape and work guards unchanged; the explicit structured waiter below is separate from text and work checking. Existing native frame byte bounds and stopped-child handling apply.
 This synthetic support is not a live schema effectiveness, model/usage/permission/causality proof.
 
 
-## Internal explicit structured waiter
+## Public explicit structured waiter
 
-`internal.session/await-structured-turn` takes `[owned-turn format wait-ms]`, using only the
+`clajent.session/await-structured-turn` takes `[owned-turn format wait-ms]`, using only the
 original native result promise and explicit positive1..Integer/MAX_VALUE local wait. Format
 must be :native-structured-output for Claude or :json-document for Codex; other provider/format
 combinations reject before waiting. Original local schema intent is required: Claude launch
 presence, or Codex original start-params outputSchema object/boolean. Wider raw native JSON
 null/scalar/array overrides remain allowed by native APIs but do not qualify for this waiter.
-This is an internal contract pending review/promotion, not a new public facade function.
+The public fixed three-arity facade delegates once to the original internal waiter; work preparation/checking remains text-only.
 
 ```clojure
+(require '[clajent.session :as managed])
 (managed/await-structured-turn turn :json-document 90000)
 ;; {:status :settled :provider :codex :format :json-document ...
 ;;  :root {:status :completed :identity original-observations :partial-text ... :error nil}
@@ -136,3 +136,9 @@ before waiting. No send/lease/queue/control promise/worker/cancel/retry/default/
 or automatic JSON-looking text parse. Repeated waits after reuse/close retain original scope;
 Codex local decoding repeats pure computation, not provider work or replay. Public text await and
 work schema guards unchanged. App-owned memory/report/result storage is outside this portable layer.
+
+
+Static capabilities now list await-structured-turn as implemented and expose provider-specific
+structured-result format/schema stage/required object-or-boolean intent/schema-validation not-performed.
+This is implemented client scope, not current admission, native schema effectiveness or model/grant
+support. Public promotion adds no worker/promise copies, schema mutation or automatic work conversion.

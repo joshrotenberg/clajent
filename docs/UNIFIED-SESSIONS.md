@@ -467,7 +467,7 @@ promotion remain separate.
 `session/capabilities` returns a static closed descriptor from the opaque handle's immutable
 provider. It works after closure and does not read native connection state, inspect an executable,
 configuration or credentials, consume messages, negotiate features or change experimental opt-in.
-Its source is `:implemented-client-contract` and surface remains `:internal`. An implemented
+Its source is `:implemented-client-contract` and surface is `:public`. An implemented
 operation still requires its ordinary native ownership/state/admission checks when invoked.
 
 ```clojure
@@ -485,7 +485,7 @@ Claude's tool-permission replies are native-only; its text API has no per-turn o
 The unsupported table describes this client's missing native interfaces, not universal provider
 inability. Root streaming, serialized references, automatic turn adoption and alternate toolOutput
 remain unexposed. This descriptor proves no provider entitlement, model support, current readiness,
-permission/delegation grant, completion or billing fact. Public facade promotion remains separate.
+permission/delegation grant, completion or billing fact.
 
 
 ## Public facade signatures
@@ -500,6 +500,7 @@ permission/delegation grant, completion or billing fact. Public facade promotion
 (managed/start-turn! handle text-request)       ; one native start, opaque turn
 (managed/turn-signals turn)                     ; original raw provider promises
 (managed/await-turn turn positive-ms)           ; root only, pending != cancel
+(managed/await-structured-turn turn format positive-ms) ; root separate from local decode
 (managed/turn-snapshot turn)                    ; local progress, preview != answer
 (managed/next-observation! turn nonnegative-ms) ; one poll, managed side evidence
 (managed/interrupt! turn)                       ; opaque native control, not host kill
@@ -510,7 +511,7 @@ permission/delegation grant, completion or billing fact. Public facade promotion
 
 Public capability descriptors now intentionally mark `:surface :public` and include pure
 `:plan`; all prior native-only/unexposed/unsupported tables and experimental boundaries remain.
-The namespace exports exactly these fourteen functions. It introduces no serialized references,
+The namespace exports exactly these fifteen functions. It introduces no serialized references,
 new defaults/model settings, silent option translation, automatic retries, worker/projection
 promises, queue/steer fallbacks or timeout cancellation. Caller owns the handle after start/wait
 errors; use explicit closure and inspect its outcome. `open!` setup failure returns bounded
@@ -635,13 +636,22 @@ remains a text API: it raises bounded :unsupported-configuration/:structured-onl
 of fabricating an empty answer or adding :data. Original native signals retain completed status
 and exact data/presence. Common projection of real text alongside data stays text-only. Missing
 requested output projects a failed result with bounded :missing-structured-output diagnostic.
-No normalized structured waiter/checker yet; existing work schema guards and capability facts retained.
+Structured waiter described below; existing text work schema guards retained.
 
 
-An internal await-structured-turn adapter now requires explicit provider-specific format and
+A public await-structured-turn facade over the internal adapter now requires explicit provider-specific format and
 original supported schema intent on the OwnedTurn. It waits only the original root, returns
 pending/expired or settled root plus separate decoded/error/not-evaluated output, preserving
 historical identity and native completion. Strict Codex JSON decoding never rewrites root status;
-Claude native data presence is exact. No public facade/capability promotion or work adapter yet.
+Claude native data presence is exact. Public facade/capability promotion is implemented; structured work adapter remains pending.
 See STRUCTURED-WORK.md. Execution remains portable; app-owned saved reports/memory/one-off flows
 are separate from this transport contract and existing one-shot APIs remain usable independently.
+
+
+The fixed3-arity public structured waiter delegates once with exact turn/format/budget, return/resource
+and exception identity. Static descriptors list the operation with provider format native-structured-output
+(Claude)/json-document (Codex), schema stage opening/turn-start, required object-or-boolean original
+intent and schema-validation not-performed. No default/negotiation/current state/schema adoption facts.
+Synthetic public roots prove original promises, exact false data, retained reports after reuse/close,
+text coexistence, local Codex decode error without root rewrite, invalid pre-wait intent/no sends and
+legacy one-shot compatibility. This promotion has no new live efficacy evidence; work remains text-only.

@@ -5,7 +5,7 @@
 (def common-operations
   {:plan :implemented :open! :implemented :close! :implemented :snapshot :implemented
    :turn-plan :implemented :start-turn! :implemented :turn-signals :implemented
-   :await-turn :implemented :turn-snapshot :implemented :next-observation! :implemented
+   :await-structured-turn :implemented :await-turn :implemented :turn-snapshot :implemented :next-observation! :implemented
    :interrupt! :implemented :control-signals :implemented :await-control :implemented
    :capabilities :implemented})
 
@@ -25,6 +25,10 @@
           [provider {:provider provider :transport transport
                      :source :implemented-client-contract :surface :public
                      :common common-operations :native-only native-only :unsupported unsupported
+                     :structured-result {:format (if (= :claude provider) :native-structured-output :json-document)
+                                         :schema-stage (if (= :claude provider) :opening :turn-start)
+                                         :schema-intent :required-object-or-boolean
+                                         :schema-validation :not-performed}
                      :text-options (if (= :claude provider) :no-options-container
                                      {:validation :native-authority
                                       :experimental-fields :initialize-experimental-api-true})

@@ -69,6 +69,12 @@ default. The library does not inherit a model from the manager conversation.
 ## Owned native sessions
 
 `clajent.session` exposes reusable Claude duplex and Codex app-server connections.
+The explicit structured waiter keeps native root settlement separate from local output decoding:
+`(session/await-structured-turn turn :json-document 90000)` for Codex, or
+`:native-structured-output` for Claude. It requires original object/boolean schema intent at the
+provider's opening/turn stage. Pending expiry never cancels; decoding is not schema validation.
+See [structured work boundaries](docs/STRUCTURED-WORK.md); text work APIs remain text-only.
+
 Opening, turns, native interrupts, bounded receipts, observations and closure use
 opaque local handles; printable views retain provider-specific identity and scope.
 

@@ -54,9 +54,18 @@
   "Wait only for the original root result, with explicit positive bounded ms.
   Pending/expired does not cancel. Completed carries exact answer; noncompleted
   carries nil answer and separate partial/error text, retaining historical scope.
-  Structured-only native completion raises :structured-only-result; use native
-  signals for raw evidence until a separate structured result API is implemented."
+  Structured-only native completion raises :structured-only-result; use
+  await-structured-turn with explicit format and original schema intent for data."
   [turn timeout-ms] (managed/await-turn turn timeout-ms))
+
+(defn await-structured-turn
+  "Wait only for the original owned root with explicit provider format and positive
+  bounded ms. Requires original object/boolean schema intent: Claude launch presence
+  with :native-structured-output, Codex turn outputSchema with :json-document.
+  Pending/expired never cancels. Settled reports separate native root status/identity
+  from local decoded/error/not-evaluated output. Exact nil/false data is retained;
+  JSON decode failure never rewrites native success. No schema validation or retry."
+  [turn format timeout-ms] (managed/await-structured-turn turn format timeout-ms))
 
 (defn turn-snapshot
   "Read local phase/partial preview/counters/result realization separately from

@@ -248,4 +248,12 @@ with pending expiry distinct. Historical turn-identity fact descriptor shared wi
 result (accepted shape unchanged). Decoded JSON data preserves null/false presence; closed report
 pairing requires completed root for decoded/error and noncompleted root for not-evaluated. Native
 correlation remains provider authority, no grant/schema validation proof or production dependency.
-Optional Malli schema/explainer parity final8tests713assertions each runtime; public promotion pending.
+Optional Malli schema/explainer parity final8tests713assertions each runtime; public structured waiter now promoted; work adapter pending.
+
+
+Public capability closed-literal descriptors now include await-structured-turn plus provider-specific
+structured-result format/schema stage/required original object-or-boolean intent/no schema-validation.
+Optional compiled shape/explainer cases reject removed operation, wrong format/stage or invented local
+validation. No native validator changes or production dependency; report descriptors remain unchanged.
+
+Current optional capability/report shape and explainer parity: JVM/BB8tests725assertions passed.

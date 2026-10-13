@@ -3936,21 +3936,59 @@ no BB wrapper cleanup warning on this invocation. Imported app source byte-ident
 coordinated mainba5f3e0, no app edits/build/serve/browser/product-state claim. No primary
 operations. Structured milestone still open/not merge-ready, independent review pending.
 
+## Current checkpoint — October 13, 2026, one hundred and tenth checkpoint
+
+Public clajent.session/await-structured-turn now thinly delegates fixed3-arity exact turn/format/wait
+once to the existing owned root waiter. Fifteen public operations; original return/promise/resource/
+exception identity retained, no native admission/worker/lease/control/queue/default/retry changes.
+Static implemented-client descriptors expose operation and provider-specific format/schema stage/
+required object-or-boolean original intent/schema-validation not-performed. Not readiness/native
+schema efficacy/model/grant proof. Text work guards and one-shot APIs unchanged.
+Two new public tests exercise real synthetic providers, exact false data/original root promise/
+structured-only text boundary/text coexistence/local Codex error retaining completed root and exact
+text/historical result after reuse-close/stopped child; pre-wait invalid format/budget/missing intent
+no effects and later text completion. Export/delegation includes all3 arguments/nil and exception
+identity; four optional capability shape cases reject removed operation/wrong format-stage/fake
+validation. First focused9/258 had2failures from schema-requested Claude reuse fixture missing
+structured_output; corrected fixture to explicit null alongside text, production unchanged. Final
+focused9/258 passed. First full JVM638/13633 passed; BB638/13633 had1 existing permission-fixture
+race failure: ready-file did not prove all initial frames reached reader before admission. Fixture
+now boundedly waits for four startup frames queued without consuming them, so tested pre-admission
+classification is explicit; no production correlation/permission weakening. Focused permission+
+public+capability BB19/363 passed. Final full and optional runtime outcomes recorded below.
+Due caller policy read/direct work/no runtime/worker/A-B/empirical findings; independent review
+pending before complete integration candidate. No paid/provider/app source/primary REPL/runtime/
+artifacts/trial activity. Coordinator update described independent app check-runner candidate; no
+library API dependency, merge/restart request or new library scope. Milestone open/not merge-ready.
+Library branch checkpoint only, primary integration serialized; known Git issue not rechecked/repaired.
+
+
+Final full library JVM and Babashka each638tests13633assertions passed zero failures/errors/exit0
+on the fixed fixture tree. Optional compiled contracts each8tests725assertions passed; BB uses JVM-
+resolved classpath avoiding home cache writes. Dashboard direct JVM63tests407assertions passed/exit0,
+app source byte-identical to imported mainba5f3e0, no build/serve/browser/running-version claim.
+No primary REPL/resources/artifacts touched, paid activity unchanged16:08Z. Local173-file portable
+bundle current bytes/CRC verified, excludes apps/private/raw/build; primary outputs unchanged.
+Direct diff/contract checks, not independent review; full structured milestone not merge-ready.
+
 ## Next bounded checkpoint
 
-Review and thinly promote structured waiter to public clajent.session with deliberate static client
-capability descriptor update, fixed explicit3-arity format/budget/original resource and promise scope
-preserved. Do not promote unsupported schema validation/automatic output adoption/worker grants or
-work conversion. Fixture-check public delegation/no effects/invalid handles-budget-format/exact
-native root versus local decode report/public text/legacy one-shot compatibility JVM/BB and optional
-capability/report shape parity. Useful app fixture check if core imports changed. No paid/live tests
-for pure facade. After public operation coherence, separately add work structured result checking/
-preparation with native stage ownership and no implicit parse/prompt injection/schema resets. Native
-schema probes and independent Due review required before declaring complete integration candidate;
-review pending, product one-shot loop remains independent. Keep library-only explicit workdir,
-primary/app owned by coordinator/no independent merge-restart/app edits/old3/3 replay. App memory/
-result storage/one-off workers are product direction outside portable library scope. Preserve latest
-paid windows/prior native failures/raw privacy/Git issue/local merge gate/merged AGENTS/DEVELOPMENT.
+One pure structured-work result checking slice before preparation or native probes: inspect existing
+work/check-session and shared structured-turn-result authority. Define separately named public checker
+accepting explicit structured report, exact decoded JSON value and original input/report context;
+reuse existing nil-pass output/acceptance checker order without altering text/legacy work APIs. Validate
+closed report before callbacks, skip pending/noncompleted/local decode errors and preserve exact
+nil/false/scalars/arrays/objects/identity/native root vs local output. Do not parse text, rerun input/
+render callbacks, turn schema into implicit local validator or treat decoding as schema acceptance.
+Caller checkers ordinary host code, no sandbox/purity/provider authority claim. Explicit schema-policy
+boundary must be documented before callbacks; no generic JSONSchema dependency or automatic schema
+lookup/validation. Fixture-test accepted/rejected/error/not-evaluated and bounded malformed reports/
+callback return errors, exact original preservation/no native effects/legacy text+oneshot compatibility
+JVM/BB, shared optional parity only if needed. Preparation provider opening-vs-turn ownership separately;
+purposeful gated native schema probes and independent Due review before complete candidate integration.
+No paid call for pure checker. Primary/app/storage/runtime owned by coordinator, first product loop
+independent, no3/3 replay/primary REPL/artifact writes. Preserve prior evidence/failures/local Actions
+merge gate/Git metadata issue/raw privacy. Report readiness here without cross-thread messaging.
 
 ## Ordered backlog
 

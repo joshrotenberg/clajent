@@ -3227,3 +3227,30 @@ Dashboard compatibility for this slice: direct app JVM63tests407assertions passe
 no BB wrapper cleanup warning on this invocation. Imported app source byte-identical to
 coordinated mainba5f3e0, no app edits/build/serve/browser/product-state claim. No primary
 operations. Structured milestone still open/not merge-ready, independent review pending.
+
+
+## Public structured waiter facade — library checkpoint October 13, 2026
+
+Fixed3-arity public delegate plus deliberate static implemented-client capability format/stage/intent/
+no-schema-validation fields. Original internal result/promise/native root-local output split retained.
+Two real synthetic public-provider tests cover exact false/original promise/text coexistence/explicit
+structured-only boundary/local JSON error without root rewrite/reuse-close/history/stopped child and
+invalid pre-wait format/budget/schema intent with no effects. Public exports/single delegation/error
+identity and legacy one-shot remain checked. Four capability malformed-shape cases added to compiled
+optional parity. First focused9/258 had2failures from missing requested structured_output on Claude
+reuse fixture; corrected explicit-null fixture only. Final9/258 passed. Initial full JVM638/13633 passed; BB638/13633 had1 unrelated permission startup
+arrival race. Test now waits boundedly for four initial queued frames before admission, preserving
+frames and production rules; fixture ready file alone was insufficient. Focused BB19/363 passed.
+Final runtime totals below.
+No new provider CLI/paid/native efficacy/Due worker/A-B/independent review. Policy read/direct work;
+review pending, milestone not merge-ready. Explicit library runtimes and app JVM compatibility only;
+primary nREPL/artifacts/app source/serve/build/browser/trial state unchanged. No auto schema validator/
+work conversion/control grant/timeout cancel/retry. Known Git fetch issue unrepaired/not rechecked.
+
+Final full library JVM and Babashka each638tests13633assertions passed zero failures/errors/exit0
+on the fixed fixture tree. Optional compiled contracts each8tests725assertions passed; BB uses JVM-
+resolved classpath avoiding home cache writes. Dashboard direct JVM63tests407assertions passed/exit0,
+app source byte-identical to imported mainba5f3e0, no build/serve/browser/running-version claim.
+No primary REPL/resources/artifacts touched, paid activity unchanged16:08Z. Local173-file portable
+bundle current bytes/CRC verified, excludes apps/private/raw/build; primary outputs unchanged.
+Direct diff/contract checks, not independent review; full structured milestone not merge-ready.

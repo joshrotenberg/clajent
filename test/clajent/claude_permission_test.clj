@@ -62,6 +62,12 @@
 (deftest absent-null-child-foreign-and-pre-admission-requests-remain-distinct
   (peer/with-peer [conn cwd {"managed" true "turn_cases" [{"mode" "controlled"
                   "permissions" [{"omit_input" true} {"input" nil} {"child" true} {"foreign" true}]}]} true]
+    ;; The peer's ready file proves writes, not reader arrival. This scenario
+    ;; requires all four startup frames queued before native write admission.
+    (loop [n 0]
+      (when (< (.size (:messages conn)) 4)
+        (when (> n 400) (throw (ex-info "Startup frames not queued" {})))
+        (Thread/sleep 5) (recur (inc n))))
     (let [op (controls/start! conn cwd)]
       (wait-permissions! op 2)
       (doseq [id ["permission-1-0" "permission-1-1"]]

@@ -12,13 +12,16 @@
             [clajent.session-turn-test :as turns]
             [clajent.session-control-test :as controls]
             [clajent.turn-request-test :as no-effects]
-            [clajent.process-test :as fixture]))
+            [clajent.process-test :as fixture]
+            [clajent.session-structured-result-test :as structured]
+            [clajent.session-result-test :as guards]))
 
 (def exports
   {'plan [#'request/plan 1] 'open! [#'managed/open! 2] 'close! [#'managed/close! 1]
    'snapshot [#'managed/snapshot 1] 'capabilities [#'managed/capabilities 1]
    'turn-plan [#'managed/turn-plan 2] 'start-turn! [#'managed/start-turn! 2]
    'turn-signals [#'managed/turn-signals 1] 'await-turn [#'managed/await-turn 2]
+   'await-structured-turn [#'managed/await-structured-turn 3]
    'turn-snapshot [#'managed/turn-snapshot 1] 'next-observation! [#'managed/next-observation! 2]
    'interrupt! [#'managed/interrupt! 1] 'control-signals [#'managed/control-signals 1]
    'await-control [#'managed/await-control 2]})
@@ -27,7 +30,7 @@
   (is (= (set (keys exports)) (set (keys (ns-publics 'clajent.session)))))
   (doseq [[name [target arity]] exports]
     (let [public (ns-resolve 'clajent.session name)
-          args (take arity [{:literal [nil false "λ"]} 0])
+          args (take arity [{:literal [nil false "λ"]} 0 nil])
           calls (atom []) result (promise)
           error (ex-info "native contract" {:kind :invalid-input :path [:native]})]
       (is (= (list arity) (map count (:arglists (meta public)))))
@@ -54,7 +57,8 @@
   (no-effects/no-turn-effects
     (doseq [call [#(session/close! nil) #(session/snapshot {}) #(session/capabilities nil)
                   #(session/start-turn! {} {:prompt "literal"}) #(session/turn-plan nil {:prompt "literal"})
-                  #(session/turn-signals nil) #(session/await-turn nil 1) #(session/turn-snapshot nil)
+                  #(session/turn-signals nil) #(session/await-turn nil 1)
+                  #(session/await-structured-turn nil :json-document 1) #(session/turn-snapshot nil)
                   #(session/next-observation! nil 0) #(session/interrupt! nil)
                   #(session/control-signals nil) #(session/await-control nil 1)]]
       (is (= :invalid-input (:kind (opening/error call)))))))
@@ -125,3 +129,56 @@
         (is (= provider (:provider p)))
         (is (= :completed (:status result)))
         (is (= "one-shot literal" (:text result)))))))
+
+(deftest public-structured-reports-retain-native-root-and-local-output-scope
+  (doseq [provider [:claude :codex]]
+    (structured/with-session [h conn cwd provider
+                              {"managed" true "turn_cases"
+                               [(case provider :claude {"omit_result" true "structured_output" false}
+                                               :codex {"text" "false"})
+                                {"text" "  {literal text}  " "structured_output" nil}]} true]
+      (let [turn (session/start-turn! h (structured/request provider true))
+            native (get-in (session/turn-signals turn) [:native :result])
+            raw (deref native 2000 ::stuck)
+            report (guards/no-new-effects
+                     (session/await-structured-turn turn (structured/format-for provider) 1))]
+        (is (= :completed (:status raw) (get-in report [:root :status])))
+        (is (= {:status :decoded :data false} (:output report)))
+        (is (identical? native (get-in (session/turn-signals turn) [:native :result])))
+        (when (= provider :claude)
+          (is (= :structured-only-result
+                 (:reason (opening/error #(session/await-turn turn 1))))))
+        (let [reuse (session/start-turn! h (structured/request provider true))
+              text (session/await-turn reuse 2000)]
+          (is (= "  {literal text}  " (:answer text)))
+          (is (= :completed (:status text)))
+          (when (= provider :codex)
+            (is (= {:status :error :reason :invalid-json-document}
+                   (:output (session/await-structured-turn reuse :json-document 1))))))
+        (is (= 2 (count (turns/inputs provider cwd))))
+        (is (= :closed (:status (session/close! h))))
+        (is (= report (guards/no-new-effects
+                       (session/await-structured-turn turn (structured/format-for provider) 1))))
+        (is (false? (fixture/fixture-alive? cwd)))))))
+
+(deftest public-structured-invalid-intent-does-not-wait-or-send
+  (doseq [provider [:claude :codex]]
+    (structured/with-session [h conn cwd provider
+                              {"managed" true "turn_cases" [{"mode" "gated"}]} false]
+      (let [turn (session/start-turn! h (structured/request provider false))]
+        (fixture/wait-file! cwd "turn-ready")
+        (doseq [[format wait path reason]
+                [[(structured/format-for provider) 0 [:timeout-ms] :invalid-value]
+                 [nil 1 [:format] :unsupported-format]
+                 [(if (= :claude provider) :json-document :native-structured-output)
+                  1 [:format] :unsupported-format]]]
+          (is (= {:kind :invalid-input :path path :reason reason}
+                 (guards/no-new-effects
+                  (opening/error #(session/await-structured-turn turn format wait))))))
+        (is (= {:kind :unsupported-configuration :stage :structured-result :reason :schema-not-requested}
+               (guards/no-new-effects
+                (opening/error #(session/await-structured-turn turn (structured/format-for provider) 1)))))
+        (is (= :pending (:status (session/await-turn turn 1))))
+        (is (= 1 (count (turns/inputs provider cwd))))
+        (spit (io/file cwd "turn-release") "")
+        (is (= :completed (:status (session/await-turn turn 2000))))))))

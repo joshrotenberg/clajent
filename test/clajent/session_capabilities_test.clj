@@ -20,10 +20,21 @@
    [(assoc-in claude [:unsupported :steer] :implemented) false]
    [(assoc-in claude [:unexposed :root-stream] :implemented) false]
    [(assoc-in codex [:native-only :queue :grant] true) false]
-   [(assoc-in codex [:text-options :experimental-fields] :automatic) false]])
+   [(assoc-in codex [:text-options :experimental-fields] :automatic) false]
+   [(update claude :common dissoc :await-structured-turn) false]
+   [(assoc-in codex [:structured-result :format] :native-structured-output) false]
+   [(assoc-in claude [:structured-result :schema-stage] :turn-start) false]
+   [(assoc-in codex [:structured-result :schema-validation] :implemented) false]])
 
 (deftest provider-contracts-describe-client-boundaries
   (is (= (:common claude) (:common codex)))
+  (is (= :implemented (get-in claude [:common :await-structured-turn])))
+  (is (= {:format :native-structured-output :schema-stage :opening
+          :schema-intent :required-object-or-boolean :schema-validation :not-performed}
+         (:structured-result claude)))
+  (is (= {:format :json-document :schema-stage :turn-start
+          :schema-intent :required-object-or-boolean :schema-validation :not-performed}
+         (:structured-result codex)))
   (is (= :public (:surface claude)))
   (is (= :implemented-client-contract (:source codex)))
   (is (= :no-options-container (:text-options claude)))
