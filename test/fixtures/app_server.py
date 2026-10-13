@@ -356,6 +356,8 @@ for line in sys.stdin:
         for response in delayed_controls:
             emit(response)
         delayed_controls.clear()
+    elif method == "fixture/cwd":
+        emit({"id": frame["id"], "result": os.getcwd()})
     elif method == "echo":
         emit({"method": "fixture/progress", "params": {"id": frame["id"]}})
         emit({"id": frame["id"], "result": frame.get("params")})

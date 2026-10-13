@@ -176,7 +176,8 @@
    (reduce-kv
     (fn [wire key value]
       (let [valid? (case key
-                     :model (or (nil? value) (and (string? value) (not (str/includes? value "\u0000"))))
+                     (:model :cwd :service-tier :service-tier-for-turn)
+                     (or (nil? value) (and (string? value) (not (str/includes? value "\u0000"))))
                      ;; Effort is model-advertised text, not a closed local enum.
                      :effort (or (nil? value) (and (string? value) (seq value) (not (str/includes? value "\u0000"))))
                      :summary (or (nil? value) (contains? #{"auto" "concise" "detailed" "none"} value))
@@ -185,11 +186,15 @@
                                      {:kind :invalid-input :path [key] :reason :unsupported-option})))]
         (when-not valid?
           (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
-        (assoc wire (if (= key :output-schema) "outputSchema" (name key)) value)))
+        (assoc wire (case key
+                      :output-schema "outputSchema"
+                      :service-tier "serviceTier"
+                      :service-tier-for-turn "serviceTierForTurn"
+                      (name key)) value)))
     {"threadId" thread-id "input" [{"type" "text" "text" prompt}]} options)))
 
 (defn start!
-  "Start one explicit text turn with optional model/effort/summary/output-schema.
+  "Start one explicit text turn with typed nullable overrides and output-schema.
   Overrides may persist natively; retained start-params are intent, not adoption.
   Start acknowledgment is separate from terminal result; timed deref is wait-only."
   ([conn thread prompt]

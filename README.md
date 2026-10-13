@@ -586,3 +586,7 @@ and limits. The existing three-argument call and public core API remain availabl
 Managed Codex turns accept `:output-schema` as literal JSON data, preserving null and
 boolean schema values. It uses the existing frame limits and retains requested intent;
 local final-answer validation remains a separate caller step.
+
+Managed turn cwd and sticky/per-turn service tiers now have separate nullable mappings.
+Requested native cwd remains separate from the connection's process cwd; no local path
+resolution or inferred tier/cost effects are introduced.

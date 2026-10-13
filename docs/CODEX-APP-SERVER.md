@@ -618,3 +618,40 @@ sending and releases the consumer/RPC waiter, allowing reuse. Close/snapshot dur
 schema encoding remain responsive, with no turn request sent and the child stopped.
 Existing shared frame/encoding limits are unchanged. Core/public API/Malli pilot unchanged;
 no native structured-answer effectiveness claim or paid provider invocation this chunk.
+
+## Turn cwd and service tiers
+
+Managed turn options also include nullable `:cwd`, `:service-tier` and
+`:service-tier-for-turn`, mapped to cwd/serviceTier/serviceTierForTurn respectively.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:cwd "relative/workspace"
+                   :service-tier "requested-thread-tier"
+                   :service-tier-for-turn "default"})
+```
+
+All three accept nil or NUL-free strings, including empty strings. Preserve exact
+relative paths, whitespace and future tier values as caller intent; availability and
+native path validity remain server-owned. Unknown/string/native-name keyword aliases
+fail before lease/RPC/worker. Absence omits the field, nil emits null, false is rejected.
+The schema has no local cwd absolute-path or tier enumeration constraint.
+
+Version-aligned0.162.0 descriptions distinguish cwd/serviceTier overrides for this and
+subsequent turns from serviceTierForTurn, which applies only when starting this turn.
+Omitted/null per-turn tier inherits the thread tier without changing it, and does not
+change a turn being steered. Both tier fields may be sent independently/together;
+the client does not collapse them or infer native precedence/effects. Omitting them on
+later requests sends no reset. No inference of effective workspace/tier/latency/cost.
+
+This cwd is native turn intent. It does not change the connection's ProcessBuilder cwd,
+resolve paths, create/check directories or reload settings locally. Rust8af7cfb has a typed
+turn cwd setter and generic extras for tiers. Elixir5a886b5 separates exec --cd from
+Config.working_dir subprocess launch; neither is a typed app-server tier guide. Reference
+checkout files are unchanged.
+
+JVM/BB fixtures verify exact domains/names, literal relative cwd/both tiers with schema
+and model options, nil/omission/legacy sequential requests, invalid pre-admission values
+and unchanged actual child cwd/PID. `fixture/cwd` is a synthetic peer diagnostic, not a
+native app-server method or evidence that the provider ignores requested cwd. Public
+core/Malli unchanged; no native parameter-effect test or paid provider call this chunk.

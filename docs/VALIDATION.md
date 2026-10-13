@@ -1842,3 +1842,23 @@ Existing JVM nREPL narrow turn refresh/pure false+null mapping passes without pr
 reload. No paid batch/Due delegation/model comparison/independent provider review; latest
 native05:27Z unchanged. Verified checkpoint/private push on native-turn-options, milestone
 open/no main merge; docs/source ZIP refreshed, raw traces excluded. Next cwd/tier fields.
+
+
+## Managed turn cwd and sticky/per-turn service tiers — October 12, 2026
+
+Added nullable exact-string cwd/serviceTier/serviceTierForTurn mappings preserving
+relative/empty/whitespace/future values and omission/null. Native descriptions distinguish
+sticky cwd/thread tier from start-only per-turn tier; no merged fields, local reset,
+path normalization/creation or observed adoption/cost inference. Pinned Rust cwd/raw
+extras and Elixir exec --cd/Config process cwd inspected read-only; public core/Malli
+unchanged and no reference/provider/Due/model comparison/independent review execution.
+
+Three focused BB tests/96assertions pass; exact wire/retained intent with model/schema,
+nullable/legacy sequential reuse without injected resets, invalid aliases/values before
+lease/RPC/worker, and actual child cwd/PID unchanged through synthetic fixture/cwd query.
+That explicit diagnostic is not a native RPC or evidence of native workspace adoption.
+Full JVM/BB each **431 tests / 9,029 assertions**, zero failures/errors. Python fixture
+compile and existing JVM nREPL narrow turn refresh/pure mapping pass without process
+reload. No observed failures/paid calls; latest native05:27Z unchanged. Checkpoint/private
+push on active native-turn-options, no main merge; docs/source ZIP refreshed. Next
+approval policy/reviewer with shared validation and preserved thread compatibility.

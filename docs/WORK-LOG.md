@@ -2105,7 +2105,7 @@ active while filling remaining stable turn fields, no main merge yet. Docs/refer
 source ZIP refreshed, raw live traces excluded. Native parameter effectiveness, remaining
 runtime parity, approvals and descendants remain separate.
 
-## Current checkpoint — October 12, 2026, sixty-fourth checkpoint
+## Completed checkpoint — October 12, 2026, sixty-fourth checkpoint
 
 On native-turn-options/priorfaeca16, added :output-schema managed turn option mapped
 explicitly to outputSchema. Reuse internal.data/json-data? before lease/RPC/worker;
@@ -2137,20 +2137,55 @@ remaining stable fields, no main merge. Docs/reference/source ZIP refreshed, ign
 traces excluded. Earlier native failure records and runtime/approval/descendant limits
 remain explicit; mapping fixtures do not establish native structured-answer enforcement.
 
+## Current checkpoint — October 12, 2026, sixty-fifth checkpoint
+
+On native-turn-options/priordbbe15d, added nullable :cwd/:service-tier/:service-tier-for-turn
+managed turn options with explicit native names cwd/serviceTier/serviceTierForTurn.
+Preserve missing/null/empty/exact NUL-free strings, relative paths and future tier values
+without normalization/local availability validation. Both tier fields remain distinct;
+0.162.0 schema describes cwd/serviceTier as sticky, serviceTierForTurn as start-only/
+inherited on omission-null without changing thread tier or a turn being steered. No
+injected reset on subsequent omission, precedence/adoption/latency/cost claims, path
+resolution/creation or ProcessBuilder cwd change. Reuse model nullable text validation;
+core/public API/Malli and all lifecycle/ownership limits remain unchanged.
+
+Read pinned Rust8af7cfb cwd setter/raw extras, Elixir5a886b5 exec --cd versus Config
+working_dir process launch, version-aligned field descriptions. No reference edits,
+provider execution or Due delegation/model comparison/independent model review. Due
+caller policy read. Initial guessed stdio paths absent; rg located owned_stdio.clj.
+
+Three focused BB tests/96assertions pass: exact domains/native names/null/absence,
+invalid values/aliases before lease/RPC/worker, real combined schema/model/tier requests,
+sequential omitted/null/legacy calls without local resets and unchanged child actual
+cwd/PID. Added explicit synthetic fixture/cwd diagnostic; not a native method or native
+workspace adoption claim. Default peer behavior unchanged. Full JVM/BB each **431 tests /
+9,029 assertions**, zero failures/errors; Python fixture compile and existing JVM nREPL
+narrow turn refresh/pure relative cwd/null sticky/default per-turn mapping pass without
+process namespace reload. No observed failures or paid calls; latest native remains05:27Z.
+
+Verified checkpoint/private push on active native-turn-options; keep milestone open
+pending remaining stable fields, no main merge. Docs/reference/source ZIP refreshed,
+raw traces excluded. Native parameter effectiveness and earlier runtime/approval/
+descendant/failure limits remain explicit.
+
 ## Next bounded checkpoint
 
-Add nullable managed turn/start :cwd, :service-tier and :service-tier-for-turn mappings
-with native camelCase names, preserving absence/null/empty/exact NUL-free strings under
-the version-aligned schema. Native cwd and serviceTier apply to this and later turns;
-serviceTierForTurn applies only when starting this turn and inherits on omitted/null,
-without changing thread tier. Do not silently unify these fields, resolve/check/create
-paths, change ProcessBuilder cwd or claim observed workspace/tier/accounting effects.
-Inspect pinned Rust cwd setter/Elixir exec cwd boundary and native descriptions before
-implementation. Fixture-test exact literal/relative cwd payloads, both tier fields,
-false/wrong-type/unknown-key rejection before admission, legacy/schema compatibility,
-sequential omitted requests without injected resets and unchanged process cwd on JVM/BB.
-Keep main/public core/Malli unchanged; no paid test needed for mapping. Remaining approval/
-permission fields and other typed turn fields stay separate before common contract promotion.
+Add nullable managed turn/start :approval-policy/:approvals-reviewer with exact native
+approvalPolicy/approvalsReviewer mapping. Read native AskForApproval/ApprovalsReviewer
+and pinned Rust approval_policy/Elixir exec config guidance. Reuse/factor existing typed
+thread approval predicate into one shared internal authority without changing accepted
+thread shape/error behavior; turn nil remains valid while thread's existing nil rule
+stays unchanged. Preserve untrusted/on-request/never or exact granular string-keyed
+required boolean sandbox_approval/rules/mcp_elicitations and optional request_permissions/
+skill_approval. Preserve policy-level null, optional-flag absence and explicit false;
+reject nil flag values without coercion/default insertion. Reviewer nullable
+user/auto_review/guardian_subagent, retaining compatibility spelling without alias
+normalization. Both override native turn/subsequent intent, not approval receipts or
+local authorization. Fixture-test exact granular/current/legacy mapping, unknown/invalid
+rejection before admission, thread compatibility and pending approval response/state
+expiry behavior on JVM/BB. No paid/auto-review provider activity for pure mapping;
+standing runner-test authorization does not cover unrelated delegation. Remaining
+permissions/sandbox/turn fields and unified contracts stay separate.
 
 ## Ordered backlog
 
