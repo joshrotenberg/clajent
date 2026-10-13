@@ -3868,7 +3868,7 @@ no Due runtime/worker/A-B/review/empirical findings, independent review unperfor
 private push/mainf876707 unchanged/structured milestone open. Bundle169files/current/raw excluded;
 last paid16:08Z/prior scopes/failures/Actions gate/Git duplicate ref/fetch issue retained/unrepaired.
 
-## Current checkpoint — October 13, 2026, one hundred and eighth checkpoint
+## Historical checkpoint — October 13, 2026, one hundred and eighth checkpoint
 
 Owned native Claude structured root projection implemented in library worktree only. Requested
 schema key presence tracked (false is present), no raw schema in snapshots; matching successful
@@ -3912,24 +3912,45 @@ excludes dashboard app/runtime/private archives/raw evidence/build output. Prima
 remain untouched. README/root tasks describe full Clajent; use Git for full product source. Specific
 branch push saves combined checkpoint; no switch/merge/restart or push of primary main by this session.
 
+## Current checkpoint — October 13, 2026, one hundred and ninth checkpoint
+
+Internal typed await-structured-turn now uses original owned root promise, explicit provider format,
+original supported schema intent and bounded wait. Pending expiry distinct; settled root status/
+original historical identity/bounded error and local decoded/error/not-evaluated output separate.
+Claude exact native data/presence; Codex strict whole-document JSON only under explicit format,
+invalid JSON doesn't rewrite successful native root. No schema validation/sends/leases/workers/
+control/queue/cancel/retry/automatic JSON-looking parse. Shared identity/text shape preserved, new
+closed data/report status pairing and optional Malli compiled parity. Public/work/capability scope
+unchanged; portable execution separate from app-owned memory/reports/one-off persisted results.
+Six tests345assertions cover shapes/scope/values/reuse-close/local errors/pending/failed/no effects/
+pre-wait errors/wider raw native domain. Delimiters fixed before assertions; first focused5/322 then
+5/323 passed, full JVM-BB636/13582/optional8/713 pass zero failures/errors. Library-only runtimes;
+primary nREPL unused, BB classpath workaround avoids home write. No paid/provider/app-source/
+primary artifact/restart/trial activity. Due policy read/direct work/review unperformed. Milestone
+not merge-ready, checkpoint/private branch push only; owned main integration coordination unchanged.
+Dashboard compatibility completed evidence below; library bundle local/raw exclusions unchanged.
+
+
+Dashboard compatibility for this slice: direct app JVM63tests407assertions passed/exit0,
+no BB wrapper cleanup warning on this invocation. Imported app source byte-identical to
+coordinated mainba5f3e0, no app edits/build/serve/browser/product-state claim. No primary
+operations. Structured milestone still open/not merge-ready, independent review pending.
+
 ## Next bounded checkpoint
 
-Define one separately typed common structured-result extraction/wait slice over original OwnedTurn
-native result, leaving common text await/root/identity and work text guards intact. Read original
-native Claude data presence and Codex explicit whole-document JSON decoder/terminal fields before
-choosing descriptor: no automatic JSON-looking text parse, schema-semantic validation or invented
-root identity. Explicit structured format/intent and provider-owned completed root required; pending/
-failed/closed not completion. Preserve native success versus local decode/check errors and exact
-null/false/scalars/objects/arrays/presence; use bounded whole-document/trailing-data rejection for
-Codex only under explicit format, not arbitrary text. Shared plain descriptors/nil-pass checker/
-optional Malli parity without production dependency/parallel native causality validator. No provider
-launch/write/worker/control/retry/paid call for synthetic slice. Fixture-test JVM/BB owned IDs/scope/
-sequential reuse/noncompleted/unsupported-malformed-exact cases, no new effects/legacy one-shot/app
-compatibility. Public work structured preparation/checking and native smoke remain later. Integrate
-main changes only into assigned library branch at clean boundary; report merge readiness to primary
-owner, never independently merge/switch/restart primary or edit apps/dashboard/replay3/3 trial.
-Follow merged AGENTS/DEVELOPMENT/local gate/Due-only policy; independent review pending. Preserve
-primary raw evidence/latest paid windows/native gaps/Git issue; library does not gate product code loop.
+Review and thinly promote structured waiter to public clajent.session with deliberate static client
+capability descriptor update, fixed explicit3-arity format/budget/original resource and promise scope
+preserved. Do not promote unsupported schema validation/automatic output adoption/worker grants or
+work conversion. Fixture-check public delegation/no effects/invalid handles-budget-format/exact
+native root versus local decode report/public text/legacy one-shot compatibility JVM/BB and optional
+capability/report shape parity. Useful app fixture check if core imports changed. No paid/live tests
+for pure facade. After public operation coherence, separately add work structured result checking/
+preparation with native stage ownership and no implicit parse/prompt injection/schema resets. Native
+schema probes and independent Due review required before declaring complete integration candidate;
+review pending, product one-shot loop remains independent. Keep library-only explicit workdir,
+primary/app owned by coordinator/no independent merge-restart/app edits/old3/3 replay. App memory/
+result storage/one-off workers are product direction outside portable library scope. Preserve latest
+paid windows/prior native failures/raw privacy/Git issue/local merge gate/merged AGENTS/DEVELOPMENT.
 
 ## Ordered backlog
 

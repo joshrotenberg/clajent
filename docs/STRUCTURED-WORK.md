@@ -101,3 +101,38 @@ completed with data. Text alongside data still projects exact text without addin
 Current public text result shape and work guards unchanged; a separately typed structured waiter/
 checker follows later. Existing native frame byte bounds and stopped-child handling apply.
 This synthetic support is not a live schema effectiveness, model/usage/permission/causality proof.
+
+
+## Internal explicit structured waiter
+
+`internal.session/await-structured-turn` takes `[owned-turn format wait-ms]`, using only the
+original native result promise and explicit positive1..Integer/MAX_VALUE local wait. Format
+must be :native-structured-output for Claude or :json-document for Codex; other provider/format
+combinations reject before waiting. Original local schema intent is required: Claude launch
+presence, or Codex original start-params outputSchema object/boolean. Wider raw native JSON
+null/scalar/array overrides remain allowed by native APIs but do not qualify for this waiter.
+This is an internal contract pending review/promotion, not a new public facade function.
+
+```clojure
+(managed/await-structured-turn turn :json-document 90000)
+;; {:status :settled :provider :codex :format :json-document ...
+;;  :root {:status :completed :identity original-observations :partial-text ... :error nil}
+;;  :output {:status :decoded :data false}}
+```
+
+A local wait expiry returns pending/expired, with no output or identity/completion claim.
+Settled reports separate root status/identity/error from local output. Noncompleted roots
+are not-evaluated/no decoding. Claude consumes only native normalized data presence, retaining
+its exact value/reference; Codex invokes strict single-document JSON only under explicit format
+and schema intent. Trailing documents/garbage/raw controls/invalid JSON return local output error
+invalid-json-document while root status and original native result remain completed. No source
+text/exception payload in error diagnostics. Native success is not schema validation/local acceptance.
+
+Closed shared descriptors use the existing historical identity shape and bounded root errors,
+with exact JSON data/presence in decoded output. Report shape also prohibits decoded output for
+noncompleted roots, without revalidating native causality. Nil-pass checker and optional Malli
+schema/explainer share predicates. Wrong handles/formats/waits/missing supported intent reject
+before waiting. No send/lease/queue/control promise/worker/cancel/retry/default/schema semantics
+or automatic JSON-looking text parse. Repeated waits after reuse/close retain original scope;
+Codex local decoding repeats pure computation, not provider work or replay. Public text await and
+work schema guards unchanged. App-owned memory/report/result storage is outside this portable layer.

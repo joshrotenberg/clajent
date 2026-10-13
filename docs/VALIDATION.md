@@ -3187,3 +3187,43 @@ Library-local curated bundle includes portable src/test/examples/root docs and i
 excludes dashboard app/runtime/private archives/raw evidence/build output. Primary ignored outputs
 remain untouched. README/root tasks describe full Clajent; use Git for full product source. Specific
 branch push saves combined checkpoint; no switch/merge/restart or push of primary main by this session.
+
+
+## October 13 — internal typed structured wait/extraction report
+
+Work confined to assigned library. await-structured-turn requires original OwnedTurn/provider
+format/supported original schema intent and explicit bounded wait. Only original result promise
+consumed; no send/lease/worker/control/queue/retry/termination. Pending expiry distinct; settled
+report has native root status/historical identity/bounded error and separate local output status.
+Noncompleted not-evaluated; Claude normalized data presence/reference exact; Codex strict whole
+JSON doc/trailing-data/raw-control rejection only explicit JSON format. Local invalid document
+error preserves native completed root/original text/status, no schema validation or fake failure.
+Shared historical identity factor preserves text result domain; closed report enforces root/output
+status pairing and JSON data presence/null/false/scalars/objects/arrays. Existing public APIs and
+work guards/capability tables unchanged, internal adapter pending review/promotion.
+
+Six new tests345assertions: report shapes/pairing/data absent/resource errors, twenty provider/value
+native roots with explicit reuse/close and original identities, six JSON invalid-document roots
+that remain completed/no retry/exact text, pending/noncompleted-no-decode, handles/formats/provider
+mismatch/waits/missing schema pre-wait errors, native raw null/scalar/array intent domain separation.
+Initial source/helper and test missing/extra delimiters corrected before assertion execution.
+Focused first5/322 then shape refinement5/323 passed zero executed failures; final full JVM/BB
+636tests13582assertions and optional JVM/BB8tests713assertions pass zero failures/errors. New optional
+shape cases compile/explain parity from same predicates. BB uses JVM-resolved classpath to avoid
+known denied home cache write; no new permission escalation/cache changes. Primary nREPL not reused;
+library JVM process verification. No paid/provider calls, app source edits/product restart/state
+replay/primary artifact changes. Dashboard compatibility result recorded below when completed.
+
+Direct caller work/Due policy read; no runtime/worker/A-B/independent review/empirical findings by
+this session, review pending before completed milestone integration. Primary/main remains owned
+by coordinating session; current library includes prior coordinated mainba5f3e0. No new main merge
+or push. Product note one-off memory/report storage remains app-owned direction, no new storage API
+or trial scope inferred. Verified checkpoint/private library push, next public structured facade/
+capability promotion with explicit contracts separately; work adapter/native probes/review later.
+Known Git fetch metadata issue not repaired/rechecked, native limits/failures/local Actions gate retained.
+
+
+Dashboard compatibility for this slice: direct app JVM63tests407assertions passed/exit0,
+no BB wrapper cleanup warning on this invocation. Imported app source byte-identical to
+coordinated mainba5f3e0, no app edits/build/serve/browser/product-state claim. No primary
+operations. Structured milestone still open/not merge-ready, independent review pending.

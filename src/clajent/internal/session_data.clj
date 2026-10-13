@@ -112,11 +112,13 @@
            :withheld (shape [[:status true (enum :withheld)]
                              [:reason true (enum :identity-too-large :identity-invalid)]
                              [:observed-length false (scalar #(and (integer? %) (<= 0 % Integer/MAX_VALUE)))]])}))
+(def turn-identity
+  (shape [[:observed true observed] [:native-turn-id true native-turn-id]
+          [:local-turn-index true (nullable (scalar #(and (integer? %) (<= 0 % Long/MAX_VALUE))))]]))
 (def turn-result
   (let [common [[:provider true (enum :claude :codex)]
                 [:transport true (enum :claude-duplex :codex-app-server)]]
-        identity (shape [[:observed true observed] [:native-turn-id true native-turn-id]
-                         [:local-turn-index true (nullable (scalar #(and (integer? %) (<= 0 % Long/MAX_VALUE))))]])
+        identity turn-identity
         terminal (fn [status answer error-spec]
                    (shape (into common [[:status true status] [:identity true identity]
                                         [:answer true answer] [:partial-text true (scalar string?)]
@@ -126,6 +128,34 @@
     (tagged {:completed completed :failed other :interrupted other :closed other
              :pending (shape (into common [[:status true (enum :pending)] [:wait-status true (enum :expired)]]))})))
 (def turn-result-schema (:schema turn-result))
+
+(def structured-output
+  (tagged {:decoded (shape [[:status true (enum :decoded)] [:data true (scalar values/json-data?)]])
+           :error (shape [[:status true (enum :error)]
+                          [:reason true (enum :invalid-json-document :missing-structured-output :missing-final-answer)]])
+           :not-evaluated (shape [[:status true (enum :not-evaluated)]
+                                  [:reason true (enum :root-not-completed)]])}))
+(def structured-root
+  (let [terminal (fn [status error-spec]
+                   (shape [[:status true status] [:identity true turn-identity]
+                           [:partial-text true (scalar string?)] [:error true error-spec]]))
+        completed (terminal (enum :completed) (scalar nil?))
+        other (terminal (enum :failed :interrupted :closed) (nullable error))]
+    (tagged {:completed completed :failed other :interrupted other :closed other})))
+(def structured-turn-result
+  (let [common [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
+                [:format true (enum :native-structured-output :json-document)]]
+        base (shape (into common [[:status true (enum :settled)]
+                                 [:root true structured-root] [:output true structured-output]]))
+        paired? #(if (= :completed (get-in % [:root :status]))
+                   (contains? #{:decoded :error} (get-in % [:output :status]))
+                   (= :not-evaluated (get-in % [:output :status])))
+        settled {:schema [:and (:schema base) [:fn paired?]]
+                 :problem #(or ((:problem base) %)
+                               (when-not (paired? %) {:path [:output :status] :reason :invalid-value}))}]
+    (tagged {:settled settled
+             :pending (shape (into common [[:status true (enum :pending)]
+                                          [:wait-status true (enum :expired)]]))})))
 
 (def control-request-id
   (tagged {:unknown (shape [[:status true (enum :unknown)]])

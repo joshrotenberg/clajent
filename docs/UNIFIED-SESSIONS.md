@@ -636,3 +636,12 @@ of fabricating an empty answer or adding :data. Original native signals retain c
 and exact data/presence. Common projection of real text alongside data stays text-only. Missing
 requested output projects a failed result with bounded :missing-structured-output diagnostic.
 No normalized structured waiter/checker yet; existing work schema guards and capability facts retained.
+
+
+An internal await-structured-turn adapter now requires explicit provider-specific format and
+original supported schema intent on the OwnedTurn. It waits only the original root, returns
+pending/expired or settled root plus separate decoded/error/not-evaluated output, preserving
+historical identity and native completion. Strict Codex JSON decoding never rewrites root status;
+Claude native data presence is exact. No public facade/capability promotion or work adapter yet.
+See STRUCTURED-WORK.md. Execution remains portable; app-owned saved reports/memory/one-off flows
+are separate from this transport contract and existing one-shot APIs remain usable independently.

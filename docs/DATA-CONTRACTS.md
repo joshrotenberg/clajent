@@ -241,3 +241,11 @@ shape parity case. Native structured values remain under native result :data, no
 text result. Text wait rejects structured-only completion explicitly; no empty-text invention/data
 promotion. Exact native presence/root correlation stays native authority, no parallel JSONSchema
 validator. Optional Malli final7tests665assertions passed JVM/BB; no production dependency.
+
+
+Internal structured-turn-result report now uses separate settled root and local output tags,
+with pending expiry distinct. Historical turn-identity fact descriptor shared with existing text
+result (accepted shape unchanged). Decoded JSON data preserves null/false presence; closed report
+pairing requires completed root for decoded/error and noncompleted root for not-evaluated. Native
+correlation remains provider authority, no grant/schema validation proof or production dependency.
+Optional Malli schema/explainer parity final8tests713assertions each runtime; public promotion pending.

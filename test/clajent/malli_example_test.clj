@@ -10,6 +10,7 @@
             [clajent.internal.turn-request :as turn-request]
             [clajent.internal.structured-request :as structured]
             [clajent.structured-request-test :as structured-fixtures]
+            [clajent.session-structured-result-test :as structured-results]
             [malli.core :as m]))
 
 (def settings {:provider :claude :cwd "/tmp"})
@@ -134,6 +135,18 @@
       (let [problems (check intent)]
         (is (= valid? (validate intent)))
         (is (= valid? (nil? (structured/check intent))))
+        (is (= valid? (nil? problems)))
+        (when problems
+          (is (not (contains? problems :value)))
+          (is (every? #(not (contains? % :schema)) (:problems problems))))))))
+
+(deftest structured-result-report-shape-and-explainer-parity
+  (let [spec session-data/structured-turn-result validate (m/validator (:schema spec))
+        check (example/checker (:schema spec))]
+    (doseq [[value valid?] structured-results/cases]
+      (let [problems (check value)]
+        (is (= valid? (validate value)))
+        (is (= valid? (nil? ((session-data/checker spec) value))))
         (is (= valid? (nil? problems)))
         (when problems
           (is (not (contains? problems :value)))

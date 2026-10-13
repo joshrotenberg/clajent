@@ -4,6 +4,8 @@
             [clajent.internal.session-data :as data]
             [clajent.internal.session-capabilities :as capabilities]
             [clajent.internal.turn-request :as turn-request]
+            [clajent.internal.data :as values]
+            [clajent.internal.strict-json :as json]
             [clajent.internal.codex-experimental :as experimental]
             [clajent.internal.codex-turn :as codex-turn]
             [clajent.internal.claude-turn :as claude-turn]
@@ -222,11 +224,19 @@
     (not (data/identity-text? native-id)) {:status :withheld :reason :identity-invalid}
     :else (assoc facts :status :known :id native-id)))
 
+(defn- turn-result-identity [provider result]
+  (let [ref (case provider :claude (:session result) :codex (:thread result))]
+    {:observed (bounded-id (:id ref)
+                           {:kind (case provider :claude :session :codex :thread)
+                            :connection-id (:connection-id ref)
+                            :source (case provider :claude :managed-init :codex :thread-start)})
+     :native-turn-id (bounded-id (when (= provider :codex) (:turn-id result)) {:source :start-ack})
+     :local-turn-index (when (= provider :claude) (:turn-index result))}))
+
 (defn- project-turn-result [p result]
   ;; Native result owns correlation. Never consult mutable next-turn/session state,
   ;; another promise, or requested IDs to fill missing terminal observations.
   (let [{:keys [provider transport]} p
-        ref (case provider :claude (:session result) :codex (:thread result))
         completed? (= :completed (:status result))
         _ (when (and (= provider :claude) completed? (contains? result :data)
                      (not (string? (:text result))))
@@ -236,12 +246,7 @@
     (data/validate!
      data/turn-result
      {:provider provider :transport transport :status (:status result)
-      :identity {:observed (bounded-id (:id ref)
-                                      {:kind (case provider :claude :session :codex :thread)
-                                       :connection-id (:connection-id ref)
-                                       :source (case provider :claude :managed-init :codex :thread-start)})
-                 :native-turn-id (bounded-id (when (= provider :codex) (:turn-id result)) {:source :start-ack})
-                 :local-turn-index (when (= provider :claude) (:turn-index result))}
+      :identity (turn-result-identity provider result)
       :answer (when completed? (:text result))
       :partial-text (if completed? (or (get-in result [:native :partial-text]) "")
                        (or (:text result) (get-in result [:native :partial-text]) ""))
@@ -263,6 +268,51 @@
       (data/validate! data/turn-result {:provider (:provider p) :transport (:transport p)
                                       :status :pending :wait-status :expired})
       (project-turn-result p result))))
+
+(defn await-structured-turn
+  "Internal explicit structured waiter on the original native root promise only.
+  Format is :native-structured-output for Claude or :json-document for Codex;
+  original supported schema intent is required. Root settlement and local decode
+  have separate statuses; no schema validation, worker, send, retry or cancellation."
+  [turn format timeout-ms]
+  (owned-turn! turn)
+  (when-not (initialize/timeout? timeout-ms)
+    (throw (ex-info "A positive bounded structured wait is required"
+                    {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
+  (let [p (.-plan ^OwnedTurn turn) provider (:provider p) transport (:transport p)
+        op (.-operation ^OwnedTurn turn)
+        conn (.-connection ^OwnedSession (.-session ^OwnedTurn turn))
+        expected (case provider :claude :native-structured-output :codex :json-document)]
+    (when-not (= expected format)
+      (throw (ex-info "Unsupported structured format for this owned provider"
+                      {:kind :invalid-input :path [:format] :reason :unsupported-format})))
+    (when-not (case provider
+                :claude (true? (:structured-output-requested? conn))
+                :codex (and (contains? (:start-params op) "outputSchema")
+                            (values/json-schema? (get (:start-params op) "outputSchema"))))
+      (throw (ex-info "Original supported structured schema intent is required"
+                      {:kind :unsupported-configuration :stage :structured-result :reason :schema-not-requested})))
+    (let [result (deref (:result op) timeout-ms ::pending)
+          base {:provider provider :transport transport :format format}]
+      (data/validate!
+       data/structured-turn-result
+       (if (= ::pending result)
+         (assoc base :status :pending :wait-status :expired)
+         (let [completed? (= :completed (:status result))
+               output (cond
+                        (not completed?) {:status :not-evaluated :reason :root-not-completed}
+                        (= provider :claude)
+                        (if (contains? result :data) {:status :decoded :data (:data result)}
+                            {:status :error :reason :missing-structured-output})
+                        (not (string? (:text result))) {:status :error :reason :missing-final-answer}
+                        :else (try {:status :decoded :data (json/read-document (:text result))}
+                                   (catch Exception _ {:status :error :reason :invalid-json-document})))]
+           (assoc base :status :settled
+                  :root {:status (:status result) :identity (turn-result-identity provider result)
+                         :partial-text (or (get-in result [:native :partial-text])
+                                           (when-not completed? (:text result)) "")
+                         :error (when-let [cause (:error result)] (error-summary cause transport :turn-result))}
+                  :output output)))))))
 
 (deftype OwnedControl [turn operation])
 
