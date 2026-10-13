@@ -2048,3 +2048,22 @@ Full JVM/BB each **486 tests / 9,888 assertions**, zero failures/errors.
 No observed failures/paid/style/model/delegation experiment; native
 latest05:27Z.23optional/2owned/2pending fields; earlier coverage/failure records unchanged.
 Direct caller review only; independent provider review/Due finding unclaimed.
+
+
+## Managed program intent and final input audit — checkpoint77
+
+Inspected0.162.0 API/core enum conversion/on_start/provider-auth policy and toolOutput
+alternate-input handler plus pinned wrapper boundaries.24optional text mappings/2owned/
+1explicit alternate-input field; no claim of full native effects. Native toolOutput has
+unset call IDs and conflicts with text, not a correlated callback acknowledgment.
+Experimental annotations identified across prior mappings; default fixture acceptance
+is not native capability proof, local admission hardening scheduled next. Program wire
+fixtures explicitly initialize experimentalApi. Six focused BBtests/64assertions pass
+domains/malformed pre-admission cases, exact combined/current+legacy/null/omission wire/
+unchanged settings, toolOutput alias/null/non-null rejection, combined oversize release+
+reuse and encoding-close no-write+stopped child. Existing JVM nREPL narrow turn refresh/
+pure enum-null assertions pass without process reload. Full JVM/BB each
+**492 tests / 9,952 assertions**, zero failures/errors. No failures/
+paid/program/provider/model/tool/access test; latest native05:27Z. Earlier limits/failure
+records unchanged. Direct caller review only, independent provider review/Due finding
+unclaimed. Native provider/auth policy may ignore/forward/reject intent; no grant inference.

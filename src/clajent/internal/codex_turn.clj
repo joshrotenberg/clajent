@@ -229,6 +229,8 @@
                                (and (vector? value)
                                     (every? #(and (string? %) (not (str/includes? % "\u0000"))) value)))
                            :responsesapi-client-metadata (or (nil? value) (metadata/client-metadata? value))
+                           :cyber-access-program (or (nil? value)
+                                                     (contains? #{"standard" "daybreakBlue" "daybreakRed"} value))
                            :personality (or (nil? value) (contains? policy/personalities value))
                            :multi-agent-mode (or (nil? value) (policy/multi-agent-mode? value))
                            :environments (or (nil? value) (environments? value))
@@ -246,6 +248,7 @@
                             :responsesapi-client-metadata "responsesapiClientMetadata"
                             :collaboration-mode "collaborationMode"
                             :additional-context "additionalContext"
+                            :cyber-access-program "cyberAccessProgram"
                             :multi-agent-mode "multiAgentMode"
                             :parent-turn-id "parentTurnId"
                             :root-turn-id "rootTurnId"

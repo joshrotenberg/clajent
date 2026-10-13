@@ -2503,7 +2503,7 @@ parameter/approval/descendant/failure limits remain explicit.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed with ignored raw/source traces excluded.
 
-## Current checkpoint — October 13, 2026, seventy-sixth checkpoint
+## Completed checkpoint — October 13, 2026, seventy-sixth checkpoint
 
 On native-turn-options/priordd37539, added nullable :personality/:multi-agent-mode
 compatibility mappings. Shared policy/personalities exact none/friendly/pragmatic set
@@ -2535,19 +2535,63 @@ no-effort assertions passed without process reload. Full JVM/BB each **486 tests
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed, raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, seventy-seventh checkpoint
+
+On native-turn-options/prior1bf307d, added nullable :cyber-access-program mapping with
+exact standard/daybreakBlue/daybreakRed strings/null/omission. No alias/default/model/
+feature/auth changes or program/access adoption inference. Read0.162.0 v2 enum conversion
+into core enum, on_start/NewTurnContextOptions path and backend provider/auth feature
+handling. Selection may be ignored/forwarded/rejected under native provider/auth policy;
+entitlement/model constraints are server-owned. Sources public release-tag/ignored
+scratch; pinned Rust8af7cfb generic extras/Elixir5a886b5 no counterpart inspected, refs
+unchanged. Due caller policy read; direct caller review/no delegation/A-B/independent
+provider review/Due finding claimed. No paid/program/model/tool/access activity; latest
+native batch remains05:27Z.
+
+Final27-field text audit:24 optional mappings,2 owned threadId/input fields,1 alternate
+input boundary. Native non-null toolOutput conflicts with nonempty input; name must
+be nonempty, converted into named FunctionCallOutput with unset id/call_id. This is
+alternate client input, not correlated pending-call acknowledgment. Keep text API
+unsupported aliases/null rather than adding injection or pretending callback ownership.
+Remote image validation/text limits and future owned named-input/content/state contract
+remain separate. Core/public/thread/Malli and approval/queue/control contracts unchanged.
+
+Source audit also identified native experimental annotations across prior turn mappings.
+Connection already has explicit experimental capability, but mapping fixtures do not
+prove native gate behavior, and mapper never auto-enables it. Next hardening must inspect
+ExperimentalApi feature-detection generation and add source-aligned pre-admission checks;
+do not claim default initialization supports experimental settings. Program fixtures
+explicitly initialize experimental endpoint and retain that fact.
+
+Six focused BBtests/64assertions pass enums/null/presence/malformed pre-admission values,
+explicit experimental initialize/exact combined current+legacy wire/unchanged sandbox+
+approval settings, toolOutput unsupported aliases/null/non-null before admission,
+combined large-schema oversize release/reuse and encoding-close/no-write/stopped child.
+Existing JVM nREPL narrow turn refresh/pure enum/null assertions passed without process
+reload. Full JVM/BB each **492 tests / 9,952 assertions**, zero failures/errors.
+No observed failures. Earlier native runtime/parameter/
+approval/descendant and original failure limitations remain explicit.
+
+Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed, ignored raw/source traces excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :cyber-access-program -> cyberAccessProgram exact standard/daybreakBlue/
-daybreakRed enum intent after inspecting native conversion/start-only backend handling.
-Preserve absence/null/case without defaults/coercion/model-tier or authorization inference;
-no paid program/effect probe, tools or access-granting action. Native field selects an
-authorized treatment, with model-tier/authorization server-owned, not a permission grant.
-Fixture-test enum/null/omission/pre-admission errors/exact combined-current+legacy wire/
-frame-close guards JVM/BB. Core/public/thread/Malli unchanged. Separately audit final
-toolOutput alternative-input field against nonempty text/owned call lifecycle rather
-than adding raw injection to current text start. Define a useful bounded gated native
-structured-answer probe with local output validation before coherent milestone merge;
-remaining runtime/permission/descendant coverage stays explicit.
+Harden known experimental turn-option admission before a live structured-answer probe.
+Read version-aligned ExperimentalApi derive/gate semantics (Option null versus present
+empty values, nested approval variants) rather than assuming from names. Add bounded
+local guard for only source-confirmed experimental fields on an explicitly opted-in
+owned ready connection, before lease/RPC/write/worker; do not auto-enable, reinitialize,
+retry or weaken error. Preserve pure params and existing stable/legacy/null behavior.
+Update affected synthetic option fixtures to explicitly request experimental capability
+where intended, while retaining non-experimental rejection/omission/null tests and
+closure/capability state checks. JVM/BB full checks; keep core/public/thread/Malli shared.
+Then design separately gated managed Codex structured-answer test with disposable
+no-edit/no-tool prompt, bounded waits/no retry and local JSON marker/schema validation;
+record requested/effective unknown settings and raw traces only ignored work/live-runs.
+No paid program or unrelated delegation. toolOutput stays explicit alternate-input
+boundary until separate named-input contract. Merge coherent green text-options milestone
+only after appropriate native validation; full runtime/permission/descendant scope remains.
 
 ## Ordered backlog
 

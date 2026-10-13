@@ -776,18 +776,17 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers twenty-three optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+covers twenty-four optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
 serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
 disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId, turnTrigger and
 additionalContext, responsesapiClientMetadata, collaborationMode, environments,
-parentTurnId, rootTurnId, personality and multiAgentMode. threadId/input remain owned
-by the managed text API. The two
-remaining native fields are rejected locally until their separate contracts are added:
+parentTurnId, rootTurnId, personality, multiAgentMode and cyberAccessProgram.
+threadId/input remain owned by the managed text API. The remaining toolOutput field
+is a different input path and is rejected by this text operation:
 
 | Native fields | Required contract work |
 |---|---|
 | toolOutput | a different input path, conflicts with nonempty text input; separate operation |
-| cyberAccessProgram | experimental authorized program intent; does not grant access |
 
 The audit schedules distinct slices; it does not add a generic escape hatch to override
 managed input/identity or grant authorization. Model-accounting and native parameter
@@ -1128,3 +1127,58 @@ proactive request without synthesized effort/instructions, root prompt unchanged
 oversize release/reuse and responsive encoding-close/no-write/stopped child. No paid,
 native style/model/delegation experiment for ignored compatibility mapping; public core
 and optional Malli remain unchanged.
+
+
+## Cyber-program intent and native experimental boundaries
+
+Nullable `:cyber-access-program` maps to cyberAccessProgram as exact standard,
+daybreakBlue or daybreakRed strings. Absent field is omitted, nil emits null, and
+unknown/case-altered/snake_case/keyword values fail before admission. No defaults,
+program aliases, auth lookup, model selection or configuration feature changes.
+
+```clojure
+{:cyber-access-program "standard"}
+```
+
+The0.162.0 API converts camelCase values into corresponding core enum values and
+places them in start-only NewTurnContextOptions. Native provider/auth handling can
+ignore selection for unsupported providers/auth, forward supported selection or reject
+API-key sessions whose feature policy disables it. Entitlement/model restrictions stay
+server-owned. Request shape/acknowledgment does not grant access or establish effective
+program selection. The wrapper does not inspect authentication or enable features.
+
+The API marks this field experimental. Native validation must use an explicitly
+initialized experimental endpoint; the connection already supports
+capabilities.experimentalApi=true and records that opt-in. Several earlier mappings
+are also marked experimental in v2 source: responsesapiClientMetadata, additionalContext,
+environments, runtimeWorkspaceRoots, permissions, collaborationMode, multiAgentMode,
+and nested approval variants. Local mapping does not automatically enable capabilities
+or claim that default non-experimental initialization accepts these values. Synthetic
+mapping peers do not model native experimental rejection. Source-aligned local admission
+checks for those fields are the next bounded hardening step; native failures remain
+failures, without automatic reinitialize/retry/fallback.
+
+Pinned Rust8af7cfb uses generic turn extras; Elixir5a886b5 has no corresponding app-server
+program option. References unchanged. JVM/BB fixtures explicitly initialize experimental
+capability for program wire checks, verify all enums/null/omission, preserve existing
+sandbox/reviewer/other settings, reject malformed options and toolOutput aliases before
+admission, and verify combined oversize release/reuse/encoding-close no-write+stopped
+child. No paid/native program/provider/model/tool/access experiment; core/public/thread/
+Malli unchanged.
+
+## Final alternate-input audit
+
+The version-aligned handler rejects non-null toolOutput alongside nonempty input and
+requires nonempty toolOutput.name. Its supported name/optional namespace/output body
+is converted into a named FunctionCallOutput response item with id/call_id unset. It
+is client-supplied alternate input, not a receipt or a reply to a correlated pending
+Clajent tool call. The handler also checks text limits and rejects remote image URLs.
+The current text API always owns nonempty text input, so toolOutput remains unsupported,
+including explicit nil. No prompt replacement, fabricated callback completion or raw
+injection is added to turn/start. A later separate owned named-input operation needs
+its own content/state contract; approval replies and queue receipts are unchanged.
+
+All27 native fields are now accounted for:24 optional text-turn mappings,2 owned fields,
+1 explicit alternate-input boundary. This is request coverage, not full parameter
+runtime effectiveness. Native structured-answer validation and broader approvals/
+runtime/descendant checks remain separate before unified contract promotion.
