@@ -1044,3 +1044,17 @@ pass on both runtimes. A separately gated Babashka live probe now passes immedia
 close/resume token recall: two distinct owned children, same observed session, random
 token in first prompt only, both stopped. See LIVE-TESTS.md for exact evidence. This
 validates that toy native history path, not generalized durability or fallback behavior.
+
+
+## Native interrupt/reuse evidence
+
+A separately gated Babashka native probe observed root partial text on an active turn,
+sent the typed interrupt, received its correlated acknowledgment and awaited the scoped
+root terminal: error_during_execution/is_error=true, projected failed. A subsequent
+marker turn completed at index1 with the same session on that connection. The child
+then closed/stopped, disposable cwd empty. See LIVE-TESTS.md for the exact run/settings.
+This establishes the observed BB text interrupt/settlement/reuse subset. Acknowledgment
+alone is not completion; terminal status is preserved rather than relabeled. It does
+not prove tool termination, permission behavior, steering or descendant cleanup. JVM
+native control testing remains separate. Synthetic harnesses exercise ack-only timeout
+blocking reuse and completion-before-control failure without retry.

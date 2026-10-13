@@ -160,3 +160,43 @@ history recall across process closure on BB; JVM native continuation, durability
 interrupt/steer/permissions/queues and descendants remain separate. Earlier initial
 JVM Codex one-shot failure remains unexplained. Most recent paid batch03:35Z; avoid
 unchanged repeat before approximately04:35Z. New targeted control probes are separate.
+
+
+## Claude native interrupt/settlement/reuse group
+
+```sh
+clojure -Srepro -M:live-controls
+bb test:live:controls
+CLAJENT_LIVE_TESTS=1 bb test:live:controls
+```
+
+Separately gated at most two model turns: a bounded text-generation request with
+partial messages enabled, then a marker turn only after correlated interrupt ack
+and observed root terminal both settle. The control is admitted only after observed
+session and root partial text on an unfinished active turn. Early completion fails
+as not-exercised; it never becomes a control success or an automatic retry.
+Local flush, native acknowledgment, original terminal status/subtype/is_error and
+subsequent reuse are distinct facts. The harness does not relabel a success terminal
+as interrupted or prove tool termination. Native controls keep their existing scope
+and race limits. Tests request no tools/files/network/delegation, fresh UUID, safe/
+dontAsk/strict MCP, no persistence, 90s active/terminal/reuse waits,10s control wait,
+5s cleanup. Requested max budget1USD/native max-turns3 are not guaranteed billing caps.
+The group is outside default/CI tests, even with the environment flag set.
+
+Four synthetic harness tests/30assertions cover disabled launch, active partial
+admission, ack-versus-terminal separation, root-error projection with successful reuse,
+ack-only timeout preventing reuse/retry, early completion reported not-exercised,
+owned-child cleanup and local-only diagnostics. Both runtime opt-out entrypoints skip.
+
+
+Babashka targeted native run at2026-10-13T03:40Z passed1test/14assertions, two turns,
+no retry. Observed session2dd6ed64-c6d1-4493-983d-54f169d14fd9 and correlated control
+f639dae2-6c5d-4476-b853-14776a2de429: partial output on active turn, local written,
+native acknowledged, root terminal failed/error_during_execution/is_error=true. A new
+marker turn completed at index1 on the same connection/session. Child closed/stopped,
+cwd empty. Requested haiku/installed Claude2.1.296; model/usage/cost observation unknown.
+This validates that BB text interrupt/settlement/reuse subset, not tool termination,
+permissions, steer/queue behavior or JVM native controls. Default suites each382/8396
+pass. Four total model turns this work batch (recall2/control2), no retries. Most recent
+paid batch03:40Z; avoid unchanged repeat before approximately04:40Z. Next new targeted
+Codex steer/reuse group remains separate, followed by interrupt/owned queue consumption.

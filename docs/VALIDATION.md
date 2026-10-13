@@ -1541,3 +1541,25 @@ LIVE-TESTS.md for curated IDs/settings. Usage/cost/model observation unknown; no
 of broader durability, JVM native resume, controls or descendants. Prior initial
 Codex failure stays unclassified. Caller direct review; no delegated/Due work. Branch
 native-continuation-controls checkpoint committed/pushed, source bundle refreshed.
+
+
+## Babashka Claude native interrupt and reuse — October 12, 2026
+
+Separate opt-in two-turn group: observed session and root partial on pending result
+before typed control, then correlated acknowledgment plus scoped root terminal before
+marker reuse. The original terminal remains failed/error_during_execution, not locally
+relabeled. Ack-only timeout prevents reuse, early completion is not-exercised failure,
+no automatic retry. Safe/tools[]/dontAsk/strict MCP/no persistence/no-edit inputs remain.
+Four harness tests/30assertions cover those boundaries with invented owned children.
+Existing bounded side-draining wait shared by managed/control harnesses.
+
+Final JVM/BB default suites each **382 tests / 8,396 assertions**, zero failures/errors;
+both disabled control entrypoints skip. Existing JVM nREPL load/gate passed without
+process reload. Targeted BB native03:40Z passed1test/14assertions, two model turns,
+partial/written/acknowledged/root error terminal then same-session marker completion
+at index1, stopped child/empty cwd. LIVE-TESTS.md records IDs and limits. This establishes
+that text-control subset, not tools/permissions/steering/descendants or JVM native
+controls. Earlier Codex one-shot failure still unknown. Caller direct validation,
+no Due/delegated/other-provider review claimed; four Claude turns this batch, no retry.
+Commit/push Claude continuation/control checkpoint and merge coherent green milestone
+into main; new native-codex-controls branch, local tests gate/no Actions usage.

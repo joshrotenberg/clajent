@@ -38,7 +38,9 @@
   (let [r (deref value timeout ::timeout)]
     (when (= ::timeout r) (throw (ex-info "Managed smoke wait expired" {:kind :harness-timeout})))
     r))
-(defn- await-turn! [op next-message! timeout]
+(defn await-turn!
+  "Bounded root wait while draining side observations; timeout is a harness failure."
+  [op next-message! timeout]
   (let [deadline (+ (System/nanoTime) (* timeout 1000000))]
     (loop []
       ;; Actively drain bounded side observations while awaiting the root result.

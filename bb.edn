@@ -3,6 +3,8 @@
  :tasks
  {test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
+  test:live:controls {:doc "Opt-in Claude interrupt/settlement/reuse: at most two paid turns."
+                     :task (apply (requiring-resolve 'clajent.control-live-test-runner/-main) *command-line-args*)}
   test:live:continuation {:doc "Opt-in Claude close/resume token recall: at most two paid turns."
                           :task (apply (requiring-resolve 'clajent.continuation-live-test-runner/-main) *command-line-args*)}
   test:live:managed {:doc "Opt-in owned duplex/app-server smoke: at most three paid turns."
