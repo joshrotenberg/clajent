@@ -152,3 +152,12 @@ string/integer domains, bounded identity withholding and historical provider sco
 is not root completion/causality proof. Optional suite now5tests/410assertions each runtime,
 separate from573tests/11622default assertions. Native semantic/state authorities are unchanged.
 Raw promises/handles/provider metadata remain outside shared shape serialization.
+
+
+`session-data/side-observation` closes the common observed/empty wrapper and explicit native
+container, while leaving raw frame fields open under reused ordinary EDN-data/resource guards.
+No universal event type/native meaning validator is added. Source managed-side and local
+owner connection are distinct from each raw frame's native scope; empty is not terminal proof.
+Fourteen new cases prove compiled Malli/checker parity, including future fields and nested
+resource/record rejection. Optional suite now5tests/472assertions each runtime, separate from
+579tests/11797default assertions; no production Malli dependency or duplicate protocol schema.

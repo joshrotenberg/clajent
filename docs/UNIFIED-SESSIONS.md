@@ -382,3 +382,40 @@ close for one fresh toy turn per provider. Native starter wrappers capture diagn
 without bypassing common execution/admission. Bounded side observations detect unexpected
 tool/control activity; detection cannot undo an action and does not prove universal inactivity.
 This group validates completed random-marker roots and cleanup, not live interrupt receipts.
+
+
+`session/next-observation!` polls at most one entry from the owned turn's original native
+managed side queue with an explicit0..Integer/MAX_VALUE budget. Zero is nonblocking; a
+positive value bounds local waiting. It returns observed or empty. Empty is no returned
+observation, not root completion, permanent exhaustion or stream closure. Timed side polls
+have no special closure wakeup/sentinel; use explicit short budgets and separate result state.
+
+```clojure
+(let [observation (managed/next-observation! turn 0)]
+  (when (= :observed (:status observation))
+    (get-in observation [:native :frame])))
+```
+
+The closed wrapper includes provider/transport/connection-id/source managed-side/status, plus
+an explicitly native frame container for observations. Raw frame fields and provider type
+remain exact/open; no universal normalized event/token stream or acknowledgment is invented.
+Native frames can be foreign/child/unrelated/deferred tool or permission requests and must be
+treated as data. The header connection ID identifies the owned queue, not verified ancestry
+or authority of every frame. Observing a request neither grants it nor answers it. Root/control
+receipts use separate promises and wait APIs.
+
+One poll consumes one queued entry at most; native ordering/capacity/closure behavior is
+preserved with no duplicate lease/worker/subscriber/callback/replay. Concurrent callers share
+consumption, not independent subscriptions. Historical old-turn queues remain drainable after
+close or during newer turn reuse, without taking its connection stream lease. Native queues
+hold64 entries; overflow fails the native turn with explicit capacity reason and stops its
+child, buffered data remains observable. No drop count/reliable delivery/full wire claim.
+
+Shared descriptor/checker/optional Malli schema validates the common shape and uses existing
+EDN-data predicates to reject runtime resources in raw frame containers. This does not validate
+provider protocol meaning or export portable JSON. Malformed polled data produces bounded
+contract errors without automatic replay. Unexpected native poll errors are sanitized with
+observation-effects unknown. Interrupted local polling restores the calling thread's flag and
+reports observation-interrupted; it does not cancel the provider turn. Shared native root error
+summaries now retain explicit side/pre-ack overflow reasons. Public capability/reference/API
+promotion and common smoke-harness adoption remain separate.

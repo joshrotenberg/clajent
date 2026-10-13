@@ -333,3 +333,31 @@
                            :native-turn-id (bounded-id (when (= provider :codex) (:turn-id result)) {:source :start-ack})
                            :local-turn-index (when (= provider :claude) (:turn-index result))}
                 :error (when-let [cause (:error result)] (error-summary cause transport :interrupt))))))))
+
+(defn next-observation!
+  "Poll at most one entry from this operation's native managed side queue. Explicit
+  0..Integer/MAX_VALUE local budget; empty is no observation, not root settlement or
+  stream closure. Frames retain provider scope and may be unrelated/untrusted. No
+  new lease/worker/RPC/replay and no consumption of root or control promises."
+  [turn timeout-ms]
+  (owned-turn! turn)
+  (when-not (data/poll-timeout? timeout-ms)
+    (throw (ex-info "A nonnegative bounded observation poll is required"
+                    {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
+  (let [{:keys [provider transport connection-id]} (.-plan ^OwnedTurn turn)
+        operation (.-operation ^OwnedTurn turn)
+        frame (try
+                ((case provider :claude claude-turn/next-message! :codex codex-turn/next-message!) operation timeout-ms)
+                (catch InterruptedException _
+                  (.interrupt (Thread/currentThread))
+                  (throw (ex-info "Observation poll interrupted"
+                                  {:kind :cancelled :transport transport :reason :observation-interrupted})))
+                (catch Throwable t
+                  (throw (ex-info "Native side observation failed"
+                                  (assoc (error-summary (ex-data t) transport :side-observation)
+                                         :stage :side-observation :observation-effects :unknown)))))]
+    (data/validate!
+     data/side-observation
+     (cond-> {:provider provider :transport transport :connection-id connection-id :source :managed-side
+              :status (if (nil? frame) :empty :observed)}
+       (some? frame) (assoc :native {:frame frame})))))

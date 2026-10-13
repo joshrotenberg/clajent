@@ -82,6 +82,25 @@
                [data/control-receipt (assoc-in receipt [:request-id :id] (apply str (repeat 1025 "x"))) false]
                [data/control-receipt (assoc receipt :error {:kind :provider :reason :interrupt-rejected}) false]]))
 
+(def observation {:provider :claude :transport :claude-duplex :connection-id connection-id
+                  :source :managed-side :status :observed
+                  :native {:frame {:type :future :native {"literal" [false nil "λ"]}}}})
+(def cases
+  (into cases [[data/side-observation observation true]
+               [data/side-observation (assoc observation :status :empty) false]
+               [data/side-observation (-> observation (assoc :status :empty) (dissoc :native)) true]
+               [data/side-observation (assoc observation :status :completed) false]
+               [data/side-observation (assoc observation :answer "side data") false]
+               [data/side-observation (assoc observation :source :full-wire) false]
+               [data/side-observation (assoc observation :connection-id "unknown") false]
+               [data/side-observation (assoc-in observation [:native :frame] {}) true]
+               [data/side-observation (assoc-in observation [:native :frame] {"future" {"text" "\u0000"}}) true]
+               [data/side-observation (assoc-in observation [:native :frame] (map->Facts {:provider :claude})) false]
+               [data/side-observation (assoc-in observation [:native :frame] {:resource (atom {})}) false]
+               [data/side-observation (assoc-in observation [:native :frame] nil) false]
+               [data/side-observation (assoc-in observation [:native :extra] "unknown container key") false]
+               [data/side-observation (map->Facts observation) false]]))
+
 (deftest plain-fact-authorities-retain-data-and-reject-bounded-shape-errors
   (doseq [[spec value valid?] cases]
     (let [problems ((data/checker spec) value)]

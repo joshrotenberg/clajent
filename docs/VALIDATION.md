@@ -2498,3 +2498,54 @@ checkpoint/private push and coherent internal opening-turn-result-control milest
 main/private push. Public one-shot/native APIs unchanged; event/capability/public promotion
 work remains separate. Next milestone branch unified-session-events. Source bundle154files
 refreshed with raw scratch excluded; Actions quota unchanged.
+
+
+## Common managed side-observation polling — October 13
+
+On unified-session-events/priorb72a8b5, added internal session/next-observation! for one
+selected native turn side-queue poll with explicit integer0..Integer/MAX_VALUE budget. Zero
+is nonblocking; positive waits are local queue waits, no provider turn timeout/termination.
+Observed/empty envelope includes provider/transport/original owner connection/source managed-side;
+observed carries exact original raw frame under native/frame. Empty only means no returned
+observation, not completed root/closed stream/exhausted future events. Owning connection
+identifies the queue, not the native ancestry/identity of every frame; child/foreign/unrelated
+frames stay side evidence. No universal type/token stream/root-result/ack/capability/grant is
+synthesized. Polling consumes one queue entry at most, no replay/callback/worker/new lease/RPC/
+write and no root/control promise consumption. Closed/old turn queues remain readable without
+stealing the current turn's connection message lease; concurrent callers consume shared queue,
+not independent subscriptions. Timed poll is not a closure wakeup/sentinel contract.
+
+Shared session-data side-observation descriptors/checker/runtime validation/optional Malli
+shape keep closed common wrapper/native container with open exact frame data. Existing internal
+edn-data? authority excludes nested runtime resources/records/functions; no duplicate native
+frame type/protocol validator or portable JSON claim. Native payload/queue bounds remain in
+native transport. Original64-entry side queue overflow still fails/stops the native turn;
+shared errors now retain turn-message-overflow/pre-ack-overflow rather than generic fallback.
+Buffered observations remain drainable, with no invented reliable-delivery/drop count claim.
+Malformed raw-frame boundary throws bounded contract errors after polling, no automatic replay.
+Unexpected poll exception reports sanitized classification/stage/observation-effects unknown,
+no raw message/resource; interrupted local poll restores caller thread flag and reports local
+observation-interrupted, not provider root cancellation/host termination.
+
+Six new tests117assertions cover exact one-provider poll/original operation+frame pointer/FIFO/
+queue decrement/no new effects; foreign/child data versus successful root; old queue during
+current active reuse/after close without lease theft/root mutation; deferred permission/approval
+request literal false/null/Unicode observed without response/grant/pending-state change; actual
+64-entry overflow preserves failed/capacity reason and retained buffer; invalid handles/budgets
+no poll; raw future-field/domain preservation/resource rejection/large exception redaction/local
+thread flag. Initial focused BB6/117 had1failure because flag assertion occurred after earlier
+clojure.test reporting; captured flag immediately after poll, test-only correction/production
+unchanged. Final BB6/117 and combined observation/facts8tests382assertions pass. Fourteen added
+shape cases cover open-native/closed wrapper/source/owner/status/record-resource boundaries.
+Full JVM/BB each **579 tests / 11,797 assertions** pass, zero failures/errors. Optional Malli
+both **5 tests / 472 assertions**, separate counts. Existing JVM nREPL narrow fact/common reload/
+poll domain/wrong turn/empty shape/resource rejection assertions pass without process reload/
+resources. No paid/native CLI/provider calls or existing live harness rewrites this interval.
+
+Due policy read/direct work, no Due runtime/worker/A-B/independent review or empirical finding
+claim; review unperformed. Latest paid common batch13:54Z unchanged; no unchanged repeat before
+14:54Z. Existing native coverage/prior failures remain explicit. Local checks gate verified
+checkpoint/private push; milestone remains open/public core/native transports unchanged.
+Duplicate local remote-tracking ref/fetch failure remains preserved/unresolved; specific pushes
+are used, no metadata deletion/repair. Docs/source bundle155files refreshed excluding raw scratch;
+Actions quota unchanged. Application work still awaits later direction.

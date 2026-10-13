@@ -3220,7 +3220,7 @@ reference unchanged. Local checks gate verified checkpoint/private push; Actions
 milestone open/public core/native controls unchanged. Latest paid batch remains11:19Z; prior
 limits/failures preserved. Source bundle151files refreshed, raw scratch excluded.
 
-## Current checkpoint — October 13, 2026, ninety-third checkpoint
+## Checkpoint — October 13, 2026, ninety-third checkpoint
 
 On unified-session-contracts/priorc21f80f, added session/await-control with explicit bounded
 local wait on original native projected acknowledgment only, plus closed plain control-receipt
@@ -3292,22 +3292,73 @@ and separate from code/native test failures. Do not silently remove user/local m
 specific verified remote state until a bounded repair is scoped. Local working files are clean
 at saved checkpoints. Latest paid common batch13:54Z unchanged; no retry.
 
+## Current checkpoint — October 13, 2026, ninety-fourth checkpoint
+
+On unified-session-events/priorb72a8b5, added internal session/next-observation! for one
+selected native turn side-queue poll with explicit integer0..Integer/MAX_VALUE budget. Zero
+is nonblocking; positive waits are local queue waits, no provider turn timeout/termination.
+Observed/empty envelope includes provider/transport/original owner connection/source managed-side;
+observed carries exact original raw frame under native/frame. Empty only means no returned
+observation, not completed root/closed stream/exhausted future events. Owning connection
+identifies the queue, not the native ancestry/identity of every frame; child/foreign/unrelated
+frames stay side evidence. No universal type/token stream/root-result/ack/capability/grant is
+synthesized. Polling consumes one queue entry at most, no replay/callback/worker/new lease/RPC/
+write and no root/control promise consumption. Closed/old turn queues remain readable without
+stealing the current turn's connection message lease; concurrent callers consume shared queue,
+not independent subscriptions. Timed poll is not a closure wakeup/sentinel contract.
+
+Shared session-data side-observation descriptors/checker/runtime validation/optional Malli
+shape keep closed common wrapper/native container with open exact frame data. Existing internal
+edn-data? authority excludes nested runtime resources/records/functions; no duplicate native
+frame type/protocol validator or portable JSON claim. Native payload/queue bounds remain in
+native transport. Original64-entry side queue overflow still fails/stops the native turn;
+shared errors now retain turn-message-overflow/pre-ack-overflow rather than generic fallback.
+Buffered observations remain drainable, with no invented reliable-delivery/drop count claim.
+Malformed raw-frame boundary throws bounded contract errors after polling, no automatic replay.
+Unexpected poll exception reports sanitized classification/stage/observation-effects unknown,
+no raw message/resource; interrupted local poll restores caller thread flag and reports local
+observation-interrupted, not provider root cancellation/host termination.
+
+Six new tests117assertions cover exact one-provider poll/original operation+frame pointer/FIFO/
+queue decrement/no new effects; foreign/child data versus successful root; old queue during
+current active reuse/after close without lease theft/root mutation; deferred permission/approval
+request literal false/null/Unicode observed without response/grant/pending-state change; actual
+64-entry overflow preserves failed/capacity reason and retained buffer; invalid handles/budgets
+no poll; raw future-field/domain preservation/resource rejection/large exception redaction/local
+thread flag. Initial focused BB6/117 had1failure because flag assertion occurred after earlier
+clojure.test reporting; captured flag immediately after poll, test-only correction/production
+unchanged. Final BB6/117 and combined observation/facts8tests382assertions pass. Fourteen added
+shape cases cover open-native/closed wrapper/source/owner/status/record-resource boundaries.
+Full JVM/BB each **579 tests / 11,797 assertions** pass, zero failures/errors. Optional Malli
+both **5 tests / 472 assertions**, separate counts. Existing JVM nREPL narrow fact/common reload/
+poll domain/wrong turn/empty shape/resource rejection assertions pass without process reload/
+resources. No paid/native CLI/provider calls or existing live harness rewrites this interval.
+
+Due policy read/direct work, no Due runtime/worker/A-B/independent review or empirical finding
+claim; review unperformed. Latest paid common batch13:54Z unchanged; no unchanged repeat before
+14:54Z. Existing native coverage/prior failures remain explicit. Local checks gate verified
+checkpoint/private push; milestone remains open/public core/native transports unchanged.
+Duplicate local remote-tracking ref/fetch failure remains preserved/unresolved; specific pushes
+are used, no metadata deletion/repair. Docs/source bundle155files refreshed excluding raw scratch;
+Actions quota unchanged. Application work still awaits later direction.
+
 ## Next bounded checkpoint
 
-Start unified-session-events with one bounded provider-scoped managed side-observation API
-from OwnedTurn. Inspect existing native next-message! queue/closure/overflow semantics first.
-Explicit nonnegative poll budget, observed-versus-empty outcome and raw native envelope in
-an explicit native container; no fabricated normalized token stream/root completion/ack or
-universal event type. This is managed side evidence, not all wire frames. Preserve queue
-ordering/loss/consumer ownership and historical turn scope without another lease/worker/
-callback/replay or consuming root/control promises. Define shape/semantic boundaries and
-fixture-test no effects beyond one selected poll, provider-native events/requests/unrelated
-frames/empty/closed/reuse/bounds/errors on JVM/BB. Public serialized session/capability facade
-and application work remain separate; no paid repeat needed for pure/synthetic slice. Prior
-live basic common evidence is BB only, not JVM/control-receipt coverage. Latest paid common
-13:54Z; no unchanged group before about14:54Z. Keep explicit waits/cleanup/current-versus-opening/
-requested-versus-observed identities/native limits/prior failures. Due remains source reference
-unless separately scoped delegation.
+Migrate common live smoke diagnostics to common next-observation! instead of native starter
+capture/next-message!. Keep actual common open/start/await-turn/snapshot/close and original raw
+result signal for terminal/metadata acceptance, all existing two-root/live gate/no retry/explicit
+budget/recorder/disposable/no-edit bounds. Consume one observed-versus-empty wrapper at a time,
+retain provider-native frame separately, detect actions without assuming same-thread ancestry
+or complete wire. No test weakening/failure relabeling/native defaults or hidden capability.
+Fixture-test no native starter wrappers required, provider-native unknown/permission/request/
+item envelopes/action rejection/empty/root timeout/overflow/capacity/failure cleanup, then full
+JVM/BB if source behavior changes. Existing13:54Z BB native batch remains evidence of the old
+native diagnostic capture path, not claimed adoption of new common observation method; no
+unchanged paid repeat before14:54Z. A bounded relevant future JVM common-path counterpart or
+live control receipt probe is separate, not automatically bundled. Event/capability/public
+promotion/loss semantics remain explicit before merging this coherent observation milestone.
+Keep historical owner-versus-frame scope/explicit waits/native limits/prior failures and preserved
+local ref metadata issue. Due remains read-only source reference unless separately scoped delegation.
 
 ## Ordered backlog
 
