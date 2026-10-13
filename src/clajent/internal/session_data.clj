@@ -16,7 +16,7 @@
   #{:initialize-error :initialize-reply :initialize-wait :initialize :stdin :stdout :stderr
     :serialization :frame-too-large :message-overflow :write-overflow :connection-not-ready
     :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup
-    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer :interrupt})
+    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer :interrupt :turn-control :interrupt-rejected :invalid-control-response :control-projection})
 
 (defn- scalar [pred] {:schema [:fn pred] :problem #(when-not (pred %) {:path [] :reason :invalid-value})})
 (defn- enum [& values] (scalar (set values)))
@@ -118,3 +118,25 @@
     (tagged {:completed completed :failed other :interrupted other :closed other
              :pending (shape (into common [[:status true (enum :pending)] [:wait-status true (enum :expired)]]))})))
 (def turn-result-schema (:schema turn-result))
+
+(def control-request-id
+  (tagged {:unknown (shape [[:status true (enum :unknown)]])
+           :known (shape [[:status true (enum :known)]
+                          [:id true (scalar #(or (identity-text? %) (and (integer? %) (<= Long/MIN_VALUE % Long/MAX_VALUE))))]
+                          [:source true (enum :native-control)]])
+           :withheld (shape [[:status true (enum :withheld)]
+                             [:reason true (enum :identity-too-large :identity-invalid)]
+                             [:observed-length false (scalar #(and (integer? %) (<= 0 % Integer/MAX_VALUE)))]])}))
+(def control-receipt
+  (let [common [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
+                [:action true (enum :interrupt)]]
+        identity (shape [[:observed true observed] [:native-turn-id true native-turn-id]
+                         [:local-turn-index true (nullable (scalar #(and (integer? %) (<= 0 % Long/MAX_VALUE))))]])
+        terminal (fn [status error-spec]
+                   (shape (into common [[:status true status] [:request-id true control-request-id]
+                                        [:identity true identity] [:error true error-spec]])))
+        ack (terminal (enum :acknowledged) (scalar nil?))
+        other (terminal (enum :failed :closed) (nullable error))]
+    (tagged {:acknowledged ack :failed other :closed other
+             :pending (shape (into common [[:status true (enum :pending)] [:wait-status true (enum :expired)]]))})))
+(def control-receipt-schema (:schema control-receipt))

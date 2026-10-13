@@ -65,6 +65,23 @@
          [data/turn-result {:status :pending :wait-status :expired :provider :claude :transport :claude-duplex :answer "receipt"} false]
          [data/turn-result (map->Facts result) false]]))
 
+(def receipt {:provider :codex :transport :codex-app-server :action :interrupt :status :acknowledged
+              :request-id {:status :known :id 3 :source :native-control}
+              :identity (:identity result) :error nil})
+(def cases
+  (into cases [[data/control-receipt receipt true]
+               [data/control-receipt (assoc-in receipt [:request-id :id] "literal λ") true]
+               [data/control-receipt (assoc-in receipt [:request-id] {:status :unknown}) true]
+               [data/control-receipt (assoc-in receipt [:request-id] {:status :withheld :reason :identity-too-large :observed-length 1025}) true]
+               [data/control-receipt (assoc receipt :status :failed :error {:kind :provider :reason :interrupt-rejected}) true]
+               [data/control-receipt (assoc receipt :status :closed) true]
+               [data/control-receipt {:provider :claude :transport :claude-duplex :action :interrupt :status :pending :wait-status :expired} true]
+               [data/control-receipt (assoc receipt :status :completed) false]
+               [data/control-receipt (assoc receipt :answer "receipt") false]
+               [data/control-receipt (assoc-in receipt [:request-id :id] (inc (bigint Long/MAX_VALUE))) false]
+               [data/control-receipt (assoc-in receipt [:request-id :id] (apply str (repeat 1025 "x"))) false]
+               [data/control-receipt (assoc receipt :error {:kind :provider :reason :interrupt-rejected}) false]]))
+
 (deftest plain-fact-authorities-retain-data-and-reject-bounded-shape-errors
   (doseq [[spec value valid?] cases]
     (let [problems ((data/checker spec) value)]

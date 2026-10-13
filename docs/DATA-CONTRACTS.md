@@ -144,3 +144,11 @@ reasons and interrupt-stage failure classification without messages/payloads/res
 Optional Malli counts remain5tests/364assertions, separate from566tests/11463default assertions.
 A bounded plain receipt projection/checker follows separately, without duplicating native
 correlation semantics or serializing resources.
+
+
+`session-data/control-receipt` supplies the plain acknowledged/failed/closed/pending receipt
+shape and Spec-compatible checker plus optional Malli schema. Request observations retain
+string/integer domains, bounded identity withholding and historical provider scope; receipt
+is not root completion/causality proof. Optional suite now5tests/410assertions each runtime,
+separate from573tests/11622default assertions. Native semantic/state authorities are unchanged.
+Raw promises/handles/provider metadata remain outside shared shape serialization.

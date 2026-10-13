@@ -180,3 +180,77 @@
           (is (not (str/includes? (pr-str cause) secret)))
           (is (< (count (pr-str cause)) 220))
           (is (empty? (controls :codex cwd))))))))
+
+(deftest plain-receipts-retain-request-domains-without-root-promotion
+  (doseq [provider [:claude :codex]]
+    (fixtures/with-session [h conn cwd provider {"managed" true "turn_cases" [{"mode" "controlled"} {}]
+                                                "control_cases" [{"mode" "terminal-first"}]} false]
+      (let [[turn _] (start-active! provider h cwd) control (session/interrupt! turn)
+            expected {:provider provider :transport (case provider :claude :claude-duplex :codex :codex-app-server)
+                      :action :interrupt :status :pending :wait-status :expired}]
+        (is (= expected (session/await-control control 10)))
+        (is (contains? #{:failed :interrupted} (:status (session/await-turn turn 2000))))
+        (release-ack! provider conn cwd)
+        (let [receipt (session/await-control control 2000)
+              raw @(get-in (session/control-signals control) [:native :acknowledgment])]
+          (is (= :acknowledged (:status receipt)))
+          (is (= (:request-id raw) (get-in receipt [:request-id :id])))
+          (is ((case provider :claude string? :codex integer?) (get-in receipt [:request-id :id])))
+          (is (nil? (:error receipt)))
+          (is (not (contains? receipt :answer)))
+          (is (not (contains? receipt :native)))
+          (is (= :completed (:status (session/await-turn (session/start-turn! h {:prompt "reuse"}) 2000))))
+          (is (= receipt (session/await-control control 1)))
+          (is (= (case provider :claude 0 :codex "turn-1")
+                 (get-in receipt (case provider :claude [:identity :local-turn-index]
+                                                   :codex [:identity :native-turn-id :id])))))))))
+
+(deftest failed-and-closed-plain-receipts-stay-distinct-from-root-status
+  (doseq [[provider mode expected reason] [[:claude "error" :failed :interrupt-rejected]
+                                          [:codex "rpc-error" :failed :turn-control]
+                                          [:claude "eof" :closed :eof] [:codex "eof" :closed :eof]]]
+    (fixtures/with-session [h conn cwd provider {"managed" true "turn_cases" [{"mode" "controlled"}]
+                                                "control_cases" [{"mode" mode}]} false]
+      (let [[turn _] (start-active! provider h cwd) r (session/await-control (session/interrupt! turn) 2000)]
+        (is (= expected (:status r)))
+        (is (= reason (get-in r [:error :reason])))
+        (is (not (contains? (:error r) :native-error)))
+        (if (= expected :failed)
+          (do (is (= :pending (:status (session/await-turn turn 10)))) (finish! provider conn cwd))
+          (is (= :closed (:status (session/await-turn turn 2000)))))))))
+
+(deftest control-waits-use-only-receipt-and-reject-invalid-budgets
+  (fixtures/with-session [h conn cwd :codex {} false]
+    (let [turn (session/start-turn! h {:prompt "finish"}) receipt (promise)
+          control (with-redefs [codex/interrupt! (fn [& _] {:result receipt :reply (doto (promise) (deliver {:status :ok}))
+                                                            :written (doto (promise) (deliver {:status :written}))})]
+                    (session/interrupt! turn))]
+      (is (= :completed (:status (session/await-turn turn 2000))))
+      (result-fixture/no-new-effects
+        (is (= :pending (:status (session/await-control control 1))))
+        (doseq [budget [nil false 0 -1 1.5 (inc (bigint Integer/MAX_VALUE))]]
+          (is (= [:timeout-ms] (:path (turns/error #(session/await-control control budget)))))))
+      (doseq [[id expected] [[nil :unknown] ["exact λ" :known] [42 :known]
+                            [(apply str (repeat 1025 "λ")) :withheld] [(inc (bigint Long/MAX_VALUE)) :withheld]]]
+        (let [p (doto (promise) (deliver {:status :acknowledged :request-id id :turn-id "old-turn"}))
+              c (with-redefs [codex/interrupt! (fn [& _] {:result p})] (session/interrupt! turn))
+              r (session/await-control c 1)]
+          (is (= expected (get-in r [:request-id :status])))
+          (when (= expected :known) (is (= id (get-in r [:request-id :id])))))))))
+
+(deftest malformed-receipts-and-unknown-errors-stay-bounded
+  (doseq [value [nil {} {:native {:acknowledgment (promise)}}]]
+    (is (= [:control] (:path (turns/error #(session/await-control value 1))))))
+  (fixtures/with-session [h conn cwd :codex {} false]
+    (let [turn (session/start-turn! h {:prompt "finish"}) secret (apply str (repeat 10000 "private"))]
+      (session/await-turn turn 2000)
+      (doseq [raw [nil {:status secret} {:status :acknowledged :error {:kind :rpc :reason secret}}
+                   {:status :failed :error {:kind :rpc :reason secret :message secret :rpc-code -32600}}]]
+        (let [p (doto (promise) (deliver raw))
+              control (with-redefs [codex/interrupt! (fn [& _] {:result p})] (session/interrupt! turn))]
+          (if (= :failed (:status raw))
+            (is (= {:kind :rpc :transport :codex-app-server :reason :interrupt :rpc-code -32600}
+                   (:error (session/await-control control 1))))
+            (let [e (turns/error #(session/await-control control 1))]
+              (is (= :contract (:kind e)))
+              (is (not (str/includes? (pr-str e) secret))))))))))

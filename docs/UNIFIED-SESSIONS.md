@@ -349,5 +349,36 @@ before native calls; shared diagnostics omit payloads and prefix known errors wi
 Unexpected synchronous failure retains sanitized stage/classification/native-effects unknown,
 with caller still owning the session. No automatic close/retry or inferred absent effects.
 
-Control handles/promises/raw native receipts remain outside plain fact serialization. A
-bounded common receipt/wait contract and event/capability/public promotion work remain separate.
+Control handles/promises/raw native receipts remain outside plain fact serialization. The bounded common receipt/wait contract is described below; event/capability/public
+promotion work remains separate.
+
+
+`session/await-control` waits on the original native projected control receipt with an
+explicit integer1..Integer/MAX_VALUE budget. It returns acknowledged/failed/closed, or
+pending/wait-status expired. Neither written/raw replies nor root completion satisfy it.
+A receipt never establishes native interruption causality, tool termination or permission.
+
+```clojure
+(let [control (managed/interrupt! turn)
+      receipt (managed/await-control control 5000)
+      root (managed/await-turn turn 5000)]
+  {:receipt receipt :root root})
+```
+
+Plain receipts contain provider/transport/action/status/request-id/identity/error. Request
+IDs preserve exact strings or signed64 integers under source native-control; absent IDs are
+unknown, oversized/invalid values withheld, never coerced to a universal UUID/control ID.
+This is a bounded shared observation domain, not a change to native request ID acceptance.
+Claude identity/local index comes from the historical receipt; Codex thread identity is the
+original native operation's immutable creation observation, and turn ID comes from the
+receipt. Mutable current/next-turn state never fills missing fields. An acknowledged receipt
+requires nil error; failed/closed errors are sanitized with known reasons and optional RPC
+code. Raw native evidence remains available via control-signals. Malformed native receipt
+raises bounded contract errors. Closed predicates/runtime validation/optional Malli share one
+authority; shapes do not duplicate native temporal/correlation/authority validation.
+
+The separately opted-in common smoke group uses common opening/start/await-turn/snapshot/
+close for one fresh toy turn per provider. Native starter wrappers capture diagnostics only,
+without bypassing common execution/admission. Bounded side observations detect unexpected
+tool/control activity; detection cannot undo an action and does not prove universal inactivity.
+This group validates completed random-marker roots and cleanup, not live interrupt receipts.

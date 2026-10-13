@@ -1,7 +1,9 @@
 {:min-bb-version "1.13.225"
  :paths ["src" "examples" "test"]
  :tasks
- {test:live:codex:structured {:doc "Opt-in managed structured final JSON: one fresh turn, no retry."
+ {test:live:common {:doc "Opt-in common interface smoke: one fresh turn per provider, no retry."
+                     :task (apply (requiring-resolve 'clajent.common-live-test-runner/-main) *command-line-args*)}
+  test:live:codex:structured {:doc "Opt-in managed structured final JSON: one fresh turn, no retry."
                                :task (apply (requiring-resolve 'clajent.codex-structured-live-test-runner/-main) *command-line-args*)}
   test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}

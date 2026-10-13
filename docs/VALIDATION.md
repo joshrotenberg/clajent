@@ -2441,3 +2441,60 @@ independent review/empirical finding claimed; review unperformed. Prior pinned c
 reference unchanged. Local checks gate verified checkpoint/private push; Actions quota unchanged,
 milestone open/public core/native controls unchanged. Latest paid batch remains11:19Z; prior
 limits/failures preserved. Source bundle151files refreshed, raw scratch excluded.
+
+
+## Bounded common control receipts and live common smoke — October 13
+
+On unified-session-contracts/priorc21f80f, added session/await-control with explicit bounded
+local wait on original native projected acknowledgment only, plus closed plain control-receipt
+spec/checker/optional Malli schema. Written/raw reply/root result never satisfy it. Acknowledged/
+failed/closed or pending/wait-status expired are control outcomes, not root completion/
+interruption causality/permission grants. Original native signals remain available; no worker/
+mutation/retry/termination. Native request IDs retain exact string/signed64 integer observation
+domains; unknown/oversized/invalid IDs explicitly withheld, no UUID/coercion/global identity.
+Claude session/index comes from receipt; Codex thread from original native operation's immutable
+creation observation and turn from receipt, never current/next-turn state. Whitelisted errors
+retain known native reasons/signed32 code, omit raw payload/resources. Malformed receipt throws
+bounded contract error rather than fabricated acknowledgment. Shapes are not temporal proof.
+
+Four additional control tests73assertions and12 shape cases cover late scope/reuse, request
+type/bounds, ack-only/root completion cannot satisfy pending receipt, invalid budgets/handles,
+failed/closed distinct from root, malformed data/huge error sanitization. Focused BB11tests224
+assertions pass. New common live harness and separately selected entrypoints use common open/
+start/await-turn/snapshot/close; native starter wrapper captures diagnostics only without bypass.
+Exact live gate before resources/two fresh roots max default/no retry/90s root/10s setup/5s
+cleanup/2048 recorder guard/disposable no-edit prompts. Native side action detection is bounded
+available evidence, cannot undo actions or prove universal inactivity. Three synthetic tests47
+assertions verify gate, scoped success/child cleanup/one input and marker/action/timeout failures
+without retry. One surplus test delimiter fixed before execution; no executed test failures.
+Full JVM/BB each **573 tests / 11,622 assertions** pass, zero failures/errors. Optional Malli
+both **5 tests / 410 assertions**, separate counts. Both disabled live entrypoints skip. Existing
+JVM nREPL narrow fact/common reload/pending receipt shape/wrong control assertions pass without
+process reload/resources. No synthetic behavior changes required after the live batch.
+
+One new authorized BB common group at2026-10-13T13:54Z passed2tests18assertions, one fresh
+Claude root plus one fresh Codex root/no retry/control call. Both common open/start/await/
+snapshot/close paths completed exact random markers, matching native terminal identities,
+stopped/closed direct children and empty disposable cwd; no action observed in available
+managed side/terminal evidence. Claude sessiona2daa417-d3fd-477b-aa28-fdd6fdcabe9f/localindex0,
+connectiond2f99100-a892-4d55-854f-42c4ea324968/PID63247. Requested haiku/init reports
+claude-haiku-5-5/dontAsk/2.1.296; raw result usage/modelUsage/cost retained, total_cost_usd
+0.0004932500000000001. No normalized invoice/effective generation identity inference.
+Codex thread01a1358b-1a67-7991-add4-5519451cf051/turn01a1358b-1c25-72e3-964d-c7b30724ff9d,
+connection819c1b46-bd4f-4c6f-bb01-873b0d92c4aa/PID63638; generation model/usage/cost unknown,
+native creation configuration is not retained by this common harness. Raw4/40records ignored
+common-claude-a40b2f7b-29ae-4dc5-9dd1-408fa3538a7d.edn and
+common-codex-7b3039fb-196a-4b3e-839c-5387a2bb221b.edn. No universal tool-disable/MCP audit/
+complete wire/inactivity/descendant/interruption/permission/every-parameter claim. Native
+versions2.1.296/0.162.0 exit0; Codex read-only version check warned PATH alias permission,
+no alias mutation/retry. BB common smoke closes this bounded basic-path gap; JVM common live
+counterpart remains separate. No live interrupt/control receipt or reviewer execution claim.
+Latest paid batch13:54Z; no unchanged common repeat before about14:54Z.
+
+Due policy read/direct caller work; no Due runtime/worker/A-B/independent review or empirical
+finding claim; review unperformed. Native tests are scoped runner tests, not delegation.
+Prior native failures/remaining matrix limits retained. Local green checks gate verified
+checkpoint/private push and coherent internal opening-turn-result-control milestone merge to
+main/private push. Public one-shot/native APIs unchanged; event/capability/public promotion
+work remains separate. Next milestone branch unified-session-events. Source bundle154files
+refreshed with raw scratch excluded; Actions quota unchanged.

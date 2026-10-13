@@ -4,6 +4,7 @@
  :aliases {:test {:extra-paths ["test" "examples"]
                   :main-opts ["-m" "clajent.test-runner"]}
            :repl {:extra-paths ["examples"]}
+           :live-common {:extra-paths ["test"] :main-opts ["-m" "clajent.common-live-test-runner"]}
            :live-codex-structured {:extra-paths ["test"] :main-opts ["-m" "clajent.codex-structured-live-test-runner"]}
            :live-codex-queue-selection {:extra-paths ["test"] :main-opts ["-m" "clajent.codex-queue-selection-runner"]}
            :live-codex-queue-mutation {:extra-paths ["test"] :main-opts ["-m" "clajent.codex-queue-mutation-runner"]}

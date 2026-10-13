@@ -279,16 +279,57 @@
                         {:kind :transport :transport transport :reason :interrupt
                          :stage :interrupt :native-effects :unknown}))))))
 
+(defn- owned-control! [control]
+  (when-not (instance? OwnedControl control)
+    (throw (ex-info "An owned managed control is required"
+                    {:kind :invalid-input :path [:control] :reason :invalid-value})))
+  control)
+
 (defn control-signals
   "Original provider-native written/raw-reply/projected-acknowledgment promises.
   None is the root result; use await-turn separately. No copied promises/worker.
   Native identity/error/evidence shapes intentionally retain provider scope."
   [control]
-  (when-not (instance? OwnedControl control)
-    (throw (ex-info "An owned managed control is required"
-                    {:kind :invalid-input :path [:control] :reason :invalid-value})))
+  (owned-control! control)
   (let [turn (.-turn ^OwnedControl control)
         p (.-plan ^OwnedTurn turn)
         op (.-operation ^OwnedControl control)]
     {:provider (:provider p) :transport (:transport p) :action :interrupt
      :native {:written (:written op) :reply (:reply op) :acknowledgment (:result op)}}))
+
+(defn- bounded-request-id [value]
+  (if (integer? value)
+    (if (<= Long/MIN_VALUE value Long/MAX_VALUE)
+      {:status :known :id value :source :native-control}
+      {:status :withheld :reason :identity-invalid})
+    (bounded-id value {:source :native-control})))
+
+(defn await-control
+  "Bounded local wait on this control's native projected receipt only. An
+  acknowledged receipt is not root settlement or interruption causality. Raw reply,
+  written and root promises never satisfy this wait; no retry/termination/mutation."
+  [control timeout-ms]
+  (owned-control! control)
+  (when-not (initialize/timeout? timeout-ms)
+    (throw (ex-info "A positive bounded control wait is required"
+                    {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
+  (let [turn (.-turn ^OwnedControl control)
+        {:keys [provider transport]} (.-plan ^OwnedTurn turn)
+        result (deref (:result (.-operation ^OwnedControl control)) timeout-ms ::pending)
+        base {:provider provider :transport transport :action :interrupt}]
+    (data/validate!
+     data/control-receipt
+     (if (= ::pending result)
+       (assoc base :status :pending :wait-status :expired)
+       (let [ref (case provider :claude (:session result) :codex (:thread (.-operation ^OwnedTurn turn)))]
+         ;; Codex thread is the immutable creation observation on the original native
+         ;; operation. Receipt turn ID/local index comes only from that receipt.
+         (assoc base :status (:status result)
+                :request-id (bounded-request-id (:request-id result))
+                :identity {:observed (bounded-id (:id ref)
+                                                {:kind (case provider :claude :session :codex :thread)
+                                                 :connection-id (:connection-id ref)
+                                                 :source (case provider :claude :managed-init :codex :thread-start)})
+                           :native-turn-id (bounded-id (when (= provider :codex) (:turn-id result)) {:source :start-ack})
+                           :local-turn-index (when (= provider :claude) (:turn-index result))}
+                :error (when-let [cause (:error result)] (error-summary cause transport :interrupt))))))))

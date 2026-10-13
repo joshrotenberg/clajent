@@ -7,6 +7,7 @@ A receipt or requested setting alone is not a completed root or verified effect.
 
 | Native behavior | JVM evidence | Babashka evidence | Remaining limit |
 | --- | --- | --- | --- |
+| Common managed opening/turn/result/snapshot/cleanup | Pending common JVM live group; synthetic contracts green | Passed13:54Z Claude + Codex, two random-marker roots | Basic common path only; no live common interrupt receipt claim |
 | Basic owned managed turns | Claude sequential + Codex marker passed03:10Z | Later provider control groups verify owned starts; basic group not separately repeated | Full parameter effects remain separate |
 | Claude close/resume token recall | Passed11:03Z | Passed03:35Z | Immediate toy recall; durability and broad persistence unverified |
 | Claude interrupt/settlement/reuse | Passed11:19Z | Passed03:40Z | No tool interruption or general mid-turn steering proof |
@@ -58,3 +59,9 @@ with error_during_execution/is_error true and opaque diagnostic, not a dedicated
 interrupted state or universal causality proof. Zero interrupted-result usage/cost does
 not account for observed partial generation; metadata is retained without normalization.
 The baseline milestone excludes the unverified cells above and remaining broad capabilities.
+
+
+The first common-path BB pair passed13:54Z through internal shared opening/start/wait/snapshot/
+close. Both provider roots completed scoped random markers with stopped children/empty cwd.
+Common control receipts are fixture-tested across runtimes; no live common interruption was
+attempted in this pair. Public event/capability promotion remains separate.

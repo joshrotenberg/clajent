@@ -799,3 +799,50 @@ modelUsage retained separately; no summed invoice or effective identity inferenc
 Core controlled text settlement/reuse now has JVM/BB evidence. Latest native11:19Z;
 no unchanged control repeat before about12:19Z. Recall11:03Z has its own window; common
 contract mapping work requires no paid repeat. Remaining limitations in NATIVE-COVERAGE.
+
+
+## Common managed-interface smoke group
+
+Commands: `CLAJENT_LIVE_TESTS=1 bb test:live:common` or
+`CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-common`. Optional provider selector claude/codex;
+default runs one fresh turn on each, no retries/replacement turns/control submissions.
+Exact environment gate applies before any resource creation; default/CI never runs this group.
+Common open/start/await/snapshot/close paths are used. Diagnostic-only native starter capture
+retains available original side/root observations under ignored work/live-runs, capped2048
+records plus failure summary. Setup has explicit10s initialization/thread waits; root90s,
+cleanup5s. Claude first observed init is included in the root wait, not guaranteed at opening.
+Each uses a new disposable cwd/random literal marker, no-edit/no-tool/no-network/no-delegation
+prompt. Claude requested haiku/tools[]/dontAsk/safe-mode/strict-MCP/max-budget1/no persistence.
+Codex ephemeral/read-only/never/reviewer user/low with shell_tool/apps/multi_agent/web disabled
+in requested thread config. Common process argv remains pinned; settings are intent, not
+universal tool-disable/MCP audit or effective generation/accounting adoption proof.
+
+Pass requires common completed exact marker after whitespace trim, native successful terminal
+with actual matching connection/session-or-thread/turn identity, no unexpected observed action,
+common closed/stopped direct child and empty cwd. Bounded side inspection catches available
+actions; it cannot undo an execution or establish complete inactivity/wire capture/descendant
+termination. This smoke does not interrupt roots: control receipts are synthetic evidence in
+this batch. Raw metadata remains provider-scoped/ignored locally, no summed invoice or effective
+model claims. Failure remains failure; no automatic retries or quota-failure relabeling.
+
+
+## First BB common-path native batch — October 13
+
+One new authorized BB common group at2026-10-13T13:54Z passed2tests18assertions, one fresh
+Claude root plus one fresh Codex root/no retry/control call. Both common open/start/await/
+snapshot/close paths completed exact random markers, matching native terminal identities,
+stopped/closed direct children and empty disposable cwd; no action observed in available
+managed side/terminal evidence. Claude sessiona2daa417-d3fd-477b-aa28-fdd6fdcabe9f/localindex0,
+connectiond2f99100-a892-4d55-854f-42c4ea324968/PID63247. Requested haiku/init reports
+claude-haiku-5-5/dontAsk/2.1.296; raw result usage/modelUsage/cost retained, total_cost_usd
+0.0004932500000000001. No normalized invoice/effective generation identity inference.
+Codex thread01a1358b-1a67-7991-add4-5519451cf051/turn01a1358b-1c25-72e3-964d-c7b30724ff9d,
+connection819c1b46-bd4f-4c6f-bb01-873b0d92c4aa/PID63638; generation model/usage/cost unknown,
+native creation configuration is not retained by this common harness. Raw4/40records ignored
+common-claude-a40b2f7b-29ae-4dc5-9dd1-408fa3538a7d.edn and
+common-codex-7b3039fb-196a-4b3e-839c-5387a2bb221b.edn. No universal tool-disable/MCP audit/
+complete wire/inactivity/descendant/interruption/permission/every-parameter claim. Native
+versions2.1.296/0.162.0 exit0; Codex read-only version check warned PATH alias permission,
+no alias mutation/retry. BB common smoke closes this bounded basic-path gap; JVM common live
+counterpart remains separate. No live interrupt/control receipt or reviewer execution claim.
+Latest paid batch13:54Z; no unchanged common repeat before about14:54Z.
