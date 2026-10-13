@@ -2067,7 +2067,7 @@ active native-turn-options branch. Merge tree equals tested checkpoint tree. Sou
 reference refreshed, clean checkout/raw traces excluded. No Due finding/report or A/B
 outcome invented for direct caller work.
 
-## Current checkpoint — October 12, 2026, sixty-third checkpoint
+## Completed checkpoint — October 12, 2026, sixty-third checkpoint
 
 On native-turn-options/basefecc8e4, added pure managed turn/start params and optional
 closed four-argument start! options model/effort/summary, preserving three-argument call.
@@ -2105,19 +2105,52 @@ active while filling remaining stable turn fields, no main merge yet. Docs/refer
 source ZIP refreshed, raw live traces excluded. Native parameter effectiveness, remaining
 runtime parity, approvals and descendants remain separate.
 
+## Current checkpoint — October 12, 2026, sixty-fourth checkpoint
+
+On native-turn-options/priorfaeca16, added :output-schema managed turn option mapped
+explicitly to outputSchema. Reuse internal.data/json-data? before lease/RPC/worker;
+retain omission, explicit null, false/true, nested string-keyed JSON/vectors/finite numbers
+and raw extension data exactly, without loading files/coercion/defaults/schema compilation
+or semantic/provider acceptance claim. Non-JSON objects/functions/records/sets/lists/
+ratios/nonfinite floats/keyword-keyed objects fail with bounded indexed errors/no value.
+Preserve previous model/effort/summary and legacy wrappers, exact start-params and raw
+text results; output schema request does not locally validate an answer. Core/public API,
+Malli pilot and transport/lifecycle guards unchanged.
+
+Inspected version-aligned0.162.0 outputSchema JSON Value definition, pinned Rust8af7cfb
+serde_json::Value setter and Elixir5a886b5 --output-schema file-path setter. No reference
+changes, provider calls or automatic native feature inference. Due caller policy read;
+direct caller implementation/review, no delegation/model comparison/provider-independent
+review claimed. Native effects remain a later bounded structured-answer validation probe.
+
+Five new BB focused tests/73assertions pass: literal domain/presence/native field name,
+invalid pre-admission values, real schema/false/null/legacy/combined wire and sequential
+reuse, request-valid versus plain fixture answer, exact1MiB outgoing request/oversize
+lease+RPC release/reuse, close/snapshot during schema encoding/no turn write/stopped child.
+Updated former unsupported-schema test to reject keyword-keyed schema now the field is
+supported. No observed failures. Full JVM/BB each **428 tests / 8,933 assertions**, zero
+failures/errors. Existing JVM nREPL narrow turn refresh/false-schema+null-model mapping
+passed without process namespace reload. No paid run; latest remains05:27Z.
+
+Verified checkpoint/private push on active native-turn-options; keep milestone open for
+remaining stable fields, no main merge. Docs/reference/source ZIP refreshed, ignored raw
+traces excluded. Earlier native failure records and runtime/approval/descendant limits
+remain explicit; mapping fixtures do not establish native structured-answer enforcement.
+
 ## Next bounded checkpoint
 
-Add managed turn/start :output-schema with exact native outputSchema JSON value mapping,
-using existing internal.data/json-data? before lease/admission; preserve omission versus
-explicit nil, boolean JSON schemas and raw native extension data without coercion or
-claiming JSON Schema semantic/provider support. Read pinned Rust Value output_schema
-setter/Elixir schema-file exec distinction and version-aligned native definition. Fixture-
-test literal nested string-keyed data/false/null, non-JSON/record/nonfinite/keyword-keyed
-rejection, retained start-params, legacy/model option compatibility and outbound frame/
-closure limits on JVM/BB. Keep public core API and optional Malli pilot unchanged, no
-paid call needed for mapping alone. Later design one bounded native structured-answer
-probe with local answer validation. Remaining turn fields and interactive common request/
-response contracts stay separate; preserve explicit lifecycle/identity/state guards.
+Add nullable managed turn/start :cwd, :service-tier and :service-tier-for-turn mappings
+with native camelCase names, preserving absence/null/empty/exact NUL-free strings under
+the version-aligned schema. Native cwd and serviceTier apply to this and later turns;
+serviceTierForTurn applies only when starting this turn and inherits on omitted/null,
+without changing thread tier. Do not silently unify these fields, resolve/check/create
+paths, change ProcessBuilder cwd or claim observed workspace/tier/accounting effects.
+Inspect pinned Rust cwd setter/Elixir exec cwd boundary and native descriptions before
+implementation. Fixture-test exact literal/relative cwd payloads, both tier fields,
+false/wrong-type/unknown-key rejection before admission, legacy/schema compatibility,
+sequential omitted requests without injected resets and unchanged process cwd on JVM/BB.
+Keep main/public core/Malli unchanged; no paid test needed for mapping. Remaining approval/
+permission fields and other typed turn fields stay separate before common contract promotion.
 
 ## Ordered backlog
 

@@ -579,3 +579,42 @@ JVM/BB fixtures verify pure domains/presence, exact wire/retained intent, legacy
 sequential reuse, invalid admission without lease/write/worker, active exclusivity and
 native-shaped rejection without retry. Effective native settings remain unverified;
 remaining turn fields are separate work before unified interactive contracts.
+
+## Managed turn output schema
+
+`:output-schema` maps to the native `outputSchema` field as literal JSON-compatible
+data. It shares the optional closed turn options map and the existing `params` function.
+
+```clojure
+(def op (codex-turn/start! conn created-thread "Return the requested object"
+                          {:output-schema {"type" "object"
+                                           "properties" {"answer" {"type" "string"}}
+                                           "required" ["answer"]
+                                           "additionalProperties" false}
+                           :summary "none"}))
+```
+
+Absent key is omitted, present nil emits null and false/true remain boolean values.
+Nested string-keyed maps, vectors, strings and finite JSON numbers are forwarded exactly,
+including raw extension data and escaped NULs inside schema strings. Non-JSON runtime
+objects/functions/records/sets/lists/ratios/nonfinite floats and keyword-keyed objects
+fail before message lease/RPC/worker admission. Error paths identify :output-schema
+without retaining the original value. Native field names are explicitly mapped;
+`"output-schema"` and `"outputSchema"` string keys and the `:outputSchema` keyword alias
+remain unsupported.
+
+The installed0.162.0 field is a JSON Value without a narrower declared shape, and the
+pinned Rust8af7cfb setter accepts serde_json::Value. JSON compatibility is not JSON Schema
+semantic validation or a claim that a provider accepts every JSON value. The wrapper
+does not load a schema file, resolve references, infer an object type, insert defaults,
+compile Malli or validate the final answer automatically. Elixir5a886b5 exec output_schema
+is a file path emitted via --output-schema; it is a different transport contract.
+Native requested constraints and local answer checking stay distinct. The exact schema
+is retained in start-params; raw text completion remains raw text.
+
+Real fixture requests verify nested data, false/null/absence, model-option compatibility
+and sequential legacy reuse. Byte-counted exact1MiB request passes; excess fails without
+sending and releases the consumer/RPC waiter, allowing reuse. Close/snapshot during
+schema encoding remain responsive, with no turn request sent and the child stopped.
+Existing shared frame/encoding limits are unchanged. Core/public API/Malli pilot unchanged;
+no native structured-answer effectiveness claim or paid provider invocation this chunk.

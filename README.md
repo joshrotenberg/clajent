@@ -582,3 +582,7 @@ Managed internal Codex turns also accept optional model, effort and summary over
 Omission and explicit null remain distinct on the wire; retained start parameters are
 requested intent. See [managed parameter contracts](docs/CODEX-APP-SERVER.md) for domains
 and limits. The existing three-argument call and public core API remain available.
+
+Managed Codex turns accept `:output-schema` as literal JSON data, preserving null and
+boolean schema values. It uses the existing frame limits and retains requested intent;
+local final-answer validation remains a separate caller step.

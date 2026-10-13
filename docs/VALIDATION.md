@@ -1821,3 +1821,24 @@ narrow turn namespace refresh/pure null/effort/summary mapping passed; process m
 namespace not reloaded. Latest paid batch remains05:27Z, no repeat this chunk. Core/public
 API and optional Malli unchanged. Checkpoint/private push, branch native-turn-options
 active pending next outputSchema slice; no main merge. Docs/source bundle refreshed.
+
+
+## Managed turn outputSchema mapping — October 12, 2026
+
+Added literal JSON-compatible :output-schema -> outputSchema using existing JSON data
+predicate before lease/RPC/worker; preserve false/true/null/absence/nested string-keyed
+extension data and finite numbers, reject records/non-JSON/nonfinite/ratio/keyword keys
+with bounded errors. No schema-file load, coercion, automatic answer validator or native
+semantic/adoption claim. Pinned Rust Value setter versus Elixir exec file-path distinction
+and installed0.162.0 definition inspected read-only. Core/public API/Malli unchanged.
+
+Five new focused BB tests/73assertions pass, including byte-counted exact1MiB acceptance,
+oversize no-write/waiter+lease release/reuse, and close/snapshot during schema encoding
+without request transmission/stopped child. Real wire schema/false/null/absence/combined
+options/legacy reuse and unchanged plain answer prove request validation is separate from
+answer checking. Prior invalid-options case updated now the field is supported. Full
+JVM/BB each **428 tests / 8,933 assertions**, zero failures/errors; no observed failures.
+Existing JVM nREPL narrow turn refresh/pure false+null mapping passes without process
+reload. No paid batch/Due delegation/model comparison/independent provider review; latest
+native05:27Z unchanged. Verified checkpoint/private push on native-turn-options, milestone
+open/no main merge; docs/source ZIP refreshed, raw traces excluded. Next cwd/tier fields.

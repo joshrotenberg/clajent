@@ -14,7 +14,7 @@
                       {:effort ""} {:effort false} {:effort :high} {:effort "bad\u0000effort"}
                       {:summary "future"} {:summary false} {:summary :auto}
                       {:thread-id thread-id} {:threadId thread-id} {"model" "m"}
-                      {:input []} {:unknown nil} {:output-schema {}}])
+                      {:input []} {:unknown nil} {:output-schema {:type "object"}}])
 (deftest exact-presence-and-native-string-domain
   (let [base {"threadId" thread-id "input" [{"type" "text" "text" "literal λ"}]}]
     (is (= base (turn/params thread-id "literal λ")))

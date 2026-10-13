@@ -2,6 +2,7 @@
   "One managed text or queued turn per connection, with identity-gated completion evidence."
   (:require [clajent.internal.codex-connection :as connection]
             [clajent.internal.codex-id :as id]
+            [clajent.internal.data :as data]
             [clajent.internal.codex-queue :as queue]
             [clajent.internal.codex-approval :as approval]
             [clajent.internal.process :as process]
@@ -162,8 +163,8 @@
 
 
 (defn params
-  "Pure text turn/start mapping. Nullable model/effort/summary overrides retain
-  presence and exact spelling; native availability and sticky effects are unverified."
+  "Pure text turn/start mapping. Preserve nullable overrides and literal JSON
+  outputSchema; native setting effects and schema semantics remain server-owned."
   ([thread-id prompt] (params thread-id prompt {}))
   ([thread-id prompt options]
    (when-not (nonblank? prompt)
@@ -179,15 +180,16 @@
                      ;; Effort is model-advertised text, not a closed local enum.
                      :effort (or (nil? value) (and (string? value) (seq value) (not (str/includes? value "\u0000"))))
                      :summary (or (nil? value) (contains? #{"auto" "concise" "detailed" "none"} value))
+                     :output-schema (data/json-data? value)
                      (throw (ex-info "Unsupported turn/start option"
                                      {:kind :invalid-input :path [key] :reason :unsupported-option})))]
         (when-not valid?
           (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
-        (assoc wire (name key) value)))
+        (assoc wire (if (= key :output-schema) "outputSchema" (name key)) value)))
     {"threadId" thread-id "input" [{"type" "text" "text" prompt}]} options)))
 
 (defn start!
-  "Start one explicit text turn with optional nullable model/effort/summary.
+  "Start one explicit text turn with optional model/effort/summary/output-schema.
   Overrides may persist natively; retained start-params are intent, not adoption.
   Start acknowledgment is separate from terminal result; timed deref is wait-only."
   ([conn thread prompt]
