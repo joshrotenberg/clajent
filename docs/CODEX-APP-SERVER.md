@@ -694,3 +694,50 @@ config override, with no equivalent app-server transport. Shared JVM/BB fixtures
 policy/reviewer domains and thread compatibility, exact flags/null/omission/legacy wire,
 manual response separation, pending requests and root-terminal expiry. Core/public API,
 Malli pilot and approval control state machine remain unchanged.
+
+
+## Turn permissions profile and inline sandbox
+
+Managed text turn options accept nullable `:permissions` (native permissions) and
+`:sandbox-policy` (native sandboxPolicy). Profiles are literal NUL-free strings,
+including empty strings; the client does not look them up. Both fields preserve
+omission versus explicit null. The version-aligned handler rejects them together
+only when both are non-null; the client rejects this conflict before admission.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:sandbox-policy {"type" "workspaceWrite"
+                                    "writableRoots" ["/absolute/workspace"]
+                                    "networkAccess" false}
+                   :approval-policy "never"})
+```
+
+The supported string-keyed JSON object subset is:
+
+| type | Optional fields |
+|---|---|
+| dangerFullAccess | none |
+| readOnly | networkAccess boolean |
+| externalSandbox | networkAccess string restricted/enabled |
+| workspaceWrite | networkAccess, excludeSlashTmp, excludeTmpdirEnvVar booleans; writableRoots vector of absolute NUL-free strings |
+
+The type field is required. Preserve omitted fields, explicit false and empty roots;
+no defaults, key coercion, normalization or directory inspection/creation. Root checks
+are lexical host absolute-path checks, not canonicalization, existence checks or proof
+of the server's AbsolutePathBuf normalization. Records and malformed/unknown fields
+are rejected as a closed client-supported subset; the native schema does not declare
+all variant objects closed to extensions. Optional fields cannot be explicitly null.
+
+Both native settings apply to this and subsequent turns. Exact start-params retain
+requested intent, not effective permission grants, isolation or tool authorization.
+Thread-start sandbox enum strings and CLI --sandbox are distinct from this tagged
+turn object. Pinned Rust8af7cfb carries these fields through generic extras; Elixir5a886b5
+has CLI sandbox enums, with no app-server counterpart. The0.162.0
+[turn handler](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/app-server/src/request_processors/turn_processor.rs)
+checks non-null selection conflicts and loads named profiles on the server.
+
+JVM/BB synthetic children verify all variants and literal wire, current/legacy reuse,
+null/omission, indexed pre-admission errors, oversized frame lease/RPC release and
+close during encoding without writing/still stopping the child. No native permissions,
+filesystem/tool/model/auto-review activity was performed for this mapping. Existing
+core/public API, thread sandbox validation and Malli pilot remain unchanged.

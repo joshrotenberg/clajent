@@ -1883,3 +1883,19 @@ JVM nREPL narrow policy/thread/turn refresh/pure mappings passed without process
 No paid batch; latest native05:27Z unchanged. Verified checkpoint/private push on active
 native-turn-options, no main merge; docs/source ZIP refreshed. Next permissions/inline
 sandbox policy with explicit conflict/subset semantics.
+
+
+## Managed turn permission selections — checkpoint67
+
+Native0.162.0 release-tag turn_processor.rs confirms permissions/sandboxPolicy conflict
+only when both are non-null; generated tagged sandbox schema and pinned Rust/Elixir
+transport boundaries inspected. Pure local subset validation forwards exact JSON fields,
+no profile lookup, normalization/defaults or effective permission inference. Five new BB
+fixture tests/99assertions pass, including exact all-variant wire/current/legacy reuse,
+null/conflict/invalid pre-admission errors, oversize/no-write lease release/reuse and
+close during encoding/no-write/stopped child. One initial missing test delimiter fixed
+before focused execution. Existing JVM nREPL narrow policy/turn refresh/pure mapping
+passed without process reload. Full JVM/BB each **440 tests / 9,213 assertions**, zero
+failures/errors. No new paid/native parameter
+probe; latest paid remains2026-10-13T05:27Z. Direct caller review only; independent
+provider review remains unclaimed. Earlier native failures/coverage limits unchanged.

@@ -2168,7 +2168,7 @@ pending remaining stable fields, no main merge. Docs/reference/source ZIP refres
 raw traces excluded. Native parameter effectiveness and earlier runtime/approval/
 descendant/failure limits remain explicit.
 
-## Current checkpoint — October 12, 2026, sixty-sixth checkpoint
+## Completed checkpoint — October 12, 2026, sixty-sixth checkpoint
 
 On native-turn-options/prior006cc26, added nullable :approval-policy/:approvals-reviewer
 turn mappings to approvalPolicy/approvalsReviewer. Exact absent/null/named/granular policy
@@ -2201,24 +2201,53 @@ Verified checkpoint/private push on active native-turn-options; milestone open/n
 merge. Docs/reference/source ZIP refreshed, raw traces excluded. Earlier native limits/
 failure records and actual parameter effectiveness remain explicit.
 
+## Current checkpoint — October 12, 2026, sixty-seventh checkpoint
+
+On native-turn-options/prior60ba946, added nullable :permissions and :sandbox-policy
+turn mappings. Version-aligned0.162.0 turn handler checks both Rust Option fields
+is_some: local conflict requires both non-null, including empty profile selection;
+null/omission remains exact. Supported tagged JSON maps readOnly/dangerFullAccess/
+externalSandbox/workspaceWrite retain optional omission/false/empty roots with no
+coercion/defaults. Named profiles are NUL-free literal strings without local lookup;
+writableRoots are vectors of lexical host-absolute NUL-free strings, without path
+normalization/existence checks/creation or permission-grant inference. Closed policy
+subset rejects malformed/unknown fields/records; not an upstream extension prohibition.
+Shared policy namespace now hosts sandbox predicate; existing thread approval/sandbox
+contracts, public core and Malli unchanged.
+
+Read pinned Rust8af7cfb turn generic extras, Elixir5a886b5 CLI sandbox distinction and
+native release-tag turn source/schema. Source fetched only into ignored work scratch;
+reference checkouts unchanged. Due caller policy read; direct caller implementation/
+review, no Due delegation/findings/A/B/provider-independent review claimed. No paid,
+model/tool/auto-review execution. Latest native batch remains05:27Z.
+
+Initial focused test load found one missing closing test delimiter; corrected before
+execution. Five focused BB tests/99assertions pass: supported exact variants/null/conflict,
+invalid pre-admission values/aliases, actual child wire/current-option/legacy reuse,
+oversize policy/no write/lease+RPC release/reuse, responsive snapshot/close during encoding/
+no write/stopped child. Existing JVM nREPL narrow policy/turn refresh and pure sandbox/
+null profile mapping passed without process namespace reload. Full JVM/BB each
+**440 tests / 9,213 assertions**, zero failures/errors. No runtime test failures.
+
+Verified checkpoint/private push on active native-turn-options; milestone open/no main
+merge. Docs/reference/source ZIP refreshed with raw traces excluded. Mapping does not
+establish native permission effects; previous failure records/runtime/approval/descendant
+limits remain explicit.
+
 ## Next bounded checkpoint
 
-Add nullable :permissions named-profile intent and typed supported :sandbox-policy ->
-sandboxPolicy JSON object. Inspect version-aligned schema/handler and wrapper guides
-before defining conflicts: permissions and inline sandboxPolicy cannot both be selected;
-preserve absence versus nil and verify native non-null conflict semantics. Map exact
-NUL-free profile strings without local lookup; validate supported tagged policy variants
-readOnly/dangerFullAccess/externalSandbox/workspaceWrite with native fields and optional
-booleans, restricted/enabled external network enum, absolute writableRoots strings as
-local supported boundary. Preserve optional omission/false/empty arrays, no default
-insertion/coercion/normalization/directory creation or native permission-grant claim.
-Reject malformed/unknown policy fields locally as explicit supported subset, not a
-claim that native schema forbids all extensions. Fixture-test all variants/wire/null/
-conflicts/pre-admission errors/legacy-current compatibility and frame/close guards on
-JVM/BB; keep core/public/Malli unchanged. No paid/model/tool/auto-review activity for
-mapping. Native structured-answer validation and other turn fields/common contracts
-remain later bounded work; preserve ownership/state guards rather than inferring safety
-from a schema-valid request.
+Add nullable :disabled-plugin-ids -> disabledPluginIds supported vector of NUL-free
+strings, preserving absence/null/empty/exact ordered strings without lookup/coercion/
+deduplication. Native description replaces thread list, omission/null preserves it,
+[] clears; no observed plugin disabling claim. Inspect version-aligned handler/schema
+and pinned wrapper generic-extra versus exec plugin boundary. Also audit remaining
+stable fields before choosing the next slice: personality is deprecated and does not
+select style; context/metadata/lineage/toolOutput/collaboration/environment fields have
+separate semantics and must not be treated as generic strings. Fixture-test literal
+mapping/domains/wire/pre-admission rejection/current options/legacy/sequential omission
+and shared frame/closure limits on JVM/BB. Keep core/public/Malli unchanged; no paid
+probe needed for pure mapping. Design a later bounded native structured-answer probe
+with local returned-answer validation before claiming parameter effectiveness.
 
 ## Ordered backlog
 
