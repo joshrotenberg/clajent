@@ -2657,3 +2657,31 @@ branch unified-session-capabilities. Native prior failures/limitations retained,
 local tracking-ref/fetch issue remains preserved/unresolved; direct remote SHA validation/
 specific pushes used, no metadata deletion. Docs/source bundle156files refreshed excluding
 raw scratch; Actions quota unchanged. Application work awaits later user direction.
+
+
+## October 13 — static implemented-client capability contract
+
+Added a pure per-provider descriptor and `session/capabilities` over the immutable owned handle.
+Common implemented operations are separate from native-only steer/queue/callback reply surfaces,
+unsupported client interfaces and unexposed streaming/reference/adoption/toolOutput contracts.
+Codex experimental queue source0.162.0/explicit initialization and experimental text option guard
+remain intent boundaries, not negotiated availability or permission authority.
+
+Three default tests53assertions cover exact provider facts, fifteen closed shape/domain cases,
+bounded path-only diagnostics, unreadable synthetic native resources/no admission or snapshot
+access, invalid handles, and real synthetic owned sessions before/after stopped-child closure
+with experimental initialization both false and true. Focused BB3/53 passed. Full JVM/BB each
+**592 tests / 12,090 assertions**, optional Malli each **6 tests / 595 assertions** (separate)
+passed; capability compiled schema/explainer parity uses the same descriptor authority, no core
+Malli dependency or parallel native validator. Existing JVM nREPL narrow data/capability/common
+reload and pure descriptor/wrong-handle checks passed without process reload/resources.
+No executed test failures or provider/CLI/paid activity. One patch attempt failed its runner
+context match before changing files; corrected edit applied without partial mutation.
+
+Due policy read/direct caller work; independent provider review/A-B unperformed, no Due runtime
+finding or empirical review claim. Prior14:38Z JVM common pair remains latest paid batch and
+BB13:54Z retains the old diagnostic-path scope. Common native control-receipt delivery, updated
+BB observation path, full parameters/approvals/descendants remain separate. Duplicate local
+remote tracking-ref/fetch failure remains preserved/unrepaired; specific private pushes work.
+Capabilities milestone remains open for public API facade coherence. Source bundle158files
+refreshed excluding Git metadata/raw work; local tests remain gate while Actions quota exhausted.

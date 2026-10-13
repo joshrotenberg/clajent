@@ -457,3 +457,29 @@ observation-harness scope. Claude cleanup exit137 follows a successful root; the
 proves child stopped, without retained graceful/forced termination-stage evidence. Common native
 interrupt receipt delivery, universal capability/permission/descendant claims and public API
 promotion remain separate.
+
+
+## Implemented client capabilities
+
+`session/capabilities` returns a static closed descriptor from the opaque handle's immutable
+provider. It works after closure and does not read native connection state, inspect an executable,
+configuration or credentials, consume messages, negotiate features or change experimental opt-in.
+Its source is `:implemented-client-contract` and surface remains `:internal`. An implemented
+operation still requires its ordinary native ownership/state/admission checks when invoked.
+
+```clojure
+(get-in (managed/capabilities handle) [:native-only :queue :requires])
+;; Codex => :initialize-experimental-api-true
+```
+
+Both transports implement common opening, closing, session/turn snapshots, text planning/start,
+original native signals, bounded root/receipt waits, one side-observation poll and native interrupt.
+Codex steering and command-approval replies are native-only; queue add/list/update/delete/reorder/
+selected start are native-only, require explicit experimental initialization and retain the audited
+0.162.0 source boundary. That version is source evidence, not an installed-version check or future
+server compatibility guarantee. Experimental text options also retain the native opt-in guard.
+Claude's tool-permission replies are native-only; its text API has no per-turn options container.
+The unsupported table describes this client's missing native interfaces, not universal provider
+inability. Root streaming, serialized references, automatic turn adoption and alternate toolOutput
+remain unexposed. This descriptor proves no provider entitlement, model support, current readiness,
+permission/delegation grant, completion or billing fact. Public facade promotion remains separate.

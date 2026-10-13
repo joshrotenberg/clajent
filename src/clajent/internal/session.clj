@@ -2,6 +2,7 @@
   "Internal owned sessions and native turn operations; no serialized public reference."
   (:require [clajent.internal.session-request :as request]
             [clajent.internal.session-data :as data]
+            [clajent.internal.session-capabilities :as capabilities]
             [clajent.internal.turn-request :as turn-request]
             [clajent.internal.codex-experimental :as experimental]
             [clajent.internal.codex-turn :as codex-turn]
@@ -116,6 +117,12 @@
       :else {:status :known :kind (case provider :claude :session :codex :thread)
              :id native-id :connection-id (:connection-id @(:state connection))
              :source (case provider :claude :managed-init :codex :thread-start)})))
+
+(defn capabilities
+  "Static implemented client contract. No server negotiation, state read or grant."
+  [handle]
+  (owned-handle! handle)
+  (capabilities/descriptor (:provider (.-plan ^OwnedSession handle))))
 
 (defn snapshot
   "Current bounded native managed state, not queued-frame consumption or durable

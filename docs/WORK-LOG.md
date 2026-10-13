@@ -3388,7 +3388,7 @@ checkpoint/private push; duplicate local remote ref/fetch issue still preserved/
 specific pushes work. Native limits/prior failures retained, docs/source bundle155files refreshed,
 raw scratch excluded and Actions quota unchanged. App work awaits user's later direction.
 
-## Current checkpoint — October 13, 2026, ninety-sixth checkpoint
+## Checkpoint — October 13, 2026, ninety-sixth checkpoint
 
 On unified-session-events/prior1201dfe, added read-only common turn-snapshot over original
 OwnedTurn/native operation under native connection lock. Bounded local native phase/240-unit
@@ -3459,24 +3459,54 @@ preserved/unrepaired, no fetch attempted. Latest paid batch14:38Z/new JVM pair t
 Claude post-root cleanup exit137 retained without graceful-termination claim. Public/core
 and native API scopes remain distinct; no application or unrelated delegation work.
 
+## Current checkpoint — October 13, 2026, ninety-seventh checkpoint
+
+On unified-session-capabilities/base89fb954, added internal session-capabilities descriptor and
+session/capabilities. Static immutable provider selection needs no native state read/lock, binary/
+config/credential lookup, lease/message poll/RPC/write/worker or experimental capability mutation.
+Works identically for owned closed sessions; implementation is not current admission, provider
+entitlement/model support, readiness/grant/delegation authorization or terminal proof.
+
+Common functions explicitly implemented; Codex steering/command approval and experimental queue
+operations are native-only, queue source0.162.0/exact initialization opt-in explicit. Claude tool
+permission reply native-only, per-turn options container unsupported. Unsupported client native
+interfaces do not claim universal provider inability. Root stream/serialized refs/automatic turn
+adoption/alternate toolOutput remain unexposed; native text option validation and opt-in unchanged.
+One recursive closed-literal descriptor authority generates checker/optional Malli shape with
+provider-specific exact leaves; diagnostics bounded paths/reasons without offending values.
+
+Three new default tests53assertions/fifteen shape cases cover provider distinctions, modified or
+extra fact rejection, unreadable native resources and denied snapshot/admission, invalid handle,
+real synthetic before/after stopped owned child and both Codex opt-in states. FocusedBB3/53,
+full JVM/BB each592tests/12090assertions and optional Malli each6tests/595assertions pass. Narrow
+existing JVM nREPL data/capability/common reload/pure descriptor/gate/wrong handle checks pass
+without process namespace reload/resources. No executed test failures. Initial patch context
+mismatch made no changes; corrected edit applied. No paid/provider CLI probe or live repeat.
+
+Due caller policy read/direct work, no runtime/worker/A-B/independent review or empirical finding
+claim; review unperformed. Latest native14:38Z JVM pair/basic roots+observation+snapshot remains
+separate from common live control-receipt proof and BB13:54Z old diagnostics. Prior unexplained
+one-shot failure/incorrect idle-selected assumption and coverage limits retained. Duplicate local
+tracking-ref/fetch issue preserved/unrepaired; specific private push only, no metadata deletion.
+Checkpoint committed/pushed on active milestone branch; main remains89fb954, public core/native
+APIs unchanged. Source bundle158files/docs refreshed, raw work excluded. Actions quota unchanged.
+
 ## Next bounded checkpoint
 
-Begin unified-session-capabilities with one pure implemented-client capability/operation
-contract descriptor for each common provider transport. Inspect common/native API surfaces
-and previous native gates before defining labels. Separate implemented common opening/text/
-wait/snapshot/observation/interrupt/close surface from native-only steer/queue/permission replies
-and unexposed root-stream/public references. Capabilities describe this client contract, never
-server entitlement/model/permission/delegation grant, negotiated readiness or current turn
-admission. Do not inspect credentials/config/files/binary or auto-enable experimental features.
-Keep queue opt-in/source-version/native-only boundaries explicit and Claude versus Codex native
-semantics distinct. Shared closed plain descriptors/checker/optional Malli shape parity;
-fixture-test provider-specific exact facts/unsupported or unexposed distinctions/invalid handle/
-no launch-read-write-consumption-state changes JVM/BB. Public namespace promotion after explicit
-operation/capability coherence, not application work yet. No paid repeat needed for this pure
-slice; latest requested JVM pair14:38Z/basic observation+snapshot only, common live interrupt
-receipts/updated BB path/full parameters/descendants remain separate. No unchanged common
-repeat before15:38Z. Keep prior failures and preserved ref issue; Due remains source reference
-unless separately scoped delegation.
+Add a thin public clajent.session facade for the coherent owned common operations, preserving
+exact native delegation/arity, explicit setup/root/poll/control/cleanup waits and opaque handle
+ownership. Do not wrap public one-shot core or invent IDs/defaults/retries/timeouts/capabilities.
+Document pure opening review through current planner separately, native signals as explicit raw
+provider promises, and static capability descriptors as implemented internal/common surfaces;
+update surface marker deliberately with the public promotion, not incidental server negotiation.
+Verify exports/signatures/function behavior from the public namespace for both real synthetic
+providers, invalid no-launch/no-write paths and old public one-shot compatibility JVM/BB; keep
+native-only steer/queues/callback replies unpromoted. Optional Malli/checker parity remains shape
+only; no new dependency. No paid baseline repeat needed; common native interruption receipts/
+updated BB observation path remain separate bounded probes. Merge this coherent capability/public
+facade milestone after local green checks and explicit contract review; independent Due review
+unperformed unless separately scoped. Application work waits user direction. Preserve prior
+failures/native limits/local ref issue and latest14:38Z paid batch/no unchanged common before15:38Z.
 
 ## Ordered backlog
 

@@ -45,6 +45,13 @@
                 (if-let [spec (get variants (:status value))]
                   ((:problem spec) value)
                   {:path [:status] :reason :invalid-value})))})
+(defn literal-contract
+  "Closed plain map descriptors with exact literal leaves; no runtime state checks."
+  [descriptor]
+  (if (plain-map? descriptor)
+    (shape (mapv (fn [[k v]] [k true (literal-contract v)])
+                 (sort-by (comp str key) descriptor)))
+    (enum descriptor)))
 (defn checker
   "Spec-compatible nil-pass checker; first bounded path/reason, no original values."
   [spec]

@@ -175,3 +175,11 @@ realization are not collapsed into completion proof. Twenty shape cases support 
 Malli/checker parity without revalidating provider causality/admission. Optional suite now
 5tests/550assertions each runtime, separate from589tests/12037default assertions. No production
 Malli dependency/resource serialization or normalized cross-provider accounting contract.
+
+
+The capability descriptor uses `session-data/literal-contract`: recursively closed plain maps
+and exact literal leaves produce the Spec-compatible bounded checker and optional Malli schema
+from one static authority. Provider variants reject transport/status/opt-in/version substitution
+and extra keys, with no raw offending value in diagnostics. Fifteen cases prove compiled shape/
+explainer parity, not negotiated server support. Optional suite6tests/595assertions; default
+592tests/12090assertions per runtime. No production dependency or new native validation layer.
