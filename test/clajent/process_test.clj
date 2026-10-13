@@ -1,0 +1,1037 @@
+(ns clajent.process-test
+  (:require [clojure.test :refer :all]
+            [clojure.data.json :as json]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clajent.core :as core]
+            [clajent.claude :as claude]
+            [clajent.codex :as codex]
+            [clajent.internal.artifact :as artifact]
+            [clajent.internal.jsonl :as jsonl]
+            [clajent.internal.evidence :as evidence])
+  (:import (java.nio.file Files)
+           (java.lang ProcessHandle)
+           (java.nio.file.attribute FileAttribute)))
+
+(def fixture-binary (.getCanonicalPath (io/file "test/fixtures/provider.py")))
+(def codex-session-id "c5bcce9c-3562-4d6f-b665-447d9b410333")
+
+(defn fixture! [settings]
+  (let [dir (.toFile (Files/createTempDirectory "clajent-fixture-" (make-array FileAttribute 0)))]
+    (spit (io/file dir "fixture.json") (json/write-str settings))
+    (.setExecutable (io/file fixture-binary) true)
+    (.getCanonicalPath dir)))
+
+(defn delete! [dir]
+  (doseq [file (reverse (file-seq (io/file dir)))] (.delete ^java.io.File file)))
+
+(defmacro with-fixture [[binding settings] & body]
+  `(let [~binding (fixture! ~settings)]
+     (try ~@body (finally (delete! ~binding)))))
+
+(defn request [provider cwd]
+  {:provider provider :cwd cwd :prompt "--leading-flag\nUnicode: λ café 🦀\nsecond line"})
+
+(defn execute [provider cwd & [opts]]
+  (core/run! (request provider cwd) (merge {:binary fixture-binary} opts)))
+
+(defn wait-ready! [cwd]
+  (loop [n 0]
+    (cond (.exists (io/file cwd "ready")) true
+          (> n 300) (throw (ex-info "Fixture failed to become ready" {:cwd cwd}))
+          :else (do (Thread/sleep 10) (recur (inc n))))))
+
+(defn fixture-alive? [cwd]
+  (let [pid (Long/parseLong (slurp (io/file cwd "pid")))
+        handle (.orElse (ProcessHandle/of pid) nil)]
+    (boolean (and handle (.isAlive ^ProcessHandle handle)))))
+
+(defn wait-file! [cwd name]
+  (loop [n 0]
+    (cond (.exists (io/file cwd name)) true
+          (> n 300) (throw (ex-info "Fixture file did not appear" {:cwd cwd :file name}))
+          :else (do (Thread/sleep 5) (recur (inc n))))))
+
+(deftest normal-termination-allows-cleanup-and-exposes-stopping-facts
+  (doseq [provider [:claude :codex] stop [:cancelled :timed-out]]
+    (with-fixture [cwd {"mode" "termination-handled"}]
+      (let [req (cond-> (request provider cwd) (= stop :timed-out) (assoc :timeout-ms 500))
+            handle (core/start! req {:binary fixture-binary})]
+        (try
+          (wait-ready! cwd)
+          (let [before (core/snapshot handle)]
+            (is (= :running (:status before)))
+            (is (= :running (get-in before [:process :phase])))
+            (is (true? (get-in before [:process :alive?])))
+            (is (= (Long/parseLong (slurp (io/file cwd "pid")))
+                   (get-in before [:process :pid])))
+            (Thread/sleep 20)
+            (is (< (:elapsed-ms before) (:elapsed-ms (core/snapshot handle)))))
+          (when (= stop :cancelled) (is (true? (core/cancel! handle))))
+          (wait-file! cwd "termination-seen")
+          (let [stopping (core/snapshot handle)]
+            (is (= :stopping (:status stopping)))
+            (is (= :stopping (get-in stopping [:process :phase])))
+            (is (= stop (get-in stopping [:process :stop-reason])))
+            (is (false? (core/cancel! handle)))
+            (is (= ::pending (deref handle 10 ::pending))))
+          (spit (io/file cwd "cleanup-release") "")
+          (let [result (deref handle 2500 ::stuck)
+                final-snapshot (core/snapshot handle)
+                facts (get-in result [:native :process])]
+            (is (= stop (:status result)) (pr-str result))
+            (is (.exists (io/file cwd "cleanup-complete")))
+            (is (= :exited-after-terminate (:termination facts)))
+            (is (= 500 (:grace-ms facts)))
+            (is (= 0 (:exit-code facts)))
+            (is (= :exited (:phase facts)))
+            (is (false? (:alive? facts)))
+            (is (false? (fixture-alive? cwd)))
+            (is (= facts (:process final-snapshot)))
+            (is (= (:duration-ms result) (:elapsed-ms final-snapshot)))
+            (Thread/sleep 20)
+            (is (= final-snapshot (core/snapshot handle))))
+          (finally
+            (spit (io/file cwd "cleanup-release") "")
+            (core/cancel! handle)
+            (deref handle 5000 nil)))))))
+
+(deftest ignored-normal-termination-escalates-within-a-bound
+  (doseq [provider [:claude :codex] stop [:cancelled :timed-out]]
+    (with-fixture [cwd {"mode" "termination-ignored"}]
+      (let [req (cond-> (request provider cwd) (= stop :timed-out) (assoc :timeout-ms 250))
+            handle (core/start! req {:binary fixture-binary})]
+        (try
+          (wait-ready! cwd)
+          (when (= stop :cancelled) (is (true? (core/cancel! handle))))
+          (let [result (deref handle 2500 ::stuck)
+                facts (get-in result [:native :process])]
+            (is (= stop (:status result)) (pr-str result))
+            (is (= stop (:stop-reason facts)))
+            (is (= :forced (:termination facts)))
+            (is (= 500 (:grace-ms facts)))
+            (is (integer? (:exit-code facts)))
+            (is (not= 0 (:exit-code facts)))
+            (is (false? (:alive? facts)))
+            (is (false? (fixture-alive? cwd)))
+            (is (<= (+ 500 (if (= stop :timed-out) 250 0)) (:duration-ms result)))
+            (is (= facts (:process (core/snapshot handle))))
+            (is (false? (core/cancel! handle))))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest process-visibility-for-natural-exit-and-launch-failure
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {}]
+      (let [handle (core/start! (request provider cwd) {:binary fixture-binary})
+            result @handle
+            facts (get-in result [:native :process])]
+        (is (= :completed (:status result)))
+        (is (pos-int? (:pid facts)))
+        (is (= :exited (:phase facts)))
+        (is (= 0 (:exit-code facts)))
+        (is (false? (:alive? facts)))
+        (is (not (contains? facts :termination)))
+        (is (= facts (:process (core/snapshot handle))))))
+    (with-fixture [cwd {}]
+      (let [handle (core/start! (request provider cwd) {:binary (str cwd "/absent-provider")})
+            result @handle
+            facts (get-in result [:native :process])
+            final-snapshot (core/snapshot handle)]
+        (is (= :failed (:status result)))
+        (is (= :executable (get-in result [:error :kind])))
+        (is (nil? (:pid facts)))
+        (is (= :not-started (:phase facts)))
+        (is (false? (:alive? facts)))
+        (is (= facts (:process final-snapshot)))
+        (Thread/sleep 20)
+        (is (= final-snapshot (core/snapshot handle)))))))
+
+(deftest fatal-json-failure-stops-a-gated-child-and-freezes-stream-evidence
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {"mode" "malformed-gated"}]
+      (let [events (atom [])
+            handle (core/start! (request provider cwd)
+                                {:binary fixture-binary :on-event #(swap! events conj %)})]
+        (try
+          (let [result (deref handle 2500 ::stuck)
+                final-snapshot (core/snapshot handle)]
+            (is (map? result) (pr-str result))
+            (is (= :failed (:status result)))
+            (is (= :protocol (get-in result [:error :kind])))
+            (is (= :stdout (get-in result [:error :stream])))
+            (is (= "{invalid json" (get-in result [:error :invalid-line])))
+            (is (= (:error result) (get-in result [:native :process-error])))
+            (is (= "Narration, not the final answer" (:text result)))
+            (is (= (if (= provider :codex) codex-session-id "synthetic-session")
+                   (get-in result [:session :id])))
+            (is (nil? (get-in result [:native :terminal])))
+            (is (= 3 (get-in result [:native :event-count])))
+            (is (<= (count @events) 3))
+            (is (every? #(not= :turn/completed (:type %)) @events))
+            (let [facts (get-in result [:native :observer])]
+              (is (= 3 (+ (:started-count facts) (:discarded-count facts)
+                          (:overflow-count facts)))))
+            (is (integer? (get-in result [:native :exit-code])))
+            (is (false? (fixture-alive? cwd)))
+            (is (false? (core/cancel! handle)))
+            (Thread/sleep 50)
+            (is (= final-snapshot (core/snapshot handle)))
+            (is (= result @handle)))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest broken-stdin-signals-failure-before-child-exit
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {"mode" "broken-stdin-gated"}]
+      (let [handle (core/start! (assoc (request provider cwd) :prompt (apply str (repeat 1048576 "x")))
+                                {:binary fixture-binary})]
+        (try
+          (let [result (deref handle 2500 ::stuck)]
+            (is (= :failed (:status result)) (pr-str result))
+            (is (= :transport (get-in result [:error :kind])))
+            (is (= :stdin (get-in result [:error :stream])))
+            (is (= (:error result) (get-in result [:native :process-error])))
+            (is (integer? (get-in result [:native :exit-code])))
+            (is (false? (fixture-alive? cwd))))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest oversized-stdout-frames-fail-before-delimiter-or-child-exit
+  (doseq [provider [:claude :codex] ending ["\n" ""]]
+    (with-fixture [cwd {"mode" "frame-oversized-gated"
+                        "frame_size" (inc jsonl/frame-limit-bytes) "frame_ending" ending}]
+      (let [handle (core/start! (request provider cwd) {:binary fixture-binary})]
+        (try
+          (let [result (deref handle 5000 ::stuck)
+                error (:error result)
+                frozen (core/snapshot handle)]
+            (is (= :failed (:status result)) (pr-str result))
+            (is (= :output-limit (:kind error)))
+            (is (= :frame-too-large (:reason error)))
+            (is (= :stdout (:stream error)))
+            (is (= jsonl/frame-limit-bytes (:limit-bytes error)))
+            (is (= (inc jsonl/frame-limit-bytes) (:observed-bytes error)))
+            (is (= error (get-in result [:native :process-error])))
+            (is (not (contains? error :invalid-line)))
+            (is (< (count (pr-str error)) 400))
+            (is (= "Narration, not the final answer" (:text result)))
+            (is (= (if (= provider :codex) codex-session-id "synthetic-session")
+                   (get-in result [:session :id])))
+            (is (= 3 (get-in result [:native :event-count])))
+            (is (nil? (get-in result [:native :terminal])))
+            (is (integer? (get-in result [:native :exit-code])))
+            (is (false? (fixture-alive? cwd)))
+            (is (false? (core/cancel! handle)))
+            (Thread/sleep 20)
+            (is (= frozen (core/snapshot handle)))
+            (is (= result @handle)))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest exact-byte-boundary-frames-remain-valid-for-both-providers
+  (doseq [provider [:claude :codex] size [(dec jsonl/frame-limit-bytes) jsonl/frame-limit-bytes]]
+    (with-fixture [cwd {"mode" "frame-sized" "frame_size" size
+                        "frame_fill" "λ" "frame_ending" "\r\n"}]
+      (let [handle (core/start! (request provider cwd) {:binary fixture-binary})]
+        (try
+          (let [result (deref handle 10000 ::stuck)]
+            (is (= :completed (:status result)) (pr-str result))
+            (is (= "Terminal answer" (:text result)))
+            (is (= 5 (get-in result [:native :event-count])))
+            (is (= 0 (get-in result [:native :exit-code])))
+            (is (false? (fixture-alive? cwd))))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest reader-setup-failures-signal-the-live-supervisor
+  (doseq [provider [:claude :codex] stream [:stdout :stderr]]
+    (with-fixture [cwd {"mode" "gated"}]
+      (let [original-reader io/reader
+            original-input io/input-stream
+            prefix (str "clajent-" (name stream) "-")
+            wrap (fn [f]
+                   (fn [& args]
+                     (if (.startsWith (.getName (Thread/currentThread)) prefix)
+                       (do (wait-ready! cwd)
+                           (throw (java.io.IOException. "injected-reader-failure")))
+                       (apply f args))))]
+        (with-redefs [io/reader (wrap original-reader)
+                      io/input-stream (wrap original-input)]
+          (let [handle (core/start! (request provider cwd) {:binary fixture-binary})]
+            (try
+              (let [result (deref handle 2500 ::stuck)]
+                (is (= :failed (:status result)) (pr-str result))
+                (is (= :transport (get-in result [:error :kind])))
+                (is (= stream (get-in result [:error :stream])))
+                (is (= "injected-reader-failure" (get-in result [:error :message])))
+                (is (= (:error result) (get-in result [:native :process-error])))
+                (is (false? (fixture-alive? cwd))))
+              (finally (core/cancel! handle) (deref handle 5000 nil)))))))))
+
+(defn invoke-codex [mode req]
+  (let [host {:binary fixture-binary}]
+    (case mode
+      :native (codex/exec! (cond-> (merge (dissoc req :provider :session :provider-options)
+                                        (:provider-options req))
+                            (:session req) (assoc :resume (get-in req [:session :id]))) host)
+      :sync (core/run! req host)
+      :async (let [handle (core/start! req host)]
+               (try
+                 (let [result (deref handle 5000 ::stuck)]
+                   (is (map? result) (pr-str result))
+                   (is (= (:status result) (:status (core/snapshot handle))))
+                   (is (= (:session result) (:session (core/snapshot handle))))
+                   result)
+                 (finally (core/cancel! handle)))))))
+
+(defn assert-artifact-cleaned! [cwd]
+  (let [path (get (json/read-str (slurp (io/file cwd "artifact-info.json"))) "path")]
+    (is (not (.exists (io/file path))))
+    (is (not (.exists (.getParentFile (io/file path)))))))
+
+(deftest codex-answer-artifact-byte-boundaries-across-facades
+  (doseq [mode [:native :sync :async] structured? [false true]
+          size [(dec artifact/last-message-limit-bytes) artifact/last-message-limit-bytes]]
+    (with-fixture [cwd {"artifact_size" size "artifact_structured" structured?}]
+      (let [req (cond-> (request :codex cwd) structured? (assoc :output-schema {"type" "string"}))
+            result (invoke-codex mode req)
+            native (if (= mode :native) result (:native result))
+            raw (:last-message native)]
+        (is (= :completed (:status result)) (:error result))
+        (is (= size (alength (.getBytes ^String raw "UTF-8"))))
+        (is (= codex-session-id (if (= mode :native) (:thread-id result) (get-in result [:session :id]))))
+        (is (= "turn.completed" (get-in native [:terminal "type"])))
+        (is (= 0 (:exit-code native)))
+        (when (and structured? (not= mode :native))
+          (is (string? (:data result)))
+          (is (= (- size 2) (alength (.getBytes ^String (:data result) "UTF-8")))))
+        (when (not= mode :native) (is (= raw (:text result))))
+        (assert-artifact-cleaned! cwd)))))
+
+(deftest oversized-codex-answer-artifacts-fail-with-terminal-evidence
+  (doseq [mode [:native :sync :async] structured? [false true]]
+    (with-fixture [cwd {"artifact_size" (inc artifact/last-message-limit-bytes)
+                        "artifact_structured" structured?}]
+      (let [req (cond-> (request :codex cwd) structured? (assoc :output-schema {"type" "string"}))
+            result (invoke-codex mode req)
+            native (if (= mode :native) result (:native result))
+            error (:error result)]
+        (is (= :failed (:status result)))
+        (is (= :output-limit (:kind error)))
+        (is (= :artifact-too-large (:reason error)))
+        (is (= :last-message (:artifact error)))
+        (is (= artifact/last-message-limit-bytes (:limit-bytes error)))
+        (is (= (inc artifact/last-message-limit-bytes) (:observed-bytes error)))
+        (is (< (count (pr-str error)) 400))
+        (is (= error (:process-error native)))
+        (is (= "turn.completed" (get-in native [:terminal "type"])))
+        (is (= codex-session-id (if (= mode :native) (:thread-id result) (get-in result [:session :id]))))
+        (is (= 0 (:exit-code native)))
+        (is (nil? (:last-message native)))
+        (is (= "Narration, not the final answer" (:partial-text native)))
+        (when (not= mode :native) (is (= (:partial-text native) (:text result))))
+        (is (not (contains? result :data)))
+        (is (false? (fixture-alive? cwd)))
+        (assert-artifact-cleaned! cwd)))))
+
+(deftest codex-answer-file-symlink-is-not-read-or-followed-during-cleanup
+  (with-fixture [outside {}]
+    (let [target (io/file outside "keep.txt")]
+      (spit target "outside answer must not be read")
+      (with-fixture [cwd {"mode" "symlink-file" "outside_file" (.getCanonicalPath target)}]
+        (let [result (execute :codex cwd)]
+          (is (= :failed (:status result)))
+          (is (= :protocol (get-in result [:error :kind])))
+          (is (nil? (get-in result [:native :last-message])))
+          (is (not= "outside answer must not be read" (:text result)))
+          (is (= "outside answer must not be read" (slurp target)))
+          (assert-artifact-cleaned! cwd))))))
+
+(deftest codex-session-names-are-rejected-before-process-launch
+  (doseq [mode [:native :sync :async]]
+    (with-fixture [cwd {}]
+      (let [req (assoc (request :codex cwd)
+                       :session {:provider :codex :id "missing-thread-name"})
+            error (try (invoke-codex mode req) nil
+                       (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+        (is (= :invalid-input (:kind error)))
+        (is (= [:session :id] (:path error)))
+        (is (= :exact-session-required (:reason error)))
+        (is (not (.exists (io/file cwd "seen.json"))))))))
+
+(deftest codex-can-resume-the-observed-fresh-identity
+  (doseq [mode [:native :sync :async]]
+    (with-fixture [cwd {}]
+      (let [fresh (invoke-codex mode (request :codex cwd))
+            observed (if (= mode :native) (:thread-id fresh) (get-in fresh [:session :id]))
+            requested (.toUpperCase ^String observed java.util.Locale/ROOT)
+            resumed (invoke-codex mode (assoc (request :codex cwd)
+                                              :session {:provider :codex :id requested}))
+            seen (json/read-str (slurp (io/file cwd "seen.json")))]
+        (is (= :completed (:status fresh)))
+        (is (= :completed (:status resumed)) (pr-str resumed))
+        (is (= codex-session-id observed))
+        (is (= observed (if (= mode :native) (:thread-id resumed) (get-in resumed [:session :id]))))
+        (is (= ["exec" "resume"] (subvec (get seen "argv") 0 2)))
+        (is (= [requested "-"] (vec (take-last 2 (get seen "argv")))))))))
+
+(deftest codex-continuation-must-report-the-requested-identity
+  (doseq [mode [:native :sync :async]
+          [settings observed reason]
+          [[{"session" "72b5dc77-10a0-493c-b1e4-7786c25a8ff8"}
+            "72b5dc77-10a0-493c-b1e4-7786c25a8ff8" :session-mismatch]
+           [{"omit_session_start" true} nil :missing-session]]]
+    (with-fixture [cwd settings]
+      (let [result (invoke-codex mode (assoc (request :codex cwd)
+                                            :session {:provider :codex :id codex-session-id}))
+            native (if (= mode :native) result (:native result))]
+        (is (= :failed (:status result)) (pr-str result))
+        (is (= :protocol (get-in result [:error :kind])))
+        (is (= reason (get-in result [:error :reason])))
+        (is (= codex-session-id (get-in result [:error :expected-session-id])))
+        (is (= observed (get-in result [:error :observed-session-id])))
+        (is (= observed (if (= mode :native) (:thread-id result) (get-in result [:session :id]))))
+        (is (= reason (get-in native [:session-error :reason])))
+        (is (= "turn.completed" (get-in native [:terminal "type"])))
+        (is (= "Terminal answer" (:last-message native)))
+        (when (not= mode :native)
+          (is (= "Terminal answer" (:text result))))))))
+
+(deftest codex-reasoning-and-search-settings-reach-fresh-and-resumed-processes
+  (doseq [mode [:native :sync :async] resume? [false true]]
+    (with-fixture [cwd {}]
+      (let [options {:reasoning-effort "custom/λ🦀\n\"quoted\"\u007f"
+                     :reasoning-summary "none" :verbosity "low" :web-search "disabled"
+                     :sandbox "read-only" :approval-policy "never"
+                     :enabled-features ["web_search_request"]}
+            req (cond-> (assoc (request :codex cwd) :provider-options options)
+                  resume? (assoc :session {:provider :codex :id codex-session-id}))
+            result (invoke-codex mode req)
+            seen (json/read-str (slurp (io/file cwd "seen.json")))
+            args (get seen "argv")
+            config (into [] (keep (fn [[flag value]] (when (= "-c" flag) value)))
+                         (partition 2 1 args))]
+        (is (= :completed (:status result)) (pr-str result))
+        (is (= ["sandbox_mode=\"read-only\"" "approval_policy=\"never\""
+                "model_reasoning_effort=\"custom/λ🦀\\n\\\"quoted\\\"\\u007f\""
+                "model_reasoning_summary=\"none\"" "model_verbosity=\"low\""
+                "web_search=\"disabled\""] config))
+        (is (some #{["--enable" "web_search_request"]} (map vec (partition 2 1 args))))
+        (is (= (:prompt req) (get seen "stdin")))
+        (is (= (if resume? ["exec" "resume"] ["exec"])
+               (subvec args 0 (if resume? 2 1))))))))
+
+(deftest malformed-codex-config-settings-fail-before-spawn
+  (doseq [mode [:native :sync :async]
+          options [{:reasoning-effort nil} {:reasoning-summary "verbose"}
+                   {:verbosity :low} {:web-search false}]]
+    (with-fixture [cwd {}]
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (invoke-codex mode (assoc (request :codex cwd) :provider-options options))))
+      (is (not (.exists (io/file cwd "seen.json")))))))
+
+(deftest codex-parent-options-reach-fresh-and-resumed-processes
+  (doseq [mode [:native :sync :async] resume? [false true]]
+    (with-fixture [cwd {}]
+      (let [options {:profile "--fixture" :oss true :local-provider "custom/λ provider"
+                     :add-dirs ["--writable dir" "relative,dir" "/not-read-by-planning/🦀"]
+                     :color "never" :sandbox "read-only" :approval-policy "never"
+                     :images ["image.png"]}
+            req (cond-> (assoc (request :codex cwd) :provider-options options)
+                  resume? (assoc :session {:provider :codex :id codex-session-id}))
+            result (invoke-codex mode req)
+            seen (json/read-str (slurp (io/file cwd "seen.json")))
+            args (get seen "argv")
+            prefix (cond-> ["exec" "--profile=--fixture" "--oss"
+                            "--local-provider" "custom/λ provider"
+                            "--add-dir=--writable dir" "--add-dir" "relative,dir"
+                            "--add-dir" "/not-read-by-planning/🦀" "--color" "never"]
+                     resume? (conj "resume"))]
+        (is (= :completed (:status result)) (pr-str result))
+        (is (= prefix (subvec args 0 (count prefix))))
+        (is (= "--json" (nth args (count prefix))))
+        (is (= (if resume? ["--" codex-session-id "-"] ["--" "-"])
+               (vec (take-last (if resume? 3 2) args))))
+        (is (= cwd (get seen "cwd")))
+        (is (= (:prompt req) (get seen "stdin")))
+        (is (= codex-session-id
+               (if (= mode :native) (:thread-id result) (get-in result [:session :id]))))))))
+
+(deftest ignored-codex-parent-options-are-rejected-before-spawn
+  (doseq [mode [:native :sync :async]
+          options [{:local-provider "ollama"}
+                   {:local-provider "custom" :oss false}
+                   {:profile "work" :ignore-user-config true}]]
+    (with-fixture [cwd {}]
+      (let [error (try (invoke-codex mode (assoc (request :codex cwd)
+                                               :provider-options options))
+                       nil
+                       (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+        (is (= :unsupported-configuration (:kind error)))
+        (is (= :conflicting-option (:reason error)))
+        (is (not (.exists (io/file cwd "seen.json"))))))))
+
+(deftest codex-approval-controls-preserve-native-and-common-process-parity
+  (doseq [mode [:native :sync :async] resume? [false true]
+          [options automatic? config]
+          [[{:full-auto true} false ["sandbox_mode=\"workspace-write\""]]
+           [{:approve-for-me true} true []]
+           [{:approve-for-me true :full-auto true :approval-policy "on-request"}
+            true ["sandbox_mode=\"workspace-write\"" "approval_policy=\"on-request\""]]]]
+    (with-fixture [cwd {}]
+      (let [req (cond-> (assoc (request :codex cwd) :provider-options options)
+                  resume? (assoc :session {:provider :codex :id codex-session-id}))
+            result (invoke-codex mode req)
+            seen (json/read-str (slurp (io/file cwd "seen.json")))
+            args (get seen "argv")
+            prefix (cond-> ["exec"] automatic? (conj "--approve-for-me")
+                                         resume? (conj "resume"))]
+        (is (= :completed (:status result)) (pr-str result))
+        (is (= prefix (subvec args 0 (count prefix))))
+        (is (= config (into [] (keep (fn [[flag value]] (when (= "-c" flag) value)))
+                             (partition 2 1 args))))
+        (is (not-any? #{"--full-auto" "--sandbox"} args))
+        (is (= (:prompt req) (get seen "stdin")))
+        (is (= codex-session-id
+               (if (= mode :native) (:thread-id result) (get-in result [:session :id]))))))))
+
+(deftest contradictory-codex-approval-modes-fail-before-launch
+  (doseq [mode [:native :sync :async] resume? [false true]
+          options [{:full-auto true :sandbox "read-only"}
+                   {:approve-for-me true :approval-policy "never"}
+                   {:approve-for-me true :dangerously-bypass-approvals-and-sandbox true}]]
+    (with-fixture [cwd {}]
+      (let [req (cond-> (assoc (request :codex cwd) :provider-options options)
+                  resume? (assoc :session {:provider :codex :id codex-session-id}))
+            error (try (invoke-codex mode req) nil
+                       (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+        (is (= :unsupported-configuration (:kind error)))
+        (is (= :conflicting-option (:reason error)))
+        (is (not (.exists (io/file cwd "seen.json"))))))))
+
+(deftest codex-rollout-budget-config-survives-fresh-and-resumed-processes
+  (doseq [mode [:native :sync :async] resume? [false true]
+          [budget expected]
+          [[{:limit-tokens 1000}
+            "features.rollout_budget={enabled=true,limit_tokens=1000,reminder_at_remaining_tokens=[],sampling_token_weight=1.0,prefill_token_weight=1.0}"]
+           [{:limit-tokens 1000 :reminder-at-remaining-tokens [500 100]
+             :sampling-token-weight 1.5 :prefill-token-weight 0.25}
+            "features.rollout_budget={enabled=true,limit_tokens=1000,reminder_at_remaining_tokens=[500,100],sampling_token_weight=1.5,prefill_token_weight=0.25}"]]]
+    (with-fixture [cwd {}]
+      (let [req (cond-> (assoc (request :codex cwd)
+                               :provider-options {:rollout-budget budget :approval-policy "never"})
+                  resume? (assoc :session {:provider :codex :id codex-session-id}))
+            result (invoke-codex mode req)
+            seen (json/read-str (slurp (io/file cwd "seen.json")))
+            args (get seen "argv")
+            config (into [] (keep (fn [[flag value]] (when (= "-c" flag) value)))
+                         (partition 2 1 args))]
+        (is (= :completed (:status result)) (pr-str result))
+        (is (= ["approval_policy=\"never\"" expected] config))
+        (is (= (:prompt req) (get seen "stdin")))
+        (is (= cwd (get seen "cwd")))
+        (is (= (if resume? ["exec" "resume"] ["exec"])
+               (subvec args 0 (if resume? 2 1))))
+        (is (= codex-session-id
+               (if (= mode :native) (:thread-id result) (get-in result [:session :id]))))))))
+
+(deftest invalid-codex-rollout-budgets-fail-before-spawn
+  (doseq [mode [:native :sync :async]
+          options [{:rollout-budget {:limit-tokens 0}}
+                   {:rollout-budget {:limit-tokens 100 :prefill-token-weight Double/NaN}}
+                   {:rollout-budget {:limit-tokens 100 :reminder-at-remaining-tokens [100]}}
+                   {:rollout-budget {:limit-tokens 100} :enabled-features ["rollout_budget"]}
+                   {:rollout-budget {:limit-tokens 100} :disabled-features ["rollout_budget"]}]]
+    (with-fixture [cwd {}]
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (invoke-codex mode (assoc (request :codex cwd) :provider-options options))))
+      (is (not (.exists (io/file cwd "seen.json")))))))
+
+(deftest codex-raw-config-preserves-order-and-literal-arguments
+  (doseq [mode [:native :sync :async] resume? [false true]]
+    (with-fixture [cwd {}]
+      (let [entries ["model_context_window=4096" "features.future_other=true"
+                     "future.text=literal λ\n$(not-a-shell-command)=kept"
+                     "future.path=\"{clajent:last-message}\"" "-future=true"]
+            req (cond-> (assoc (request :codex cwd)
+                               :provider-options {:config-overrides entries :web-search "disabled"})
+                  resume? (assoc :session {:provider :codex :id codex-session-id}))
+            result (invoke-codex mode req)
+            seen (json/read-str (slurp (io/file cwd "seen.json")))
+            args (get seen "argv")
+            config (into [] (keep (fn [[flag value]] (when (= "-c" flag) value)))
+                         (partition 2 1 args))]
+        (is (= :completed (:status result)) (pr-str result))
+        (is (= (into ["web_search=\"disabled\""] (butlast entries)) config))
+        (is (some #{"--config=-future=true"} args))
+        (is (= (:prompt req) (get seen "stdin")))
+        (is (= cwd (get seen "cwd")))
+        (is (= "Terminal answer" (if (= mode :native) (:last-message result) (:text result))))))))
+
+(deftest conflicting-codex-config-overrides-fail-before-spawn
+  (doseq [mode [:native :sync :async]
+          options [{:config-overrides ["foo=1" "foo.bar=2"]}
+                   {:sandbox "read-only" :config-overrides ["sandbox_mode=other"]}
+                   {:rollout-budget {:limit-tokens 100} :config-overrides ["features={}"]}
+                   {:config-overrides ["model=other"]}]]
+    (with-fixture [cwd {}]
+      (let [error (try (invoke-codex mode (assoc (request :codex cwd) :provider-options options)) nil
+                       (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+        (is (= :unsupported-configuration (:kind error)))
+        (is (= :conflicting-option (:reason error)))
+        (is (not (.exists (io/file cwd "seen.json"))))))))
+
+(def fork-source-id "019b1e96-6935-7a02-a61e-325504b0b832")
+
+(deftest codex-fork-child-can-be-resumed-through-all-entry-points
+  (doseq [mode [:native :sync :async]]
+    (with-fixture [cwd {"data" nil}]
+      (let [source (.toUpperCase fork-source-id)
+            options {:fork-from source :profile "fixture" :color "never"
+                     :images ["--literal.png"] :thread-source "fork-fixture"
+                     :sandbox "read-only" :approval-policy "never"
+                     :rollout-budget {:limit-tokens 100} :config-overrides ["features.other=true"]}
+            forked (invoke-codex mode (assoc (request :codex cwd)
+                                             :provider-options options :output-schema {"type" "null"}))
+            seen (json/read-str (slurp (io/file cwd "seen.json")))
+            args (get seen "argv")
+            child (if (= mode :native) (:thread-id forked) (get-in forked [:session :id]))
+            resumed (invoke-codex mode (assoc (request :codex cwd)
+                                              :session {:provider :codex :id child}))
+            resume-seen (json/read-str (slurp (io/file cwd "seen.json")))]
+        (is (= :completed (:status forked)) (pr-str forked))
+        (is (= ["exec" "--profile" "fixture" "--color" "never" "fork"] (subvec args 0 6)))
+        (is (= ["--" source "-"] (vec (take-last 3 args))))
+        (is (some #{"--image=--literal.png"} args))
+        (is (= codex-session-id child))
+        (is (not= source (.toUpperCase ^String child)))
+        (is (= :completed (:status resumed)) (pr-str resumed))
+        (is (= [child "-"] (vec (take-last 2 (get resume-seen "argv")))))
+        (when (not= mode :native)
+          (is (contains? forked :data))
+          (is (nil? (:data forked))))))))
+
+(deftest codex-fork-identity-failures-preserve-observation-and-native-output
+  (doseq [mode [:native :sync :async]
+          [settings observed reason]
+          [[{"omit_session_start" true} nil :missing-session]
+           [{"session" "named-child"} "named-child" :invalid-fork-session]
+           [{"session" (.toUpperCase fork-source-id)} (.toUpperCase fork-source-id) :fork-source-reused]]]
+    (with-fixture [cwd settings]
+      (let [result (invoke-codex mode (assoc (request :codex cwd)
+                                            :provider-options {:fork-from fork-source-id}))
+            native (if (= mode :native) result (:native result))]
+        (is (= :failed (:status result)))
+        (is (= :protocol (get-in result [:error :kind])))
+        (is (= reason (get-in result [:error :reason])))
+        (is (= fork-source-id (get-in result [:error :source-session-id])))
+        (is (= observed (if (= mode :native) (:thread-id result) (get-in result [:session :id]))))
+        (is (= "Terminal answer" (:last-message native)))
+        (is (= "turn.completed" (get-in native [:terminal "type"])))))))
+
+(deftest codex-invalid-fork-selectors-fail-before-process-launch
+  (doseq [mode [:native :sync :async] continuation? [false true]]
+    (with-fixture [cwd {}]
+      (let [req (cond-> (assoc (request :codex cwd)
+                               :provider-options {:fork-from (if continuation? fork-source-id "named-source")})
+                  continuation? (assoc :session {:provider :codex :id codex-session-id}))
+            error (try (invoke-codex mode req) nil (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+        (is (= (if continuation? :unsupported-configuration :invalid-input) (:kind error)))
+        (is (not (.exists (io/file cwd "seen.json"))))))))
+
+(deftest four-real-process-launch-cases
+  (doseq [provider [:claude :codex] resume? [false true]]
+    (with-fixture [cwd {"session" (if (= provider :codex) codex-session-id "observed-session")}]
+      (let [requested-id (if (= provider :codex) codex-session-id "exact-session")
+            req (cond-> (request provider cwd)
+                  resume? (assoc :session {:provider provider :id requested-id}))
+            result (core/run! req {:binary fixture-binary})
+            seen (json/read-str (slurp (io/file cwd "seen.json")))]
+        (is (= :completed (:status result)) (pr-str result))
+        (is (= (:prompt req) (get seen "stdin")))
+        (is (= cwd (get seen "cwd")))
+        (is (= resume? (boolean (some #{requested-id} (get seen "argv")))))
+        (is (= "Terminal answer" (:text result)))
+        (is (= {:provider provider :id (if (= provider :codex) codex-session-id "observed-session")}
+               (:session result)))
+        (is (nil? (:usage result)))
+        (is (nil? (:cost-usd result)))
+        (is (= result (edn/read-string (pr-str result))))
+        (doseq [arg (get seen "argv") :when (.contains ^String arg "clajent-")]
+          (when (.endsWith ^String arg "last-message.json")
+            (is (not (.exists (io/file arg))))))))))
+
+(deftest callbacks-do-not-change-projection
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {}]
+      (let [events (atom [])
+            without (execute provider cwd)
+            with (execute provider cwd {:on-event #(swap! events conj %)})
+            stable #(-> % (dissoc :run-id :duration-ms)
+                        (update :native dissoc :observer)
+                        (update-in [:native :process] dissoc :pid))]
+        (is (= (stable without) (stable with)))
+        (is (some #(= :unknown (:type %)) @events))
+        (is (every? #(= (:run-id with) (:run-id %)) @events)))
+      (let [result (execute provider cwd {:on-event (fn [_] (throw (ex-info "callback broke" {})))})]
+        (is (= :completed (:status result)))
+        (is (= :callback-error (get-in result [:native :diagnostics 0 :kind])))))))
+
+(deftest failures-preserve-session-and-evidence
+  (doseq [provider [:claude :codex]
+          mode ["native-failure" "nonzero" "malformed" "missing-terminal"]]
+    (with-fixture [cwd {"mode" mode}]
+      (let [result (execute provider cwd)]
+        (is (= :failed (:status result)) (str provider " " mode " " result))
+        (is (= (if (= provider :codex) codex-session-id "synthetic-session")
+               (get-in result [:session :id])))
+        (is (some? (:error result)))
+        (is (string? (:text result))))))
+  (with-fixture [cwd {"mode" "missing-final"}]
+    (is (= :failed (:status (execute :codex cwd))))))
+
+(deftest structured-output-and-null-presence
+  (doseq [provider [:claude :codex] value [{"revision" "abc" "findings" []} nil]]
+    (with-fixture [cwd {"data" value}]
+      (let [result (core/run! (assoc (request provider cwd) :output-schema {"type" ["object" "null"]})
+                              {:binary fixture-binary})]
+        (is (= :completed (:status result)) (pr-str result))
+        (is (contains? result :data))
+        (is (= value (:data result)))
+        (is (= :not-performed (:schema-validation result)))
+        (is (= result (edn/read-string (pr-str result)))))))
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {}]
+      (let [result (core/run! (assoc (request provider cwd) :output-schema {"type" "object"})
+                              {:binary fixture-binary})]
+        (is (= :failed (:status result)))
+        (is (not (contains? result :data)))))))
+
+(deftest asynchronous-wait-and-cancellation
+  (with-fixture [cwd {"mode" "gated"}]
+    (let [handle (core/start! (request :claude cwd) {:binary fixture-binary})]
+      (try
+        (wait-ready! cwd)
+        (is (false? (realized? handle)))
+        (is (= ::waiting (deref handle 20 ::waiting)))
+        (is (= :running (:status (core/snapshot handle))))
+        (is (true? (core/cancel! handle)))
+        (let [result (deref handle 5000 ::stuck)]
+          (is (= :cancelled (:status result)) (pr-str result))
+          (is (= :cancelled (:kind (:error result))))
+          (is (= result @handle))
+          (is (true? (realized? handle)))
+          (is (false? (core/cancel! handle))))
+        (finally (core/cancel! handle)))))
+  (with-fixture [cwd {"mode" "gated"}]
+    (let [result (core/run! (assoc (request :codex cwd) :timeout-ms 250) {:binary fixture-binary})]
+      (is (= :timed-out (:status result)))
+      (is (= :timeout (get-in result [:error :kind]))))))
+
+(deftest concurrent-runs-are-isolated
+  (with-fixture [a {"mode" "gated" "session" "a" "text" "Answer A"}]
+    (with-fixture [b {"mode" "gated" "session" "b" "text" "Answer B"}]
+      (let [events-a (atom []) events-b (atom [])
+            ha (core/start! (request :codex a) {:binary fixture-binary :on-event #(swap! events-a conj %)})
+            hb (core/start! (request :codex b) {:binary fixture-binary :on-event #(swap! events-b conj %)})]
+        (try
+          (wait-ready! a) (wait-ready! b)
+          (is (= ::pending (deref ha 10 ::pending)))
+          (spit (io/file b "release") "")
+          (is (= "Answer B" (:text (deref hb 5000 nil))))
+          (is (false? (realized? ha)))
+          (spit (io/file a "release") "")
+          (is (= "Answer A" (:text (deref ha 5000 nil))))
+          (is (= "a" (get-in @ha [:session :id])))
+          (is (= "b" (get-in @hb [:session :id])))
+          (is (every? #(= (:run-id @ha) (:run-id %)) @events-a))
+          (is (every? #(= (:run-id @hb) (:run-id %)) @events-b))
+          (finally (core/cancel! ha) (core/cancel! hb)))))))
+
+(deftest draining-both-streams-and-launch-failure
+  (with-fixture [cwd {"mode" "flood"}]
+    (let [result (core/run! (assoc (request :codex cwd) :timeout-ms 5000) {:binary fixture-binary})]
+      (is (= :completed (:status result)) (pr-str result))
+      (is (<= (count (get-in result [:native :stderr])) 16384))))
+  (with-fixture [cwd {}]
+    (let [result (core/run! (request :claude cwd) {:binary "/definitely/no/such/clajent-binary"})]
+      (is (= :failed (:status result)))
+      (is (= :executable (get-in result [:error :kind]))))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (core/start! (assoc (request :claude cwd) :unknown true) {:binary fixture-binary})))
+    (is (not (.exists (io/file cwd "seen.json"))))))
+
+(deftest native-facades-use-same-evidence
+  (with-fixture [cwd {}]
+    (let [events (atom [])
+          result (claude/query! {:cwd cwd :prompt "hi" :tools []}
+                                {:binary fixture-binary :on-event #(swap! events conj %)})]
+      (is (= "Terminal answer" (get-in result [:result "result"])))
+      (is (= 0 (:exit-code result)))
+      (is (every? #(contains? % "type") @events)))
+    (let [result (codex/exec! {:cwd cwd :prompt "hi" :sandbox "read-only"}
+                            {:binary fixture-binary})]
+      (is (= "Terminal answer" (:last-message result)))
+      (is (= codex-session-id (:thread-id result))))))
+
+(deftest native-failure-retains-raw-error
+  (with-fixture [cwd {"mode" "standalone-error"}]
+    (let [result (codex/exec! {:cwd cwd :prompt "hi"} {:binary fixture-binary})]
+      (is (= :failed (:status result)))
+      (is (= "kept" (get-in result [:error-event "details" "code"])))
+      (is (map? (:error result)))))
+  (with-fixture [cwd {"mode" "missing-terminal"}]
+    (let [result (claude/query! {:cwd cwd :prompt "hi"} {:binary fixture-binary})]
+      (is (= :failed (:status result)))
+      (is (= "synthetic-session" (:session-id result)))
+      (is (nil? (:terminal result))))))
+
+(deftest artifact-placeholders-do-not-rewrite-caller-values
+  (with-fixture [cwd {}]
+    (let [result (core/run! (assoc (request :codex cwd)
+                                   :model "{clajent:last-message}"
+                                   :session {:provider :codex :id codex-session-id}
+                                   :provider-options {:images ["{clajent:output-schema}"]}
+                                   :output-schema {"type" "object"})
+                            {:binary fixture-binary})
+          argv (get (json/read-str (slurp (io/file cwd "seen.json"))) "argv")]
+      (is (= "{clajent:last-message}" (nth argv (inc (.indexOf argv "--model")))))
+      (is (= "{clajent:output-schema}" (nth argv (inc (.indexOf argv "--image")))))
+      (is (= :failed (:status result))))))
+
+(deftest cleanup-does-not-follow-links
+  (with-fixture [outside {}]
+    (with-fixture [cwd {"mode" "symlink" "outside" outside}]
+      (let [result (execute :codex cwd)]
+        (is (= :failed (:status result)))
+        (is (= "do not delete" (slurp (io/file outside "keep.txt"))))))))
+
+(deftest slow-callback-does-not-time-out-completed-execution
+  (with-fixture [cwd {}]
+    (let [result (core/run! (assoc (request :claude cwd) :timeout-ms 150)
+                            {:binary fixture-binary :on-event (fn [_] (Thread/sleep 300))})]
+      (is (= :completed (:status result)))
+      (is (true? (get-in result [:native :observer :closed?])))
+      (is (true? (get-in result [:native :observer :in-flight?])))
+      (is (< (:duration-ms result) 1500)))))
+
+(deftest deadline-still-covers-result-projection-after-evidence-closure
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {}]
+      (let [project evidence/project]
+        (with-redefs [evidence/project (fn [& args]
+                                        (Thread/sleep 300)
+                                        (apply project args))]
+          (let [result (core/run! (assoc (request provider cwd) :timeout-ms 250)
+                                  {:binary fixture-binary :on-event (fn [_])})]
+            (is (= :timed-out (:status result)))
+            (is (= :timeout (get-in result [:error :kind])))
+            (is (some? (get-in result [:native :terminal])))
+            (is (true? (get-in result [:native :observer :closed?])))
+            (is (false? (get-in result [:native :process :alive?])))))))))
+
+(deftest blocked-observer-does-not-block-evidence-and-reports-bounded-loss
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {"mode" "observer-flood-gated"}]
+      (let [entered (promise) unblock (promise) returned (promise) calls (atom [])
+            handle (core/start! (request provider cwd)
+                                {:binary fixture-binary
+                                 :on-event (fn [event]
+                                             (swap! calls conj event)
+                                             (deliver entered true)
+                                             @unblock
+                                             (deliver returned true)
+                                             (throw (ex-info "late callback error" {})))})]
+        (try
+          (wait-ready! cwd)
+          (is (= true (deref entered 1000 ::stuck)))
+          (is (= :running (:status (core/snapshot handle))))
+          (spit (io/file cwd "release") "")
+          (let [result (deref handle 3000 ::stuck)
+                facts (get-in result [:native :observer])
+                frozen (core/snapshot handle)]
+            (is (= :completed (:status result)) (pr-str result))
+            (is (= "Terminal answer" (:text result)))
+            (is (= 504 (get-in result [:native :event-count])))
+            (is (some? (get-in result [:native :terminal])))
+            (is (false? (fixture-alive? cwd)))
+            (is (= 64 (:capacity facts)))
+            (is (= 1 (:started-count facts)))
+            (is (= 0 (:completed-count facts)))
+            (is (true? (:closed? facts)))
+            (is (true? (:in-flight? facts)))
+            (is (= 64 (:discarded-count facts)))
+            (is (> (:overflow-count facts) 400))
+            (is (= 504 (+ (:started-count facts) (:discarded-count facts)
+                            (:overflow-count facts))))
+            (is (= facts (:observer frozen)))
+            (is (= 1 (count @calls)))
+            (deliver unblock true)
+            (is (= true (deref returned 1000 ::stuck)))
+            (Thread/sleep 75)
+            (is (= 1 (count @calls)))
+            (is (= frozen (core/snapshot handle)))
+            (is (= result @handle))
+            (is (= 0 (get-in frozen [:progress :callback-error-count])))
+            (is (not-any? #(= :callback-error (:kind %)) (get-in result [:native :diagnostics]))))
+          (finally (deliver unblock true) (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest cancellation-remains-responsive-with-a-blocked-observer
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {"mode" "gated"}]
+      (let [entered (promise) unblock (promise)
+            handle (core/start! (request provider cwd)
+                                {:binary fixture-binary
+                                 :on-event (fn [_] (deliver entered true) @unblock)})]
+        (try
+          (wait-ready! cwd)
+          (is (= true (deref entered 1000 ::stuck)))
+          (is (true? (core/cancel! handle)))
+          (let [result (deref handle 2500 ::stuck)
+                frozen (core/snapshot handle)]
+            (is (= :cancelled (:status result)))
+            (is (false? (fixture-alive? cwd)))
+            (is (true? (get-in result [:native :observer :closed?])))
+            (is (true? (get-in result [:native :observer :in-flight?])))
+            (deliver unblock true)
+            (Thread/sleep 50)
+            (is (= frozen (core/snapshot handle))))
+          (finally (deliver unblock true) (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest quick-observers-deliver-fifo-and-report-errors-before-closure
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {}]
+      (let [calls (atom [])
+            handle (core/start! (request provider cwd)
+                                {:binary fixture-binary
+                                 :on-event (fn [event]
+                                             (swap! calls conj event)
+                                             (when (= 2 (count @calls))
+                                               (throw (ex-info "early callback error" {}))))})
+            result @handle
+            facts (get-in result [:native :observer])]
+        (is (= :completed (:status result)))
+        (is (= 4 (count @calls)))
+        (is (= (if (= provider :claude)
+                 ["system" "assistant" "future.native.event" "result"]
+                 ["thread.started" "item.completed" "future.native.event" "turn.completed"])
+               (mapv #(get-in % [:native "type"]) @calls)))
+        (is (= 4 (:started-count facts) (:completed-count facts) (:enqueued-count facts)))
+        (is (= 0 (:overflow-count facts) (:discarded-count facts)))
+        (is (false? (:in-flight? facts)))
+        (is (true? (:closed? facts)))
+        (is (= 1 (get-in (core/snapshot handle) [:progress :callback-error-count])))
+        (is (= :callback-error (get-in result [:native :diagnostics 0 :kind])))))))
+
+(deftest snapshots-remain-compact-on-native-failure
+  (with-fixture [cwd {"mode" "native-failure" "error" (apply str (repeat 20000 "x"))}]
+    (let [handle (core/start! (request :claude cwd) {:binary fixture-binary})
+          result @handle]
+      (is (= 20000 (count (get-in result [:error :message]))))
+      (is (= 512 (count (get-in (core/snapshot handle) [:error :message]))))
+      (is (< (count (pr-str (core/snapshot handle))) 1500)))))
+
+(deftest expanded-claude-native-and-async-common-launch-the-same-command
+  (let [source-id "11111111-1111-4111-8111-111111111111"
+        fork-id "22222222-2222-4222-8222-222222222222"
+        settings {"permissions" {"deny" ["Bash(rm *)"]} "env" {"FIXTURE_LABEL" "λ with spaces"}}
+        native-options {:allowed-tools ["Bash(git diff *)" "Read"]
+                        :disallowed-tools ["Bash(rm *)"]
+                        :settings settings
+                        :fork-session true
+                        :session-id fork-id
+                        :prompt-suggestions false
+                        :include-partial-messages true}
+        host {:binary fixture-binary}]
+    (with-fixture [cwd {"session" fork-id}]
+      (let [base (assoc (request :claude cwd) :model "explicit-fixture-model")
+            native-result (claude/query! (merge (dissoc base :provider)
+                                                 native-options {:resume source-id}) host)
+            native-seen (json/read-str (slurp (io/file cwd "seen.json")))
+            handle (core/start! (assoc base :session {:provider :claude :id source-id}
+                                          :provider-options native-options) host)
+            common-result (deref handle 5000 ::stuck)
+            common-seen (json/read-str (slurp (io/file cwd "seen.json")))
+            argv (get common-seen "argv")
+            pairs (set (map vec (partition 2 1 argv)))
+            settings-index (.indexOf argv "--settings")]
+        (is (= :completed (:status native-result)) (pr-str native-result))
+        (is (= :completed (:status common-result)) (pr-str common-result))
+        (is (= native-seen common-seen))
+        (is (= (:prompt base) (get common-seen "stdin")))
+        (is (= cwd (get common-seen "cwd")))
+        (is (= fork-id (:session-id native-result)))
+        (is (= {:provider :claude :id fork-id} (:session common-result)))
+        (is (= (get-in native-result [:terminal "result"]) (:text common-result)))
+        (is (contains? pairs ["--model" "explicit-fixture-model"]))
+        (is (contains? pairs ["--resume" source-id]))
+        (is (contains? pairs ["--session-id" fork-id]))
+        (is (some #{"--fork-session"} argv))
+        (is (contains? pairs ["--prompt-suggestions" "false"]))
+        (is (some #{"--include-partial-messages"} argv))
+        (is (some #(.contains ^String % "Bash(git diff *)") argv))
+        (is (some #(.contains ^String % "Bash(rm *)") argv))
+        (is (not-any? #{"Bash(git" "diff" "*)"} argv))
+        (is (not (neg? settings-index)))
+        (when-not (neg? settings-index)
+          (is (= settings (json/read-str (nth argv (inc settings-index))))))))
+    (with-fixture [cwd {}]
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (core/start! (assoc (request :claude cwd)
+                                         :provider-options {:fork-session true}) host)))
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (claude/query! {:cwd cwd :prompt "fixture" :fork-session true} host)))
+      (is (not (.exists (io/file cwd "seen.json")))))))
+
+(deftest codex-shared-options-survive-native-and-common-fresh-and-resume
+  (doseq [resume? [false true]]
+    (with-fixture [cwd {"session" codex-session-id}]
+      (let [options (cond-> {:sandbox "read-only" :approval-policy "never"
+                     :images ["-leading image.png" "images/日本語.png"]
+                     :enabled-features ["future_feature"] :disabled-features ["other_feature"]
+                     :strict-config true :ignore-user-config true :ignore-rules true
+                            :skip-git-repo-check true :ephemeral true}
+                      (not resume?) (assoc :thread-source "fixture"))
+            shared (assoc (dissoc (request :codex cwd) :provider) :model "fixture-model")
+            native (codex/exec! (cond-> (merge shared options)
+                                 resume? (assoc :resume codex-session-id))
+                               {:binary fixture-binary})
+            native-seen (json/read-str (slurp (io/file cwd "seen.json")))
+            common (deref (core/start! (cond-> (assoc shared :provider :codex :provider-options options)
+                                        resume? (assoc :session {:provider :codex :id codex-session-id}))
+                                      {:binary fixture-binary}) 5000 ::stuck)
+            common-seen (json/read-str (slurp (io/file cwd "seen.json")))
+            ;; Each process owns a different final-message file. Normalize only
+            ;; the value following the owned flag, never arbitrary caller data.
+            normalize (fn [seen]
+                        (update seen "argv"
+                                (fn [args]
+                                  (assoc args (inc (.indexOf args "--output-last-message"))
+                                         "{owned-final-message}"))))
+            args (get common-seen "argv")
+            pairs (set (map vec (partition 2 1 args)))]
+        (is (= :completed (:status native)) (pr-str native))
+        (is (= :completed (:status common)) (pr-str common))
+        (is (= (normalize native-seen) (normalize common-seen)))
+        (is (= (:prompt shared) (get common-seen "stdin")))
+        (is (= cwd (get common-seen "cwd")))
+        (is (= codex-session-id (:thread-id native)))
+        (is (= {:provider :codex :id codex-session-id} (:session common)))
+        (is (= (if resume? ["exec" "resume"] ["exec"])
+               (subvec args 0 (if resume? 2 1))))
+        (is (= (if resume? [codex-session-id "-"] ["-"])
+               (vec (take-last (if resume? 2 1) args))))
+        (is (some #{"--image=-leading image.png"} args))
+        (doseq [pair [["--image" "images/日本語.png"] ["--enable" "future_feature"]
+                     ["--disable" "other_feature"]
+                     ["-c" "sandbox_mode=\"read-only\""] ["-c" "approval_policy=\"never\""]]]
+          (is (contains? pairs pair) (pr-str pair)))
+        (is (= (not resume?) (contains? pairs ["--thread-source" "fixture"])))
+        (doseq [flag ["--strict-config" "--ignore-user-config" "--ignore-rules"
+                     "--skip-git-repo-check" "--ephemeral"]]
+          (is (some #{flag} args) flag)))))
+  (with-fixture [cwd {}]
+    (let [options {:enabled-features ["same"] :disabled-features ["same"]}]
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (codex/exec! (merge {:prompt "fixture" :cwd cwd} options)
+                                {:binary fixture-binary})))
+      (is (thrown? clojure.lang.ExceptionInfo
+                   (core/start! (assoc (request :codex cwd) :provider-options options)
+                                {:binary fixture-binary})))
+      (is (not (.exists (io/file cwd "seen.json")))))))

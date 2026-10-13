@@ -1,0 +1,1374 @@
+# Validation record
+
+Initial JVM version validated locally on October 11, 2026 (America/Los_Angeles), with JDK 21,
+Clojure 1.12.5, data.json 2.5.1, Claude Code 2.1.296, and Codex 0.162.0.
+No repository/package was published. No login, user configuration, or MCP
+configuration was changed. Work remained in this workspace and disposable
+fixture directories; native CLIs used their usual session state.
+
+## Automated behavior tests
+
+```sh
+clojure -Srepro -M:test
+```
+
+Initial result: **52 tests, 626 assertions, zero failures, zero errors**.
+
+The suite uses invented JSON events and an explicitly labeled Python CLI
+double. It tests actual process spawning, cwd/stdin/argv, four provider/resume
+cases, session and output isolation, terminal answer versus narration, failures,
+unknown events, accounting, exact JSON decoding, null/absence, wait-only timed
+deref, cancellation, timeout, callback failures, stream draining, native facade
+evidence, cleanup, EDN round trips, and local work checks.
+
+Independent review prompted additional regressions for deadlines during stream
+draining, caller values that equal artifact placeholders, symlink-safe cleanup,
+standalone native error payloads, early Claude session IDs, assertion-based
+checkers, raw JSON control characters, and large/precise JSON numbers.
+
+## Installed CLI mapping evidence
+
+Installed help was inspected before implementing mappings. The evidence remains
+locally in `work/cli-help-*.txt` and `work/cli-help-observations.edn`; these scratch
+captures are not included in the source bundle. Current help confirms Codex
+resume supports model, schema, output-last-message, config arguments and stdin.
+Resume lacks a sandbox flag, so both modes pass sandbox/approval as native config.
+Claude's hidden max-turns flag was additionally found in the installed binary.
+No unrecognized options are silently dropped.
+
+The [official noninteractive Codex documentation](https://learn.chatgpt.com/docs/non-interactive-mode)
+was checked as supporting material. Installed CLI evidence governs the exact POC
+allowlist. A plan is not a capability/authentication probe.
+
+## Bounded live calls
+
+After explicit user approval, exactly three real calls ran in
+`work/live-fixture`, a newly initialized disposable Git directory:
+
+| Call | Duration | Exit | Execution | Local contract |
+| --- | ---: | ---: | --- | --- |
+| Claude fresh structured review | 5,951 ms | 0 | completed | accepted |
+| Codex fresh structured review | 10,576 ms | 0 | completed | accepted |
+| Codex explicit continuation | 5,281 ms | 0 | completed | not applied; new text task |
+
+Both fresh calls assessed `fixture-001`, the fixed percentage-arithmetic diff in
+the REPL example. Both returned the requested revision and a findings array
+identifying the removed division by 100. The output checker verified exact object
+shape; acceptance verified revision correspondence. These checks do not measure
+review quality or establish general correctness.
+
+Claude session: `71e76676-d717-428f-8dea-361223fbad7e`.
+Codex session, identical on fresh and continuation:
+`01a12e2c-e4e5-7a03-bca8-0aaa301662c1`.
+
+The literal continuation returned:
+
+> The diff subtracts the raw percentage instead of dividing it by 100 first, so a price of 100 with a 20% discount becomes -1900 instead of 80.
+
+Claude ran with `:tools []`, `dontAsk`, and max-turns 3; Codex ran with read-only
+sandbox and never approval. All calls had 120-second invocation deadlines. The
+observed Claude tool activity was its `StructuredOutput` formatting tool; Codex
+emitted no tool activity. The disposable repository remained clean. No calls were
+retried and no extra live turns were used after these three.
+
+The normalized event/native evidence captures, plans, results and separate reports
+remain under `work/live-evidence/`. A curated machine-readable record is included
+as `docs/LIVE-EVIDENCE.edn`; full startup events and stderr are not bundled. Final
+parser changes were verified by replaying the recorded native payloads through
+the final parser (7 Claude events, 5 Codex fresh events, 5 continuation events),
+with unchanged successful output/session and passing fresh contracts. These are
+replays of recorded decoded payloads, not claims of additional live runs or exact
+raw-byte captures.
+
+Claude reported approximately USD 0.64284 in its terminal cost field. Codex
+reported no cost, retained as nil. These are provider reports, not a bill or
+Clajent price estimate. Native startup context can be substantial even for tiny
+prompts, since the CLIs still use their existing configuration.
+
+## Practical limits and next experiment
+
+This demonstrates local CLI execution and explicit Codex continuation, not a
+live Claude continuation (which is covered only by fixtures). It does not
+validate every model/schema, every provider permission policy, Windows,
+durable recovery or process-group containment. Callbacks must return promptly;
+an indefinitely blocked callback may leave a daemon thread alive after a terminal
+handle result. Cancellation and deadlines have documented best-effort cleanup.
+
+No independent general JSON Schema validation is performed. The next bounded
+experiment is to use the same REPL composition on a second fixed diff and add a
+caller-owned acceptance function checking an independently observed fact. Keep
+the experiment small before adding lifecycle or orchestration machinery.
+
+## Portability and workbench update
+
+The same implementation now runs under JVM Clojure and Babashka. Final commands:
+
+```sh
+clojure -Srepro -M:test
+bb test
+```
+
+Each passed **62 tests, 697 assertions, zero failures/errors**. Tested with JVM
+Clojure 1.12.5/JDK 21 and Babashka 1.13.225; data.json is now 2.5.2 in both.
+Tests cover actual fixture processes and async lifecycle behavior in addition
+to pure parsing/planning/contracts. See PORTABILITY.md for the custom-handle
+constraint and shared promise solution.
+
+`bb review:context` and `bb review:plans` were executed against a disposable
+two-commit Git repository. The output pinned revision
+`1624a026221dda5343c86cb72635b0804e67f14e`. Tests also changed HEAD and working
+files after saving context and verified unchanged reused requests/plans.
+
+A separate worker used `bb tasks` to discover `review:fixture`, then invoked
+`review:collect` in another process. Both synthetic executions completed and
+both local reports accepted; recollected findings were byte-identical. This
+found and fixed a real Babashka task alias-resolution issue before delivery.
+Artifacts are explicitly labeled synthetic, and review quality is not verified.
+
+Direct-child cancellation passed. A descendant-enumeration probe was denied by
+the local execution sandbox (`Operation not permitted (sysctl failed)`), so
+broader process-tree cleanup remains best effort and unverified. No new live
+provider calls or nREPL/MCP server configuration were performed.
+
+
+## Expanded Claude runner
+
+Claude print-mode options were expanded using Rust `claude-wrapper`
+`c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8`, Elixir `claude_wrapper_ex`
+`150c1502d7533b9f314968f7d71ab22199d7a363`, and the installed Claude 2.1.296
+help and executable option declarations. See [CLAUDE-OPTIONS.md](CLAUDE-OPTIONS.md)
+for the complete parameter reference and explicit transport boundaries.
+
+The added tests cover argument preservation and JSON encoding, strict types and
+conflicts, native/common parity, explicit session forks, presets, boolean false
+forms, and rejection before spawning. CLI integer counters cannot exceed the
+JavaScript safe-integer range. Repeated variadic flags and attached values
+(`--flag=-value`) were checked against the installed argument parser's code.
+PR-linked `:from-pr` selection is rejected: the current native print path skips
+that interactive lookup, so forwarding the flag could silently start a fresh turn.
+IDE auto-connect also only reaches the interactive path, so `:ide true` is rejected.
+Explicit Chrome integration does reach shared startup before the print path; its
+flag remains supported, without a live integration claim.
+
+Synthetic stream tests verify that child-agent events cannot replace root session,
+progress, or completion evidence, and that each new root partial message resets
+its text buffer. Current help promises forwarded assistant/user records; defensive
+child init/result/failure fixtures are invented cases, not claimed CLI captures.
+
+New options have no additional live provider evidence. Tests launch the same
+Python CLI double, and no authentication, user settings, or real projects were
+changed. The earlier three approved provider calls remain the only live calls.
+
+Final expansion verification: `clojure -Srepro -M:test` and `bb test` each passed
+**82 tests / 1,101 assertions**, with zero failures and zero errors.
+
+
+## Codex parameter checkpoint — October 12, 2026
+
+Added 15 options alongside the existing sandbox/approval controls, using both
+wrapper inventories, Codex 0.162.0 help, and matching upstream source. Native
+worktree/source restrictions are explicit validation errors. Image paths reject
+commas and use an end-of-options separator before session/stdin arguments.
+Native/common fresh/resume process fixtures confirm preserved argv and observed
+results; no new live calls or native integration invocations were made.
+
+`clojure -Srepro -M:test` and `bb test` each passed **94 tests / 1,396 assertions**,
+zero failures and zero errors. See CODEX-OPTIONS.md for the bounded supported
+set and WORK-LOG.md for the continuation-identity checkpoint and lifecycle backlog.
+
+## Codex exact continuation checkpoint — October 12, 2026
+
+Native `:resume` and common `:session :id` now require a hyphenated UUID string.
+This excludes native name lookup, which can silently start a new thread when no
+matching name exists in Codex 0.162.0. The version-matched upstream source is
+linked in CODEX-OPTIONS.md. UUID comparison ignores case without changing either
+the request argv or observed ID.
+
+An otherwise successful resumed invocation fails with a protocol error if its
+reported identity is absent or differs from the request. Final text and native
+terminal evidence survive; existing provider, protocol, transport and decoding
+failures retain precedence with identity diagnostics alongside them. This
+verifies terminal evidence, not cancellation before native effects or successful
+lookup of a real saved session.
+
+Pure tests exercise strict selector boundaries, matching and missing identities,
+and failure precedence. Synthetic subprocess fixtures exercise native, common
+synchronous and common asynchronous execution, including rejected names before
+spawn, fresh-to-resume ID reuse, case preservation and final snapshots. The
+toolbox's synthetic Codex session also uses a UUID. No new provider calls were
+made and no native saved sessions were created or modified.
+
+`clojure -Srepro -M:test` and `bb test` each passed **105 tests / 1,724 assertions**,
+zero failures and zero errors. Independent code review found no actionable
+defects in the strict request boundary or completion projection. See WORK-LOG.md
+for the next bounded parameter chunk and outstanding lifecycle work.
+
+## Codex reasoning/search checkpoint — October 12, 2026
+
+Added `:reasoning-effort`, `:reasoning-summary`, `:verbosity` and `:web-search`
+through verified string-valued native config keys on fresh and resumed turns.
+The Rust/Elixir wrappers guide search/config mappings; the version-matched
+Codex 0.162.0 protocol, config and session source establishes custom effort,
+the closed enums, and resumed-turn propagation. Source links and native
+capability/resolution limits are recorded in CODEX-OPTIONS.md.
+
+Pure tests cover ordering, omission, native/common parity, every closed enum,
+custom effort strings, invalid types, unsupported aliases, TOML escapes and
+isolated UTF-16 surrogates. Actual synthetic processes exercise all four options
+through native, common synchronous and common asynchronous paths on fresh and
+resumed turns, with invalid settings rejected before spawning. A separate Python
+3.13 `tomllib` check decoded 37 generated arguments back to exactly the original
+strings, including accepted ASCII controls, DEL, quotes, slashes and Unicode.
+
+`clojure -Srepro -M:test` and `bb test` each passed **113 tests / 1,966 assertions**,
+zero failures and zero errors. The focused options namespace passed **17 tests /
+432 assertions** on both runtimes. Independent review found no actionable
+defects in config encoding or native/common process parity.
+
+These checks verify construction and fixture transport, not model support or
+effective live behavior. Native resolution can normalize effort, suppress
+unsupported summary/verbosity fields, and promote cached search to live under
+full-access permissions. No new provider calls were made; the original three
+approved live calls remain the only live validation.
+
+## Codex parent exec controls checkpoint — October 12, 2026
+
+Added profile, OSS/local-provider selection, extra directories and color on both
+fresh and resumed turns. Their flags belong to the exec parent, so the planner
+places them before `resume`. The installed CLI accepted a combined help-only
+probe with exit zero; this tested parsing without runtime provider/config setup.
+Version-matched source separately traces profile loader overrides, model/provider
+selection and workspace roots through resumed configuration. Source references
+and differences from the Rust/Elixir resume builders are in CODEX-OPTIONS.md.
+
+Pure tests exercise native profile grammar, custom provider IDs, omission/false
+defaults, every color value, repeated paths with commas, leading dashes and
+Unicode, data-only validation, exact parent ordering and both ignored-setting
+conflicts. Synthetic subprocess tests exercise native, common synchronous and
+common asynchronous calls on fresh/resumed turns, preserving cwd, stdin and
+observed identity. Invalid combinations are rejected before spawning. The
+documentation's plan-only example also passed without launching a provider.
+
+`clojure -Srepro -M:test` and `bb test` each passed **122 tests / 2,173 assertions**,
+zero failures and zero errors. Focused Codex options tests passed **24 tests /
+564 assertions** on each runtime. Existing plans without the new options retain
+their prior argument order.
+
+No profile file, model service or extra directory was accessed by the fixtures.
+No live turn, OSS readiness check, provider startup, model download or user
+configuration mutation was performed. Tests establish argument construction and
+fixture transport, not effective native model availability or permission grants.
+
+## Codex approval controls checkpoint — October 12, 2026
+
+Added automatic approval review and sandbox-only full-auto compatibility on fresh
+and resumed turns. Version-matched native source confirms parent flag expansion
+and explicit reviewer propagation on resume; Rust and Elixir provide the full-auto
+compatibility mapping. The installed parser accepted a matching parent/config
+resume help probe with exit zero. This is parsing evidence, not an executed review.
+
+Pure tests cover booleans, no-op false, sandbox-only mapping, one emitted config
+value, native/common translation and explicit conflicts. Synthetic subprocesses
+cover the separate options and compatible combination through native/common sync/
+common async fresh/resume paths, with contradictions rejected before spawning.
+
+`clojure -Srepro -M:test` and `bb test` each passed **127 tests / 2,407 assertions**,
+zero failures and zero errors. No live provider call, approval decision or native
+reviewer behavior was exercised. The original three-call authorization remains
+exhausted; these changes establish fixture transport and construction behavior.
+
+## Codex rollout-budget checkpoint — October 12, 2026
+
+Added a typed rollout-budget map using the Rust builder and version-matched native
+feature/config/accounting source. Fresh and resumed native/common calls emit the
+same single inline TOML table. Validation rejects malformed nested values and
+rollout-budget feature toggles that could replace the table. Caller threshold
+order and duplicates survive; weights convert to finite native 64-bit floats.
+
+Pure tests cover map shape, defaults, signed-64-bit limits, reminder constraints,
+nonfinite/negative weights, native/common parity and conflicts. Synthetic processes
+cover defaults and explicit values through all three facades on fresh/resume,
+plus rejection before launch. Independent Python 3.13 tomllib decoded four tables
+with integer/float boundary values back to the expected values.
+
+`clojure -Srepro -M:test` and `bb test` each passed **134 tests / 2,626 assertions**,
+zero failures and zero errors. No live provider budget or enforcement was tested.
+The documented accounting units and response-boundary overshoot are source
+findings; they do not establish a hard token or cost ceiling in this environment.
+
+## Codex ordered config checkpoint — October 12, 2026
+
+Added ordered raw config entries with bare dotted keys. Native source establishes
+first-equals splitting, trimming, TOML value parsing, literal fallback and the
+legacy landlock alias. Both wrappers retain raw entry vectors but use different
+precedence, so Clajent rejects overlaps rather than silently selecting a winner.
+
+Pure tests cover literal order/data preservation, key/vector/Unicode errors,
+duplicate/ancestor/alias conflicts and typed/common/preset/feature ownership.
+Synthetic processes preserve all entries through native/common sync/common async
+fresh/resume calls, including equals, multiline text, Unicode and placeholders.
+Ownership conflicts fail before spawn. Diagnostics include indexed paths, keys
+and concrete owner paths where applicable.
+
+`clojure -Srepro -M:test` and `bb test` each passed **140 tests / 2,823 assertions**,
+zero failures and zero errors. No live provider or native config schema validation
+was performed. This verifies construction, lexical conflicts and fixture transport;
+native remains responsible for interpreting values and resolving effective config.
+
+## Codex explicit fork checkpoint — October 12, 2026
+
+Added exact UUID fork selection as provider-specific `:fork-from`, preserving
+common session continuation semantics. Version-matched native code uses exec fork
+and reports the child thread ID in JSONL; ancestry fields are absent. The installed
+help parser accepted parent/fork/schema/image placement with exit zero. This is
+parser/source evidence, not a live fork or history-copy observation.
+
+Pure tests exercise UUID types/spellings, selector conflicts, parent/shared/schema/
+image planning, child identity checks and error precedence. Synthetic processes
+exercise all three facades from fork to observed child to exact resume, including
+structured null. Missing/invalid child identity or reuse of source fails without
+replacing observed evidence; invalid selectors fail before process launch.
+
+`clojure -Srepro -M:test` and `bb test` each passed **147 tests / 3,073 assertions**,
+zero failures and zero errors. No paid calls or real saved sessions were created,
+forked or resumed. Child UUID validation establishes identity shape/distinction,
+not ancestry, copied history, durable persistence or cancellation before effects.
+
+## Fatal stream failure supervision — October 12, 2026
+
+Failure reporting now wakes the supervisor through an atomic first-error/stop
+claim. Parsing and evidence commits stop at that failure gate, and the supervisor
+force-stops/waits for its owned direct child. The original cause survives later
+pipe/drain failures under native process-error; earlier stop requests keep precedence.
+
+For both providers, actual Python fixtures emit valid session/progress followed
+by malformed JSON plus buffered late frames and then wait forever. Without an
+invocation timeout, handles fail within the test's bounded wait, retain accepted
+evidence, exclude later output and report a dead direct child by ProcessHandle.
+Separate fixtures close stdin while waiting, producing real broken-pipe failures.
+Injected reader-construction IOExceptions cover stdout/stderr notification while
+gated children are alive. Final snapshots/results remain stable in these cases.
+
+`clojure -Srepro -M:test` and `bb test` each passed **150 tests / 3,141 assertions**,
+zero failures and zero errors. This verifies direct-child reaping and tested
+failure paths, not arbitrary callback termination, all possible I/O faults,
+graceful native interruption or complete process-tree cleanup. No live calls.
+
+## Host termination and process visibility — October 12, 2026
+
+The shared supervisor now requests normal host termination with Process.destroy,
+allows 500 ms for the direct child to exit, then requests forced termination and
+waits at most a further 1,000 ms. Fixed host policy is distinct from provider
+SIGINT/protocol interruption; the Due reference uses SIGINT and a different grace.
+
+Both provider fixtures install SIGTERM handlers before becoming ready. Handled
+termination records the signal, waits on a cleanup gate, records cleanup complete
+and exits zero. Tests observe stopping/PID/elapsed/stop reason while the handler
+waits, then verify normal-exit-after-terminate, dead direct child and frozen final
+facts. Separate fixtures ignore SIGTERM and require escalation: cancellation and
+deadline each retain their primary status, report forced outcome and nonzero exit,
+and leave no live direct child. Natural completion has no termination marker;
+failed launch exposes no invented PID. Existing malformed/IO failure checks pass
+with the new stop policy; callback projection comparisons exclude per-run PID.
+
+`clojure -Srepro -M:test` and `bb test` each passed **153 tests / 3,301 assertions**,
+zero failures and zero errors, approximately 09:38 PDT. No live provider calls.
+The fixture observes SIGTERM on this macOS environment, not all platforms. The
+still-alive cleanup-failure branch is reported honestly but not induced here.
+Descendant enumeration remains best effort and locally restricted; counts are
+observations rather than containment proof. Host termination may close streams
+before cleanup output drains, so file side effects and exit code establish fixture
+cleanup. Arbitrary blocked callbacks remain separate work.
+
+## Bounded callback observation — October 12, 2026
+
+Callbacks now run independently from authoritative stdout parsing through a fixed
+64-entry FIFO queue. Incoming overflow and closure discards are explicit observer
+facts. Execution/stream draining closes evidence before optional observer grace;
+backlog alone cannot convert completed execution into a deadline failure. The
+closure lock prevents later admission or publication of callback results/errors.
+Only observer wait time is excluded from deadline accounting; a controlled delayed
+result projection still triggers a deadline after evidence closure.
+Already-admitted callback code can enter or finish later and remains irrevocable.
+
+For each provider, the first callback waits on a test promise while a gated Python
+fixture floods 500 events and completes. All 504 native events and terminal answer
+are collected with a dead direct child. The closed observer retains one admitted,
+unresolved callback, 64 discarded entries and explicit overflow; counters account
+for every fixture event. Releasing that callback and throwing after closure changes
+neither final snapshot nor result and starts no queued callback. Separate gated
+fixtures verify cancellation while observation is blocked. Quick callbacks deliver
+four events FIFO, preserving an early thrown callback as a diagnostic without
+changing completion. The old synchronous slow-callback test now expects successful
+execution with unresolved observation, rather than a callback-induced timeout.
+
+`clojure -Srepro -M:test` and `bb test` each passed **157 tests / 3,395 assertions**,
+zero failures and zero errors, approximately 09:56 PDT. No paid provider calls.
+Queue capacity bounds event count, not payload bytes; frame/artifact limits remain
+pending. One blocked observer thread may outlive its handle. Counter state is frozen
+at closure and does not claim later callback liveness or success. The Due caller
+policy was read; budget constraints defer cross-provider review and A/B comparison,
+so neither is claimed as passed. No Due execution findings were gathered this batch.
+
+## Bounded stdout framing — October 12, 2026
+
+A shared raw-byte reader replaces unbounded line-seq/BufferedReader framing for
+stdout. It rejects the first payload byte beyond 1 MiB before parsing, including
+when the child supplies no delimiter and waits forever. Errors retain limit/
+first-excess counts, stdout identity and output-limit/frame-too-large classification,
+not the oversized payload. Session/progress evidence and first-cause precedence
+remain under the same supervisor gate.
+
+Pure framing checks cover empty frames, EOF, CR/LF/CRLF, repeated delimiters,
+UTF-8 byte counts and multibyte/CRLF boundaries across the fixed 8 KiB buffer.
+Real fixtures cover both providers with oversized complete and unterminated
+frames, no request timeout, retained initial session/narration, no terminal,
+bounded error data, dead direct child and stable final snapshots. Boundary fixtures
+emit valid Unicode-containing JSON frames one byte below and exactly at 1 MiB,
+then complete successfully. Injected stdout setup I/O failure coverage now hooks
+the byte input reader; stderr remains on its character reader.
+
+`clojure -Srepro -M:test` and `bb test` each passed **162 tests / 3,516 assertions**,
+zero failures and zero errors, approximately 10:08 PDT. No paid calls. This bounds
+raw frame accumulation, not total decoded/parser memory, aggregate output volume
+or Codex final-message artifact size. UTF-8 replacement behavior is unchanged;
+no stricter encoding claim was added. Due policy was reread; independent review
+and A/B remain deferred under the exhausted paid-call authorization. No Due
+execution findings were gathered or published.
+
+## Bounded Codex final-message reads — October 12, 2026
+
+A shared artifact reader replaces unbounded final-message slurp with a fixed
+1 MiB raw-byte cap enforced during reading. Files exactly at the cap are accepted;
+the first excess byte raises output-limit/artifact-too-large with artifact identity
+and counts, without assigning a truncated answer or decoding oversized structured
+output. File I/O failures carry artifact identity. Regular-file inspection and
+NOFOLLOW_LINKS opening refuse symlink traversal; owned-path cleanup remains intact.
+
+Pure/file checks cover Unicode raw-byte boundaries, newline preservation, a file
+grown after opening, missing/directory/link refusal and outside target preservation.
+Process fixtures cover native, common synchronous and asynchronous Codex calls:
+plain and JSON-string answers at/just below the cap complete, over-limit files fail
+with retained turn.completed/thread identity/partial narration and zero exit code.
+Oversized bytes appear in neither last-message nor structured data. Output file
+and owned temporary directory are gone afterward. An answer-file link to an outside
+regular file is not read and cleanup leaves the outside content unchanged.
+
+`clojure -Srepro -M:test` and `bb test` each passed **168 tests / 3,758 assertions**,
+zero failures and zero errors, approximately 10:23 PDT. No paid calls. This is a
+streaming read cap, not an atomic file snapshot, comprehensive filesystem-race
+exclusion, parser heap ceiling or aggregate output budget. UTF-8 and schema/decode
+semantics remain unchanged. Due caller policy was reread; independent review and
+A/B remain pending under the exhausted authorization. No Due execution findings
+were gathered or published.
+
+## Codex app-server envelope and router foundation — October 12, 2026
+
+Read the installed 0.162.0 generated RequestId/JSONRPC envelope/error schemas and
+Rust wrapper app_server route/closure code. Codex omits a required jsonrpc field;
+IDs are strings or signed i64 and RPC error codes are i64. The router deliberately
+rejects malformed/ambiguous fields instead of copying the reference's error-field
+defaults or silent malformed-ID drops. Shared strict JSON decoding was extracted
+without changing existing CLI/schema parsing semantics.
+
+In-memory synthetic JSONL frames exercise out-of-order replies, absent/null fields,
+unknown notifications/metadata, numeric and string server-request IDs, same-number
+inbound/outbound request namespaces, string/numeric mismatch and raw RPC errors.
+Invalid JSON/envelopes close all pending waiters with a retained first cause.
+Abandoned, duplicate and late responses cannot rebind later numeric IDs; a full
+64-entry pending table rejects another registration without changing state. Explicit
+EOF-cause closure resolves every promise. Concurrent registration produces unique
+IDs, and repeated close-versus-response races preserve one stable waiter result.
+
+`clojure -Srepro -M:test` and `bb test` each passed **175 tests / 4,044 assertions**,
+zero failures and zero errors, approximately 10:40 PDT. Existing real synthetic
+CLI process tests pass with the shared decoder. No actual app-server process,
+initialization, EOF detection, writer failure, thread/turn, steer, queue or paid
+provider call was exercised. This is internal foundation evidence, not native
+service behavior or complete generic JSON-RPC compliance. Due policy was reread;
+review/A/B remain pending under exhausted authorization. No Due findings published.
+
+## Owned Codex stdio connection — October 12, 2026
+
+Added internal codex_connection with explicit binary/argv/cwd, bounded framing and
+64-entry write/message queues, router correlation and independent stream/supervisor
+threads. Shared CLI process host-stop/daemon helpers are reused. Local writes and
+RPC replies have separate promises; closure retains its first cause and resolves
+queued/attempted writes and pending replies, with direct-child cleanup via done.
+Incoming overflow is explicit connection failure. Server requests are exposed,
+not auto-approved. Initialize reply is checked before initialized flush/ready phase.
+
+Actual Python fixture peers verify initialize/initialized order and client params,
+16 concurrent complete JSON-line echo requests (Unicode/newline/literal shell text),
+interleaved notifications and string-ID approval requests without an automatic
+reply. EOF/malformed streams close pending waiters, retain causes/stderr as relevant,
+reject later writes and leave dead direct children. Broken stdin creates an actual
+pipe failure with attempted-write and closed-reply evidence. Notification flood
+fills exactly 64 retained messages then closes explicitly. Hanging initialization
+is timed out once, with no initialized/retry; invalid local inputs send nothing,
+and native-shaped RPC errors retain their code and explicit null data. Local close
+resolves pending requests and freezes terminal state/compact snapshots.
+
+`clojure -Srepro -M:test` and `bb test` each passed **181 tests / 4,147 assertions**,
+zero failures and zero errors, approximately 10:57 PDT. No native app-server,
+thread/turn, tool, steer, queue or paid provider call ran. Ready describes local
+flush after a valid initialize reply, not server notification acknowledgment.
+Host shutdown is normal/forced termination, not verified stdin-EOF native cleanup.
+Snapshot queue counts remain caller-consumption facts. Outbound saturation and
+close/write races need additional tests before turn support. Due policy reread;
+review/A/B pending under exhausted authorization, no Due findings published.
+
+## Outbound connection lifecycle gates — October 12, 2026
+
+Request encoding previously held the connection admission/close lock. It now runs
+outside that lock after registration, with a fresh closure check at queue admission.
+Unsupported serialization returns structured invalid-input/serialization; oversized
+encoded frames report a bounded limit/observed count. Rejected requests retire their
+waiter without sending or reusing its consumed ID. Snapshot adds queue capacities
+and pending/attempted write counts (64 queued plus one writer task can total 65).
+
+Actual Python fixture peers pause stdin consumption after an acknowledged command.
+A one-million-character legal request blocks the writer; 64 following notifications
+fill its queue. Notification and RPC queue overflow reject without closing or
+leaking another RPC waiter. Local close remains responsive, resolves the admitted
+write as attempted/unknown and all queued writes as unattempted, clears pending
+state and reaps the child. The peer records no queued commands in this fixture;
+that is not a general claim of zero bytes/effects for attempted writes.
+
+A delayed peer reply survives two expired timed derefs and later resolves the same
+promise with exactly one peer-observed request. Exact 1 MiB encoded JSON reaches the
+peer intact; oversized and unserializable values send nothing and leave the ready
+connection usable. A controlled encoder gate verifies snapshot/close responsiveness
+while encoding is blocked, no post-close queue admission, empty pending state,
+dead child and stable terminal snapshots after releasing the late encoder.
+
+`clojure -Srepro -M:test` and `bb test` each passed **185 tests / 4,200 assertions**,
+zero failures and zero errors, approximately 11:10 PDT. No paid/native provider call,
+thread/turn, steer or native queue operation. Attempted denotes I/O admission, not
+proven receipt; total encoding/parser heap is not capped by wire-frame bounds.
+Fixture gates do not prove all OS scheduling/interleaving cases or native shutdown
+behavior. Due policy read; review/A/B pending under exhausted authorization, no Due
+execution findings published.
+
+## Owned app-server thread creation — October 12, 2026
+
+Read installed stable ThreadStartParams/Response/ThreadStartedNotification schemas
+and Rust thread_start mapping. Added pure mapping for all 15 stable request fields,
+including boolean omission/false, granular approvals and string-keyed JSON config.
+Require an initialized ready connection and project the matching RPC reply through
+one result promise. A valid observed UUID creates a reference tagged with a fresh
+local connection UUID; no native notification supplies fallback identity.
+
+Pure checks cover field mapping, invalid/unknown/nil inputs, granular shape and
+rejection before RPC admission. Real fixture peers interleave unrelated and own
+thread/started notifications before replies. Two creations on one connection keep
+separate observed IDs (including uppercase spelling), requested params and full
+native reported settings/metadata. Missing/non-UUID/null/numeric identities and
+RPC errors produce failed results without a thread ref, while echo proves the
+connection remains usable; null RPC error data stays present. EOF before the reply
+resolves the creation operation closed without borrowing a notification's ID.
+
+`clojure -Srepro -M:test` and `bb test` each passed **190 tests / 4,296 assertions**,
+zero failures and zero errors, approximately 11:25 PDT. No native app-server thread,
+model turn or paid call was performed. Created acknowledges identity in an RPC
+reply, not persistence, applied policy, model execution, exclusive native ownership
+or full ThreadStartResponse schema validation. Config precedence/custom-string
+support remains native-owned. Due policy reread; review/A/B pending under exhausted
+authorization, no Due execution findings published.
+
+
+## Managed app-server text turn — October 12, 2026
+
+Synthetic app-server fixtures now emit narration/deltas before the start reply,
+foreign thread/turn completion events, final-answer items with empty terminal
+items, gated completion, native-shaped failure/interruption, EOF, malformed
+evidence and paced buffer floods. Seven tests / 100 assertions verify literal
+input, separate write/ack/start/result promises, strict observed identity,
+exclusive local consumer ownership, sequential turn reuse and no implicit retry.
+Narration cannot become a completed final answer. Terminal native items/errors and
+partial evidence remain inspectable; EOF after acknowledgment retains partial text.
+Local close resolves the active turn and reaps the direct fixture process; it is
+not evidence of native protocol interruption. Both bounded buffers fail explicitly
+and close on excess; queued server requests are never automatically approved.
+
+`clojure -Srepro -M:test` and `bb test` each passed **197 tests / 4,396 assertions**,
+zero failures and zero errors, approximately 11:42 PDT. No native provider turn or
+paid call. Settings/structured turn inputs, usage/cost, native steer/interrupt,
+queue delivery and full response schema validation remain future work. Due review
+and A/B are pending under the exhausted provider budget, without execution findings.
+
+
+## Active-turn Codex control — October 12, 2026
+
+Generated 0.162.0 TurnSteerParams/Response and TurnInterruptParams/Response plus
+Rust app-server wrapper `8af7cfbd54d87a5812f33196ece369160caee9d2` guide the wire
+mapping. Actual synthetic peers now multiplex active turns and RPC controls.
+Seven tests / 161 assertions verify literal text/expected turn input, interrupt
+turn ID, acknowledgment before terminal outcome, lifecycle/cross-connection rejection,
+native error code/data, invalid control responses, late acknowledgment after a new
+turn starts, EOF, settlement during encoding and responsive host close during encoding.
+
+A matching steer ID or interrupt object response resolves acknowledged without
+settling the managed turn. Only its scoped terminal event resolves completion or
+interruption. Rejection/malformed control response does not kill/restart the turn
+or retry. Final queue admission rejects a target that settled during encoding;
+no control frame is sent and the registered waiter is retired. Encoding remains
+outside the closure lock. Admitted controls can still race later native settlement;
+that remote precondition outcome is not inferred locally. Late replies remain
+bound to their captured old turn. No queued/new-turn or host-kill fallback.
+
+`clojure -Srepro -M:test` and `bb test` each passed **204 tests / 4,557 assertions**,
+zero failures and zero errors, approximately 11:54 PDT. No provider app-server
+process, steer/interrupt, model turn or paid call. Native behavior and other-provider
+Due review/A/B remain pending under exhausted authorization. Optional steer message
+IDs, structured inputs, broader turn settings and queue delivery are not claimed.
+
+
+## Claude duplex connection and shared owned stdio — October 12, 2026
+
+Rust/Elixir duplex launch/user/control envelope references guide a separate internal
+connection. It pins shared mandatory stream-json flags, keeps stdin open and exposes
+strictly parsed native events/control requests/responses in a bounded queue. Unknown
+subtypes/metadata and absence/null stay intact. Permission requests produce no
+automatic response; raw control responses are not correlated yet. Local ready is
+process ownership, not provider readiness/session identity or permission delivery.
+
+Eight new tests / 150 assertions use actual synthetic processes for launch/input,
+open stdin/repeated writes, orphan/unknown/control frames, malformed JSON/recognized
+control shapes, byte/message excess, outbound rejection, concurrent writes,
+EOF/broken stdin, saturated writers, close/cleanup and stable terminal evidence.
+The common owned-stdio extraction preserves existing Codex regression behavior.
+An initial test syntax error was fixed; all final checks pass.
+
+`clojure -Srepro -M:test` and `bb test` each passed **212 tests / 4,707 assertions**,
+zero failures and zero errors, approximately 12:11 PDT. No native Claude/Codex
+process, model/permission turn or new paid call. Raw writes do not validate turn/
+permission ownership or imply completion. Native duplex delivery, observed session
+identity, root/child scoping, managed result projection, correlated interrupt and
+spawn settings remain later work. Due review/A/B remain pending under exhausted
+paid-call authorization, without execution findings or issue publication.
+
+
+## Managed Claude duplex root turn — October 12, 2026
+
+Seven new tests / 106 assertions use synthetic peers for literal user envelopes,
+exclusive consumer/raw-write guards, local write/context versus terminal completion,
+root init/session matching, child/foreign isolation, final-answer versus narration,
+sequential reuse, known terminal UUID replay and pre-admission orphan handling.
+They also check provider/missing final text failures, malformed identity/basic shape,
+EOF/local close, side excess and invalid admission. Initial syntax errors were fixed.
+
+`clojure -Srepro -M:test` and `bb test` each passed **219 tests / 4,813 assertions**,
+zero failures and zero errors, approximately 12:27 PDT. Terminal outcomes retain
+native evidence; accounting stays nil. Root init/session is observed context, not
+native start acknowledgment. Local turn-index is not native correlation. At most
+64 optional terminal UUIDs are remembered; previously unseen late same-session
+results, absent UUIDs or history expiry remain ambiguous under the reference
+protocol. Raw conversations are not safely adopted. No provider/model/permission
+call, native interrupt, queue delivery or new paid usage. Due review/A/B remain
+pending under exhausted authorization without execution findings/publication.
+
+
+## Correlated Claude native-shaped interrupt — October 12, 2026
+
+Eight new tests / 98 assertions exercise synthetic multiplexed peers: exact reference
+control envelope, separate write/reply/result versus terminal, native JSON error,
+foreign/duplicate/child response isolation, terminal-before-ack and blocked managed/raw
+handover, uncertainty after unknown matching subtype, EOF/malformed closure,
+starting/stale/cross-connection targets and settlement/close during gated encoding.
+Late response routing remains at the connection reader, so it can settle after the
+old turn releases consumption. Rejected admission sends nothing and retires the waiter.
+
+`clojure -Srepro -M:test` and `bb test` each passed **227 tests / 4,911 assertions**,
+zero failures and zero errors, approximately 12:41 PDT. No paid/native provider or
+interrupt call. Ack is not cancellation cause, tool termination or delayed-effect
+completion; native error_during_execution stays failed with raw terminal evidence.
+Unknown matching subtype leaves reuse blocked without host-kill/retry fallback.
+Malformed envelopes retain existing fatal stream cleanup. Deferred permission
+responses, broader settings and live behavior remain pending; Due review/A/B are
+not claimed under the exhausted paid-call authorization.
+
+
+## Deferred Claude permission responses — October 12, 2026
+
+Ten new tests / 105 assertions validate typed allow/deny, original input preservation,
+absence/null versus explicit replacement, exact response envelope, local flush without
+terminal completion, one-time IDs and no automatic response. Synthetic peers cover
+child/foreign/pre-admission/unknown/duplicate/stale/cross-connection rejection, changed
+same-ID requests, terminal/close during encoding, explicit correction after oversize,
+EOF and the 64-distinct-ID limit while side messages actively drain. Initial test
+syntax was repaired before final verification. A final saturation case verifies
+queue rejection restores pending without counting admission; the post-queue hook
+and private dispatch helper resolve a transient existing-wrapper arity regression.
+
+`clojure -Srepro -M:test` and `bb test` each passed **237 tests / 5,016 assertions**,
+zero failures/errors, approximately 13:02 PDT. Native tool execution, permission
+acceptance, live delivery and unseen late request-to-turn association are not proven.
+Written is local flush only; admitted writes are never automatically retried and
+expired requests are never resurrected. No provider/tool/permission or new paid call.
+Due review/A/B remain deferred under exhausted authorization, with no findings claimed.
+
+## Codex command approval response checkpoint — October 12, 2026
+
+Added exact owned commandExecution/requestApproval observation and four typed
+native string decisions, using installed 0.162.0 CommandExecutionRequestApproval
+request/response schemas and Rust wrapper app_server.rs at
+8af7cfbd54d87a5812f33196ece369160caee9d2. RPC IDs, item IDs and optional approval IDs
+remain distinct. Retain raw optional metadata; validate selected required fields
+and command/writeStdin kind. Policy amendment objects and other methods remain
+unimplemented. The Elixir wrapper has no app-server transport guide for this path.
+
+Seven new tests / 111 assertions cover four wire decisions, numeric/string IDs,
+client/server direction isolation, foreign/unknown/stale/cross-connection rejection,
+exact duplicate and changed-ID handling, selected malformed fields, negative IDs,
+64-ID capacity while side messages drain, EOF after a reply, terminal/close during
+encoding, and full writer queue rejection without premature admission or stale
+resurrection. Focused checks passed; a test delimiter error was corrected before
+full verification. No unresolved failures.
+
+`clojure -Srepro -M:test` and `bb test` each passed **244 tests / 5,127 assertions**,
+zero failures/errors, approximately 13:12 PDT. Local flushed replies do not prove
+native approval policy, session caching, command effects or cancellation. No paid
+provider/tool/approval call ran. Due policy read; independent review/A/B remain
+pending under exhausted live authorization, with no Due execution finding to report.
+
+## Codex experimental queue-add checkpoint — October 12, 2026
+
+Audited installed 0.162.0 experimental queue-add request/response, initialize
+capability and queue-change schemas. The stable request export omits queue-add.
+Rust wrapper 8af7cfbd54d87a5812f33196ece369160caee9d2 provides generic owned RPC and
+handshake sequencing but no typed queue or experimental opt-in helper; Elixir
+5a886b560cc0509294d179562ec31b5516ca2e7d has no app-server/queue implementation.
+The installed schema supplies the method mapping; no wrapper parity is invented.
+Scratch evidence: work/codex-queue-evidence.md.
+
+Added shared internal queue/add! with a text-only payload, caller-supplied opaque
+message ID and same-endpoint thread reference. Explicit experimentalApi true is
+latched after initialization; malformed opt-in fails before handshake. Selected
+receipt checks preserve native metadata, matching caller ID and opaque submission
+ID, without complete input schema validation, equality, idempotency, persistence,
+turn start or model delivery claims. Queue-change notifications remain messages;
+the generated notification requires only threadId. No queue-start fallback.
+
+Seven new tests / 115 assertions cover typed literal text, omitted/false/invalid
+opt-in, active-turn receipt without completion, preserved metadata and wire shape,
+malformed/native error replies, foreign/closed targets, wait-only timeouts without
+retry, EOF, responsive close during encoding and saturated writer queue rejection
+without RPC leakage. Python fixture syntax also checked. Both complete suites:
+`clojure -Srepro -M:test` and `bb test` each passed **251 tests / 5,242 assertions**,
+zero failures/errors, approximately 13:23 PDT. No unresolved failures. No live
+queue/provider/tool or paid calls. Due policy read; independent review/A/B deferred
+under exhausted authorization, with no Due execution finding to report.
+
+## Codex experimental queue listing checkpoint — October 12, 2026
+
+Installed 0.162.0 ThreadQueueListParams/Response schemas guide typed nullable opaque
+cursor and uint32 limit, including zero/full range. Preserve absent/default keys,
+explicit null and empty/whitespace cursor. Response requires data and declares an
+optional nullable nextCursor; do not invent a null when absent. Same Rust generic
+RPC/Elixir lack-of-queue-helper reference limits apply (see preceding checkpoint).
+
+Added one-page internal queue/list! on the ready opted-in endpoint/thread reference.
+Selected row validation preserves all raw input variants, metadata, order and
+duplicate IDs. RPC retains the captured requested thread; response has no threadId
+for an independent scope check. Matching/foreign change hints remain side messages,
+not fallback identities/data. No automatic refresh, pagination, queue mirror or
+turn-start/delivery claim. Healthy connections survive invalid receipts/native
+errors. Full UserInput validation remains later contract work.
+
+Six new tests / 146 assertions cover pagination/default/null/type/boundaries,
+explicit pages, cursor absence/null/empty, raw skill input/metadata/duplicates,
+add-then-list visibility while a managed turn remains pending, matching/foreign
+change hints, selected invalid fields/native errors, opt-in/endpoint guards,
+wait-only timeouts, EOF and responsive closure during encoding. A test delimiter
+error was corrected before focused/full verification; no unresolved failures.
+Python fixture syntax checked. `clojure -Srepro -M:test` and `bb test` each passed
+**257 tests / 5,388 assertions**, zero failures/errors, approximately 13:37 PDT.
+No native queue/provider/tool or paid calls. Due policy read; independent review/A/B
+remain deferred under exhausted authorization, with no Due execution finding.
+
+## Codex experimental queue deletion checkpoint — October 12, 2026
+
+Installed 0.162.0 ThreadQueueDeleteParams/Response schemas require threadId,
+queuedSubmissionId and a boolean deleted reply. Opaque submission ID is distinct
+from caller message/RPC IDs. Same Rust generic RPC/Elixir queue-reference limits
+apply; no typed wrapper guide or live deletion evidence is invented.
+
+Added internal queue/delete! on the ready opted-in endpoint/thread reference.
+Separate written/raw-reply/result outcomes retain exact captured target and native
+metadata. Both native true/false yield acknowledged plus deleted?; malformed values
+never default to false. Native false has no assigned reason. Removal receipt does
+not prove interruption, nonconsumption, tool cleanup or delivery. No retry, refresh,
+replacement ID, interrupt or kill fallback. Change hints remain side messages.
+
+Seven new tests / 111 assertions cover opaque wire boundaries, add/list/delete
+visibility while a managed turn remains pending, true/false receipts, metadata,
+matching/foreign change hints, invalid/native-error responses, opt-in/endpoint/input
+guards, wait-only timeouts, EOF, encoding/close races and a saturated writer queue
+without waiter leakage. The fixture now tracks queues per thread. A test scope
+delimiter issue was corrected before focused/full verification; no unresolved
+failures. Python fixture syntax checked. `clojure -Srepro -M:test` and `bb test`
+each passed **264 tests / 5,499 assertions**, zero failures/errors, approximately
+13:51 PDT. No native queue/provider/tool or paid calls. Due policy read; independent
+review/A/B deferred under exhausted authorization, with no Due execution finding.
+
+## Codex managed queued-turn start checkpoint — October 12, 2026
+
+Installed 0.162.0 ThreadQueueStartParams requires threadId with optional nullable
+queuedSubmissionId. Response requires Turn; its status enum allows inProgress or
+terminal statuses but supplies no queued-submission/thread echo. Preserve selection
+as intent, without inferring consumption or completion from reply status/items.
+Same generic Rust/Elixir reference limits apply; native event sequencing is unverified.
+
+Explicit internal codex-turn/start-queued! shares the text launch consumer, bounded
+early/side events, approval tracker, controls and terminal projection. Check queued
+opt-in/endpoint before launch and again at admission. Both launch methods verify
+the consumer lease after encoding. Handles/results retain start-method/start-params;
+snapshots stay compact. Selected reply turn-ID binding remains separate from scoped
+terminal completion, not full Turn schema validation. Start RPC errors and malformed
+identity retain the existing conservative connection-close policy; no retry/fallback.
+
+Nine new tests / 117 assertions cover explicit/default/null selection, active/pre-ack
+exclusivity and wait-only timeouts, queued controls/approval replies, early terminal
+before ack, sequential queued/text reuse, native rejection, bad IDs, bounded early
+events, EOF, close during encoding and saturated writer queues without leaked RPC/
+consumer leases. Initial test delimiter and bookkeeping/cleanup expectations were
+corrected before final checks; released consumer keeps a map with nil owner and
+cleanup passes through closing before done.
+
+First full Babashka run passed 273 tests / 5,616 assertions. First JVM full run had
+one error in an existing Claude negative permission fixture (5,614 assertions): the
+peer closed before its helper observed transient running. That case now waits for
+session and failure evidence directly, without a Claude runtime change. After the
+fix, `clojure -Srepro -M:test` and `bb test` each passed **273 tests / 5,616 assertions**,
+zero failures/errors, approximately 14:10 PDT. No unresolved failures. Python fixture
+syntax checked. No paid/native provider/queue/tool calls. Due policy read; independent
+review/A/B remain pending under exhausted authorization, with no Due execution finding.
+
+## Codex experimental queued-text replacement checkpoint — October 12, 2026
+
+Installed 0.162.0 ThreadQueueUpdateParams/Response require threadId, queuedSubmissionId,
+input and a returned queuedSubmission. No new client message ID is provided in this
+request. Same generic Rust/Elixir reference limitations apply. Added shared text-only
+internal queue/update!, with opt-in and same-endpoint/admission guards.
+
+Selected receipt checks require exact target ID, string clientUserMessageId and an
+input array, retaining raw variants/metadata without equality/normalization claims.
+Receipt remains separate from active steering, start, consumption/delivery and later
+queue state. Native rejection/invalid reply preserves a healthy connection; remote
+mutation effects can remain unknown. No automatic retry, rollback or add/start/steer
+fallback. Change hints remain caller/turn-side evidence.
+
+Seven new tests / 128 assertions cover literal payloads, targeted update/order/later
+listing during a pending active turn, retained client ID/metadata, differing returned
+text, identity mismatch/invalid/native errors, opt-in/endpoint/payload guards, wait-only
+timeouts, EOF, oversized frames, responsive close during encoding and full writer
+queue rejection without leaked waiters. Python fixture syntax checked. Focused and
+both complete suites passed: `clojure -Srepro -M:test` and `bb test` each ran
+**280 tests / 5,744 assertions**, zero failures/errors, approximately 14:22 PDT.
+No unresolved failures. No paid/native provider/queue/tool calls. Due policy read;
+independent review/A/B remain deferred under exhausted authorization, without Due
+execution findings to report.
+
+## Codex experimental queue reorder checkpoint — October 12, 2026
+
+Installed 0.162.0 ThreadQueueReorderParams requires threadId/queuedSubmissionIds,
+an array of strings, with no minItems/uniqueItems declaration. Response is an
+object without required fields/order echo. Preserve the caller vector as intent,
+including empty/duplicates, without silently changing it or inferring completeness.
+Same generic Rust/Elixir reference limits apply; native validity remains unverified.
+
+Added shared internal queue/reorder! with the same opt-in/endpoint/admission guards.
+Object reply yields acknowledgment, preserving vector/thread/native metadata;
+listed order remains separate. No auto-list, queue mirror, steering/start/delivery
+claim, retry, rollback or fallback. Native errors/malformed replies preserve healthy
+connections; mutation effects can remain unknown on invalid reply/EOF.
+
+Seven new tests / 115 assertions cover vector order/empty/duplicates/types, a later
+independent listing with retained contents/client IDs during a pending active turn,
+change hints, object/metadata replies, malformed/native errors, rejected duplicate
+wire preservation, endpoint/opt-in guards, wait-only timeouts, EOF, size limits,
+encoding-close and writer saturation without waiter leaks. Fixture complete-permutation
+validation is explicitly synthetic, not a native or Clojure restriction. Python
+fixture syntax checked. Focused/full suites passed: `clojure -Srepro -M:test` and
+`bb test` each ran **287 tests / 5,859 assertions**, zero failures/errors,
+approximately 14:37 PDT. No unresolved failures. No paid/native provider/queue/tool
+call. Due policy read; independent review/A/B deferred under exhausted authorization,
+with no Due execution findings to report.
+
+## Claude mid-turn audit and duplex launch settings checkpoint — October 12, 2026
+
+Confirmed Rust claude-wrapper c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8 and Elixir
+claude_wrapper_ex 150c1502d7533b9f314968f7d71ab22199d7a363 references. Both duplex
+send handlers reject a second prompt while a turn is pending, without a native
+expected-turn selector. These paths expose interrupt/tool permission responses,
+not typed steering/queue/additional runtime settings controls. Reference/current
+implementation limitation only; no general claim about every Claude transport.
+Scratch evidence: work/claude-midturn-evidence.md.
+
+An additional typed runtime control could not be supported by the pinned sources.
+Instead added the bounded source-supported model/system/append-system launch subset,
+matching Rust DuplexOptions shared spawn fields and Elixir Query.spawn_args reuse.
+Prompt validation/scalar argv emission reuse the print implementation; model uses
+common nonblank/no-NUL/not-leading-dash restrictions. Preserve explicit empty prompts,
+fixed stream-json transport, opt-in stdio permission flag and top-level error paths.
+This is local settings forwarding, not mid-turn mutation/native model/prompt adoption.
+
+Four new tests / 61 assertions cover absent/empty/literal/attached argv values,
+wrong type/NUL/leading model dash and unsupported control keys before launch, exact
+real fixture argv and two managed sequential turns, and active-start/raw-user/raw-steer
+rejection without writes or later retargeting. Focused/full suites passed: JVM
+`clojure -Srepro -M:test` and `bb test` each ran **291 tests / 5,920 assertions**,
+zero failures/errors, approximately 14:53 PDT. No unresolved failures. No paid/native
+provider/control/model/tool call. Due policy read; independent review/A/B remain
+pending under exhausted authorization, with no Due execution findings/publication.
+
+## Claude duplex tool/permission launch checkpoint — October 12, 2026
+
+Pinned Rust DuplexOptions and Elixir Query.spawn_args expose tool availability,
+allow/deny patterns and permission mode. Installed --help confirms six mode strings
+and explicit empty tools value; no paid model call is needed for help inspection.
+Legacy default alias and wrapper empty-list omission do not replace the existing
+Clajent print contract. Added four typed top-level duplex launch fields through the
+same print validators/emitter with top-level paths and stable argv order.
+
+Preserve absent/default availability, explicit tools [] as empty scalar, empty filter
+vectors as omitted flags, literal patterns and separate stdio exposure. Do not
+invent cross-field policy conflicts, automatic permission responses or enforcement/
+delivery/tool-effect claims. Raw permission-tool/bypass/transport override keys
+remain outside the accepted subset. No runtime mutation or steering contract added.
+
+Four new tests / 92 assertions cover all mode values, literal/vector/empty/omitted
+parity, invalid/NUL/control/dash values and legacy/unknown modes before child launch,
+actual argv/stdio exposure and sequential permission/control outcomes. Initial
+fixture selection matched the pre-admission startup permission ID, correctly rejected
+by the library. Test now selects the active ID and explicitly verifies startup ID
+rejection; no runtime fix required. Focused 8 tests / 153 assertions passed.
+Both complete suites passed: `clojure -Srepro -M:test` and `bb test` each ran
+**295 tests / 6,012 assertions**, zero failures/errors, approximately 15:07 PDT.
+No unresolved failures. No paid/native provider/model/tool/control call. Due policy
+read; independent review/A/B remain deferred under exhausted authorization, without
+Due execution findings/publication.
+
+## Claude duplex budget launch checkpoint — October 12, 2026
+
+Rust DuplexOptions guides max-turns/max-budget-usd; Elixir's reused Query.spawn_args
+and earlier installed parser audit guide legacy max-thinking-tokens. No typed Rust
+legacy builder is claimed. Reuse print validators/emission, keeping JS safe-integer
+counter bounds instead of copying Rust u32, explicit legacy zero and absent defaults.
+Require finite positive JSON budget amount with positive finite double representation.
+
+Added typed top-level duplex fields through the same shared helper and error paths.
+Keep requested limits separate from local managed prompt count, host timeout,
+observed usage/cost and verified enforcement. No host budget tracker, guaranteed
+spend ceiling or runtime mutation. Provider-shaped cap subtype/errors remain provider
+failure evidence, without timeout/cancellation relabeling or fabricated accounting.
+
+Four new tests / 107 assertions cover numeric boundaries and JSON decimals, rejection
+before child launch (nil/negative/fraction/string/bool/safe-integer excess/ratio/nonfinite/
+overflow/underflow), literal actual argv, sequential reuse with nil accounting, and
+cap terminals/explicit next turn. Initial expected error-message string was corrected
+to the existing fixture payload; no runtime repair. Focused 12 tests / 260 assertions
+passed. Both full suites: `clojure -Srepro -M:test` and `bb test` each ran **299 tests /
+6,119 assertions**, zero failures/errors, approximately 15:22 PDT. No unresolved
+failures. No paid/native provider/model/tool/control call. Due policy read; independent
+review/A/B pending under exhausted authorization, without Due execution findings.
+
+## Claude duplex effort/fallback launch checkpoint — October 12, 2026
+
+Pinned Rust DuplexOptions and Elixir Query.spawn_args expose effort/fallback-model.
+Installed help confirms five effort strings and native scalar/comma-separated
+fallback model sequence. Added typed top-level fields through print validation/
+emission with top-level paths. Preserve omission, exact scalar/attached values and
+stable argv; no aliases/array coercion, local retry, guessed conflict or mutation.
+Native capability/overload handling/model choice and primary retry remain native-owned.
+
+Four new tests / 72 assertions cover all five efforts, default/literal/attached
+fallback forms and shared descriptor order, invalid and unsupported values before
+launch, exact real fixture argv, sequential managed inputs without fabricated
+observed model/effort/accounting, and native failure without an extra local prompt
+or fallback process. Focused 16 tests / 332 assertions passed. Both complete suites:
+`clojure -Srepro -M:test` and `bb test` each ran **303 tests / 6,191 assertions**,
+zero failures/errors, approximately 15:36 PDT. No unresolved failures. Local
+forwarding/projection only, not actual model choice/effort support/overload recovery.
+No paid/native provider/model/tool/control call. Due policy read; independent review/
+A/B pending under exhausted authorization, without Due execution findings/publication.
+
+## Native independent review follow-up — October 12, 2026
+
+The user permitted native subagents when Due blocks review. One read-only native
+reviewer checked Claude duplex launch/shared validators/tests and found no actionable
+issues. It reported 33 additional synthetic numeric probes per runtime with identical
+argv/error outcomes (BigInt/integral decimal/Float/subnormal/overflow/underflow).
+These probes are outside the suite count. Caller source inspection agrees with the
+validation-before-launch and metadata boundaries. No implementation changes or broad
+suite repetition. Same-model review only; other-provider review and live adoption/
+enforcement remain unverified. No Due execution/publication or native model call.
+
+## Claude duplex directory/MCP launch checkpoint — October 12, 2026
+
+Read-only Rust/Elixir sources remain clean at pinned commits c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. They guide repeatable add-dir/mcp-config
+strings and strict-mcp-config. Installed help snapshot describes JSON config files/
+strings. Existing shared print validation/emission additionally serializes vector
+objects. Added these top-level duplex fields with errors remapped before launch;
+preserve literal values/order/duplicates, attached leading-dash data and empty-vector/
+explicit-object/false/true semantics. No local config/file/schema inspection or server
+startup, effective access/MCP inventory inference, or fixed transport escape hatch.
+
+Four new tests / 126 assertions cover scalar/vector/JSON shapes and JSON round-trip,
+invalid-before-process, actual child argv for omission/empty/strict cases, and managed
+sequential reuse with unchanged observed session/text and nil accounting. Initial JVM
+run had one test error from selecting the flag rather than its JSON value; corrected
+the test index only. Focused Babashka: 20 tests / 458 assertions, zero failures/errors.
+Final full suites `clojure -Srepro -M:test` and `bb test`: **307 tests / 6,317 assertions
+each**, zero failures/errors, approximately 15:51 PDT. No unresolved failures.
+Native MCP loading/startup, strict selection and directory policy remain unverified;
+fixtures prove forwarding/lifecycle only. No extra paid/live CLI/model/tool/MCP calls,
+Due execution or publication. Due policy read; a read-only native same-model reviewer
+found no actionable issues in the source/tests, and caller inspection agrees. It ran
+no probes; other-provider review and live enforcement remain unverified. Live/A/B
+validation needs new bounded authorization. Refreshed documentation and source bundle.
+
+## Claude duplex settings/source launch checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Both builders/shared spawn paths preserve
+explicit empty setting-source strings and file/JSON settings. Installed help snapshot
+lists user/project/local sources and settings file/JSON strings. Added top-level duplex
+settings/setting-sources via print validation/emission with errors before launch;
+object serialization and source vectors reuse the established Clojure contract.
+Preserve opaque/literal strings, attached leading-dash values, source order/duplicates
+and empty scalar selection. Do not read files, validate native settings schema, trim
+aliases, imply extra hermetic/strict flags or infer configuration loading/isolation.
+
+Four new tests / 138 assertions cover exact argv including omission/empty sources,
+JSON round-trip, scalar/object/literal/attached settings, exact source enum and type
+errors before process creation, actual synthetic child argv and sequential managed
+reuse with unchanged observed session/text and nil accounting. Focused Babashka:
+24 tests / 596 assertions, zero failures/errors. Final `clojure -Srepro -M:test` and
+`bb test` each passed **311 tests / 6,455 assertions**, zero failures/errors, around
+16:05 PDT. No unresolved failures. Native settings loading/precedence/isolation
+remains unverified. A read-only native same-model reviewer found no actionable issues;
+caller inspection agrees. Reviewer ran no probes; not other-provider/live evidence.
+Due policy read; no Due execution/publication, A/B or extra live CLI/model/config
+probe. Cross-provider/live evidence remains budget-constrained. Refreshed docs/audit
+and source bundle.
+
+## Claude duplex hermetic/exclusion launch checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Both guide empty/full or user/project
+sources plus strict MCP/dynamic-section exclusion. Rust applies at setter time with
+later source overrides; Elixir explicit sources win during expansion. Clajent duplex
+reuses its stricter print preset contract, rejecting contradictions and exclusion
+with replacement system prompts. Installed help says exclusion moves machine sections
+to first user input and is ignored with replacement prompts. No bare/auth selection
+or local transformation, config reads or inferred hermetic process guarantee.
+
+Four new tests / 130 assertions verify exact scope expansion, matching/contradictory
+fields, invalid types/scopes before process creation, root conflict paths/keys/reason,
+actual child argv and two sequential literal user inputs per scope with no inferred
+seal/settings/accounting. Existing unsupported-hermetic test now checks unsupported
+hermetic-scope alias. Focused Babashka: 28 tests / 726 assertions. Final full JVM
+`clojure -Srepro -M:test` and `bb test` each passed **315 tests / 6,585 assertions**,
+zero failures/errors, around 16:20 PDT. No unresolved failures. Native source isolation,
+prompt relocation and auth effects remain unverified. Read-only native same-model
+review found no actionable issues; caller inspection agrees, reviewer ran no probes.
+Not other-provider/live proof. Due policy read; no Due execution/publication, A/B or
+extra live CLI/model/config probe. Refreshed docs/audit and source bundle.
+
+## Claude duplex agent/definition launch checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Both expose agent/agents_json builders
+through shared spawn flags; installed help describes JSON-or-file print definitions.
+Added top-level duplex agent/agents/agents-json via print validation/emission. Object
+encoding is existing Clojure convenience; opaque strings/names and leading-dash
+attachment stay literal. Alias conflicts retain root [] keys/reason before process
+creation. No local file/name resolution, agent-schema check, host worker creation or
+inferred persona. The Rust comment's older CLI unknown-name fallback is not evidence
+of current installed behavior.
+
+Four new tests / 151 assertions cover omission/alias/scalar/object/attached forms,
+JSON round-trip, invalid shapes and conflicting aliases before child launch, actual
+synthetic argv, unresolved selected names and sequential managed reuse with full
+source preset and no inferred persona/accounting. Initial focused load failed from
+an extra doseq-closing parenthesis; fixed test only. Focused Babashka: 32 tests /
+877 assertions passed. Final JVM `clojure -Srepro -M:test` and `bb test` each passed
+**319 tests / 6,736 assertions**, zero failures/errors, around 16:36 PDT. No unresolved
+failures. Native definition loading/persona adoption/execution remains unverified.
+Read-only native same-model review found no actionable issues; caller inspection
+agrees, reviewer ran no probes. Not other-provider/live proof. Due policy read; no
+Due execution/publication, A/B or extra live CLI/model/agent probe. Refreshed docs/audit
+and source bundle.
+
+## Claude duplex prompt-file launch checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Elixir file builders/shared spawn emit
+system-prompt-file/append-system-prompt-file; pinned Rust duplex/shared spawn has no
+typed file builders. Existing installed 2.1.296 declaration audit confirms hidden
+flags and inline/file composition; this is not public-help or live-loading evidence.
+Added top-level duplex file fields via shared print validation/emission, preserving
+literal paths/attached leading dashes without local file reads/path checks/prompt
+injection. Inline/file pairs stay allowed; replacement files conflict with exclusion/
+hermetic expansion, appended files remain compatible. Updated the old file boundary.
+
+Four new tests / 119 assertions cover omitted/literal/attached path shapes, inline/
+file pairs, wrong types/blank/NUL and preset/exclusion conflicts before process
+creation, actual child argv and sequential literal root inputs with observed session/
+text and nil accounting. Focused Babashka: 36 tests / 996 assertions passed. Final
+JVM `clojure -Srepro -M:test` and `bb test` each passed **323 tests / 6,855 assertions**,
+zero failures/errors, around 16:51 PDT. No unresolved failures. Native loading/
+composition/adoption remains unverified. Read-only native same-model review found
+no actionable issues; caller inspection agrees, reviewer ran no probes. Not other-
+provider/live proof. Due policy read; no Due execution/publication, A/B or extra live
+CLI/model/prompt-file/config probe. Refreshed docs/audit and source bundle.
+
+## Claude duplex appended-subagent prompt checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Neither has typed appended-subagent
+prompt setters; the existing installed 2.1.296 declaration audit establishes hidden
+print-only inline/file flags and conflict. Added top-level duplex fields through
+existing print validation/emission: explicit empty/blank inline text, nonblank file
+paths, no NUL, literal/attached leading-dash values and root [] conflict keys/reason
+when both variants are present. No host environment API, file read, root-user prompt
+injection, worker creation or inferred native subagent adoption.
+
+Four new tests / 116 assertions cover exact omission/empty/literal/file argv and
+shared order, wrong types and simultaneous variants before child launch, actual
+synthetic argv and sequential root inputs/session/text with nil accounting. Focused
+Babashka: 40 tests / 1,112 assertions passed. Final JVM `clojure -Srepro -M:test` and
+`bb test` each passed **327 tests / 6,971 assertions**, zero failures/errors, around
+17:06 PDT. No unresolved failures. Native feature-switch/prompt loading/child execution
+remains unverified. Native read-only same-model review found no actionable issues;
+caller inspection agrees, reviewer ran no probes. Not other-provider/live proof.
+Due policy read; no Due execution/publication, A/B or extra live CLI/model/subagent/
+prompt-file probe. Cross-provider/live comparison remains authorization-constrained.
+Refreshed docs/audit and source bundle.
+
+## Claude duplex snapshot/persistence checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Both guide no-session-persistence;
+installed help/audit guides snapshot on/off and feature-dependent recording. Neither
+audited wrapper has typed snapshot setters. Added duplex fields through shared print
+validation/emission, retaining absent defaults, false omission and strict strings.
+No local prompt cache/history deletion, guessed conflict, re-identification or inferred
+persistent/resumable state. Observed native session identity remains intact.
+
+Four new tests / 106 assertions cover exact argv, enum/type errors before launch,
+actual child omission/combined values and sequential session/turn indices/root inputs
+with nil accounting. Focused Babashka: 44 tests / 1,218 assertions passed. Final fresh
+JVM `clojure -Srepro -M:test` and `bb test` each passed **331 tests / 7,077 assertions**,
+zero failures/errors, around 17:22 PDT. No unresolved suite failures. Native prompt
+recording/disk history/later resume remains unverified.
+
+The newly available workspace nREPL64642 (Clojure1.12.5) verified five pure shared
+print cases outside the suite count. Loading duplex failed because its older loaded
+process namespace has private daemon! metadata, whereas current source is public;
+the follow-up duplex expression also could not compile. No whole-namespace reset or
+live-var repair attempted. This persistent-REPL probe remains unresolved and is not
+counted as duplex REPL success; fresh-process validation passed independently. No
+server was started or configured by the caller. Native same-model static review found
+no actionable source/test issues; caller inspection agrees. Reviewer ran no probes,
+did not inspect REPL state; not other-provider/live proof. Due policy read; no Due
+execution/publication, A/B or extra live CLI/model/persistence probe. Refreshed docs/audit
+and source bundle.
+
+## Claude duplex resource/plugin/beta checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Both guide resource/plugin/beta fields;
+Elixir beta lists use one variadic flag, Clajent retains shared print repeated flags.
+No native parser/header equivalence claim. Installed executable resolves to2.1.296;
+read-only constant excerpts confirm variadic file/beta grammar, not parser effects.
+Added four duplex fields using string-vector validation (scalar beta also accepted),
+empty omission, literal order/duplicates and attached leading-dash data, with errors
+before launch. No local semantic/path/URL/header validation, file reads/downloads,
+plugin loading/auth change or inferred inventory.
+
+Four new tests / 152 assertions cover exact actual argv and shared order, duplicate/
+empty/literal/attached values, intentionally unresolved native values, malformed
+API inputs before process creation and sequential root inputs/session/text with nil
+accounting. Focused Babashka: 48 tests / 1,370 assertions passed. Final fresh JVM
+`clojure -Srepro -M:test` and `bb test` each passed **335 tests / 7,229 assertions**,
+zero failures/errors, around 17:37 PDT. No unresolved suite failures. Native resource/
+plugin/beta effects remain unverified. Five pure shared-option REPL assertions passed
+outside suite count; existing stale duplex process metadata remains unresolved and
+untouched, no new failed reload. Native same-model static review found no actionable
+issues; caller inspection agrees, reviewer ran no probes. Not other-provider/live
+proof. Due policy read; no Due execution/publication, A/B or extra live CLI/model/
+download/plugin/beta probe. Refreshed docs/audit and source bundle.
+
+## Claude duplex debug checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Both guide debug-filter/debug-file through
+shared spawn; installed help/print contract guides bare boolean debug. Added three
+duplex fields retaining true/filter coalescing, false/filter-or-file conflicts before
+launch, root conflict paths/keys and top-level invalid paths. Literal strings/leading
+attachment preserve transport; no local path/filter checks, log creation/reads,
+configuration change or effective-debug inference.
+
+Four new tests / 118 assertions cover exact actual argv, omissions/enabling/conflicts,
+invalid inputs before child creation, absent synthetic log file, sequential root
+inputs/results and bounded owned capture. Optional fixture startup stderr_text emits
+an independent burst with unchanged default behavior. Snapshot 512-character preview
+and closed 16384-character tail match the burst suffix; child is stopped after close.
+Focused Babashka: 52 tests / 1,488 assertions passed. Final fresh JVM
+`clojure -Srepro -M:test` and `bb test` each passed **339 tests / 7,347 assertions**,
+zero failures/errors, around 17:53 PDT. No unresolved suite failures. Native debug
+routing/file output/filter effects remain unverified. Six shared pure REPL assertions
+passed outside suite count; existing stale duplex process metadata stays unresolved
+and untouched. Native same-model static review found no actionable issues; caller
+inspection agrees, reviewer ran no probes. Not other-provider/live proof. Due policy
+read; no Due execution/publication, A/B or extra live CLI/model/debug probe. Refreshed
+docs/audit and source bundle.
+
+## Claude duplex event launch checkpoint — October 12, 2026
+
+Clean read-only Rust/Elixir references remain at c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8
+and 150c1502d7533b9f314968f7d71ab22199d7a363. Partial defaults differ: Elixir strips query
+partial then always adds it to duplex; audited Rust build/shared/automatic global
+paths omit it despite ownership comment. Added explicit Clajent boolean choice
+without changing its existing omission default. Hooks have typed wrapper mappings;
+forwarding uses installed-help/print evidence. All three satisfy fixed print/stream-
+json requirements; true flags/false omission and transport remain shared/unchanged.
+
+Four new tests / 126 assertions cover all boolean combinations, exact actual argv,
+malformed-before-launch and observation/terminal separation. Optional fixture per-turn
+extra_events adds hook-shaped system/opaque data and parent-tagged user/delta frames,
+independently of argv. Both false/true cases retain raw frames, preserve root partial,
+reject child/foreign completion and await gated root terminal. Later no-hook turn
+makes no delivery inference. Sequential literal inputs/session/text/accounting retained.
+Initial fixture patch-context mismatch corrected before mutation; no runtime/test
+failure. Focused Babashka: 56 tests / 1,614 assertions passed. Final fresh JVM
+`clojure -Srepro -M:test` and `bb test` each passed **343 tests / 7,473 assertions**,
+zero failures/errors, around 18:10 PDT. No unresolved suite failures. Native event
+emission/execution remains unverified. Five pure shared REPL assertions passed outside
+suite count; stale duplex process metadata remains unresolved and untouched.
+Native same-model static review found no actionable issues; caller inspection agrees,
+reviewer ran no probes. Not other-provider/live proof. Due policy read; no Due
+execution/publication, A/B or extra live CLI/model/hook/partial/subagent probe.
+Refreshed docs/audit and source bundle. Next checkpoint prioritizes bounded REPL
+compatibility repair while preserving existing handles/state.
+
+## Persistent REPL helper compatibility checkpoint — October 12, 2026
+
+Existing workspace nREPL64642/Clojure1.12.5 contained private daemon!, private
+one-argument terminate! and missing cleanup constants. Fresh source was public/
+two-argument. Explicit public metadata now supports older Var redefinition; cleanup
+keeps a legacy one-argument call with no-op diagnostics. Evaluated only two helpers/
+two constants from source, preserving process marker and snapshot/cancel roots,
+without reloading process/start! or resetting process namespace/state.
+
+The pre-refresh synthetic public handle remained inspectable and cancelled idempotently.
+Current owned-stdio/duplex/turn loaded and completed two literal managed fixture turns,
+observed synthetic-session and indices0/1, then closed/stopped child. Independent PID
+checks confirmed both synthetic children gone; disposable files cleaned. No old
+common API migration claimed: preserved older snapshot had no process map. The prior
+observed REPL duplex-load failure is resolved; no generic reload-safety guarantee.
+
+Three new tests / 17 assertions cover daemon envelopes/errors, stale private source
+helper redefinition in an isolated namespace and real child cleanup under both arities.
+Initial BB precondition assumed private qualified eval rejects; SCI permits it.
+Adjusted precondition and adopted native review's direct visibility assertion. Focused
+BB 6 / 39 passed before final assertion; early full 346 / 7,489 passed. Final refreshed
+`clojure -Srepro -M:test` and `bb test` each **346 tests / 7,490 assertions**, zero
+failures/errors, around 18:35 PDT. No unresolved suite or observed load failures.
+Static same-model review found no source defect; one coverage suggestion applied;
+caller independently verified effects. Not other-provider/live proof. Due policy read;
+no Due execution/publication, A/B, new server/auth change or extra paid/live CLI/model
+probe. Refreshed docs/evidence and source bundle. Recovery artifact and sanitized
+local evidence are in work/repl45-helper-refresh.clj and work/repl-compatibility-evidence.md.
+
+
+## Duplex safety/skill checkpoint — October 12, 2026
+
+Five shared boolean launch fields added: restricted, safe-mode, disable-slash-commands,
+dangerously-skip-permissions and allow-dangerously-skip-permissions. Existing print
+true/false/omission and restricted/active-bypass conflicts reused without native defaults
+or local enforcement. Allow-bypass availability does not itself enable bypass. Both
+clean pinned wrapper references cover three typed common builders; installed Claude
+2.1.296 help and print contracts cover restricted/allow-bypass without typed parity.
+
+Four tests / 177 assertions replace an obsolete unsupported-skip assertion (net176).
+Exact argv, invalid-before-launch, distinct allow/bypass intent and explicit controlled
+permissions verified. No auto-answer despite launch flags; allow keeps native input,
+deny remains explicit, duplicate rejected, local flush distinct from root terminal,
+sequential reuse/session/root text and stopped child checked. Synthetic requests are
+scripted independently of argv; no native restriction, bypass or skill effect inferred.
+
+Initial focused BB had two incorrect controlled-fixture final-text expectations;
+corrected the test only. Focused BB **60 tests / 1,790 assertions**, zero failures/errors.
+Existing JVM nREPL reloaded duplex and returned expected exact argv and conflict. Its
+test-namespace require failed because test paths are absent; no classpath/server or
+process namespace reset. Final fresh `clojure -Srepro -M:test` and `bb test` each passed
+**350 tests / 7,666 assertions**, zero failures/errors. No unresolved suite failures.
+Caller direct source/contract review; independent other-provider review/A/B pending
+under exhausted live-call authorization. Due policy read; no delegated model work,
+Due execution/reporting, live CLI/model/permission/skill probe or publication. Refreshed
+canonical docs/audit and source bundle. Remaining spawn ownership/advisor/autocompact
+is the next bounded chunk; native effects remain unverified.
+
+
+## Duplex advisor/autocompact and ownership checkpoint — October 12, 2026
+
+Added two shared launch mappings: opaque advisor model string and explicit native
+compaction window. Existing print validation preserves100k–1M integer/auto/suffix
+values, spelling/units and attached leading-dash models; bare numeric strings and
+shorthand remain outside the print API. Neither clean pinned wrapper has typed
+setters for this pair. Installed2.1.296 cached help/prior parser audit and current
+read-only binary constants confirm grammar, without native effect/acceptance proof.
+Remaining19print descriptors classified by permission, identity, workspace/label,
+auth, communication, integration and transport/terminal ownership; no raw bypass.
+
+Four tests / 147 assertions cover shared order/boundaries/literals, invalid-before-
+launch, exact synthetic argv and sequential root reuse/cleanup. Scripted compaction
+system metadata stays exact side observation; root terminal alone settles, and later
+absence does not fabricate delivery from intent. Observed session/index/root text and
+nil accounting preserved. No fixture protocol changes or implementation/test failures.
+
+Focused BB **64 tests / 1,937 assertions** passed. Existing JVM nREPL64642 reloaded
+duplex only and confirmed four argv plus three invalid window cases; no process-
+namespace/test-path/server change. Final `clojure -Srepro -M:test` and `bb test` each
+passed **354 tests / 7,813 assertions**, zero failures/errors. No unresolved suite
+failures. Caller direct source/contract inspection; other-provider review/A/B remains
+pending under exhausted live-call authorization. Due policy read; no delegation,
+Due execution/reporting/publication or extra live advisor/compaction/model call.
+Canonical docs/audit and byte/CRC-verified source bundle refreshed. Next name/worktree
+pair keeps label/workspace launch intent separate from native effect observation.
+
+
+## Duplex session label/worktree checkpoint — October 12, 2026
+
+Added name/worktree through shared print validation/emission. Both clean pinned
+wrapper references provide typed shared spawn forms; installed2.1.296 cached help
+confirms display name and optional worktree name. Name opaque nonblank no-NUL;
+worktree absent/false omitted, true bare, string named. Preserve literal spelling,
+whitespace and attached leading-dash values without host Git/workspace/label/path
+mutation or invented native conflict. Current remaining print inventory17, updated.
+
+Four tests / 157 assertions verify shared order/omission/literals, invalid-before-
+launch, exact actual argv/initial cwd and sequential root observations/cleanup.
+Synthetic fixture records independent startup cwd.txt; canonical explicit child cwd
+matches even with workspace intent. No fixture Git/requested worktree creation.
+Scripted differing label/path/workspace metadata stays exact raw side observation,
+not effective settings or session selector; later absence fabricates no frame.
+Literal prompts, observed session/index/root text, nil accounting and stopped child
+retained. Python fixture syntax and allowlist/shared-emitter alignment checked.
+No native provider label/worktree creation or process-cwd transition proof claimed.
+
+Focused BB **68 tests / 2,094 assertions** passed, zero failures/errors. Existing
+JVM nREPL64642 reloaded duplex only; five exact argv/four invalid-value cases passed,
+without process/test-path/server reset. Final `clojure -Srepro -M:test` and `bb test`
+each passed **358 tests / 7,970 assertions**, zero failures/errors. No observed test
+failure or unresolved suite failure. Caller direct source/contract inspection;
+other-provider review/A/B pending under exhausted live-call authorization. Due policy
+read; no delegation, Due execution/reporting/publication or extra paid/native model/
+Git/worktree/label call. Canonical docs/audit and byte/CRC-verified source bundle
+refreshed. Next explicit bare-mode boolean/auth semantics remain separate from
+hermetic/safe-mode, lifecycle/transport and unverified native effects.

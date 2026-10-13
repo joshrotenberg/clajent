@@ -1,0 +1,382 @@
+(ns clajent.internal.process
+  "Minimal per-invocation process ownership. No shell, registry, or global executor."
+  (:require [clajent.internal.evidence :as evidence]
+            [clajent.internal.artifact :as artifact]
+            [clajent.internal.jsonl :as jsonl]
+            [clojure.java.io :as io])
+  (:import (java.lang ProcessHandle)
+           (java.nio.file Files Path)
+           (java.nio.file.attribute FileAttribute)
+           (java.util UUID)
+           (java.util.concurrent ArrayBlockingQueue TimeUnit)))
+
+(defn ^{:private false} daemon! [name f]
+  (let [done (promise)
+        thread (Thread. (fn []
+                          (try (deliver done {:value (f)})
+                               (catch Throwable t (deliver done {:exception t}))))
+                        name)]
+    (.setDaemon thread true)
+    (.start thread)
+    done))
+
+(defn- message [^Throwable t]
+  (or (.getMessage t) (.getName (class t))))
+
+(defn- tail [s n]
+  (if (> (count s) n) (subs s (- (count s) n)) s))
+
+(def ^:private handle-marker (Object.))
+
+(defn- handle-state! [handle]
+  ;; Native promises already implement deref, timed deref, and realized? in both
+  ;; JVM Clojure and Babashka. Metadata stays on each handle, without a registry.
+  ;; Treat metadata/delivery as private; snapshot is the bounded printable view.
+  (when-not (identical? handle-marker (::marker (meta handle)))
+    (throw (ex-info "Expected a Clajent turn handle" {:kind :invalid-input})))
+  (meta handle))
+
+(defn snapshot [handle]
+  (let [{::keys [state control lock begun]} (handle-state! handle)]
+    (locking lock
+      (cond-> @state
+        (not (:finished? @control))
+        (assoc :elapsed-ms (quot (- (System/nanoTime) begun) 1000000))))))
+
+(defn cancel! [handle]
+  (let [{::keys [state control lock]} (handle-state! handle)]
+    (locking lock
+      (if (or (:finished? @control) (:stop @control))
+        false
+        (do (swap! control assoc :stop :cancelled)
+            (swap! state assoc :status :stopping)
+            (swap! state update :process assoc :stop-reason :cancelled)
+            true)))))
+
+(def ^:private termination-grace-ms 500)
+(def ^:private forced-wait-ms 1000)
+(def ^:private observer-capacity 64)
+(def ^:private observer-drain-ms 100)
+
+(defn ^{:private false} terminate!
+  "Internal cleanup helper. Retain the one-argument call used by older loaded
+  process workers when these shared helpers are refreshed in a persistent REPL."
+  ([process] (terminate! process (fn [_] nil)))
+  ([^Process process diagnostic!]
+    ;; Host normal termination is not native SIGINT or a protocol interrupt.
+    ;; Retain only the descendants visible now; this is not process-group ownership.
+    (if-not (.isAlive process)
+      {:termination :already-exited}
+      (let [descendants (try
+                          (with-open [children (.descendants (.toHandle process))]
+                            (reverse (vec (.toList children))))
+                          (catch Throwable _ nil))
+            signal! (fn [f target]
+                      (try (f target)
+                           (catch Throwable t
+                             (diagnostic! {:kind :cleanup-error :message (message t)}))))]
+        (doseq [child descendants]
+          (signal! (fn [^ProcessHandle p] (.destroy p)) child))
+        (signal! (fn [^Process p] (.destroy p)) process)
+        (let [exited? (.waitFor process termination-grace-ms TimeUnit/MILLISECONDS)]
+          (doseq [^ProcessHandle child descendants]
+            (when (.isAlive child)
+              (signal! (fn [^ProcessHandle p] (.destroyForcibly p)) child)))
+          (when-not exited?
+            (signal! (fn [^Process p] (.destroyForcibly p)) process)
+            (when-not (.waitFor process forced-wait-ms TimeUnit/MILLISECONDS)
+              (diagnostic! {:kind :cleanup-error :message "Process did not exit after forced termination"})))
+          {:termination (cond exited? :exited-after-terminate
+                              (.isAlive process) :still-alive
+                              :else :forced)
+           :grace-ms termination-grace-ms
+           :descendants-observed (when descendants (count descendants))})))))
+
+(defn- artifacts! [plan]
+  (when (seq (:artifacts plan))
+    (let [dir (Files/createTempDirectory "clajent-" (make-array FileAttribute 0))]
+      (try
+        {:dir dir
+         :files (into {}
+                      (for [{:keys [id placeholder content]} (:artifacts plan)
+                            :let [path (.resolve dir (str (name id) ".json"))]]
+                        (do (when (some? content) (spit (.toFile path) content :encoding "UTF-8"))
+                            [placeholder path])))}
+        (catch Throwable t
+          (doseq [f (reverse (file-seq (.toFile dir)))] (.delete ^java.io.File f))
+          (throw t))))))
+
+(defn- clean! [artifacts]
+  (when-let [^Path dir (:dir artifacts)]
+    ;; Delete only owned paths, never recursively follow a provider-created link.
+    (doseq [^Path path (vals (:files artifacts))]
+      (Files/deleteIfExists path))
+    (Files/deleteIfExists dir)))
+
+(defn start! [request options plan]
+  (let [run-id (str (UUID/randomUUID))
+        provider (:provider request)
+        begun (System/nanoTime)
+        elapsed #(quot (- (System/nanoTime) begun) 1000000)
+        completion (promise)
+        state (atom {:run-id run-id :provider provider :status :starting :session nil
+                     :process {:pid nil :phase :not-started :alive? false}
+                     :progress {:event-count 0 :callback-error-count 0}})
+        control (atom {:finished? false :stop nil})
+        lock (Object.)
+        turn (with-meta completion {::marker handle-marker ::state state
+                                    ::control control ::lock lock ::begun begun})
+        collected (atom {})
+        diagnostic (atom [])
+        failure (atom nil)
+        stderr (atom "")
+        exit-code (atom nil)
+        last-message (atom nil)
+        process (atom nil)
+        artifacts (atom nil)
+        callback (:on-event options)
+        observer-wait-ms (atom 0)
+        observer-queue (when callback (ArrayBlockingQueue. observer-capacity))
+        _ (when callback
+            (swap! state assoc :observer
+                   {:capacity observer-capacity :closed? false :in-flight? false
+                    :enqueued-count 0 :started-count 0 :completed-count 0
+                    :overflow-count 0 :discarded-count 0}))
+        diagnostic! (fn [data] (swap! diagnostic #(vec (take-last 16 (conj % data)))))
+        stopped? (atom false)
+        stop-child! (fn [^Process child]
+                      (when (compare-and-set! stopped? false true)
+                        (swap! state update :process assoc :phase :stopping
+                               :stop-reason (:stop @control))
+                        (let [facts (terminate! child diagnostic!)]
+                          (swap! state update :process merge facts
+                                 {:alive? (.isAlive child)}))))
+        emit! (fn [event]
+                (when callback
+                  (locking lock
+                    (when-not (or (:finished? @control) @failure
+                                  (get-in @state [:observer :closed?]))
+                      (if (.offer observer-queue (assoc event :run-id run-id :provider provider))
+                        (swap! state update-in [:observer :enqueued-count] inc)
+                        (swap! state update-in [:observer :overflow-count] inc))))))
+        close-observer! (fn []
+                          (when callback
+                            (locking lock
+                              (when-not (get-in @state [:observer :closed?])
+                                (.clear observer-queue)
+                                (swap! state update :observer
+                                       (fn [facts]
+                                         (assoc facts :closed? true
+                                                :discarded-count (- (:enqueued-count facts)
+                                                                    (:started-count facts)))))))))
+        fail! (fn [error]
+                (locking lock
+                  (when (and (not (:finished? @control))
+                             (compare-and-set! failure nil error))
+                    (when-not (:stop @control)
+                      (swap! control assoc :stop :failed)
+                      (swap! state assoc :status :stopping)
+                      (swap! state update :process assoc :stop-reason :failed)))))
+        stream! (fn [label f]
+                  (daemon! (str "clajent-" (name label) "-" run-id)
+                           (fn []
+                             (try (f)
+                                  (catch Throwable t
+                                    (fail! (merge (if (= :output-limit (:kind (ex-data t)))
+                                                    (ex-data t) {:kind :transport})
+                                                  {:stream label :message (message t)}))
+                                    (throw t))))))
+        deadline! (fn []
+                    (when (and (:timeout-ms request)
+                               (>= (- (elapsed) @observer-wait-ms) (:timeout-ms request)))
+                      (locking lock
+                        (when-not (:stop @control)
+                          (swap! control assoc :stop :timed-out)
+                          (swap! state assoc :status :stopping)
+                          (swap! state update :process assoc :stop-reason :timed-out)))))]
+    (when callback
+      (daemon!
+       (str "clajent-observer-" run-id)
+       (fn []
+         (loop []
+           (when-not (get-in @state [:observer :closed?])
+             (when-let [event (.poll observer-queue 25 TimeUnit/MILLISECONDS)]
+               ;; Admission shares the finalization gate. An admitted callback
+               ;; runs outside it and may enter/return after closure.
+               (when (locking lock
+                       (when-not (or @failure (get-in @state [:observer :closed?]))
+                         (swap! state update :observer
+                                (fn [facts] (-> facts (assoc :in-flight? true)
+                                                (update :started-count inc))))
+                         true))
+                 (try (callback event)
+                      (catch Throwable t
+                        (locking lock
+                          (when-not (get-in @state [:observer :closed?])
+                            (diagnostic! {:kind :callback-error :message (message t)})
+                            (swap! state update-in [:progress :callback-error-count] inc))))
+                      (finally
+                        (locking lock
+                          (when-not (get-in @state [:observer :closed?])
+                            (swap! state update :observer
+                                   (fn [facts] (-> facts (assoc :in-flight? false)
+                                                   (update :completed-count inc))))))))))
+             (recur))))))
+    (daemon!
+     (str "clajent-" run-id)
+     (fn []
+       (try
+         (reset! artifacts (artifacts! plan))
+         (deadline!)
+         (when-not (:stop @control)
+           (let [argv (mapv (fn [index arg]
+                              (if (and (pos? index)
+                                       (#{"--output-last-message" "--output-schema"}
+                                        (nth (:argv plan) (dec index))))
+                                (str (get (:files @artifacts) arg arg))
+                                arg))
+                            (range) (:argv plan))
+                 builder (doto (ProcessBuilder. ^java.util.List (into [(:executable plan)] argv))
+                           (.directory (io/file (:cwd plan))))
+                 child (.start builder)]
+             (reset! process child)
+             (locking lock
+               (swap! state assoc :status (if (:stop @control) :stopping :running))
+               (swap! state update :process assoc :pid (.pid child) :phase :running :alive? true))
+             ;; Drains begin before stdin is written. Each is isolated from the supervisor.
+             (let [out (stream!
+                        :stdout
+                        #(with-open [input (io/input-stream (.getInputStream child))]
+                           (let [read-frame! (jsonl/frame-reader input)]
+                             (loop []
+                               (when-not @failure
+                                 (when-let [line (read-frame!)]
+                                   (try
+                                     (let [native (evidence/parse-line provider line)
+                                           event (evidence/event provider native)
+                                           accepted? (locking lock
+                                                       (when-not (or @failure (:finished? @control)
+                                                                     (:evidence-closed? @control))
+                                                         (let [observed (swap! collected (fn [old] (evidence/observe provider old native)))]
+                                                           (if-let [error (:protocol-error observed)]
+                                                             (do (fail! (assoc error :stream :stdout)) false)
+                                                             (do
+                                                               (swap! state
+                                                                      (fn [s]
+                                                                        (-> s
+                                                                            (assoc :session (when-let [id (:session-id observed)]
+                                                                                              {:provider provider :id id}))
+                                                                            (assoc-in [:progress :event-count] (:event-count observed))
+                                                                            (assoc-in [:progress :last-event] (:type event))
+                                                                            (assoc-in [:progress :text-preview]
+                                                                                      (tail (or (:partial-text observed) "") 240)))))
+                                                               true)))))]
+                                       (when accepted? (emit! event)))
+                                     (catch Throwable t
+                                       (fail! {:kind :protocol :stream :stdout :message (message t)
+                                               :invalid-line (tail line 2048)})
+                                       (throw t)))
+                                   (when-not @failure (recur))))))))
+                   err (stream!
+                        :stderr
+                        #(with-open [reader (io/reader (.getErrorStream child) :encoding "UTF-8")]
+                           (let [buffer (char-array 4096)]
+                             (loop []
+                               (let [n (.read ^java.io.Reader reader buffer)]
+                                 (when (pos? n)
+                                   (swap! stderr (fn [s] (tail (str s (String. buffer 0 n)) 16384)))
+                                   (recur)))))))
+                   in (stream!
+                       :stdin
+                       #(with-open [writer (io/writer (.getOutputStream child) :encoding "UTF-8")]
+                          (.write ^java.io.Writer writer ^String (:stdin plan))))]
+               (loop []
+                 (deadline!)
+                 (if (:stop @control)
+                   (stop-child! child)
+                   (when-not (.waitFor child 25 TimeUnit/MILLISECONDS) (recur))))
+               (when-not (.isAlive child) (reset! exit-code (.exitValue child)))
+               (swap! state update :process assoc :phase :draining :alive? (.isAlive child)
+                      :exit-code @exit-code)
+               (doseq [[label task] [[:stdout out] [:stderr err] [:stdin in]]]
+                 (let [drain-begun (elapsed)
+                       result (loop []
+                                (deadline!)
+                                (let [result (deref task 25 ::pending)]
+                                  (if (and (= ::pending result)
+                                           (not (:stop @control))
+                                           (< (- (elapsed) drain-begun) 1500))
+                                    (recur)
+                                    result)))]
+                   (cond
+                     (= ::pending result)
+                     (do (stop-child! child)
+                         (fail! {:kind :transport :message (str "Timed out draining " (name label))}))
+                     (:exception result)
+                     (fail! {:kind :transport :message (message (:exception result))}))))
+               (when-let [path (get (:files @artifacts) "{clajent:last-message}")]
+                 (reset! last-message (artifact/read-last-message! path))))))
+         (catch Throwable t
+           (fail! (merge (if (#{:output-limit :transport} (:kind (ex-data t)))
+                           (ex-data t) {:kind (if @process :transport :executable)})
+                         {:message (message t)}))
+           (when-let [child @process]
+             (stop-child! child)
+             (when-not (.isAlive ^Process child) (reset! exit-code (.exitValue ^Process child)))))
+         (finally
+           (try (clean! @artifacts)
+                (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))))
+       (locking lock
+         (deadline!)
+         (swap! control assoc :evidence-closed? true))
+       ;; Observation is optional: give quick callbacks a bounded chance, never
+       ;; turn backlog or a blocked callback into an execution failure/deadline.
+       (when callback
+         (let [drain-begun (elapsed)]
+           (loop []
+             (let [facts (:observer @state)]
+               (when (and (not (:stop @control))
+                          (or (:in-flight? facts)
+                              (< (:started-count facts) (:enqueued-count facts)))
+                          (< (- (elapsed) drain-begun) observer-drain-ms)
+                          (or (nil? (:timeout-ms request)) (< (elapsed) (:timeout-ms request))))
+                 (Thread/sleep 5)
+                 (recur))))
+           (close-observer!)
+           (reset! observer-wait-ms (- (elapsed) drain-begun))))
+       (let [projection (try
+                          (evidence/project provider @collected
+                                            {:request request :exit-code @exit-code
+                                             :last-message @last-message :stderr @stderr})
+                          (catch Throwable t
+                            {:status :failed :text (or (:partial-text @collected) "")
+                             :session (when-let [id (:session-id @collected)] {:provider provider :id id})
+                             :usage nil :cost-usd nil
+                             :schema-validation (if (contains? request :output-schema) :not-performed :not-requested)
+                             :error {:kind :protocol :message (message t)}
+                             :native {:terminal (:terminal @collected) :exit-code @exit-code :stderr @stderr}}))]
+         (locking lock
+           (deadline!)
+           (when-let [^Process child @process]
+             (swap! state update :process assoc :alive? (.isAlive child)
+                    :phase (if (.isAlive child) :stop-failed :exited) :exit-code @exit-code))
+           (let [stop (:stop @control)
+                 error (case stop
+                         :cancelled {:kind :cancelled :message "Invocation cancelled"}
+                         :timed-out {:kind :timeout :message "Invocation deadline exceeded"}
+                         @failure)
+                 result (cond-> (assoc projection :run-id run-id :provider provider :duration-ms (elapsed))
+                          error (assoc :status (or stop :failed) :error error)
+                          @failure (assoc-in [:native :process-error] @failure)
+                          callback (assoc-in [:native :observer] (:observer @state))
+                          true (assoc-in [:native :process] (:process @state))
+                          true (assoc-in [:native :diagnostics] @diagnostic))]
+             (swap! control assoc :finished? true)
+             (swap! state assoc :status (:status result) :session (:session result)
+                    :duration-ms (:duration-ms result)
+                    :elapsed-ms (:duration-ms result)
+                    :error (when-let [error (:error result)]
+                             (-> (select-keys error [:kind :provider-exit-code])
+                                 (assoc :message (tail (or (:message error) "") 512)))))
+             (deliver completion result))))))
+    turn))

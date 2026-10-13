@@ -1,0 +1,187 @@
+(ns clajent.internal.request
+  "Internal request validation and side-effect-free CLI invocation descriptions."
+  (:require [clajent.internal.claude-options :as claude-options]
+            [clajent.internal.codex-id :as codex-id]
+            [clajent.internal.codex-options :as codex-options]
+            [clajent.internal.data :as data]
+            [clojure.data.json :as json]
+            [clojure.string :as str]))
+
+(def ^:private common-keys
+  #{:provider :prompt :cwd :model :session :output-schema :timeout-ms
+    :provider-options :metadata})
+(def ^:private execution-keys #{:binary :on-event})
+(def ^:private provider-keys
+  {:claude claude-options/option-keys
+   :codex codex-options/option-keys})
+
+(defn- invalid! [message data]
+  (throw (ex-info message (assoc data :kind :invalid-input))))
+
+(defn- unsupported! [message data]
+  (throw (ex-info message (assoc data :kind :unsupported-configuration))))
+
+(def edn-data? data/edn-data?)
+(def json-data? data/json-data?)
+
+(defn- plain-map! [x path]
+  (when-not (and (map? x) (not (record? x)))
+    (invalid! "Expected an ordinary map" {:path path})))
+
+(defn- known-keys! [m allowed path native?]
+  (when-let [unknown (seq (remove allowed (keys m)))]
+    ((if native? unsupported! invalid!)
+     "Unknown or unsupported option keys"
+     {:path path :keys (vec unknown)})))
+
+(defn- nonblank! [x path]
+  (when-not (and (string? x) (not (str/blank? x))
+                 (not (str/includes? x "\u0000")))
+    (invalid! "Expected a nonblank string without NUL characters" {:path path})))
+
+(defn- option-value! [x path]
+  (nonblank! x path)
+  (when (str/starts-with? x "-")
+    (invalid! "Option values and session ids must not begin with '-'" {:path path})))
+
+(defn- exact-codex-session! [id]
+  ;; Native resume can start fresh when a thread-name lookup finds no match.
+  ;; UUID syntax selects the exact-id path without that fallback.
+  (when-not (codex-id/uuid-string? id)
+    (invalid! "Codex continuation requires a canonical hyphenated UUID string; session names are unsupported because native name lookup can fall back to a fresh session"
+              {:path [:session :id] :reason :exact-session-required})))
+
+(defn- positive-integer! [x path]
+  (when-not (and (integer? x) (pos? x) (<= x Long/MAX_VALUE))
+    (invalid! "Expected a positive integer within signed 64-bit range" {:path path})))
+
+(defn validate-data
+  "Validate request/options data without filesystem access or provider launch.
+  Optional keys must be omitted, rather than present with nil. Returns request."
+  ([request] (validate-data request {}))
+  ([request execution-options]
+   (plain-map! request [])
+   (plain-map! execution-options [:execution-options])
+   (known-keys! request common-keys [] false)
+   (known-keys! execution-options execution-keys [:execution-options] false)
+   (when-not (keyword? (:provider request))
+     (invalid! "An explicit provider keyword is required" {:path [:provider]}))
+   (when-not (contains? provider-keys (:provider request))
+     (unsupported! "Unsupported provider" {:path [:provider] :provider (:provider request)}))
+   (nonblank! (:prompt request) [:prompt])
+   (nonblank! (:cwd request) [:cwd])
+   (when-not (.isAbsolute (java.io.File. ^String (:cwd request)))
+     (invalid! "cwd must be an absolute directory path" {:path [:cwd]}))
+   (when (contains? request :model)
+     (option-value! (:model request) [:model]))
+   (when (contains? request :timeout-ms)
+     (positive-integer! (:timeout-ms request) [:timeout-ms]))
+   (when (contains? request :session)
+     (let [session (:session request)]
+       (plain-map! session [:session])
+       (known-keys! session #{:provider :id} [:session] false)
+       (when-not (= (:provider request) (:provider session))
+         (invalid! "A session must identify the requested provider"
+                   {:path [:session :provider] :provider (:provider request)}))
+       (if (= :codex (:provider request))
+         (exact-codex-session! (:id session))
+         (option-value! (:id session) [:session :id]))))
+   (when (contains? request :output-schema)
+     (let [schema (:output-schema request)]
+       (when-not (and (or (map? schema) (boolean? schema)) (json-data? schema))
+         (invalid! "output-schema must be a JSON object or boolean; object keys must be strings"
+                   {:path [:output-schema]}))))
+   (when (contains? request :metadata)
+     (plain-map! (:metadata request) [:metadata])
+     (when-not (edn-data? (:metadata request))
+       (invalid! "metadata must contain ordinary EDN data" {:path [:metadata]})))
+   (when (contains? execution-options :binary)
+     (nonblank! (:binary execution-options) [:execution-options :binary]))
+   (when (contains? execution-options :on-event)
+     (when-not (fn? (:on-event execution-options))
+       (invalid! "on-event must be a function" {:path [:execution-options :on-event]})))
+   (when (contains? request :provider-options)
+     (let [options (:provider-options request)]
+       (plain-map! options [:provider-options])
+       (when-let [conflicts (seq (filter (into common-keys #{:resume :json-schema})
+                                        (keys options)))]
+         (unsupported! "Common settings cannot be duplicated inside provider-options"
+                       {:path [:provider-options] :keys (vec conflicts)
+                        :reason :conflicting-option}))
+       (known-keys! options (provider-keys (:provider request)) [:provider-options] true)
+       (case (:provider request)
+         :claude (claude-options/validate options request)
+         :codex (codex-options/validate options request))))
+   request))
+
+(defn validate
+  "Validate data and check that explicit cwd currently names a directory."
+  ([request] (validate request {}))
+  ([request execution-options]
+   (validate-data request execution-options)
+   (when-not (.isDirectory (java.io.File. ^String (:cwd request)))
+     (invalid! "cwd must name an existing directory" {:path [:cwd] :cwd (:cwd request)}))
+   request))
+
+(defn plan
+  "Describe an invocation. Does not launch a process or create temporary files."
+  ([request] (plan request {}))
+  ([request execution-options]
+   (validate request execution-options)
+   (let [{:keys [provider model session output-schema provider-options]} request
+         schema? (contains? request :output-schema)
+         last-placeholder "{clajent:last-message}"
+         schema-placeholder "{clajent:output-schema}"
+         fork-from (:fork-from provider-options)
+         argv (case provider
+                :claude
+                (into (cond-> ["--print" "--output-format" "stream-json" "--verbose"]
+                        model (into ["--model" model])
+                        session (into ["--resume" (:id session)])
+                        schema? (into ["--json-schema" (json/write-str output-schema)]))
+                      (claude-options/argv (or provider-options {}) request))
+                :codex
+                (cond-> (into (cond-> (into ["exec"]
+                                          (codex-options/parent-argv (or provider-options {}) request))
+                                session (conj "resume")
+                                fork-from (conj "fork"))
+                              ["--json" "--output-last-message" last-placeholder])
+                  model (into ["--model" model])
+                  true (into (codex-options/argv (or provider-options {}) request))
+                  schema? (into ["--output-schema" schema-placeholder])
+                  ;; Fresh --image is variadic. End option parsing explicitly so
+                  ;; it cannot consume the stdin marker as another image path.
+                  (seq (:images provider-options)) (conj "--")
+                  session (conj (:id session))
+                  fork-from (conj fork-from)
+                  true (conj "-")))
+         artifacts (cond-> []
+                     (= provider :codex)
+                     (conj {:id :last-message :placeholder last-placeholder})
+                     (and (= provider :codex) schema?)
+                     (conj {:id :output-schema :placeholder schema-placeholder
+                            :content (json/write-str output-schema)}))]
+     {:provider provider
+      :executable (or (:binary execution-options) (name provider))
+      :argv argv :cwd (:cwd request) :stdin (:prompt request) :artifacts artifacts})))
+
+(defn native-request
+  "Translate provider-native options into a common request.
+  This validates data only; execution performs the cwd existence check."
+  [provider native-options]
+  (when-not (contains? provider-keys provider)
+    (unsupported! "Unsupported provider" {:provider provider}))
+  (plain-map! native-options [:native-options])
+  (let [shared #{:prompt :cwd :model :resume :timeout-ms :metadata}
+        schema-key (case provider :claude :json-schema :codex :output-schema)
+        allowed (conj (into shared (provider-keys provider)) schema-key)]
+    (known-keys! native-options allowed [:native-options] true)
+    (let [request (cond-> (assoc (select-keys native-options (disj shared :resume))
+                                :provider provider
+                                :provider-options (select-keys native-options (provider-keys provider)))
+                    (contains? native-options :resume)
+                    (assoc :session {:provider provider :id (:resume native-options)})
+                    (contains? native-options schema-key)
+                    (assoc :output-schema (get native-options schema-key)))]
+      (validate-data request {})
+      request)))

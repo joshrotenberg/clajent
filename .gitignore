@@ -1,0 +1,10 @@
+/.cpcache/
+/work/
+/outputs/
+/.clj-kondo/.cache/
+/.clj-kondo/imports/
+/.lsp/
+/.nrepl-port
+.DS_Store
+__pycache__/
+*.pyc

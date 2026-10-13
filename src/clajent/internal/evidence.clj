@@ -1,0 +1,322 @@
+(ns clajent.internal.evidence
+  "One parser and bounded evidence projection for native CLI JSON streams."
+  (:require [clajent.internal.strict-json :as strict-json]
+            [clajent.internal.codex-id :as codex-id]
+            [clojure.string :as str]))
+
+(def ^:private partial-limit 8192)
+
+(defn- nonblank-string? [x]
+  (and (string? x) (not (str/blank? x))))
+
+(defn parse-line
+  "Decode one JSON event, retaining all provider-owned keys as strings.
+  Malformed documents and event envelopes throw :kind :protocol."
+  [provider line]
+  (try
+    (let [value (strict-json/read-document line)]
+      (when-not (and (map? value) (nonblank-string? (get value "type")))
+        (throw (ex-info "Expected a JSON object with a nonblank type" {})))
+      value)
+    (catch Exception e
+      (throw (ex-info "Cannot decode provider event"
+                      {:kind :protocol :provider provider :line line
+                       :cause (.getMessage e)} e)))))
+
+(defn- compact-text [s]
+  (subs s (max 0 (- (count s) partial-limit))))
+
+(defn- claude-text [native]
+  (let [content (get-in native ["message" "content"])]
+    (when (sequential? content)
+      (let [parts (keep #(when (and (map? %) (= "text" (get % "type"))
+                                    (string? (get % "text")))
+                           (get % "text")) content)]
+        (when (seq parts) (apply str parts))))))
+
+(defn- claude-delta [native]
+  (let [delta (get-in native ["event" "delta"])]
+    (when (and (= "content_block_delta" (get-in native ["event" "type"]))
+               (= "text_delta" (get delta "type"))
+               (string? (get delta "text")))
+      (get delta "text"))))
+
+(defn- claude-child? [native]
+  ;; Installed help promises forwarded assistant/user records with this field.
+  ;; Scope all parent-tagged records defensively; do not claim other child types
+  ;; are currently emitted by the CLI.
+  (some? (get native "parent_tool_use_id")))
+
+(defn- codex-text [native]
+  (when (and (= "agent_message" (get-in native ["item" "type"]))
+             (string? (get-in native ["item" "text"])))
+    (get-in native ["item" "text"])))
+
+(defn- protocol-problem [evidence message]
+  (if (:protocol-error evidence)
+    evidence
+    (assoc evidence :protocol-error {:kind :protocol :message message})))
+
+(defn- observe-session [evidence id provided?]
+  (cond
+    (not provided?) evidence
+    (not (nonblank-string? id)) (protocol-problem evidence "Invalid native session identifier")
+    (and (:session-id evidence) (not= id (:session-id evidence)))
+    (protocol-problem evidence "Native session identifier changed during one invocation")
+    :else (assoc evidence :session-id id)))
+
+(defn- observe-terminal [evidence native]
+  (if (:terminal evidence)
+    (protocol-problem evidence "Multiple terminal events for one invocation")
+    (assoc evidence :terminal native)))
+
+(defn observe
+  "Accumulate compact evidence without event history. Callback delivery is separate
+  bounded observation and can lose events without changing authoritative evidence.
+  :partial-text retains at most the last 8192 characters of current root message
+  progress. Claude parent-tagged child records cannot replace root evidence."
+  [provider evidence native]
+  (let [type (get native "type")
+        evidence (-> evidence
+                     (update :event-count (fnil inc 0))
+                     (assoc :last-event-type type))]
+    (case provider
+      :claude
+      (if (claude-child? native)
+        evidence
+        (let [evidence (observe-session evidence (get native "session_id")
+                                        (contains? native "session_id"))
+              message (when (= type "assistant") (claude-text native))
+              delta (when (= type "stream_event") (claude-delta native))
+              message-start? (and (= type "stream_event")
+                                  (= "message_start" (get-in native ["event" "type"])))]
+          (cond-> evidence
+            message-start? (assoc :partial-text "")
+            (some? message) (assoc :partial-text (compact-text message))
+            (some? delta) (update :partial-text #(compact-text (str % delta)))
+            (= type "result") (observe-terminal native))))
+      :codex
+      (let [evidence (if (= type "thread.started")
+                       (observe-session evidence (get native "thread_id") true)
+                       evidence)
+            message (when (#{"item.started" "item.updated" "item.completed"} type)
+                      (codex-text native))]
+        (cond-> evidence
+          (some? message) (assoc :partial-text (compact-text message))
+          (#{"turn.completed" "turn.failed"} type) (observe-terminal native)
+          (= type "error") (assoc :native-error native)))
+      (throw (ex-info "Unknown provider" {:kind :invalid-input :provider provider})))))
+
+(defn- claude-tool [native]
+  (let [content (get-in native ["message" "content"])]
+    (when (sequential? content)
+      (first (filter #(and (map? %) (#{"tool_use" "tool_result"} (get % "type")))
+                     content)))))
+
+(defn event
+  "Project a deliberately small normalized vocabulary, always preserving :native."
+  [provider native]
+  (let [type (get native "type")
+        envelope {:type :unknown :data {:native-type type} :native native}]
+    (case provider
+      :claude
+      (let [message (or (when (= type "assistant") (claude-text native))
+                        (when (= type "stream_event") (claude-delta native)))
+            tool (claude-tool native)
+            child? (claude-child? native)
+            normalized (cond
+                         (and (not child?) (= type "system") (= "init" (get native "subtype")))
+                         (assoc envelope :type :run-state :data {:state :running
+                                                                :session-id (get native "session_id")})
+                         (and (not child?) (= type "result"))
+                         (assoc envelope :type :run-state :data {:state (if (and (= "success" (get native "subtype"))
+                                                                                (false? (get native "is_error")))
+                                                                         :completed :failed)})
+                         (some? message) (assoc envelope :type :message :data {:text message})
+                         tool (assoc envelope :type :tool :data {:name (get tool "name")
+                                                                 :id (or (get tool "id") (get tool "tool_use_id"))
+                                                                 :native-type (get tool "type")})
+                         :else envelope)]
+        (cond-> normalized
+          child? (assoc-in [:data :parent-tool-use-id] (get native "parent_tool_use_id"))))
+      :codex
+      (cond
+        (#{"thread.started" "turn.started" "turn.completed" "turn.failed"} type)
+        (assoc envelope :type :run-state
+               :data (cond-> {:state (case type "turn.completed" :completed
+                                               "turn.failed" :failed :running)}
+                       (= type "thread.started") (assoc :session-id (get native "thread_id"))))
+        (and (#{"item.started" "item.updated" "item.completed"} type) (codex-text native))
+        (assoc envelope :type :message :data {:text (codex-text native)})
+        (and (#{"item.started" "item.updated" "item.completed"} type)
+             (#{"command_execution" "mcp_tool_call" "web_search" "file_change"}
+              (get-in native ["item" "type"])))
+        (assoc envelope :type :tool :data {:id (get-in native ["item" "id"])
+                                          :native-type (get-in native ["item" "type"])
+                                          :status (get-in native ["item" "status"])})
+        :else envelope)
+      (throw (ex-info "Unknown provider" {:kind :invalid-input :provider provider})))))
+
+(def ^:private usage-keys
+  {:claude {"input_tokens" :input-tokens "output_tokens" :output-tokens
+            "cache_read_input_tokens" :cache-read-input-tokens
+            "cache_creation_input_tokens" :cache-creation-input-tokens}
+   :codex {"input_tokens" :input-tokens "output_tokens" :output-tokens
+           "cached_input_tokens" :cached-input-tokens
+           "cache_write_input_tokens" :cache-write-input-tokens
+           "reasoning_output_tokens" :reasoning-output-tokens}})
+
+(defn- valid-count? [x]
+  (or (nil? x) (and (integer? x) (not (neg? x)))))
+
+(defn- usage [provider native-usage]
+  (when (map? native-usage)
+    (not-empty
+     (reduce-kv (fn [result native-key common-key]
+                  (let [value (get native-usage native-key)]
+                    (if (and (contains? native-usage native-key) (valid-count? value))
+                      (assoc result common-key value)
+                      result)))
+                {} (usage-keys provider)))))
+
+(defn- accounting-error [provider terminal]
+  (let [native-usage (get terminal "usage")
+        cost (or (get terminal "total_cost_usd") (get terminal "cost_usd"))]
+    (cond
+      (and (some? native-usage) (not (map? native-usage)))
+      {:kind :protocol :message "Native terminal usage is not an object"}
+      (and (map? native-usage)
+           (some #(and (contains? native-usage %) (not (valid-count? (get native-usage %))))
+                 (keys (usage-keys provider))))
+      {:kind :protocol :message "Native terminal token counts are invalid"}
+      (and (= provider :claude) (some? cost) (not (and (number? cost) (not (neg? cost)))))
+      {:kind :protocol :message "Native terminal cost is invalid"})))
+
+(defn- provider-error-message [terminal fallback]
+  (or (when (nonblank-string? (get terminal "result")) (get terminal "result"))
+      (when (nonblank-string? (get terminal "message")) (get terminal "message"))
+      (when (nonblank-string? (get-in terminal ["error" "message"]))
+        (get-in terminal ["error" "message"]))
+      (when (and (sequential? (get terminal "errors"))
+                 (every? string? (get terminal "errors"))
+                 (seq (get terminal "errors")))
+        (str/join "; " (get terminal "errors")))
+      fallback))
+
+(defn- terminal-error [provider evidence request last-message]
+  (let [terminal (:terminal evidence)]
+    (or (:protocol-error evidence)
+        (when-not terminal {:kind :protocol :message "Missing native terminal event"})
+        (case provider
+          :claude
+          (cond
+            (not (nonblank-string? (get terminal "subtype")))
+            {:kind :protocol :message "Claude result is missing a valid subtype"}
+            (not (boolean? (get terminal "is_error")))
+            {:kind :protocol :message "Claude result is missing a valid is_error flag"}
+            (or (true? (get terminal "is_error")) (not= "success" (get terminal "subtype")))
+            {:kind :provider :message (provider-error-message terminal "Claude turn failed")
+             :native-subtype (get terminal "subtype")}
+            (and (contains? terminal "result") (not (string? (get terminal "result"))))
+            {:kind :protocol :message "Claude terminal result is not text"}
+            (not (or (string? (get terminal "result")) (contains? terminal "structured_output")))
+            {:kind :protocol :message "Claude result has no final output"}
+            (and (contains? request :output-schema) (not (contains? terminal "structured_output")))
+            {:kind :decode :message "Claude returned no requested structured_output"})
+          :codex
+          (cond
+            (= "turn.failed" (get terminal "type"))
+            {:kind :provider :message (provider-error-message terminal "Codex turn failed")}
+            (:native-error evidence)
+            {:kind :provider :message (provider-error-message (:native-error evidence) "Codex reported an error")}
+            (not= "turn.completed" (get terminal "type"))
+            {:kind :protocol :message "Codex has no completed turn"}
+            (not (nonblank-string? last-message))
+            {:kind :protocol :message "Codex last-message file is missing or empty"}))
+        (accounting-error provider terminal))))
+
+(defn- continuation-session-error [provider evidence request]
+  ;; A requested continuation is not evidence that the provider resumed it.
+  ;; Request validation owns UUID grammar; projection compares observed identity
+  ;; without replacing it or changing unrelated provider/transport failures.
+  (when (and (= provider :codex) (:session request))
+    (let [expected (get-in request [:session :id])
+          observed (:session-id evidence)
+          reason (cond
+                   (nil? observed) :missing-session
+                   (not (codex-id/same? expected observed)) :session-mismatch)]
+      (when reason
+        (cond-> {:kind :protocol :reason reason
+                 :message (if (= reason :missing-session)
+                            "Codex continuation did not report a thread identifier"
+                            "Codex continuation reported a different thread identifier")
+                 :expected-session-id expected}
+          (some? observed) (assoc :observed-session-id observed))))))
+
+(defn- fork-session-error [provider evidence request]
+  (when-let [source (and (= provider :codex) (get-in request [:provider-options :fork-from]))]
+    (let [observed (:session-id evidence)
+          reason (cond
+                   (nil? observed) :missing-session
+                   (not (codex-id/uuid-string? observed)) :invalid-fork-session
+                   (codex-id/same? source observed) :fork-source-reused)]
+      (when reason
+        (cond-> {:kind :protocol :reason reason :source-session-id source
+                 :message (case reason
+                            :missing-session "Codex fork did not report a child thread identifier"
+                            :invalid-fork-session "Codex fork reported an invalid child UUID"
+                            :fork-source-reused "Codex fork reported the source thread as its child")}
+          (some? observed) (assoc :observed-session-id observed))))))
+
+(defn project
+  "Project collected native evidence into terminal common fields.
+  Context includes :request, :exit-code, :last-message (Codex), and :stderr.
+  The caller adds identity/duration and may override transport/cancellation status."
+  [provider evidence {:keys [request exit-code last-message stderr]}]
+  (let [terminal (:terminal evidence)
+        schema? (contains? request :output-schema)
+        raw-usage (get terminal "usage")
+        native-text (case provider
+                      :claude (when (string? (get terminal "result")) (get terminal "result"))
+                      :codex (when (nonblank-string? last-message) last-message))
+        session-error (or (continuation-session-error provider evidence request)
+                          (fork-session-error provider evidence request))
+        base-error (terminal-error provider evidence request last-message)
+        error (or (when (and (integer? exit-code) (not (zero? exit-code)))
+                    {:kind :provider :message (if (= :provider (:kind base-error))
+                                                (:message base-error) "Provider exited unsuccessfully")
+                     :provider-exit-code exit-code})
+                  base-error
+                  (when-not (integer? exit-code)
+                    {:kind :transport :message "Provider exit status is unavailable"}))
+        decoded (when (and (= provider :codex) schema? (some? native-text))
+                  (try {:data (strict-json/read-document native-text)}
+                       (catch Exception e
+                         {:error {:kind :decode :message "Codex final output is not one valid JSON document"
+                                  :cause (.getMessage e)}})))
+        error (or error (:error decoded) session-error)
+        cost (when (= provider :claude)
+               (let [value (or (get terminal "total_cost_usd") (get terminal "cost_usd"))]
+                 (when (and (number? value) (not (neg? value))) value)))
+        native (cond-> {:terminal terminal :exit-code exit-code :stderr (or stderr "")
+                        :partial-text (:partial-text evidence)
+                        :event-count (or (:event-count evidence) 0)
+                        :last-event-type (:last-event-type evidence)
+                        :usage raw-usage}
+                 (= provider :codex) (assoc :last-message last-message)
+                 session-error (assoc :session-error session-error)
+                 (:native-error evidence) (assoc :error-event (:native-error evidence))
+                 (:protocol-error evidence) (assoc :protocol-error (:protocol-error evidence)))
+        result {:status (if error :failed :completed)
+                :text (or native-text (when error (:partial-text evidence)) "")
+                :session (when (:session-id evidence) {:provider provider :id (:session-id evidence)})
+                :usage (usage provider raw-usage)
+                :cost-usd cost
+                :schema-validation (if schema? :not-performed :not-requested)
+                :error (cond-> error
+                         (and error (integer? exit-code)) (assoc :provider-exit-code exit-code))
+                :native native}]
+    (cond-> result
+      (and (= provider :claude) (contains? terminal "structured_output"))
+      (assoc :data (get terminal "structured_output"))
+      (contains? decoded :data) (assoc :data (:data decoded)))))

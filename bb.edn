@@ -1,0 +1,13 @@
+{:min-bb-version "1.13.225"
+ :paths ["src" "examples" "test"]
+ :tasks
+ {test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
+        :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
+  review:context {:doc "Save deterministic EDN: REPO BASE REV FOCUS CONTEXT.edn (read-only Git)."
+                  :task ((requiring-resolve 'clajent.toolbox/task!) "context" *command-line-args*)}
+  review:plans {:doc "Inspect both provider plans without launch: CONTEXT.edn CWD PLANS.edn."
+                :task ((requiring-resolve 'clajent.toolbox/task!) "plans" *command-line-args*)}
+  review:fixture {:doc "Exercise both synthetic CLI adapters and save explicit EDN artifacts: OUTPUT-DIR."
+                  :task ((requiring-resolve 'clajent.toolbox/task!) "fixture" *command-line-args*)}
+  review:collect {:doc "Check saved results and collect accepted findings: RESULTS.edn FINDINGS.edn."
+                  :task ((requiring-resolve 'clajent.toolbox/task!) "collect" *command-line-args*)}}}

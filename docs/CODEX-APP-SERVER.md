@@ -1,0 +1,460 @@
+# Codex app-server foundation
+
+This is an internal, fixture-validated transport under development, separate from
+`codex exec`. Common CLI requests/native facades remain unchanged. No native
+app-server/model turn, steer or queue action has been exercised live. The installed
+0.162.0 generated schemas and Rust wrapper are references, not runtime evidence.
+
+## Owned connection and request outcomes
+
+Open only an explicit binary/argv/cwd. Connection initialization checks a reply
+then flushes initialized; ready is a local sequence, not a notification ack.
+Writes, incoming messages and RPC pending tables are bounded; frame payloads are
+limited to 1 MiB. There are 64 queued writes plus at most one writer task. Separate
+written/reply promises distinguish local flush from RPC acknowledgment. Timed deref
+limits waiting only, without retry or abandonment. First close resolves pending
+waiters and performs shared normal/forced host cleanup, not native interruption.
+Server requests are exposed without automatic approval. See README.md for queue
+loss/failure, closure and snapshot details.
+
+The process/queue implementation now lives in `internal.owned-stdio`, shared with
+the Claude duplex foundation. Codex retains its own RPC router, initialization and
+turn/control semantics; the existing behavior passes both-runtime regression checks.
+
+## Typed thread creation
+
+`internal.codex-thread/params` is a pure mapping; `start!` requires a ready owned
+connection and returns write/reply/result promises. Omit optional keys; explicit
+nil and unknown keys fail before RPC admission. All currently generated stable
+thread/start request properties are covered below. Experimental fields, resume,
+fork and turn settings remain separate contracts.
+
+| Clojure key | Native field | Accepted value |
+| --- | --- | --- |
+| `:cwd` | `cwd` | Absolute nonblank path without NUL; planning does not check existence |
+| `:model` | `model` | Nonblank string without NUL |
+| `:model-provider` | `modelProvider` | Nonblank string without NUL |
+| `:approval-policy` | `approvalPolicy` | `untrusted`, `on-request`, `never`, or typed granular JSON map |
+| `:approvals-reviewer` | `approvalsReviewer` | `user`, `auto_review`, legacy `guardian_subagent` |
+| `:sandbox` | `sandbox` | `read-only`, `workspace-write`, `danger-full-access` |
+| `:ephemeral` | `ephemeral` | Boolean, including false |
+| `:base-instructions` | `baseInstructions` | String without NUL; empty allowed |
+| `:developer-instructions` | `developerInstructions` | String without NUL; empty allowed |
+| `:config` | `config` | JSON object with string keys, vectors and compatible values |
+| `:personality` | `personality` | `none`, legacy `friendly` or `pragmatic` |
+| `:service-name` | `serviceName` | Nonblank string without NUL |
+| `:service-tier` | `serviceTier` | Open nonblank string without NUL |
+| `:session-start-source` | `sessionStartSource` | `startup` or `clear` |
+| `:thread-source` | `threadSource` | Open nonblank string without NUL |
+
+Granular approval is `{"granular": {...}}` with required boolean `rules`,
+`sandbox_approval`, `mcp_elicitations`, and optional boolean `request_permissions`,
+`skill_approval`; unknown nested keys fail. These are JSON/string keys, not keyword
+aliases. Config/typed override resolution and support for custom strings remain
+native-owned; passing a field is not proof it was applied. Native enums and RPC
+string values do not need CLI leading-dash restrictions. No untyped param escape
+hatch is introduced by this wrapper.
+
+A valid matching RPC reply resolves the result as created with a reference:
+
+```clojure
+{:provider :codex
+ :id "019b1e96-6935-7a02-a61e-325504b0b832"
+ :connection-id "local-connection-uuid"}
+```
+
+Preserve the observed UUID spelling; require canonical hyphenated UUID syntax
+without trimming/coercion, not a fabricated fallback ID. The generated schema says
+new native IDs are UUIDv7; this stage checks syntax, not version/ancestry. The
+reference's connection identity is local, independent of native thread identity.
+Full native RPC response is retained, including reported settings and unknown
+metadata. Thread/start reply acknowledgment is not turn completion or proof of
+persistence/policy enforcement/model execution. Full Thread/ThreadStartResponse
+schema validation remains later contract work.
+
+Thread/started notifications have no client request correlation ID. They stay in
+the connection's caller message queue, including interleaved/unrelated identities;
+they never supply a missing response ID or replace it. RPC and identity failures
+resolve failed without closing an otherwise usable connection or automatic retry.
+Effects of a creation with an invalid/missing reply identity can remain unknown.
+Connection EOF resolves the creation operation as closed, without binding a thread.
+Repeated deref returns the same resolved creation result. This is an internal
+reference, not a public portable-session or exclusive-thread ownership guarantee.
+
+## One managed text turn
+
+`internal.codex-turn/start!` accepts the ready connection, its created thread
+reference, and one nonblank literal text prompt. Provider, thread UUID and local
+connection ID are checked before admission. It sends `turn/start` with `threadId`
+and a text input array. Other input types and turn settings are not mapped yet.
+
+```clojure
+(def turn (codex-turn/start! conn created-thread "Explain the fixture"))
+@(:started turn) ; observed turn ID from the matching RPC reply
+@(:result turn)  ; a separate terminal outcome
+```
+
+Written, raw start acknowledgment, observed start and result promises are separate.
+A turn claims the connection's incoming message stream; overlapping starts and raw
+readers fail busy. An already polling raw reader also prevents turn admission.
+Release occurs before result publication, allowing a sequential turn immediately
+after completion. This is local consumer ownership, not cross-process exclusivity.
+
+At most 64 early frames are buffered while awaiting the start reply. Once its
+nonblank opaque turn ID is observed, notifications must match both that ID and
+the thread UUID (case-insensitive UUID comparison). Other messages, including
+server requests, remain available through the turn's bounded 64-message side queue;
+there is no automatic approval response. Early-buffer/side-queue excess explicitly
+fails and closes the connection. Callers should drain side messages during a turn.
+
+Streamed final-answer items are retained even when completion's items are empty.
+Narration and deltas are partial evidence, never successful final-answer fallback.
+Partial text is capped at 8,192 characters; snapshot preview at 240 characters.
+Completed, failed, interrupted and transport-closed outcomes remain distinct.
+Native terminal/error/item evidence is retained on terminal outcomes; accounting
+is currently nil. Malformed identity/evidence and RPC start errors close conservatively
+without retry. Missing final-answer evidence fails a settled completed turn but
+leaves the connection reusable. EOF before start acknowledgment binds no turn ID;
+EOF afterward retains partial text. Local close is host cleanup, not native interrupt.
+
+This internal lifecycle is verified only with synthetic processes on both runtimes.
+Scheduling/queue delivery, structured inputs, full response validation and live
+provider execution remain unverified or unimplemented.
+
+## Active-turn steer and interrupt
+
+`internal.codex-turn/steer!` takes the connection, managed turn and one nonblank
+literal text prompt; `interrupt!` takes the connection and managed turn. They
+derive the thread and observed turn ID from the handle. Steer sends `threadId`,
+`expectedTurnId`, and a text `input` array; interrupt sends `threadId` and `turnId`.
+These mappings follow the installed 0.162.0 generated schemas and Rust wrapper
+`8af7cfbd54d87a5812f33196ece369160caee9d2` (`src/app_server.rs`). The optional steer
+`clientUserMessageId` and structured inputs are not mapped in this stage.
+
+```clojure
+(def stop (codex-turn/interrupt! conn turn))
+@(:result stop) ; RPC acknowledgment, failure or connection closure
+@(:result turn) ; separate terminal outcome, possibly still pending
+```
+
+Controls return written/raw-reply/result promises. An acknowledged steer requires
+its response's `turnId` to match the captured target; interrupt requires an object
+response. Raw native metadata and RPC error code/data are preserved. Acknowledgment
+does not establish model consumption, tool termination, queue delivery or terminal
+interruption. Native `turn/completed` still governs the turn's terminal result.
+
+Require the same owned connection, active message consumer and running observed
+turn. Starting and settled targets fail before registration. Encoding happens
+outside the connection lock; a constant-time final admission check runs under that
+lock, serialized with observed terminal settlement. If the turn settled or its
+consumer changed during encoding, reject without sending and retire the waiter.
+The rejected request ID remains consumed. A control admitted before settlement
+may still reach the native peer after completion; its explicit native turn-ID
+precondition handles that race. No control is retargeted to a later turn.
+
+RPC rejection or invalid control response resolves the control as failed, without
+failing the active turn, closing the healthy connection, retrying or invoking host
+termination. Remote effects may remain unknown; use the separate terminal outcome.
+Late control replies can resolve after the old turn completes and a new one starts;
+they retain the original captured target. Connection loss closes pending controls
+and the active turn. Repeated calls are explicit requests, not automatic retries.
+No steer-to-new-turn/queue fallback is provided. These are internal maps/functions,
+not a public session API or a security boundary against caller mutation.
+
+Both transports' provider behavior still needs new bounded live authorization.
+Synthetic control acknowledgments and interruption events are validation fixtures,
+not live provider evidence.
+
+## Explicit command approval responses
+
+`internal.codex-turn/respond-command-approval!` accepts the owned connection,
+managed running turn, exact observed server RPC request ID and one native decision
+string: `"accept"`, `"acceptForSession"`, `"decline"` or `"cancel"`. This first subset
+excludes policy-amendment objects and other approval methods. There is no automatic
+policy, error response, retry or untyped result escape hatch.
+
+```clojure
+(def reply
+  (codex-turn/respond-command-approval! conn turn request-id "decline"))
+@(:result reply) ; local write outcome, separate from the turn result
+```
+
+Observe only `item/commandExecution/requestApproval` requests matching the active
+thread and turn. Validate selected required fields `itemId` (string) and
+`startedAtMs` (signed 64-bit integer); optional `kind` must be `command` or
+`writeStdin`. Preserve full raw params, including absent/null command and optional
+metadata. This is selected validation, not the entire generated request schema.
+The RPC request ID is distinct from `itemId` and optional `approvalId`. String and
+signed 64-bit numeric IDs are retained without coercion: `3` and `"3"` differ.
+
+Reply exactly with `{"id": request-id, "result": {"decision": decision}}`. Host replies
+do not resolve client RPC waiters with the same ID. Written/result promises and
+captured thread/turn/request identities report local flush only; no acknowledgment
+or tool-execution result is invented. Native acceptForSession requests session
+approval caching, decline requests skipping the command, and cancel requests native
+turn interruption. Those effects are unverified; only scoped terminal evidence
+settles the managed turn. Local expiry does not revoke native approval caches.
+
+Bound distinct observed IDs to 64 including admitted replies. Exact duplicates
+never reopen a request; changed params under the same ID fail and close. Reserve
+one response while encoding, recheck ownership at queue admission, and count it as
+admitted only after successful queue insertion. Encoding/queue rejection permits
+an explicit corrected response only while the same request remains active.
+Terminal settlement and connection closure expire outstanding requests, including
+encoding reservations. Stale, foreign, other-method, duplicate-response and
+cross-connection targets cannot send. Snapshots expose counts and closure only.
+
+The installed 0.162.0 command approval schemas and pinned Rust app-server response
+serializer guide this envelope. Fixture checks cover identity, native decision
+strings, directional RPC isolation, duplicates, capacity, EOF and encoding/queue/
+closure races on both runtimes. No live approval, command or provider call ran.
+
+## Experimental owned queue submission
+
+`internal.codex-queue/add!` supports one literal text input on this owned endpoint.
+Initialization must explicitly declare `{"capabilities": {"experimentalApi": true}}`;
+omitted/false values cannot admit queue calls. Invalid nonboolean opt-in fails
+before initialization sends a frame. The snapshot records the declared opt-in after
+successful initialization, not independently confirmed native capability support.
+Other initialization capability fields retain their existing raw behavior.
+
+```clojure
+(connection/initialize!
+  conn {"clientInfo" {"name" "clajent" "version" "0.0"}
+        "capabilities" {"experimentalApi" true}} 2000)
+;; Use the thread reference returned by internal.codex-thread/start!.
+(def queued (codex-queue/add! conn created-thread "caller-message-1" "Follow up"))
+@(:written queued) ; local flush
+@(:result queued)  ; selected queue RPC acknowledgment, not turn completion
+```
+
+Require a ready connection and its connection-tagged Codex UUID thread reference;
+check again after encoding at admission. There is no daemon discovery, cross-process
+routing, portable session or exclusive native thread-ownership claim. The caller
+supplies a nonblank opaque message ID and nonblank text without NUL. This text-only
+subset emits threadId, clientUserMessageId and one text input with text_elements [].
+The schema provides no expected-turn selector for add. The caller ID is not assumed
+to be an idempotency key; repeated explicit calls are separate submissions.
+
+Separate written/raw-reply/result promises retain the captured thread and caller ID.
+`:queued` requires a queuedSubmission object, nonblank native submission ID, matching
+client message ID and input array. Preserve the raw response and unknown metadata.
+This is selected response validation, not complete UserInput validation or proof
+of identical returned content. No start, steer, delivery, persistence or completion
+is inferred. A native queue may change afterward; this is a receipt, not a queue
+mirror. Native error/invalid reply fails this operation without killing a healthy
+connection or retrying. EOF closes it; remote effects can remain unknown.
+
+Wait timeouts only limit waiting. Encoding/queue rejection retires the RPC waiter
+and sends no submission; closure during encoding stays responsive. Queue-change
+notifications carry threadId and remain caller messages (managed-turn side messages
+while a turn owns the consumer). Drain those bounded messages; they do not supply
+missing receipt IDs or resolve operations. Structured input variants remain separate contracts.
+
+The 0.162.0 experimental schema supplies this mapping. The pinned Rust wrapper has
+generic RPC transport but no typed queue/experimental-opt-in helper; Elixir has no
+app-server guide. Synthetic checks cover acknowledgment during an active turn,
+opt-in, literal payloads, bad replies, foreign/closed targets, wait-only timeouts,
+EOF, close during encoding and full writer queues on both runtimes. Native queue
+behavior still needs fresh bounded live authorization.
+
+## Experimental queue listing and visibility
+
+`internal.codex-queue/list!` reads one page for the same ready, opted-in endpoint
+and its thread reference. Use the two-argument form for native defaults or pass
+only `:cursor` and `:limit`. Cursor is an opaque string or nil: preserve empty
+strings/whitespace without trimming, reject NUL. Limit is nil or an integer from
+0 through 4,294,967,295, as the generated nullable uint32 declares. Zero is not
+rewritten into a default; actual native behavior remains unverified. Omitted keys
+are omitted on the wire; explicit nil becomes JSON null. Unknown keys/types fail
+before RPC registration.
+
+```clojure
+(def page (codex-queue/list! conn created-thread {:limit 20}))
+(def listed @(:result page)) ; :listed, :failed or :closed
+(:submissions listed)        ; raw ordered selected-validated rows
+(:next-cursor listed)        ; fetch another page explicitly if appropriate
+```
+
+Written/raw-reply/result promises remain separate. A `:listed` result requires a
+data array whose rows contain nonblank string `id`, string `clientUserMessageId`
+and an input array. Retain all raw input variants and unknown metadata; this is
+selected field validation, not full UserInput validation or content equivalence.
+Preserve order and duplicate IDs, without local deduplication. Native nextCursor,
+when present, must be string or null. Preserve absence separately from explicit
+null; do not fabricate an end-of-queue claim from an omitted cursor.
+
+The RPC reply does not include threadId. The result retains its captured requested
+thread and correlates the exact RPC ID; notifications never supply missing identity
+or data. Interleaved matching/foreign queue-change hints remain caller messages,
+or managed-turn side messages while a turn owns the stream. A page is native RPC
+observation at one time, not a synchronized queue mirror. It can become stale after
+receipt. There is no automatic refresh, pagination, model delivery or turn start.
+
+Malformed selected evidence/native RPC rejection fails this operation without
+closing a healthy connection or retrying. EOF closes it. Wait timeouts only limit
+waiting; closure during encoding rejects without sending and retires its waiter.
+Both runtimes' synthetic fixtures verify explicit pages/default/null boundaries,
+raw structured input/metadata, active-turn visibility, change hints, bad replies,
+endpoint/opt-in guards, timeouts, EOF and responsive closure. Live behavior remains
+unverified. Queued-turn start is described below.
+
+## Explicit queued-work removal
+
+`internal.codex-queue/delete!` removes one explicit queued submission ID on the
+same ready, opted-in owned endpoint and its thread reference. Take the opaque ID
+from a queue receipt/page or supply it explicitly; it is distinct from caller
+clientUserMessageId and RPC request ID. Require a nonblank string without NUL;
+preserve spelling/whitespace without UUID parsing or coercion. Encode threadId
+and queuedSubmissionId, with the same final admission guard after encoding.
+
+```clojure
+(def removal (codex-queue/delete! conn created-thread submission-id))
+(def receipt @(:result removal))
+(:deleted? receipt) ; native true/false only when :status is :acknowledged
+```
+
+Written/raw-reply/result remain separate. Require an object with boolean deleted;
+both true and false produce `:acknowledged` and retain `:deleted?`, target thread,
+submission ID, RPC ID and native metadata. Missing/null/nonboolean values fail
+without fabricating false. The reply echoes no thread/submission identity, so RPC
+correlation retains the captured target; change hints supply no fallback identity.
+The native boolean has no reason field: false is not locally relabeled as missing,
+consumed or cancelled. An acknowledged removal is not active-turn interruption,
+tool termination, guaranteed nonconsumption or model delivery evidence.
+
+Native errors/malformed replies fail this operation while leaving a healthy
+connection reusable. EOF closes it with unknown remote effects and captured IDs.
+Waits do not retry; full outbound queue or closure during encoding retires the RPC
+waiter without sending. No queue refresh, replacement ID, interrupt or host-kill
+fallback is provided. Change notifications remain bounded caller/turn-side messages;
+read a new page explicitly for later observed queue state.
+
+Both-runtime synthetic fixtures check add/list/delete visibility while a managed
+turn remains pending, true/false replies, exact opaque IDs, metadata, change hints,
+invalid replies/native errors, opt-in/foreign/closed endpoints, wait-only timeouts,
+EOF, responsive close during encoding and write backpressure. Actual native deletion,
+consumption and cleanup remain unverified pending fresh bounded live authorization.
+
+## Managed queued-turn start
+
+`internal.codex-turn/start-queued!` explicitly sends `thread/queue/start` through
+the same opted-in ready endpoint and its thread reference. Two arguments omit
+selection; the options map supports only `:submission-id`, a nonblank opaque string
+without NUL or nil. Preserve omission, explicit null and exact spelling; native
+selection behavior is not independently verified. There is no caller-message-ID
+alias, local selection cache, automatic queue-start, exec or steer fallback.
+
+```clojure
+(def turn
+  (codex-turn/start-queued! conn created-thread {:submission-id submission-id}))
+@(:started turn) ; observed turn ID from the matching RPC reply
+@(:result turn)  ; separate scoped terminal evidence
+```
+
+Queued/text starts share one consumer lease, bounded pre-ack/side buffers, approval
+tracker, native controls and terminal projection. Check opt-in/endpoint before
+claiming queued launch and again at final admission; verify the consumer lease
+under the lock after encoding for both launch methods. Overlap/raw readers fail
+busy. Rejected encoding/backpressure/closure releases the lease and retires the
+waiter without sending or retrying. Release before result publication permits
+sequential queued or text turns. Steer/interrupt and command approval responses use
+the same active observed turn ID and owned connection after queued start.
+
+Written/start acknowledgment/observed-start/terminal promises remain separate.
+Reply binding checks the same selected nonblank turn ID evidence as text start,
+not the full generated Turn schema. The reply's possible terminal status/items
+are not a terminal fallback: a matching thread/turn event still governs completion.
+Early scoped terminal events can precede acknowledgment and are projected once the
+reply identity is known. Unrelated/queue-change messages remain bounded side evidence.
+Full response validation and real native sequencing remain unverified/separate.
+
+Handles and terminal results retain `:start-method` and `:start-params` for both
+launch methods as request intent; snapshots omit these raw params. Queue-start reply
+echoes no submission/thread identity, so it cannot prove which queued input ran or
+that a selected input was consumed. An observed start is not successful completion
+or model delivery proof. Missing answer/failed/interrupted/EOF outcomes stay distinct.
+Malformed identity/evidence and native start RPC errors retain the existing
+conservative connection-close policy. No automatic retry, selection replacement,
+interrupt or host-kill fallback is invented.
+
+Shared JVM/Babashka fixtures cover exact/default/null selection, exclusivity before
+and after acknowledgment, controls/approvals, early terminal events, queue/text
+sequential reuse, native errors, bad IDs, bounded early events, EOF, encoding/close
+and writer saturation. Native queue selection, consumption and provider behavior
+remain unverified pending fresh bounded live authorization.
+
+## Explicit queued-text replacement
+
+`internal.codex-queue/update!` replaces the input of one explicit opaque queued
+submission with one literal text input on the same opted-in ready endpoint/thread.
+Require nonblank text and submission ID without NUL; preserve exact ID/spelling.
+Emit threadId, queuedSubmissionId and a text input with text_elements []. There
+is no new client message ID, input append, active-turn steer or implicit start.
+
+```clojure
+(def update (codex-queue/update! conn created-thread submission-id "Revised text"))
+@(:written update) ; local flush
+@(:result update)  ; :updated selected receipt, :failed or :closed
+```
+
+Separate written/raw-reply/result outcomes retain the captured target and full
+native reply. `:updated` requires queuedSubmission with the exact requested ID,
+string clientUserMessageId and input array; retain that raw object as :submission.
+No complete UserInput validation, input equality or native normalization behavior
+is inferred. A receipt is not steering, consumption, model delivery, turn completion
+or a synchronized queue mirror. Read later queue state explicitly if needed.
+
+Unknown or stale native IDs can produce native errors; the wrapper does not replace
+IDs, create a new submission, retry or fall back to start/steer. Native rejection
+or malformed evidence fails the operation while preserving a healthy connection.
+Remote mutation effects may remain unknown even after an invalid reply or EOF;
+there is no automatic rollback. Opt-in/endpoint checks run before admission and
+again after encoding. Encoding/frame-size/backpressure rejection sends no update
+and retires its RPC waiter; closure stays responsive during encoding. Change hints
+remain bounded caller/turn-side messages, without response fallback.
+
+Both-runtime synthetic checks verify targeted replacement and later ordered listing,
+retained client ID/metadata, active-turn separation, differing returned input,
+identity mismatch/malformed/native errors, opt-in/endpoint guards, waits without
+retry, EOF, oversized frames, encoding/closure and saturated writers. Actual native
+queue mutation and input delivery remain unverified pending bounded live approval.
+
+## Explicit queue reordering
+
+`internal.codex-queue/reorder!` takes the same opted-in ready endpoint, its thread
+reference and an explicit ordered vector of opaque submission IDs. Require vector
+shape and nonblank string IDs without NUL; preserve exact order/spelling. The
+installed schema declares neither minimum size nor uniqueness, so empty/duplicate
+vectors are not silently changed. Native validity, completeness and staleness
+remain server-owned. Do not replace IDs or fill a vector from an earlier page.
+
+```clojure
+(def reorder (codex-queue/reorder! conn created-thread [third-id first-id second-id]))
+@(:result reorder) ; object acknowledgment, failure or closure
+;; Read a later page explicitly for observed order.
+```
+
+Emit threadId and queuedSubmissionIds. Written/raw-reply/result promises retain
+the captured thread and requested vector as :submission-ids. A matching RPC object
+reply yields :acknowledged; no order/thread/submission echo is required by this
+response schema. Preserve metadata and do not manufacture observed :submissions.
+Acknowledgment is separate from later listed order, active steering, turn start,
+consumption or delivery. Queue-change hints stay bounded caller/turn-side messages.
+There is no automatic list, queue mirror, deduplication or retry.
+
+Apply the same opt-in/endpoint checks before registration and after encoding.
+Native rejection or malformed nonobject reply fails this operation while retaining
+a healthy connection; remote mutation may remain unknown. EOF closes it with captured
+intent. Encoding/oversize/full-writer rejection retires the waiter without sending;
+closure remains responsive during encoding. No rollback or mutation/start/steer
+fallback is invented.
+
+Both-runtime fixtures verify exact order and later independent listing, unchanged
+contents/client IDs, pending active turns, matching/foreign hints, empty and metadata
+objects, malformed/native error replies, duplicate wire preservation, guards,
+wait-only timeouts, EOF, size limits, encoding-close and writer saturation. The
+fixture's complete-permutation rule is a synthetic test rule, not a native contract
+or local wrapper restriction. Live reorder/delivery behavior remains unverified.
+All six installed queue methods now have internal typed mappings for the supported
+text-input subset; full structured inputs and native provider validation remain.

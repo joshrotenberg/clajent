@@ -1,0 +1,458 @@
+(ns clajent.evidence-test
+  "Synthetic protocol examples invented for behavioral tests, not live CLI captures."
+  (:require [clajent.internal.evidence :as evidence]
+            [clojure.data.json :as json]
+            [clojure.edn :as edn]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- collect [provider events]
+  (reduce #(evidence/observe provider %1 (evidence/parse-line provider (json/write-str %2)))
+          {} events))
+
+(defn- project
+  ([provider events] (project provider events {}))
+  ([provider events context]
+   (evidence/project provider (collect provider events)
+                     (merge {:request {:provider provider} :exit-code 0 :stderr ""} context))))
+
+(def claude-init {"type" "system" "subtype" "init" "session_id" "claude-session"})
+(def claude-narration {"type" "assistant" "message" {"content" [{"type" "text" "text" "Checking now"}]}})
+(def claude-success {"type" "result" "subtype" "success" "is_error" false "result" "The final answer"})
+(def codex-init {"type" "thread.started" "thread_id" "codex-session"})
+(def codex-narration {"type" "item.completed" "item" {"id" "i1" "type" "agent_message" "text" "Checking now"}})
+(def codex-success {"type" "turn.completed"})
+
+(deftest parsing-retains-string-keys-and-rejects-malformed-envelopes
+  (is (= {"type" "future.event" "payload" {"arbitrary-key" nil}}
+         (evidence/parse-line :codex "{\"type\":\"future.event\",\"payload\":{\"arbitrary-key\":null}}")))
+  (doseq [line ["" "oops" "{" "[]" "null" "42" "{}" "{\"type\":null}"
+                "{\"type\":\" \"}" "{\"type\":\"x\"} true" "{\"type\":\"x\"} garbage"]]
+    (is (= :protocol (try (evidence/parse-line :codex line) nil
+                          (catch clojure.lang.ExceptionInfo e (:kind (ex-data e))))) line)))
+
+(deftest final-answer-is-never-concatenated-narration
+  (let [claude (project :claude [claude-init claude-narration claude-success])
+        codex (project :codex [codex-init codex-narration codex-success]
+                       {:last-message "The final answer"})]
+    (doseq [result [claude codex]]
+      (is (= :completed (:status result)))
+      (is (= "The final answer" (:text result)))
+      (is (= "Checking now" (get-in result [:native :partial-text])))
+      (is (nil? (:usage result)))
+      (is (nil? (:cost-usd result))))
+    (is (= {:provider :claude :id "claude-session"} (:session claude)))
+    (is (= {:provider :codex :id "codex-session"} (:session codex)))))
+
+(deftest partial-evidence-survives-provider-failure
+  (let [failure {"type" "result" "subtype" "error_max_turns" "is_error" true
+                 "errors" ["Reached maximum turns"]}
+        result (project :claude [claude-init claude-narration failure] {:exit-code 1 :stderr "diagnostic"})]
+    (is (= :failed (:status result)))
+    (is (= :provider (get-in result [:error :kind])))
+    (is (= "Reached maximum turns" (get-in result [:error :message])))
+    (is (= 1 (get-in result [:error :provider-exit-code])))
+    (is (= "claude-session" (get-in result [:session :id])))
+    (is (= "Checking now" (:text result)))
+    (is (= failure (get-in result [:native :terminal])))
+    (is (= "diagnostic" (get-in result [:native :stderr])))))
+
+(deftest codex-failure-and-native-error-cannot-complete
+  (doseq [events [[codex-init codex-narration {"type" "turn.failed" "error" {"message" "Native failure"}}]
+                  [codex-init {"type" "error" "message" "Native failure"} codex-success]]]
+    (let [result (project :codex events {:last-message "Partial final"})]
+      (is (= :failed (:status result)))
+      (is (= :provider (get-in result [:error :kind])))
+      (is (= "Native failure" (get-in result [:error :message])))
+      (is (= "codex-session" (get-in result [:session :id])))
+      (is (= "Partial final" (:text result))))))
+
+(deftest nonzero-exit-cannot-complete
+  (doseq [[provider events context] [[:claude [claude-success] {}]
+                                     [:codex [codex-success] {:last-message "final"}]]]
+    (let [result (project provider events (assoc context :exit-code 17))]
+      (is (= :failed (:status result)))
+      (is (= :provider (get-in result [:error :kind])))
+      (is (= 17 (get-in result [:native :exit-code]))))))
+
+(deftest missing-or-malformed-terminal-fails
+  (doseq [events [[claude-init claude-narration]
+                  [(dissoc claude-success "subtype")]
+                  [(dissoc claude-success "is_error")]
+                  [(assoc claude-success "is_error" "false")]
+                  [(assoc claude-success "result" 42)]
+                  [(dissoc claude-success "result")]
+                  [claude-success claude-success]]]
+    (let [result (project :claude events)]
+      (is (= :failed (:status result)))
+      (is (= :protocol (get-in result [:error :kind])))))
+  (doseq [[events last-message] [[[codex-init codex-narration] "final"]
+                                  [[codex-success] nil]
+                                  [[codex-success] ""]
+                                  [[codex-success] "   "]
+                                  [[codex-success codex-success] "final"]]]
+    (let [result (project :codex events {:last-message last-message})]
+      (is (= :failed (:status result)))
+      (is (= :protocol (get-in result [:error :kind]))))))
+
+(deftest unknown-events-remain-observable-without-history
+  (let [unknown {"type" "future.event" "payload" {"custom" [1 nil]}}
+        accumulated (collect :codex [codex-init unknown codex-success])
+        result (evidence/project :codex accumulated
+                                 {:request {} :exit-code 0 :last-message "answer"})]
+    (is (= :completed (:status result)))
+    (is (= {:type :unknown :data {:native-type "future.event"} :native unknown}
+           (evidence/event :codex unknown)))
+    (is (= 3 (:event-count accumulated)))
+    (is (not (contains? accumulated :events)))
+    (is (not (contains? (:native result) :events)))))
+
+(deftest observed-session-is-never-invented-or-crossed
+  (is (nil? (:session (project :claude [claude-success]
+                              {:request {:session {:provider :claude :id "requested-only"}}}))))
+  (doseq [events [[codex-init (assoc codex-init "thread_id" "different") codex-success]
+                  [{"type" "thread.started"} codex-success]
+                  [(assoc codex-init "thread_id" 123) codex-success]]]
+    (is (= :protocol (get-in (project :codex events {:last-message "final"}) [:error :kind])))))
+
+(def codex-requested-id "a1bcdef0-1234-4567-89ab-cdef01234567")
+(def codex-other-id "b2cdef01-2345-4678-9abc-def012345678")
+
+(deftest codex-fork-preserves-a-distinct-observed-child
+  (let [child (.toUpperCase codex-other-id)
+        result (project :codex [(assoc codex-init "thread_id" child) codex-success]
+                        {:request {:provider-options {:fork-from codex-requested-id}
+                                   :output-schema {"type" "null"}} :last-message "null"})]
+    (is (= :completed (:status result)))
+    (is (= {:provider :codex :id child} (:session result)))
+    (is (nil? (:error result)))
+    (is (contains? result :data))
+    (is (nil? (:data result)))
+    (is (= codex-success (get-in result [:native :terminal])))
+    (is (not (contains? (:native result) :session-error)))))
+
+(deftest codex-fork-invalid-identity-retains-output-and-failure-precedence
+  (doseq [[observed reason] [[nil :missing-session] ["named-child" :invalid-fork-session]
+                            [codex-requested-id :fork-source-reused]
+                            [(.toUpperCase codex-requested-id) :fork-source-reused]]
+          exit-code [0 7]]
+    (let [events (cond-> [] observed (conj (assoc codex-init "thread_id" observed))
+                           true (conj codex-success))
+          result (project :codex events {:request {:provider-options {:fork-from codex-requested-id}}
+                                        :last-message "final" :exit-code exit-code})]
+      (is (= :failed (:status result)))
+      (is (= (if (zero? exit-code) :protocol :provider) (get-in result [:error :kind])))
+      (is (= reason (get-in result [:native :session-error :reason])))
+      (is (= codex-requested-id (get-in result [:native :session-error :source-session-id])))
+      (is (= observed (get-in result [:session :id])))
+      (is (= "final" (:text result)))
+      (is (= codex-success (get-in result [:native :terminal]))))))
+
+(deftest codex-continuation-matches-observed-uuid-case-insensitively
+  (doseq [expected [codex-requested-id (.toUpperCase codex-requested-id)]
+          observed [codex-requested-id (.toUpperCase codex-requested-id)]]
+    (let [result (project :codex [(assoc codex-init "thread_id" observed) codex-success]
+                          {:request {:session {:provider :codex :id expected}}
+                           :last-message "final"})]
+      (is (= :completed (:status result)))
+      (is (nil? (:error result)))
+      (is (not (contains? (:native result) :session-error)))
+      (is (= {:provider :codex :id observed} (:session result)))
+      (is (= "final" (:text result))))))
+
+(deftest codex-continuation-mismatch-preserves-observed-results
+  (let [result (project :codex [(assoc codex-init "thread_id" codex-other-id)
+                                codex-narration codex-success]
+                        {:request {:session {:provider :codex :id codex-requested-id}
+                                   :output-schema {"type" "null"}}
+                         :last-message "null" :stderr "diagnostic"})
+        identity-error (get-in result [:native :session-error])]
+    (is (= :failed (:status result)))
+    (is (= :protocol (get-in result [:error :kind])))
+    (is (= :session-mismatch (get-in result [:error :reason])))
+    (is (= codex-requested-id (:expected-session-id identity-error)))
+    (is (= codex-other-id (:observed-session-id identity-error)))
+    (is (= identity-error (dissoc (:error result) :provider-exit-code)))
+    (is (= {:provider :codex :id codex-other-id} (:session result)))
+    (is (= codex-success (get-in result [:native :terminal])))
+    (is (= "Checking now" (get-in result [:native :partial-text])))
+    (is (= "diagnostic" (get-in result [:native :stderr])))
+    (is (= "null" (:text result) (get-in result [:native :last-message])))
+    (is (contains? result :data))
+    (is (nil? (:data result)))))
+
+(deftest codex-continuation-needs-an-observed-thread-start
+  (doseq [events [[codex-success]
+                  [codex-narration (assoc codex-success "thread_id" codex-requested-id)]]]
+    (let [result (project :codex events
+                          {:request {:session {:provider :codex :id codex-requested-id}}
+                           :last-message "final"})
+          identity-error (get-in result [:native :session-error])]
+      (is (= :failed (:status result)))
+      (is (= :protocol (get-in result [:error :kind])))
+      (is (= :missing-session (get-in result [:error :reason])))
+      (is (= codex-requested-id (:expected-session-id identity-error)))
+      (is (not (contains? identity-error :observed-session-id)))
+      (is (nil? (:session result)))
+      (is (= "final" (:text result)))
+      (is (= (last events) (get-in result [:native :terminal])))))
+  (let [result (project :codex [{"type" "thread.started"} codex-success]
+                        {:request {:session {:provider :codex :id codex-requested-id}}
+                         :last-message "final"})]
+    (is (= :protocol (get-in result [:error :kind])))
+    (is (= "Invalid native session identifier" (get-in result [:error :message])))
+    (is (= :missing-session (get-in result [:native :session-error :reason])))))
+
+(deftest codex-continuation-identity-does-not-replace-existing-failure
+  (doseq [[events exit-code expected-kind expected-message]
+          [[[codex-success] 9 :provider "Provider exited unsuccessfully"]
+           [[{"type" "turn.failed" "error" {"message" "Native failure"}}]
+            0 :provider "Native failure"]
+           [[{"type" "error" "message" "Standalone native failure"} codex-success]
+            0 :provider "Standalone native failure"]
+           [[codex-success] nil :transport "Provider exit status is unavailable"]]]
+    (let [result (project :codex (into [(assoc codex-init "thread_id" codex-other-id)] events)
+                          {:request {:session {:provider :codex :id codex-requested-id}}
+                           :exit-code exit-code :last-message "final"})]
+      (is (= :failed (:status result)))
+      (is (= expected-kind (get-in result [:error :kind])))
+      (is (= expected-message (get-in result [:error :message])))
+      (is (= :session-mismatch (get-in result [:native :session-error :reason])))
+      (is (= codex-requested-id (get-in result [:native :session-error :expected-session-id])))
+      (is (= codex-other-id (get-in result [:native :session-error :observed-session-id])))
+      (is (= codex-other-id (get-in result [:session :id])))
+      (is (= "final" (:text result))))))
+
+(deftest continuation-identity-check-does-not-change-fresh-or-claude-runs
+  (doseq [events [[codex-success] [codex-init codex-success]]]
+    (let [result (project :codex events {:last-message "final"})]
+      (is (= :completed (:status result)))
+      (is (nil? (:error result)))
+      (is (not (contains? (:native result) :session-error)))))
+  (let [result (project :claude [claude-init claude-success]
+                        {:request {:session {:provider :claude :id "different-requested-id"}}})]
+    (is (= :completed (:status result)))
+    (is (= "claude-session" (get-in result [:session :id])))
+    (is (not (contains? (:native result) :session-error)))))
+
+(deftest reported-accounting-is-preserved-without-invented-totals
+  (let [raw {"input_tokens" 3 "output_tokens" 4 "cached_input_tokens" 2 "future_count" 99}
+        result (project :codex [(assoc codex-success "usage" raw)] {:last-message "answer"})]
+    (is (= {:input-tokens 3 :output-tokens 4 :cached-input-tokens 2} (:usage result)))
+    (is (= raw (get-in result [:native :usage])))
+    (is (nil? (:cost-usd result)))
+    (is (not (contains? (:usage result) :total-tokens))))
+  (let [result (project :claude [(assoc claude-success "total_cost_usd" 0.012
+                                      "usage" {"input_tokens" 5 "output_tokens" 6
+                                                "cache_creation_input_tokens" 2})])]
+    (is (== 0.012M (:cost-usd result)))
+    (is (= {:input-tokens 5 :output-tokens 6 :cache-creation-input-tokens 2} (:usage result))))
+  (doseq [bad-usage ["wrong" {"input_tokens" -1} {"output_tokens" "5"}]]
+    (is (= :protocol (get-in (project :claude [(assoc claude-success "usage" bad-usage)]) [:error :kind])))))
+
+(deftest claude-structured-object-null-and-absence-are-distinct
+  (doseq [data [{"revision" "abc" "findings" []} nil]]
+    (let [result (project :claude [(assoc claude-success "structured_output" data)]
+                          {:request {:output-schema {"type" "object"}}})]
+      (is (= :completed (:status result)))
+      (is (= :not-performed (:schema-validation result)))
+      (is (contains? result :data))
+      (is (= data (:data result)))
+      (is (= result (edn/read-string (pr-str result))))))
+  (let [result (project :claude [claude-success] {:request {:output-schema {"type" "object"}}})]
+    (is (= :failed (:status result)))
+    (is (= :decode (get-in result [:error :kind])))
+    (is (not (contains? result :data)))
+    (is (= "The final answer" (:text result))))
+  (let [result (project :claude [(assoc (dissoc claude-success "result") "structured_output" nil)])]
+    (is (= :completed (:status result)))
+    (is (= "" (:text result)))
+    (is (contains? result :data))))
+
+(deftest codex-json-decoding-does-not-claim-schema-validation
+  (doseq [[candidate data] [["{\"revision\":\"abc\",\"findings\":[]}" {"revision" "abc" "findings" []}]
+                            ["null" nil]
+                            ["null \n\t" nil]
+                            ["false" false]
+                            ["[1,2]" [1 2]]]]
+    (let [result (project :codex [codex-success]
+                          {:request {:output-schema {"type" "object"}} :last-message candidate})]
+      (is (= :completed (:status result)))
+      (is (= :not-performed (:schema-validation result)))
+      (is (= candidate (:text result)))
+      (is (contains? result :data))
+      (is (= data (:data result)))
+      (is (= result (edn/read-string (pr-str result)))))))
+
+(deftest malformed-requested-json-retains-the-invalid-candidate
+  (doseq [candidate ["oops" "{\"revision\":" "{} []" "null x" "```json\n{}\n```"]]
+    (let [result (project :codex [codex-success]
+                          {:request {:output-schema {"type" "object"}} :last-message candidate})]
+      (is (= :failed (:status result)))
+      (is (= :decode (get-in result [:error :kind])))
+      (is (not (contains? result :data)))
+      (is (= candidate (:text result)))
+      (is (= candidate (get-in result [:native :last-message]))))))
+
+(deftest text-json-without-schema-is-not-implicitly-decoded
+  (let [result (project :codex [codex-success] {:last-message "null"})]
+    (is (= :completed (:status result)))
+    (is (= :not-requested (:schema-validation result)))
+    (is (not (contains? result :data)))
+    (is (= result (edn/read-string (pr-str result))))))
+
+(deftest progress-evidence-is-bounded
+  (let [text (apply str (repeat 10000 "x"))
+        native (assoc-in codex-narration ["item" "text"] text)
+        accumulated (collect :codex [native])]
+    (is (= 8192 (count (:partial-text accumulated))))
+    (is (= text (get-in (evidence/event :codex native) [:data :text])))))
+
+(deftest concurrent-evidence-stays-independent
+  (let [runs (mapv (fn [i]
+                     (future (project :codex [(assoc codex-init "thread_id" (str "thread-" i))
+                                             codex-narration codex-success]
+                                      {:last-message (str "answer-" i)})))
+                   (range 8))]
+    (doseq [[i run] (map-indexed vector runs)]
+      (is (= (str "thread-" i) (get-in @run [:session :id])))
+      (is (= (str "answer-" i) (:text @run))))))
+
+(deftest normalized-events-retain-native-evidence
+  (doseq [[provider native expected] [[:claude claude-init :run-state]
+                                      [:claude claude-narration :message]
+                                      [:claude claude-success :run-state]
+                                      [:codex codex-init :run-state]
+                                      [:codex codex-narration :message]
+                                      [:codex {"type" "item.started" "item" {"type" "command_execution" "id" "cmd1"}} :tool]
+                                      [:claude {"type" "assistant" "message" {"content" [{"type" "tool_use" "id" "t1" "name" "Read"}]}} :tool]]]
+    (let [event (evidence/event provider native)]
+      (is (= expected (:type event)))
+      (is (= native (:native event)))
+      (is (= event (edn/read-string (pr-str event)))))))
+
+(deftest malformed-control-characters-are-not-json
+  (doseq [control [0 1 8 9 10 13 31]
+          :let [candidate (str "{\"type\":\"future.event\",\"text\":\"a" (char control) "b\"}")]]
+    (is (= :protocol (try (evidence/parse-line :codex candidate) nil
+                          (catch clojure.lang.ExceptionInfo e (:kind (ex-data e))))))
+    (let [result (project :codex [codex-success]
+                          {:request {:output-schema {"type" "object"}} :last-message candidate})]
+      (is (= :failed (:status result)))
+      (is (= :decode (get-in result [:error :kind])))
+      (is (= candidate (get-in result [:native :last-message])))))
+  (is (= {"type" "future.event" "text" "a\tb\n"}
+         (evidence/parse-line :codex "{\"type\":\"future.event\",\"text\":\"a\\tb\\n\"}"))))
+
+(deftest json-decimals-do-not-overflow-or-lose-precision
+  (let [value (evidence/parse-line :codex "{\"type\":\"future.event\",\"large\":1e999,\"exact\":0.123456789012345678901234567890}")]
+    (is (= 1E+999M (get value "large")))
+    (is (= 0.123456789012345678901234567890M (get value "exact")))
+    (is (= value (edn/read-string (pr-str value)))))
+  (let [result (project :codex [codex-success]
+                        {:request {:output-schema {"type" "number"}} :last-message "1e999"})]
+    (is (= :completed (:status result)))
+    (is (= 1E+999M (:data result)))
+    (is (= result (edn/read-string (pr-str result))))))
+
+(deftest raw-native-error-events-survive-common-projection
+  (let [native-error {"type" "error" "message" "Provider rejected the invocation"
+                      "details" {"code" "native-code"}}
+        result (project :codex [codex-init native-error])]
+    (is (= :failed (:status result)))
+    (is (= native-error (get-in result [:native :error-event])))
+    (is (not (contains? (:native result) :error)))
+    (is (= result (edn/read-string (pr-str result))))))
+
+(defn- claude-stream [inner]
+  {"type" "stream_event" "session_id" "claude-session"
+   "parent_tool_use_id" nil "event" inner})
+
+(defn- claude-child [native]
+  (assoc native "parent_tool_use_id" "parent-tool-1" "session_id" "child-session"))
+
+(deftest forwarded-claude-records-cannot-replace-root-evidence
+  ;; CLI 2.1.296 help promises forwarded assistant/user records. Child init,
+  ;; stream and result records below are defensive synthetic cases, not captures
+  ;; or claims that the current CLI emits these additional child record types.
+  (let [child-events [(claude-child claude-init)
+                      (claude-child claude-narration)
+                      (claude-child (claude-stream {"type" "message_start"}))
+                      (claude-child (claude-stream {"type" "content_block_delta" "index" 0
+                                                   "delta" {"type" "text_delta" "text" "child delta"}}))
+                      (claude-child (assoc claude-success "result" "child answer"))
+                      (claude-child {"type" "result" "subtype" "error_during_execution"
+                                     "is_error" true "result" "child failed"})]
+        events (into [claude-init claude-narration] (concat child-events [claude-success]))
+        result (project :claude events)]
+    (is (= :completed (:status result)))
+    (is (= {:provider :claude :id "claude-session"} (:session result)))
+    (is (= "The final answer" (:text result)))
+    (is (= "Checking now" (get-in result [:native :partial-text])))
+    (is (= claude-success (get-in result [:native :terminal])))
+    (is (= (count events) (get-in result [:native :event-count])))
+    (doseq [native child-events
+            :let [normalized (evidence/event :claude native)]]
+      (is (= native (:native normalized)))
+      (is (= "parent-tool-1" (get-in normalized [:data :parent-tool-use-id])))
+      (is (not= :run-state (:type normalized))))
+    (is (= result (edn/read-string (pr-str result))))))
+
+(deftest child-evidence-never-stands-in-for-missing-or-failed-root
+  (let [child-events [(claude-child claude-init) (claude-child claude-narration)
+                      (claude-child claude-success)]
+        only-child (project :claude child-events)
+        missing-root-terminal (project :claude (into [claude-init claude-narration] child-events))
+        failed-root (project :claude
+                             (into [claude-init claude-narration]
+                                   (concat child-events
+                                           [{"type" "result" "subtype" "error_during_execution"
+                                             "is_error" true}])))]
+    (is (= :failed (:status only-child)))
+    (is (nil? (:session only-child)))
+    (is (= "" (:text only-child)))
+    (is (nil? (get-in only-child [:native :terminal])))
+    (is (= :protocol (get-in missing-root-terminal [:error :kind])))
+    (is (= "Checking now" (:text missing-root-terminal)))
+    (is (= "claude-session" (get-in missing-root-terminal [:session :id])))
+    (is (= :provider (get-in failed-root [:error :kind])))
+    (is (= "Checking now" (:text failed-root)))
+    (is (= "claude-session" (get-in failed-root [:session :id])))))
+
+(deftest root-partial-messages-reset-at-message-boundaries
+  (let [begin (claude-stream {"type" "message_start" "message" {"id" "message-2"}})
+        delta-a (claude-stream {"type" "content_block_delta" "index" 0
+                               "delta" {"type" "text_delta" "text" "New "}})
+        delta-b (claude-stream {"type" "content_block_delta" "index" 0
+                               "delta" {"type" "text_delta" "text" "answer"}})
+        thinking (claude-stream {"type" "content_block_delta" "index" 1
+                                "delta" {"type" "thinking_delta" "thinking" "private progress"}})
+        tool-input (claude-stream {"type" "content_block_delta" "index" 2
+                                  "delta" {"type" "input_json_delta" "partial_json" "{\"path\":"}})
+        events [claude-init claude-narration begin delta-a
+                (claude-child begin) (claude-child delta-a) thinking tool-input delta-b]
+        accumulated (collect :claude events)
+        failed (evidence/project :claude accumulated {:request {} :exit-code 0})
+        completed (project :claude (conj events claude-success))]
+    (is (= "" (:partial-text (collect :claude [claude-init claude-narration begin]))))
+    (is (= "New answer" (:partial-text accumulated)))
+    (is (= "New answer" (:text failed)))
+    (is (= "claude-session" (get-in failed [:session :id])))
+    (is (= :failed (:status failed)))
+    (is (= :completed (:status completed)))
+    (is (= "The final answer" (:text completed)))
+    (doseq [native [thinking tool-input]]
+      (is (= :unknown (:type (evidence/event :claude native))))
+      (is (= native (:native (evidence/event :claude native)))))))
+
+(deftest hook-suggestions-and-unknown-records-remain-visible
+  (let [unknowns [{"type" "system" "subtype" "hook_started" "hook_id" "hook-1"}
+                  {"type" "system" "subtype" "hook_response" "hook_id" "hook-1" "output" "hook output"}
+                  {"type" "prompt_suggestion" "suggestion" "Next step?"}
+                  {"type" "future.event" "session_id" "claude-session" "arbitrary" {"key" nil}}]
+        result (project :claude (into [claude-init claude-narration claude-success] unknowns))]
+    (is (= :completed (:status result)))
+    (is (= "The final answer" (:text result)))
+    (doseq [native unknowns]
+      (is (= :unknown (:type (evidence/event :claude native))))
+      (is (= native (:native (evidence/event :claude native)))))
+    (is (not (contains? (:native result) :events)))))

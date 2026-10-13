@@ -1,0 +1,99 @@
+{:date "2026-10-11",
+ :timezone "America/Los_Angeles",
+ :provenance
+ "Observed results from exactly three explicitly approved live CLI calls; curated projection, not raw byte captures",
+ :versions {:claude "2.1.296", :codex "0.162.0"},
+ :fresh
+ {:claude
+  {:cost-usd 0.6428400000000001,
+   :duration-ms 5951,
+   :schema-validation :not-performed,
+   :usage
+   {:input-tokens 2,
+    :output-tokens 180,
+    :cache-read-input-tokens 0,
+    :cache-creation-input-tokens 79904},
+   :status :completed,
+   :error nil,
+   :provider :claude,
+   :run-id "9bfd74d9-fd7e-453d-a951-2ba655ab9d36",
+   :session
+   {:provider :claude, :id "71e76676-d717-428f-8dea-361223fbad7e"},
+   :text
+   "{\"revision\":\"fixture-001\",\"findings\":[\"src/discount.clj:2: The change removes the division by 100, so `percent` is now treated as a fraction instead of a percentage. With percent=20, the price becomes price * (1 - 20) = -19 * price, a negative result, instead of 0.8 * price. Restore `(/ percent 100.0)`.\"]}",
+   :data
+   {"revision" "fixture-001",
+    "findings"
+    ["src/discount.clj:2: The change removes the division by 100, so `percent` is now treated as a fraction instead of a percentage. With percent=20, the price becomes price * (1 - 20) = -19 * price, a negative result, instead of 0.8 * price. Restore `(/ percent 100.0)`."]}},
+  :codex
+  {:cost-usd nil,
+   :duration-ms 10576,
+   :schema-validation :not-performed,
+   :usage
+   {:input-tokens 18309,
+    :output-tokens 171,
+    :cached-input-tokens 0,
+    :cache-write-input-tokens 0,
+    :reasoning-output-tokens 109},
+   :status :completed,
+   :error nil,
+   :provider :codex,
+   :run-id "4ebc9ca1-c3f1-4d14-9929-c407401e86e4",
+   :session
+   {:provider :codex, :id "01a12e2c-e4e5-7a03-bca8-0aaa301662c1"},
+   :text
+   "{\"revision\":\"fixture-001\",\"findings\":[\"Removing division by 100 treats 20 as 2000%: price=100 and percent=20 returns -1900 instead of 80. Restore (/ percent 100.0).\"]}",
+   :data
+   {"revision" "fixture-001",
+    "findings"
+    ["Removing division by 100 treats 20 as 2000%: price=100 and percent=20 returns -1900 instead of 80. Restore (/ percent 100.0)."]}}},
+ :contracts
+ {:claude
+  {:work-id :review/diff,
+   :checks
+   [{:kind :output, :status :passed, :problems nil}
+    {:kind :acceptance, :status :passed, :problems nil}],
+   :status :accepted},
+  :codex
+  {:work-id :review/diff,
+   :checks
+   [{:kind :output, :status :passed, :problems nil}
+    {:kind :acceptance, :status :passed, :problems nil}],
+   :status :accepted}},
+ :continuation
+ {:cost-usd nil,
+  :duration-ms 5281,
+  :schema-validation :not-requested,
+  :usage
+  {:input-tokens 39130,
+   :output-tokens 212,
+   :cached-input-tokens 13184,
+   :cache-write-input-tokens 0,
+   :reasoning-output-tokens 109},
+  :status :completed,
+  :error nil,
+  :provider :codex,
+  :run-id "02f51d3f-b562-4d07-87a2-cc0fdf0c1ae6",
+  :session
+  {:provider :codex, :id "01a12e2c-e4e5-7a03-bca8-0aaa301662c1"},
+  :text
+  "The diff subtracts the raw percentage instead of dividing it by 100 first, so a price of 100 with a 20% discount becomes -1900 instead of 80."},
+ :parser-replay
+ [{:capture "claude-events",
+   :provider :claude,
+   :status :completed,
+   :events 7,
+   :session
+   {:provider :claude, :id "71e76676-d717-428f-8dea-361223fbad7e"}}
+  {:capture "codex-events",
+   :provider :codex,
+   :status :completed,
+   :events 5,
+   :session
+   {:provider :codex, :id "01a12e2c-e4e5-7a03-bca8-0aaa301662c1"}}
+  {:capture "continuation-events",
+   :provider :codex,
+   :status :completed,
+   :events 5,
+   :session
+   {:provider :codex, :id "01a12e2c-e4e5-7a03-bca8-0aaa301662c1"}}]}

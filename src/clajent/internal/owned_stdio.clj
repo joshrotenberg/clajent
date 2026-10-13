@@ -1,0 +1,198 @@
+(ns clajent.internal.owned-stdio
+  "Shared owned JSON-line process and bounded queues; protocol routing stays native."
+  (:require [clajent.internal.jsonl :as jsonl]
+            [clajent.internal.process :as process]
+            [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.string :as str])
+  (:import (java.util UUID)
+           (java.util.concurrent ArrayBlockingQueue TimeUnit)))
+
+(def write-capacity 64)
+(def message-capacity 64)
+
+(defn- error [connection kind reason]
+  {:kind kind :transport (:transport connection) :reason reason})
+
+(defn- summary-error [cause]
+  (when cause
+    (cond-> (select-keys cause [:kind :transport :reason :stream :limit-bytes :observed-bytes])
+      (get-in cause [:rpc-error "code"]) (assoc :rpc-code (get-in cause [:rpc-error "code"])))))
+
+(defn snapshot [{:keys [state lock writes messages]}]
+  (locking lock
+    (let [s @state stderr (:stderr s)]
+      (assoc (dissoc s :pending-writes :stderr) :close-error (summary-error (:close-error s))
+             :pending-write-count (count (:pending-writes s))
+             :attempted-write-count (count (filter :attempted? (vals (:pending-writes s))))
+             :write-capacity write-capacity :message-capacity message-capacity
+             :stderr-preview (subs stderr (max 0 (- (count stderr) 512)))
+             :queued-writes (.size ^ArrayBlockingQueue writes)
+             :queued-messages (.size ^ArrayBlockingQueue messages)))))
+
+(defn close!
+  "Close admission and pending waits now; owned-child cleanup completes via :done.
+  A write already attempted can have remote effects. First cause is retained."
+  ([connection] (close! connection (error connection :cancelled :local-close)))
+  ([{:keys [state lock writes on-close!] :as connection} cause]
+   (locking lock
+     (when-not (:closed? @state)
+       (let [pending (:pending-writes @state)]
+         (swap! state assoc :closed? true :phase :closing :close-error cause :pending-writes {})
+         (on-close! cause)
+         (.clear ^ArrayBlockingQueue writes)
+         (doseq [[_ {:keys [written attempted?]}] pending]
+           (deliver written {:status :closed :attempted? attempted? :error cause})))
+       true))))
+
+(defn- fail! [connection throwable reason]
+  (close! connection
+          (if (#{:protocol :output-limit} (:kind (ex-data throwable)))
+            (assoc (ex-data throwable) :transport (:transport connection))
+            (error connection :transport reason))))
+
+(defn- enqueue! [{:keys [state lock writes] :as connection} native admit! commit!]
+  ;; Encode before registration in the queue; serialization failure never sends.
+  (let [text (try (json/write-str native)
+                  (catch Exception e
+                    (throw (ex-info "JSON value cannot be serialized"
+                                    (error connection :invalid-input :serialization) e))))
+        bytes (.getBytes ^String text "UTF-8")]
+    (when (> (alength bytes) jsonl/frame-limit-bytes)
+      (throw (ex-info "JSON-line write exceeds frame limit"
+                      (assoc (error connection :invalid-input :write-too-large)
+                             :limit-bytes jsonl/frame-limit-bytes :observed-bytes (alength bytes)))))
+    (locking lock
+      (when (:closed? @state) (throw (ex-info "Connection closed" (:close-error @state))))
+      (when admit! (admit!))
+      (let [token (:next-write @state) written (promise)
+            task {:token token :text (str text "\n") :written written}]
+        (when-not (.offer ^ArrayBlockingQueue writes task)
+          (throw (ex-info "JSON-line write queue is full" (error connection :capacity :write-overflow))))
+        (swap! state (fn [s] (-> s (update :next-write inc')
+                                (assoc-in [:pending-writes token] {:written written :attempted? false}))))
+        (when commit! (commit!))
+        written))))
+
+(defn send!
+  "Optional internal commit! runs after queue admission under the lock; it must not throw."
+  ([connection native admit!] (enqueue! connection native admit! nil))
+  ([connection native admit! commit!] (enqueue! connection native admit! commit!)))
+
+(defn claim-messages! [{:keys [lock state consumer]} owner]
+  (locking lock
+    (when (or (:closed? @state) (not= :ready (:phase @state)))
+      (throw (ex-info "Connection is not ready" {:kind :invalid-input :reason :connection-not-ready})))
+    (when (or (:owner @consumer) (pos? (:pollers @consumer)))
+      (throw (ex-info "Connection message stream already in use" {:kind :busy :reason :message-consumer})))
+    (swap! consumer assoc :owner owner)))
+
+(defn release-messages! [{:keys [lock consumer]} owner]
+  (locking lock
+    (when (identical? owner (:owner @consumer)) (swap! consumer assoc :owner nil))))
+
+(defn next-message!
+  ([connection timeout-ms] (next-message! connection timeout-ms nil))
+  ([{:keys [lock consumer messages]} timeout-ms owner]
+   (locking lock
+     (when-not (identical? owner (:owner @consumer))
+       (throw (ex-info "Connection message stream already in use" {:kind :busy :reason :message-consumer})))
+     (swap! consumer update :pollers inc))
+   (try (.poll ^ArrayBlockingQueue messages timeout-ms TimeUnit/MILLISECONDS)
+        (finally (locking lock (swap! consumer update :pollers dec))))))
+
+(defn open!
+  "Launch one explicitly selected binary/argv in cwd; raw internal transport only."
+  [{:keys [binary argv cwd] :or {argv []}}
+   {:keys [transport receive! message? on-close! initial-phase]
+    :or {initial-phase :open}}]
+  (when-not (and (string? binary) (not (str/blank? binary)) (not (str/includes? binary "\u0000"))
+                 (vector? argv) (every? #(and (string? %) (not (str/includes? % "\u0000"))) argv)
+                 (string? cwd) (.isAbsolute (io/file cwd)) (.isDirectory (io/file cwd)))
+    (throw (ex-info "Explicit binary, argv and absolute existing cwd required" {:kind :invalid-input})))
+  (let [child (try (.start (doto (ProcessBuilder. ^java.util.List (into [binary] argv))
+                            (.directory (io/file cwd))))
+                   (catch Exception _ (throw (ex-info "Cannot launch stdio process" (error {:transport transport} :executable :launch)))))
+        lock (Object.)
+        state (atom {:connection-id (str (UUID/randomUUID))
+                     :phase initial-phase :closed? false :close-error nil :pid (.pid child)
+                     :alive? true :exit-code nil :stderr "" :next-write 0
+                     :sent-count 0 :pending-writes {}})
+        connection {:child child :transport transport :on-close! on-close! :lock lock :state state :done (promise)
+                    :consumer (atom {:owner nil :pollers 0})
+                    :writes (ArrayBlockingQueue. write-capacity) :messages (ArrayBlockingQueue. message-capacity)}
+        {:keys [writes messages]} connection
+        out (process/daemon!
+             "clajent-stdio-stdout"
+             (fn []
+               (try
+                 (with-open [input (io/input-stream (.getInputStream child))]
+                   (let [read! (jsonl/frame-reader input)]
+                     (loop []
+                       (when-not (:closed? @state)
+                         (if-let [line (read!)]
+                           (let [frame (receive! line)]
+                             (when (message? frame)
+                               (locking lock
+                                 (when-not (:closed? @state)
+                                   (when-not (.offer ^ArrayBlockingQueue messages frame)
+                                     (close! connection (error connection :capacity :message-overflow))))))
+                             (recur))
+                           (close! connection (error connection :transport :eof)))))))
+                 (catch Throwable t (fail! connection t :stdout)))))
+        err (process/daemon!
+             "clajent-stdio-stderr"
+             (fn []
+               (try
+                 (with-open [reader (io/reader (.getErrorStream child) :encoding "UTF-8")]
+                   (let [buffer (char-array 4096)]
+                     (loop []
+                       (let [n (.read ^java.io.Reader reader buffer)]
+                         (when (pos? n)
+                           (locking lock
+                             (when-not (= :closed (:phase @state))
+                               (swap! state update :stderr
+                                      (fn [old] (let [s (str old (String. buffer 0 n))]
+                                                  (subs s (max 0 (- (count s) 16384))))))))
+                           (recur))))))
+                 (catch Throwable t (fail! connection t :stderr)))))
+        writer (process/daemon!
+                "clajent-stdio-writer"
+                (fn []
+                  (try
+                    (with-open [output (io/writer (.getOutputStream child) :encoding "UTF-8")]
+                      (loop []
+                        (when-not (:closed? @state)
+                          (when-let [{:keys [token text written]} (.poll ^ArrayBlockingQueue writes 25 TimeUnit/MILLISECONDS)]
+                            (when (locking lock
+                                    (when-not (:closed? @state)
+                                      (swap! state assoc-in [:pending-writes token :attempted?] true)
+                                      true))
+                              (.write ^java.io.Writer output ^String text)
+                              (.flush ^java.io.Writer output)
+                              (locking lock
+                                (when-not (:closed? @state)
+                                  (swap! state (fn [s] (-> s (update :sent-count inc)
+                                                          (update :pending-writes dissoc token))))
+                                  (deliver written {:status :written :attempted? true})))))
+                          (recur))))
+                    (catch Throwable t (fail! connection t :stdin))))) ]
+    (process/daemon!
+     "clajent-stdio-supervisor"
+     (fn []
+       (loop [] (when-not (:closed? @state) (Thread/sleep 10) (recur)))
+       (let [diagnostics (atom [])
+             facts (try (process/terminate! child
+                                           (fn [item] (swap! diagnostics #(vec (take-last 16 (conj % item))))))
+                        (catch Throwable _
+                          (swap! diagnostics conj (error connection :transport :cleanup))
+                          (try (.destroyForcibly child) (.waitFor child 1000 TimeUnit/MILLISECONDS)
+                               (catch Throwable _))
+                          {:termination (if (.isAlive child) :still-alive :forced)}))]
+         (doseq [task [out err writer]] (deref task 100 nil))
+         (locking lock
+           (swap! state assoc :phase :closed :alive? (.isAlive child)
+                  :exit-code (when-not (.isAlive child) (.exitValue child))
+                  :termination facts :diagnostics @diagnostics)
+           (deliver (:done connection) (dissoc @state :pending-writes))))))
+    connection))

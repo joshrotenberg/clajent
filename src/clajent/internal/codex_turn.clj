@@ -1,0 +1,242 @@
+(ns clajent.internal.codex-turn
+  "One managed text or queued turn per connection, with identity-gated completion evidence."
+  (:require [clajent.internal.codex-connection :as connection]
+            [clajent.internal.codex-id :as id]
+            [clajent.internal.codex-queue :as queue]
+            [clajent.internal.codex-approval :as approval]
+            [clajent.internal.process :as process]
+            [clojure.string :as str])
+  (:import (java.util.concurrent ArrayBlockingQueue TimeUnit)))
+
+(defn- issue [kind reason] {:kind kind :transport :codex-app-server :reason reason})
+(defn- fail! [reason] (throw (ex-info "Invalid turn evidence" (issue :protocol reason))))
+(defn- nonblank? [x] (and (string? x) (not (str/blank? x)) (not (str/includes? x "\u0000"))))
+(defn- tail [s n] (subs s (max 0 (- (count s) n))))
+
+(defn snapshot [turn]
+  (locking (get-in turn [:connection :lock])
+    (assoc @(:state turn) :approvals (approval/snapshot (:approvals turn)))))
+(defn next-message! [turn timeout-ms]
+  (.poll ^ArrayBlockingQueue (:messages turn) timeout-ms TimeUnit/MILLISECONDS))
+
+(defn- side! [turn frame]
+  (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
+    (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow)))))
+
+(defn- observe [turn evidence frame turn-id]
+  (approval/observe! (:connection turn) turn frame)
+  (let [p (:params frame) method (:method frame)
+        frame-id (if (#{"turn/completed" "turn/started"} method)
+                   (get-in p ["turn" "id"]) (get p "turnId"))
+        scoped? (and (= :notification (:type frame))
+                     (id/same? (get-in turn [:thread :id]) (get p "threadId"))
+                     (= turn-id frame-id))]
+    (if-not scoped?
+      (do (side! turn frame) (update evidence :unrelated-count inc))
+      (let [e (update evidence :event-count inc)]
+        (case method
+          "item/agentMessage/delta"
+          (let [delta (get p "delta") item-id (get p "itemId")]
+            (when-not (and (string? delta) (string? item-id)) (fail! :invalid-delta))
+            (assoc e :delta-item item-id
+                   :partial (tail (str (when (= item-id (:delta-item e)) (:partial e)) delta) 8192)))
+          "item/completed"
+          (let [item (get p "item")]
+            (if (= "agentMessage" (get item "type"))
+              (do (when-not (string? (get item "text")) (fail! :invalid-agent-message))
+                  (if (= "final_answer" (get item "phase"))
+                    (assoc e :final-item item)
+                    (assoc e :partial (tail (get item "text") 8192))))
+              (do (side! turn frame) e)))
+          "turn/completed"
+          (let [terminal (get p "turn") status (get terminal "status")]
+            (when-not (#{"completed" "failed" "interrupted"} status) (fail! :invalid-terminal-status))
+            ;; Serialize observed settlement with the final control admission check.
+            (locking (get-in turn [:connection :lock])
+              (approval/expire! (:approvals turn))
+              (swap! (:state turn) assoc :phase :settling))
+            (assoc e :terminal terminal))
+          (do (side! turn frame) e))))))
+
+(defn- finish [turn evidence]
+  (let [terminal (:terminal evidence)
+        final-item (or (:final-item evidence)
+                       (last (filter #(and (= "agentMessage" (get % "type"))
+                                           (= "final_answer" (get % "phase"))) (get terminal "items"))))
+        final-text (when (string? (get final-item "text")) (get final-item "text"))
+        status (get terminal "status")
+        error (cond (= status "failed") (assoc (issue :provider :turn-failed) :native-error (get terminal "error"))
+                    (and (= status "completed") (not (string? final-text))) (issue :protocol :missing-final-answer))]
+    {:status (if error :failed (if (= status "interrupted") :interrupted :completed))
+     :thread (:thread turn) :turn-id (:turn-id @(:state turn))
+     :text (or final-text (when (not= status "completed") (:partial evidence)) "")
+     :usage nil :cost-usd nil :error error
+     :native {:terminal terminal :final-item final-item :partial-text (:partial evidence)
+              :event-count (:event-count evidence) :unrelated-count (:unrelated-count evidence)}}))
+
+(defn- run-turn [conn turn request owner]
+  (let [early (loop [frames []]
+                (if (realized? (:reply request))
+                  frames
+                  (if-let [frame (connection/next-message! conn 10 owner)]
+                    (if (< (count frames) 64) (recur (conj frames frame))
+                        (throw (ex-info "Turn pre-ack buffer overflow" (issue :capacity :turn-pre-ack-overflow))))
+                    (recur frames))))
+        reply @(:reply request) turn-id (get-in reply [:result "turn" "id"])]
+    (if (= :closed (:status reply))
+      (do (doseq [frame early] (side! turn frame))
+          {:status :closed :thread (:thread turn) :text "" :error (:error reply)})
+    (do
+    (when-not (= :ok (:status reply))
+      (throw (ex-info "Turn start failed"
+                      (if (= :rpc-error (:status reply))
+                        (assoc (issue :rpc :turn-start) :rpc-error (:error reply)) (:error reply)))))
+    (when-not (nonblank? turn-id) (fail! :invalid-turn-id))
+    (swap! (:state turn) assoc :phase :running :turn-id turn-id)
+    (deliver (:started turn) {:status :started :turn-id turn-id :native (:native reply)})
+    (loop [evidence {:partial "" :event-count 0 :unrelated-count 0}
+           frames (seq early)]
+      (cond
+        (:terminal evidence) (do (doseq [frame frames] (side! turn frame)) (finish turn evidence))
+        :else
+        (let [frame (or (first frames) (connection/next-message! conn 25 owner))]
+          (if frame
+            (let [observed (observe turn evidence frame turn-id)]
+              (swap! (:state turn) assoc :event-count (:event-count observed)
+                     :text-preview (tail (:partial observed) 240))
+              (recur observed (next frames)))
+            (if (:closed? (connection/snapshot conn))
+              {:status :closed :thread (:thread turn) :turn-id turn-id
+               :text (:partial evidence) :error (:close-error @(:state conn))
+               :native {:partial-text (:partial evidence) :event-count (:event-count evidence)}}
+              (recur evidence nil))))))))))
+
+(defn- launch!
+  [conn thread method wire]
+  (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))]
+    (when-not (and (map? thread) (= :codex (:provider thread)) (id/uuid-string? (:id thread))
+                   (= conn-id (:connection-id thread)))
+      (throw (ex-info "Owned thread required" {:kind :invalid-input})))
+    (when (= method "thread/queue/start")
+      (locking (:lock conn) (queue/require-ready! conn thread)))
+    (connection/claim-messages! conn owner)
+    (try
+      (let [request (connection/request! conn method wire
+                                          (fn []
+                                            (when-not (identical? owner (:owner @(:consumer conn)))
+                                              (throw (ex-info "Turn consumer changed"
+                                                              (issue :invalid-input :turn-not-owned))))
+                                            (when (= method "thread/queue/start")
+                                              (queue/require-ready! conn thread))))
+            turn {:thread thread :connection conn :owner owner
+                  :start-method method :start-params wire
+                  :approvals (approval/tracker)
+                  :written (:written request) :ack (:reply request)
+                  :started (promise) :result (promise) :messages (ArrayBlockingQueue. 64)
+                  :state (atom {:phase :starting :turn-id nil :event-count 0 :text-preview ""})}]
+        (locking (:lock conn)
+          (if (:closed? @(:state conn))
+            (approval/expire! (:approvals turn))
+            (reset! (:approval-owner conn) (:approvals turn))))
+        (process/daemon!
+         (str "clajent-turn-" (:id request))
+         (fn []
+           (let [result (try (run-turn conn turn request owner)
+                             (catch Throwable t
+                               (let [cause (or (ex-data t) (issue :protocol :turn-projection))]
+                                 ;; Unknown active identity/evidence cannot be safely restarted.
+                                 (connection/close! conn cause)
+                                 {:status :failed :thread thread :error cause
+                                  :text (:text-preview @(:state turn))})))]
+             (deliver (:started turn) (select-keys result [:status :error]))
+             (locking (:lock conn)
+               (approval/expire! (:approvals turn))
+               (when (identical? (:approvals turn) @(:approval-owner conn))
+                 (reset! (:approval-owner conn) nil))
+               (swap! (:state turn) assoc :phase (:status result) :error (:error result))
+               (connection/release-messages! conn owner))
+             (deliver (:result turn) (assoc result :start-method method
+                                           :start-params wire)))))
+        turn)
+      (catch Throwable t (connection/release-messages! conn owner) (throw t)))))
+
+
+(defn start!
+  "Start one explicit text turn. Start acknowledgment is separate from terminal
+  result. Timed deref is wait-only; no automatic queue fallback."
+  [conn thread prompt]
+  (when-not (nonblank? prompt)
+    (throw (ex-info "Nonblank literal prompt required" {:kind :invalid-input})))
+  (launch! conn thread "turn/start"
+           {"threadId" (:id thread) "input" [{"type" "text" "text" prompt}]}))
+
+(defn start-queued!
+  "Explicitly start queued work on the opted-in owned endpoint. Optional selection
+  is not echoed by the native reply. Observe turn identity and terminal separately;
+  no consumption claim, automatic retry, exec or steer fallback."
+  ([conn thread] (start-queued! conn thread {}))
+  ([conn thread options]
+   (launch! conn thread "thread/queue/start" (queue/start-params (:id thread) options))))
+
+(def respond-command-approval! approval/respond!)
+
+(defn- validate-target! [conn turn turn-id]
+  ;; Caller holds the connection lock. This is a local lifecycle guard, not a
+  ;; substitute for the native expected-turn precondition after queue admission.
+  (when-not (and (= :running (:phase @(:state turn)))
+                 (= turn-id (:turn-id @(:state turn)))
+                 (not (realized? (:result turn)))
+                 (identical? (:owner turn) (:owner @(:consumer conn))))
+    (throw (ex-info "Control requires the same active observed turn"
+                    (issue :invalid-input :turn-not-active)))))
+
+(defn- project-control [request turn-id reply]
+  (let [base {:request-id (:id request) :method (:method request)
+              :turn-id turn-id :native (:native reply)}
+        valid? (if (= "turn/steer" (:method request))
+                 (= turn-id (get-in reply [:result "turnId"]))
+                 (map? (:result reply)))]
+    (case (:status reply)
+      :ok (if valid? (assoc base :status :acknowledged)
+              (assoc base :status :failed :error (issue :protocol :invalid-control-response)))
+      :rpc-error (assoc base :status :failed
+                        :error (assoc (issue :rpc :turn-control) :rpc-error (:error reply)))
+      (assoc base :status :closed :error (:error reply)))))
+
+(defn- control! [conn turn method prompt]
+  (when-not (and (map? turn) (identical? conn (:connection turn))
+                 (= (:connection-id (connection/snapshot conn))
+                    (get-in turn [:thread :connection-id])))
+    (throw (ex-info "Control requires the turn's owned connection"
+                    (issue :invalid-input :wrong-connection))))
+  (when (and (= method "turn/steer") (not (nonblank? prompt)))
+    (throw (ex-info "Steer requires nonblank literal text" (issue :invalid-input :prompt))))
+  (let [turn-id (:turn-id @(:state turn))
+        admit! #(validate-target! conn turn turn-id)
+        _ (locking (:lock conn) (admit!))
+        params (if (= method "turn/steer")
+                 {"threadId" (get-in turn [:thread :id]) "expectedTurnId" turn-id
+                  "input" [{"type" "text" "text" prompt}]}
+                 {"threadId" (get-in turn [:thread :id]) "turnId" turn-id})
+        request (connection/request! conn method params admit!)
+        result (promise)]
+    (process/daemon!
+     (str "clajent-turn-control-" (:id request))
+     (fn []
+       (deliver result
+                (try (project-control request turn-id @(:reply request))
+                     (catch Throwable _
+                       {:status :failed :error (issue :protocol :control-projection)})))))
+    (assoc request :result result)))
+
+(defn steer!
+  "Send literal text to the active observed turn. Control result is RPC acknowledgment,
+  not model consumption, a new turn, terminal completion or queued delivery. No retry."
+  [conn turn prompt]
+  (control! conn turn "turn/steer" prompt))
+
+(defn interrupt!
+  "Request native interruption of the active observed turn. Acknowledgment is separate
+  from the turn's terminal result; errors do not invoke host termination or retry."
+  [conn turn]
+  (control! conn turn "turn/interrupt" nil))

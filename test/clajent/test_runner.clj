@@ -1,0 +1,55 @@
+(ns clajent.test-runner
+  (:require [clojure.test :as test]
+            clajent.request-test
+            clajent.evidence-test
+            clajent.jsonl-test
+            clajent.artifact-test
+            clajent.codex-rpc-test
+            clajent.codex-connection-test
+            clajent.codex-thread-test
+            clajent.codex-turn-test
+            clajent.codex-control-test
+            clajent.codex-approval-test
+            clajent.codex-queue-test
+            clajent.codex-queue-list-test
+            clajent.codex-queue-delete-test
+            clajent.codex-queue-start-test
+            clajent.codex-queue-update-test
+            clajent.codex-queue-reorder-test
+            clajent.claude-duplex-test
+            clajent.claude-duplex-options-test
+            clajent.claude-turn-test
+            clajent.claude-control-test
+            clajent.claude-permission-test
+            clajent.work-test
+            clajent.process-test
+            clajent.runtime-test
+            clajent.toolbox-test
+            clajent.claude-options-test
+            clajent.codex-options-test))
+
+(defn -main [& _]
+  (let [result (test/run-tests 'clajent.request-test 'clajent.evidence-test
+                               'clajent.jsonl-test 'clajent.artifact-test 'clajent.codex-rpc-test
+                               'clajent.codex-connection-test
+                               'clajent.codex-thread-test
+                               'clajent.codex-turn-test
+                               'clajent.codex-control-test
+                               'clajent.codex-approval-test
+                               'clajent.codex-queue-test
+                               'clajent.codex-queue-list-test
+                               'clajent.codex-queue-delete-test
+                               'clajent.codex-queue-start-test
+                               'clajent.codex-queue-update-test
+                               'clajent.codex-queue-reorder-test
+                               'clajent.claude-duplex-test
+                               'clajent.claude-duplex-options-test
+                               'clajent.claude-turn-test
+                               'clajent.claude-control-test
+                               'clajent.claude-permission-test
+                               'clajent.work-test 'clajent.process-test
+                               'clajent.runtime-test 'clajent.toolbox-test
+                               'clajent.claude-options-test
+                               'clajent.codex-options-test)]
+    (shutdown-agents)
+    (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))
