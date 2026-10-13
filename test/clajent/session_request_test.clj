@@ -112,3 +112,70 @@
           (is (= {:kind :invalid-input :path path :reason reason} e))
           (is (< (count (pr-str e)) 250))
           (is (not (.contains (pr-str e) huge))))))))
+
+(def init-intent {:params {"clientInfo" {"name" "clajent-fixture" "version" "0.0"}
+                          "capabilities" {"experimentalApi" false}}
+                  :timeout-ms 23})
+(deftest explicit-binary-is-one-literal-command-with-owned-arguments
+  (doseq [provider [:claude :codex]
+          binary ["future-provider" "./relative wrapper" "/missing/../literal λ" "~/not-expanded" " wrapper --literal "]]
+    (let [request {:provider provider :cwd cwd :binary binary}
+          p (session/plan request)
+          legacy (session/plan (dissoc request :binary))]
+      (is (identical? request (:request p)))
+      (is (= binary (get-in p [:process :binary])))
+      (is (= (name provider) (get-in legacy [:process :binary])))
+      (is (= (:native-options legacy) (:native-options p)))
+      (is (= (get-in legacy [:process :argv]) (get-in p [:process :argv])))))
+  (doseq [provider [:claude :codex] binary [nil false [] {} "" " \n\t" "x\u0000y"]]
+    (is (= {:kind :invalid-input :path [:binary] :reason :invalid-value}
+           (error #(session/plan {:provider provider :cwd cwd :binary binary})))))
+  (doseq [provider [:claude :codex] key [:binary :cwd :argv]]
+    (is (= :owned-option
+           (:reason (error #(session/plan {:provider provider :cwd cwd :binary "common"
+                                           :provider-options {key "native-override"}})))))))
+
+(deftest thread-wait-is-local-separate-and-explicit-before-opening
+  (doseq [wait [1 89N Integer/MAX_VALUE]]
+    (let [request {:provider :codex :cwd cwd :initialization init-intent :thread-timeout-ms wait}
+          p (session/open-plan request)]
+      (is (= :planned (:status p)))
+      (is (identical? request (:request p)))
+      (is (= wait (get-in p [:native-options :timeout-ms])))
+      (is (= 23 (get-in p [:initialization :timeout-ms])))
+      (is (= {"cwd" cwd} (get-in p [:native-options :params])))
+      (is (= :thread-start (get-in p [:native-options :stage])))
+      (is (not (contains? p :ready?)))))
+  ;; Partial plans remain inspectable; only open-plan requires complete Codex intent.
+  (doseq [[request path] [[{:provider :codex :cwd cwd} [:initialization]]
+                        [{:provider :codex :cwd cwd :thread-timeout-ms 7} [:initialization]]
+                        [{:provider :codex :cwd cwd :initialization init-intent} [:thread-timeout-ms]]]]
+    (is (= :planned (:status (session/plan request))))
+    (is (= {:kind :invalid-input :path path :reason :missing-value}
+           (error #(session/open-plan request)))))
+  (let [request {:provider :claude :cwd cwd}]
+    (is (= (session/plan request) (session/open-plan request))))
+  (is (not (contains? (:native-options (session/plan {:provider :codex :cwd cwd})) :timeout-ms)))
+  (doseq [wait [nil false "1" 0 -1 1.0 (inc (bigint Integer/MAX_VALUE))]]
+    (is (= {:kind :invalid-input :path [:thread-timeout-ms] :reason :invalid-value}
+           (error #(session/plan {:provider :codex :cwd cwd :thread-timeout-ms wait})))))
+  (is (= {:kind :invalid-input :path [:thread-timeout-ms] :reason :unsupported-provider-option}
+         (error #(session/plan {:provider :claude :cwd cwd :thread-timeout-ms 1})))))
+
+(deftest complete-and-partial-opening-plans-cannot-resolve-launch-or-mutate
+  (with-redefs [claude/open! (fn [& _] (throw (AssertionError. "No launch")))
+                codex/open! (fn [& _] (throw (AssertionError. "No launch")))
+                codex/initialize! (fn [& _] (throw (AssertionError. "No mutation")))
+                thread/start! (fn [& _] (throw (AssertionError. "No thread")))
+                stdio/open! (fn [& _] (throw (AssertionError. "No launch")))
+                stdio/send! (fn [& _] (throw (AssertionError. "No write")))
+                process/daemon! (fn [& _] (throw (AssertionError. "No worker")))
+                clojure.core/slurp (fn [& _] (throw (AssertionError. "No file reads")))]
+    (doseq [request [{:provider :claude :cwd cwd :binary " ./missing --literal "}
+                    {:provider :codex :cwd cwd :binary "./missing"
+                     :initialization init-intent :thread-timeout-ms 31}]]
+      (is (= :planned (:status (session/open-plan request))))
+      (is (= :invalid-input (:kind (error #(session/open-plan (assoc request :binary nil)))))))
+    (is (= [:initialization] (:path (error #(session/open-plan {:provider :codex :cwd cwd :binary "missing"})))))
+    (is (= [:thread-timeout-ms]
+           (:path (error #(session/open-plan {:provider :codex :cwd cwd :initialization init-intent})))))))

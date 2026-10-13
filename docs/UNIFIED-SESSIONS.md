@@ -28,7 +28,7 @@ Provider options have an explicit stage boundary:
 
 Common cwd is explicitly mapped to process cwd and Codex thread/start cwd. Native
 `:binary`, `:cwd` and `:argv` overrides inside provider options reject as owned fields.
-The current slice uses provider-named binaries; binary customization, executing
+The current slice uses provider-named binaries when :binary is absent. Executing
 initialization/thread creation, filesystem admission and resource handles are later contracts. It
 injects no model/approval/persistence/effort/capability settings. Thread option false
 values and designated string-keyed JSON config extension data retain native types and
@@ -68,6 +68,36 @@ Native extension data remains opaque: this input check does not prove JSON encod
 server schema compatibility or capability negotiation. Serialization/server validation
 still apply when a caller executes the native transport. Requested capability values do
 not become negotiated facts during planning.
+
+Optional top-level `:binary` selects one exact nonblank NUL-free command string. It
+is preserved as the process executable, without lookup, path normalization, shell
+splitting, home expansion or reading an executable. Relative/absolute command names,
+spaces and literal punctuation are permitted; a string containing command-like words
+is still one executable name. Omission uses the provider name. Explicit nil/false,
+blank strings and NUL reject. Provider-options binary/argv/cwd overrides remain owned,
+and selecting a binary never changes the pinned protocol arguments or native options.
+
+Optional `:thread-timeout-ms` is Codex-only and uses the same bounded integer domain
+as initialization waits. It appears beside thread-start params as `:native-options`
+`:timeout-ms`, never inside the RPC params. It limits a future local wait on the projected
+thread creation result, separately from `:initialization :timeout-ms`. Existing native
+thread/start still returns distinct write/reply/result promises and has no added wait or
+retry. A timeout is not evidence of remote cancellation or absence of thread effects.
+
+`open-plan` checks complete setup intent for a future opener: Codex requires both explicit
+initialization and a thread wait. It returns the same planned description, without a
+ready/executable-availability fact. `plan` keeps partial inspection compatible when
+setup fields are absent. Claude needs no Codex setup intent and rejects supplied Codex
+waits/initialization. Filesystem admission, encoding/server acceptance, bounded cleanup
+and process ownership still belong to execution; this check performs none of them.
+
+```clojure
+(session/open-plan
+ {:provider :codex :cwd "/tmp" :binary "./codex-wrapper"
+  :initialization {:params {"clientInfo" {"name" "clajent" "version" "0.0"}}
+                   :timeout-ms 2000}
+  :thread-timeout-ms 3000})
+```
 
 Error data contains bounded indexed paths/reasons, with native paths prefixed by
 `:provider-options` and opaque/oversized native keys replaced by `:unknown-key`. It

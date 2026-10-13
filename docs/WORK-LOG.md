@@ -2890,7 +2890,7 @@ local checks gate merges/Actions quota unchanged. Last paid native remains11:19Z
 Earlier native coverage/failures/limits stay explicit. Docs/source bundle refreshed,
 raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, eighty-fifth checkpoint
+## Checkpoint — October 13, 2026, eighty-fifth checkpoint
 
 On unified-session-contracts/prior2067859, extracted internal.codex-initialize pure
 input authority. Native initialize! calls it before phase mutation/RPC/write; original
@@ -2926,22 +2926,60 @@ checkpoint; Actions quota unchanged. Verified checkpoint/private push, milestone
 Last native batch remains11:19Z, prior coverage/failures unchanged. Docs and source bundle
 refreshed; raw traces/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, eighty-sixth checkpoint
+
+On unified-session-contracts/priorb7c31d7, added optional top-level common-owned binary
+and Codex thread-timeout-ms to the pure opening envelope. Binary is one exact nonblank
+NUL-free string; relative/absolute/home-like/spaced command text remains literal without
+lookup/normalization/expansion/tokenization/launch. Omission still uses provider name;
+explicit nil/false/blank/NUL reject. Existing pinned argv/native params and provider-options
+binary/cwd/argv ownership rules unchanged.
+
+Thread wait uses bounded1..Integer/MAX_VALUE integer domain, preserves exact numeric data,
+and sits beside thread-start params as timeout-ms, never inside RPC params. It is separate
+from initialization wait, optional for partial plan, rejected for Claude. Native thread/start
+still has distinct write/reply/result promises and no new native waiting/retry. A timeout
+would limit local waiting, not prove no remote effect/cancellation. New pure open-plan checks
+complete Codex initialization and thread wait before future opening; partial plan compatibility
+unchanged. No executable availability/ready/session/capability fact or hidden setup default.
+No actual opener/resource/encoding/filesystem admission/state mutation/provider activity yet.
+
+Three new default tests113assertions cover literal binaries/owned argv/domain errors,
+independent exact waits/min/max/omissions/complete versus partial setup/Claude rejection and
+no launch/RPC/write/worker/mutation/file-read guards. Focused BB9tests217assertions passes.
+Final JVM/BB each **527 tests / 10,547 assertions**, zero failures/errors. Optional Malli
+both **3 tests / 121 assertions**, separate counts; expanded descriptor-derived shape/
+explainer parity retains provider/completeness semantic checks in planner. Existing JVM
+nREPL narrow planner reload/pure exact binary/wait/no-ready assertions pass without process
+reload. No initial failures or paid/native CLI probes. Inspected stdio launch admission
+and native thread projection/promises read-only; direct transports/public core unchanged.
+
+Due caller policy read/direct caller implementation; no Due runtime/delegation/A-B/independent
+provider review or empirical findings claimed, review remains unperformed. Prior pinned
+clean source reference unchanged. Local checks gate checkpoint; Actions quota unchanged.
+Verified checkpoint/private push, milestone open. Last paid native remains11:19Z; earlier
+coverage/failures preserved. Docs/source bundle refreshed, raw scratch excluded.
+
 ## Next bounded checkpoint
 
-Define the remaining pure execution intent needed before a common opener: optional
-common-owned executable selection (provider-named command when absent, exact nonblank
-NUL-free string when supplied) and an explicit bounded Codex thread-creation wait.
-Inspect shared stdio launch/native thread result and timeout semantics first; do not
-mix initialization wait with thread creation or inject hidden setup timeouts. Preserve
-existing plans when fields are absent, reject Codex-only waits for Claude, and keep
-provider-options binary/argv/cwd overrides owned. Future execution must require complete
-Codex setup intent before launch; a pure partial plan is not an executable-ready session.
-Fixture-check domains/no lookup/no launch/write/mutation and optional Malli parity JVM/BB.
-Then implement an internal common opener with explicit resource cleanup and separate
-local process-ready, initialized and owned-thread-created facts; no provider turn yet.
-Keep public one-shot/native checks unchanged and common session identity/lifecycle
-contracts separate. No paid calls needed for this pure slice. Future app work waits
-direction, Due remains a read-only reference unless delegation is separately scoped.
+Implement one bounded internal common opener/closer over the owned native transports,
+using session-request/open-plan before launch. Give cleanup a required explicit bounded
+wait (e.g. separate opener argument), never hidden setup/cleanup defaults. Claude open
+establishes local process ownership only; no observed provider session/readiness until
+native evidence. Codex opens, initializes with the exact supplied intent, starts one
+owned thread and waits on its projected result with the separate specified budget;
+created is not turn completion/persistence. On setup failure/timeout close the owned
+connection and retain honest bounded cleanup outcome/stopped-child evidence; no retry,
+no turn/model activity. Preserve write/reply/result distinctions and possible remote
+effects. Reject invalid/incomplete input before launch and avoid leaking resource handles
+or raw native exception data in shared diagnostics. Return an internal owned handle with
+explicit provider/transport and fact scope, not a public serialized session reference yet.
+Fixture-test both provider successful opening, exact init/thread frames, missing-input
+no launch, init/thread rejection/timeout, closure and stopped children JVM/BB. Shared
+public one-shot/native controls remain unchanged. No paid calls needed; use only synthetic
+fixtures. Later common identity/snapshot/turn/result/control capabilities stay separate.
+Due remains read-only source reference unless delegation is separately scoped; app work
+waits direction. Keep native coverage/prior failures explicit.
 
 ## Ordered backlog
 

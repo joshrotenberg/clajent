@@ -47,6 +47,16 @@
                 {:provider :codex :cwd "/tmp" :initialization {:params {} :timeout-ms false}}
                 {:provider :codex :cwd "/tmp" :initialization {:params nil :timeout-ms 1}}
                 {:provider :codex :cwd "/tmp" :initialization {:params {} :timeout-ms 1 :extra false}}
+                {:provider :claude :cwd "/tmp" :binary " ./missing --literal "}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms 1}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms Integer/MAX_VALUE :binary "~/literal"}
+                {:provider :claude :cwd "/tmp" :thread-timeout-ms 1}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms nil}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms 0}
+                {:provider :codex :cwd "/tmp" :thread-timeout-ms (inc (bigint Integer/MAX_VALUE))}
+                {:provider :claude :cwd "/tmp" :binary nil}
+                {:provider :claude :cwd "/tmp" :binary "\u0000"}
+                {:provider :claude :cwd "/tmp" :binary "  "}
                 nil {} (->Opening :claude "/tmp")
                 {:provider "claude" :cwd "/tmp"} {:provider :claude :cwd "relative"}
                 {:provider :claude :cwd "/a\u0000b"} {:provider :claude :cwd "/tmp" :provider-options nil}

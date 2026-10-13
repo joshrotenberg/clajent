@@ -7,6 +7,8 @@
             [clojure.string :as str]))
 
 (defn plain-map? [x] (and (map? x) (not (record? x))))
+(defn binary? [x]
+  (and (string? x) (not (str/blank? x)) (not (str/includes? x "\u0000"))))
 (defn cwd? [x]
   (and (string? x) (not (str/blank? x)) (not (str/includes? x "\u0000"))
        (.isAbsolute (io/file x))))
@@ -26,6 +28,8 @@
 (def ^:private fields
   [[:provider true #(contains? #{:claude :codex} %) [:enum :claude :codex]]
    [:cwd true cwd? [:fn cwd?]]
+   [:binary false binary? [:fn binary?]]
+   [:thread-timeout-ms false initialize/timeout? [:fn initialize/timeout?]]
    [:provider-options false plain-map? [:fn plain-map?]]
    [:initialization false #(shape? initialization-fields %) (shape-schema initialization-fields)]])
 (def envelope-schema
@@ -83,13 +87,28 @@
   A planned transport is not native capability negotiation or an observed session."
   [request]
   (validate-envelope! request)
+  (when (and (= :claude (:provider request)) (contains? request :thread-timeout-ms))
+    (invalid! [:thread-timeout-ms] :unsupported-provider-option))
   (let [{:keys [provider cwd]} request options (get request :provider-options {})
-        native (native-plan provider cwd options)
+        native (cond-> (native-plan provider cwd options)
+                 (contains? request :thread-timeout-ms)
+                 (assoc :timeout-ms (:thread-timeout-ms request)))
         initialization (when (contains? request :initialization)
                          (initialization-plan provider (:initialization request)))]
     (cond-> {:status :planned :request request :provider provider
      :transport (case provider :claude :claude-duplex :codex :codex-app-server)
-     :process {:binary (name provider) :cwd cwd
+     :process {:binary (get request :binary (name provider)) :cwd cwd
                :argv (if (= provider :claude) (:argv native) ["app-server" "--listen" "stdio://"])}
      :native-options native}
       (contains? request :initialization) (assoc :initialization initialization))))
+
+(defn open-plan
+  "Pure complete setup intent for a future opener. Does not admit filesystem/process
+  state, encode extensions, create resources or establish readiness. Codex requires
+  explicit initialization and a separate local thread-result wait; no hidden defaults."
+  [request]
+  (let [p (plan request)]
+    (when (= :codex (:provider request))
+      (doseq [key [:initialization :thread-timeout-ms]]
+        (when-not (contains? request key) (invalid! [key] :missing-value))))
+    p))

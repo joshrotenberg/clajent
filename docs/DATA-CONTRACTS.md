@@ -80,7 +80,7 @@ the opening-envelope descriptors/shared predicates. Default pure validation and 
 Malli validator/explainer agree on required keys, closed maps, plain-map records, nil,
 provider and lexical cwd domains. Existing native authorities validate option semantics;
 the optional schema is not a second native validator. Core dependencies/public one-shot
-API unchanged. Optional suite now3tests/89assertions on JVM/BB; default counts separate.
+API unchanged. Optional suite now3tests/121assertions on JVM/BB; default counts separate.
 This is not portable JSON Schema export for arbitrary predicates. See
 [managed contract scope](UNIFIED-SESSIONS.md) before implementing a common opener.
 
@@ -89,3 +89,8 @@ Native client/capability semantics remain in one extracted pure authority reused
 real initializer and the common plan. Shape-valid client maps can still fail native
 input validation; native input-valid extension data can still fail encoding or server
 validation. No second Malli native validator or runtime dependency is added.
+
+Executable/thread-wait envelope fields reuse descriptor predicates in the optional
+schema. Provider-specific and complete-opening requirements remain semantic checks:
+shape validation can accept a Claude request carrying a bounded Codex wait, while plan
+rejects it; open-plan rejects incomplete Codex setup without changing partial plan.

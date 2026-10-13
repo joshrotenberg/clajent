@@ -2254,3 +2254,20 @@ both **3 tests / 89 assertions** separate counts, expanded nested shape/explaine
 Existing JVM nREPL narrow authority/connection/planner reload and pure exact/null/false
 intent checks pass without process namespace reload. No paid/provider CLI probes. No
 Due runtime/worker/A-B/independent review claim; native coverage/prior failures unchanged.
+
+
+## Pure executable selection and complete opening intent — October 13
+
+Optional common binary preserves one exact nonblank NUL-free string and pinned provider
+argv, with no lookup/shell expansion/normalization. Separate Codex thread wait lives beside
+params, preserves bounded integer data, rejects Claude and never resets handshake budget.
+Pure open-plan requires complete Codex setup while partial plan behavior is unchanged.
+Three new tests113assertions cover literals/domains/ownership/bounded independent waits/
+complete-vs-partial validation and no launch/RPC/write/worker/mutation/file-read guards.
+Focused BB9tests217assertions passes; full JVM/BB each **527 tests / 10,547 assertions**,
+zero failures/errors. Optional Malli both **3 tests / 121 assertions**, separate counts,
+shape/explainer parity with provider/completeness semantics remaining in planner. Existing
+JVM nREPL narrow planner reload/pure literal binary/separate waits/no-ready checks pass
+without process reload. No initial failures/paid calls/native CLI probes. Inspected shared
+stdio launch admission/native thread promise projection; actual opening/cleanup still later.
+No Due runtime/worker/A-B/independent review claims; prior native limitations unchanged.
