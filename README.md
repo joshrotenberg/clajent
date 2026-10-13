@@ -575,5 +575,5 @@ local contract outcome, and human review quality as separate observations.
 Native queue validation now covers BB automatic idle consumption and JVM sole-item
 mid-turn enqueue/interruption/explicit selected consumption. Final answer markers,
 matching terminals and fresh empty queue pages are checked separately from receipts.
-See [live test limits and evidence](docs/LIVE-TESTS.md); queue mutations, multiple-item
+See [live test limits and evidence](docs/LIVE-TESTS.md); BB mutation effects now also pass; JVM mutation parity, multiple-item
 selection and remaining runtime coverage stay separate.
