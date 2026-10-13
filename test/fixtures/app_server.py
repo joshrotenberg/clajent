@@ -234,6 +234,23 @@ for line in sys.stdin:
         turn_id = case.get("id", "turn-" + str(turn_count))
         def event(method, params):
             emit({"method": method, "params": params})
+        def automatic_tail():
+            opts = case.get("auto_tail", {})
+            if not queued_submissions.get(tid):
+                return
+            if not opts.get("leave_queue", False):
+                queued_submissions[tid].pop(0)
+            tail_tid = "019b1e96-6935-7a02-a61e-325504b0b833" if opts.get("wrong_thread", False) else tid
+            if not opts.get("omit_start", False):
+                event("turn/started", {"threadId": tail_tid,
+                      "turn": {"id": "automatic-tail", "status": "inProgress", "items": []}})
+            event("item/completed", {"threadId": tail_tid, "turnId": "automatic-tail",
+                  "item": {"type": "agentMessage", "id": "tail-answer", "phase": "final_answer", "text": opts.get("text", "tail")}})
+            event("turn/completed", {"threadId": tail_tid,
+                  "turn": {"id": "automatic-tail", "status": opts.get("status", "completed"), "items": []}})
+            if opts.get("extra_turn", False):
+                event("turn/started", {"threadId": tid,
+                      "turn": {"id": "unexpected-extra", "status": "inProgress", "items": []}})
         def item(text, phase, item_id="answer"):
             event("item/completed", {"threadId": tid, "turnId": turn_id, "completedAtMs": 1,
                   "item": {"type": "agentMessage", "id": item_id, "text": text, "phase": phase}})
@@ -262,6 +279,13 @@ for line in sys.stdin:
             item("Early queued answer", "final_answer")
             event("turn/completed", {"threadId": tid,
                   "turn": {"id": turn_id, "status": "completed", "items": []}})
+        if case.get("auto_tail", {}).get("before_ack", False):
+            item(case.get("text", "Final fixture answer"), "final_answer")
+            event("turn/completed", {"threadId": tid,
+                  "turn": {"id": turn_id, "status": "completed", "items": []}})
+            automatic_tail()
+            emit({"id": frame["id"], "result": {"turn": {"id": turn_id, "status": "inProgress", "items": []}}})
+            continue
         emit({"id": frame["id"], "result": {"turn": {"id": turn_id, "status": "inProgress", "items": []}}})
         if case.get("mode") == "terminal-before-ack":
             continue
@@ -295,6 +319,8 @@ for line in sys.stdin:
         if terminal["status"] == "failed":
             terminal["error"] = {"message": "synthetic turn failure"}
         event("turn/completed", {"threadId": tid, "turn": terminal})
+        if "auto_tail" in case:
+            automatic_tail()
     elif method in ["turn/steer", "turn/interrupt"]:
         cases = config.get("control_cases", [{}])
         case = cases[min(control_count, len(cases) - 1)]
