@@ -6,7 +6,9 @@ smoke now passed initialize, thread creation, one managed text turn and stopped-
 cleanup. A JVM native steer/reuse probe now also passes active partial input, matched
 acknowledgment, exact steered final marker and same-thread/new-turn reuse. A Babashka
 native interrupt probe now passes acknowledgment, matching interrupted terminal and
-new-turn reuse. Approval/queue actions remain unverified live. Installed
+new-turn reuse. Approval actions and queue completion remain unverified live. A JVM queue probe
+observed ephemeral-thread rejection, then a non-ephemeral receipt followed by an empty
+listing before explicit start. That group is still failing; see LIVE-TESTS.md. Installed
 0.162.0 schemas and Rust wrapper guide broader mappings; see LIVE-TESTS.md.
 
 ## Owned connection and request outcomes
@@ -267,7 +269,11 @@ generic RPC transport but no typed queue/experimental-opt-in helper; Elixir has 
 app-server guide. Synthetic checks cover acknowledgment during an active turn,
 opt-in, literal payloads, bad replies, foreign/closed targets, wait-only timeouts,
 EOF, close during encoding and full writer queues on both runtimes. Native queue
-behavior still needs fresh bounded live authorization.
+consumption remains unverified. Standing bounded test authorization is available.
+The first JVM probe received RPC-32600 rejecting ephemeral threads; a deliberate fresh
+non-ephemeral probe received a valid queue receipt, but its immediate listing was empty
+and no explicit start followed. This does not establish delivery/completion or native
+automatic consumption. No new production persistence restriction or fallback is imposed.
 
 ## Experimental queue listing and visibility
 

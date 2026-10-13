@@ -24,7 +24,7 @@ completed with the same session. See VALIDATION.md for scope and limitations.
 - [x] Exercise toolbox artifacts through one-shot tasks and document persistent REPL semantics.
 - [x] Record exact compatibility findings and refresh the source bundle; no new live calls.
 
-Current verification: **395 tests / 8,498 assertions passing on each runtime**
+Current verification: **402 tests / 8,559 assertions passing on each runtime**
 (JVM Clojure 1.12.5/JDK 21 and Babashka 1.13.225). All four toolbox tasks were
 executed; a second worker discovered and reused fixture/collect tasks. See
 PORTABILITY.md and TOOLBOX.md. Descendant process enumeration was sandbox-denied;
@@ -114,3 +114,5 @@ direct-child cancellation is verified, broader tree cleanup remains best effort.
 - [x] Verify JVM native Codex steer acknowledgment, scoped exact-marker effect and same-thread/new-turn reuse; native interrupt/queues remain separate.
 
 - [x] Verify BB native Codex interrupted terminal after correlated acknowledgment and same-thread/new-turn marker reuse; experimental queue consumption remains separate.
+
+- [x] Add stage-aware opt-in owned queue probe and raw notification retention; record native ephemeral rejection/receipt-then-empty-list failures without claiming consumption.

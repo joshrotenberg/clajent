@@ -1619,3 +1619,32 @@ interrupt/reuse; JVM interrupt, BB steer, approvals, queue consumption, full set
 and descendant cleanup remain separate. Earlier Codex failure remains unexplained.
 Commit/private push and local-green Codex controls milestone merge/main push, followed
 by native-codex-queues branch; merge tree matches tested tree, no Actions usage.
+
+
+## Owned idle queue probe and native limitations — October 12, 2026
+
+Added separate exact-opt-in stage-aware receipt/list/selected start/scoped marker/
+removal probe, one fresh owned submission and at most one explicit queued start.
+No fallback/retry/daemon discovery; default/CI remains synthetic. Initial fixtures
+7/56 passed/default402/8554 each. JVM04:20Z native failed add: RPC-32600 rejects
+queued submissions on ephemeral threads. Stopped child/empty cwd, no explicit start;
+paid runner1/20 with13failures. Raw evidence local ignored, LIVE-TESTS.md records IDs.
+
+Investigated exact error; changed only queue group to fresh non-ephemeral toy thread
+(history may persist; no manual auth/history reads/deletion). Fixed misleading report
+of client-ID match on RPC rejection to compare actual native echo. Fixture-tested wire
+intent. Deliberate new JVM04:25Z accepted receipt/client echo but first listing was
+empty/count0/cursor nil, failing queue-before acceptance.1test/21assertions with
+10failures, no explicit queued start; stopped child/empty cwd. Receipt has no state
+explaining disappearance. Model activity/usage/cost/delivery/completion unknown; no
+third run. Automatic consumption is only a hypothesis. No Due/delegated/model review.
+
+Original drain discarded unsolicited notifications, limiting both initial traces.
+Final bounded drain retains raw notifications/queue hints locally; fixtures verify
+retention, no native run of this recorder yet. Final7harness tests/61assertions; JVM/BB
+**402 tests / 8,559 assertions**, zero failures/errors. Both disabled runners skip;
+existing JVM nREPL pure gate/opt-in/persistence intent verified without process reload.
+Paid native selected-start group remains failing/unverified; keep queue branch unmerged.
+Source docs/ZIP/checkpoint on native-codex-queues (base29237d9) saved privately. Next
+bounded handler/notification investigation, no unchanged paid repeat before05:25Z.
+Earlier one-shot Codex failure remains unclassified. No Actions use/public publication.

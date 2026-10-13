@@ -1785,7 +1785,7 @@ transport probes remain separate. Local checks gate; no Actions usage. Docs/ZIP 
 verified checkpointd815196 saved on private origin; the fixture assertion follow-up
 also committed/pushed without rewriting history. Keep branch active for next chunk.
 
-## Current checkpoint — October 12, 2026, fifty-seventh checkpoint
+## Completed checkpoint — October 12, 2026, fifty-seventh checkpoint
 
 Added separately gated owned Codex interrupt/settlement/reuse probe: at most two
 turn/start requests. Shared bounded promise/observed-active-partial waits and800-line
@@ -1831,20 +1831,66 @@ usage; local checks remain the merge gate. Docs/source bundle refreshed; shared 
 JVM/BB API preserved, unified facade not promoted yet. Remaining runtime coverage and
 experimental boundaries are explicit rather than implied by a milestone merge.
 
+## Current checkpoint — October 12, 2026, fifty-eighth checkpoint
+
+On native-codex-queues (base/main29237d9; prior control checkpoint3f0e336), added a
+separate exact-opt-in idle queue-consumption probe. One fresh owned thread/submission,
+explicit experimentalApi=true, receipt plus complete one-page exact ID/caller/text
+listing before one selected queued start, then scoped completed exact marker and fresh
+empty listing. Local writes, receipt, observed start, completion and queue removal
+are separate checks. Stage-specific failures stop without selection/ordinary turn/steer
+fallback/retry.10s RPC/setup/start,90s root,5s cleanup; no edits/tools/network/delegation
+inputs, read-only/never and disabled web/multi_agent/low effort. Raw failures local-only.
+No fixture transport change. Schemas supply experimental endpoints, pinned Rust generic
+transport lacks typed queue helpers and Elixir lacks app-server guide; no delegated/
+Due execution/other-provider review. Optional Malli/public API unchanged.
+
+Initial seven fixtures56assertions/default402/8554 each passed; disabled runners skip.
+JVM native04:20Z failed at add after successful initialization/fresh ephemeral thread:
+RPC-32600 explicitly says ephemeral thread does not support queued submissions. No
+listing/explicit start followed; closed child/empty cwd. Live1test/20assertions,
+13failures/0errors; raw evidence ignored codex-queue-c92d6f37-cd44-4620-9727-d7001ab92171.edn.
+Native thread01a1337d-8514-7603-b2a9-41c96d28fa90. Investigated before changing plan.
+
+Changed only this group's fresh thread to explicit ephemeral=false (toy native history
+may persist; no manual history/auth reads/deletion). Fixture-tested actual wire and
+preserved other group settings. Also fixed report client-ID match to inspect native
+queuedSubmission echo, not captured intent that had misleadingly reported true on the
+RPC rejection. One deliberate new JVM invocation04:25Z then accepted native queue
+receipt (ID01a13381-f6e7-7812-91b8-7d75e9a3ccbb, matching caller echo), but first listed
+page was empty/count0/nextCursor nil. Thread01a13381-f4fc-7be3-a56c-85f2981fec7b.
+Probe failed acceptance queue-before, before any explicit queued-start request;
+1test/21assertions,10failures/0errors. Child stopped/empty cwd. Local raw file
+codex-queue-d5ce4f32-9c8b-44be-a7eb-56e85267d95d.edn retained. Receipt has only id/input/
+clientUserMessageId, no status/state explaining disappearance. Automatic consumption
+is a hypothesis, not proof. Model activity/usage/cost unknown; no delivery/completion
+claim and no more live calls this interval. Two native invocations, no automatic retry.
+
+The first harness drained raw notifications without retaining them; this limits the
+original failure traces, so original unsolicited starts/completions cannot be recovered
+from those files. Changed bounded drain to preserve notifications in local trace and
+fixture-tested queue-change retention. No native run used the final recorder yet.
+Seven final harness tests/61assertions; final JVM/BB default each
+**402 tests / 8,559 assertions**, zero failures/errors. Existing JVM nREPL helper load,
+disabled gate/experimental flag and new persistence intent verified without process
+reload. Paid native group remains failing/unverified despite green synthetic suite.
+Most recent native04:25Z; no unchanged repeat before approximately05:25Z. Earlier initial
+one-shot Codex failure also remains unclassified. No Actions usage; local source/docs/
+ZIP and checkpoint committed/pushed, keep queue milestone unmerged pending validation.
+
 ## Next bounded checkpoint
 
-On native-codex-queues, add a separately gated idle owned queue consumption probe.
-Initialize with explicit experimentalApi=true, create one ephemeral read-only/never
-thread, add one toy exact-marker input with fresh caller message ID, require a valid
-native submission receipt and one-page listing matching its exact ID/input. Explicitly
-start that submission using thread/queue/start, observe turn-start identity and scoped
-completed final marker, then list again for observed removal. At most one queued turn
-start; receipts/listing do not imply delivery or idempotency. Fixture-test JVM/BB before
-new bounded native invocation. No queue retargeting, automatic retries, daemon discovery
-or ordinary turn/steer fallback if native behavior differs. Investigate any unsupported
-endpoint/auto-consumption/selection failure from retained local evidence. Mid-turn queue
-addition and mutation/lifecycle probes remain separate subsequent chunks; keep runtime
-coverage, approvals and descendants explicit ahead of unified contract hardening.
+Investigate idle native queue receipt followed by empty listing before explicit start.
+First inspect version-matched handler/source/schema semantics; use final bounded raw
+notification recorder for one new purposeful owned toy diagnostic, retaining unsolicited
+turn/started/completed and queue-change observations. At most one fresh non-ephemeral
+no-tool submission; do not send a replacement/ordinary turn/steer or selected start
+when listing is empty. Determine whether native auto-consumption exists and correlate
+exact owned thread/observed turn/root marker before adapting the lifecycle contract.
+Do not weaken the failed selected-start probe into a skip/success or infer delivery
+from receipt/removal alone. Root activity/accounting unknown until observed. Keep raw
+traces local; avoid unchanged paid repeats. Mid-turn queue behavior follows verified
+native semantics, before queue milestone merge/unified contract promotion.
 
 ## Ordered backlog
 

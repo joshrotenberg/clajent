@@ -300,3 +300,81 @@ JVM native interrupt, BB native steering, tool termination, approvals, queues an
 runtime/parameter completeness remain separate. Earlier initial one-shot Codex failure
 is still unexplained. Last paid batch04:05Z; no unchanged repeat before approximately
 05:05Z. Next new targeted owned queue-consumption group remains separately bounded.
+
+
+## Codex idle owned queue-consumption group
+
+```sh
+clojure -Srepro -M:live-codex-queue
+bb test:live:codex:queue
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-codex-queue
+```
+
+Separate exact-opt-in group: one toy submission and at most one selected queued start,
+one owned stdio connection and fresh non-ephemeral read-only/never thread. Native
+history for this toy thread may persist; cleanup deletes the disposable cwd, not
+provider history. Other smoke groups retain their ephemeral settings. Initialize declares
+experimentalApi=true; recorded opt-in is client intent, not independent native acceptance.
+Use existing auth, disabled web/multi_agent/low effort and no tools/files/network/
+delegation inputs. Fresh random caller message ID and final marker, without treating
+the caller ID as an idempotency key. Queue receipts do not imply delivery or billing.
+
+Require local add flush, validated receipt, complete one-page listing containing the
+exact native submission ID/caller ID/literal text, then explicit thread/queue/start
+selection. Check local start flush, observed turn-start ID and scoped completed exact
+marker independently, then require a fresh complete listing to be empty. A missing/
+altered listing prevents start; acknowledgment/start without final answer, wrong
+marker or leftover listing fails. No pagination/retry, alternate submission selection,
+ordinary turn/steer fallback or daemon discovery. Native auto-consumption is not
+assumed.10s setup/queue RPC/start waits,90s root result,5s cleanup; failed stage and raw
+results/settled turn/child stderr remain local under ignored work/live-runs. Disposable
+cwd deletion does not follow symlinks; no default/CI paid runner inclusion.
+
+Seven synthetic tests/61assertions cover gate/explicit opt-in, exact selected start,
+completed marker/observed removal, RPC add rejection, missing/altered listing preventing
+start, absent completion timeout, wrong marker and nonempty post-completion listing.
+No fixture changes needed. Final JVM/BB default suites each402/8559 pass, zero failures/
+errors; both disabled entrypoints skip. Existing JVM nREPL helper load/pure disabled
+gate/experimental declaration verified without process reload. Installed experimental
+schemas supply queue methods; pinned Rust generic transport has no typed queue helper
+and Elixir has no corresponding app-server guide. Native effects remain separately
+recorded below; fixture responses do not establish provider behavior.
+
+
+Initial JVM native probe at2026-10-13T04:20Z failed at queue-add after initialization
+and thread creation. Native RPC-32600 explicitly rejected queued submissions on the
+ephemeral toy thread01a1337d-8514-7603-b2a9-41c96d28fa90. No listing or explicit queued
+start followed; child closed/stopped, cwd empty. Initial paid runner1test/20assertions
+had13failures/0errors because subsequent effects were absent. Raw evidence stays at
+ignored work/live-runs/codex-queue-c92d6f37-cd44-4620-9727-d7001ab92171.edn. The requested
+opt-in flag alone does not establish support for every thread mode. Queue-consumption
+remained unverified after this failure; model effects/accounting unknown.
+
+Investigated the explicit native error before another invocation. Changed only this
+queue group's fresh toy thread request to ephemeral=false and fixture-tested actual
+wire intent. The original failure also exposed a harness report issue: client-message
+match compared captured intent, so RPC rejection printed true. Corrected it to inspect
+the native echoed clientUserMessageId; rejection now reports false. No production
+queue validation restriction or fallback was invented. Any deliberate fresh validation
+below follows this changed plan; it is not an automatic retry. Native history may
+persist for this group, without manual history/auth reads.
+
+
+Deliberate changed-plan JVM invocation at2026-10-13T04:25Z accepted the non-ephemeral
+thread's queue receipt with matching native client echo, but first list returned
+count0/nextCursor nil. Thread01a13381-f4fc-7be3-a56c-85f2981fec7b; native receipt
+01a13381-f6e7-7812-91b8-7d75e9a3ccbb. Failed queue-before acceptance; no explicit queued
+start followed. Live1test/21assertions had10failures/0errors. Child closed/stopped,
+cwd empty. Raw evidence local ignored codex-queue-d5ce4f32-9c8b-44be-a7eb-56e85267d95d.edn.
+Receipt exposes no state/status explaining disappearance. Auto-consumption remains
+hypothetical; model activity/accounting/delivery/completion unknown. Two native
+invocations this interval; no automatic retry or further provider calls.
+
+Original drains discarded raw notifications; these initial traces cannot establish
+unsolicited starts/completions. Final bounded recorder now retains such messages and
+queue hints locally; fixtures verify retention. It has not run natively yet. The
+selected-start native group remains failing, not skipped or reclassified as success.
+Final default JVM/BB402/8559 pass. Last native batch04:25Z; no unchanged repeat before
+approximately05:25Z. Next bounded investigation targets handler semantics and retained
+notifications without creating another turn when listing is empty. Native queue
+milestone stays unmerged; earlier initial Codex one-shot failure remains unexplained.
