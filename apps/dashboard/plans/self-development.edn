@@ -1,5 +1,14 @@
 {:execution-authority
  "Deterministic migration and implementation can proceed within the user's development scope. New live product code work needs a separate bounded execution decision once the path is concrete and reviewable. Task-related Claude delegation through Due is already authorized. Preserve the original trial's exhausted accounting.",
+ :product-direction
+ {:status :product-direction-not-implemented,
+  :source "docs/PRODUCT.md (repository root)",
+  :role
+  "Clajent frontend/backend is the intended Custode successor for now.",
+  :one-offs
+  "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
+  :sequence
+  "Current candidate-check slice remains next. Reuse existing execution/state/artifacts for one-offs; no new live trial or Custode migration triggered."},
  :purpose
  "Use the Electric dashboard to develop its own frontend and the Clajent library, starting with one reviewable code change at a time.",
  :layout
