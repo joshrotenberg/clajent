@@ -2907,3 +2907,56 @@ push on unified-session-control-parity; mainf23a9ca unchanged until separate Cla
 Duplicate origin/unified-session-contracts 2/fetch issue remains preserved/unrepaired, specific
 pushes work/no metadata deletion. Source bundle163files verified current/raw excluded. Actions
 quota unchanged; local tests merge gate. Future app work waits user direction.
+
+
+## October 13 — public Claude control JVM runtime gap
+
+Unchanged source/harness/native admission/acceptance reviewed. Focused public control harness
+JVM and BB each8tests185assertions pass with no failures/errors. No broad/optional repeat,
+no code/dependency/public API changes; prior full604tests12429assertions each runtime/optional
+6tests595assertions remain baseline. Correct focused JVM invocation uses explicit -Sdeps paths
+src/test and -M -e, avoiding alias main-opts. No process namespace reload/resources. This bounded
+chunk is native runtime verification/evidence bookkeeping, with independent receipt/root/reuse
+facts and honest cleanup/accounting scopes.
+
+
+## Public common JVM Claude interrupt counterpart — October 13, 16:08Z
+
+One separately selected JVM Claude public group passed1test/16assertions at unchanged
+source91cf23f/f23a9ca code tree. Log created16:08:39Z; two start attempts yielded active local
+index0 and explicit reuse index1, one interrupt attempt, no retry/other provider call. Active
+partial/actual session/pending root, written receipt requeste9a5c814-ae32-4913-a945-c75d22812dac
+matched exact session/connection/index. Independent native root failed/error_during_execution/
+is_error true before same-session/connection next-index success/exact random marker.
+Opaque EDE diagnostic retained, not an invented interrupted enum/cause proof. Session
+ d56bd0de-4679-4f94-9a45-502f79ba75c4, connectionba5b58f7-92b5-400c-b7ad-2dff88f649c2/PID68768;
+reuse snapshotcompleted/result-realized/event-count17/zero permission callbacks/closed tracker.
+Direct child stopped/closed exit137 after successful reuse, empty cwd; common view retains no
+termination stage, so no graceful shutdown or force-stage inference/model-root failure claim.
+Raw14records ignored common-control-claude-364531b5-6125-4104-a7ba-5b7102747ed7.edn.
+
+Read-only CLI2.1.296 exit0. Requested haiku/tools[]/dontAsk/safe/strict MCP/partial/max turns3/
+max budget1USD/no persistence retained; matching root init reports claude-haiku-5-5/dontAsk/
+2.1.296 separately. Interrupted terminal reports usage0/modelUsage{}/cost0 despite partial,
+not free or fully accounted generation. Reuse raw cost0.00015585000000000002, usage2input/
+51output/cache-read2455/cache-create528; modelUsage raw firstParty/list/canonicalModel
+claude-haiku-5-5 retained per terminal. No normalization/summing/invoice/unqualified effective
+identity claim; common normalized fields unknown. System side subtypes init2/status2, no
+retained hook events, not hook/MCP-suppression or global inactivity proof. No detected tool/
+request action under managed-tool-and-request-evidence scope, not permission/descendant proof.
+
+This closes scoped public control/runtime baseline for both providers on JVM and BB. Older
+BB Codex15:30Z1/15 and BB Claude15:40Z1/16 retain exact prior harness scopes; direct-native
+runs remain separate. Full parameters/native approvals/descendants/experimental queue parity/
+structured-JVM/alternate toolOutput/public work integration remain explicit limits. Latest paid
+batch16:08Z; no unchanged JVM Claude public controls before17:08Z, JVM Codex15:53Z before16:53Z,
+BB Claude16:40Z/BB Codex16:30Z independent windows. No other paid group this interval.
+
+Due policy read/direct caller work/no runtime/worker/A-B/independent review/empirical Due findings;
+review unperformed/comparison deferred without delegation. Local contract/diff review and scoped
+shared checks/native groups gate completed parity milestone, not independent review or complete
+capability proof. Private remote mainf23a9ca verified read-only before no-ff merge/checkpoint push/
+main push/identical tested code-tree verification. New branch unified-session-work-contracts for
+pure text-result/work checking boundary. Broken duplicate origin tracking ref/fetch remains
+preserved/unrepaired, no metadata deletion. Source bundle163files/raw excluded/current. Local
+merge gate/Actions quota unchanged; application work still awaits user direction.

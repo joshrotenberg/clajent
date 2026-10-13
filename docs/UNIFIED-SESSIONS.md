@@ -549,3 +549,10 @@ receipt/matching interrupted native root/distinct same-thread marker reuse/stopp
 Codex public scoped control now has JVM and BB evidence; Claude JVM remains separate. No new
 public API or defaults. Native configured hook/MCP activity and raw usage remain separate from
 tool/request acceptance and normalized accounting. See LIVE-TESTS for exact source/runtime scope.
+
+
+JVM Claude public control counterpart16:08Z passed1test16assertions, matching receipt/native root
+error and same-session next-index marker reuse. Public control/runtime baseline now has both
+providers/JVM/BB scopes. Direct child stopped exit137 after completed reuse, no retained termination
+stage/graceful claim. Raw accounting remains per terminal/unknown normalized fields. Work-check
+integration/full parameter effects/approvals/descendants/structured-JVM/toolOutput remain separate.

@@ -168,3 +168,36 @@ prior harness-version scope); does not relabel direct-native10:45Z or BB native 
 public controls remain BB15:40Z only; JVM public counterpart separate next. Latest paid batch
 reference15:53Z; no unchanged JVM Codex public controls before16:53Z. BB Codex16:30Z/BB Claude
 16:40Z windows and ordinary common root14:38Z scope remain distinct. No other provider call.
+
+
+## Public common JVM Claude interrupt counterpart — October 13, 16:08Z
+
+One separately selected JVM Claude public group passed1test/16assertions at unchanged
+source91cf23f/f23a9ca code tree. Log created16:08:39Z; two start attempts yielded active local
+index0 and explicit reuse index1, one interrupt attempt, no retry/other provider call. Active
+partial/actual session/pending root, written receipt requeste9a5c814-ae32-4913-a945-c75d22812dac
+matched exact session/connection/index. Independent native root failed/error_during_execution/
+is_error true before same-session/connection next-index success/exact random marker.
+Opaque EDE diagnostic retained, not an invented interrupted enum/cause proof. Session
+ d56bd0de-4679-4f94-9a45-502f79ba75c4, connectionba5b58f7-92b5-400c-b7ad-2dff88f649c2/PID68768;
+reuse snapshotcompleted/result-realized/event-count17/zero permission callbacks/closed tracker.
+Direct child stopped/closed exit137 after successful reuse, empty cwd; common view retains no
+termination stage, so no graceful shutdown or force-stage inference/model-root failure claim.
+Raw14records ignored common-control-claude-364531b5-6125-4104-a7ba-5b7102747ed7.edn.
+
+Read-only CLI2.1.296 exit0. Requested haiku/tools[]/dontAsk/safe/strict MCP/partial/max turns3/
+max budget1USD/no persistence retained; matching root init reports claude-haiku-5-5/dontAsk/
+2.1.296 separately. Interrupted terminal reports usage0/modelUsage{}/cost0 despite partial,
+not free or fully accounted generation. Reuse raw cost0.00015585000000000002, usage2input/
+51output/cache-read2455/cache-create528; modelUsage raw firstParty/list/canonicalModel
+claude-haiku-5-5 retained per terminal. No normalization/summing/invoice/unqualified effective
+identity claim; common normalized fields unknown. System side subtypes init2/status2, no
+retained hook events, not hook/MCP-suppression or global inactivity proof. No detected tool/
+request action under managed-tool-and-request-evidence scope, not permission/descendant proof.
+
+This closes scoped public control/runtime baseline for both providers on JVM and BB. Older
+BB Codex15:30Z1/15 and BB Claude15:40Z1/16 retain exact prior harness scopes; direct-native
+runs remain separate. Full parameters/native approvals/descendants/experimental queue parity/
+structured-JVM/alternate toolOutput/public work integration remain explicit limits. Latest paid
+batch16:08Z; no unchanged JVM Claude public controls before17:08Z, JVM Codex15:53Z before16:53Z,
+BB Claude16:40Z/BB Codex16:30Z independent windows. No other paid group this interval.

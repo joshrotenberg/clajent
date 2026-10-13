@@ -3648,7 +3648,7 @@ as no-ff commitf23a9ca and pushed. Main merge tree matches the tested checkpoint
 git diff --exit-code; no duplicate broad or paid run. Active next branch
 unified-session-control-parity/basef23a9ca holds this documentation-only handoff.
 
-## Current checkpoint — October 13, 2026, one hundred and first checkpoint
+## Checkpoint — October 13, 2026, one hundred and first checkpoint
 
 On unified-session-control-parity/basef23a9ca/starting3b0315e, reviewed and verified one new
 public-control runtime gap without code/API/acceptance changes. Focused shared harness JVM and
@@ -3698,24 +3698,78 @@ unrepaired/no metadata removal. Source bundle163files/raw excluded/docs current,
 unchanged/local tests merge gate; prior incorrect idle-selected assumption/unexplained one-shot
 failure and full parameter/approval/descendant/toolOutput limits retained. No app/delegation work.
 
+## Current checkpoint — October 13, 2026, one hundred and second checkpoint
+
+On unified-session-control-parity/basef23a9ca/starting91cf23f, closed remaining scoped public
+control runtime gap with one selected JVM Claude batch. No production/test code/acceptance or
+API/dependency changes. Focused shared public harness JVM/BB each8tests185assertions pass;
+prior full604tests12429assertions/optional6tests595assertions baseline retained without broad/
+optional repeat. Correct JVM focused invocation/no process namespace reload/resource changes.
+
+
+## Public common JVM Claude interrupt counterpart — October 13, 16:08Z
+
+One separately selected JVM Claude public group passed1test/16assertions at unchanged
+source91cf23f/f23a9ca code tree. Log created16:08:39Z; two start attempts yielded active local
+index0 and explicit reuse index1, one interrupt attempt, no retry/other provider call. Active
+partial/actual session/pending root, written receipt requeste9a5c814-ae32-4913-a945-c75d22812dac
+matched exact session/connection/index. Independent native root failed/error_during_execution/
+is_error true before same-session/connection next-index success/exact random marker.
+Opaque EDE diagnostic retained, not an invented interrupted enum/cause proof. Session
+ d56bd0de-4679-4f94-9a45-502f79ba75c4, connectionba5b58f7-92b5-400c-b7ad-2dff88f649c2/PID68768;
+reuse snapshotcompleted/result-realized/event-count17/zero permission callbacks/closed tracker.
+Direct child stopped/closed exit137 after successful reuse, empty cwd; common view retains no
+termination stage, so no graceful shutdown or force-stage inference/model-root failure claim.
+Raw14records ignored common-control-claude-364531b5-6125-4104-a7ba-5b7102747ed7.edn.
+
+Read-only CLI2.1.296 exit0. Requested haiku/tools[]/dontAsk/safe/strict MCP/partial/max turns3/
+max budget1USD/no persistence retained; matching root init reports claude-haiku-5-5/dontAsk/
+2.1.296 separately. Interrupted terminal reports usage0/modelUsage{}/cost0 despite partial,
+not free or fully accounted generation. Reuse raw cost0.00015585000000000002, usage2input/
+51output/cache-read2455/cache-create528; modelUsage raw firstParty/list/canonicalModel
+claude-haiku-5-5 retained per terminal. No normalization/summing/invoice/unqualified effective
+identity claim; common normalized fields unknown. System side subtypes init2/status2, no
+retained hook events, not hook/MCP-suppression or global inactivity proof. No detected tool/
+request action under managed-tool-and-request-evidence scope, not permission/descendant proof.
+
+This closes scoped public control/runtime baseline for both providers on JVM and BB. Older
+BB Codex15:30Z1/15 and BB Claude15:40Z1/16 retain exact prior harness scopes; direct-native
+runs remain separate. Full parameters/native approvals/descendants/experimental queue parity/
+structured-JVM/alternate toolOutput/public work integration remain explicit limits. Latest paid
+batch16:08Z; no unchanged JVM Claude public controls before17:08Z, JVM Codex15:53Z before16:53Z,
+BB Claude16:40Z/BB Codex16:30Z independent windows. No other paid group this interval.
+
+Due policy read/direct work/no runtime/worker/A-B/independent review or empirical Due findings;
+review unperformed/comparison deferred without delegation. Local contract/diff review/shared
+checks and four scoped native control groups gate completed parity milestone, not independent
+review/full coverage. Verified evidence checkpoint committed/private push, no-ff parity milestone
+merge/main push/identical code tree check. Private mainf23a9ca verified read-only before merge,
+local duplicate ref/fetch issue preserved/unrepaired/no metadata deletion. Next active branch
+unified-session-work-contracts for one pure library contract boundary, no application work.
+Source bundle163files/raw excluded/docs current. Actions quota unchanged/local merge gate.
+Prior failed idle-selected assumption/unexplained one-shot failure and broader native limits intact.
+
 ## Next bounded checkpoint
 
-Close the remaining scoped public-control runtime gap with separately selected JVM Claude group
-after reading current bound/source/evidence. Shared unchanged8/185 fixture baseline/full604/12429
-is green; avoid broad repetition unless new changes/failures justify it. One owned toy connection,
-maximum two starts/one interrupt; requested haiku/tools[]/dontAsk/safe/strict MCP/partial/budget/
-no persistence/no-edit inputs,90s partial/root/reuse10s control5s cleanup/no retry/fallback. Require
-actual active session/local index/partial/pending root, raw request-ID correlated written receipt,
-matching native root error_during_execution/is_error true before same-session/connection next
-local-index native success/exact random marker. Retain actual root init and raw per-terminal
-usage/modelUsage/cost with missing/zero distinct, no invoice/sum/free-generation or invented
-Codex interrupted enum. This new JVM public counterpart differs from BB15:40Z and old direct
-JVM11:19Z; keep runtime/source scopes honest. No Codex or unchanged BB repeat. Latest JVM Codex
-public15:53Z/no unchanged before16:53Z, BB Codex16:30Z/Claude16:40Z windows independent. Then
-merge coherent scoped runtime-parity milestone after local green/native evidence, keep approvals/
-full parameter effects/descendants/structured-JVM/toolOutput/public work integration distinct.
-Future application ideas await user direction; Due review remains unperformed unless separately
-scoped delegation. Raw diagnostics local ignored/source bundle current/local Git issue preserved.
+Begin one pure text-result/work-check boundary after reading existing clajent.work and common
+turn-result shape authorities plus recorded Due source/contracts reference at actual commit/dirty
+state. Existing work/check consumes :text/:data while common await-turn supplies exact :answer;
+define an explicit adapter/checking entrypoint without silently treating pending/receipt/preview/
+error as completed output. Reuse nil-pass/Spec-compatible checker and optional Malli direction,
+shared result shape, existing work-definition/check semantics; no duplicate native validator,
+provider launch/write/worker/JSON parsing/coercion/defaults/identity or grant inference. Text only
+first; structured work/outputSchema/raw structured_output staging remains separately designed,
+not inferred from arbitrary JSON-looking answer. Preserve original common result/identity and
+exact whitespace/text, return separate local contract report; caller-owned checker functions
+remain ordinary host code, not a sandbox or automatically pure. Reject malformed/record/resource/
+receipt shapes before any checker; noncompleted/pending outcomes not evaluated; no automatic
+turn/control/retry or acceptance from schema shape alone. Fixture-check JVM/BB valid/rejected/
+checker error/not-evaluated paths and old work/core/public-session compatibility, optional shape
+parity if new shape descriptor added. No new production Malli dependency or paid call needed.
+Runtime/native baseline now scoped and merged; full params/approvals/descendants/queue parity/
+structured-JVM/toolOutput remain open separately. Raw native evidence stays ignored, no paid
+baseline repeat/no unchanged JVM Claude before17:08Z/Codex before16:53Z/BB windows separate.
+Future app ideas wait user direction; Due independent review unperformed unless separately scoped.
 
 ## Ordered backlog
 
