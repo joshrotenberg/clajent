@@ -1399,3 +1399,34 @@ changes. Local caches/ports/generated artifacts ignored. Cadence updated through
 automation API for checkpoint branch commits/pushes and green milestone merges/main
 pushes. Caller direct review; other-provider/A/B still pending; no extra paid calls,
 Due execution/reporting or public publication. Canonical docs and source ZIP refreshed.
+
+
+## Opt-in native smoke and standing authorization — October 12, 2026
+
+Standing user authorization now permits bounded testing calls on both providers,
+superseding the original three-call cap for tests. Actions quota exhausted this month;
+local JVM/Babashka suites are merge gate. Added :live / bb test:live with exact env1,
+direct-helper guard and strict optional provider selection. Default tests stay synthetic
+even with opt-in set. Four new harness tests/36assertions cover gate-no-launch, bounded
+plan controls, selection and symlink-safe cleanup. Opt-out JVM/BB entries skip without
+calls. Existing JVM REPL pure gate/plan checks passed, no process namespace reset.
+
+Five real fresh one-shot calls with disposable empty cwd, structured fixed marker,
+90s host timeout and explicit no-edit settings; no auto retry. Installed Claude2.1.296
+and Codex0.162.0. JVM Claude all7assertions passed. Initial JVM Codex provider-exit1,
+three failed assertions; original diagnostic omitted, cause remains unknown. Separate
+BB Claude/Codex passed14assertions after diagnostic retention improvement. Deliberate
+Codex-only JVM recheck passed7assertions. All five direct children stopped and cwd
+remained empty. No claim the initial intermittent failure is fixed; future native
+errors retain ignored local diagnostics. Last batch reference2026-10-13T02:43Z.
+Claude observed reported cost0.00083246USD for its two calls; Codex cost unavailable.
+Curated durations/limits in LIVE-TESTS.md. Interactive transports remain unverified live.
+
+Early local suites362tests/8051assertions passed. After selection/cleanup coverage,
+final `clojure -Srepro -M:test` and `bb test` each **364 tests / 8,059 assertions**,
+zero failures/errors. Optional Malli unchanged. No remaining local suite failures;
+initial native failure remains unclassified. Caller direct implementation/review;
+no Due delegation/execution/reporting or public publication. Existing heartbeat updated
+for useful approximately-hourly paid batches alternating runtimes, last-batch check,
+no auto retry and local merge gate. Canonical docs/source ZIP refreshed; verified
+checkpoint committed/pushed on native-runner-stabilization.

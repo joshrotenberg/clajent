@@ -24,7 +24,7 @@ completed with the same session. See VALIDATION.md for scope and limitations.
 - [x] Exercise toolbox artifacts through one-shot tasks and document persistent REPL semantics.
 - [x] Record exact compatibility findings and refresh the source bundle; no new live calls.
 
-Current verification: **360 tests / 8,023 assertions passing on each runtime**
+Current verification: **364 tests / 8,059 assertions passing on each runtime**
 (JVM Clojure 1.12.5/JDK 21 and Babashka 1.13.225). All four toolbox tasks were
 executed; a second worker discovered and reused fixture/collect tasks. See
 PORTABILITY.md and TOOLBOX.md. Descendant process enumeration was sandbox-denied;
@@ -100,5 +100,6 @@ direct-child cancellation is verified, broader tree cleanup remains best effort.
 - [x] Audit remaining duplex launch-field ownership; add advisor/autocompact with shared validation, exact units/argv and synthetic compaction observation/root separation.
 - [x] Add duplex session name/worktree launch forms with exact argv, independent startup cwd, opaque workspace observations and sequential root/cleanup checks.
 - [x] Add explicit duplex bare mode without preset implication; pilot optional Malli work-checker/schema parity and preserve existing Spec composition.
+- [x] Add exact opt-in live one-shot smoke tests, local merge gate, standing periodic authorization, bounded selection/cleanup and both-runtime evidence with initial failure retained.
 - [ ] Finish remaining Codex config/exec-family options and runner lifecycle work.
 - [ ] Add tested live-control transports, then harden unified contracts.

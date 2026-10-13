@@ -287,6 +287,11 @@ Malli is being piloted for future unified data boundaries; Spec-compatible work
 checkers remain supported. See [data contract direction](docs/DATA-CONTRACTS.md) and
 run `clojure -Srepro -M:contracts` or `bb contracts:test` for the optional example.
 
+Live integration tests are opt-in: `CLAJENT_LIVE_TESTS=1 bb test:live` or
+`CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live` makes two fresh paid provider turns.
+Local synthetic checks are the merge gate while Actions quota is exhausted. See
+[live tests and standing authorization](docs/LIVE-TESTS.md).
+
 ## Work contracts
 
 `work/prepare` takes a definition, input and explicit common request settings.
