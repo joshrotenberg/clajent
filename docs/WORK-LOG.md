@@ -3528,7 +3528,7 @@ with no-ff commit4f97ba0 and pushed. Main merge tree is identical to verified d5
 with git diff --exit-code, no redundant broad/paid repeat. New active branch
 unified-session-live-controls/base4f97ba0 contains this documentation-only handoff.
 
-## Current checkpoint — October 13, 2026, ninety-ninth checkpoint
+## Checkpoint — October 13, 2026, ninety-ninth checkpoint
 
 On unified-session-live-controls/base4f97ba0, added separately gated public native interrupt
 harness and runner/tasks. One selected provider, exact opt-in, two start attempts/one interrupt
@@ -3588,22 +3588,77 @@ main4f97ba0 unchanged, milestone open for Claude public counterpart. Duplicate l
 fetch failure still preserved/unrepaired, no metadata removal. Bundle163files/raw excluded/docs
 current; local checks merge gate while Actions quota exhausted. No app work.
 
+## Current checkpoint — October 13, 2026, hundredth checkpoint
+
+On unified-session-live-controls/base4f97ba0, added curated matching-native init/per-terminal raw
+accounting diagnostics and explicit managed-tool-and-request-evidence detection scope. No native
+admission/shared production API/Malli/acceptance changes; absent/null/empty/zero retained, no
+requested/foreign/child fill or model adoption/cost summing. Two new fixtures16assertions verify
+pure filtering and actual synthetic Claude raw init/metadata with normalized fields unknown.
+Initial surplus test delimiter fixed before run. First focused8/185 had1 existing callback-race
+assertion failure; corrected test to allow0..1 admitted interrupt while still requiring action
+failure/no reuse. Detector unchanged; callback may arrive after snapshot/control admission and
+cannot undo send. Final focused8/185/JVM-BB each604tests12429assertions pass, optional Malli
+6tests595assertions separate, disabled entrypoints/narrow existing JVM nREPL pure reload/gate
+checks pass without process reload/resources.
+
+
+## Public common Claude interrupt batch — October 13, 15:40Z
+
+One separately selected BB Claude batch passed1test/16assertions, two start attempts and one
+interrupt attempt, no retry. Public path observed active partial/localindex0 and known native
+session/connection; written request51d1e5ae-92c0-41c3-ac94-5333f3b227fc receipt correlated to
+that exact identity. Independent matching root terminal failed/error_during_execution/is_error
+true before same-session/connection next localindex1 native success/exact random-marker reuse.
+Native cause remains opaque EDE diagnostic, not a verified interruption-cause enum. Session
+5fd4ab9f-f353-4d34-9b7a-5c6d2f0d981d/connection9df6dcbb-4699-423f-8974-fb3e993b90e7/PID95396,
+reuse snapshotcompleted/result-realized/event-count19/zero permission callbacks/closed tracker.
+Child stopped/closed exit0, empty cwd. Raw16records ignored
+common-control-claude-7df549c2-7c4a-4e44-ac4b-5e5494678e3b.edn. No tool/request action detected
+under explicit managed-tool-and-request-evidence scope; no global inactivity/MCP/hook/descendant
+or permission-grant proof. Available system subtypes init2/status2/thinking_tokens2, no retained
+hook events; absence of these events is not hook-suppression proof.
+
+Read-only Claude2.1.296 version exit0. Requested haiku/partial/tools[]/dontAsk/safe/strict MCP/
+max turns3/max budget1USD/no persistence retained; matching root init reports claude-haiku-5-5/
+dontAsk/2.1.296 separately. Interrupted terminal usage fields0/modelUsage{}/cost0 despite active
+partial: no free-generation/complete accounting inference. Reuse terminal raw total_cost_usd
+0.00010172, usage2input/47output/cache-read2842/cache-create248; modelUsage reports
+claude-haiku-5-5/canonicalModel/provider firstParty/costBasis list with corresponding raw
+values. No sum/normalization/invoice or unqualified effective-generation identity inference;
+common normalized fields stay unknown, exact per-terminal metadata preserved separately.
+Latest paid batch15:40Z; no unchanged Claude public controls before16:40Z. Codex15:30Z retains
+its53record scope/raw hook/MCP/token notification evidence and no repeat before16:30Z.
+Ordinary common roots14:38Z remain separate. Public common control native evidence is BB on
+both providers; JVM direct-native baseline/synthetic public contracts are distinct from a new
+JVM public-control live counterpart.
+
+Due caller policy read/direct work, no runtime/worker/A-B/independent review/empirical findings;
+review unperformed/comparison deferred without delegated task. Local diff/contract review plus
+shared checks and both scoped BB native control groups gate coherent milestone, not independent
+review or universal coverage. Verified checkpoint committed/private push; milestone no-ff merged/
+main pushed/identical tested tree checked. Next active unified-session-control-parity. Main prior
+4f97ba0 verified against actual private remote without fetch. Duplicate local tracking-ref issue
+preserved/unrepaired; specific pushes used, no metadata deletion. Bundle163files/raw excluded/
+docs current; Actions quota unchanged/local tests merge gate. Native prior idle-assumption failure/
+unexplained one-shot failure and broader coverage limits retained. No app work/unrelated delegation.
+
 ## Next bounded checkpoint
 
-Close one public common control gap with separately selected Claude BB harness batch after review
-of live bounds/requests/current evidence. Fixture-check source-specific root-error/ack/session/index
-correlation and explicit marker reuse if new changes are needed; no paid Codex repeat. Preserve
-native configured hook/MCP activity scope, no universal tool-disable/inactivity/descendant assertion.
-At most two starts and one native interrupt on one owned toy connection, exact opt-in/bounded waits/
-no retry/fallback; root error_during_execution/is_error true independent from correlated receipt,
-then same observed session/connection/next local index/native success/exact random marker.
-Retain requested-versus-reported init/raw usage/cost separately, no normalization/summing or invented
-interrupted enum. Success and failure stages/raw53record Codex evidence remain local ignored.
-Common JVM receipt counterparts later, runtime gaps/full parameters/approvals/toolOutput separate.
-Merge coherent public control milestone only after appropriate scoped native evidence/local green
-checks; no unrelated delegation/app work. Latest native15:30Z BB Codex public group, no unchanged
-repeat before16:30Z; ordinary common14:38Z group keeps its own scope/window. Earlier failed idle
-assumption/unexplained one-shot failure/local ref issue unchanged. Due review remains unperformed.
+Close one scoped public native control runtime gap with separately selected JVM Codex group,
+after reading latest bounds/evidence. Existing harness/full fixture baseline already green;
+no repeated broad test unless new changes or unresolved concerns justify it. Source/requests/
+public explicit receipt/root/start observations unchanged; at most two starts/one interrupt,
+read-only/never/user/low/ephemeral/no-edit toy input, bounded waits/raw local/no retry/fallback.
+Require partial/native active ID, correlated written request receipt, independently matching
+native interrupted terminal before distinct same-thread acknowledged completed-marker reuse.
+Record requested versus any exposed settings/usage/hook/MCP observations honestly, no normalized
+cost/model/inactivity/descendant/grant proof. This new JVM public-path counterpart differs from
+BB15:30Z and prior direct-native JVM interrupt; do not relabel them. Claude JVM public group is
+later separate bounded work. No unchanged Claude BB before16:40Z/Codex BB before16:30Z; latest
+paid15:40Z Claude public group/ordinary14:38Z root group remains separate. Preserve raw diagnostics,
+source bundle and native failures/local Git issue. Future application work waits user direction,
+Due independent review still unperformed unless separately scoped delegation authorized.
 
 ## Ordered backlog
 

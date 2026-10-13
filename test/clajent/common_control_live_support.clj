@@ -79,6 +79,28 @@
     (common/retain! trace {:stage :start-observation :signal signal :value value})
     value))
 
+(defn reported-evidence
+  "Curated raw diagnostic facts only; never effective identity or normalized accounting."
+  [report trace]
+  (let [owner (get-in report [:opening-facts :connection :connection-id])
+        observed (get-in report [:active-identity :observed])
+        init (when (and (= :claude (:provider report)) (= :known (:status observed)))
+               (some (fn [record]
+                       (let [raw (get-in record [:native-frame :native])]
+                         (when (and (= owner (get-in record [:observation :connection-id]))
+                                    (= (:id observed) (get raw "session_id"))
+                                    (= "system" (get raw "type")) (= "init" (get raw "subtype"))
+                                    (nil? (get raw "parent_tool_use_id")))
+                           (select-keys raw ["session_id" "model" "permissionMode" "claude_code_version"])))) trace))]
+    {:reported-init init
+     :terminal-metadata (mapv (fn [record]
+                               {:source :native-terminal
+                                :status (get-in record [:common-result :status])
+                                :identity (get-in record [:common-result :identity])
+                                :metadata (select-keys (get-in record [:native-result :native :terminal])
+                                                       ["usage" "modelUsage" "total_cost_usd"])})
+                             (filter #(= :root (:stage %)) trace))}))
+
 (defn exercise! [request marker timeout]
   (managed/require-live!)
   (require-provider! (:provider request))
@@ -86,6 +108,7 @@
   (require! (and (string? marker) (not (str/blank? marker))) :marker)
   (let [provider (:provider request) h (atom nil) op (atom nil) trace (atom []) closed (atom nil)
         report (atom {:provider provider :status :failed :requested request :start-attempts 0 :interrupt-attempts 0
+                      :action-detection-scope :managed-tool-and-request-evidence
                       :effective-generation-model :unknown :usage :unknown :cost-usd :unknown})]
     (try
       (let [opened (session/open! request 5000)]
@@ -163,7 +186,7 @@
                       :available (when @op
                                    (let [p (get-in (session/turn-signals @op) [:native :result])]
                                      (if (realized? p) {:native-result @p} {:root-status :pending})))})
-    (let [r (assoc @report :cleanup @closed)
+    (let [r (assoc @report :cleanup @closed :reported-evidence (reported-evidence @report @trace))
           r (if (and (= :closed (:status @closed)) (false? (get-in @closed [:connection :alive?]))) r (assoc r :status :failed))
           file (io/file "work/live-runs" (str "common-control-" (name provider) "-" (java.util.UUID/randomUUID) ".edn"))]
       (.mkdirs (.getParentFile file))

@@ -19,6 +19,7 @@
       (is (true? (:reuse-matched? r)))
       (is (true? (:reuse-marker-ok? r)))
       (is (true? (:no-observed-actions? r)))
+      (is (= :managed-tool-and-request-evidence (:action-detection-scope r)))
       (is (= :closed (get-in r [:cleanup :status])))
       (is (false? (get-in r [:cleanup :connection :alive?])))
       (is (empty? (:unexpected-files r))))))

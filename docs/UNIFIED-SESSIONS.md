@@ -534,3 +534,11 @@ request receipt, matching interrupted root, distinct marker reuse and stopped ch
 receipt remains separate from root proof; native configured user sessionStart hook execution was
 also observed. Action detection covers tool/request evidence, not hook suppression/global activity.
 Claude public common receipt/JVM counterpart remain separate; see LIVE-TESTS/NATIVE-COVERAGE.
+
+
+Both providers now have separately bounded BB public control batches: Codex15:30Z interrupted
+native root and Claude15:40Z scoped root error, each followed by same-connection marker reuse.
+Receipt remains independent from actual terminal proof. Claude curated init/terminal accounting
+is raw reported evidence with unknown normalized fields, no summing/free-interruption claim.
+Native public-control JVM counterparts remain separate from direct-native JVM baseline. Core
+public/session contracts unchanged; the coherent bounded BB control milestone is ready to merge.

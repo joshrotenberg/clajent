@@ -116,7 +116,9 @@
         (is (= :failed (:status r)))
         (is (= :unexpected-action (get-in r [:error :reason])))
         (is (= 1 (:start-attempts r)))
-        (is (= 0 (:interrupt-attempts r)))
+        ;; The request can arrive after the active snapshot/control admission.
+        ;; Detection still fails acceptance and forbids reuse, without undoing a send.
+        (is (<= 0 (:interrupt-attempts r) 1))
         (is (= :closed (get-in r [:cleanup :status])))))))
 
 (deftest trace-overflow-retains-bounded-failure-and-closure-without-control
@@ -134,3 +136,44 @@
           (is (<= (count (:trace d)) 2050))
           (is (= :closed (get-in r [:cleanup :status])))
           (is (= :closed (:stage (last (:trace d))))))))))
+
+(deftest curated-init-and-terminal-metadata-keep-native-scope-and-literal-values
+  (let [report {:provider :claude :opening-facts {:connection {:connection-id "owner"}}
+                :active-identity {:observed {:status :known :id "native-session"}}}
+        valid {:observation {:connection-id "owner"}
+               :native-frame {:native {"type" "system" "subtype" "init" "session_id" "native-session"
+                                       "model" "reported-model" "permissionMode" "dontAsk" "secret" "omit"}}}
+        terminal {:stage :root :common-result {:status :failed :identity {:local-turn-index 0}}
+                  :native-result {:native {:terminal {"usage" nil "modelUsage" {} "total_cost_usd" 0 "secret" "omit"}}}}
+        trace [(assoc-in valid [:observation :connection-id] "foreign")
+               (assoc-in valid [:native-frame :native "session_id"] "foreign")
+               (assoc-in valid [:native-frame :native "parent_tool_use_id"] "child")
+               valid terminal]
+        facts (common/reported-evidence report trace)]
+    (is (= {"session_id" "native-session" "model" "reported-model" "permissionMode" "dontAsk"}
+           (:reported-init facts)))
+    (is (= [{:source :native-terminal :status :failed :identity {:local-turn-index 0}
+             :metadata {"usage" nil "modelUsage" {} "total_cost_usd" 0}}] (:terminal-metadata facts)))
+    (is (nil? (:reported-init (common/reported-evidence (assoc report :provider :codex) trace))))
+    (is (nil? (:reported-init (common/reported-evidence (assoc report :active-identity {:observed {:status :unknown}}) trace))))
+    (is (= {} (get-in (common/reported-evidence report [(assoc-in terminal [:native-result :native :terminal] {})])
+                     [:terminal-metadata 0 :metadata])))))
+
+(deftest claude-native-metadata-is-reported-without-setting-adoption-or-cost-summing
+  (fixture/with-fixture [cwd (assoc settings
+                                 "init_metadata" {"model" "fixture-haiku" "permissionMode" "dontAsk" "claude_code_version" "fixture-0"}
+                                 "controlled_terminal" {"usage" {"input_tokens" 0} "total_cost_usd" 0}
+                                 "turn_cases" [{"mode" "controlled"}
+                                               {"text" "EXACT_REUSE" "result_metadata" {"usage" {"input_tokens" 2} "total_cost_usd" 0.25M}}])]
+    (let [r (exercise :claude cwd 2000) evidence (:reported-evidence r)]
+      (is (= :completed (:status r)))
+      (is (= :managed-tool-and-request-evidence (:action-detection-scope r)))
+      (is (= "fixture-haiku" (get-in evidence [:reported-init "model"])))
+      (is (= "fixture-0" (get-in evidence [:reported-init "claude_code_version"])))
+      (is (= [:failed :completed] (mapv :status (:terminal-metadata evidence))))
+      (is (= [0 0.25M] (mapv #(get-in % [:metadata "total_cost_usd"]) (:terminal-metadata evidence))))
+      (is (= [0 2] (mapv #(get-in % [:metadata "usage" "input_tokens"]) (:terminal-metadata evidence))))
+      (is (= :unknown (:effective-generation-model r)))
+      (is (= :unknown (:cost-usd r)))
+      (is (= 2 (:start-attempts r)))
+      (is (= :closed (get-in r [:cleanup :status]))))))
