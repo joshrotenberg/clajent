@@ -57,19 +57,20 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Prepare the app colocation as the next bounded deterministic chunk, on an isolated integration branch, preserving the active library work and old running demo. The source relocation is now implemented; consult work-log.edn for verified migration and cutover status.",
+ "Implement one deterministic code-work path. Current checkpoint in work-log.edn.",
  :review
  {:via :due,
   :provider :claude,
   :scope :supplied-facts-only,
-  :result "/Users/joshrotenberg/Documents/Codex/2026-10-12/cljs-demos/electric/plans/self-development-review.json",
+  :result
+  "/Users/joshrotenberg/Documents/Codex/2026-10-12/cljs-demos/electric/plans/self-development-review.json",
   :accepted
   "Caller-run checks on the exact candidate, actual changed-path validation, immutable review/check references and fixture-only rehearsal.",
   :rejected
   "An asserted repository workflow/author identity rule was not supplied or verified. Do not adopt it; inspect actual applicable repository instructions before mutations.",
   :limit
   "No source inspection or implementation verification by reviewer; caller inspected current local interfaces and checkpoint."},
- :status :planned,
+ :status :colocated,
  :self-development-boundary
  {:running-version
   "Dashboard runs from its own known-good checkout and loaded library version. Acceptance targets a separate candidate/baseline branch, not the running checkout. Workers change separate candidate checkouts; tests/builds run in separate processes.",
@@ -88,7 +89,8 @@
    "Compile the paired Electric client/server build and run its existing tests from the new location; preserve library JVM/Babashka checks. Add clear per-area tasks without changing root library dependency ownership.",
    :limits
    "Recheck the independently active library branch. Use an isolated integration branch/check-out instead of switching or editing that session's active branch. Old application remains available until the new location is verified. Keep local trial data and provider transcripts out of source commits; explicitly preserve state/artifact paths.",
-   :status :not-started}
+   :status :verified,
+   :merge "cfa2f20"}
   {:execution
    "One fresh worker runs through public Clajent APIs in a separate Git checkout with task-appropriate native tool permissions. Code output is changed files/diff plus a narrative summary; do not require source code inside a giant JSON artifact string.",
    :execution-budget
@@ -137,4 +139,6 @@
    :status :not-authorized-live}],
  :user-direction
  ["Decide the first useful milestone for developing both frontend and library through the tool itself."
-  "Keep both under the Clajent project directory initially; split only if actual use warrants it."]}
+  "Keep both under the Clajent project directory initially; split only if actual use warrants it."
+  "Clajent means both frontend and backend."
+  "Coordinate both sessions; develop in worktrees, run main, merge/restart at verified idle boundaries."]}
