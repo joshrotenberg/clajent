@@ -1563,3 +1563,31 @@ controls. Earlier Codex one-shot failure still unknown. Caller direct validation
 no Due/delegated/other-provider review claimed; four Claude turns this batch, no retry.
 Commit/push Claude continuation/control checkpoint and merge coherent green milestone
 into main; new native-codex-controls branch, local tests gate/no Actions usage.
+
+
+## JVM Codex native steer and reuse — October 12, 2026
+
+Separate exact-opt-in group: two turn starts/one steer input on owned ephemeral
+read-only/never thread, disabled web/multi_agent and low effort. Observe pending active
+turn/root partial, steer with fresh marker absent from original prompt, require captured
+turn acknowledgment plus scoped completed final marker before same-thread/distinct-turn
+reuse. The Rust reference documents delivery at an item boundary; counting limited to
+800 lines. Request counts do not guarantee billing limits. Elixir pinned source lacks
+a corresponding steer path. No delegation/Due execution/other-provider review claimed.
+
+Six synthetic tests/46assertions cover false-success/timeout/rejection/early completion
+and no retry/fallback. Shared peer extensions preserve existing default behavior.
+Initial JVM388/8442 passed; BB had one EOFException in older Claude rejection test:
+peer stopped before input-log JSON completed. The relevant upper-bound check now counts
+physical records without parsing incomplete JSON; no production behavior changed.
+Renamed helper shadowing clojure.core/methods. Final JVM/BB each
+**388 tests / 8,442 assertions**, zero failures/errors. Disabled entrypoints skip on both;
+existing JVM nREPL source load/disabled gate/prompt verified without process reload.
+
+Targeted JVM03:52Z passed1test/19assertions: active partial, written/matching steer ack,
+scoped completed exact random marker, same-thread/new-turn fixed marker, child stopped,
+cwd empty. LIVE-TESTS.md records curated IDs/settings. Two turn starts plus one steering
+input, no retry, model/usage/cost unprojected/unknown. This native subset leaves BB
+control parity, interrupt/approvals/queues/descendants unverified. Prior one-shot Codex
+failure remains unexplained. Docs/source bundle and checkpoint on native-codex-controls
+(base/main3c8fa96) saved to private origin; no Actions usage or premature unified facade.

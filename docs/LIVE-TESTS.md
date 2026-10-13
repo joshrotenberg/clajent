@@ -200,3 +200,53 @@ permissions, steer/queue behavior or JVM native controls. Default suites each382
 pass. Four total model turns this work batch (recall2/control2), no retries. Most recent
 paid batch03:40Z; avoid unchanged repeat before approximately04:40Z. Next new targeted
 Codex steer/reuse group remains separate, followed by interrupt/owned queue consumption.
+
+
+## Codex native steer/reuse group
+
+```sh
+# Separate group; no binary/auth/network probe without exact opt-in:
+clojure -Srepro -M:live-codex-steer
+bb test:live:codex:steer
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-codex-steer
+```
+
+At most two turn/start requests and one turn/steer input on one owned stdio endpoint.
+A steering input can cause additional model generation within that turn; the request
+count is not a guaranteed billed-call ceiling. Start one ephemeral read-only/never
+thread with disabled web/multi_agent and low effort, using existing authentication.
+Wait for started acknowledgment, observed active turn ID and root partial text with
+pending result. Ask for a bounded800-line counting answer; steer with a fresh random
+marker supplied only in that later input. The pinned Rust reference documents input
+consumption at an item boundary, so acknowledgment may precede visible effect.
+
+Require local flush and native acknowledgment for the captured expectedTurnId, then
+matching root completed terminal and exact final marker. Only after those pass start
+one fixed marker turn on the same thread, require a distinct turn ID and exact answer.
+Wrong marker, missing terminal, RPC error or completion before control are failures;
+no retry, queue/new-turn steering fallback or permission changes.90s active/terminal/
+reuse waits,10s initialization/thread/start/control waits,5s cleanup. Native model/
+usage/cost remain unprojected; do not infer billing from request counts or effort.
+Failure traces and stopped-child stderr remain local under ignored work/live-runs.
+Default/CI suite excludes the paid runner even with opt-in set. Disposable cwd deletion
+avoids following symlinks. Test prompts forbid tools/files/network/delegation, without
+claiming those textual instructions independently enforce every native behavior.
+
+Six synthetic tests/46assertions verify the gate/plans, exact control target/input,
+active partial admission, scoped final marker/new-turn reuse, receipt with wrong answer
+failing without reuse, ack-only timeout, RPC rejection/no retry and early completion
+reported not-exercised. Invented fixture answers are harness evidence only. Both
+runtime disabled entrypoints skip without launch; default suites pass388/8442 each.
+
+
+Targeted JVM native invocation at2026-10-13T03:52Z passed1test/19assertions: thread
+01a13363-7c09-7071-9fa8-4ed470fae2a6; active partial on turn
+01a13363-7e20-7923-bacf-d25a104abdac; steer request3 written/acknowledged/matching,
+root completed/scoped/exact random marker. Reuse completed on the same thread at turn
+01a13363-9662-7b21-90ea-ca9eae2477d6 with the fixed marker. Child closed/stopped, cwd
+empty. Two turn starts/one steering input, no retry. Native model/usage/cost remain
+unprojected/unknown; installed Codex reference0.162.0. This establishes the JVM text
+steer/reuse subset, not BB native controls, interrupt, approvals, queue consumption,
+full parameter effectiveness or descendants. The earlier one-shot Codex failure stays
+unclassified. Last paid batch03:52Z; no unchanged repeat before approximately04:52Z.
+The next new targeted interrupt/reuse probe is separate.

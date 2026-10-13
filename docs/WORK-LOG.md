@@ -1702,7 +1702,7 @@ recall on BB with Claude2.1.296/requested haiku; not generalized persistence/dur
 or JVM native continuation proof. Earlier Codex native failure remains unclassified.
 Docs/source bundle refreshed; commit/push on native-continuation-controls.
 
-## Current checkpoint — October 12, 2026, fifty-fifth checkpoint
+## Completed checkpoint — October 12, 2026, fifty-fifth checkpoint
 
 Continued native controls with a separate opt-in Claude interrupt/settlement/reuse
 probe (at most two turns). Admit interrupt after observed session/root partial text
@@ -1738,16 +1738,60 @@ branch for the next bounded group. Local checks are the merge gate; no Actions u
 Docs/source bundle refreshed, with limits explicit. Keep broader native work ahead of
 unified interface promotion. Current scope adds test harnesses, not a new public facade.
 
+## Current checkpoint — October 12, 2026, fifty-sixth checkpoint
+
+Active branch native-codex-controls, base/main merge3c8fa96 (same tested tree as
+Claude checkpointede11b5); main and both milestone branches saved on private origin.
+Added separate exact-opt-in Codex steer/reuse probe: at most two turn/start requests
+and one steering input. One owned stdio connection, ephemeral read-only/never thread,
+disabled web/multi_agent/low effort, no-edit/tool/network/delegation toy prompts.
+A steering input may cause extra model generation; request counts are not billed-call
+ceilings. Await observed active turn/root partial, then literal random marker supplied
+only in steering input. Require written/acknowledged captured turn, scoped completed
+terminal and exact steered marker before same-thread/distinct-turn marker reuse.
+Early completion fails not-exercised; receipts/wrong answers fail without reuse/retry.
+90s active/terminal/reuse,10s setup/start/control,5s cleanup, local-only diagnostics.
+Shortened generation prompt to800 lines because Rust reference documents input delivery
+at an item boundary. Rust8af7cfb and Elixir5a886b5 clean pinned references inspected;
+Rust contains typed app-server steering, Elixir scan exposes no corresponding path.
+No delegation/Due execution or independent other-provider review claimed.
+
+Six synthetic tests/46assertions cover gate/plans, active target/literal input, effects/
+reuse, wrong answer after ack, ack-only timeout, RPC rejection and early completion.
+Fixture controlled final text/complete-after-ack extensions preserve existing defaults.
+Initial JVM full388/8442 passed; BB full had one EOFException in prior Claude resume
+rejection test: stopped peer may leave empty/truncated input log, but an upper-bound
+assertion tried decoding JSON. Changed only that assertion to count physical records;
+no delivery/parsing guarantee is inferred from such a partial log. Renamed test helper
+that shadowed clojure.core/methods. Final `clojure -Srepro -M:test` and `bb test` each
+**388 tests / 8,442 assertions**, zero failures/errors. Both disabled entrypoints skip.
+Existing JVM nREPL loaded harness/pure disabled gate/prompt with no process reload.
+
+One new targeted JVM native invocation at2026-10-13T03:52Z passed **1test/19assertions**:
+thread01a13363-7c09-7071-9fa8-4ed470fae2a6,
+steered turn01a13363-7e20-7923-bacf-d25a104abdac, request3 written/acknowledged/matching;
+active partial, root completed/scoped/exact random marker; reused turn
+01a13363-9662-7b21-90ea-ca9eae2477d6 completed same-thread/fixed marker. Child closed/
+stopped, cwd empty. Exactly two turn starts plus one steering input; no retry.
+Native model/usage/cost remain unprojected/unknown. Codex installed reference0.162.0.
+This validates this JVM text-steering/reuse subset, not BB native controls, interrupt,
+approvals, queue consumption, full parameter effectiveness or descendants. Earlier
+initial JVM Codex one-shot failure remains unexplained; current success does not fix it.
+Most recent paid03:52Z; no unchanged repeat before approximately04:52Z. New relevant
+transport probes remain separate. Local checks gate; no Actions usage. Docs/ZIP and
+verified checkpoint commit/private push refreshed; keep branch active for next chunk.
+
 ## Next bounded checkpoint
 
-On native-codex-controls, add a separately gated owned app-server steer/reuse probe.
-Use current typed start/steer settings, exact observed thread/turn IDs, no-tool read-only
-input and active partial gate. Check steering acknowledgment separately from matching
-root completion and literal steered-marker effect; then one same-thread marker turn.
-Fixture-test both runtimes before a targeted native run. Early completion/no observed
-effect is not success; no automatic retry. Then native Codex interrupt and experimental
-owned queue consumption with explicit IDs/receipts/start/completion separation. Keep
-permissions, broader effectiveness and descendant cleanup as separate unresolved work.
+Add separately gated Codex interrupt/settlement/reuse probe with at most two turn
+starts. Use observed active root partial and captured exact turnId, await written/
+correlated ack AND matching native interrupted terminal before same-thread/new-turn
+marker reuse. Fixture-test JVM/BB, including ack-only timeout and early completion
+not-exercised, then targeted native run under standing authorization. No tool calls,
+permission/auth rewrite, retry or host-kill fallback masquerading as native interruption.
+Then experimental owned queue consumption: explicit IDs, receipt/list/start/completion
+separate; never infer delivery from queue acknowledgment. Preserve remaining permissions,
+runtime coverage, broader effectiveness and descendant limits before unified promotion.
 
 ## Ordered backlog
 

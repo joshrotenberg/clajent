@@ -41,7 +41,7 @@ def finish_active(status=None):
     if status == "completed":
         emit({"method": "item/completed", "params": {"threadId": tid, "turnId": turn_id,
               "item": {"type": "agentMessage", "id": "answer", "phase": "final_answer",
-                       "text": "Controlled fixture answer"}}})
+                       "text": active.get("text", "Controlled fixture answer")}}})
     emit({"method": "turn/completed", "params": {"threadId": tid,
           "turn": {"id": turn_id, "status": status, "items": []}}})
     active = None
@@ -255,7 +255,7 @@ for line in sys.stdin:
         if case.get("mode") == "terminal-before-ack":
             continue
         if case.get("mode") == "controlled":
-            active = {"threadId": tid, "id": turn_id}
+            active = {"threadId": tid, "id": turn_id, "text": case.get("text", "Controlled fixture answer")}
             for n, request in enumerate(case.get("approvals", [])):
                 params = {"threadId": tid, "turnId": turn_id, "itemId": "command-item",
                           "startedAtMs": 1, "command": None, "approvalId": "callback-id",
@@ -309,6 +309,8 @@ for line in sys.stdin:
             delayed_controls.append({"id": frame["id"], "result": response})
         else:
             emit({"id": frame["id"], "result": response})
+            if case.get("complete_after_ack", False):
+                finish_active()
     elif method == "fixture/complete":
         emit({"id": frame["id"], "result": {}})
         finish_active(frame.get("params", {}).get("status"))

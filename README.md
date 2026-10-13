@@ -395,7 +395,8 @@ check also rejects settlement during encoding. Native rejection or malformed con
 acknowledgment does not fail/restart the turn or invoke host termination. Late replies
 retain the original target identity even after a new turn begins. There is no queue
 fallback. A bounded Babashka Claude interrupt/settlement/reuse probe now passes;
-Codex native controls and broader provider behavior remain separate validation.
+A bounded JVM Codex steer/reuse probe also passes; native interrupt, approvals, queues
+and broader provider behavior remain separate validation.
 
 Explicit internal Codex command approval replies now accept four native decision
 strings for exact observed, active server RPC IDs. Numeric/string identities stay
