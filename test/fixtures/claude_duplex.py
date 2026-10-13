@@ -66,7 +66,11 @@ if config.get("stderr_text"):
     sys.stderr.flush()
 
 if not config.get("omit_init", False):
-    emit({"type": "system", "subtype": "init", "session_id": config.get("session", "synthetic-session")})
+    init = {"type": "system", "subtype": "init", "session_id": config.get("session", "synthetic-session")}
+    for key in ["model", "permissionMode", "claude_code_version"]:
+        if key in config.get("init_metadata", {}):
+            init[key] = config["init_metadata"][key]
+    emit(init)
 emit({"type": "future_event", "extra": {"kept": True}})
 if "--permission-prompt-tool" in sys.argv:
     emit({"type": "control_request", "request_id": "permission-1",
@@ -181,6 +185,9 @@ for line in sys.stdin:
             del result["result"]
         if result["is_error"]:
             result["errors"] = ["synthetic provider failure"]
+        for key in ["usage", "modelUsage", "total_cost_usd"]:
+            if key in case.get("result_metadata", {}):
+                result[key] = case["result_metadata"][key]
         previous_result = result
         emit(result)
         continue

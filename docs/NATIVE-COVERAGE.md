@@ -8,7 +8,7 @@ A receipt or requested setting alone is not a completed root or verified effect.
 | Native behavior | JVM evidence | Babashka evidence | Remaining limit |
 | --- | --- | --- | --- |
 | Basic owned managed turns | Claude sequential + Codex marker passed03:10Z | Later provider control groups verify owned starts; basic group not separately repeated | Full parameter effects remain separate |
-| Claude close/resume token recall | Pending | Passed03:35Z | Immediate toy recall; durability and broad persistence unverified |
+| Claude close/resume token recall | Passed11:03Z | Passed03:35Z | Immediate toy recall; durability and broad persistence unverified |
 | Claude interrupt/settlement/reuse | Pending | Passed03:40Z | No tool interruption or general mid-turn steering proof |
 | Codex steer/exact final effect/reuse | Passed03:52Z | Passed10:32Z | Native input acknowledgment is separate from observed marker effect |
 | Codex interrupt/matching interrupted root/reuse | Passed10:45Z | Passed04:05Z | No descendant/tool termination proof |
@@ -37,9 +37,16 @@ Codex text steer and interrupt now have scoped native evidence on both runtimes.
 reported thread setting, not approval/reviewer execution evidence.
 
 Before promoting the common control contracts, close the core JVM Claude
-continuation/control runtime gaps with separately bounded groups. Experimental queues
+interrupt/control runtime gap with a separately bounded group. Experimental queues
 retain their stated native coverage and version/capability limits. Native approvals,
 complete parameter effects, Claude queue/steer semantics and full descendant containment
 remain explicit capabilities or unsupported boundaries rather than inferred parity.
 The earlier idle-selected queue probe's false listing assumption remains a failure,
 and the initial one-shot Codex failure is still unexplained.
+
+
+Claude immediate close/resume recall now has scoped evidence on both runtimes. JVM11:03Z
+reported init model claude-haiku-5-5 for requested haiku. Native usage/modelUsage/cost
+fields are retained separately; resumed aggregate modelUsage differs from per-result
+usage, so no summing or billing equivalence is claimed. Both distinct child PIDs stopped,
+exact token omitted from second prompt recalled; broader history durability unverified.

@@ -2159,3 +2159,32 @@ projection are not full wire capture or tool/descendant interruption proof. No D
 execution/A-B/independent provider review claimed or native failure relabeled Due finding.
 Private milestone remains open for core Claude JVM gaps; local checks gate merge, prior
 unexplained one-shot/failed idle-selected queue assumptions stay explicit.
+
+
+## JVM Claude close/resume recall and retained success evidence — October 13
+
+Continuation helper now requires root success/exact token/observed identity/stopped
+first child before resume, and matching observed session/distinct positive PIDs for
+aggregate success. Success/failure per-child open/result/close stages, bounded side
+observations, requested settings/prompts, reported init fields and raw terminal usage/
+modelUsage/cost retained. Launch failure, identical reported PIDs and2048-observation
+limit fixtures reject with no retry/extra child; guard plus bounded failure summaries.
+BB7/51 and intermediate full JVM/BB510/10169 passed. Added presence fixture metadata;
+first BB8/56 had1failure Double versus BigDecimal expectation, corrected expected value
+only. Final BB8/56/full JVM/BB **511 tests / 10,174 assertions**, zero failures/errors.
+Python compile/disabled entrypoints/existing JVM nREPL helper/gate/prompt checks pass
+without process reload; Claude2.1.296 read-only version exit0. Ad-hoc inspection regex
+argument corrected without native activity.
+
+JVM native11:03Z1test/21assertions passed: session1bcb0f06-e0ad-4983-9a6a-fcdb824376ef,
+PIDs33596/34027 closed/stopped, exact recall with token omitted from second prompt,
+root successes/index0/event-count2 per child, cwd empty. Two turns/no retry. Raw10records
+ignored claude-continuation-26e76e55-909a-46a3-99f8-344e71be9703.edn. Requested haiku;
+init reports claude-haiku-5-5/dontAsk/version2.1.296. Native usage/modelUsage/total_cost_usd
+fields retained exactly; costs0.00049565 then0.00064546, resumed modelUsage aggregate
+4 input/86 output differs from resumed usage2 input/43 output. No summed cost/counters,
+normalized/effective model or invoice equivalence claim. Native toy history persists,
+no manual auth/history reads/deletion. Managed observation is not full wire capture,
+long-term durability/approval/tool/descendant proof. No Due delegation/comparison/review
+findings claimed. Private milestone stays open for JVM Claude interrupt, local checks
+merge gate and older Codex failures remain explicit.

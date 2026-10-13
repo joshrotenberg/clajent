@@ -2707,7 +2707,7 @@ Private checkpoint push on native-runtime-parity; milestone remains open for cor
 checks. Local checks gate merges, no Actions usage. Earlier native failures unchanged.
 Docs/reference/source bundle refreshed, raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, eighty-first checkpoint
+## Completed checkpoint — October 13, 2026, eighty-first checkpoint
 
 On native-runtime-parity/priorde447a6, hardened the existing Codex interrupt live
 harness with success/failure stage retention, bounded after-control side observations,
@@ -2752,22 +2752,72 @@ explicit. Latest native10:45Z, no unchanged interrupt repeat before about11:45Z;
 steer10:32Z and structured10:20Z retain their own windows. Docs/reference/source bundle
 refreshed, raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, eighty-second checkpoint
+
+On native-runtime-parity/prior88d4fa0, hardened Claude continuation live evidence and
+acceptance. Save success/failure per-child open/result/close stages, requested settings/
+actual prompt, bounded side frames and exposed root init/terminal metadata. Child-index
+is local trace annotation, not a native turn ID. Require root success type/subtype/error
+facts as well as exact token/session ID/cleanup before resume; overall completion also
+requires matching observed session and distinct positive integer child PIDs. Launch
+errors are captured with not-opened cleanup fact, and no resume follows launch, result,
+identity, token, cleanup or observation-limit failure. No retry/fallback/third child.
+2048 guarded observations plus bounded failure/closure summaries,90s root/5s cleanup;
+managed projection is not a full wire recording or descendant/durable-history proof.
+Public/core/process/session APIs and optional Malli unchanged.
+
+Expanded BB7tests/51assertions and intermediate full JVM/BB510/10169 passed stage
+retention, exact session/PIDs, launch failure/no resume, identical reported PID rejection
+and overflow/stopped first child. Added explicit fixture init/result metadata extension
+(defaults unchanged) to distinguish requested-model from reported-model/usage/cost.
+First focused BB8/56 had1failure because expectation used Double0.125 while existing
+strict JSON decoder returns BigDecimal0.125M. Corrected only expected literal; no
+coercion/parser change. Final focused BB8/56 and full JVM/BB each **511 tests / 10,174
+assertions**, zero failures/errors. Python compile/disabled entrypoints/existing JVM
+nREPL narrow helper/gate/prompt-separation assertions pass without process reload.
+Read-only Claude version2.1.296 exit0. One ad-hoc trace inspection passed a string to
+re-find; corrected to a compiled regex without provider activity.
+
+One purposeful authorized JVM native batch at2026-10-13T11:03Z passed1test/21assertions:
+requested/observed session1bcb0f06-e0ad-4983-9a6a-fcdb824376ef on both children,
+PIDs33596/34027, turn-index0/event-count2 each, root successes/exact random token recall.
+Recorded second prompt omits first token; first child closed/stopped before resume;
+both children closed/stopped, cwd empty. Two turns/no retry. Raw10 available records
+local ignored work/live-runs/claude-continuation-26e76e55-909a-46a3-99f8-344e71be9703.edn,
+never stage/upload. Requested haiku; init reports claude-haiku-5-5/dontAsk/2.1.296 on both.
+Raw terminal usage/modelUsage/total_cost_usd retained with exact numeric types. Reported
+cost fields0.00049565 then0.00064546; resumed modelUsage shows aggregate4 input/86 output
+while resumed usage is2 input/43 output. Do not sum counters/costs across resume or claim
+invoice/billing equivalence; effective generation identity/normalized usage remain
+unknown. Native toy history intentionally persists; no manual history/auth reads or
+deletes. This closes immediate JVM recall parity with BB, not broad durability/permissions/
+queue/steer/descendant behavior.
+
+Due caller policy read/direct caller work; no delegation/A-B/independent provider review
+or invented Due finding. Coverage matrix updated. Verified checkpoint/private push on
+native-runtime-parity; milestone remains open for JVM Claude interrupt/settlement/reuse.
+Local checks gate merge, no Actions quota usage. Original idle-selected failure and
+unexplained initial one-shot Codex failure unchanged. Latest native11:03Z, no unchanged
+continuation repeat before about12:03Z; prior native group windows remain separate.
+Docs/reference/source bundle refreshed; raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Close JVM Claude close/resume token-recall parity. Review existing group and improve
-bounded success diagnostics/available per-child evidence where needed; retain requested
-settings separately from exposed native fields and actual observed session IDs/PIDs.
-Fixture-check JVM/BB before one useful gated JVM group: at most two fresh/resumed toy
-turns in distinct owned processes, first completed exact-token/ID/child cleanup required
-before resume. Seed a fresh token only in first input; second input must omit it, then
-require exact recall and same observed session with distinct stopped child PIDs. Existing
-tools[]/dontAsk/safe-mode/strict-MCP/haiku-budget limits,90s per-root/5s cleanup/no retry;
-native toy history intentionally persists, no manual auth/history reads/deletion. Raw
-ignored local evidence/stopped children/cwd checks; standing authorization only runner
-tests/no unrelated delegation. Then JVM Claude interrupt/settlement/reuse parity and
-coherent parity milestone merge, preserving queue/approval/tool/descendant/full-parameter/
-structured-JVM and alternate-input limits before common interface promotion. Keep shared
-API/optional Malli unchanged; do not repeat unchanged paid controls inside their windows.
+Close JVM Claude interrupt/root-error-settlement/same-connection reuse parity. Review
+existing control group, add bounded success/available per-stage evidence and requested
+versus reported fields if needed; keep native control acknowledgment separate from root
+result and safe reuse. Fixture-check JVM/BB first, then one gated JVM native group at most
+two toy turns/one interrupt on one owned connection. Require observed active partial,
+correlated control acknowledgment, matching observed session/root native error result
+before reuse, then completed exact marker on same connection. Claude protocol has no
+Codex-style native interrupted status/expected-turn ID; do not invent one or weaken
+root settlement into receipt-only success. Existing tools[]/dontAsk/safe-mode/strict-MCP/
+haiku/budget/time bounds/no retry/fallback/permission or tool activity test. Stop direct
+child/check empty cwd, raw ignored local evidence; standing authorization only runner
+tests/no unrelated delegation. Then coherent green parity milestone merge with remaining
+experimental queue runtime/full parameter effects/native approvals/descendants/structured-
+JVM/toolOutput limits explicit before common interface work. Preserve shared API and
+optional Malli. No unchanged paid recall repeat inside its window.
 
 ## Ordered backlog
 

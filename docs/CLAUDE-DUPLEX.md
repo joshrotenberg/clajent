@@ -1058,3 +1058,12 @@ alone is not completion; terminal status is preserved rather than relabeled. It 
 not prove tool termination, permission behavior, steering or descendant cleanup. JVM
 native control testing remains separate. Synthetic harnesses exercise ack-only timeout
 blocking reuse and completion-before-control failure without retry.
+
+
+Native immediate close/resume token recall now has scoped JVM and Babashka evidence.
+The live harness retains per-child success/failure stages and requires stopped distinct
+positive PIDs, matching observed session and exact token recall (second prompt omits it).
+Requested model/settings remain separate from reported init and terminal usage/cost
+metadata; resumed aggregate counters must not be added to earlier counters. See
+[native coverage](NATIVE-COVERAGE.md) and [bounded live evidence](LIVE-TESTS.md) for
+remaining JVM interrupt, durability and descendant limits.

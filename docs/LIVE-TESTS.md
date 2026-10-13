@@ -736,3 +736,34 @@ Version0.162.0 exit0 alias warning, no mutation/retry. This closes text interrup
 parity with prior BB group, not tool termination/full descendants/approvals/parameters.
 Latest native10:45Z; no unchanged interrupt repeat before about11:45Z. Earlier steer/
 structured windows and native failures stay separate; next JVM Claude recall/control.
+
+
+## JVM Claude recall counterpart and per-child success traces — October 13
+
+Continuation group now records success and failure with guarded2048 observations plus
+bounded failure/closure summaries. Per-child open/result/close stages and available side
+frames; local child-index is not a native turn ID. Retain requested settings/prompts,
+exposed init fields and raw terminal usage/modelUsage/total_cost_usd separately. Require
+root success/exact token/session/stopped child before resume and matching observed
+session/distinct positive child PIDs for completed aggregate. Launch failure, wrong
+identity/token, cleanup/timeout/recorder limit cannot start resume; no retry/third child.
+Existing90s root/5s cleanup, tools[]/dontAsk/safe-mode/strict-MCP/requested haiku/budget
+and intentional toy persistence limits unchanged. Managed projection is not full wire
+capture or broader history durability proof. Python fixture metadata extension leaves
+prior defaults unchanged. Synthetic8tests/56assertions and full JVM/BB511/10174 pass;
+one focused metadata expectation initially mismatched existing BigDecimal decoding,
+corrected expectation only. Both disabled entrypoints skip; JVM nREPL gate/prompt pass.
+
+One purposeful JVM group at2026-10-13T11:03Z passed1test/21assertions: observed requested
+session1bcb0f06-e0ad-4983-9a6a-fcdb824376ef both times; PIDs33596/34027 stopped/closed,
+root successes/index0/event-count2 each, exact random token recalled with second prompt
+omitting it, empty cwd. Two turns/no retry. Raw10records ignored
+work/live-runs/claude-continuation-26e76e55-909a-46a3-99f8-344e71be9703.edn. Init reports
+claude-haiku-5-5/dontAsk/2.1.296 for requested haiku. Native terminal usage/modelUsage/
+cost fields retained; reported totals0.00049565 and0.00064546, resumed modelUsage
+4 input/86 output versus resumed usage2 input/43 output. These counters have distinct
+reported scopes; do not sum across resume or infer billed invoice/effective identity.
+Native toy history intentionally remains, no manual auth/history reads/deletion. This
+closes immediate JVM recall parity with earlier BB subset, not durable/general persistence,
+tools/permissions/descendants. Latest native11:03Z; no unchanged recall repeat before
+about12:03Z. Next new JVM Claude control counterpart is a separately bounded group.
