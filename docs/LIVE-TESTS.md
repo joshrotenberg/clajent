@@ -886,3 +886,129 @@ wire/tool-disable/MCP/inactivity/descendant/approval/runtime parameter proof. CL
 This is the requested new JVM observation/snapshot counterpart, not unchanged BB repeat:
 prior13:54Z BB batch retains its old diagnostic-path scope. No common live interruption receipt
 probe in this pair. Latest paid batch14:38Z; no unchanged common repeat before about15:38Z.
+
+
+## Separately selected public common interrupt group
+
+```sh
+CLAJENT_LIVE_TESTS=1 bb test:live:common:controls codex
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-common-controls claude
+```
+
+Exactly one explicit `claude` or `codex` argument is required; omitted/both/duplicates reject
+before resource creation. Exact live opt-in applies even to helper entrypoints. This is a
+separate group from the ordinary common one-root-per-provider smoke: one fresh owned connection,
+at most two start attempts and one interrupt attempt, no automatic retry/replacement/steer/queue
+fallback. Counters record local attempts, not a billing ceiling or proof of absent remote effects
+on immediate failure. A fresh random reuse nonce appears only in the second toy prompt.
+
+Common opening/turn snapshots/side polls/interrupt/receipt wait/root wait/closure are the execution
+path. Raw original native signal values are diagnostic evidence only. Require active scoped
+partial and pending root before requesting interrupt; early natural completion fails rather than
+skipping or sending another turn. Written acknowledgment must match the exact active identity
+and raw native request ID. Root settlement must independently match that identity and actual
+native terminal: Codex `interrupted`, Claude root `error_during_execution`/is_error true (opaque
+native cause, no invented interrupted enum). Only then explicit reuse starts; require same owned
+connection/session or thread, distinct observed Codex start/terminal ID or next Claude local
+index, native success and exact trimmed nonce. Receipt alone never starts reuse or proves cause.
+
+Production invocation budgets: initialization/thread creation10s each where applicable; active
+partial90s; control receipt10s; first terminal90s; reuse terminal90s; individual native signal
+waits10s; cleanup5s. Wait expiry fails and closes the direct owned child; closure cannot prove
+remote inactivity/descendant interruption. Available evidence is capped at2048 normal records
+plus at most two failure/closure summaries. Native64 side-buffer limits still apply; trace overflow
+is explicit failure. Raw diagnostics only under ignored work/live-runs; never stage or upload.
+Empty side poll is no observation, not exhaustive wire/terminal proof; owner identifies queue,
+not every raw frame's ancestry. Deferred permission/approval requests or observed tool actions
+fail acceptance; detection cannot undo an action or guarantee universal tool/MCP disablement.
+
+Codex requests ephemeral/read-only/never/reviewer user/low and disabled shell/multi_agent/apps/web
+through the existing common factory. Claude requests haiku (or explicit test model env), tools[],
+dontAsk/safe mode/strict MCP/max budget1 USD/max turns3/no persistence and partial messages.
+Requested controls remain distinct from exposed native init/configuration and actual model,
+usage/cost/authority. Toy native history may still persist; no manual auth/history reads/deletion.
+Raw native result usage/modelUsage/cost can be retained separately without normalization/summing.
+Independent provider review/A-B/delegation is not part of this runner test group. First intended
+new native probe is separately selected BB Codex after green synthetic JVM/BB checks; Claude and
+remaining runtime counterparts are separate bounded work, not silently bundled.
+
+
+## Public common Codex interrupt batch — October 13, 15:30Z
+
+One new separately selected BB Codex batch passed1test/15assertions through public common
+open/start/snapshot/side poll/interrupt/await-control/await-turn/close. Two start attempts yielded
+observed distinct native roots, one interrupt attempt/request3 written and correlated to exact
+active thread/turn/connection; matching native interrupted terminal settled before reuse.
+Reuse completed exact random marker, same owned thread/connection, distinct start-observed and
+terminal ID, stopped direct child exit0/empty cwd. No retry or provider fallback.
+Connectiondee48d08-e2ee-417a-90cc-f83108181d72/PID88523,
+thread01a135e3-15bd-7741-82f6-c79263f94fac,
+interrupted01a135e3-1814-7aa2-831b-85295da6bbac,
+reuse01a135e3-2cb4-7f70-a6cb-58847fa6017f. Reuse snapshotcompleted/result-realized/event-count36,
+command callback counts0/closed tracker; not execution/grant/descendant proof.
+Raw53records ignored common-control-codex-2b562d9d-ff17-4561-becb-1b793a611ecc.edn.
+
+Acceptance action detection covers managed request/control-request frames, tool-use blocks and
+non-text tool items, not every kind of CLI activity. Native user-source sessionStart hook
+started/completed is explicitly observed, duration7ms; hook effects/commands were not investigated
+or inferred.24 MCP startup status notifications are present, not an audit of MCP availability or
+a tool-disable guarantee. No detected tool/request action under this predicate is not global
+inactivity or hook suppression. Detection cannot undo actions. Read-only CLI0.162.0 check exit0
+warned PATH alias creation permission/no mutation/retry. Requested never/user/read-only/ephemeral/
+low/disabled features are retained; creation config/effective generation model/invoice unknown.
+
+One raw thread/tokenUsage/updated notification is scoped to reuse turn: total/last both18335
+(total input18302/cached input14592/cache-write input0/output33/reasoning output0), context
+window258400. Retained as native report only, not normalized accounting: interrupted root usage
+unknown, no summing/reconstruction/free-generation or invoice claim. Common report accounting
+fields remain unknown even though this raw notification is exposed. Claude common receipt and
+JVM Codex common receipt counterparts remain separate. Latest paid batch15:30Z; no unchanged
+common Codex control repeat before16:30Z. Ordinary common root group's14:38Z window remains
+separate; no ordinary-root repeat this interval.
+
+
+## Claude public control diagnostic scope
+
+The next separately selected Claude BB invocation uses the existing group/limits: one owned
+connection, two start attempts/one interrupt attempt, active partial90s/control10s/root90s/
+reuse90s/cleanup5s, no retry/fallback. New diagnostic projection selects only a root init matching
+the actual active observed session and owner connection, never requested/foreign/child identity.
+It retains init model/permissionMode/version and each raw terminal usage/modelUsage/total_cost_usd
+separately; zero, null, missing and empty values remain distinct. Top normalized effective model/
+usage/cost remain unknown. Action-detection scope is explicitly managed-tool-and-request-evidence,
+not native hook/config inactivity. This is report enrichment, not an acceptance relaxation or
+new model/tool/callback capability. The earlier BB Codex group remains1test15assertions; no paid
+repeat for new metadata. The enriched runner adds one scope assertion,16 assertions per selected
+new native invocation. Fixture request detection may occur after interrupt admission; acceptance
+still fails and forbids reuse, without asserting the send can be undone.
+
+
+## Public common Claude interrupt batch — October 13, 15:40Z
+
+One separately selected BB Claude batch passed1test/16assertions, two start attempts and one
+interrupt attempt, no retry. Public path observed active partial/localindex0 and known native
+session/connection; written request51d1e5ae-92c0-41c3-ac94-5333f3b227fc receipt correlated to
+that exact identity. Independent matching root terminal failed/error_during_execution/is_error
+true before same-session/connection next localindex1 native success/exact random-marker reuse.
+Native cause remains opaque EDE diagnostic, not a verified interruption-cause enum. Session
+5fd4ab9f-f353-4d34-9b7a-5c6d2f0d981d/connection9df6dcbb-4699-423f-8974-fb3e993b90e7/PID95396,
+reuse snapshotcompleted/result-realized/event-count19/zero permission callbacks/closed tracker.
+Child stopped/closed exit0, empty cwd. Raw16records ignored
+common-control-claude-7df549c2-7c4a-4e44-ac4b-5e5494678e3b.edn. No tool/request action detected
+under explicit managed-tool-and-request-evidence scope; no global inactivity/MCP/hook/descendant
+or permission-grant proof. Available system subtypes init2/status2/thinking_tokens2, no retained
+hook events; absence of these events is not hook-suppression proof.
+
+Read-only Claude2.1.296 version exit0. Requested haiku/partial/tools[]/dontAsk/safe/strict MCP/
+max turns3/max budget1USD/no persistence retained; matching root init reports claude-haiku-5-5/
+dontAsk/2.1.296 separately. Interrupted terminal usage fields0/modelUsage{}/cost0 despite active
+partial: no free-generation/complete accounting inference. Reuse terminal raw total_cost_usd
+0.00010172, usage2input/47output/cache-read2842/cache-create248; modelUsage reports
+claude-haiku-5-5/canonicalModel/provider firstParty/costBasis list with corresponding raw
+values. No sum/normalization/invoice or unqualified effective-generation identity inference;
+common normalized fields stay unknown, exact per-terminal metadata preserved separately.
+Latest paid batch15:40Z; no unchanged Claude public controls before16:40Z. Codex15:30Z retains
+its53record scope/raw hook/MCP/token notification evidence and no repeat before16:30Z.
+Ordinary common roots14:38Z remain separate. Public common control native evidence is BB on
+both providers; JVM direct-native baseline/synthetic public contracts are distinct from a new
+JVM public-control live counterpart.

@@ -123,6 +123,8 @@ for line in sys.stdin:
                 emit(response)
                 if case.get("mode") == "duplicate":
                     emit(response)
+                if case.get("complete_after_ack", False):
+                    finish_active()
         continue
     if config.get("managed", False) and frame.get("type") == "user":
         cases = config.get("turn_cases", [{}])
