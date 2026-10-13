@@ -174,6 +174,18 @@
                       (contains? #{"untrusted" "application"} (get entry "kind"))
                       (string? (get entry "value")))) x)))
 
+(defn- collaboration-mode? [x]
+  ;; Preserve typed mode intent; native normalization/precedence is server-owned.
+  (and (map? x) (not (record? x)) (= #{"mode" "settings"} (set (keys x)))
+       (contains? #{"plan" "default"} (get x "mode"))
+       (let [settings (get x "settings") model (get settings "model")
+             effort (get settings "reasoning_effort") instructions (get settings "developer_instructions")]
+         (and (map? settings) (not (record? settings)) (contains? settings "model")
+              (every? #{"model" "reasoning_effort" "developer_instructions"} (keys settings))
+              (string? model) (not (str/includes? model "\u0000"))
+              (or (nil? effort) (and (string? effort) (seq effort) (not (str/includes? effort "\u0000"))))
+              (or (nil? instructions) (string? instructions))))))
+
 (defn params
   "Pure text turn/start mapping. Preserve nullable overrides and literal JSON
   outputSchema; native setting effects and schema semantics remain server-owned."
@@ -201,6 +213,7 @@
                                (and (vector? value)
                                     (every? #(and (string? %) (not (str/includes? % "\u0000"))) value)))
                            :responsesapi-client-metadata (or (nil? value) (metadata/client-metadata? value))
+                           :collaboration-mode (or (nil? value) (collaboration-mode? value))
                            :additional-context (or (nil? value) (additional-context? value))
                            :output-schema (data/json-data? value)
                            :sandbox-policy (or (nil? value) (policy/sandbox-policy? value))
@@ -212,6 +225,7 @@
                 (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
               (assoc wire (case key
                             :responsesapi-client-metadata "responsesapiClientMetadata"
+                            :collaboration-mode "collaborationMode"
                             :additional-context "additionalContext"
                             :client-user-message-id "clientUserMessageId"
                             :turn-trigger "turnTrigger"

@@ -776,16 +776,15 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers seventeen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+covers eighteen optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
 serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
 disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId, turnTrigger and
-additionalContext and responsesapiClientMetadata. threadId/input remain owned
-by the managed text API. The eight
+additionalContext, responsesapiClientMetadata and collaborationMode. threadId/input
+remain owned by the managed text API. The seven
 remaining native fields are rejected locally until their separate contracts are added:
 
 | Native fields | Required contract work |
 |---|---|
-| collaborationMode | experimental typed mode/settings and precedence over other settings |
 | environments | typed environment selection; omitted, empty and nonempty behavior differ |
 | parentTurnId, rootTurnId | attribution/lineage ownership for delegated work; no fabricated ancestry |
 | toolOutput | a different input path, conflicts with nonempty text input; separate operation |
@@ -960,3 +959,48 @@ reserved plus2specialized exclusions, literal/config-limit separation, exact nes
 no local flattening, current/legacy reuse/empty/null/omission, oversize lease/RPC release/
 reuse and responsive encoding-close/no-write/stopped child. No paid/native metadata-
 effect probe, reviewer or Guardian execution; core/public/thread/Malli unchanged.
+
+
+## Typed collaboration mode
+
+Nullable `:collaboration-mode` maps to collaborationMode as a plain object with
+exact mode/settings fields. mode is plan/default. settings is a plain object with
+required model (NUL-free string, including empty string), optional reasoning_effort
+(nil or nonempty NUL-free model-advertised string), and optional developer_instructions
+(nil or literal JSON string, including empty/escaped NUL/newline content). Nested
+names use native snake_case; no aliases, keyword coercion or field rewriting.
+
+```clojure
+(codex-turn/start! conn created-thread "Literal prompt"
+                  {:collaboration-mode
+                   {"mode" "plan"
+                    "settings" {"model" "requested-model"
+                                "reasoning_effort" "low"
+                                "developer_instructions" nil}}})
+```
+
+Absent option is omitted and nil emits null. Preserve omitted optional settings,
+explicit null and empty strings exactly. Wrong types, records, required-field absence,
+unknown modes/keys and malformed nested values fail before lease/RPC/worker admission.
+The closed shape is a client-supported subset, not a universal native extension ban.
+Top-level model/effort may coexist and stay unchanged in the request. The0.162.0 schema
+says collaboration mode takes precedence over model/effort/developer instructions;
+the wrapper does not simulate that precedence, inject prompt text or infer adoption.
+
+The release-tag handler's normalize_collaboration_mode fills omitted/null developer
+instructions only when it finds a nonempty built-in preset. Explicit empty strings
+are not replaced by that normalizer. Native world-state instruction resolution can
+also select model-catalog instructions; empty/custom input does not prove which
+instructions reach the model. Native sticky setting intent and defaults are separate
+from exact local wire presence. Mode selection grants no local permission/delegation
+authority and does not alter owned thread/turn/control checks or separate steer/queue
+APIs. The mapping never starts auxiliary workers.
+
+Pinned Rust8af7cfb uses TurnStartParams generic extras; Elixir5a886b5 --model is a
+separate exec transport option without an app-server collaboration counterpart.
+References unchanged. JVM/BB fixtures verify exact plan/default/empty/null/omission,
+future efforts/literal instructions, malformed pre-admission rejection, real combined
+wire with different top-level versus mode model/effort, legacy reuse/unchanged root
+input/no injected defaults, oversize lease/RPC release/reuse and responsive encoding-
+close/no-write/stopped child. No paid/native mode-effect/model/tool/delegation test;
+core/public/thread/Malli unchanged.

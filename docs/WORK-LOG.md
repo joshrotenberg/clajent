@@ -2359,7 +2359,7 @@ limitations unchanged; Actions quota exhausted/local checks remain merge gate.
 Verified checkpoint/private push on native-turn-options; no main merge/milestone open.
 Docs/validation/reference/source ZIP refreshed with ignored raw traces excluded.
 
-## Current checkpoint — October 13, 2026, seventy-second checkpoint
+## Completed checkpoint — October 13, 2026, seventy-second checkpoint
 
 On native-turn-options/prioraf5b3d3, added nullable :responsesapi-client-metadata ->
 responsesapiClientMetadata plain string-map mapping with shared internal.codex-metadata.
@@ -2395,21 +2395,56 @@ Prior native runtime/parameter/approval/descendant/failure limits unchanged.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed, raw traces/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, seventy-third checkpoint
+
+On native-turn-options/priorb061265, added nullable :collaboration-mode mapping of
+supported exact mode/settings JSON object. plan/default modes; required settings.model
+NUL-free string including empty, optional nullable model-advertised nonempty reasoning_effort,
+optional nullable literal developer_instructions string. Preserve absent/null/empty/
+future effort/JSON instruction literals without coercion/defaults/prompt injection.
+Reject records/missing/unknown/malformed fields before admission as client subset, not
+universal upstream extension ban. Both top-level model/effort and nested settings remain
+exact in wire; native precedence/normalization not simulated. Audit18optional/2owned/
+7pending out of27. Core/public/thread/Malli and separate steer/queue unchanged.
+
+Read0.162.0 schema/normalize_collaboration_mode and fetched public release-tag core
+world-state collaboration source into ignored scratch. Handler fills absent/null
+instructions when a nonempty built-in preset exists; explicit empty is not filled by
+that normalizer. Core may select model-catalog instructions; no claim that explicit
+empty/custom instruction determines final native prompt. Schema's mode precedence is
+native setting intent, not observed adoption/delegation authority. Rust8af7cfb generic
+extras/Elixir5a886b5 --model boundary inspected, reference repos unchanged. Due caller
+policy read; direct caller review/no delegation/A-B/independent provider review/Due
+finding claimed. No paid/model/tool/native mode probe; latest batch remains05:27Z.
+
+Five focused BBtests/76assertions pass: typed plan/default/string/null/presence domains,
+malformed pre-admission values/aliases, actual combined/current+legacy wire/distinct
+model-effort fields/unchanged prompt/no optional instruction injection, oversize/no-write/
+lease+RPC release/reuse and responsive encoding-close/no-write/stopped child. Existing
+JVM nREPL narrow turn refresh/pure nested null+top-model mapping assertions passed
+without process reload. Full JVM/BB each **470 tests / 9,656 assertions**, zero failures/
+errors. No observed failures. Prior native/runtime/
+parameter/approval/descendant/failure limitations remain explicit.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed with raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Add nullable :collaboration-mode -> collaborationMode supported typed mode/settings
-object. Inspect version-aligned normalization/precedence before implementation. Modes
-plan/default; settings requires model string and optionally nullable reasoning_effort
-(model-advertised nonempty string) and developer_instructions string. Preserve absent/
-null/empty/exact supported fields, JSON literals and no local defaults/coercion. Native
-mode takes precedence over model/effort/developer instructions; null developer instructions
-means built-in mode instructions per schema. Do not simulate prompt injection/precedence,
-claim mode adoption or delegation authority, or alter owned turn/control contracts.
-Reject records/unknown/malformed fields as local supported subset, not universal upstream
-extension ban. Fixture-test nested wire/domain/pre-admission/current+legacy reuse/frame-
-close guards JVM/BB. Core/public/thread/Malli unchanged; no paid mapping probe. Remaining
-environment/lineage/toolOutput/program/deprecated contracts and later locally validated
-native structured-answer probe remain separate work.
+Add nullable :environments vector of supported plain TurnEnvironmentParams objects,
+reading version-aligned resolve_turn_environment_requests/environment-path schema and
+handler before constraints. Required environmentId/cwd strings; optional nullable
+runtimeWorkspaceRoots vector uses environment-native LegacyAppPathString, not necessarily
+local absolute-root shape. Preserve exact values/array order/null/[]/absence/optional
+nested roots without local lookup/path resolution/normalization/default insertion or
+access adoption claims. Inspect native duplicate/unknown-ID/path handling before
+inventing conflicts. Native omission uses sticky environments, [] disables access for
+this turn, first nonempty entry selects current environment; explicit environment roots
+own their selection and top-level runtimeWorkspaceRoots are compatibility input.
+Fixture-test supported domains/exact nested wire/current+legacy/pre-admission/frame-close
+checks JVM/BB. Keep core/public/thread/Malli unchanged; no paid pure mapping probe.
+Lineage/toolOutput/program/deprecated contracts and later gated locally validated
+structured-answer native probe remain separate work.
 
 ## Ordered backlog
 

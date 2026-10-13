@@ -1980,3 +1980,19 @@ metadata/reviewer/Guardian test; latest native remains05:27Z. Native configurati
 execution setting precedence is source evidence, not observed adoption; managed frames
 are not HTTP/ws capture.17optional/2owned/8pending fields; earlier limitations unchanged.
 Direct caller review only; no independent provider review or Due finding claim.
+
+
+## Managed collaboration mode — checkpoint73
+
+Inspected0.162.0 schema/handler normalization/core world-state collaboration instructions
+and pinned wrapper boundaries. Nullable exact typed mode/settings request, supported
+plan/default, required model, optional nullable effort/instructions; native defaults/
+precedence/catalog overrides remain server-owned. Five focused BBtests/76assertions pass
+supported domain/presence, malformed pre-admission errors, real combined/current+legacy
+wire/different top-level model-effort/unchanged root prompt/no instruction injection,
+oversize release+reuse and encoding-close/no-write/stopped child. Existing JVM nREPL
+narrow turn refresh/pure nested-null+top-model assertions pass without process reload.
+Full JVM/BB each **470 tests / 9,656 assertions**, zero failures/errors.
+No failures/paid/native mode/model/tool/delegation probe, latest
+native05:27Z.18optional/2owned/7pending native fields; earlier limits/failures unchanged.
+Direct caller review only; independent provider review/Due finding unclaimed.
