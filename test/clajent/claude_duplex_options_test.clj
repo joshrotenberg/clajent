@@ -1528,7 +1528,12 @@
         (is (false? (:alive? closed)))
         (is (false? (fixture/fixture-alive? cwd)))
         ;; Mismatch inspection follows admission: do not promise no delivery.
-        (is (<= (count (if (.exists (io/file cwd "seen.jsonl")) (turns/seen cwd) [])) 1))))))
+        ;; Rejection can kill the peer before its input log finishes a JSON record.
+        ;; Count physical records; this assertion checks no second delivery attempt.
+        (is (<= (if (.exists (io/file cwd "seen.jsonl"))
+                  (with-open [reader (io/reader (io/file cwd "seen.jsonl"))]
+                    (count (line-seq reader)))
+                  0) 1))))))
 
 (deftest fresh-target-retains-provider-failure-and-existing-changed-init-precedence
   (with-options [conn cwd {"managed" true "session" fresh-id
@@ -1610,4 +1615,8 @@
           (is (= (get settings "session") (get-in r [:error :observed-session-id])))
           (is (nil? (:session r))))
         (is (= :invalid-input (:kind (peer/cause #(turn/start! conn "no fallback")))))
-        (is (<= (count (if (.exists (io/file cwd "seen.jsonl")) (turns/seen cwd) [])) 1))))))
+        ;; The stopped peer can leave an empty or incomplete JSON record here too.
+        (is (<= (if (.exists (io/file cwd "seen.jsonl"))
+                  (with-open [reader (io/reader (io/file cwd "seen.jsonl"))]
+                    (count (line-seq reader)))
+                  0) 1))))))

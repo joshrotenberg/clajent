@@ -200,3 +200,103 @@ permissions, steer/queue behavior or JVM native controls. Default suites each382
 pass. Four total model turns this work batch (recall2/control2), no retries. Most recent
 paid batch03:40Z; avoid unchanged repeat before approximately04:40Z. Next new targeted
 Codex steer/reuse group remains separate, followed by interrupt/owned queue consumption.
+
+
+## Codex native steer/reuse group
+
+```sh
+# Separate group; no binary/auth/network probe without exact opt-in:
+clojure -Srepro -M:live-codex-steer
+bb test:live:codex:steer
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-codex-steer
+```
+
+At most two turn/start requests and one turn/steer input on one owned stdio endpoint.
+A steering input can cause additional model generation within that turn; the request
+count is not a guaranteed billed-call ceiling. Start one ephemeral read-only/never
+thread with disabled web/multi_agent and low effort, using existing authentication.
+Wait for started acknowledgment, observed active turn ID and root partial text with
+pending result. Ask for a bounded800-line counting answer; steer with a fresh random
+marker supplied only in that later input. The pinned Rust reference documents input
+consumption at an item boundary, so acknowledgment may precede visible effect.
+
+Require local flush and native acknowledgment for the captured expectedTurnId, then
+matching root completed terminal and exact final marker. Only after those pass start
+one fixed marker turn on the same thread, require a distinct turn ID and exact answer.
+Wrong marker, missing terminal, RPC error or completion before control are failures;
+no retry, queue/new-turn steering fallback or permission changes.90s active/terminal/
+reuse waits,10s initialization/thread/start/control waits,5s cleanup. Native model/
+usage/cost remain unprojected; do not infer billing from request counts or effort.
+Failure traces and stopped-child stderr remain local under ignored work/live-runs.
+Default/CI suite excludes the paid runner even with opt-in set. Disposable cwd deletion
+avoids following symlinks. Test prompts forbid tools/files/network/delegation, without
+claiming those textual instructions independently enforce every native behavior.
+
+Six synthetic tests/46assertions verify the gate/plans, exact control target/input,
+active partial admission, scoped final marker/new-turn reuse, receipt with wrong answer
+failing without reuse, ack-only timeout, RPC rejection/no retry and early completion
+reported not-exercised. Invented fixture answers are harness evidence only. Both
+runtime disabled entrypoints skip without launch; default suites pass388/8442 each.
+
+
+Targeted JVM native invocation at2026-10-13T03:52Z passed1test/19assertions: thread
+01a13363-7c09-7071-9fa8-4ed470fae2a6; active partial on turn
+01a13363-7e20-7923-bacf-d25a104abdac; steer request3 written/acknowledged/matching,
+root completed/scoped/exact random marker. Reuse completed on the same thread at turn
+01a13363-9662-7b21-90ea-ca9eae2477d6 with the fixed marker. Child closed/stopped, cwd
+empty. Two turn starts/one steering input, no retry. Native model/usage/cost remain
+unprojected/unknown; installed Codex reference0.162.0. This establishes the JVM text
+steer/reuse subset, not BB native controls, interrupt, approvals, queue consumption,
+full parameter effectiveness or descendants. The earlier one-shot Codex failure stays
+unclassified. Last paid batch03:52Z; no unchanged repeat before approximately04:52Z.
+The next new targeted interrupt/reuse probe is separate.
+
+
+## Codex native interrupt/settlement/reuse group
+
+```sh
+# Separate exact-opt-in group; disabled entrypoints do not launch a child:
+clojure -Srepro -M:live-codex-interrupt
+bb test:live:codex:interrupt
+CLAJENT_LIVE_TESTS=1 bb test:live:codex:interrupt
+```
+
+At most two turn/start requests on one owned ephemeral read-only/never thread.
+Reuse the bounded800-line no-tool counting input and active partial gate from the
+Codex steering harness. After started acknowledgment, require observed active root
+partial text and pending result, then send typed turn/interrupt with captured threadId/
+turnId. Check local written and correlated RPC acknowledgment separately from the
+matching root native interrupted terminal. The interrupt response does not echo a
+turn ID; correlation retains the captured target. Require projected interrupted AND
+native status interrupted before one same-thread/distinct-turn exact marker turn.
+A completed/failed terminal after acknowledgment fails this probe without reuse;
+it is never relabeled interrupted. Early completion fails not-exercised, no retry.
+
+90s active/terminal/reuse waits,10s setup/start/control,5s cleanup. Existing auth,
+disabled web/multi_agent/low effort, no file/network/tool/delegation toy inputs,
+no persistent daemon discovery or host-kill fallback presented as native interruption.
+Final owned-child close is cleanup even on failure. Failed probes retain original
+settled result when available, active snapshot and stopped-child stderr locally under
+ignored work/live-runs. Native model/usage/cost remain unprojected/unknown. Neither
+acknowledgment nor a text interruption proves tool termination or descendant cleanup.
+The group is absent from default/CI tests even when the opt-in flag is set.
+
+Seven synthetic tests/56assertions verify exact gating, active target/wire, interrupted
+terminal with reuse, completed/failed false-positive rejection, ack-only timeout,
+RPC rejection/no fallback, early completion with preserved original result, wrong
+reuse marker and owned-child cleanup. Both runtime disabled entrypoints skip; default
+JVM/BB suites pass395/8498 each. Fixture forced-terminal-status extension preserves
+prior defaults; shared harness waits have no new production API or fallback behavior.
+
+
+Targeted Babashka native invocation at2026-10-13T04:05Z passed1test/18assertions:
+thread01a1336f-4423-76c1-99c3-100aabd5cb1e, active partial on turn
+01a1336f-4659-70f0-8ca1-fc04f75a327c, control request3 written/acknowledged/captured
+target matched. Matching root projected/native interrupted terminal arrived. Same-thread
+new turn01a1336f-52c3-7270-84b0-4a88c68963c4 completed with the exact marker. Child
+closed/stopped, cwd empty; two turn starts, no retry. Model/usage/cost unprojected/unknown;
+installed Codex reference0.162.0. This establishes that BB text interrupt/reuse subset;
+JVM native interrupt, BB native steering, tool termination, approvals, queues and
+runtime/parameter completeness remain separate. Earlier initial one-shot Codex failure
+is still unexplained. Last paid batch04:05Z; no unchanged repeat before approximately
+05:05Z. Next new targeted owned queue-consumption group remains separately bounded.

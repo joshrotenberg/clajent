@@ -1563,3 +1563,59 @@ controls. Earlier Codex one-shot failure still unknown. Caller direct validation
 no Due/delegated/other-provider review claimed; four Claude turns this batch, no retry.
 Commit/push Claude continuation/control checkpoint and merge coherent green milestone
 into main; new native-codex-controls branch, local tests gate/no Actions usage.
+
+
+## JVM Codex native steer and reuse — October 12, 2026
+
+Separate exact-opt-in group: two turn starts/one steer input on owned ephemeral
+read-only/never thread, disabled web/multi_agent and low effort. Observe pending active
+turn/root partial, steer with fresh marker absent from original prompt, require captured
+turn acknowledgment plus scoped completed final marker before same-thread/distinct-turn
+reuse. The Rust reference documents delivery at an item boundary; counting limited to
+800 lines. Request counts do not guarantee billing limits. Elixir pinned source lacks
+a corresponding steer path. No delegation/Due execution/other-provider review claimed.
+
+Six synthetic tests/46assertions cover false-success/timeout/rejection/early completion
+and no retry/fallback. Shared peer extensions preserve existing default behavior.
+Initial JVM388/8442 passed; BB had one EOFException in older Claude rejection test:
+peer stopped before input-log JSON completed. Final diff inspection found the first edit matched the analogous fresh-ID assertion,
+leaving resume unchanged; corrected both upper-bound checks to count physical records
+without parsing incomplete JSON. No production behavior changed.
+Renamed helper shadowing clojure.core/methods. Final JVM/BB each
+**388 tests / 8,442 assertions**, zero failures/errors. Disabled entrypoints skip on both;
+existing JVM nREPL source load/disabled gate/prompt verified without process reload.
+
+Targeted JVM03:52Z passed1test/19assertions: active partial, written/matching steer ack,
+scoped completed exact random marker, same-thread/new-turn fixed marker, child stopped,
+cwd empty. LIVE-TESTS.md records curated IDs/settings. Two turn starts plus one steering
+input, no retry, model/usage/cost unprojected/unknown. This native subset leaves BB
+control parity, interrupt/approvals/queues/descendants unverified. Prior one-shot Codex
+failure remains unexplained. Docs/source bundle and checkpoint on native-codex-controls
+(base/main3c8fa96) saved to private origin; no Actions usage or premature unified facade.
+
+
+## Babashka Codex native interruption and reuse — October 12, 2026
+
+Separate gated two-turn-start probe captures observed active partial/thread/turn ID,
+checks local write and correlated RPC ack separately, requires matching root native
+and projected interrupted terminal before same-thread/distinct-turn marker reuse.
+A completed/failed terminal after ack fails without reuse; early completion is
+not-exercised, preserving its original settled result in local failure diagnostics.
+No retry/queue/start fallback or host cleanup relabeled native interruption. Shared
+bounded Codex harness waits/prompt do not change the public or production interface.
+
+Seven new synthetic tests/56assertions cover those boundaries and wrong reuse marker.
+Fixture terminal_status override preserves defaults. Focused BB13/102 passed; final
+JVM/BB each **395 tests / 8,498 assertions**, zero failures/errors. Both disabled
+entrypoints skip; existing JVM nREPL load/disabled gate passed without process reload.
+No observed failures this chunk, prior fixture log-race correction remains green.
+Caller direct reference/implementation review, no Due/delegated/other-provider review.
+
+New targeted BB native04:05Z passed1test/18assertions, two turn starts/no retry: active
+partial, written/correlated ack/captured target, matching root interrupted terminal,
+same-thread/new-turn exact marker completion, stopped child/empty cwd. LIVE-TESTS.md
+records IDs/settings. Native model/usage/cost unknown. Evidence is limited to BB text
+interrupt/reuse; JVM interrupt, BB steer, approvals, queue consumption, full settings
+and descendant cleanup remain separate. Earlier Codex failure remains unexplained.
+Commit/private push and local-green Codex controls milestone merge/main push, followed
+by native-codex-queues branch; merge tree matches tested tree, no Actions usage.
