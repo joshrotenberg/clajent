@@ -1,0 +1,128 @@
+# Opt-in native integration checks
+
+The user granted standing authorization on October 12, 2026 for testing both Claude
+and Codex runners, including periodic paid provider calls. This supersedes the earlier
+three-call limit for testing. It does not authorize unrelated model delegation or
+unbounded runs. Use existing authentication; retain requested and observed settings
+as separate evidence. Do not automatically retry failures or switch models/providers.
+
+GitHub Actions hours are exhausted for the month. Local JVM/Babashka synthetic checks
+are the merge gate; an Actions quota failure is separate from a local test failure.
+No Actions workflow is configured in this repository. Avoid automatic paid CI checks.
+
+```sh
+# Disabled by default; no binary/auth/network probe occurs without exact opt-in.
+clojure -Srepro -M:live
+bb test:live
+
+# Two fresh paid turns per invocation, one for each provider:
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live
+CLAJENT_LIVE_TESTS=1 bb test:live
+
+# A deliberate single-provider diagnostic check (one call):
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live codex
+CLAJENT_LIVE_TESTS=1 bb test:live claude
+```
+
+Only the exact environment value `1` enables the runner and direct helper. The default
+synthetic suite never includes the live test runner, even when the flag is set.
+It tests the gate and validates the smoke plans without provider execution.
+
+The initial group exercises Claude print and Codex exec through core/start!, so it
+checks the native adapters plus common result, callback and process projection.
+Each fresh turn asks for one fixed structured marker in a disposable empty cwd;
+assert completed status, exact decoded marker, observed session, exit0, observed
+events, stopped child and no cwd files. Results print curated evidence only, without
+raw prompts/events/stderr/auth. Failed native results retain diagnostics under ignored
+work/live-runs for local investigation; never stage or upload these raw files. Cleanup
+deletes fixture symlinks without following them into other directories. A failed assertion remains a failure, not a skip.
+
+Each turn has 90s host timeout and bounded cleanup, no automatic retry or continuation.
+Claude uses tools[], dontAsk, safe-mode, strict MCP selection, three native turns,
+no session persistence and requested 1 USD budget; model defaults to haiku for this
+smoke only. Native budget is not a guaranteed hard billing ceiling. Codex requests
+read-only sandbox, never approval, ephemeral mode, disabled web search/multi-agent
+and low effort. The synthetic prompt asks for no tools, file access or delegation.
+The harness does not enforce all native policy/model behavior. Optional explicit
+model overrides: CLAJENT_LIVE_CLAUDE_MODEL / CLAJENT_LIVE_CODEX_MODEL. Do not set bare
+mode or rewrite authentication for these probes.
+
+## Cadence and evidence
+
+Use the existing 15-minute heartbeat to run this two-turn group approximately hourly
+when useful, alternating JVM and Babashka; also run a bounded relevant group after
+transport/lifecycle changes or before a milestone merge. Record the last batch time,
+runtime, count, actual outcomes and limits in WORK-LOG/VALIDATION so each interval does
+not repeat paid work. First establishment may run both runtimes (four total calls).
+Do not run unchanged paid tests every 15 minutes. A timeout/error ends that attempt;
+investigate before a later deliberate test. The standing authorization remains valid.
+
+The separate managed group below exercises basic duplex/app-server turns. Interrupt,
+steer, permissions and queue consumption still need bounded groups with exact IDs
+and separate acknowledgment/terminal assertions. Descendant cleanup is unverified.
+
+
+## First established batch — October 12, 2026, 19:43 PDT
+
+Installed versions: Claude2.1.296, Codex0.162.0. Five total fresh calls:
+
+| Runtime/provider | Outcome | Observed duration |
+| --- | --- | --- |
+| JVM Claude print | Completed; all seven checks passed | 2,618 ms |
+| JVM Codex exec, initial | Provider exit1; three assertions failed | 5,176 ms |
+| Babashka Claude print | Completed; all seven checks passed | 2,374 ms |
+| Babashka Codex exec | Completed; all seven checks passed | 6,246 ms |
+| JVM Codex exec, deliberate diagnostic rerun | Completed; all seven checks passed | 6,451 ms |
+
+Every call stopped its child and left the cwd empty. Initial JVM Codex failure cause
+is unknown: the first harness projection omitted diagnostics. Subsequent harness
+now retains failures locally, but the original evidence cannot be reconstructed.
+This is an unresolved intermittent native failure, not proof of a fixed defect or
+runtime incompatibility. No automatic retry. Last batch reference:2026-10-13T02:43Z;
+next unchanged periodic batch should be no earlier than approximately03:43Z.
+Claude reported0.000698 and0.00013446USD; Codex cost was unavailable. Token counters
+are provider-native observations, not comparable billing units. These are one-shot
+checks; managed duplex/app-server controls remain unverified live.
+
+
+## Managed group — October 12, 2026, 20:10 PDT
+
+```sh
+# Disabled unless exact opt-in, separate from the one-shot group:
+clojure -Srepro -M:live-managed
+bb test:live:managed
+
+# At most three model turns: two Claude sequential turns, one Codex turn:
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-managed
+CLAJENT_LIVE_TESTS=1 bb test:live:managed
+```
+
+Optional single-provider argument works here too: claude selects two turns, codex
+selects one. Helpers enforce the same gate. No group is included in default/CI tests.
+Each turn has90s wait; Codex initialize/thread creation each have10s wait. Wait expiry
+closes the owned connection and retains ignored local diagnostics, never retries or
+retargets. Side observations are drained while awaiting root completion. Cleanup is
+explicit and fixture deletion does not follow symlinks. Provider launch choices
+preserve the same no-edit/auth policy as one-shot smoke; Claude requests a random
+fresh UUID and Codex uses an explicit owned stdio endpoint, not daemon discovery.
+
+JVM native group passed **2 tests / 29 assertions**, three completed model turns.
+Claude observed requested session2fc73067-6460-4691-845e-1834ec4c89ad on indices0/1,
+exact marker both times and event-count2 per root. Codex initialize/thread creation
+and start acknowledgment passed; observed thread01a1333a-2540-7232-8b47-f511d758e307,
+turn01a1333a-27d8-7372-b7d7-3ce249f64bf6, final marker and scoped event-count15.
+Both children stopped with closed-phase closed, fixture directories empty. Usage/cost
+remain unprojected/unknown for this managed API; no inferred billing equivalence.
+
+Synthetic harness passed3tests/22assertions on both runtimes (full suite coverage),
+including wait expiry/child cleanup/local diagnostic retention. Initial added timeout
+test missed io alias; corrected test import. Initial REPL source load saw stale live
+helper namespace missing delete-tree!; reloaded both helper files, pure gate/plans
+then passed. No process namespace reset or provider call in REPL.
+
+These observations establish this JVM basic managed turn/identity/sequential/cleanup
+subset. Managed Babashka native execution, interrupt/steer/approval/queue consumption,
+full parameter effectiveness and descendant cleanup remain separate validation.
+The earlier one-shot Codex failure is still unclassified; current success does not
+explain or prove it fixed. Most recent paid batch reference2026-10-13T03:10Z. Avoid
+unchanged periodic calls until approximately04:10Z; alternate runtime when useful.

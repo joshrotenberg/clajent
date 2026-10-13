@@ -32,6 +32,11 @@
     (locking (:lock conn)
       (when-let [known (:id @(:session-state conn))]
         (when-not (= known id) (fail! :session-changed)))
+      (when-let [requested (:requested-session-id conn)]
+        (when-not (.equalsIgnoreCase ^String requested ^String id)
+          (throw (ex-info "Observed Claude session does not match requested fresh ID"
+                          (assoc (issue :protocol :session-mismatch)
+                                 :expected-session-id requested :observed-session-id id)))))
       (swap! (:session-state conn) assoc :id id)
       (swap! (:state turn) assoc :session-id id))
     (deliver (:session turn) (session-ref conn))))

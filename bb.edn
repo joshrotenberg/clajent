@@ -3,6 +3,14 @@
  :tasks
  {test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
+  test:live:managed {:doc "Opt-in owned duplex/app-server smoke: at most three paid turns."
+                     :task (apply (requiring-resolve 'clajent.managed-live-test-runner/-main) *command-line-args*)}
+  test:live {:doc "Opt-in live smoke; CLAJENT_LIVE_TESTS=1 runs two paid provider turns."
+             :task (apply (requiring-resolve 'clajent.live-test-runner/-main) *command-line-args*)}
+  contracts:test {:doc "Run the optional Malli pilot; never launches a provider."
+                  :task (do ((requiring-resolve 'babashka.deps/add-deps)
+                             '{:deps {metosin/malli {:mvn/version "0.20.1"}}})
+                            (apply (requiring-resolve 'clajent.malli-example-test/-main) *command-line-args*))}
   review:context {:doc "Save deterministic EDN: REPO BASE REV FOCUS CONTEXT.edn (read-only Git)."
                   :task ((requiring-resolve 'clajent.toolbox/task!) "context" *command-line-args*)}
   review:plans {:doc "Inspect both provider plans without launch: CONTEXT.edn CWD PLANS.edn."

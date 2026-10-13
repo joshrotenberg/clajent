@@ -1,0 +1,73 @@
+# Data contract direction
+
+Decision: pilot Malli for shared request/result/event data schemas in the upcoming
+unified interface. Keep Spec-compatible work checkers. The pilot is optional; core
+runner dependencies and current validation/error contracts remain unchanged.
+
+Malli provides schemas as data, closed maps, reusable validators/explainers and JSON
+Schema transformation, with Babashka support. These match the project's need for
+inspectable contracts and structured output. [Pinned Malli documentation](https://github.com/metosin/malli/blob/0.20.1/README.md).
+Spec already fits the nil-pass work-checker contract and can support targeted function
+argument instrumentation during development. Instrumentation is not full return/state
+validation. [Official Spec guide](https://clojure.org/guides/spec).
+
+## Placement and boundaries
+
+- Common request, session reference, result, event and error shapes: central Malli
+  schemas when the interactive public API is designed. Keep owned outer maps closed;
+  preserve raw native extension data inside designated open fields.
+- Work definitions: accept ordinary checker functions. Existing Spec explain-data
+  checkers remain supported. The optional Malli example converts explanations to
+  plain problem data, removing runtime schema objects and original values.
+- Provider parameters: retain existing typed descriptors, exact key/presence rules,
+  cross-field conflicts and native ownership validation. Migrate shape rules only
+  when it removes duplication without changing behavior or diagnostics.
+- Protocol/lifecycle: retain explicit identity, correlation, admission, queue bounds,
+  resource limits and state-transition checks. A schema-valid map is not permission,
+  native acceptance, delivery or completion evidence.
+- Structured model output: generate JSON Schema only from a tested compatible subset,
+  then validate decoded output locally with the corresponding checker. JSON Schema
+  conversion does not encode arbitrary predicates or prove provider compliance.
+- Function instrumentation: optional development/test use; no automatic global Var
+  wrapping or instrumentation of existing live handles.
+
+Validation must preserve absence versus nil, false versus omission and exact native
+string/number identity. Do not coerce malformed input, insert defaults or silently
+strip unknown fields at these boundaries. Local input errors retain current indexed
+paths/kinds. Future output contract failures must remain distinct from native execution
+failure. Preserve bounded diagnostics and avoid retaining sensitive original values.
+
+## Optional proof of fit
+
+`examples/clajent/malli_example.clj` pins Malli 0.20.1 through the optional JVM
+`:contracts` alias / Babashka task. It defines closed input/output shapes, compiles
+an explainer once, adapts errors to the existing nil-pass checker contract and converts
+generated JSON Schema to the string-keyed data expected by Clajent. It is an example,
+not the final unified request schema or a general JSON Schema validator.
+
+```clojure
+(def Input [:map {:closed true} [:revision :string]])
+(def Output [:map {:closed true} ["revision" :string] ["answer" :string]])
+```
+
+Run without a provider:
+
+```sh
+clojure -Srepro -M:contracts
+bb contracts:test
+```
+
+Both runtimes passed two tests / 21 assertions for valid input/output, generated
+required/closed properties, missing/nil/unknown-key rejection, plain explanations
+and skipped checking of failed execution. Existing Spec tests continue in the default
+suite. Optional tests are separate and must not be counted as core suite assertions.
+The pin is a verified pilot version, not a claim about the latest release.
+
+## Adoption gate
+
+Before a production dependency, define the first public interactive shapes and prove
+JVM/Babashka parity against current requests, results, errors, unknown keys and nil
+semantics. Compile schemas once; measure any hot-path impact when relevant. Add one
+boundary at a time and avoid maintaining two authoritative validators for the same
+shape. Keep compatibility tests and explicit semantic/state validation. Generative
+boundary testing is a later candidate, not evidence supplied by this pilot.

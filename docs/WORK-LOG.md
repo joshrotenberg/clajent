@@ -14,9 +14,10 @@ transport distinctions; then harden the common interface and request/response
 contracts using Due as a reference. Application ideas await the user's direction.
 Preserve one shared JVM Clojure/Babashka API and implementation where possible.
 
-The prior three live calls are exhausted. Current checkpoints use synthetic
-fixtures and read-only native help/source/schema inspection. A new paid provider
-probe needs a concrete bounded authorization; do not silently spend a new budget.
+The original three-call approval was used. October12 standing authorization now
+allows bounded integration tests on both providers; see LIVE-TESTS.md. Regular checks
+remain synthetic, with explicit opt-in periodic native runs and no automatic retry.
+This supersedes the old testing cap, not authorization for unrelated delegation.
 
 October 12 user override: when Due blocks delegated implementation/review, use
 native subagents. This latest human instruction supersedes the earlier Due-only
@@ -24,6 +25,28 @@ mechanism in that situation; it does not authorize extra live Claude/Codex CLI
 probes. Native same-model review is independent work, not other-provider review
 or live provider evidence. Preserve this distinction in reporting. Due reporting
 rules still apply to actual Due findings; do not invent findings for an unused tool.
+
+## Git workflow — adopted October 12
+
+Remote origin is the verified private joshrotenberg/clajent repository; it had no
+branches when adopted. Saved the tested checkpoint48 baseline on main as15345a4 and
+pushed it. Local caches, nREPL port, generated outputs and work scratch stay ignored.
+Imported linter caches are ignored; source/docs/examples/tests are tracked.
+
+Use milestone branches with one focused verified commit per interval. Push each
+checkpoint branch commit; merge a completed green milestone with --no-ff into main
+and push main. Start a new branch for the next milestone. No force-push, reset or
+rewriting user commits. Preserve user edits and inspect status before staging.
+The first milestone branch is native-runner-stabilization. After its managed smoke
+passed, it closes with a merge commit/main push. Next active branch: native-continuation-controls. Its first group covers explicit bare
+mode, fresh session identity and the opt-in native smoke foundation; subsequent milestones can remain
+small instead of waiting for every experimental capability. Document fixture-only
+limits when merging; a merge does not establish live provider validation.
+
+The heartbeat now preserves this workflow and the data-contract direction in
+DATA-CONTRACTS.md. Optional Malli checks run when that pilot changes, alongside
+normal JVM/Babashka checks. Main receives each completed milestone through a merge commit. Live evidence remains
+scoped to the recorded group; broader native behavior is not implied by a merge.
 
 ## Completed checkpoint — October 12, 2026, first interval
 
@@ -1453,7 +1476,7 @@ other-provider review/A/B pending under exhausted live-call authorization. Due p
 read; no delegation, Due execution/reporting/publication or extra live advisor/model/
 compaction probe. Canonical docs/audit and source bundle refreshed after verification.
 
-## Current checkpoint — October 12, 2026, forty-eighth interval
+## Completed checkpoint — October 12, 2026, forty-eighth interval
 
 Added duplex name/worktree using shared print validation/emission. Both clean pinned
 wrappers expose name and unnamed/named worktree builders and shared spawn emission;
@@ -1485,16 +1508,152 @@ call authorization. Due policy read; no delegation, Due execution/reporting/publ
 extra live provider/model/Git/worktree/label call. Canonical docs/audit and source bundle
 refreshed after verification. No claimed native workspace creation/auth/effects proof.
 
+## Completed checkpoint — October 12, 2026, forty-ninth checkpoint
+
+User steering added Git and a Spec/Malli decision. Verified empty private remote,
+committed/pushed tested baseline15345a4 to main, then created native-runner-stabilization.
+Excluded local caches/nREPL port and fixed three EOF whitespace warnings only.
+Milestone grouping, checkpoint commits/branch pushes and green merge/main pushes
+are recorded above and persisted in the existing heartbeat. No public publication.
+
+Added explicit duplex bare boolean via shared print validation/emission. True flag,
+false/absence omission; hermetic/safe-mode never imply bare. No auth read/change,
+env override or inferred minimal/native auth effect. Two new tests/53 assertions
+cover omission/invalid/preset independence, exact argv, cwd, sequential roots/cleanup.
+Updated two obsolete unsupported-bare cases to a genuinely unknown bare-mode key.
+Initial focused test caught the second old case; its child exited on stdin closure
+when BB ended, verified no matching synthetic process remained. Final focused BB
+70tests/2147assertions passed. Existing JVM REPL checked explicit/preset/nil cases.
+
+Adopted Malli as the pilot direction for future unified data shapes; retain Spec-
+compatible work checker functions and explicit provider semantic/state validation.
+Optional0.20.1 example uses closed input/output schemas, compiled explainer adapted
+to bounded plain problem data, and string-keyed generated JSON Schema. No core Malli
+dependency or production validator migration. Both JVM :contracts and BB contracts:test
+passed2tests/21assertions. First BB -Sdeps/-cp invocation missed the library; dynamic
+dep loading then hit sandbox cache write permissions. Authorized cache access resolved
+it; the final documented BB task passes. These were harness/tooling failures, not
+Malli or runner defects. Decision/adoption gates/sources in DATA-CONTRACTS.md.
+
+Full JVM/Babashka suites each360tests/8023assertions, zero failures/errors; optional
+pilot counts are separate. Caller direct review; other-provider review/A/B pending
+under exhausted live-call authorization. Due policy read; no delegation, Due execution/
+reporting or extra provider/model/auth probe. Source docs/bundle updated; this verified
+checkpoint is committed/pushed on the milestone branch after final diff inspection.
+
+## Completed checkpoint — October 12, 2026, fiftieth checkpoint
+
+User granted standing live runner testing authorization and noted Actions hours are
+exhausted this month. Local JVM/Babashka checks are the merge gate; no configured
+Actions workflow added or remote checks fabricated. Updated existing heartbeat for
+approximately hourly useful two-provider live batches, alternating runtimes/checking
+last batch, and bounded relevant checks before merges/after transport changes. The
+old three-call cap is superseded for tests, not unrelated delegated model work.
+
+Added optional :live JVM alias / bb test:live task, exact CLAJENT_LIVE_TESTS=1 gate,
+strict optional single-provider selection and a guard on direct helper invocation.
+Default suite cannot run paid tests even with flag set. One fresh print/exec turn each
+asks for fixed structured marker in empty disposable cwd; bounded90s timeout, provider
+no-edit controls, explicit cleanup/no automatic retry. Seven live assertions cover
+completion, marker, observed session, exit0, callback event, stopped child, empty cwd.
+Failing native results now retain ignored local diagnostics; no raw log publication.
+Cleanup does not follow symlinks; synthetic regression proves external files survive.
+
+Initial JVM Claude passed (2,618ms), Codex provider-exit1 (5,176ms), three live assertion
+failures. Initial projection omitted diagnostics: cause remains unknown. Added local
+failure retention before separate BB baseline; BB Claude2,374ms and Codex6,246ms passed
+all14assertions. Added explicit selector and deliberately ran Codex-only JVM diagnostic
+check (6,451ms), passing all7assertions. Five total fresh calls, no auto retry or hidden
+extra continuation. All children stopped/cwd empty. This does not prove the initial
+intermittent failure fixed. Exact curated batch evidence/versions/limits in LIVE-TESTS.
+Last batch reference2026-10-13T02:43Z (October12 19:43PDT); unchanged periodic smoke
+not due before approximately03:43Z. Claude reported total0.00083246USD; Codex cost unknown.
+
+Initial no-opt-in JVM/BB runners skipped without calls. Final focused harness4tests/
+36assertions passed, plus pure JVM REPL gate/plan checks. Final local JVM/BB suites
+each364tests/8059assertions, zero failures/errors; optional paid suite counts are separate. No production
+runner changes. Direct caller work, no Due execution/reporting/delegation or public
+publication. Work/docs/bundle and verified checkpoint saved on active milestone branch.
+
+## Completed checkpoint — October 12, 2026, fifty-first checkpoint
+
+Added duplex fresh session-id through shared print UUID validation/emission, guided
+by both clean pinned wrapper builders/shared emission and cached native help. String
+case preserved; nil, names, padded/compact/braced/URN/object values rejected before
+spawn with top-level path. No UUID version/history lookup/native duplicate check.
+Explicit caller target stored separately; default sessions still accept non-UUID
+observations. First root init compares case-insensitively before binding, retaining
+native spelling. Mismatch fails with expected/observed originals, closes/reaps child,
+never binds/fabricates requested context or retries. Existing exact changed-init rule
+retains precedence; matching provider failures preserve original projection/reuse.
+
+Four tests / 150 assertions plus one updated obsolete unknown-selector case. Verify
+exact actual argv, UUID boundaries, both case directions, sequential literal inputs,
+observed references and no session_id injection in user envelope. Child init retains
+raw side frame and cannot bind/rescue missing root identity. Missing/invalid/mismatch
+cases resolve waits, close/reap and reject later admission; provider failure and changed
+init covered. Inspection follows write admission/root-frame consumption: mismatch
+can follow prompt delivery, even queued startup init. No early-no-effects, handshake,
+persistence or stronger late-terminal correlation claim.
+
+First focused BB74/2283 passed, extended child coverage then final74/2297 passed.
+Existing JVM nREPL64642 reloaded duplex/turn only; uppercase/omission/invalid argv
+cases passed, no process-namespace reset. Final `clojure -Srepro -M:test` and `bb test`
+each **368 tests / 8,209 assertions**, zero failures/errors.
+Source allowlist/emitter parity and remaining15fields checked. No observed test failure.
+Caller direct source/contract review; no Due execution/delegation/reporting or independent
+other-provider review claimed. Optional Malli unchanged. No paid calls this interval;
+last batch02:43Z just completed; initial Codex failure remains unclassified.
+
+Milestone grouping clarified: bare/fresh identity and opt-in smoke foundation close
+a small first group; broader continuation/fork belongs to the following group. Next
+managed smoke must verify actual native behavior before closing this milestone.
+Verified checkpoint/docs/bundle saved on native-runner-stabilization and pushed.
+
+## Current checkpoint — October 12, 2026, fifty-second checkpoint
+
+Added separate :live-managed / bb test:live:managed gate, helper guards and optional
+single-provider selection. At most two Claude sequential turns and one Codex managed
+turn with literal marker, disposable no-edit cwd, existing auth and no retry. Claude
+requests fresh UUID/tools[]/dontAsk/safe/strictMCP; Codex owned app-server stdio uses
+read-only/never/ephemeral and disabled multi-agent/web search.90s turn waits,10s init/
+thread waits; drain bounded side observations, retain ignored local failure traces,
+explicit connection cleanup and symlink-safe fixture deletion. No production API change.
+
+Native JVM group **2tests/29assertions passed**: three completed generations. Claude
+session2fc73067-6460-4691-845e-1834ec4c89ad matched request across indices0/1, root marker
+and event-count2 each. Codex init/thread/started ack separate from completed root;
+thread01a1333a-2540-7232-8b47-f511d758e307, turn01a1333a-27d8-7372-b7d7-3ce249f64bf6,
+marker/scoped count15. Both closed/reaped, cwd empty. Managed accounting unknown.
+No retries. Last paid batch reference03:10Z /20:10PDT; unchanged hourly work not due
+until approximately04:10Z. Prior one-shot Codex failure still unexplained.
+
+Three synthetic tests/22assertions cover gate/plans, real fixture children/sequential
+and init/ack/root distinction, timeout/cleanup/local diagnostic retention. Initial
+extra timeout test missed io alias, corrected import; first REPL helper load found
+stale live-support missing delete-tree!, corrected by loading current helper files.
+No process namespace reset/provider calls in REPL; pure gate/plans then passed.
+Early full suites370/8226 passed; final371/8231 on both JVM/Babashka, zero failures/
+errors. No remaining local failure. Live group native only JVM; BB fixture parity,
+not live managed proof. Broader controls/queue/permission/parameter effectiveness and
+descendant cleanup remain unverified. Due policy read; caller direct review, no Due
+execution/delegation/reporting or independent other-provider review claimed.
+
+Small first milestone is complete under local merge gate plus scoped native smoke.
+Checkpoint committed/pushed, then merge commit/main push and new continuation/control
+branch after clean status/remote inspection. Docs/ZIP refreshed; no public publication
+or Actions usage. Merge does not claim all native functionality stable.
+
 ## Next bounded checkpoint
 
-Add explicit bare-mode boolean as a bounded spawn choice using both wrapper builders,
-shared print validator and installed native auth/customization semantics. Preserve
-true/false/omission and separation from hermetic/safe-mode; never imply bare from other
-presets, modify/read authentication, set an env override or run a paid CLI/model probe.
-Verify exact argv, malformed-before-launch, unchanged explicit process cwd, sequential
-root observations/cleanup on JVM/Babashka and document that native minimal-mode/auth
-selection remains unverified. Keep continuity/fork selectors, communication/stream,
-Chrome and terminal integrations separate; update remaining-field inventory.
+On native-continuation-controls, add bounded exact Claude duplex resume selection and
+requested/observed identity, preserving fresh selector conflicts and default behavior.
+Use wrapper/shared print semantics; do not silently adopt latest/name lookups, copied
+history, durability or ancestry. Check synthetic both-runtime admission, argv, identity
+mismatch/cleanup and sequential behavior before a targeted live continuation group.
+Keep fork/latest selectors and broader controls separate. Future managed native BB
+smoke can alternate at a useful later batch, not duplicate this just-completed run.
+Commit/push each verified checkpoint and merge the next coherent green milestone.
 
 ## Ordered backlog
 
@@ -1514,7 +1673,7 @@ Chrome and terminal integrations separate; update remaining-field inventory.
    Native delivery and extra typed turn settings remain separate work.
 7. Claude duplex connection/root turns and sequential reuse are implemented,
    with correlated interrupt, guarded handover, typed deferred permissions and
-   model/system-prompt/tool/permission/budget/effort/directory/MCP/settings/hermetic/agent/prompt-file/subagent-prompt/snapshot/persistence/resource/plugin/beta/debug/event/safety/skill/advisor/compaction/name/worktree launch options. Audited active sends reject overlap; broader
+   model/system-prompt/tool/permission/budget/effort/directory/MCP/settings/hermetic/agent/prompt-file/subagent-prompt/snapshot/persistence/resource/plugin/beta/debug/event/safety/skill/advisor/compaction/name/worktree/fresh-ID launch options. Audited active sends reject overlap; broader
    native steering/queue evidence and late same-session correlation remain limits.
 8. Queue contracts and native endpoint ownership. `codex queue` exists, but that
    does not establish delivery to a standalone running exec process. Owned experimental text queue-add has receipt evidence only. Keep queue

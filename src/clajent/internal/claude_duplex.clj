@@ -63,7 +63,7 @@
                            :include-partial-messages :include-hook-events :forward-subagent-text
                            :restricted :safe-mode :disable-slash-commands
                            :dangerously-skip-permissions :allow-dangerously-skip-permissions
-                           :advisor :autocompact :name :worktree} (keys options))
+                           :advisor :autocompact :name :worktree :bare :session-id} (keys options))
                  (or (not (contains? options :permission-prompts?))
                      (boolean? (:permission-prompts? options))))
     (throw (ex-info "Unsupported duplex launch options" {:kind :invalid-input})))
@@ -87,7 +87,7 @@
                                                         :include-partial-messages :include-hook-events :forward-subagent-text
                                                         :restricted :safe-mode :disable-slash-commands
                                                         :dangerously-skip-permissions :allow-dangerously-skip-permissions
-                                                        :advisor :autocompact :name :worktree]) {})
+                                                        :advisor :autocompact :name :worktree :bare :session-id]) {})
                      (catch clojure.lang.ExceptionInfo e
                        ;; Launch keys are top-level here; share validation/emission
                        ;; with the print runner without misreporting their path.
@@ -111,6 +111,7 @@
                                          (when-let [tracker @permission-owner] (permission/expire! tracker)))})
            :permission-owner permission-owner
            :controls controls
+           :requested-session-id (:session-id options)
            :session-state (atom {:id nil :next-turn 0 :terminal-uuids []}))))
 
 (defn write!

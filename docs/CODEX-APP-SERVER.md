@@ -1,9 +1,10 @@
 # Codex app-server foundation
 
 This is an internal, fixture-validated transport under development, separate from
-`codex exec`. Common CLI requests/native facades remain unchanged. No native
-app-server/model turn, steer or queue action has been exercised live. The installed
-0.162.0 generated schemas and Rust wrapper are references, not runtime evidence.
+`codex exec`. Common CLI requests/native facades remain unchanged. A JVM native
+smoke now passed initialize, thread creation, one managed text turn and stopped-child
+cleanup. Steer/interrupt/approval/queue actions remain unverified live. Installed
+0.162.0 schemas and Rust wrapper guide broader mappings; see LIVE-TESTS.md.
 
 ## Owned connection and request outcomes
 
@@ -161,7 +162,7 @@ and the active turn. Repeated calls are explicit requests, not automatic retries
 No steer-to-new-turn/queue fallback is provided. These are internal maps/functions,
 not a public session API or a security boundary against caller mutation.
 
-Both transports' provider behavior still needs new bounded live authorization.
+Standing test authorization is available; live control behavior remains unverified.
 Synthetic control acknowledgments and interruption events are validation fixtures,
 not live provider evidence.
 

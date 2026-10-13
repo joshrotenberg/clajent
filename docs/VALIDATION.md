@@ -1372,3 +1372,122 @@ read; no delegation, Due execution/reporting/publication or extra paid/native mo
 Git/worktree/label call. Canonical docs/audit and byte/CRC-verified source bundle
 refreshed. Next explicit bare-mode boolean/auth semantics remain separate from
 hermetic/safe-mode, lifecycle/transport and unverified native effects.
+
+
+## Bare mode, optional contracts and Git checkpoint — October 12, 2026
+
+Explicit bare boolean added with shared validation, false/omission and preset
+independence. No auth/env/config mutation or native adoption inference. Two tests /
+53 assertions, plus two updated obsolete unknown-key cases. Initial focused BB found
+one remaining obsolete bare case; corrected test only, fixture child exited on stdin
+closure and independent process check found none left. Focused BB70/2147 passed.
+Existing JVM REPL reloaded duplex only and verified explicit/preset/invalid nil cases.
+Full `clojure -Srepro -M:test` and `bb test` each **360 tests / 8,023 assertions**,
+zero failures/errors. Optional Malli pilot separately passes **2 tests / 21 assertions
+on each runtime**, through `clojure -Srepro -M:contracts` and `bb contracts:test`.
+
+Malli0.20.1 is optional, selected from a cached verified pin; first BB invocation
+missed dependency classpath, next required cache write permission. Final dynamic-deps
+task passes. Closed input/output, generated closed/required JSON properties and plain
+checker diagnostics compose with unchanged work prepare/check. Existing Spec tests
+pass in core suite. No production schema migration/coercion/global instrumentation.
+Decision and primary documentation links in DATA-CONTRACTS.md.
+
+Verified remote private/empty; baseline15345a4 committed/pushed to main; milestone
+branch created. Git EOF whitespace check fixed three existing blank EOFs, no semantic
+changes. Local caches/ports/generated artifacts ignored. Cadence updated through app
+automation API for checkpoint branch commits/pushes and green milestone merges/main
+pushes. Caller direct review; other-provider/A/B still pending; no extra paid calls,
+Due execution/reporting or public publication. Canonical docs and source ZIP refreshed.
+
+
+## Opt-in native smoke and standing authorization — October 12, 2026
+
+Standing user authorization now permits bounded testing calls on both providers,
+superseding the original three-call cap for tests. Actions quota exhausted this month;
+local JVM/Babashka suites are merge gate. Added :live / bb test:live with exact env1,
+direct-helper guard and strict optional provider selection. Default tests stay synthetic
+even with opt-in set. Four new harness tests/36assertions cover gate-no-launch, bounded
+plan controls, selection and symlink-safe cleanup. Opt-out JVM/BB entries skip without
+calls. Existing JVM REPL pure gate/plan checks passed, no process namespace reset.
+
+Five real fresh one-shot calls with disposable empty cwd, structured fixed marker,
+90s host timeout and explicit no-edit settings; no auto retry. Installed Claude2.1.296
+and Codex0.162.0. JVM Claude all7assertions passed. Initial JVM Codex provider-exit1,
+three failed assertions; original diagnostic omitted, cause remains unknown. Separate
+BB Claude/Codex passed14assertions after diagnostic retention improvement. Deliberate
+Codex-only JVM recheck passed7assertions. All five direct children stopped and cwd
+remained empty. No claim the initial intermittent failure is fixed; future native
+errors retain ignored local diagnostics. Last batch reference2026-10-13T02:43Z.
+Claude observed reported cost0.00083246USD for its two calls; Codex cost unavailable.
+Curated durations/limits in LIVE-TESTS.md. Interactive transports remain unverified live.
+
+Early local suites362tests/8051assertions passed. After selection/cleanup coverage,
+final `clojure -Srepro -M:test` and `bb test` each **364 tests / 8,059 assertions**,
+zero failures/errors. Optional Malli unchanged. No remaining local suite failures;
+initial native failure remains unclassified. Caller direct implementation/review;
+no Due delegation/execution/reporting or public publication. Existing heartbeat updated
+for useful approximately-hourly paid batches alternating runtimes, last-batch check,
+no auto retry and local merge gate. Canonical docs/source ZIP refreshed; verified
+checkpoint committed/pushed on native-runner-stabilization.
+
+
+## Duplex explicit fresh session identity — October 12, 2026
+
+Fresh session-id reuses print UUID validation/emission, supported by clean pinned
+Rust/Elixir typed setters/shared emission and cached Claude2.1.296 help. Intent stored
+separately, observed state initially nil. First root init matches explicit UUID case-
+insensitively before binding and preserves actual spelling. Mismatch includes expected/
+observed originals, resolves failed/closes/reaps without context fabrication/retry.
+Default non-UUID observed sessions unchanged; known init change retains exact comparison/
+precedence. Missing/invalid root identity unchanged; matching provider error retains
+projection/reuse. Child init cannot bind/rescue root. No user-envelope ID injection.
+
+Four tests / 150 assertions plus updated obsolete unknown-selector fixture case:
+exact argv/UUID boundaries, both case directions, sequential inputs/observed references,
+parented init/raw side retention, mismatch/missing/invalid closure, provider failure and
+changed-init precedence. Delivery caveat explicit: check follows admission/consumption,
+so mismatch can follow prompt delivery even if startup init already queued. No early
+handshake, no-effects, persistence, version/ancestry/history or stronger late-terminal
+correlation guarantee. Caller directly inspected source/contract/allowlist alignment.
+
+Focused BB74/2283 first passed, then74/2297 after child isolation addition. Existing
+JVM nREPL64642 reloaded duplex/turn only; explicit uppercase/omission/malformed argv
+checks passed without process namespace reset. Final `clojure -Srepro -M:test` and
+`bb test` each **368 tests / 8,209 assertions**, zero failures/errors. No observed
+failures this checkpoint. Optional Malli unchanged. No live calls: last batch02:43Z
+just completed, and native fresh-ID/interactive behavior remains unverified. Original
+Codex intermittent failure remains unclassified. Due policy read; no delegation,
+Due execution/reporting or independent other-provider review claimed. Docs/audit/ZIP
+refreshed, verified checkpoint committed/pushed on native-runner-stabilization.
+Next separately gated managed native group closes the small milestone if green.
+
+
+## Managed native smoke milestone — October 12, 2026
+
+Separate :live-managed / bb test:live:managed opt-in group with direct-helper guards,
+strict selection,90s turn/10s init-thread waits, draining side observations, ignored
+local diagnostics and explicit cleanup. Default paid entries skipped on both runtimes.
+Fixture gate/plans, Claude sequential IDs and Codex init/ack/root outcomes passed;
+timeout closes/reaps without retry, diagnostics retained and test artifact removed.
+Three harness tests/22assertions. Extra timeout test initially missed io require;
+corrected import. First persistent REPL load had stale live-support lacking delete-tree!;
+loaded current helper files, pure plans/gate passed. No process namespace reset.
+
+Authorized JVM native group passed **2 tests / 29 assertions**, three completed model
+turns. Two Claude markers with requested fresh UUID preserved across indices0/1;
+Codex initialize/thread/start acknowledgment then separately scoped terminal marker.
+Both direct children stopped, closed phase and empty fixture cwd. Exact curated IDs/
+counts in LIVE-TESTS.md. No automatic retries, auth/config edits or raw log publication.
+Accounting unknown for managed projection. Last paid batch reference03:10Z; next
+unchanged hourly batch approximately04:10Z. Prior one-shot Codex failure remains
+unclassified. Managed BB live, steer/interrupt/permissions/queues/descendants and broader
+parameter effectiveness remain separate; these successful turns do not verify them.
+
+Early full JVM/BB370/8226 passed, then after timeout coverage final
+`clojure -Srepro -M:test` and `bb test` each **371 tests / 8,231 assertions**, zero
+failures/errors. Caller direct source/contract inspection; optional Malli unchanged.
+No Due delegation/execution/reporting/independent review claimed. Local merge gate
+plus scoped live smoke closes the first milestone: checkpoint commit/push, clean
+merge commit into main/main push, new native-continuation-controls branch. Source
+bundle/docs refreshed; no public publication or Actions usage.
