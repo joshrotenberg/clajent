@@ -160,3 +160,100 @@
                 :error {:kind :transport :transport :codex-app-server :reason :setup}
                 :cleanup {:status :unavailable}} r))
         (is (not (str/includes? (pr-str r) secret)))))))
+
+(deftest current-snapshots-have-scoped-identity-and-explicit-closing-state
+  (doseq [provider [:claude :codex]]
+    (fixture/with-fixture [cwd {}]
+      (let [native-open (case provider :claude claude/open! :codex codex/open!)
+            captured (atom nil)
+            req (opening provider cwd)
+            _ (.setExecutable (io/file (:binary req)) true)
+            capture (fn [opts] (let [conn (native-open opts)] (reset! captured conn) conn))
+            r (with-redefs [claude/open! (if (= :claude provider) capture claude/open!)
+                            codex/open! (if (= :codex provider) capture codex/open!)]
+                (session/open! req 5000))
+            h (:handle r)]
+        (try
+          (is (= :opened (:status r)))
+          (fixture/wait-ready! cwd)
+          (let [before (stdio/snapshot @captured)
+                s (with-redefs [stdio/send! (fn [& _] (throw (AssertionError. "No write")))
+                                stdio/next-message! (fn [& _] (throw (AssertionError. "No frame consumption")))]
+                    (session/snapshot h))]
+            (let [after (stdio/snapshot @captured)
+                  stable [:connection-id :pid :phase :closed? :alive? :exit-code]]
+              (is (= (select-keys before stable) (select-keys after stable)))
+              (is (<= (:queued-messages before) (:queued-messages after))))
+            (is (= (:connection (:opening-facts r)) (:connection s)))
+            (is (nil? (get-in s [:identity :requested-id])))
+            (if (= provider :claude)
+              (do (is (= {:status :unknown} (get-in s [:identity :observed])))
+                  (is (not (.exists (io/file cwd "seen.jsonl")))))
+              (is (= {:status :known :kind :thread :source :thread-start
+                      :id "019b1e96-6935-7a02-a61e-325504b0b832" :connection-id (:connection-id before)}
+                     (get-in s [:identity :observed]))))
+            (is (not (contains? s :request)))
+            (is (not (contains? s :handle)))
+            (is (not (contains? (:connection s) :stderr-preview))))
+          (locking (:lock @captured)
+            (stdio/close! @captured)
+            (let [s (session/snapshot h)]
+              (is (= :closing (get-in s [:connection :phase])))
+              (is (true? (get-in s [:connection :closed?])))))
+          (is (= :closed (:status (session/close! h))))
+          (let [s (session/snapshot h)]
+            (is (= :closed (get-in s [:connection :phase])))
+            (is (= :local-close (get-in s [:connection :close-error :reason])))
+            (is (false? (get-in s [:connection :alive?])))
+            (is (= :ready (get-in r [:opening-facts :connection :phase])))
+            (is (= s (session/snapshot h))))
+          (finally (when h (session/close! h))))))))
+
+(deftest native-managed-claude-binding-is-observed-without-requested-ID-substitution
+  (fixture/with-fixture [cwd {"managed" true "session" "019b1e96-6935-7a02-a61e-325504b0b832"}]
+    (let [open claude/open! captured (atom nil)
+          requested "019B1E96-6935-7A02-A61E-325504B0B832"
+          req (assoc-in (opening :claude cwd) [:provider-options :session-id] requested)
+          _ (.setExecutable (io/file (:binary req)) true)
+          r (with-redefs [claude/open! (fn [opts] (let [conn (open opts)] (reset! captured conn) conn))]
+              (session/open! req 5000))
+          h (:handle r)]
+      (try
+        (fixture/wait-ready! cwd)
+        (is (= {:requested-id requested :observed {:status :unknown}} (:identity (session/snapshot h))))
+        (let [op ((requiring-resolve 'clajent.internal.claude-turn/start!) @captured "synthetic identity proof")
+              result (deref (:result op) 2000 ::stuck)
+              s (session/snapshot h)]
+          (is (= :completed (:status result)))
+          (is (= requested (get-in s [:identity :requested-id])))
+          (is (= {:status :known :kind :session :source :managed-init
+                  :id "019b1e96-6935-7a02-a61e-325504b0b832"
+                  :connection-id (get-in s [:connection :connection-id])} (get-in s [:identity :observed]))))
+        (finally (session/close! h))))))
+
+(deftest oversized-native-identity-is-withheld-without-truncation-or-native-domain-change
+  (let [native-id (apply str (repeat 2048 "λ"))]
+    (fixture/with-fixture [cwd {"managed" true "session" native-id}]
+      (let [open claude/open! captured (atom nil)
+            req (opening :claude cwd)
+            _ (.setExecutable (io/file (:binary req)) true)
+            r (with-redefs [claude/open! (fn [opts] (let [conn (open opts)] (reset! captured conn) conn))]
+                (session/open! req 5000))
+            h (:handle r)]
+        (try
+          (let [op ((requiring-resolve 'clajent.internal.claude-turn/start!) @captured "synthetic oversized identity")
+                result (deref (:result op) 2000 ::stuck)
+                s (session/snapshot h)]
+            (is (= :completed (:status result)))
+            (is (= native-id (get-in result [:session :id])))
+            (is (= {:status :withheld :reason :identity-too-large :observed-length 2048}
+                   (get-in s [:identity :observed])))
+            (is (not (str/includes? (pr-str s) native-id)))
+            (is (< (count (pr-str s)) 550)))
+          (finally (session/close! h)))))))
+
+(deftest wrong-snapshot-handles-reject-before-native-read
+  (with-redefs [stdio/snapshot (fn [& _] (throw (AssertionError. "No native read")))]
+    (doseq [handle [nil {} {:connection-id "not-a-handle"} (Object.)]]
+      (is (= {:kind :invalid-input :path [:handle] :reason :invalid-value}
+             (error #(session/snapshot handle)))))))

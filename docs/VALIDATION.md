@@ -2291,3 +2291,25 @@ Focused BB7/157 passed before/after the unknown cleanup-status refinement. Full 
 load/no-launch preflight/wrong-handle checks pass without process reload. No initial failures
 or paid/provider CLI calls. Scope/remaining common snapshots/identity in UNIFIED-SESSIONS.md.
 No Due runtime/worker/A-B/independent review claim; prior native failures/limits unchanged.
+
+
+## Bounded shared snapshots and fact contracts — October 13
+
+Snapshot reads current native managed state/identity under lock without frame consumption,
+write or mutation; opening facts stay distinct. Requested ID never supplies observed ID.
+Codex creation owner known; Claude queued init remains unknown until native managed binding.
+2048-character native ID completion remains accepted; common observation over1024UTF-16 code
+units is withheld with explicit reason/length rather than truncation. Shared plain closed
+connection/opening/snapshot/cleanup shapes supply runtime predicates/nil-pass bounded checker/
+optional Malli schemas; no core dependency or native semantic/state validator duplication.
+Six new default tests initially156assertions, focused BB13/313 passed. Initial load delimiter
+corrected before test execution. First full BB540/10860 passed; JVM540/10860 had1failure from
+asynchronous startup notification arrival during full native snapshot equality assertion.
+Fixed test to compare stable facts/monotonic unread count, retain no-send/no-consume guards;
+no production relaxation. After that fix both full suites540/10862 and focused BB13/315 passed. Added sanitized
+close cause projection/explicit nullable shape and rechecked relevant suites after this change.
+Final focused BB13/317; final JVM/BB each **540 tests / 10,864
+assertions**, zero failures/errors. Optional Malli both **4 tests / 238 assertions** separate
+counts, tagged fact-shape/explainer parity. JVM nREPL narrow fact/common reload/pure checker/
+wrong-handle assertions passed without process reload/resources. No paid/provider CLI calls,
+no Due runtime/worker/A-B/independent review claim; prior native limits unchanged.

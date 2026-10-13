@@ -125,7 +125,7 @@ Claude opening establishes local owned-process state only. It neither waits for/
 native session init event nor drains/answers startup requests. Codex opening performs the
 exact native handshake, starts one owned thread and waits on its projected result using
 the independent thread budget. Success returns `:status :opened`, an opaque internal
-`:handle` and `:opening-facts`. Connection ID/PID/phase/alive/exit-code are observations of
+`:handle` and `:opening-facts`. Connection ID/PID/phase/closed-admission/alive/exit-code are observations of
 native managed state at setup completion; they are not perpetual liveness guarantees.
 Codex facts additionally report initialization completed and the created thread's actual
 UUID/connection owner. Creation is not model turn completion, persistence or effective
@@ -142,6 +142,49 @@ an owned handle exists, known native input/launch refusal reports `:not-started`
 unexpected exception reports cleanup `:unavailable`, without claiming no process effects.
 Remote thread/init effects can remain after timeout/closure. Cleanup waits bound local
 waiting on settlement, not arbitrary scheduler/lock latency or total native execution.
+
+`session/snapshot` returns current plain bounded managed state under the native
+connection lock. It does not poll/drain events, send protocol frames, create workers,
+bind a queued init event or mutate the connection. Opening facts stay unchanged when
+current state later closes. `:connection` includes native `:phase`, `:closed?` admission,
+`:alive?`, nullable `:exit-code` and a nullable sanitized `:close-error`, plus owned
+connection UUID/PID. Close cause uses the shared bounded error whitelist; raw native
+messages/data/stderr are omitted. Closing admission
+can be true while the cached managed state still says the direct child is alive;
+only settled cleanup confirms stopped-child state.
+
+```clojure
+{:provider :claude :transport :claude-duplex
+ :connection {:connection-id "019b1e96-6935-7a02-a61e-325504b0b832"
+              :pid 42 :phase :ready :closed? false :alive? true :exit-code nil :close-error nil}
+ :identity {:requested-id nil :observed {:status :unknown}}}
+```
+
+Identity is explicit: `:requested-id` is the exact caller-selected Claude session/resume
+UUID, or nil; it never supplies an observed ID. Codex `:observed` is `:known` after the
+acknowledged thread creation, with `:kind :thread` and `:source :thread-start`. Claude
+remains `:unknown` until existing native managed-turn code binds the observed session
+init; then `:kind :session`/`:source :managed-init` and the exact ID are retained. Known
+observations carry their native connection owner. They remain historical observations
+after close, not a live remote session, ancestry or persistence guarantee. Local turn
+indices are not exposed as invented common native IDs.
+
+The shared observation limit is 1024 UTF-16 string code units. A longer native ID remains
+valid in its native transport and is not truncated/coerced: snapshot returns
+`{:status :withheld :reason :identity-too-large :observed-length n}`. Invalid identity
+text is likewise withheld explicitly. Requested UUID domains and native identity
+validation stay unchanged. No request/config/prompt/stderr/raw resource appears in the
+snapshot. Wrong handle types reject before native reads; opaque handles remain internal,
+and are not an authorization or serialization boundary.
+
+`session-data` defines the shared closed ordinary-map connection/opening/snapshot/
+cleanup shapes. The same descriptors/predicates supply a pure nil-pass checker,
+shape validation with bounded first path/reason, and optional Malli schemas. Original
+values and opaque keys are omitted from diagnostics. Runtime output checks guard plain
+opening/cleanup/snapshot projections; core has no Malli dependency. Shape acceptance
+alone proves neither provider/state consistency nor thread/session ownership, correlation,
+remote readiness or completion; existing native admission/observation logic owns those
+semantics. Schemas contain local predicates and are not a portable JSON Schema export.
 
 Error data contains bounded indexed paths/reasons, with native paths prefixed by
 `:provider-options` and opaque/oversized native keys replaced by `:unknown-key`. It

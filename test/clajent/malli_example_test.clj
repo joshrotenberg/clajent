@@ -3,6 +3,8 @@
             [clajent.malli-example :as example]
             [clajent.work :as work]
             [clajent.internal.session-request :as session]
+            [clajent.internal.session-data :as session-data]
+            [clajent.session-data-test :as fact-fixtures]
             [malli.core :as m]))
 
 (def settings {:provider :claude :cwd "/tmp"})
@@ -74,6 +76,18 @@
     (is (= [:provider-options :model]
            (try (session/plan {:provider :claude :cwd "/tmp" :provider-options {:model nil}})
                 (catch clojure.lang.ExceptionInfo e (:path (ex-data e))))))))
+
+(deftest plain-session-fact-schema-and-explainer-parity
+  (doseq [[spec value expected?] fact-fixtures/cases]
+    (let [validate (m/validator (:schema spec))
+          check (example/checker (:schema spec))
+          problems (check value)]
+      (is (= expected? (nil? ((session-data/checker spec) value))))
+      (is (= expected? (validate value)))
+      (is (= expected? (nil? problems)))
+      (when problems
+        (is (every? #(not (contains? % :schema)) (:problems problems)))
+        (is (not (contains? problems :value)))))))
 
 (defn -main [& _]
   (let [r (run-tests 'clajent.malli-example-test)]

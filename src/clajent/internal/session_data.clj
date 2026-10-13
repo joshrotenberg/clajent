@@ -1,0 +1,98 @@
+(ns clajent.internal.session-data
+  "Plain bounded shared fact shapes; not native state/identity proof or handle schemas."
+  (:require [clajent.internal.codex-id :as id]
+            [clojure.string :as str]))
+
+(defn plain-map? [x] (and (map? x) (not (record? x))))
+(defn signed32? [x] (and (integer? x) (<= Integer/MIN_VALUE x Integer/MAX_VALUE)))
+(defn pid? [x] (and (integer? x) (<= 1 x Long/MAX_VALUE)))
+(def identity-limit 1024)
+(defn identity-text? [x]
+  (and (string? x) (<= (count x) identity-limit)
+       (not (str/blank? x)) (not (str/includes? x "\u0000"))))
+(def error-kinds
+  #{:invalid-input :transport :protocol :rpc :timeout :executable :capacity :output-limit :cancelled})
+(def error-reasons
+  #{:initialize-error :initialize-reply :initialize-wait :initialize :stdin :stdout :stderr
+    :serialization :frame-too-large :message-overflow :write-overflow :connection-not-ready
+    :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup
+    :thread-start-rejected :thread-start-wait :connection-closed :setup})
+
+(defn- scalar [pred] {:schema [:fn pred] :problem #(when-not (pred %) {:path [] :reason :invalid-value})})
+(defn- enum [& values] (scalar (set values)))
+(defn- nullable [spec]
+  {:schema [:maybe (:schema spec)]
+   :problem #(when-not (nil? %) ((:problem spec) %))})
+(defn- shape [fields]
+  {:schema [:and [:fn plain-map?]
+            (into [:map {:closed true}]
+                  (map (fn [[key required? spec]] [key {:optional (not required?)} (:schema spec)]) fields))]
+   :problem
+   (fn [value]
+     (cond
+       (not (plain-map? value)) {:path [] :reason :not-a-map}
+       (not (every? (set (map first fields)) (keys value))) {:path [] :reason :unsupported-field}
+       :else (some (fn [[key required? spec]]
+                     (if-not (contains? value key)
+                       (when required? {:path [key] :reason :missing-value})
+                       (when-let [p ((:problem spec) (get value key))]
+                         (update p :path #(into [key] %))))) fields)))})
+(defn- tagged [variants]
+  {:schema (into [:or] (map :schema (vals variants)))
+   :problem (fn [value]
+              (if-not (plain-map? value) {:path [] :reason :not-a-map}
+                (if-let [spec (get variants (:status value))]
+                  ((:problem spec) value)
+                  {:path [:status] :reason :invalid-value})))})
+(defn checker
+  "Spec-compatible nil-pass checker; first bounded path/reason, no original values."
+  [spec]
+  (fn [value] (when-let [p ((:problem spec) value)] {:problems [p]})))
+(defn validate!
+  "Shape only, return original data; provider/state/correlation semantics stay native."
+  [spec value]
+  (when-let [p ((:problem spec) value)]
+    (throw (ex-info "Invalid managed-session fact shape" (assoc p :kind :contract))))
+  value)
+
+(def error
+  (shape [[:kind true (scalar error-kinds)] [:reason true (scalar error-reasons)]
+          [:transport false (enum :claude-duplex :codex-app-server)]
+          [:rpc-code false (scalar signed32?)]]))
+(def connection
+  (shape [[:connection-id true (scalar id/uuid-string?)]
+          [:pid true (scalar pid?)]
+          [:phase true (enum :open :initializing :ready :closing :closed)]
+          [:closed? true (scalar boolean?)] [:alive? true (scalar boolean?)]
+          [:exit-code true (nullable (scalar signed32?))]
+          [:close-error true (nullable error)]]))
+(def thread
+  (shape [[:provider true (enum :codex)] [:id true (scalar id/uuid-string?)]
+          [:connection-id true (scalar id/uuid-string?)] [:status true (enum :created)]]))
+(def opening
+  (shape [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
+          [:connection true connection] [:initialization false (enum :completed)] [:thread false thread]]))
+(def observed
+  (tagged
+   {:unknown (shape [[:status true (enum :unknown)]])
+    :known (shape [[:status true (enum :known)] [:id true (scalar identity-text?)]
+                   [:kind true (enum :session :thread)] [:connection-id true (scalar id/uuid-string?)]
+                   [:source true (enum :managed-init :thread-start)]])
+    :withheld (shape [[:status true (enum :withheld)]
+                      [:reason true (enum :identity-too-large :identity-invalid)]
+                      [:observed-length false (scalar #(and (integer? %) (<= 0 % Integer/MAX_VALUE)))]])}))
+(def snapshot
+  (shape [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
+          [:connection true connection]
+          [:identity true (shape [[:requested-id true (nullable (scalar id/uuid-string?))]
+                                  [:observed true observed]])]]))
+(def cleanup
+  (let [settled (shape [[:status true (enum :closed :incomplete :timeout)] [:connection true connection]])
+        absent (shape [[:status true (enum :not-started :unavailable)]])]
+    (tagged {:closed settled :incomplete settled :timeout settled
+             :failed (shape [[:status true (enum :failed)] [:error true error]])
+             :not-started absent :unavailable absent})))
+(def connection-schema (:schema connection))
+(def opening-schema (:schema opening))
+(def snapshot-schema (:schema snapshot))
+(def cleanup-schema (:schema cleanup))

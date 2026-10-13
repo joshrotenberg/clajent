@@ -1,6 +1,7 @@
 (ns clajent.internal.session
   "Internal owned opening/closure only. No common turn API or serialized reference."
   (:require [clajent.internal.session-request :as request]
+            [clajent.internal.session-data :as data]
             [clajent.internal.codex-initialize :as initialize]
             [clajent.internal.codex-connection :as codex]
             [clajent.internal.codex-thread :as thread]
@@ -10,30 +11,27 @@
 ;; Opaque printed value; native resources never belong in shared error data.
 (deftype OwnedSession [connection plan thread cleanup-ms])
 
-(defn- connection-facts [connection]
-  (select-keys (stdio/snapshot connection)
-               [:connection-id :pid :phase :alive? :exit-code]))
-(def ^:private error-kinds
-  #{:invalid-input :transport :protocol :rpc :timeout :executable :capacity :output-limit :cancelled})
-(def ^:private error-reasons
-  #{:initialize-error :initialize-reply :initialize-wait :initialize :stdin :stdout :stderr
-    :serialization :frame-too-large :message-overflow :write-overflow :connection-not-ready
-    :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup
-    :thread-start-rejected :thread-start-wait :connection-closed})
 (defn- error-summary [data transport fallback]
   (let [code (or (:rpc-code data) (get-in data [:rpc-error "code"]))]
-    (cond-> {:kind (if (contains? error-kinds (:kind data)) (:kind data) :transport)
+    (cond-> {:kind (if (contains? data/error-kinds (:kind data)) (:kind data) :transport)
              :transport transport
-             :reason (if (contains? error-reasons (:reason data)) (:reason data) fallback)}
+             :reason (if (contains? data/error-reasons (:reason data)) (:reason data) fallback)}
       (and (integer? code) (<= Integer/MIN_VALUE code Integer/MAX_VALUE)) (assoc :rpc-code code))))
+(defn- project-connection [state transport]
+  (assoc (select-keys state [:connection-id :pid :phase :closed? :alive? :exit-code])
+         :close-error (when-let [cause (:close-error state)]
+                        (error-summary cause transport :connection-closed))))
+(defn- connection-facts [connection]
+  (project-connection (stdio/snapshot connection) (:transport connection)))
 (defn- cleanup! [connection wait-ms]
   (try
     (stdio/close! connection)
     (let [finished (deref (:done connection) wait-ms ::timeout)]
-      (if (= ::timeout finished)
-        {:status :timeout :connection (connection-facts connection)}
-        {:status (if (false? (:alive? finished)) :closed :incomplete)
-         :connection (select-keys finished [:connection-id :pid :phase :alive? :exit-code])}))
+      (data/validate! data/cleanup
+                      (if (= ::timeout finished)
+                        {:status :timeout :connection (connection-facts connection)}
+                        {:status (if (false? (:alive? finished)) :closed :incomplete)
+                         :connection (project-connection finished (:transport connection))})))
     (catch Throwable _ {:status :failed :error {:kind :transport :reason :cleanup}})))
 (defn- wait-for-thread! [operation wait-ms transport]
   (let [result (deref (:result operation) wait-ms ::timeout)]
@@ -76,9 +74,10 @@
                             {:kind :transport :reason :connection-closed})))
           {:status :opened
            :handle (OwnedSession. conn p owned-thread cleanup-timeout-ms)
-           :opening-facts (cond-> {:provider provider :transport transport :connection facts}
-                            (= provider :codex) (assoc :initialization :completed
-                                                      :thread (assoc owned-thread :status :created)))}))
+           :opening-facts (data/validate! data/opening
+                                          (cond-> {:provider provider :transport transport :connection facts}
+                                            (= provider :codex) (assoc :initialization :completed
+                                                                      :thread (assoc owned-thread :status :created))))}))
       (catch Throwable t
         {:status :failed :stage @stage
          :error (error-summary (ex-data t) transport :setup)
@@ -88,12 +87,40 @@
                                             (= :launch (:reason (ex-data t)))))
                                  :not-started :unavailable)})}))))
 
+(defn- owned-handle! [handle]
+  (when-not (instance? OwnedSession handle)
+    (throw (ex-info "An owned managed session handle is required"
+                    {:kind :invalid-input :path [:handle] :reason :invalid-value})))
+  handle)
+
 (defn close!
   "Close admission and wait with the handle's explicit cleanup budget. Repeatable.
   :closed confirms stopped direct child; timeout/incomplete/failed stays explicit.
   Does not interrupt a native turn or establish descendant termination."
   [handle]
-  (when-not (instance? OwnedSession handle)
-    (throw (ex-info "An owned managed session handle is required"
-                    {:kind :invalid-input :path [:handle] :reason :invalid-value})))
+  (owned-handle! handle)
   (cleanup! (.-connection ^OwnedSession handle) (.-cleanup-ms ^OwnedSession handle)))
+
+(defn- observed-identity [provider connection owned-thread]
+  (let [native-id (case provider :claude (:id @(:session-state connection)) :codex (:id owned-thread))]
+    (cond
+      (nil? native-id) {:status :unknown}
+      (and (string? native-id) (> (count native-id) data/identity-limit))
+      {:status :withheld :reason :identity-too-large :observed-length (count native-id)}
+      (not (data/identity-text? native-id)) {:status :withheld :reason :identity-invalid}
+      :else {:status :known :kind (case provider :claude :session :codex :thread)
+             :id native-id :connection-id (:connection-id @(:state connection))
+             :source (case provider :claude :managed-init :codex :thread-start)})))
+
+(defn snapshot
+  "Current bounded native managed state, not queued-frame consumption or durable
+  liveness/capability proof. Requested ID never supplies the observed ID. No mutation."
+  [handle]
+  (owned-handle! handle)
+  (let [conn (.-connection ^OwnedSession handle)
+        {:keys [provider transport]} (.-plan ^OwnedSession handle)]
+    (locking (:lock conn)
+      (data/validate! data/snapshot
+                      {:provider provider :transport transport :connection (connection-facts conn)
+                       :identity {:requested-id (when (= provider :claude) (:requested-session-id conn))
+                                  :observed (observed-identity provider conn (.-thread ^OwnedSession handle))}}))))

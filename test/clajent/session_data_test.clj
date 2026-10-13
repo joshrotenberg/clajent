@@ -1,0 +1,67 @@
+(ns clajent.session-data-test
+  (:require [clojure.test :refer :all]
+            [clajent.internal.session-data :as data]))
+
+(def connection-id "019b1e96-6935-7a02-a61e-325504b0b832")
+(def conn {:connection-id connection-id :pid 42 :phase :ready :closed? false :alive? true :exit-code nil :close-error nil})
+(def opening {:provider :claude :transport :claude-duplex :connection conn})
+(def snapshot {:provider :claude :transport :claude-duplex :connection conn
+               :identity {:requested-id nil :observed {:status :unknown}}})
+(defrecord Facts [provider])
+(def cases
+  [[data/opening opening true]
+   [data/opening (assoc opening :provider :codex :transport :codex-app-server :initialization :completed
+                               :thread {:provider :codex :status :created :id connection-id :connection-id connection-id}) true]
+   [data/opening (assoc opening :native {"secret" "value"}) false]
+   [data/opening (assoc-in opening [:connection :pid] (inc (bigint Long/MAX_VALUE))) false]
+   [data/opening (assoc-in opening [:connection :exit-code] false) false]
+   [data/opening (->Facts :claude) false]
+   [data/snapshot snapshot true]
+   [data/snapshot (assoc-in snapshot [:identity :requested-id] (.toUpperCase connection-id)) true]
+   [data/snapshot (assoc-in snapshot [:identity :observed]
+                           {:status :known :kind :session :id "exact λ" :connection-id connection-id :source :managed-init}) true]
+   [data/snapshot (assoc-in snapshot [:identity :observed]
+                           {:status :withheld :reason :identity-too-large :observed-length 2048}) true]
+   [data/snapshot (assoc-in snapshot [:identity :observed]
+                           {:status :withheld :reason :identity-invalid}) true]
+   [data/snapshot (assoc-in snapshot [:identity :observed :id] "unknown-status-cannot-carry-an-ID") false]
+   [data/snapshot (assoc-in snapshot [:identity :observed :status] :invented) false]
+   [data/snapshot (assoc-in snapshot [:identity :requested-id] "not-uuid") false]
+   [data/snapshot (update snapshot :identity dissoc :observed) false]
+   [data/snapshot (assoc-in snapshot [:connection :closed?] nil) false]
+   [data/cleanup {:status :closed :connection (assoc conn :phase :closed :closed? true :alive? false :exit-code 0)} true]
+   [data/cleanup {:status :incomplete :connection (assoc conn :phase :closed :closed? true)} true]
+   [data/cleanup {:status :timeout :connection (assoc conn :phase :closing :closed? true)} true]
+   [data/cleanup {:status :not-started} true]
+   [data/cleanup {:status :unavailable} true]
+   [data/cleanup {:status :failed :error {:kind :transport :reason :cleanup}} true]
+   [data/cleanup {:status :failed :error {:kind :rpc :reason :initialize-error :transport :codex-app-server :rpc-code -32600}} true]
+   [data/cleanup {:status :closed} false]
+   [data/cleanup {:status :not-started :connection conn} false]
+   [data/cleanup {:status :failed :error {:kind :transport :reason :cleanup :message "private"}} false]
+   [data/cleanup {:status :failed :error {:kind :rpc :reason :initialize-error :rpc-code (inc (bigint Integer/MAX_VALUE))}} false]
+   [data/cleanup {:status :invented} false]
+   [data/cleanup nil false]])
+
+(deftest plain-fact-authorities-retain-data-and-reject-bounded-shape-errors
+  (doseq [[spec value valid?] cases]
+    (let [problems ((data/checker spec) value)]
+      (is (= valid? (nil? problems)))
+      (if valid?
+        (is (identical? value (data/validate! spec value)))
+        (let [e (try (data/validate! spec value) nil (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+          (is (= :contract (:kind e)))
+          (is (= (first (:problems problems)) (dissoc e :kind)))
+          (is (< (count (pr-str e)) 180))
+          (is (not (contains? e :value))))))))
+
+(deftest exact-identity-bound-and-opaque-keys-have-no-values-in-diagnostics
+  (is (data/identity-text? (apply str (repeat data/identity-limit "λ"))))
+  (doseq [value ["" "  " "x\u0000y" (apply str (repeat (inc data/identity-limit) "x")) nil]]
+    (is (not (data/identity-text? value))))
+  (let [secret (apply str (repeat 10000 "private"))
+        e ((data/checker data/snapshot) (assoc snapshot secret secret))]
+    (is (= {:problems [{:path [] :reason :unsupported-field}]} e))
+    (is (not (.contains (pr-str e) secret))))
+  (is (= [:connection :pid]
+         (get-in ((data/checker data/snapshot) (assoc-in snapshot [:connection :pid] false)) [:problems 0 :path]))))

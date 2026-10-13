@@ -2960,7 +2960,7 @@ clean source reference unchanged. Local checks gate checkpoint; Actions quota un
 Verified checkpoint/private push, milestone open. Last paid native remains11:19Z; earlier
 coverage/failures preserved. Docs/source bundle refreshed, raw scratch excluded.
 
-## Current checkpoint — October 13, 2026, eighty-seventh checkpoint
+## Checkpoint — October 13, 2026, eighty-seventh checkpoint
 
 On unified-session-contracts/priora26f0a3, added internal.session/open! and close! over
 owned Claude/Codex transports. Pure complete opening intent and required explicit bounded
@@ -3001,24 +3001,74 @@ reference unchanged. No paid/provider CLI calls; latest native remains11:19Z. Lo
 gate checkpoint, Actions quota unchanged; verified checkpoint/private push, milestone open.
 Docs/source bundle updated with raw scratch excluded. Earlier native failures/limits preserved.
 
+## Current checkpoint — October 13, 2026, eighty-eighth checkpoint
+
+On unified-session-contracts/prior159128e, added internal.session/snapshot over opaque
+owned handles. Reads bounded managed connection state and identity under native lock;
+no polling/draining/frame send/worker/state mutation. Connection facts now include explicit
+closed? admission and nullable sanitized close-error alongside phase/alive/exit-code,
+including opening/cleanup projections. Close causes retain only shared whitelisted
+classification/signed32 RPC code, no raw native error payload/stderr.
+Requested Claude UUID remains exact separate data or nil, never supplies observed ID. Codex
+known thread identity comes from acknowledged thread/start and owner; Claude remains unknown
+until existing managed-turn init binding, then exact native ID/owner/source managed-init.
+After closure identity stays historical observation, not remote liveness/persistence/ancestry.
+No global turn ID/capability/grant/provider-ready or settings-adoption facts invented.
+
+Shared observation bound1024UTF-16 code units does not change native ID domains: longer
+native Claude ID still completes a synthetic managed turn; shared snapshot withholds it with
+explicit reason/length, no truncated prefix identity. Invalid identity text likewise withheld.
+Snapshots omit request/config/prompt/stderr/raw resources. Wrong handle types reject before
+native read. New internal.session-data owns closed plain connection/opening/snapshot/cleanup
+shapes, shared predicates/optional Malli schema/nil-pass first bounded problem checker.
+Runtime projection validates these shapes; native state/provider/correlation/ownership semantics
+remain in native authorities, no new core Malli dependency/duplicate native state validator.
+Common whitelisted error enums moved to shared fact authority; raw native shapes unchanged.
+
+Six new default tests initially156assertions: shape tables/records/nil/unknown fields/bounds/
+plain diagnostics; actual provider known/unknown identity and no consuming/write/requests;
+explicit locked closing then stopped/stable closed snapshot and unchanged opening facts;
+requested uppercase UUID versus bound lowercase native session; native2048-character ID
+completion versus common withheld; wrong handles before native read. Initial namespace load
+caught extra delimiter in withheld-shape, corrected before tests. Focused BB13tests313assertions
+passed; first full BB540/10860 passed, JVM540/10860 had1failure due asynchronous startup
+notification changing queued message count between whole native snapshot comparisons. Test
+now compares stable connection fields and permits only increasing unread count, retains
+no-send/no-consume guards and actual managed-binding evidence. No production rule weakened.
+After that fix both full suites540/10862 and focused BB13/315 passed. Added sanitized
+close causes to connection facts and repeated relevant checks after this projection change.
+Final focused BB13tests317assertions and final JVM/BB each **540 tests / 10,864 assertions**
+pass, zero failures/errors. Optional Malli both **4 tests / 238 assertions**, separate counts,
+compiled fact-shape/explainer parity across valid/invalid tagged cases. Existing JVM nREPL
+narrow fact/common reload and pure checker/shape/wrong-handle assertions pass without process
+reload or provider resources. No paid/native CLI calls or real model turns.
+
+Due policy read/direct caller work; no Due runtime/worker/A-B/independent review or empirical
+findings claimed; independent review unperformed. Previous pinned source reference unchanged.
+Local checks gate checkpoint; Actions quota unchanged; verified checkpoint/private push,
+milestone open. Latest paid native remains11:19Z, earlier failures/coverage limits preserved.
+Docs/source bundle refreshed excluding raw scratch.
+
 ## Next bounded checkpoint
 
-Add one bounded common managed-session snapshot/identity contract slice. Inspect native
-Codex thread ownership and Claude session-state observation first; expose only plain bounded
-facts from opaque owned handles, separating opening facts from current phase/closure and
-requested session IDs from actually observed session IDs. Codex creation ID/connection owner
-is known; Claude open alone does not adopt queued init events or invent an ID/ready proof.
-Keep provider-native status/identity semantics, no synthetic global turn ID, capability/grant/
-ancestry/persistence claims. Define shared descriptors/predicates and optional Malli shape/
-explainer parity for plain snapshot/opening/cleanup data without serializing handles or
-maintaining a duplicate native state validator. Validate wrong handles before any native
-read, avoid exposing request/config/stderr/raw native objects, retain closure/liveness facts
-and bounded diagnostics honestly. Fixture-check opening/closing/closed snapshots, repeated
-closure, identity/source distinctions and malformed handles on JVM/BB. Opaque handles stay
-internal, public one-shot unchanged; common text-turn/request/result/control contracts and
-public promotion follow separately. No paid calls needed; only synthetic fixtures. Keep
-explicit setup/cleanup budgets, remote-effect limits and prior native coverage/failures.
-Due reference remains read-only unless delegation separately scoped; app work waits direction.
+Add one pure common managed text-turn request/plan slice before sending anything.
+Inspect native Claude turn/start! and Codex turn/params/start! signatures/admission semantics;
+use the actual owned connection/thread from the opaque handle, never caller-provided identity.
+Define a minimal closed plain turn request with exact nonblank NUL-free prompt and explicit
+provider-native options ownership. Claude currently has no typed per-turn option map:
+reject unsupported provider options, do not silently inject prompt/system/queue/control
+settings. Codex reuses the existing24-field typed turn authority and experimental intent
+guards; preserve omission/null/false/native JSON data without duplicated native validators,
+auto-opt-in or model/policy defaults. Plan cannot claim negotiated readiness, deliver input,
+allocate a message lease/worker/RPC/write or create native identity. Keep pure contract errors
+bounded; wrong handle and closed/nonready/foreign thread admission must remain explicit
+separate state checks. Shared descriptors/predicates supply optional Malli shape parity with
+native provider semantics separate. Fixture-check exact plans, provider rejection, owned
+IDs and valid/invalid no-write/worker/admission mutation JVM/BB. Then implement the common
+managed-turn adapter and normalized result/control contracts as separate bounded slices.
+Public one-shot unchanged; no paid calls for this pure slice. Preserve opening/snapshot/
+cleanup budgets/identity distinctions/native limits and earlier failures. Future app work
+waits direction; Due stays source reference unless delegation separately scoped.
 
 ## Ordered backlog
 
