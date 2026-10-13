@@ -1,0 +1,8 @@
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%level %logger - %msg%n</pattern></encoder>
+  </appender>
+  <!-- The upstream adapter logs complete WebSocket requests at INFO. -->
+  <logger name="hyperfiddle.electric-ring-adapter3" level="WARN"/>
+  <root level="INFO"><appender-ref ref="CONSOLE"/></root>
+</configuration>
