@@ -2965,3 +2965,36 @@ merge gate/Actions quota unchanged; application work still awaits user direction
 Git completion: checkpoint30b84ed/private push, no-ff merge3d8cc26/private main push confirmed.
 Merged tree matches verified checkpoint; code tree unchanged fromf23a9ca baseline. Active next
 unified-session-work-contracts/base3d8cc26, documentation-only handoff/no extra provider call.
+
+
+## October 13 — managed text-result work checking boundary
+
+Added public work/check-session(spec,input,common-result), sharing current work checker engine
+and closed session-data/turn-result authority. Exact :answer is the value; acceptance gets
+original result/input identities, no converted :text result or mutable/next-turn fill. Native
+completion and separate acceptance report remain distinct. Noncompleted/pending skipped/no
+checks preserved; completed structured schema presence rejects before callbacks, not generic
+JSON parsing. No provider I/O/worker/wait/poll/identity/permission claims or new dependency.
+Checker functions remain ordinary caller host code, not automatically pure/sandboxed.
+
+Factored private check-value selection to a key read only after current completion/no-checks/
+structured-data-presence gates, preserving legacy work/check ordering/domains/errors/exact
+context/nil-data behavior. Old preparation/input/prompt and native APIs unchanged. Six new
+tests134assertions verify exact whitespace/NUL/JSON-looking string/original object context,
+noncompleted/no-checks/schema intent, nil versus false/empty rejection/short circuit/errors/
+malformed return and finite problem budget, existing report equivalence, Spec-alpha, closed
+malformed/record/resource/receipt/opaque-key bounded errors and real synthetic public results
+for both providers with success/native failure separate from checking. Focused BB6/134 passed;
+full JVM/BB each610tests12563assertions and optional Malli each6tests595assertions passed, zero
+failures/errors/no initial executed failures. Existing JVM nREPL narrow work reload/exact result/
+value and pending skip assertions pass without process reload/resources. No paid/CLI calls.
+
+Read Due request.rs/contracts.rs closed/presence/offline contract patterns at clean
+76d33d410319d860425a2dd3609863a4ba5ca565 start/end. Source reference only, not profile/CLI
+native-argument overlays copied into this API. Caller policy read/direct work; no Due runtime/
+worker/A-B/independent review/empirical finding claim, review unperformed/comparison deferred
+without delegation. Current work-contract milestone remains open for pure turn preparation;
+checkpoint committed/private push, main3d8cc26 unchanged. Known duplicate local remote ref/fetch
+failure preserved/unrepaired, specific pushes work/no metadata deletion. Current source bundle
+164files/raw excluded; native limits/last16:08Z paid batch and Actions quota/local merge gate
+remain unchanged. Future app work awaits direction.

@@ -556,3 +556,28 @@ error and same-session next-index marker reuse. Public control/runtime baseline 
 providers/JVM/BB scopes. Direct child stopped exit137 after completed reuse, no retained termination
 stage/graceful claim. Raw accounting remains per terminal/unknown normalized fields. Work-check
 integration/full parameter effects/approvals/descendants/structured-JVM/toolOutput remain separate.
+
+
+## Local text work checking
+
+`clajent.work/check-session` accepts `[work-definition input common-turn-result]` and returns
+a separate local contract report. It validates the shared closed turn-result shape before any
+checker. Receipt/snapshot/record/resource/malformed values reject with existing bounded shape
+paths; shape validity is not evidence of native completion/permission. Use actual await-turn
+output when checking a real operation, retaining its original historical identity.
+
+Completed exact `:answer` is supplied to output checking; `:partial-text` is never an answer.
+Acceptance receives `{:input original-input :result original-result :value exact-answer}`,
+without renaming/copying the native result or trimming/parsing/coercing text. Output rejection
+short-circuits acceptance, and nil alone passes; nonnil plain problems reject while exceptions/
+invalid checker returns are errors under the existing work semantics. The native result status
+is never rewritten to reflect local acceptance. Noncompleted/pending outcomes are not-evaluated;
+completed results without checks return no-checks. Prompt/input preparation is not rerun.
+
+On completed results, presence of `:output/:json-schema`, including nil/false, rejects with
+`:structured-session-output-unsupported` before invoking a checker. Structured extraction and
+native schema stage ownership remain separate work. Noncompleted results still skip evaluation
+regardless of schema intent. JSON-looking answer strings remain strings. Checkers are ordinary
+caller host code and may intentionally perform verification I/O; no purity/sandbox/authorization
+is implied. The adapter itself does not wait/poll/launch/write/create worker/control a provider.
+Existing one-shot work/prepare and work/check retain domains/reports/order/errors/context behavior.

@@ -3698,7 +3698,7 @@ unrepaired/no metadata removal. Source bundle163files/raw excluded/docs current,
 unchanged/local tests merge gate; prior incorrect idle-selected assumption/unexplained one-shot
 failure and full parameter/approval/descendant/toolOutput limits retained. No app/delegation work.
 
-## Current checkpoint — October 13, 2026, one hundred and second checkpoint
+## Checkpoint — October 13, 2026, one hundred and second checkpoint
 
 On unified-session-control-parity/basef23a9ca/starting91cf23f, closed remaining scoped public
 control runtime gap with one selected JVM Claude batch. No production/test code/acceptance or
@@ -3754,27 +3754,57 @@ confirmed. Merge tree exactly matches checkpoint; src/test/deps/bb code tree als
 from priorf23a9ca baseline, verified by git diff --exit-code. No redundant broad/paid run.
 Active unified-session-work-contracts/base3d8cc26 contains this documentation-only handoff.
 
+## Current checkpoint — October 13, 2026, one hundred and third checkpoint
+
+On unified-session-work-contracts/base3d8cc26/startingb7d5a53, added work/check-session for
+text results using existing work checker engine and shared closed turn-result shape. Original
+result/input/identity and exact :answer whitespace/NUL/JSON-looking string retained, separate
+local accepted/rejected/error/not-evaluated report. No native result rewrite or parsed/coerced
+text/default identity/permission inference. Noncompleted/pending skip callbacks; receipts/
+snapshots/records/resources/malformed values reject before checker, shape itself not native
+proof. Completed structured output schema presence (nil/false included) explicitly unsupported;
+noncompleted remains not-evaluated. Caller checker functions ordinary host code, not a sandbox/
+automatically pure; adapter performs no provider I/O/wait/poll/worker/turn/control.
+
+Private check-value shares output-then-acceptance/nil-pass/error behavior and defers value-key
+lookup until completion/no-checks/structured-presence gates to preserve legacy work/check
+ordering/domain/errors/context/explicit structured nil. Existing prepare/core/session/native
+APIs unchanged. Six new tests134assertions: exact result/input/value context, partial-not-answer,
+not-evaluated/no-checks/schema presence, false/empty rejection/short circuit/errors/malformed or
+infinite checker returns, legacy report equality, Spec-alpha, bounded malformed/record/resource/
+receipt/opaque-key errors, actual public synthetic success/native failure on both providers.
+Focused BB6/134/full JVM-BB each610tests12563assertions/optional Malli6tests595assertions pass,
+zero failures/errors/no initial failures. Existing JVM nREPL narrow work reload/exact references/
+pending skip assertions pass without process namespace reload/resources. No paid/CLI probe.
+
+Due request/contracts source read at clean76d33d410319d860425a2dd3609863a4ba5ca565 start/end,
+closed/presence/offline patterns referenced, no overlays/defaults/native_args adoption. Policy
+read/direct caller work/no runtime/worker/A-B/independent review or empirical findings; review
+unperformed/comparison deferred without delegation. Verified checkpoint committed/private push,
+active work-contract milestone open for text preparation; main3d8cc26 unchanged. Bundle164files/
+raw excluded/docs current; local ref/fetch issue preserved/unrepaired/no metadata deletion.
+Latest paid16:08Z JVM Claude group/windows unchanged; native broader limits/prior failures and
+Actions quota/local merge gate intact. No future application work or unrelated delegation.
+
 ## Next bounded checkpoint
 
-Begin one pure text-result/work-check boundary after reading existing clajent.work and common
-turn-result shape authorities plus recorded Due source/contracts reference at actual commit/dirty
-state. Existing work/check consumes :text/:data while common await-turn supplies exact :answer;
-define an explicit adapter/checking entrypoint without silently treating pending/receipt/preview/
-error as completed output. Reuse nil-pass/Spec-compatible checker and optional Malli direction,
-shared result shape, existing work-definition/check semantics; no duplicate native validator,
-provider launch/write/worker/JSON parsing/coercion/defaults/identity or grant inference. Text only
-first; structured work/outputSchema/raw structured_output staging remains separately designed,
-not inferred from arbitrary JSON-looking answer. Preserve original common result/identity and
-exact whitespace/text, return separate local contract report; caller-owned checker functions
-remain ordinary host code, not a sandbox or automatically pure. Reject malformed/record/resource/
-receipt shapes before any checker; noncompleted/pending outcomes not evaluated; no automatic
-turn/control/retry or acceptance from schema shape alone. Fixture-check JVM/BB valid/rejected/
-checker error/not-evaluated paths and old work/core/public-session compatibility, optional shape
-parity if new shape descriptor added. No new production Malli dependency or paid call needed.
-Runtime/native baseline now scoped and merged; full params/approvals/descendants/queue parity/
-structured-JVM/toolOutput remain open separately. Raw native evidence stays ignored, no paid
-baseline repeat/no unchanged JVM Claude before17:08Z/Codex before16:53Z/BB windows separate.
-Future app ideas wait user direction; Due independent review unperformed unless separately scoped.
+Add one pure managed text-turn preparation slice sharing existing work-definition/input checker/
+prompt rendering authorities instead of duplicating them. Inspect turn-request option descriptors
+before choosing minimal public preparation shape. Managed handle owns provider/connection/thread;
+do not inject provider/cwd/prompt/schema/native IDs/work metadata into the closed turn envelope.
+Preserve exact absent/empty/false/native options while validating closed option container before
+caller checks/rendering; actual provider semantics/admission remain turn-plan/start authority.
+Work identity is local contract provenance, never native identity/lineage/grant. Text only first,
+structured schema request staging separately designed and explicitly unsupported, no automatic
+JSON parsing/prompt instructions/defaults/provider launch/write/worker/turn/control/retry.
+Keep old work/prepare/check/check-session behavior and errors stable. Caller functions remain
+host code/not inherently pure or sandboxed; validate input/rendered prompt with shared guards,
+return explicit intent/report provenance and exact common turn request. Fixture-test JVM/BB input
+rejection/render error/invalid options/exact literal and null-presence behavior/provider mapping
+through public turn-plan/legacy compatibility/no adapter-native effects. Optional schema parity
+only if adding descriptor, no production Malli dependency/no paid call needed. Merge coherent
+work milestone after preparation/checking behavior is reviewable and locally green; native limits/
+raw diagnostics/source bundle/Git issue retained, app work waits user direction/Due review pending.
 
 ## Ordered backlog
 

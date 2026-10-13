@@ -2,6 +2,7 @@
   "Optional work definitions and local checks. Functions are ordinary host code,
   never a sandbox or an interpreted contract language."
   (:require [clajent.internal.request :as request]
+            [clajent.internal.session-data :as session-data]
             [clojure.string :as str]))
 
 (defn- fail! [message data]
@@ -124,26 +125,15 @@
         (request/validate-data prepared {})
         prepared))))
 
-(defn check
-  "Return a separate local contract report without changing the execution result.
-
-  A checker passes only on nil. Other plain EDN values reject; exceptions or
-  malformed returns are errors. Output checking precedes acceptance. Acceptance
-  receives {:input input :result result :value output} and may intentionally do
-  caller-controlled verification I/O. No generic JSON Schema validation occurs."
-  [spec input execution-result]
-  (validate-spec! spec)
-  (when-not (map? execution-result)
-    (fail! "Execution result must be a map" {:kind :invalid-request :stage :check}))
+(defn- check-value [spec input execution-result structured? value-key]
   (let [base {:work-id (:id spec) :checks []}
-        structured? (contains? (:output spec) :json-schema)
         output-check (get-in spec [:output :check])
         acceptance-check (:accept spec)]
     (cond
       (not= :completed (:status execution-result))
       (assoc base :status :not-evaluated :reason :execution-not-completed)
 
-      (and structured? (not (contains? execution-result :data)))
+      (and structured? (not (contains? execution-result value-key)))
       (assoc base :status :rejected
              :checks [{:kind :output :status :rejected
                        :problems {:reason :missing-structured-output}}])
@@ -152,7 +142,7 @@
       (assoc base :status :not-evaluated :reason :no-checks)
 
       :else
-      (let [value (if structured? (:data execution-result) (:text execution-result))
+      (let [value (get execution-result value-key)
             output-result (when output-check (perform-check :output output-check value))
             checks (cond-> [] output-result (conj output-result))]
         (if (and output-result (not= :passed (:status output-result)))
@@ -170,3 +160,34 @@
                            :checks checks)
               (= :error (:status acceptance-result))
               (assoc :stage :acceptance :error (:error acceptance-result)))))))))
+
+(defn check
+  "Return a separate local contract report without changing the execution result.
+
+  A checker passes only on nil. Other plain EDN values reject; exceptions or
+  malformed returns are errors. Output checking precedes acceptance. Acceptance
+  receives {:input input :result result :value output} and may intentionally do
+  caller-controlled verification I/O. No generic JSON Schema validation occurs."
+  [spec input execution-result]
+  (validate-spec! spec)
+  (when-not (map? execution-result)
+    (fail! "Execution result must be a map" {:kind :invalid-request :stage :check}))
+  (let [structured? (contains? (:output spec) :json-schema)]
+    (check-value spec input execution-result structured? (if structured? :data :text))))
+
+(defn check-session
+  "Check a plain common await-turn result as text, without waiting or provider I/O.
+  Shared shape validation precedes checker invocation. Noncompleted results are
+  not evaluated; completed exact :answer is the value. Acceptance receives the
+  original input/result, preserving identity and whitespace, with a separate report.
+  Structured work is unsupported here; JSON-looking text is never parsed/coerced.
+  Checkers are ordinary caller host functions, not a sandbox or automatically pure.
+  Shape validity/local acceptance is not native completion or permission proof."
+  [spec input session-result]
+  (validate-spec! spec)
+  (session-data/validate! session-data/turn-result session-result)
+  (when (and (= :completed (:status session-result))
+             (contains? (:output spec) :json-schema))
+    (fail! "Structured managed work needs a separate output contract"
+           {:kind :invalid-request :stage :check :reason :structured-session-output-unsupported}))
+  (check-value spec input session-result false :answer))

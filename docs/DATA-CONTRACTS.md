@@ -203,3 +203,11 @@ without new production validation. Requested and exposed init facts remain separ
 metadata is raw per-provider/per-result with absence/null/zero preserved, no cross-turn sums or
 accounting schema. Default604tests12429assertions each runtime; optional Malli6tests595assertions
 unchanged. Public shared shapes/native admission/correlation authorities unchanged.
+
+
+`work/check-session` reuses the existing session-data/turn-result descriptor and nil-pass
+work checker engine, adding no shape validator or production Malli dependency. Native result
+and separate local acceptance report remain distinct. Exact answer/original result identity
+is retained; malformed/receipt/resource shapes reject before checkers and structured decoding
+is intentionally unsupported here. A new Spec-alpha checker fixture verifies compatibility.
+Existing optional Malli6tests595assertions still pass; default610tests12563assertions each runtime.

@@ -93,6 +93,21 @@ client's implemented surface, not current readiness or permission grants.
 See [managed-session contracts](docs/UNIFIED-SESSIONS.md) for the public operation
 signatures, native signal boundaries and explicit failure/cleanup outcomes.
 
+Text work contracts can check an already awaited managed result locally:
+
+```clojure
+(require '[clajent.work :as work])
+(def text-work {:id :literal/reply :prompt (constantly "unused by checking")
+                :output {:check #(when-not (= "FOUR" %) {:expected "FOUR"})}})
+;; result is a plain map returned by session/await-turn:
+(work/check-session text-work {} result)
+```
+
+The native result stays unchanged; a separate local report is accepted/rejected/error or
+not-evaluated. Completed `:answer` is checked exactly, while noncompleted/pending results
+skip checks. Acceptance receives the original managed result and input. Structured work
+is a separate boundary: this text entrypoint does not parse JSON-looking answers.
+
 ## Same work, both providers
 
 [examples/clajent/repl.clj](examples/clajent/repl.clj) is both a stepwise REPL
