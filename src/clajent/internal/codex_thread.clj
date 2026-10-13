@@ -19,7 +19,7 @@
    :base-instructions ["baseInstructions" :text]
    :developer-instructions ["developerInstructions" :text]
    :config ["config" :config]
-   :personality ["personality" #{"none" "friendly" "pragmatic"}]
+   :personality ["personality" policy/personalities]
    :service-name ["serviceName" :nonblank]
    :service-tier ["serviceTier" :nonblank]
    :session-start-source ["sessionStartSource" #{"startup" "clear"}]

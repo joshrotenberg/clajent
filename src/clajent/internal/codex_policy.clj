@@ -1,8 +1,9 @@
 (ns clajent.internal.codex-policy
-  "Supported native approval and sandbox setting shapes; validation grants no permissions."
+  "Supported native setting shapes; validation grants no permissions."
   (:require [clajent.internal.codex-path :as path]))
 
 (def reviewers #{"user" "auto_review" "guardian_subagent"})
+(def personalities #{"none" "friendly" "pragmatic"})
 
 (defn approval-policy?
   "Existing thread policy domain, shared with turn overrides. Nullability belongs
@@ -32,3 +33,10 @@
          (and (some? fields)
               (every? (conj (set (keys fields)) "type") (keys x))
               (every? (fn [[key pred]] (or (not (contains? x key)) (pred (get x key)))) fields)))))
+
+(defn multi-agent-mode?
+  "Declared deprecated compatibility shape, not permission to delegate or launch."
+  [x]
+  (or (contains? #{"explicitRequestOnly" "proactive"} x)
+      (and (map? x) (not (record? x)) (= #{"custom"} (set (keys x)))
+           (string? (get x "custom")))))

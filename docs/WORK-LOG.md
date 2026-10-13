@@ -2468,7 +2468,7 @@ limitations unchanged; Actions quota exhausted/local checks remain merge gate.
 Verified checkpoint/private push on native-turn-options, milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed, raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, seventy-fifth checkpoint
+## Completed checkpoint — October 13, 2026, seventy-fifth checkpoint
 
 On native-turn-options/prior3b4f75e, added nullable :parent-turn-id/:root-turn-id mapping
 using exact existing NUL-free string boundary, including empty/whitespace/non-UUID.
@@ -2503,20 +2503,51 @@ parameter/approval/descendant/failure limits remain explicit.
 Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
 Docs/validation/reference/source ZIP refreshed with ignored raw/source traces excluded.
 
+## Current checkpoint — October 13, 2026, seventy-sixth checkpoint
+
+On native-turn-options/priordd37539, added nullable :personality/:multi-agent-mode
+compatibility mappings. Shared policy/personalities exact none/friendly/pragmatic set
+retains thread domain/errors/nil rejection while turn nil is valid. MultiAgentMode
+supports declared explicitRequestOnly/proactive strings or exact plain custom:string
+object; literal custom empty/NUL/newline text preserved, malformed/records/unknown
+keys rejected before admission. No effort-ultra translation/default/instruction injection/
+local permission or worker launch. Audit23optional/2owned/2pending out of27; core/public/
+Malli and thread accepted shapes/controls/separate steer/queue unchanged.
+
+Read0.162.0 handler/schema/core config types/thread and step settings. multi_agent_mode
+is not consumed by turn handler; personality does pass through and persist as setting
+intent, while schema disclaims friendly/pragmatic style selection/existing-instruction
+rewrites. Do not label personality universally ignored. Core legacy wire none alias
+maps empty custom, but declared API schema omits it; local subset rejects alias without
+translation. Read pinned Rust8af7cfb extras/Elixir5a886b5 no-counterpart guide; reference
+repos unchanged. Public source fetches only ignored scratch. Due caller policy read;
+direct caller review/no delegated models/A-B/independent provider review/Due finding
+claimed. No paid/native style/model/delegation probe; latest batch remains05:27Z.
+
+Five focused BBtests/83assertions pass: supported domains/thread personality nil contract,
+malformed pre-admission fields/aliases, exact combined/current+legacy/null/omission wire,
+proactive without inferred effort/instructions/unchanged prompt, oversize custom/no-write/
+lease+RPC release/reuse and responsive encoding-close/no-write/stopped child. Existing
+JVM nREPL narrow policy/thread/turn refresh and pure shared personality/null/proactive/
+no-effort assertions passed without process reload. Full JVM/BB each **486 tests /
+9,888 assertions**, zero failures/errors. No observed failures. Previous native runtime/parameter/approval/descendant/failure limits remain.
+
+Verified checkpoint/private push on native-turn-options; milestone open/no main merge.
+Docs/validation/reference/source ZIP refreshed, raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Add nullable deprecated :personality and :multi-agent-mode compatibility mappings after
-reading native handler/schema. Personality none/friendly/pragmatic exact strings;
-multiAgentMode explicitRequestOnly/proactive strings or exact plain {custom:string}
-object under version-aligned schema. Preserve null/absence/empty custom string/JSON
-literal data without translating to effort ultra, injecting instructions, claiming
-style change or authorizing/starting workers. Native descriptions say personality
-friendly/pragmatic no longer select style and multiAgentMode is ignored; verify actual
-handler consumption before documenting. Use client-supported subset for malformed/
-records/unknown custom fields, exact alias spellings only. Fixture-test domains/wire/
-current+legacy/omission/pre-admission/close guards JVM/BB, core/public/thread/Malli unchanged.
-No paid model/delegation activity for ignored-field mapping. Program/toolOutput input
-contracts and later gated locally validated structured-answer probe remain separate.
+Add nullable :cyber-access-program -> cyberAccessProgram exact standard/daybreakBlue/
+daybreakRed enum intent after inspecting native conversion/start-only backend handling.
+Preserve absence/null/case without defaults/coercion/model-tier or authorization inference;
+no paid program/effect probe, tools or access-granting action. Native field selects an
+authorized treatment, with model-tier/authorization server-owned, not a permission grant.
+Fixture-test enum/null/omission/pre-admission errors/exact combined-current+legacy wire/
+frame-close guards JVM/BB. Core/public/thread/Malli unchanged. Separately audit final
+toolOutput alternative-input field against nonempty text/owned call lifecycle rather
+than adding raw injection to current text start. Define a useful bounded gated native
+structured-answer probe with local output validation before coherent milestone merge;
+remaining runtime/permission/descendant coverage stays explicit.
 
 ## Ordered backlog
 

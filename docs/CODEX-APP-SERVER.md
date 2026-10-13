@@ -776,18 +776,18 @@ or plugin execution for this mapping; public core and optional Malli remain unch
 
 This audit uses the installed0.162.0 experimental schema and release-tag handler,
 not a claim of complete runtime support. The closed managed text options map currently
-covers twenty-one optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
+covers twenty-three optional fields: model, effort, summary, outputSchema, cwd, serviceTier,
 serviceTierForTurn, approvalPolicy, approvalsReviewer, permissions, sandboxPolicy,
 disabledPluginIds, runtimeWorkspaceRoots, clientUserMessageId, turnTrigger and
 additionalContext, responsesapiClientMetadata, collaborationMode, environments,
-parentTurnId and rootTurnId. threadId/input remain owned by the managed text API. The four
+parentTurnId, rootTurnId, personality and multiAgentMode. threadId/input remain owned
+by the managed text API. The two
 remaining native fields are rejected locally until their separate contracts are added:
 
 | Native fields | Required contract work |
 |---|---|
 | toolOutput | a different input path, conflicts with nonempty text input; separate operation |
 | cyberAccessProgram | experimental authorized program intent; does not grant access |
-| personality, multiAgentMode | deprecated compatibility fields; no style or delegation effect claims |
 
 The audit schedules distinct slices; it does not add a generic escape hatch to override
 managed input/identity or grant authorization. Model-accounting and native parameter
@@ -1087,3 +1087,44 @@ requested root, actual turn identity/unrelated-terminal filtering/foreign connec
 rejection, oversize release/reuse and responsive encoding-close/no-write/stopped child.
 Synthetic provider root is explicit test configuration, not an echo or native ancestry
 probe. No paid/provider/model/tool/delegation run; core/public/thread/Malli unchanged.
+
+
+## Deprecated compatibility fields
+
+Nullable `:personality` maps to personality using none/friendly/pragmatic strings.
+Turn options accept explicit nil; thread/start keeps its earlier nil rejection. Both
+validators share the exact personality set in internal.codex-policy without changing
+the thread's accepted shapes/error paths. Nullable `:multi-agent-mode` maps to
+multiAgentMode as explicitRequestOnly/proactive strings or a plain exact custom object
+whose value is a literal string, including empty/NUL/newline text. Preserve omission,
+null, strings and object content without coercion, alias conversion or defaults.
+
+```clojure
+;; Compatibility request values, not a worker launch:
+{:personality "none"
+ :multi-agent-mode "explicitRequestOnly"}
+```
+
+The0.162.0 turn handler does not consume multi_agent_mode, matching its ignored-field
+schema description. No local conversion to effort ultra, instruction injection,
+permission change or auxiliary worker launch is performed. Actual delegation remains
+subject to caller authorization and policy. The compatibility field is not a means of
+controlling provider delegation. Personality is passed through thread overrides and
+stored by native step settings; it is not universally discarded. The API describes
+friendly/pragmatic as no longer selecting style and says updates do not rewrite
+existing instructions. Exact requested values are not evidence of effective style.
+
+The client supports the declared current MultiAgentMode schema. Core's lower-level
+legacy wire type also has a none->empty-custom conversion; that alias is outside this
+local subset and is rejected rather than silently translated. The declared custom
+object is closed; records, missing/unknown keys, non-string custom values and unknown
+enums fail before lease/RPC/worker admission. Only keyword option names are accepted;
+no native camelCase/string-key aliases. The separate steer/queue APIs remain unchanged.
+
+Pinned Rust8af7cfb forwards these via generic turn extras; Elixir5a886b5 has no app-server
+counterpart. Reference repos unchanged. JVM/BB fixtures verify exact enums/custom literals,
+thread personality compatibility/nil rule, mixed current/legacy/null/omission wire,
+proactive request without synthesized effort/instructions, root prompt unchanged,
+oversize release/reuse and responsive encoding-close/no-write/stopped child. No paid,
+native style/model/delegation experiment for ignored compatibility mapping; public core
+and optional Malli remain unchanged.

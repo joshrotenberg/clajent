@@ -229,6 +229,8 @@
                                (and (vector? value)
                                     (every? #(and (string? %) (not (str/includes? % "\u0000"))) value)))
                            :responsesapi-client-metadata (or (nil? value) (metadata/client-metadata? value))
+                           :personality (or (nil? value) (contains? policy/personalities value))
+                           :multi-agent-mode (or (nil? value) (policy/multi-agent-mode? value))
                            :environments (or (nil? value) (environments? value))
                            :collaboration-mode (or (nil? value) (collaboration-mode? value))
                            :additional-context (or (nil? value) (additional-context? value))
@@ -244,6 +246,7 @@
                             :responsesapi-client-metadata "responsesapiClientMetadata"
                             :collaboration-mode "collaborationMode"
                             :additional-context "additionalContext"
+                            :multi-agent-mode "multiAgentMode"
                             :parent-turn-id "parentTurnId"
                             :root-turn-id "rootTurnId"
                             :client-user-message-id "clientUserMessageId"

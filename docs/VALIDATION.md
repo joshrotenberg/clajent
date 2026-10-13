@@ -2032,3 +2032,19 @@ zero failures/errors. No observed failures/
 paid/native lineage/delegation probe; latest native05:27Z.21optional/2owned/4pending fields,
 previous limits/failure records unchanged. Direct caller review only, no model review/Due
 finding claim. Synthetic raw roots do not establish native causal ancestry.
+
+
+## Deprecated managed compatibility fields — checkpoint76
+
+Inspected0.162.0 schema/turn handler/core config/thread+step settings and pinned wrapper
+boundaries. multi_agent_mode unconsumed; personality stored as setting intent while
+schema disclaims style selection. Current declared schema subset rejects lower-level
+legacy none alias rather than translating it. Shared personality enum preserves thread
+nil rejection/domain. Five focused BBtests/83assertions pass domains/pre-admission errors,
+exact mixed/current+legacy/null/omission wire/no inferred effort-ultra/instructions,
+unchanged prompt/oversize release+reuse/encoding-close no-write+stopped child. Existing
+JVM nREPL narrow policy/thread/turn refresh/pure assertions passed without process reload.
+Full JVM/BB each **486 tests / 9,888 assertions**, zero failures/errors.
+No observed failures/paid/style/model/delegation experiment; native
+latest05:27Z.23optional/2owned/2pending fields; earlier coverage/failure records unchanged.
+Direct caller review only; independent provider review/Due finding unclaimed.
