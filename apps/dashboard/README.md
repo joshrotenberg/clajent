@@ -40,4 +40,4 @@ has its own upstream license. This app owns JVM/browser dependencies; the root
 library remains usable from JVM Clojure and Babashka without Electric.
 
 The first deterministic code-work helper is documented in [CODE-WORK.md](CODE-WORK.md).
-It prepares and captures candidates; it is not connected to agent execution or the UI yet.
+It prepares/retains candidates and runs named checks with exact-source evidence; it is not connected to agent execution or the UI yet.

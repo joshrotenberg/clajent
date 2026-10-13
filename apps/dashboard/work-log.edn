@@ -1,4 +1,4 @@
-{:updated-at "2026-10-13T18:05:23.713615Z",
+{:updated-at "2026-10-13T18:23:24.868089Z",
  :trial-state-sha256
  "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
  :checkpoint-policy
@@ -38,9 +38,8 @@
   :previous-details
   "work-log-history/2026-10-13-before-colocation.edn",
   :guide "OPERATOR-GUIDE.md",
-  :current-evidence "/private/tmp/clajent-candidate-20261013",
-  :due-review
-  "https://github.com/joshrotenberg/due/issues/34#issuecomment-6151902895",
+  :current-evidence "/private/tmp/clajent-checks-20261013",
+  :due-review "https://github.com/joshrotenberg/due/issues/40",
   :library-worktree
   "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-worktrees/library",
   :migration-evidence "/private/tmp/clajent-colocation-20261013",
@@ -53,27 +52,27 @@
   :report [:done :next :decisions :blockers :snippet-or-screenshot]},
  :current
  {:done
-  ["Added lab.code-candidate/prepare! for explicit pinned-base detached worktrees and capture! for actual source-tree/diff evidence; no live provider or UI wiring."
-   "Captured staged/unstaged changes, tracked deletions, nonignored new files, binary bytes, executable mode and leaf link targets without changing the real index/source branch."
-   "Due Claude review assessed; addressed external excludes, checkout conversion preflight, case-only rename rejection, UTF-8 paths and index replacement."
-   "Documented scope and limitations in CODE-WORK.md; source stays on dashboard-code-work, running main unchanged."],
+  ["Retain captured candidate trees with a creation-only local Git ref/commit, without moving the working HEAD or source branch."
+   "Run fixed caller checks from a fresh verification checkout with command deadlines, bounded combined logs and no worker caches. Stop on failures or source mutation; retain checkouts/evidence."
+   "Bind saved check evidence to base/tree/commit/ref, verification checkout, current command catalog and logs. Reject overlapping evidence/check/source paths and undeclared ignored outputs."
+   "Compared identical static review snapshots through Due Claude low/medium; accepted medium's better-supported coverage, applied concrete corrections, verified with regression tests. No UI/provider/acceptance implementation in this slice."],
   :checks
-  ["bb dashboard:test: 76 tests / 459 assertions, zero failures/errors."
-   "Disposable Git fixtures verify scope boundaries, real-index preservation, HEAD/identity changes, binary/mode changes, no clean-filter execution, link handling, external excludes, CRLF conversion, actual case rename and file/directory replacement."
-   "Initial fixture syntax error repaired before first assertions. A symlink ordering expectation and case-rename fixture failed during iteration; final cases pass. Separate probe proved Files.move was a no-op for a case-only rename on this Mac; actual rename now tested."
-   "Due review schema validated independently, complete trace with zero drops; caller verified fixes. No second provider review of post-review corrections."
-   "No Electric build or portable library suite repeated: new JVM app helper is not wired into UI; root library unchanged. Main trial state SHA remains 9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c."],
+  ["bb dashboard:test: 88 tests / 519 assertions, zero failures/errors; /private/tmp/clajent-checks-final2.log."
+   "Fixtures cover success, nonzero exit/stop, missing executable, timeout/output cap, log/source/ref changes, wrong clean checkout, command-catalog changes, self-ignoring new files, directory overlap and permitted cache output."
+   "Earlier 84/506 suite passed before review corrections. Two new test-file delimiter errors were repaired before assertions; final suite passed. No second provider review of post-review corrections."
+   "Both Due reviews exited 0 with independently valid schema and complete traces/zero drops. Git signing concern from low effort was not reproduced by an instrumented disposable repository. Sanitized comparison: https://github.com/joshrotenberg/due/issues/40."
+   "Main remains clean and original trial SHA-256 unchanged. No product calls, runtime restart or main merge. No Electric/root suite repeat: this remains an unwired app-only JVM helper."],
   :next
-  "Add caller-run named check evidence for a pinned candidate in a fresh checkout. Start with a fixture command catalog and bounded process/output behavior; bind actual argv, exit, log and tree/base IDs, and reject stale/mutated evidence. Retain candidate with a durable Git commit/ref before relying on long-lived tree objects. Keep this one small slice before wiring public Clajent workers/review and UI acceptance. No provider execution or main integration needed for this deterministic slice. Read CODE-WORK.md and relevant source; do not restart prior experiments.",
+  "Wire one app-owned code work item through public Clajent one-shot execution, retained candidate/check evidence and other-provider review, with a deterministic fake-provider rehearsal and task/status/diff/check/review UI. Start with one active item; no scheduler or new work kernel. Acceptance must pin exact candidate/base and reject stale/dirty target state; a manual idle merge/restart remains sufficient. Preserve all original paused 3/3 trial data. Use the existing command catalog and source helpers, not a second implementation. The live path must show its own one-worker/one-review call budget before submission; do not launch providers just to exercise the UI. Read CODE-WORK.md, relevant app state/UI/public library APIs; no repeat of old experiments. Managed structured library work is independent and not required.",
   :decisions
-  ["Git tree is source identity; patch digest describes local rendering, not cross-machine presentation identity."
-   "Use only project .gitignore rules for inventory. Ignored files are listed but not captured/promoted; later checks must use a fresh captured-tree checkout."
-   "Raw baseline conversions, directory symlink traversal, non-UTF-8 names and case-only ambiguities fail explicitly. Worktrees are not a security sandbox; capture assumes an exclusively owned stopped writer."
-   "Named checks/provider fields are intent only. This helper does not launch agents, run checks, commit, merge, clean, or retry. Original trial remains paused/exhausted at 3/3."],
+  ["Command limits cover trusted finite check processes, not existing synchronous Git capture. Root and observed descendant cleanup is explicitly limited; no escaped-process containment or OS sandbox claim."
+   "Only catalog-declared ignored cache/build outputs may accumulate; other ignored additions invalidate checks. The production validator rejects fixture-catalog evidence."
+   "Original candidate/checkouts/logs/local refs remain for inspection; no automatic cleanup/retry/promotion. No additional library APIs, database or scheduler needed."
+   "Keep frontend/backend together and continue toward the user-entered self-development task; this slice is a prerequisite, not a completed live loop."],
   :blockers []},
  :version 1,
  :last-interval
- {:status :candidate-capture-verified,
+ {:status :candidate-checks-verified,
   :product-calls 0,
   :live-self-development :not-yet-implemented},
  :archive-root

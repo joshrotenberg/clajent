@@ -66,7 +66,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Candidate preparation/capture verified in development worktree; caller-run checks next. Current checkpoint in work-log.edn.",
+ "Candidate capture, retention and caller-run check evidence verified in the development worktree. One public worker/review and task/result UI next; see work-log.edn.",
  :review
  {:via :due,
   :provider :claude,
@@ -109,7 +109,7 @@
    :fixture-first
    "Deterministically rehearse success, failed check, disallowed changed path, stale base, interruption and rejection without live providers. A separate checkout is not itself a security sandbox.",
    :implemented-slice
-   "Pinned candidate checkout, actual source-tree/diff/path capture and deterministic fixtures. No check execution, provider/UI wiring or acceptance yet.",
+   "Pinned candidate checkout, actual source-tree/diff/path capture, retained commit/ref, fixed caller check catalog, bounded command logs/deadlines, fresh verification checkout and stale evidence rejection, with deterministic fixtures. No provider/UI wiring or acceptance yet.",
    :integration
    "Acceptance pins the candidate and base revisions, rechecks current target state and rejects stale/dirty/conflicting application rather than overwriting work. Retain rejected or failed candidates. Define the exact accept operation before implementing its button.",
    :verification

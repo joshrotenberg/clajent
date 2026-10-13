@@ -1,10 +1,11 @@
-# Code work, first slice
+# Code work, candidate and checks
 
 `lab.code-candidate` is an app-owned helper. It prepares a detached Git worktree
 at an exact commit, checks that raw checkout content matches that commit, then
 observes the candidate after its writer has stopped. Checkout conversions such as
 CRLF/smudge output that change raw content are rejected before any worker starts.
-It does not start an agent, run checks, commit, merge, or alter the running app.
+It does not start an agent or alter the running app. `retain!` writes a candidate
+commit under a local ref without changing any branch or working HEAD.
 
 ```clojure
 (require '[lab.code-candidate :as candidate])
@@ -26,8 +27,8 @@ It does not start an agent, run checks, commit, merge, or alter the running app.
 
 Allowed paths are literal files or directory prefixes ending in `/`, not globs.
 A capture returns `:unchanged`, `:outside-scope`, or `:captured`. None means
-accepted or tested. The provider/check names are validated intent only; they do
-not execute anything. Workers must leave HEAD at the pinned base for this slice.
+accepted or tested. Preparation/capture only validates provider/check names. `lab.code-checks/run!`
+executes the named checks; provider execution is not wired yet. Workers must leave HEAD at the pinned base for this slice.
 
 A disposable index captures working-tree bytes, including staged/unstaged edits,
 tracked deletions and nonignored untracked files. It leaves the worker's real
@@ -50,10 +51,47 @@ The caller must own the checkout exclusively while capturing. Git worktrees shar
 repository metadata and are not a filesystem sandbox. This is a small trusted
 local-repository primitive, not a bounded runner for arbitrary repositories.
 Creation uses ordinary local Git checkout behavior. Failure retains candidate
-files for inspection; there is no automatic retry or cleanup. Captured objects
-have no durable ref yet and can eventually be collected by Git.
+files for inspection; there is no automatic retry or cleanup. Use `retain!` before relying on captured objects: its unique
+`refs/clajent/candidates/<id>` ref prevents normal Git garbage collection.
 
-Next: run named checks in a fresh checkout of the captured tree, persist the
-candidate and evidence, and invalidate evidence after any change. Add process/
-output bounds before live use. Then wire public Clajent turns, other-provider
-review, UI and explicit acceptance. Keep the old document trial independent.
+## Caller-run checks
+
+```clojure
+(require '[lab.code-checks :as checks])
+(def retained (candidate/retain! checkout (candidate/capture! checkout)))
+(def evidence
+  (checks/run! checkout retained
+    {:directory "/absolute/new-verification-checkout"
+     :evidence-directory "/absolute/new-check-evidence"}))
+(checks/assert-passed! checkout retained evidence)
+```
+
+Checks run from a fresh checkout of the retained commit, so worker caches do not
+supply test inputs. The server-owned catalog maps four names to argv vectors;
+there is no model-provided shell command. Default limits are five minutes for
+tests, fifteen for the Electric build, and one/two MiB of combined output.
+These bounds cover the check command; existing Git preparation/capture operations
+still use ordinary synchronous Git. Catalog injection is only for caller fixtures.
+
+`checks.edn` and numbered bounded logs record base/tree/commit/ref, actual argv,
+working directory, exit, time, output limits, log digest, and source inspection.
+The first failed command or detected source mutation stops the sequence. Failed
+checkouts/logs stay available. Only ignored outputs at catalog-declared cache/build paths may accumulate between
+named checks. Other ignored additions fail the check, including a new ignore file
+that hides itself and new source. Outputs are never part of the retained source. `assert-passed!` rechecks the
+original candidate, retained ref, current command catalog, verification checkout
+identity/content and logs
+before subsequent review/acceptance. This is caller-owned evidence, not a signed
+attestation or a browser/model-submitted proof.
+
+Commands inherit the app environment, with Git redirects and live-test opt-ins
+removed, and stdin is closed. They execute trusted repository code with the host's
+permissions. Deadline/output cleanup covers the root and observed descendants;
+Java process-handle observation cannot guarantee capture of quickly detached or
+escaped processes. Checks must be finite commands that do not start background
+services. Evidence records this limited cleanup coverage. Worktree isolation is
+not an operating-system sandbox or an authorization to run arbitrary repositories.
+
+Next: connect one public Clajent worker, the check runner, other-provider review,
+UI and explicit acceptance. The old document trial stays independent. No code
+worker, live self-development result or acceptance UI has been verified yet.

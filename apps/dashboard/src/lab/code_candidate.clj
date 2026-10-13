@@ -144,7 +144,7 @@
   Raw bytes are hashed without clean filters. Leaf symlinks are recorded without
   reading targets; directory symlinks and submodules are unsupported.
   The Git tree and patch digest describe source content, not passed checks or
-  acceptance. Git objects are local; durable retention/promotion is a later step.
+  acceptance. Git objects are local; retain! pins a captured result before long-lived use.
   Call only with an exclusively owned checkout and no concurrent writer."
   [{:keys [directory base task] :as candidate}]
   (verify-checkout! candidate)
@@ -168,3 +168,49 @@
       (finally
         (Files/deleteIfExists index)
         (Files/deleteIfExists (.toPath (io/file (str index ".lock"))))))))
+
+
+(defn assert-current!
+  "Reject stale source evidence. This is a stopped-writer check, not a lock."
+  [candidate receipt]
+  (let [current (capture! candidate)]
+    (when-not (and (= :captured (:status current))
+                   (= (:base current) (:base receipt))
+                   (= (:tree current) (:tree receipt)))
+      (fail! :stale-candidate "Candidate changed or is no longer an in-scope change; capture it again." {}))
+    current))
+
+(defn retain!
+  "Pin the captured tree under a unique local ref, without moving any branch or
+  worktree HEAD. The new commit has the task's base as its sole parent."
+  [{:keys [directory base] :as candidate} receipt]
+  (assert-current! candidate receipt)
+  (let [ref (str "refs/clajent/candidates/" (random-uuid))
+        env {"GIT_AUTHOR_NAME" "Clajent" "GIT_AUTHOR_EMAIL" "clajent@localhost"
+             "GIT_COMMITTER_NAME" "Clajent" "GIT_COMMITTER_EMAIL" "clajent@localhost"}
+        commit (str/trim (String. ^bytes (git-input directory env nil
+                               ["commit-tree" (:tree receipt) "-p" base "-m" "Clajent code candidate"]) "UTF-8"))]
+    ;; Creation-only compare-and-swap. The ref keeps both commit and tree reachable.
+    (git directory {} "update-ref" ref commit (apply str (repeat (count commit) "0")))
+    (assoc receipt :commit commit :ref ref)))
+
+(defn assert-retained!
+  "Verify the retained source identity before trusting caller-owned evidence."
+  [{:keys [directory base] :as candidate} retained]
+  (let [{:keys [commit ref tree]} retained]
+    (when-not (and (string? ref) (re-matches #"refs/clajent/candidates/[0-9a-f-]{36}" ref)
+                   (string? commit) (re-matches #"(?:[0-9a-f]{40}|[0-9a-f]{64})" commit)
+                   (= base (:base retained))
+                   (= commit (git-text directory "rev-parse" "--verify" ref))
+                   (= tree (git-text directory "rev-parse" (str commit "^{tree}")))
+                   (= (str commit " " base) (git-text directory "rev-list" "--parents" "-n" "1" commit)))
+      (fail! :invalid-retention "Retained candidate ref, tree or parent changed." {}))
+    (assert-current! candidate retained)))
+
+(defn verification-checkout!
+  "Create a fresh checkout from the retained tree, never copying worker caches."
+  [candidate retained directory]
+  (assert-retained! candidate retained)
+  (prepare! (merge (:task candidate)
+                   {:repository (:repository candidate) :base (:commit retained)
+                    :directory directory})))
