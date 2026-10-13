@@ -57,7 +57,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Implement one deterministic code-work path. Current checkpoint in work-log.edn.",
+ "Candidate preparation/capture verified in development worktree; caller-run checks next. Current checkpoint in work-log.edn.",
  :review
  {:via :due,
   :provider :claude,
@@ -99,13 +99,15 @@
    "Changes after checks or review invalidate prior evidence. Acceptance rechecks candidate/base hashes and clean target state; it must not overwrite newer work.",
    :fixture-first
    "Deterministically rehearse success, failed check, disallowed changed path, stale base, interruption and rejection without live providers. A separate checkout is not itself a security sandbox.",
+   :implemented-slice
+   "Pinned candidate checkout, actual source-tree/diff/path capture and deterministic fixtures. No check execution, provider/UI wiring or acceptance yet.",
    :integration
    "Acceptance pins the candidate and base revisions, rechecks current target state and rejects stale/dirty/conflicting application rather than overwriting work. Retain rejected or failed candidates. Define the exact accept operation before implementing its button.",
    :verification
    "After the worker has stopped, caller runs the named checks in its candidate checkout under the task's declared permissions. Record actual command, exit status and bounded output against the exact base/candidate/diff hash. Worker-reported checks are advisory. Validate all actual changed, untracked and deleted paths; reject out-of-scope changes.",
    :review
    "Status plus a bounded log tail is sufficient initially. Show the exact candidate diff, caller-run checks and other-provider findings. Request changes can be a new explicitly scoped task using the prior candidate and review; no live-session steering is required.",
-   :status :not-started,
+   :status :in-progress,
    :id :one-code-work-item,
    :environment
    "Define the worker's inherited environment, native tool/command permissions and network access explicitly. No push/deploy capability is needed for the first loop. A checkout or observed diff is not an OS sandbox.",
