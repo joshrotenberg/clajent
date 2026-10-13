@@ -37,15 +37,16 @@ Use milestone branches with one focused verified commit per interval. Push each
 checkpoint branch commit; merge a completed green milestone with --no-ff into main
 and push main. Start a new branch for the next milestone. No force-push, reset or
 rewriting user commits. Preserve user edits and inspect status before staging.
-Current branch: native-runner-stabilization. Its first group covers explicit bare
+The first milestone branch is native-runner-stabilization. After its managed smoke
+passed, it closes with a merge commit/main push. Next active branch: native-continuation-controls. Its first group covers explicit bare
 mode, fresh session identity and the opt-in native smoke foundation; subsequent milestones can remain
 small instead of waiting for every experimental capability. Document fixture-only
 limits when merging; a merge does not establish live provider validation.
 
 The heartbeat now preserves this workflow and the data-contract direction in
 DATA-CONTRACTS.md. Optional Malli checks run when that pilot changes, alongside
-normal JVM/Babashka checks. Main currently contains the saved baseline; checkpoint
-work remains on the milestone branch until its group is complete.
+normal JVM/Babashka checks. Main receives each completed milestone through a merge commit. Live evidence remains
+scoped to the recorded group; broader native behavior is not implied by a merge.
 
 ## Completed checkpoint — October 12, 2026, first interval
 
@@ -1574,7 +1575,7 @@ each364tests/8059assertions, zero failures/errors; optional paid suite counts ar
 runner changes. Direct caller work, no Due execution/reporting/delegation or public
 publication. Work/docs/bundle and verified checkpoint saved on active milestone branch.
 
-## Current checkpoint — October 12, 2026, fifty-first checkpoint
+## Completed checkpoint — October 12, 2026, fifty-first checkpoint
 
 Added duplex fresh session-id through shared print UUID validation/emission, guided
 by both clean pinned wrapper builders/shared emission and cached native help. String
@@ -1609,17 +1610,50 @@ a small first group; broader continuation/fork belongs to the following group. N
 managed smoke must verify actual native behavior before closing this milestone.
 Verified checkpoint/docs/bundle saved on native-runner-stabilization and pushed.
 
+## Current checkpoint — October 12, 2026, fifty-second checkpoint
+
+Added separate :live-managed / bb test:live:managed gate, helper guards and optional
+single-provider selection. At most two Claude sequential turns and one Codex managed
+turn with literal marker, disposable no-edit cwd, existing auth and no retry. Claude
+requests fresh UUID/tools[]/dontAsk/safe/strictMCP; Codex owned app-server stdio uses
+read-only/never/ephemeral and disabled multi-agent/web search.90s turn waits,10s init/
+thread waits; drain bounded side observations, retain ignored local failure traces,
+explicit connection cleanup and symlink-safe fixture deletion. No production API change.
+
+Native JVM group **2tests/29assertions passed**: three completed generations. Claude
+session2fc73067-6460-4691-845e-1834ec4c89ad matched request across indices0/1, root marker
+and event-count2 each. Codex init/thread/started ack separate from completed root;
+thread01a1333a-2540-7232-8b47-f511d758e307, turn01a1333a-27d8-7372-b7d7-3ce249f64bf6,
+marker/scoped count15. Both closed/reaped, cwd empty. Managed accounting unknown.
+No retries. Last paid batch reference03:10Z /20:10PDT; unchanged hourly work not due
+until approximately04:10Z. Prior one-shot Codex failure still unexplained.
+
+Three synthetic tests/22assertions cover gate/plans, real fixture children/sequential
+and init/ack/root distinction, timeout/cleanup/local diagnostic retention. Initial
+extra timeout test missed io alias, corrected import; first REPL helper load found
+stale live-support missing delete-tree!, corrected by loading current helper files.
+No process namespace reset/provider calls in REPL; pure gate/plans then passed.
+Early full suites370/8226 passed; final371/8231 on both JVM/Babashka, zero failures/
+errors. No remaining local failure. Live group native only JVM; BB fixture parity,
+not live managed proof. Broader controls/queue/permission/parameter effectiveness and
+descendant cleanup remain unverified. Due policy read; caller direct review, no Due
+execution/delegation/reporting or independent other-provider review claimed.
+
+Small first milestone is complete under local merge gate plus scoped native smoke.
+Checkpoint committed/pushed, then merge commit/main push and new continuation/control
+branch after clean status/remote inspection. Docs/ZIP refreshed; no public publication
+or Actions usage. Merge does not claim all native functionality stable.
+
 ## Next bounded checkpoint
 
-Add a separately gated managed native smoke group: Claude duplex with explicit fresh
-UUID and two sequential literal root turns; Codex app-server initialize/thread/start
-and one managed text turn. Use existing standing testing authorization, bounded waits,
-disposable no-edit inputs, explicit cleanup/local diagnostics and no automatic retry.
-Verify synthetic gate/control plans on both runtimes first, then run one bounded live
-group (three turns) on one runtime; alternate runtime later. Receipt/init readiness is
-not completion. Record observed IDs/root text/stopped children and actual failures.
-If group and local checks pass, close this small milestone with merge commit/main push,
-then continue continuity/fork and broader controls on a new milestone branch.
+On native-continuation-controls, add bounded exact Claude duplex resume selection and
+requested/observed identity, preserving fresh selector conflicts and default behavior.
+Use wrapper/shared print semantics; do not silently adopt latest/name lookups, copied
+history, durability or ancestry. Check synthetic both-runtime admission, argv, identity
+mismatch/cleanup and sequential behavior before a targeted live continuation group.
+Keep fork/latest selectors and broader controls separate. Future managed native BB
+smoke can alternate at a useful later batch, not duplicate this just-completed run.
+Commit/push each verified checkpoint and merge the next coherent green milestone.
 
 ## Ordered backlog
 

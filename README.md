@@ -287,6 +287,8 @@ Malli is being piloted for future unified data boundaries; Spec-compatible work
 checkers remain supported. See [data contract direction](docs/DATA-CONTRACTS.md) and
 run `clojure -Srepro -M:contracts` or `bb contracts:test` for the optional example.
 
+Basic JVM managed duplex/app-server turns, observed identities and stopped-child
+cleanup now have live evidence; broader native controls remain fixture-validated.
 Live integration tests are opt-in: `CLAJENT_LIVE_TESTS=1 bb test:live` or
 `CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live` makes two fresh paid provider turns.
 Local synthetic checks are the merge gate while Actions quota is exhausted. See
@@ -376,7 +378,8 @@ messages and never supply fallback IDs. Native metadata/settings remain intact;
 creation acknowledgment is separate from model turns, persistence and permission
 enforcement. RPC/identity failures leave a healthy connection reusable; EOF resolves
 the operation without a bound ID. See [the internal app-server reference](docs/CODEX-APP-SERVER.md)
-for mappings and limits. No public control API or live provider turn was added.
+for mappings and limits. The JVM managed live smoke completed a native text turn;
+controls remain internal and their live behavior is separate validation.
 
 One internal managed text turn now consumes the owned app-server connection's
 message stream exclusively. Start acknowledgment and terminal result are separate;

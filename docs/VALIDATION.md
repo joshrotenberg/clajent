@@ -1461,3 +1461,33 @@ Codex intermittent failure remains unclassified. Due policy read; no delegation,
 Due execution/reporting or independent other-provider review claimed. Docs/audit/ZIP
 refreshed, verified checkpoint committed/pushed on native-runner-stabilization.
 Next separately gated managed native group closes the small milestone if green.
+
+
+## Managed native smoke milestone — October 12, 2026
+
+Separate :live-managed / bb test:live:managed opt-in group with direct-helper guards,
+strict selection,90s turn/10s init-thread waits, draining side observations, ignored
+local diagnostics and explicit cleanup. Default paid entries skipped on both runtimes.
+Fixture gate/plans, Claude sequential IDs and Codex init/ack/root outcomes passed;
+timeout closes/reaps without retry, diagnostics retained and test artifact removed.
+Three harness tests/22assertions. Extra timeout test initially missed io require;
+corrected import. First persistent REPL load had stale live-support lacking delete-tree!;
+loaded current helper files, pure plans/gate passed. No process namespace reset.
+
+Authorized JVM native group passed **2 tests / 29 assertions**, three completed model
+turns. Two Claude markers with requested fresh UUID preserved across indices0/1;
+Codex initialize/thread/start acknowledgment then separately scoped terminal marker.
+Both direct children stopped, closed phase and empty fixture cwd. Exact curated IDs/
+counts in LIVE-TESTS.md. No automatic retries, auth/config edits or raw log publication.
+Accounting unknown for managed projection. Last paid batch reference03:10Z; next
+unchanged hourly batch approximately04:10Z. Prior one-shot Codex failure remains
+unclassified. Managed BB live, steer/interrupt/permissions/queues/descendants and broader
+parameter effectiveness remain separate; these successful turns do not verify them.
+
+Early full JVM/BB370/8226 passed, then after timeout coverage final
+`clojure -Srepro -M:test` and `bb test` each **371 tests / 8,231 assertions**, zero
+failures/errors. Caller direct source/contract inspection; optional Malli unchanged.
+No Due delegation/execution/reporting/independent review claimed. Local merge gate
+plus scoped live smoke closes the first milestone: checkpoint commit/push, clean
+merge commit into main/main push, new native-continuation-controls branch. Source
+bundle/docs refreshed; no public publication or Actions usage.

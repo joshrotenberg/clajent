@@ -3,6 +3,8 @@
  :tasks
  {test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
+  test:live:managed {:doc "Opt-in owned duplex/app-server smoke: at most three paid turns."
+                     :task (apply (requiring-resolve 'clajent.managed-live-test-runner/-main) *command-line-args*)}
   test:live {:doc "Opt-in live smoke; CLAJENT_LIVE_TESTS=1 runs two paid provider turns."
              :task (apply (requiring-resolve 'clajent.live-test-runner/-main) *command-line-args*)}
   contracts:test {:doc "Run the optional Malli pilot; never launches a provider."

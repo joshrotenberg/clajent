@@ -4,6 +4,7 @@
  :aliases {:test {:extra-paths ["test" "examples"]
                   :main-opts ["-m" "clajent.test-runner"]}
            :repl {:extra-paths ["examples"]}
+           :live-managed {:extra-paths ["test"] :main-opts ["-m" "clajent.managed-live-test-runner"]}
            :live {:extra-paths ["test"] :main-opts ["-m" "clajent.live-test-runner"]}
            :contracts {:extra-paths ["test" "examples"]
                        :extra-deps {metosin/malli {:mvn/version "0.20.1"}}

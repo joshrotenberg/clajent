@@ -1,8 +1,9 @@
 # Claude duplex connection foundation
 
 This internal, fixture-validated connection/turn lifecycle is separate from the public one-shot
-Claude print runner. No provider duplex process/model turn or permission action
-has been exercised. Rust `claude-wrapper` at
+Claude print runner. A JVM managed live smoke now completed two sequential
+root turns with an explicit fresh UUID and stopped-child cleanup. Permission/interrupt
+actions remain unverified live; see LIVE-TESTS.md. Rust `claude-wrapper` at
 `c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8` (`src/duplex.rs`) and Elixir
 `claude_wrapper_ex` at `150c1502d7533b9f314968f7d71ab22199d7a363`
 (`lib/claude_wrapper/duplex_session.ex`) provide launch/envelope references.
@@ -994,5 +995,6 @@ unchanged.
 Synthetic checks cover exact argv, UUID boundaries, fresh intent versus observation,
 both case directions, sequential literal turns, child-init isolation, missing/root-
 invalid/mismatch closure and stopped child. Existing default sessions, provider errors
-and changed-init behavior remain covered. No live fresh-ID selection probe was run;
-standing test authorization exists, but the last paid batch was just completed.
+and changed-init behavior remain covered. The subsequent JVM managed smoke observed
+the requested fresh UUID through two completed root turns; see LIVE-TESTS.md for the
+exact subset and limits. No live mismatch, continuation/fork or control probe yet.
