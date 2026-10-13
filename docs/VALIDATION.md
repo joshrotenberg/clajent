@@ -2332,3 +2332,23 @@ separate counts proves shape/explainer parity and native semantic boundary. Exis
 nREPL narrow guard/native/common reload/pure exact false-null/no-handle checks pass without
 process reload/resources. No paid/provider CLI calls/Due runtime/worker/A-B/independent
 review claim. Common actual turn operation/result/control facade follows separately.
+
+
+## Internal common native turn execution adapter — October 13
+
+Opaque OwnedTurn wraps one native starter after preflight; native admission rechecks current
+ownership/state/capability/write guards. Claude2-arity and Codex absent3/explicit4 arities
+preserved. Native promise identity is retained in explicitly native written/context-or-start/
+result view, no manufactured universal ack/projection worker/timeout/retry/fallback. Raw native
+errors/outcomes stay native; known immediate diagnostics bounded, unexpected start failure
+sanitized with native-effects unknown/caller-owned session. No rollback claim for bookkeeping.
+Seven tests146assertions verify gated pending root versus distinct original context/start,
+exact input/start params/actual IDs/root success-error/reuse/overlap/closed rejection,
+post-preflight closure/capability faults no input/lease/RPC, invalid operation/request no start,
+raw exception redaction/no retry, native frame bound/no input/released stream/explicit different
+reuse and preserved Claude local-index gap. Focused BB6/125 then7/146 pass. Final JVM/BB each
+**553 tests / 11,126 assertions**, zero failures/errors; optional Malli both **5 tests /300
+assertions** unchanged separate counts. Existing JVM nREPL narrow common reload/preflight
+wrong handle/operation checks pass without process reload/resources. No initial failures,
+paid/provider CLI calls or Due runtime/worker/A-B/independent review claims. Normalized
+terminal result/event/control contracts remain next; previous native limits unchanged.

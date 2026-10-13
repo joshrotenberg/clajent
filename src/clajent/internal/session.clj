@@ -1,9 +1,10 @@
 (ns clajent.internal.session
-  "Internal owned opening/closure only. No common turn API or serialized reference."
+  "Internal owned sessions and native turn operations; no serialized public reference."
   (:require [clajent.internal.session-request :as request]
             [clajent.internal.session-data :as data]
             [clajent.internal.turn-request :as turn-request]
             [clajent.internal.codex-experimental :as experimental]
+            [clajent.internal.codex-turn :as codex-turn]
             [clajent.internal.claude-turn :as claude-turn]
             [clajent.internal.claude-control :as claude-control]
             [clajent.internal.codex-initialize :as initialize]
@@ -157,3 +158,47 @@
                                         :connection-not-ready)))
         {:status :planned :provider provider :transport transport :request turn-request-value
          :connection-id (:connection-id @(:state conn)) :native-options native}))))
+
+(deftype OwnedTurn [session plan operation])
+
+(defn start-turn!
+  "Start once through native admission after read-only preflight. Return an opaque
+  native operation, not an acknowledgment/completion. No retry/implicit timeout.
+  Unexpected synchronous failures have unknown native effects; caller retains session."
+  [handle turn-request-value]
+  (let [p (turn-plan handle turn-request-value)
+        conn (.-connection ^OwnedSession handle)
+        owned-thread (.-thread ^OwnedSession handle)]
+    (try
+      (let [operation (case (:provider p)
+                        :claude (claude-turn/start! conn (:prompt turn-request-value))
+                        :codex (if (contains? turn-request-value :provider-options)
+                                 (codex-turn/start! conn owned-thread (:prompt turn-request-value) (:provider-options turn-request-value))
+                                 (codex-turn/start! conn owned-thread (:prompt turn-request-value))))]
+        (OwnedTurn. handle p operation))
+      (catch clojure.lang.ExceptionInfo e
+        (if (contains? #{:invalid-input :busy} (:kind (ex-data e)))
+          (turn-request/native-error! (ex-data e)
+                                      (if (= :experimental-api-required (:reason (ex-data e))) [:provider-options] [:session])
+                                      :turn-start-rejected)
+          (throw (ex-info "Native managed turn start failed"
+                          (assoc (error-summary (ex-data e) (:transport p) :turn-start)
+                                 :stage :turn-start :native-effects :unknown)))))
+      (catch Throwable _
+        (throw (ex-info "Native managed turn start failed"
+                        {:kind :transport :transport (:transport p) :reason :turn-start
+                         :stage :turn-start :native-effects :unknown}))))))
+
+(defn turn-signals
+  "Provider-scoped native promises only. Deref waiting does not cancel a turn.
+  Claude session-context is not a start ack; Codex start-ack/observed-turn are not
+  terminal completion. Raw native values stay in the explicitly native container."
+  [turn]
+  (when-not (instance? OwnedTurn turn)
+    (throw (ex-info "An owned managed turn is required"
+                    {:kind :invalid-input :path [:turn] :reason :invalid-value})))
+  (let [p (.-plan ^OwnedTurn turn) op (.-operation ^OwnedTurn turn)]
+    {:provider (:provider p) :transport (:transport p)
+     :native (cond-> {:written (:written op) :result (:result op)}
+               (= :claude (:provider p)) (assoc :session-context (:session op))
+               (= :codex (:provider p)) (assoc :start-ack (:ack op) :observed-turn (:started op)))}))

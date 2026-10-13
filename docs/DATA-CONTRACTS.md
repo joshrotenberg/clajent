@@ -117,3 +117,9 @@ still rejects at planning. Current availability/experimental/thread/raw-write au
 are shared with native transport admission; planning does not reserve or mutate resources.
 Optional suite5tests/300assertions remains separate from default tests and adds no core
 Malli dependency or duplicate native parameter validator.
+
+The internal native turn adapter returns an opaque operation and an explicitly native
+view of original promises. Those resources/raw native outcomes are not plain shared fact
+schemas or serialized references. Common normalized terminal result/event/control contracts
+remain separate; context/start acknowledgment must never satisfy a terminal checker.
+Optional shape suite remains5tests/300assertions, separate from adapter/native behavior tests.

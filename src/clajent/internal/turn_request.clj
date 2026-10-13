@@ -26,7 +26,8 @@
   request)
 (def ^:private reasons
   #{:invalid-value :not-a-map :unsupported-option :conflicting-options :experimental-api-required
-    :connection-not-ready :message-consumer :pending-writes :interrupt-pending :interrupt-uncertain})
+    :connection-not-ready :message-consumer :pending-writes :interrupt-pending :interrupt-uncertain
+    :serialization :write-too-large})
 (defn native-error!
   "Bounded wrapper diagnostics for native input/state guards; no raw payload/cause."
   [data prefix fallback]

@@ -219,13 +219,53 @@ Native guards now reuse extracted pure authorities with unchanged accepted domai
 Planning performs no stream claim, RPC registration, input/write, worker, queue/steer
 fallback, counter increment or session-init adoption. It observes current availability,
 not a reservation or a complete future write-admission guarantee. Native execution must
-recheck ownership/state/admission before writing; they can change after planning. No
-common turn execution/result/control facade is exposed in this slice yet. Shape validation
+recheck ownership/state/admission before writing; they can change after planning. The internal native turn adapter below now executes this intent; normalized result/
+event/control facades remain separate. Shape validation
 and optional Malli schema come from common descriptors; native option semantics remain
 in their typed authority. Native input/state error paths are bounded/prefixed by
 `:provider-options` or `:session`; opaque/oversized keys become `:unknown-key`, raw values/
 exception payloads are omitted and feature markers are bounded. Wrong handles reject before
 native reads or request validation. Existing public one-shot/native APIs retain behavior.
+
+`session/start-turn!` now starts once through the native starter after `turn-plan`
+preflight and returns an opaque internal `OwnedTurn`. Claude uses its native two-argument
+starter. Codex preserves legacy three-argument calls when provider-options are absent and
+uses four arguments only when that container is explicitly present. Actual starters still
+validate ownership, availability, experimental state and write admission; preflight is not
+a reservation. Closure/capability changes after preflight reject without turn input.
+No retry, queue/steer fallback, implicit turn timeout or automatic termination is added.
+
+```clojure
+(let [op (managed/start-turn! handle {:prompt "Return a small answer"})
+      native (:native (managed/turn-signals op))]
+  (deref (:result native) 5000 ::still-running))
+```
+
+`turn-signals` reads an owned operation without creating a worker or consuming events.
+It returns provider/transport and an explicitly `:native` container of original promises:
+
+| Provider | Native signals | Meaning |
+| --- | --- | --- |
+| Claude | `:written`, `:session-context`, `:result` | Local flush, observed session context, scoped native root result |
+| Codex | `:written`, `:start-ack`, `:observed-turn`, `:result` | Local flush, RPC acknowledgment, validated observed start identity or failure, scoped native root result |
+
+These are the same native promises, not copied/projected values or newly manufactured
+receipts. Claude context is not a native turn-start acknowledgment. Codex acknowledgment/
+observed start is not terminal completion. Waiting with a timeout leaves the operation
+running; it neither cancels nor retries. Native root statuses/errors/evidence remain unchanged
+under this explicit native view, including partial text on failed/interrupted roots.
+Normalized results/event streams/control methods and serialized public operation references
+are later contracts. Do not serialize handles or native promise/resource objects.
+
+Preflight invalid/busy/closed input throws bounded existing diagnostics before native start.
+Known synchronous native input/admission failures are also bounded/prefixed; native oversized
+frames report `:write-too-large` without sending input or retaining prompt in error data.
+A native failed start can advance local bookkeeping (Claude's local index, for example),
+so no generic rollback or provider turn-ID inference is claimed. Explicit later caller reuse
+is distinct from automatic retry. Unexpected synchronous native failure reports a sanitized
+transport/classification/stage with `:native-effects :unknown`; it does not expose native
+exception messages/payloads/resources or infer no effects. The caller still owns the session
+and can close it explicitly. No operation handle is fabricated on these failures.
 
 Error data contains bounded indexed paths/reasons, with native paths prefixed by
 `:provider-options` and opaque/oversized native keys replaced by `:unknown-key`. It

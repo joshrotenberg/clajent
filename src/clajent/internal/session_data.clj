@@ -16,7 +16,7 @@
   #{:initialize-error :initialize-reply :initialize-wait :initialize :stdin :stdout :stderr
     :serialization :frame-too-large :message-overflow :write-overflow :connection-not-ready
     :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup
-    :thread-start-rejected :thread-start-wait :connection-closed :setup})
+    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start})
 
 (defn- scalar [pred] {:schema [:fn pred] :problem #(when-not (pred %) {:path [] :reason :invalid-value})})
 (defn- enum [& values] (scalar (set values)))
