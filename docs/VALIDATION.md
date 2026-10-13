@@ -1678,3 +1678,42 @@ ephemeral rejection remains a native restriction and one-shot Codex failure unex
 Commit/private push on native-codex-queues, milestone active/unmerged; docs/source ZIP
 refreshed. Next mid-turn queue/interrupt/remaining-item selected-start probe, no unchanged
 native repeat before05:44Z; no Actions usage or public publication.
+
+
+## Native mid-turn queue, interrupt and selected consumption — October 12, 2026
+
+Added exact-opt-in bounded group: active partial, enqueue/list exact input, correlated
+interrupt acknowledgment/matching interrupted root, retained pending listing, explicit
+selected start/distinct scoped completed marker and empty queue. Two starts, one enqueue,
+one interrupt; no early-completion success, fallback/retry or public API changes. Existing
+fixture modes suffice. Four tests/65assertions cover sequence/target/raw terminal evidence,
+missing listings, RPC rejection, ack-only timeout, wrong root status/answer and early
+completion without mutation. Default JVM/BB each **410 tests / 8,652 assertions**, zero
+failures/errors. Both disabled live entrypoints skip; existing JVM nREPL helper load and
+disabled gate verified. Test helper renamed to avoid clojure.core/methods shadow warning;
+final focused BB fixtures pass, final JVM suite checks matching terminal retention.
+No Due delegation/comparison/independent provider review claimed.
+
+One purposeful JVM native batch at2026-10-13T04:57Z passed1test/16assertions. Fresh thread
+01a1339f-be0c-74a0-ae05-93319ace8b87, first turn01a1339f-c8c2-7a31-b9f1-859456bb2360,
+submission01a1339f-d448-78f2-a5c0-5d734bcedf18. Exact input was listed while active;
+interrupt request5 acknowledged, matching native interrupted terminal observed, same
+item remained listed. Explicit selected start then completed on distinct turn
+01a1339f-d45a-72d3-8975-2d2694a98c37 with exact random marker and empty final queue.
+Child closed/stopped, cwd empty. Two root starts, one add and one interrupt, no retry.
+Raw available side observations/RPC replies/projected native terminals retained locally
+at ignored work/live-runs/codex-queue-control-09fb5bd9-14cd-47cb-991d-1c1a8e3bf596.edn.
+Managed projection consumes scoped deltas; this is not a full wire capture. Model/usage/
+cost remain unprojected/unknown. Installed native version reference0.162.0. This verifies
+that JVM sole-item mid-turn interruption/explicit-consumption subset, not multiple-item
+selector enforcement, mutations, BB parity, approvals or descendant cleanup. The older
+idle-selected probe still fails its pre-start listing assumption, not relabeled success;
+earlier one-shot Codex failure remains unexplained. Latest batch04:57Z; no unchanged
+repeat before approximately05:57Z. Local synthetic checks gate the scoped milestone;
+no Actions usage. Next bounded group is queue mutations after observed interruption, removing all toy
+inputs without intentionally starting them. Unexpected automatic activity must be reported.
+
+Checkpoint/private push, coherent queue subset milestone merge with merge commit/main
+push, then native-queue-mutations branch. Merge tree must match tested checkpoint tree;
+full queue/runtime/parameter/approval/descendant completeness is not a merge claim.
+Source bundle/reference refreshed, ignored raw trace excluded.

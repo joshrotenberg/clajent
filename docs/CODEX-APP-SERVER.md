@@ -493,3 +493,20 @@ input, without explicit start/steer/replacement. It retains raw trace locally. T
 scoped native test evidence, not a public automatic-turn adoption/correlation API or
 submission-ID echo guarantee. Prior failed selected-idle sequence stays documented;
 source links and exact limits/outcomes are in LIVE-TESTS.md.
+
+## Mid-turn queue selection validation
+
+The separate gated mid-turn probe first observes an active partial, lists a sole queued
+input, observes matching native interruption, and lists that same item again before
+calling `start-queued!` with its exact submission ID. A matching completed final marker
+and empty queue are required independently. Version-aligned source excludes interrupted
+idle state from automatic dispatch; source alone does not prove the native effect.
+No early-completion success or replacement/steer fallback is used. See LIVE-TESTS.md for
+actual native outcomes and limits; multiple-item selector enforcement, mutations and
+runtime parity remain separate. The internal shared API is unchanged.
+
+JVM native validation now passes active listing, matching interrupted terminal, pending
+item after interruption, exact-ID selected start/scoped marker completion and empty
+queue. The older idle-selected probe's wrong assumption remains a recorded failure.
+This supplies sole-item native evidence; multiple-item selection and mutation effects
+are not inferred from it.

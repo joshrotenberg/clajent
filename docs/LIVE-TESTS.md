@@ -438,3 +438,54 @@ start group uses observed pending state and version-aligned interrupted-idle beh
 References: [official app-server lifecycle](https://learn.chatgpt.com/docs/app-server),
 [0.162.0 queue request processor](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/app-server/src/request_processors/thread_queue_processor.rs),
 [0.162.0 queue service](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/ext/queue/src/service.rs).
+
+## Mid-turn owned queue, interruption and selected start
+
+```sh
+clojure -Srepro -M:live-codex-queue-control
+bb test:live:codex:queue:control
+CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live-codex-queue-control
+```
+
+Separate exact-opt-in group, at most two root starts, one queue submission and one
+interrupt. One fresh owned non-ephemeral read-only/never thread, no tools/files/network/
+delegation input, disabled web/multi_agent and requested low effort. Existing auth only;
+native toy history may persist, disposable cwd is deleted without reading native history.
+Require first turn to be unfinished with observed partial text, enqueue a fresh nonce
+marker and verify a complete page with its exact native ID/caller ID/text while active.
+Then require correlated interrupt acknowledgment AND matching-thread/turn interrupted
+native root terminal. List again and require the same item remains before explicitly
+starting its exact ID. Require a distinct matching completed turn with exact final
+marker and a fresh complete empty queue page. Receipt/acknowledgment alone cannot pass;
+early completion, disappearing input or a different terminal fails without replacement,
+steer, alternate selection or retry.10s setup/RPC/start waits,90s active/root waits,
+5s child cleanup. Bounded side observations and every stage retained in ignored local
+work/live-runs even on success; no raw traces staged/uploaded. Other live groups remain
+separate and the older failing idle-selected assumption is unchanged.
+
+Four fixture tests/65assertions cover exact gate, full request sequence/ID selection,
+raw terminal retention, rejected add, missing active/post-interrupt listing, completed
+rather than interrupted root, acknowledgment-only timeout, wrong final marker and
+early-completed root without mutation. Existing fixture modes suffice; no transport
+change or public API promotion. Both default suites pass410tests/8652assertions, zero
+failures/errors; disabled entrypoints skip, existing JVM nREPL load/disabled gate checked.
+Native results are recorded below separately from synthetic evidence.
+
+One purposeful JVM native batch at2026-10-13T04:57Z passed1test/16assertions. Fresh thread
+01a1339f-be0c-74a0-ae05-93319ace8b87, first turn01a1339f-c8c2-7a31-b9f1-859456bb2360,
+submission01a1339f-d448-78f2-a5c0-5d734bcedf18. Exact input was listed while active;
+interrupt request5 acknowledged, matching native interrupted terminal observed, same
+item remained listed. Explicit selected start then completed on distinct turn
+01a1339f-d45a-72d3-8975-2d2694a98c37 with exact random marker and empty final queue.
+Child closed/stopped, cwd empty. Two root starts, one add and one interrupt, no retry.
+Raw available side observations/RPC replies/projected native terminals retained locally
+at ignored work/live-runs/codex-queue-control-09fb5bd9-14cd-47cb-991d-1c1a8e3bf596.edn.
+Managed projection consumes scoped deltas; this is not a full wire capture. Model/usage/
+cost remain unprojected/unknown. Installed native version reference0.162.0. This verifies
+that JVM sole-item mid-turn interruption/explicit-consumption subset, not multiple-item
+selector enforcement, mutations, BB parity, approvals or descendant cleanup. The older
+idle-selected probe still fails its pre-start listing assumption, not relabeled success;
+earlier one-shot Codex failure remains unexplained. Latest batch04:57Z; no unchanged
+repeat before approximately05:57Z. Local synthetic checks gate the scoped milestone;
+no Actions usage. Next bounded group is queue mutations after observed interruption, removing all toy
+inputs without intentionally starting them. Unexpected automatic activity must be reported.
