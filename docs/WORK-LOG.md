@@ -3749,6 +3749,11 @@ unified-session-work-contracts for one pure library contract boundary, no applic
 Source bundle163files/raw excluded/docs current. Actions quota unchanged/local merge gate.
 Prior failed idle-selected assumption/unexplained one-shot failure and broader native limits intact.
 
+Git handoff: parity checkpoint30b84ed pushed, no-ff milestone merge3d8cc26/main push
+confirmed. Merge tree exactly matches checkpoint; src/test/deps/bb code tree also unchanged
+from priorf23a9ca baseline, verified by git diff --exit-code. No redundant broad/paid run.
+Active unified-session-work-contracts/base3d8cc26 contains this documentation-only handoff.
+
 ## Next bounded checkpoint
 
 Begin one pure text-result/work-check boundary after reading existing clajent.work and common
