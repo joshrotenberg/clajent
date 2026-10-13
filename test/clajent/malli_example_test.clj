@@ -1,7 +1,9 @@
 (ns clajent.malli-example-test
   (:require [clojure.test :refer :all]
             [clajent.malli-example :as example]
-            [clajent.work :as work]))
+            [clajent.work :as work]
+            [clajent.internal.session-request :as session]
+            [malli.core :as m]))
 
 (def settings {:provider :claude :cwd "/tmp"})
 (def valid-result {:status :completed :data {"revision" "abc" "answer" "Reviewed"}})
@@ -27,6 +29,33 @@
       (is (= :output (get-in report [:checks 0 :kind])))
       (is (seq (get-in report [:checks 0 :problems :problems])))))
   (is (= :not-evaluated (:status (work/check example/work-definition {} {:status :failed})))))
+
+
+(defrecord Opening [provider cwd])
+(deftest managed-envelope-schema-parity-without-parallel-native-validation
+  (let [validate (m/validator session/envelope-schema)
+        check (example/checker session/envelope-schema)
+        values [{:provider :claude :cwd "/does-not-have-to-exist/../literal"}
+                {:provider :codex :cwd "/tmp" :provider-options {}}
+                {:provider :codex :cwd "/tmp" :provider-options {:ephemeral false :config {"literal" nil}}}
+                {:provider :claude :cwd "/tmp" :provider-options {:model nil}}
+                nil {} (->Opening :claude "/tmp")
+                {:provider "claude" :cwd "/tmp"} {:provider :claude :cwd "relative"}
+                {:provider :claude :cwd "/a\u0000b"} {:provider :claude :cwd "/tmp" :provider-options nil}
+                {:provider :claude :cwd "/tmp" :prompt "unknown-opening-key"}]]
+    (doseq [value values]
+      (let [valid? (try (session/validate-envelope! value) true (catch clojure.lang.ExceptionInfo _ false))
+            problems (check value)]
+        (is (= valid? (validate value)))
+        (is (= valid? (nil? problems)))
+        (when problems
+          (is (not (contains? problems :value)))
+          (is (every? #(not (contains? % :schema)) (:problems problems))))))
+    ;; Shape allows a plain map; existing native authority rejects its model semantics.
+    (is (true? (validate {:provider :claude :cwd "/tmp" :provider-options {:model nil}})))
+    (is (= [:provider-options :model]
+           (try (session/plan {:provider :claude :cwd "/tmp" :provider-options {:model nil}})
+                (catch clojure.lang.ExceptionInfo e (:path (ex-data e))))))))
 
 (defn -main [& _]
   (let [r (run-tests 'clajent.malli-example-test)]

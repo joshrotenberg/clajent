@@ -1,0 +1,65 @@
+(ns clajent.session-request-test
+  (:require [clojure.test :refer :all]
+            [clajent.internal.session-request :as session]
+            [clajent.internal.claude-duplex :as claude]
+            [clajent.internal.codex-connection :as codex]
+            [clajent.internal.codex-thread :as thread]
+            [clajent.internal.owned-stdio :as stdio]
+            [clajent.internal.process :as process]))
+(def cwd "/path-not-required-to-exist/../literal workspace")
+(defrecord Request [provider cwd])
+(defn error [f] (try (f) nil (catch clojure.lang.ExceptionInfo e (ex-data e))))
+(deftest closed-envelope-no-coercion-and-absence
+  (doseq [request [{:provider :claude :cwd cwd} {:provider :codex :cwd cwd :provider-options {}}]]
+    (is (identical? request (session/validate-envelope! request)))
+    (is (= request (:request (session/plan request)))))
+  (doseq [[request path reason]
+          [[nil [] :not-a-map] [(->Request :claude cwd) [] :not-a-map]
+           [{} [:provider] :missing-value] [{:provider :claude} [:cwd] :missing-value]
+           [{:provider "claude" :cwd cwd} [:provider] :invalid-value]
+           [{:provider :claude :cwd "relative"} [:cwd] :invalid-value]
+           [{:provider :claude :cwd "/a\u0000b"} [:cwd] :invalid-value]
+           [{:provider :codex :cwd cwd :provider-options nil} [:provider-options] :invalid-value]
+           [{:provider :codex :cwd cwd :provider-options (->Request :claude cwd)} [:provider-options] :invalid-value]
+           [{:provider :claude :cwd cwd :prompt "not-an-opening-option"} [] :unsupported-option]]]
+    (is (= {:kind :invalid-input :path path :reason reason} (error #(session/plan request))))))
+(deftest exact-native-stage-and-owned-process-plan
+  (let [claude-opts {:tools [] :strict-mcp-config false :no-session-persistence false :permission-prompts? false}
+        a (session/plan {:provider :claude :cwd cwd :provider-options claude-opts})
+        config {"future" {"literal" [false nil "λ"]}}
+        codex-opts {:ephemeral false :approval-policy "never" :config config}
+        b (session/plan {:provider :codex :cwd cwd :provider-options codex-opts})]
+    (is (= :planned (:status a)))
+    (is (= :claude-duplex (:transport a)))
+    (is (= :launch (get-in a [:native-options :stage])))
+    (is (= (claude/argv claude-opts) (get-in a [:process :argv])))
+    (is (= claude-opts (get-in a [:request :provider-options])))
+    (is (= cwd (get-in a [:process :cwd])))
+    (is (= :codex-app-server (:transport b)))
+    (is (= ["app-server" "--listen" "stdio://"] (get-in b [:process :argv])))
+    (is (= :thread-start (get-in b [:native-options :stage])))
+    (is (= (thread/params (assoc codex-opts :cwd cwd)) (get-in b [:native-options :params])))
+    (is (= config (get-in b [:native-options :params "config"])))
+    (is (false? (get-in b [:native-options :params "ephemeral"])))
+    (is (not (contains? b :session)))
+    (is (not (contains? b :initialized?)))))
+(deftest delegated-native-domains-and-bounded-prefixed-errors
+  (doseq [provider [:claude :codex] key [:binary :cwd :argv]]
+    (is (= :owned-option (:reason (error #(session/plan {:provider provider :cwd cwd :provider-options {key "x"}}))))))
+  (is (= [:provider-options :model] (:path (error #(session/plan {:provider :claude :cwd cwd :provider-options {:model nil}})))))
+  (is (= [:provider-options :ephemeral] (:path (error #(session/plan {:provider :codex :cwd cwd :provider-options {:ephemeral nil}})))))
+  (let [secret (apply str (repeat 10000 "private"))
+        e (error #(session/plan {:provider :codex :cwd cwd :provider-options {secret secret}}))]
+    (is (= [:provider-options :unknown-key] (:path e)))
+    (is (< (count (pr-str e)) 250))
+    (is (not (.contains (pr-str e) secret)))))
+(deftest valid-and-invalid-plans-cannot-launch-write-or-create-workers
+  (with-redefs [claude/open! (fn [& _] (throw (AssertionError. "No launch")))
+                codex/open! (fn [& _] (throw (AssertionError. "No launch")))
+                thread/start! (fn [& _] (throw (AssertionError. "No RPC")))
+                stdio/open! (fn [& _] (throw (AssertionError. "No launch")))
+                stdio/send! (fn [& _] (throw (AssertionError. "No write")))
+                process/daemon! (fn [& _] (throw (AssertionError. "No worker")))]
+    (doseq [provider [:claude :codex]]
+      (is (= :planned (:status (session/plan {:provider provider :cwd cwd}))))
+      (is (= :invalid-input (:kind (error #(session/plan {:provider provider :cwd cwd :provider-options {:model nil}}))))))))

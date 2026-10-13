@@ -2801,7 +2801,7 @@ unexplained initial one-shot Codex failure unchanged. Latest native11:03Z, no un
 continuation repeat before about12:03Z; prior native group windows remain separate.
 Docs/reference/source bundle refreshed; raw/source scratch excluded.
 
-## Current checkpoint — October 13, 2026, eighty-third checkpoint
+## Completed checkpoint — October 13, 2026, eighty-third checkpoint
 
 On native-runtime-parity/prior358cae5, hardened Claude control acceptance and retained
 success/failure evidence. The older harness admitted any scoped terminal after an ack;
@@ -2852,24 +2852,59 @@ idle-selected queue assumption and unexplained initial one-shot Codex failure re
 Latest native11:19Z; no unchanged Claude control repeat before about12:19Z or recall
 before12:03Z. Docs/reference/source bundle refreshed; raw/source scratch excluded.
 
+## Current checkpoint — October 13, 2026, eighty-fourth checkpoint
+
+On unified-session-contracts/prior0bd0e36, added internal.session-request pure opening
+envelope/plan. Closed plain request requires provider keyword and lexical absolute
+NUL-free/nonblank cwd; optional plain provider-options rejects explicit nil/records.
+Retain exact request/presence/false/literal native config, no filesystem existence/read/
+normalization/creation/binary lookup/provider launch/worker/write. Native option stage
+is explicit: Claude spawn via existing duplex/argv authority, Codex thread/start via
+existing thread/params. Common cwd owns process and Codex thread cwd; provider-options
+binary/cwd/argv overrides reject. Pinned process command uses provider-named binaries;
+no model/policy/persistence/experimental defaults or native capability-adoption claim.
+Status planned contains no session/connection/ready fact. Current public core one-shot/
+host cancel/native controls unchanged; no common opener yet.
+
+Envelope descriptors provide shared predicates/optional Malli schema data. Default
+planner validation and optional compiled Malli shape/explainer match; native semantics
+stay in existing typed authorities, no new production dependency/parallel native rules.
+Errors prefix bounded indexed paths and omit native values/bulk keys/exception payload;
+huge unknown key maps to unknown-key. Four new default tests43assertions cover domains/
+omission/exact native plans/literal extensions/bounded errors and valid+invalid plans
+under explicit launch/write/RPC/worker assertion guards. Final JVM/BB each **519 tests /
+10,257 assertions**, zero failures/errors. Optional Malli both runtimes **3 tests /
+63 assertions**, separate from default counts, proves envelope shape/explainer parity
+and leaves invalid native options to their authority. Existing JVM nREPL narrow planner
+reload/exact request/false/no-session assertions passed without process reload. No
+initial failures, paid calls, CLI probes or provider/config/auth/file reads by the plan.
+
+Read Due request/contracts/schema source at clean commit
+76d33d410319d860425a2dd3609863a4ba5ca565 (source dirty status empty at start/end). Referenced
+closed shapes, null-versus-omission and shape/semantic/offline contract boundaries; did
+not copy partial overlays/relative cwd/defaults/effort enum/native_args. Due caller policy
+read; direct caller source inspection/implementation, no Due runtime/worker/A-B/independent
+review/interoperability finding claim or public issue from an unperformed trial. Added
+UNIFIED-SESSIONS.md scope/reference. Verified checkpoint/private push, milestone open;
+local checks gate merges/Actions quota unchanged. Last paid native remains11:19Z.
+Earlier native coverage/failures/limits stay explicit. Docs/source bundle refreshed,
+raw/source scratch excluded.
+
 ## Next bounded checkpoint
 
-Start the unified interface with one pure managed-session request contract slice.
-Inspect current core one-shot request/result contracts, both owned native transports
-and Due src/request.rs/src/contracts.rs at a recorded source commit/dirty state as a
-read-only reference (not delegation/runtime compatibility authority). Define a minimal
-closed common opening-request envelope, explicit provider/transport capability boundary
-and provider-native option ownership; retain exact absence/null/false/native extension
-semantics via existing typed authorities. Implement/check one side-effect-free plan/
-validation slice on JVM/BB with no process launch/write/paid calls. Follow DATA-CONTRACTS
-optional Malli pilot and Spec-compatible checker/semantic-state rules; prove envelope
-shape/explainer compatibility before adding a production dependency or parallel validators.
-Keep existing public one-shot start!/run!/cancel! unchanged; host termination and native
-interrupt remain different operations, receipts never imply terminal completion. Do not
-invent universal Claude steering/queue support, native submission echo, ancestry or
-permission authority. Preserve raw fields in designated open containers and indexed
-bounded errors. Tests must prove invalid requests do not launch or touch provider
-state. Keep future application ideas for user direction. No need repeat paid baseline.
+Extract Codex initialization's existing input checks into a pure reusable authority
+without changing accepted native shapes, timeout bounds or error behavior; keep initialize!
+calling it before phase mutation/RPC/write. Then extend the pure opening plan with one
+explicit Codex initialization-intent slice (native string-keyed params/handshake wait)
+using that authority and closed envelope ownership, preserving absent/null/false/unknown
+native extension data as existing contracts allow. Claude must reject Codex-only init
+fields rather than silently ignore them. Fixture-check direct native compatibility,
+opening error paths and invalid no-launch/no-state-mutation/no-write on JVM/BB; optional
+Malli schema/explainer parity from the same envelope descriptors. Do not negotiate or
+auto-enable capabilities or create resources as part of planning; no paid calls needed.
+Keep public one-shot API/native semantic-state checks unchanged. Complete opening intent
+before a common opener/session-reference/lifecycle contract. Future app work remains for
+user direction; Due stays a read-only reference unless delegation is separately scoped.
 
 ## Ordered backlog
 

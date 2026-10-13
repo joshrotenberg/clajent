@@ -71,3 +71,15 @@ semantics. Compile schemas once; measure any hot-path impact when relevant. Add 
 boundary at a time and avoid maintaining two authoritative validators for the same
 shape. Keep compatibility tests and explicit semantic/state validation. Generative
 boundary testing is a later candidate, not evidence supplied by this pilot.
+
+
+## First managed envelope slice
+
+Internal `session-request/envelope-schema` now supplies optional Malli shape data from
+the opening-envelope descriptors/shared predicates. Default pure validation and compiled
+Malli validator/explainer agree on required keys, closed maps, plain-map records, nil,
+provider and lexical cwd domains. Existing native authorities validate option semantics;
+the optional schema is not a second native validator. Core dependencies/public one-shot
+API unchanged. Optional suite now3tests/63assertions on JVM/BB; default counts separate.
+This is not portable JSON Schema export for arbitrary predicates. See
+[managed contract scope](UNIFIED-SESSIONS.md) before implementing a common opener.

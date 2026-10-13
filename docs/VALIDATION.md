@@ -2217,3 +2217,23 @@ structured-JVM/alternate toolOutput remain explicit. No Due delegation/compariso
 findings claimed. Private checkpointb08d643/parity mergee4d8872 (identical tested tree) both pushed;
 active next unified-session-contracts tracked/pushed. Local checks gate/no Actions; prior native
 failures remain documented rather than reclassified success.
+
+
+## Pure common managed opening envelope and optional Malli parity — October 13
+
+Internal session-request validation/plan adds a closed ordinary-map provider/cwd/native
+options envelope. Existing Claude spawn/Codex thread/start validators remain authoritative;
+common-owned binary/cwd/argv reject in provider options. Original presence/literal paths/
+false/config extensions retained, process command pinned, no session/ready/capability
+facts invented. Bounded prefixed error paths/no original values or bulk native keys.
+Four new default tests43assertions include guarded no-launch/RPC/write/worker behavior;
+JVM/BB each **519 tests / 10,257 assertions**, zero failures/errors. Optional Malli both
+runtimes **3 tests / 63 assertions**, separate counts, proves descriptor-derived envelope
+shape/explainer parity and native semantic boundary without a core dependency or duplicate
+native authority. JVM nREPL narrow planner load/exact request/false/no-session checks pass
+without process reload. No initial failures or paid/provider/config/auth probes.
+Due clean source76d33d410319d860425a2dd3609863a4ba5ca565 request/contracts/schema read-only;
+closed/shape/semantic/offline boundaries referenced, not profile overlays/default/relative
+path or runtime compatibility. No delegation/A-B/independent worker review or Due trial
+finding claimed. Scope in UNIFIED-SESSIONS.md; private milestone remains open, local gate/
+Actions quota/prior native limitations unchanged. Source bundle excludes raw scratch.

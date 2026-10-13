@@ -1,0 +1,62 @@
+# Managed-session contract work
+
+The first slice is internal and pure: `clajent.internal.session-request/plan`.
+Existing public one-shot `clajent.core/plan`, `start!`, `run!`, `snapshot` and host
+`cancel!` retain their current contracts. No common session opener is implemented yet.
+
+```clojure
+(require '[clajent.internal.session-request :as session])
+(session/plan {:provider :codex
+               :cwd "/tmp"
+               :provider-options {:ephemeral false
+                                  :config {"future_extension" [false nil "literal"]}}})
+```
+
+The closed ordinary-map envelope requires `:provider` (`:claude` or `:codex`) and an
+absolute, nonblank, NUL-free `:cwd` string. Optional `:provider-options` must be an
+ordinary map; absent and empty remain distinct in the retained request. Explicit nil,
+records, wrong provider types and unknown opening fields reject without coercion.
+Cwd is lexical host-path validation only: it is not resolved, normalized, checked for
+existence, created or read. Real launch still requires an existing directory.
+
+Provider options have an explicit stage boundary:
+
+| Provider | Transport | Option authority/stage | Planned process |
+| --- | --- | --- | --- |
+| Claude | `:claude-duplex` | Existing `claude-duplex/argv`, spawn-time typed options | `claude` plus pinned stream-json args |
+| Codex | `:codex-app-server` | Existing `codex-thread/params`, typed thread/start options | `codex app-server --listen stdio://` |
+
+Common cwd is explicitly mapped to process cwd and Codex thread/start cwd. Native
+`:binary`, `:cwd` and `:argv` overrides inside provider options reject as owned fields.
+The first slice uses provider-named binaries; binary customization, initialization,
+thread creation, filesystem admission and resource handles are later contracts. It
+injects no model/approval/persistence/effort/capability settings. Thread option false
+values and designated string-keyed JSON config extension data retain native types and
+presence. Claude launch options keep their existing typed/conflict validation. Unsupported
+turn-only fields do not become opening options just because another transport accepts them.
+
+The returned plan contains `:status :planned`, the exact original `:request`, provider/
+transport, a process description and `:native-options` with `:stage :launch` or
+`:thread-start`. It contains no observed session, connection ID or initialized/ready
+fact. This pins a local implementation path, not a runtime capability negotiation or
+native setting-adoption proof. Explicit native interrupt and host termination remain
+separate operations; Claude steering/queues are not invented by this envelope.
+
+Error data contains bounded indexed paths/reasons, with native paths prefixed by
+`:provider-options` and opaque/oversized native keys replaced by `:unknown-key`. It
+omits original values, bulk unknown-key lists and native exception payloads. Original
+request/config remains in a successful plan for caller inspection, not diagnostic output.
+
+`envelope-schema` is optional Malli shape data derived from the envelope descriptors and
+shared predicates. Core has no Malli runtime dependency. The optional pilot proves shape/
+explainer parity; it does not duplicate native option validation or export a portable
+JSON Schema for arbitrary predicates. Native semantic/state/identity validation remains
+in existing authorities. Spec-compatible nil-pass work checkers remain unchanged.
+
+Source reference: clean Due commit `76d33d410319d860425a2dd3609863a4ba5ca565`,
+`src/request.rs`, `src/contracts.rs`, `schemas/run-request.schema.json`. Useful design
+boundaries are a closed request shape, omission/null distinctions, shape validation
+separate from merged semantic validation, and offline contract inspection. Due's partial
+profile/CLI overlays, nullable defaults, relative cwd, effort enum and native-args surface
+are not copied into this managed-session contract. This was read-only source inspection;
+no Due execution, worker review, A/B trial or runtime interoperability is claimed.
