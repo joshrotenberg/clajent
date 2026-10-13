@@ -136,3 +136,35 @@ its53record scope/raw hook/MCP/token notification evidence and no repeat before1
 Ordinary common roots14:38Z remain separate. Public common control native evidence is BB on
 both providers; JVM direct-native baseline/synthetic public contracts are distinct from a new
 JVM public-control live counterpart.
+
+
+## Public common JVM Codex interrupt counterpart — October 13, 15:53Z
+
+One new separately selected JVM Codex public control group passed1test/16assertions at
+unchanged source3b0315e/f23a9ca code tree. Two start attempts yielded two observed root turns;
+one written interrupt/request3 receipt matched actual active thread/turn/connection. Independent
+matching native interrupted root settled before distinct same-thread/connection start-observed
+completed exact-marker reuse. PID36278/connection84fe66b6-4915-4dd9-be65-fb2bbe77cd87,
+thread01a135f7-a740-7a71-8ba7-e0f430de3a54,
+interrupted01a135f7-a988-7b13-9533-12660a08a636,
+reuse01a135f7-b9d6-7a50-b35c-3acff84cdc2a. Native root startedAt/completedAt report
+15:53:05/15:53:09Z and15:53:09/15:53:12Z. Reuse snapshotcompleted/result-realized/event-count37,
+zero command callbacks/closed tracker. Direct child stopped/closed exit0/empty cwd/no retry.
+Raw59records ignored common-control-codex-63d0245d-5b29-4acd-9abc-195f8cb4cd28.edn.
+
+No tool/request action detected under explicit managed-tool-and-request-evidence predicate;
+not global inactivity/tool-disable/permission grant/descendant proof. Native user-source
+sessionStart hook started/completed8ms and30 MCP startup status notifications observed;
+hook commands/effects uninvestigated, MCP availability/suppression unverified. Creation
+configuration/effective generation identity/invoice remain unknown despite requested
+read-only/never/user/ephemeral/low/disabled features. Codex0.162.0 read-only version exit0,
+PATH alias creation permission warning/no mutation/retry. Per-terminal accounting maps empty,
+not zero usage. One reuse-scoped tokenUsage notification reports total/last17208/input17174/
+cached13440/cache-write0/output34/reasoning0/context258400. Raw counters are not normalized,
+summed with interrupted generation or treated as invoice/free-generation evidence.
+
+This closes scoped public Codex controls on JVM and BB (old BB15:30Z group1/15 retains its
+prior harness-version scope); does not relabel direct-native10:45Z or BB native proof. Claude
+public controls remain BB15:40Z only; JVM public counterpart separate next. Latest paid batch
+reference15:53Z; no unchanged JVM Codex public controls before16:53Z. BB Codex16:30Z/BB Claude
+16:40Z windows and ordinary common root14:38Z scope remain distinct. No other provider call.
