@@ -231,3 +231,9 @@
       (fail! :dirty-target "Target has local changes; acceptance requires a clean pinned base." {}))
     (git repository {} "update-ref" ref (:commit retained) (apply str (repeat (count (:commit retained)) "0")))
     {:ref ref :commit (:commit retained) :base (:base retained) :tree (:tree retained)}))
+
+
+(defn current-base
+  "Resolve the server-selected repository's current commit. No branch mutation."
+  [repository]
+  (git-text repository "rev-parse" "--verify" "HEAD^{commit}"))

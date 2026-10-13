@@ -174,9 +174,9 @@
                 (continue!)
                 (publish! assoc :status :reviewing)
                 (let [result (turn! :review (review-request checkout retained evidence)) review (:data result)]
-                  (publish! assoc :review review)
                   (when-not (valid-review? retained review)
                     (fail! :invalid-review "Review shape or candidate IDs failed local validation."))
+                  (publish! assoc :review review)
                   (checks/assert-passed! checkout retained evidence commands)
                   (continue!)
                   (publish! assoc :status (if (= "pass" (get review "verdict")) :ready :changes-needed)

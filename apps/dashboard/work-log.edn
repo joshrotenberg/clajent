@@ -1,4 +1,4 @@
-{:updated-at "2026-10-13T18:40:36.794270Z",
+{:updated-at "2026-10-13T19:04:53.431115Z",
  :trial-state-sha256
  "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
  :checkpoint-policy
@@ -13,7 +13,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "Code-work sequence fixture-verified; serialized runtime/UI next. Reuse execution/state/artifacts for later one-offs; no new live trial or Custode migration triggered."},
+  "Code-work runtime and UI fixture-verified. Integrate main with live execution disabled, then separately scope the first real code task. Later one-offs reuse saved results; no new platform machinery."},
  :purpose
  "Clajent frontend and backend in one repository; use public portable library APIs.",
  :authorizations
@@ -38,44 +38,50 @@
   :previous-details
   "work-log-history/2026-10-13-before-colocation.edn",
   :guide "OPERATOR-GUIDE.md",
-  :current-evidence "/private/tmp/clajent-code-work-20261013",
+  :current-evidence "/private/tmp/clajent-code-ui-20261013",
   :due-review
-  "https://github.com/joshrotenberg/due/issues/34#issuecomment-6152590309",
+  "https://github.com/joshrotenberg/due/issues/34#issuecomment-6153008222",
   :code-work-source "src/lab/code_work.clj",
+  :code-ui-source "src/lab/code_ui.cljc",
   :library-worktree
   "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-worktrees/library",
   :migration-evidence "/private/tmp/clajent-colocation-20261013",
   :running-source
   "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent",
+  :code-runtime-source "src/lab/code_runtime.clj",
   :plan "plans/self-development.edn",
-  :implementation "DEMO.md"},
+  :implementation "DEMO.md",
+  :screenshot
+  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-code-work-fixture.jpg"},
  :cadence
  {:minutes 15,
   :report [:done :next :decisions :blockers :snippet-or-screenshot]},
  :current
  {:done
-  ["Added synchronous lab.code-work coordinator: fresh worker through public Clajent starter, actual candidate capture/retention, caller checks, opposite-provider review, locally validated exact base/tree/commit, then explicit decision."
-   "Persisted stage/call intent and private raw results. Default live starter requires explicit live authorization; fixture starters are marked :injected. One worker and one review maximum; no automatic retry/scheduler/merge."
-   "Explicit acceptance rechecks evidence and the clean pinned target, then creates a local accepted ref without moving HEAD. Rejection preserves artifacts. Uncertain Git/save outcomes record the intended ref and cannot replay."
-   "Due review identified exceptional wait/cancel ownership loss. Fixed handle retention/interrupted outcome; fake throwing-wait regression verifies retained ownership and blocked acceptance. UI/runtime still pending."],
+  ["Added #/code task form and result page: fixed area/provider selection, actual diff, caller check logs, matching review and explicit accept/reject. Project notes remain separate from code-task instructions."
+   "Added serialized server runtime with fixed repository, server-resolved base/catalog, persisted submission identity, duplicate suppression and retained handle ownership. Separate code-work home; live execution disabled by default."
+   "Due review found lost recovery identity, premature unvalidated review display and duplicate decision/draft effects. Corrected and regression-tested. Unknown/interrupted outcomes still require inspection; no reset/replay."
+   "Browser exercised both synthetic provider orders in a disposable repository with real Git/checks: first accepted, second rejected. Accepted result survived page reload and server restart; rejection survived reload. Fixture server stopped at idle; artifacts retained."],
   :checks
-  ["bb dashboard:test: 98 tests / 601 assertions, zero failures/errors; /private/tmp/clajent-code-work-final2.log."
-   "Fake-provider sequences validate both provider orders, actual disposable Git edits/checks, explicit acceptance/rejection, worker/check/scope/review failures, stale/dirty target, stop/restart, exceptional wait and post-ref-write save failure. Public invocation plans validated without provider execution."
-   "Earlier flow suite passed 96/591 before ownership regressions. New fixture and cleanup-branch delimiter errors repaired before assertions. No second provider review of post-review corrections."
-   "Due Claude review: succeeded/exit 0, independently schema-valid, complete trace/zero drops. Sanitized findings: https://github.com/joshrotenberg/due/issues/34#issuecomment-6152590309. No repeat A/B after immediately preceding #40 comparison."
-   "Main clean and original trial hash unchanged. No product calls, UI build, runtime restart or main integration; portable library untouched."],
+  ["Initial full bb dashboard:test passed 102 tests / 633 assertions. Final focused code runtime/work tests after review corrections passed 15 tests / 128 assertions; /private/tmp/clajent-code-ui-regression-canonical.log."
+   "Paired Electric build after source corrections passed: 167 files, 3 compiled, zero warnings. /private/tmp/clajent-code-ui-reviewed-build.log. git diff --check clean."
+   "Additional root JVM synthetic suite passed 617 tests / 12794 assertions; no library edits. Focused command initially lacked test classpath; corrected. New recovery assertion initially used noncanonical macOS tmp path; corrected before final pass."
+   "Real browser form submission, role selection, diff/check-log display, accept/reject and reload verified with injected starters. Source HEAD stayed pinned/clean; exactly one accepted ref for two retained runs. No live product-provider calls."
+   "Due Claude medium review succeeded, independently schema-valid, complete trace/zero drops. Three application findings fixed; no second provider review of corrections. Sanitized evidence at https://github.com/joshrotenberg/due/issues/34#issuecomment-6153008222. Recent A/B #40 not repeated."
+   "Main remains clean at ba5f3e0; original paused/exhausted document state SHA unchanged. Main runtime not restarted or merged."],
   :next
-  "Connect lab.code-work to a serialized server runtime and Electric task/status/diff/check/review controls. Keep one owned work item active, keep its handle reachable until settled, and never offer retries for interrupted/unknown outcomes. Use separate code-work state/run directories outside source checkouts; preserve original paused 3/3 document trial exactly. UI uses fixed repository, server-resolved base and named checks/areas, not arbitrary client argv/evidence. Rehearse submission, duplicate prevention, review, accept/reject and reload with injected providers and clearly marked fixture data on an isolated candidate server/state/port. Default live execution stays disabled; show one-worker/one-review and deadline scope before any later bounded live submission. Acceptance creates a local ref only; manual verified idle integration remains separate. Read CODE-WORK.md, code_work.clj and relevant backend/Electric source. Do not repeat completed helper experiments or wait for managed structured library work.",
+  "Coordinate with library session, then integrate the verified dashboard code-work milestones into main at an idle boundary, build/restart with live code work still disabled, and confirm #/code plus unchanged paused 3/3 document trial. Do not overwrite the library worktree or require unfinished managed APIs. Main is ba5f3e0; dashboard branch owns candidate/check/sequence/runtime/UI commits. Review CODE-WORK.md and relevant source. Once integrated, choose a concrete small self-development task and record a separate bounded live trial scope/provider order/native permissions and expected checks before any provider execution. This heartbeat alone does not authorize live calls. No repeated fixture experiments or new workflow machinery needed. Acceptance is only a local ref; manual integration/restart remains separate.",
   :decisions
-  ["Straight app-owned sequence, not a new workflow engine. The future server caller owns serialized admission, the handle atom and shutdown. Unknown ownership must block later admission."
-   "Worker: ten-minute limit; review: five-minute limit and 64 KiB full-diff prompt budget. Actual native permissions and live task outcome remain unverified."
-   "Acceptance is a recorded candidate ref, not integration or a running-version change. Manual merge/restart must recheck target state at an idle boundary."
-   "The visible UI slice is next. Use injected fixtures first; heartbeat does not authorize live product calls or old trial replay."],
+  ["Task UI uses a fixed server repository and two named areas. Browser cannot supply base, argv, paths or evidence. At most one worker and one opposite-provider review per submitted task."
+   "Separate code-work storage, one current UI result, all older run directories retained. Interrupted/unknown work blocks new admission until manual inspection; no automatic retry."
+   "No main integration this slice. Live calls remain disabled; fixture success does not verify native provider permissions or prove real self-development."
+   "Keep public one-shot Clajent APIs; library managed structured-contract work stays independently owned. Datomic remains optional and unchanged."],
   :blockers []},
  :version 1,
  :last-interval
- {:status :code-work-sequence-fixture-verified,
+ {:status :code-task-ui-fixture-verified,
   :product-calls 0,
-  :live-self-development :not-yet-implemented},
+  :live-self-development :not-yet-verified,
+  :main-integrated? false},
  :archive-root
  "/Users/joshrotenberg/Documents/Codex/2026-10-12/cljs-demos/electric"}

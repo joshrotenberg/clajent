@@ -4,6 +4,7 @@
             [hyperfiddle.electric-dom3 :as dom]
             [lab.dashboard :as data]
             [lab.attention :as attention]
+            [lab.code-ui :as code-ui]
             #?(:clj [lab.project-lead :as lead])
             #?(:clj [lab.turn-context :as turn-context])
             #?(:clj [lab.dashboard-state :as backend])))
@@ -24,6 +25,7 @@
         parts (if (str/blank? path) [] (str/split path #"/"))]
     (cond
       (empty? parts) {:view :overview}
+      (= path "code") {:view :code}
       (and (= 2 (count parts)) (= "p" (first parts)))
       {:view :project :project-id (nth parts 1)}
       (and (= 3 (count parts)) (= "p" (nth parts 0)) (= "lead" (nth parts 2)))
@@ -37,6 +39,7 @@
         item (when (and project (:item-id route)) (data/item-by-id project (:item-id route)))]
     (case (:view route)
       :overview route
+      :code route
       :project (if project (assoc route :project project) {:view :not-found})
       :item (if item (assoc route :project project :item item) {:view :not-found})
       {:view :not-found})))
@@ -47,6 +50,7 @@
 (defn page-title [{:keys [view project item]}]
   (str (case view
          :overview "Overview"
+         :code "Clajent code work"
          :project (:name project)
          :item (str (:title item) " / " (:name project))
          "Not found")
@@ -877,6 +881,8 @@
           (when item
             (dom/li (dom/a (dom/props {:href (item-href (:id project) (:id item)) :aria-current "page"})
                            (dom/text (:title item)))))
+          (when (= :code view)
+            (dom/li (dom/span (dom/props {:aria-current "page"}) (dom/text "Code work"))))
           (when (= :not-found view)
             (dom/li (dom/span (dom/props {:aria-current "page"}) (dom/text "Not found")))))))))
 
@@ -948,7 +954,8 @@
             (Action "Send" nil {:action :message :scope scope :text draft} (str/blank? draft) "primary")))))))
 
 (e/defn Main [ring-request]
-  (let [state (e/server (e/watch backend/!state))]
+  (let [state (e/server (e/watch backend/!state))
+        code-state (e/server (e/watch backend/!code-state))]
     (e/client
       (let [hash (binding [dom/node js/window]
                    (dom/On "hashchange"
@@ -975,6 +982,7 @@
                 (dom/span (dom/props {:aria-hidden "true"}) (dom/text "Team dashboard")))
               (dom/span (dom/props {:class "chip chip-sim"}) (dom/text "Project leads · local server"))
               (ProjectTabs (:projects state) (:id project))
+              (dom/a (dom/props {:class "ghost small" :href "#/code"}) (dom/text "Code work"))
               (dom/div
                 (dom/props {:class "topbar-end"})
                 (when (pos? attention-count)
@@ -1011,6 +1019,7 @@
                 (dom/props {:class "content"})
                 (cond
                   (= :overview view) (Overview state)
+                  (= :code view) (code-ui/Page code-state)
                   (= :project view) (ProjectPage project (:focus-lead? route))
                   (= :item view) (ItemPage project (:item route))
                   :else (NotFound)))

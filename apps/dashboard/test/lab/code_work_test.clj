@@ -79,6 +79,7 @@
       (fn [{:keys [repo result calls directory]}]
         (is (= status (:status result)))
         (is (= reason (get-in result [:error :reason])))
+        (when reason (is (nil? (:review result))))
         (is (= 2 (count calls)))
         (is (= "" (fixture/git repo "for-each-ref" "refs/clajent/accepted/")))
         (is (= :not-ready (fixture/reason #(work/decide! directory :accept commands))))))))

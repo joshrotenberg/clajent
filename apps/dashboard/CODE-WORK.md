@@ -28,7 +28,7 @@ commit under a local ref without changing any branch or working HEAD.
 Allowed paths are literal files or directory prefixes ending in `/`, not globs.
 A capture returns `:unchanged`, `:outside-scope`, or `:captured`. None means
 accepted or tested. Preparation/capture only validates provider/check names. `lab.code-checks/run!`
-executes the named checks; provider execution is not wired yet. Workers must leave HEAD at the pinned base for this slice.
+executes the named checks; `lab.code-work` supplies the bounded provider sequence. Workers must leave HEAD at the pinned base for this slice.
 
 A disposable index captures working-tree bytes, including staged/unstaged edits,
 tracked deletions and nonignored untracked files. It leaves the worker's real
@@ -137,8 +137,35 @@ moves the running checkout or merges a branch. Unknown persistence/Git outcomes
 remain unknown with the intended ref recorded, and cannot be retried automatically.
 Manual integration must recheck the target again before merge/restart.
 
-Verified so far: deterministic fake-provider sequences, actual disposable Git
-changes/checks, acceptance/rejection and recovery paths. Next: the serialized
-server runtime and task/status/diff/check/review UI, rehearsed with injected
-providers and clearly marked fixture results before a separate bounded live task.
-The old paused document trial stays independent.
+## Task page and runtime
+
+The **Code work** link opens `#/code`: title/acceptance, a fixed area, worker
+provider, actual diff, caller check logs, opposite-provider review and explicit
+accept/reject controls. The project notes panel stays available; those notes are
+not a code-task conversation or extra instructions for the worker.
+
+`lab.code-runtime` owns one job and its public handle. Admission and decisions
+are serialized. A browser cannot choose the repository, base, argv or evidence
+paths. The server resolves HEAD when admitting the task, maps the chosen area to
+literal allowed paths and named checks, and persists the submission UUID before
+starting. Duplicate submissions and repeated completed decisions do not repeat
+their effects. A late submit response does not erase a newer draft.
+
+Code-work storage is separate from the document trial: `CLAJENT_CODE_WORK_HOME`
+defaults to a sibling `clajent-code-work` directory outside the repository. It
+holds `current.edn` and private per-submission directories. Recovery preserves a
+known submission ID/title even if its work file is missing. Interrupted or unknown
+outcomes require inspection and block new submissions; no retry/reset button is
+provided. Accepted/rejected results allow a new submission, retaining previous
+run directories on disk. The page currently displays only the current result.
+
+`CLAJENT_CODE_WORK_LIVE=1` enables the server-owned live path only after a separate
+bounded task is authorized. It is off by default. Injected starters explicitly
+label the page as a fixture rehearsal. Requiring/building the namespace does not
+start providers. Stop requests owned-turn cancellation and prevents later stages;
+running checks finish at their own limits. Restart normally only when idle.
+
+Verified: deterministic provider sequences, actual disposable Git changes/checks,
+admission/recovery guards, and browser submission/acceptance/reload with synthetic
+agents. Live native permissions and a real self-development task remain unverified.
+The old paused/exhausted document trial stays independent.
