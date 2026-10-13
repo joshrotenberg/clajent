@@ -3643,6 +3643,11 @@ preserved/unrepaired; specific pushes used, no metadata deletion. Bundle163files
 docs current; Actions quota unchanged/local tests merge gate. Native prior idle-assumption failure/
 unexplained one-shot failure and broader coverage limits retained. No app work/unrelated delegation.
 
+Git handoff: checkpoint8ba1697 pushed, scoped BB public-control milestone merged into main
+as no-ff commitf23a9ca and pushed. Main merge tree matches the tested checkpoint exactly via
+git diff --exit-code; no duplicate broad or paid run. Active next branch
+unified-session-control-parity/basef23a9ca holds this documentation-only handoff.
+
 ## Next bounded checkpoint
 
 Close one scoped public native control runtime gap with separately selected JVM Codex group,

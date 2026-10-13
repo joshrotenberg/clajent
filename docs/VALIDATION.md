@@ -2848,3 +2848,9 @@ Private remote main4f97ba0 verified read-only before no-ff merge; known duplicat
 ref/fetch issue preserved/unrepaired, no metadata deletion. Checkpoint/private push then milestone
 merge/main push/identical tested tree check; next branch unified-session-control-parity. Current
 bundle163files/raw excluded; local checks remain merge gate while Actions quota exhausted.
+
+
+Git completion: checkpoint8ba1697/private push, no-ff mergef23a9ca/private main push confirmed;
+merged tree identical to tested checkpoint. Active unified-session-control-parity/basef23a9ca
+with documentation-only handoff. Both native groups are BB scoped; JVM public-control counterpart
+remains separate. No fetch/ref repair/raw trace staging or redundant provider test.
