@@ -1,0 +1,105 @@
+{:status "prepared-not-reviewed"
+ :base {:commit "20de90e8457296803e9b5dc77eef89522ff34e4f"
+ :tree "2874a80eae8d72b2392b51e6da6363e3d84a3f9f"
+ :purpose "pre-managed-wait-hardening-comparison-not-main-merge-base"}
+ :candidate {:commit "85ace0923201fbf60d61a4220e14af289d07db4e"
+ :tree "a2146f76c3cdb91ff337381fff2dfee565e36123"}
+ :scope {:diff-paths ["src"
+  "test"]
+ :changed-paths ["src/clajent/claude.clj"
+  "src/clajent/codex.clj"
+  "src/clajent/core.clj"
+  "src/clajent/internal/history_data.clj"
+  "src/clajent/internal/history_metadata.clj"
+  "src/clajent/internal/history_request.clj"
+  "src/clajent/internal/owned_stdio.clj"
+  "src/clajent/internal/process.clj"
+  "src/clajent/internal/session.clj"
+  "src/clajent/session.clj"
+  "test/clajent/cleanup_wait_test.clj"
+  "test/clajent/history_data_test.clj"
+  "test/clajent/history_metadata_test.clj"
+  "test/clajent/history_request_test.clj"
+  "test/clajent/malli_example_test.clj"
+  "test/clajent/process_test.clj"
+  "test/clajent/runner_wait_test.clj"
+  "test/clajent/session_turn_test.clj"
+  "test/clajent/session_wait_test.clj"
+  "test/clajent/supervisor_wait_test.clj"
+  "test/clajent/test_runner.clj"
+  "test/fixtures/app_server.py"
+  "test/fixtures/claude_duplex.py"]
+ :focus-production-paths ["src/clajent/claude.clj"
+  "src/clajent/codex.clj"
+  "src/clajent/core.clj"
+  "src/clajent/internal/owned_stdio.clj"
+  "src/clajent/internal/process.clj"
+  "src/clajent/internal/session.clj"
+  "src/clajent/session.clj"]
+ :other-production-paths ["src/clajent/internal/history_data.clj"
+  "src/clajent/internal/history_metadata.clj"
+  "src/clajent/internal/history_request.clj"]
+ :unmodified-in-delta ["apps"
+  "deps.edn"
+  "bb.edn"]
+ :whole-library-review false}
+ :diff {:git-options ["-c"
+  "diff.algorithm=myers"
+  "-c"
+  "diff.context=3"
+  "-c"
+  "diff.noprefix=false"
+  "-c"
+  "diff.mnemonicPrefix=false"
+  "diff"
+  "--no-ext-diff"
+  "--no-textconv"
+  "--no-color"
+  "--no-renames"
+  "--full-index"
+  "--binary"]
+ :source-tests {:sha256 "7318cf3524d7a4602ece275bf10aaec9bf2962b547668c033b5ba7d5da8dd6a7"
+ :bytes 123624}
+ :focused-production {:sha256 "305c935238ece01690767936475bcd2fe4f2a279b984314ca3358e0fc3663aaf"
+ :bytes 19790}
+ :artifact-policy "local-ignored-no-upload-no-raw-provider-evidence"}
+ :api {:classification-file "docs/API-AUDIT.edn"
+ :sha256 "378f5d023007c01631b83f0cfab04d6784267698bfb188579ba3195766ce7136"
+ :exports 27
+ :supported 18
+ :experimental 9}
+ :evidence {:full {:checkpoint "e76dfb39e1940f5971c93b428570962f7835805c"
+ :runtimes ["jvm"
+  "babashka"]
+ :tests 677
+ :assertions 15175
+ :recorded-status "passed"
+ :reused true
+ :scope "default-synthetic-library"}
+ :tested-source-equality {:paths ["src"
+  "test"
+  "examples"
+  "deps.edn"
+  "bb.edn"]
+ :difference false
+ :authority "git-comparison-not-new-execution"}
+ :optional {:checkpoint "02924f5e1e65f283af423ceb83c9a73f6cdf684d"
+ :tests 11
+ :assertions 1091
+ :reused true
+ :scope "earlier-descriptor-not-fresh-candidate-run"}}
+ :prior-review {:checkpoint "281c7ccd9c6a300ba45c7f90f93bba80ce4ab361"
+ :provider "claude"
+ :recorded-status "failed-before-review"
+ :exit 1
+ :answer-present false
+ :reviewed-current-candidate false
+ :automatic-retry false
+ :retry-condition "relevant-external-change-or-explicit-decision"}
+ :gates {:independent-review "pending"
+ :packaging-acceptance "pending"
+ :artifact-consumers "unverified"
+ :jdk17-and-platform-matrix "unverified"
+ :main-integration "coordinator-owned-not-performed"
+ :publication "not-authorized"
+ :merge-ready false}}

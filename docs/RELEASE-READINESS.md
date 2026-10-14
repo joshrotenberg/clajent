@@ -131,6 +131,8 @@ Exit: locally built consumable artifact and reproducible installation/examples. 
       gate/scopes/budgets/no retry; do not repeat unchanged paid groups just because time elapsed.
 - [ ] Obtain independent exact-candidate review through Due under the standing policy; validate review
       observations and close or explicitly defer findings. Current structured review remains pending.
+      [REVIEW-HANDOFF.md](REVIEW-HANDOFF.md) prepares a pinned lifecycle-delta packet; preparation is
+      not review approval or a whole-library/artifact audit, and does not authorize a blocked retry.
 - [ ] Finalize changelog, support/gap notes and package content checks. Actions quota exhaustion means
       local evidence must be retained; neither pretend CI passed nor mistake quota for a code defect.
 - [ ] Coordinate any main integration with its owner and check the combined tree; app candidate stays

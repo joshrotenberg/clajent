@@ -4768,3 +4768,35 @@ Independent review/packaging acceptance pending; locally verified/not merge-read
 Next: prepare a local candidate review packet/checklist for supported lifecycle hardening and
 experimental exclusions, source/test provenance and remaining gates. No automatic Due retry
 without relevant external change/explicit decision, no claim that packet preparation is review.
+
+
+## Local pinned lifecycle review packet — October14,2026,04:33 Pacific
+
+Prepared REVIEW-HANDOFF.md/edn, not independent review or merge readiness. Candidate85ace09 full
+commit/tree pinned; comparison20de90e includes first281c7cc managed-wait fix, not a proposed main
+merge base. Source/test delta23paths exposed; seven-production-file lifecycle focus separated
+from internal history lane and earlier experimental structured baseline, not a whole-library or
+artifact audit. Exact inventories/arity/tier snapshot, reused checkpoint evidence/failures,
+first-cause/resource/promise/caller-worker/native-local rules, reviewer questions and release gates.
+Future review must name actual revision/tree; packet commits do not silently retarget the candidate.
+
+Fresh ignored library work/reviews directory contains full source/tests patch123624bytes and
+focused lifecycle patch19790bytes. Deterministic Git options/SHA256 recorded in manifest; patch
+bytes regenerate exactly, base ancestry and emptye76dfb3..85ace09 src/test/examples/deps/bb diff
+verified. No app/deps/bb change in comparison delta. No patch/raw trace/private history/upload or
+artifact content staged. Manifest is static documentation data, not a new runtime descriptor/API.
+
+JVM-BB scratch EDN roundtrip/commit-tree/path/diff/audit hashes/candidate gates/public27exports/
+exact arities/native subsets/accepted18supported9experimental pass. Initial scratch checker extra
+closing delimiter ended let early, both runtimes had read-bytes scope compilation errors; checker
+only corrected, no library test/code failure. Fresh Git regeneration/ignored status/source equality
+checks pass. Reused full677/15175 frome76dfb3, optional11/1091 at02924f5, older JVM pre-guard versus
+post-guard focused/BB full scopes retained; no broad/optional/native repeats or new library tests.
+Changed-guide links/diff and196-file library-only bundle/current bytes/CRC checked; apps/private/
+raw/cache/build excluded, primary outputs/runtime/REPL/trial untouched.
+
+Due policy read/direct caller; no delegation/review/A-B/paid CLI/auth/history/app/primary actions.
+Prior Due281c7cc review failed pre-review, no new answer/provider availability/binary mapping claim;
+no retry/substitute/publication. Independent review/packaging acceptance still pending/not merge-ready.
+Next: audit one-shot stdout/last-message UTF-8 decoding and exact-string/byte-limit error authority
+from source and existing fixtures before any probe/change; no assumed defect or paid baseline repeat.
