@@ -75,7 +75,9 @@ The [dated UTF-8 audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit) retains pri
 behavior. Current bounded stdout/answer readers reject malformed bytes locally; valid Unicode/
 literal U+FFFD/BOM/NUL remain exact. This deliberately narrows pre-release admission without new
 exports/arities/support tiers or normalized provider failure. [UTF8-DESIGN.md](UTF8-DESIGN.md)
-records reader/one-shot fixture coverage and remaining managed setup/root/control/first-cause gates.
+records reader/one-shot and both-provider managed opening/root/control fixture coverage, including
+original promises/first cause and a prior acknowledged receipt surviving later root closure.
+These controlled synthetic orderings do not establish arbitrary races or native efficacy.
 Pure helper baseline680/15291 remains dated; current wiring evidence is separate in VALIDATION.
 No native schema/encoding/platform efficacy or independent review is inferred from toy fixtures.
 

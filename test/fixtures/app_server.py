@@ -32,6 +32,20 @@ queue_update_count = 0
 queue_reorder_count = 0
 queued_submissions = {}
 
+def utf8_failure(stage, later=()):
+    """Explicit toy gate: bad bytes and later valid frames in one output write."""
+    pathlib.Path("utf8-waiting").write_text(stage)
+    while not pathlib.Path("utf8-release").exists():
+        time.sleep(0.01)
+    payload = b'{"type":"future.invalid.utf8","method":"future/invalidUtf8","payload":"A\x80B"}\n'
+    payload += b"".join((json.dumps(frame) + "\n").encode("utf-8") for frame in later)
+    sys.stdout.buffer.write(payload)
+    sys.stdout.buffer.flush()
+    pathlib.Path("utf8-sent").touch()
+    while True:
+        time.sleep(0.01)
+
+
 def finish_active(status=None):
     global active
     if active is None:
@@ -59,6 +73,9 @@ for line in sys.stdin:
         continue
     method = frame["method"]
     if method == "initialize":
+        if mode == "utf8-opening":
+            utf8_failure("initialize", [{"id": frame["id"], "result": {"codexHome": "/synthetic", "platformFamily": "unix",
+                              "platformOs": "fixture", "userAgent": "POISON"}}])
         if mode == "init-error":
             emit({"id": frame["id"], "error": {"code": -32600, "message": "synthetic refusal", "data": None}})
             continue
@@ -79,6 +96,8 @@ for line in sys.stdin:
         cases = config.get("thread_cases", [{}])
         case = cases[min(thread_count, len(cases) - 1)]
         thread_count += 1
+        if case.get("mode") == "utf8-opening":
+            utf8_failure("thread-start", [{"id": frame["id"], "result": {"thread": {"id": "019b1e96-6935-7a02-a61e-325504b0b832"}}}])
         thread = {"id": case.get("id", "019b1e96-6935-7a02-a61e-325504b0b832"),
                   "cwd": frame.get("params", {}).get("cwd", os.getcwd()), "ephemeral": True,
                   "turns": [], "status": {"type": "idle"}, "extra": {"kept": True}}
@@ -297,6 +316,11 @@ for line in sys.stdin:
         emit({"id": frame["id"], "result": {"turn": started_turn}})
         if case.get("mode") == "terminal-before-ack":
             continue
+        if case.get("mode") == "utf8-gated":
+            utf8_failure("root", [
+                {"method": "item/completed", "params": {"threadId": tid, "turnId": turn_id,
+                 "item": {"type": "agentMessage", "id": "poison", "phase": "final_answer", "text": "POISON"}}},
+                {"method": "turn/completed", "params": {"threadId": tid, "turn": {"id": turn_id, "status": "completed", "items": []}}}])
         if case.get("mode") == "controlled":
             active = {"threadId": tid, "id": turn_id, "text": case.get("text", "Controlled fixture answer")}
             for n, request in enumerate(case.get("approvals", [])):
@@ -343,6 +367,11 @@ for line in sys.stdin:
             emit({"id": frame["id"], "error": {"code": -32000, "message": "no matching active turn",
                   "data": {"requested": requested}}})
             continue
+        if case.get("mode") == "utf8-gated":
+            utf8_failure("control", [
+                {"id": frame["id"], "result": {}},
+                {"method": "turn/completed", "params": {"threadId": active["threadId"],
+                 "turn": {"id": active["id"], "status": "completed", "items": []}}}])
         if case.get("mode") == "eof":
             sys.exit(0)
         if case.get("mode") == "rpc-error":
@@ -359,6 +388,9 @@ for line in sys.stdin:
             delayed_controls.append({"id": frame["id"], "result": response})
         else:
             emit({"id": frame["id"], "result": response})
+            if case.get("mode") == "utf8-after-ack":
+                utf8_failure("control-after-ack", [{"method": "turn/completed", "params": {"threadId": active["threadId"],
+                             "turn": {"id": active["id"], "status": "completed", "items": []}}}])
             if case.get("complete_after_ack", False):
                 finish_active(case.get("terminal_status"))
     elif method == "fixture/complete":

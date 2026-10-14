@@ -30,6 +30,20 @@ def emit(frame):
         sys.stdout.write(json.dumps(frame) + "\n")
         sys.stdout.flush()
 
+def utf8_failure(stage, later=()):
+    """Explicit toy gate: bad bytes and later valid frames in one output write."""
+    pathlib.Path("utf8-waiting").write_text(stage)
+    while not pathlib.Path("utf8-release").exists():
+        time.sleep(0.01)
+    payload = b'{"type":"future.invalid.utf8","method":"future/invalidUtf8","payload":"A\x80B"}\n'
+    payload += b"".join((json.dumps(frame) + "\n").encode("utf-8") for frame in later)
+    sys.stdout.buffer.write(payload)
+    sys.stdout.buffer.flush()
+    pathlib.Path("utf8-sent").touch()
+    while True:
+        time.sleep(0.01)
+
+
 def finish_active():
     global active, previous_result
     if active is None:
@@ -66,6 +80,8 @@ if config.get("stderr_text"):
     sys.stderr.write(config["stderr_text"])
     sys.stderr.flush()
 
+if config.get("mode") == "utf8-opening":
+    utf8_failure("launch", [{"type": "system", "subtype": "init", "session_id": "POISON"}])
 if not config.get("omit_init", False):
     init = {"type": "system", "subtype": "init", "session_id": config.get("session", "synthetic-session")}
     for key in ["model", "permissionMode", "claude_code_version"]:
@@ -101,6 +117,11 @@ for line in sys.stdin:
             case = cases[min(control_count, len(cases) - 1)]
             control_count += 1
             request_id = frame["request_id"]
+            if case.get("mode") == "utf8-gated":
+                utf8_failure("control", [
+                    {"type": "control_response", "response": {"subtype": "success", "request_id": request_id, "response": {}}},
+                    {"type": "result", "session_id": active["session_id"], "subtype": "success", "is_error": False,
+                     "uuid": "utf8-poison-control", "result": "POISON"}])
             if case.get("mode") == "eof":
                 sys.exit(0)
             if case.get("mode") == "malformed":
@@ -123,6 +144,9 @@ for line in sys.stdin:
                 emit(response)
                 if case.get("mode") == "duplicate":
                     emit(response)
+                if case.get("mode") == "utf8-after-ack":
+                    utf8_failure("control-after-ack", [{"type": "result", "session_id": active["session_id"],
+                                 "subtype": "success", "is_error": False, "uuid": "utf8-poison-after-ack", "result": "POISON"}])
                 if case.get("complete_after_ack", False):
                     finish_active()
         continue
@@ -149,6 +173,9 @@ for line in sys.stdin:
               "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Root partial"}}})
         for envelope in case.get("extra_events", []):
             emit(envelope)
+        if case.get("mode") == "utf8-gated":
+            utf8_failure("root", [{"type": "result", "session_id": sid, "subtype": "success", "is_error": False,
+                                    "uuid": "utf8-poison-root", "result": "POISON"}])
         if case.get("mode") == "controlled":
             with peer_lock:
                 active = {"index": turn_count, "session_id": sid}

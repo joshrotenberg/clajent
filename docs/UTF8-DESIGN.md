@@ -96,6 +96,35 @@ focused current JVM/Babashka checks pass18tests/687assertions, including synthet
 Codex owned pending-RPC closure. See [VALIDATION.md](VALIDATION.md) for exact scope/remaining gates.
 No paid provider/CLI or managed common root/control completion is established by this slice.
 
+## Managed synthetic evidence
+
+Three default tests use both real synthetic child transports for opening, active root and control
+UTF-8 failures. Codex failures during initialize and thread-start return their exact failed stage,
+no handle and stopped-child cleanup with the encoding close cause. Claude has no opening handshake:
+its two explicitly ordered fixture cases cover failure before common opening-facts inspection
+and after returning a locally ready handle. The former retains primary setup/connection-closed
+and separate encoding cleanup cause; the latter keeps observed identity unknown after failure.
+A test-only native opener wrapper orders the first case; this is not a new production wait.
+
+Root fixtures wait until original start signals/accepted partial exist, then release malformed bytes
+followed by a matching terminal in the same synthetic output write. Original root promises settle
+closed, not completed/interrupted; partial and historical identity remain exact, answer/terminal
+are absent, input count stays one. Cleanup stops the direct child and later close attempts cannot
+replace the first error/frozen connection snapshot. These are controlled ordering checks, not an
+exhaustive race proof or full process-tree containment guarantee.
+
+Control fixtures cover both an unacknowledged request and an already acknowledged receipt. Bad
+bytes close original pending reply/receipt/root promises in the former. In the latter the original
+reply and acknowledged receipt stay unchanged while only the root closes locally. Written/receipt/
+root promises remain distinct original objects, no receipt implies terminal interruption or success,
+no retry/input resubmission occurs, and each case has exactly one start/one control. Tests inspect
+native originals and public common projections separately; copied shape-valid data is not I/O proof.
+
+This establishes the named synthetic orderings on JVM/Babashka, not real CLI/model encoding behavior,
+arbitrary setup callback behavior, every pre-ack state or native interrupt causality. Earlier native
+trial evidence remains separately dated. No production source/schema/dependency/export/tier changed
+for these fixtures. See [VALIDATION.md](VALIDATION.md) for actual run counts and fixture corrections.
+
 ## Next implementation gates
 
 1. Helper and bounded frame/artifact wiring are implemented. Durable regressions cover malformed
@@ -103,10 +132,10 @@ No paid provider/CLI or managed common root/control completion is established by
    malformed artifact preserves bounded context without a raw cause.
 2. Initial actual synthetic one-shot fixtures for both providers pass: earlier accepted identity/partial
    output retained, no invalid callback/frame/answer promotion, original stop/result and cleanup.
-3. Codex owned pending-RPC closure has a fixture; broader owned stdio gates remain: malformed-before-ready and active
-   root/control waits, original pending resources, first-cause races and stopped direct child.
-   Common reports need their own actual outcome fixtures. The new reason domain has explicit
-   plain/Malli parity checks, which are shape evidence rather than runtime completion proof.
+3. Initial both-provider managed opening/root/control fixture gate is verified as scoped above.
+   Original resources/known first-cause orderings/direct-child cleanup have actual toy evidence;
+   arbitrary races, every pre-ack state and native efficacy remain outside that proof. The reason
+   domain has separate plain/Malli parity checks, which are shape rather than completion evidence.
 4. Run relevant JVM/Babashka tests; broader checks follow changed behavior or unresolved failures.
    No paid probe is required for these local mapping fixtures. Do not claim native efficacy from them.
 5. Pin a new exact source candidate before a future review. The prepared [review packet](REVIEW-HANDOFF.md)

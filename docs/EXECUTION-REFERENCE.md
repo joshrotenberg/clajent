@@ -673,8 +673,12 @@ common sync and retained async handles preserve the actual toy turn.completed te
 while malformed answer bytes fail locally without text/data/last-message promotion; owned artifacts
 are removed. A Codex owned-connection fixture checks malformed bytes close original pending RPC
 replies, retain first close cause/frozen snapshot and stop the direct child. These are invented toy
-frames, not native CLI/model evidence. Claude managed setup/root/control and common managed outcome
-mapping/first-cause races still require separate fixtures; shared-reader use does not prove them.
+frames, not native CLI/model evidence. Subsequent both-provider public managed fixtures check
+Codex initialize/thread-stage failures, Claude's local-opening orderings, active roots and pending
+versus already acknowledged controls. Original promises/partial/identity/first close cause are
+retained and the direct child stops. Root closure does not rewrite a prior acknowledged receipt.
+See [managed synthetic evidence](UTF8-DESIGN.md#managed-synthetic-evidence) for those exact gates;
+shared-reader use still does not establish arbitrary races or native interruption causality.
 
 Fatal parsing, protocol-evidence or stream I/O failures now signal the supervisor
 immediately, stop the owned child and wait for its exit. The first failure

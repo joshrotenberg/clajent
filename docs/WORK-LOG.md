@@ -4930,3 +4930,35 @@ review, not independent approval. Review/packaging acceptance pending/not merge-
 Next: both-provider actual owned/common managed malformed-before-ready and active root/control
 fixtures preserving original resources/native-local outcomes/first-cause/cleanup; no paid probe or
 baseline repeat absent source/failure. Broader runtime/descendant/effective native claims deferred.
+
+
+## Managed UTF-8 opening/root/control fixtures — October14,2026,07:02 Pacific
+
+Three new default tests294assertions use both actual synthetic transports: Codex initialize and
+thread-start failure; Claude closed-before-opening-facts versus opened-before-invalid-byte orderings
+(local ready, not handshake). Claude former primary setup/connection-closed remains separate from
+actual invalid-utf8 cleanup cause; no handle on failed opening, no setup retry/user turn/control.
+Test-only native-opener wrapper orders the pre-facts case, not a new production wait/guarantee.
+Active roots retain original written/result promises, accepted partial/exact historical identity,
+close locally with invalid-utf8/no answer or matching buffered poison terminal promotion. Pending
+control written/raw reply/projected receipt/root remain original distinct promises and close with
+first encoding cause. Already acknowledged reply/receipt stay settled while original root closes;
+not native interruption/cancellation causality. One start/one control per case/no resubmit/retry.
+First cause/frozen connection snapshot survives later close attempts; direct child actually stopped.
+Not exhaustive races/pre-ack states/descendants/provider-model encoding or effectiveness proof.
+
+First focused BB3/208 had3fixture failures: connection ID lives in original state, and Codex thread
+stage has already initialized ready marker. Assertions corrected only/no production weakening;
+BB3/208 then pending-vs-acknowledged extension3/284 and final frozen-snapshot3/294 pass. JVM-BB
+full each689tests15761assertions exit0/zero failures-errors. After full, private test helper partial
+renamed expected-partial to remove JVM core-name shadow warning; final focused JVM-BB3/294 pass.
+Full precedes that test-only rename; no production/schema/dependency/API/tier changes. Optional
+11/1102 retained7c80a47 descriptor scope/not repeated. Public27exports/arities/native subsets/
+accepted18supported9experimental both pass. Opt-in Python gates compile/no cache/default frames
+unchanged; local links/anchors/diff and200-file library-only bundle/current bytes/CRC verified.
+Due policy/direct caller; product direction read-only via main:docs/PRODUCT.md per replacement
+human AGENTS, no main import/merge/app action. No paid CLI/Due/review/A-B/auth/history/primary REPL/
+trial activity. App/cadence ownership separate, primary artifacts untouched/excludes apps/private/
+raw/cache/build. Old review packet85ace09 excludes new UTF-8 source; review/packaging acceptance
+pending/not merge-ready/source ZIP not consumable JAR. Next: pin refreshed exact UTF-8/lifecycle
+review candidate and scoped provenance; preparation isn't independent review/no automatic Due retry.

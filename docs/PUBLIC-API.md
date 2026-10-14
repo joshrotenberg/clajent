@@ -95,7 +95,7 @@ NUL remain exact decoded text. A local failure reports :transport/:invalid-utf8 
 last-message context; it is not a provider failure or native identity proof. JSON parsing follows
 byte decoding where requested. No original-byte capture, replacement fallback or retry is implied.
 See the [dated audit and current wiring](EXECUTION-REFERENCE.md#utf-8-decoding-audit) and
-[strict UTF-8 design](UTF8-DESIGN.md) for fixture scope and remaining managed gates.
+[strict UTF-8 design](UTF8-DESIGN.md) for the scoped synthetic opening/root/control checks and remaining native/review gaps.
 Earlier native evidence is not relabeled as malformed.
 
 ## One-shot callbacks and event loss
