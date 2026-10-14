@@ -33,8 +33,8 @@ Library suites were not repeated merely for this consumer slice; older689/15761/
 helper-rename plus3/294/final-focus and11/1102/optional retain their earlier exact scope.
 
 Progress/source hashes/review gaps live in product `work/progress.json`; product docs record the
-P001–P005 backlog and shared findings behavior. Next: P002 freeze findings acceptance/corpus and
-build its deterministic Python report task, before comparison/evolution and fresh-lead transfer.
+P001–P005 backlog and shared findings behavior. P002 build is implemented/locally verified; next freeze ID-comparison acceptance and evolve the
+installed tool/task, then independent fresh-lead filtering transfer.
 Teams/workflows/cancellation/resident scheduling/personal templates/local distribution follow.
 Independent review, native trial decisions and external packaging choices remain explicit. Pending
 library license/publication and an old review packet do not block unrelated local product work.
@@ -44,3 +44,17 @@ Portfolio source: `/Users/joshrotenberg/Documents/Codex/2026-10-13/i/outputs/age
 Shared design: https://chatgpt.com/space/page_8a27bab79bc881918497cfe485267dbc (sequence3 read).
 Meta's October14,2:00 PM Pacific review is a decision checkpoint, not an automatic stop. No extra
 schedule/chunk created for that update. Reports use Done, Verified, Next, Blockers, Decisions, Snippet.
+
+P002 build product checkpointc8d0648425f8451485e62c70bfe8d5466632ec56/tree7c4e911e33c54100d9b120c383affd9e8beabd61
+contains66 source files. Acceptance contract/corpus were committed first at a38f2ca, retained exact.
+New projects include tools/findings.py plus a mechanical report task with an ordinary project-path
+argument/check function and declared source hashes. JSON grouping/order/strings are deterministic;
+file labels never opened. Actual Python exit/stdout/stderr retained; invalid tool exit2 is completed
+host invocation with rejected local acceptance. Checks aren't independent approval. No compare/
+filter/team/resident feature claimed; Python interpreter/task bounds and load isolation remain gaps.
+Final JVM-BB each10tests188assertions and external3methods83CLI invocations pass; current generated
+BB discover/plan/run/inspect retains run4ea4fa1c-796e-4374-9eed-56a12cdbf0fd, checks passed/accepted/
+review-not-performed. One test syntax parse error fixed before assertions, no executed failures.
+Ignored local stage snapshot source66 hashes/CRC and unchanged45-file library pin verified. No
+library runtime/test/API/dependency/tier change or old library baseline rerun; no paid model/Due/
+review/auth/history/app/primary REPL/trial/schedule effect. Snapshot isn't a publication/release JAR.

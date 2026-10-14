@@ -4053,3 +4053,29 @@ model worker/A-B/native paid/history/auth activity; old library689/15761/final-f
 optional11/1102 evidence reused by exact prior scope, no redundant suites. Curated library bundle
 remains library-only/excludes product/local state, primary outputs untouched. Next P002 fixed corpus/
 behavior acceptance and deterministic Python report build, then evolution/transfer per shared design.
+
+
+## P002 findings build — 2026-10-14 11:58 PDT
+
+Read current portfolio/shared Page sequence3/Due policy; direct caller implementation only. Frozen
+findings acceptance/corpus checkpointa38f2ca precedes tool/runtime edits; exact contract/corpus
+retained, external depth2000 invalid-shape case extends tests without weakening acceptance.
+Productc8d0648425f8451485e62c70bfe8d5466632ec56/tree7c4e911e33c54100d9b120c383affd9e8beabd61;
+66source files/local-only product-work repository. Python grouped report (file scalar lexical,
+error-warning-info, ID sort) plus generated mechanical BB task; exact strings/labels/no path reads.
+Small runtime extension for explicit project argument/local check symbol/declared source hashes.
+Tool exit2/empty stdout/literal invalid-input stderr retained as completed host call/rejected checks;
+check exceptions also retained/rejected. No compare/filter/fresh-lead transfer or teams claimed.
+
+Fresh product JVM-BB10tests188assertions zero failures/errors/exit0; external Python3methods83CLI
+invocations pass: all valid permutations/key orders/Unicode plus invalid domains/keys/encoding/JSON/
+usage/deep shape. New test delimiter caused BB parse failure before assertions; fixture syntax fixed,
+no executed assertion failure. Final source/tool/tests unchanged after checks. Fresh generated demo
+run4ea4fa1c-796e-4374-9eed-56a12cdbf0fd accepted/review-not-performed; inspect exact same retained
+report. Source66hashes/stage ZIP CRC/current bytes and copied45-file Clajent33cf572 pin verified.
+Mechanical process/interpreter/read-output bounds/concurrent load isolation and independent review
+remain explicit gaps. Product work/progress.json and local build-stage environment snapshot updated.
+Library source/test/API/deps untouched; earlier library suites retain prior scopes/no rerun. No Due/
+A-B/provider model/auth/history/app/main/primary REPL/trial or schedule mutation. Meta owns30min
+product cadence; frontend/Squero/Due development remain paused. Publication/licensing unadopted.
+Next: freeze comparison acceptance/evolve reusable task/tool, then fresh-lead exact-severity transfer.
