@@ -123,8 +123,10 @@ callback payloads remain version-bound. Observer64-entry queue can drop new call
 parsing continues; FIFO applies to admitted events. Blocked callbacks can outlive terminal delivery
 on a daemon thread. Local errors/pending/loss counters are observations, not callbacks-finished proof.
 The [public callback reference](PUBLIC-API.md#one-shot-callbacks-and-event-loss) records the
-supported envelope/counter meanings and native payload distinction. Diagnostic entry limits do
-not cap or redact individual caller exception messages; no new validation/tier is introduced.
+supported envelope/counter meanings and native payload distinction. Local callback-error messages
+keep the final2,048 UTF-16 code units separately from the16-entry diagnostic buffer; this does
+not redact text or bound every diagnostic. Compatible local message hardening changes no native
+payload/outcome, diagnostic kind, counter domain, export, arity or support tier.
 
 Freeze documented error kinds/reasons/paths on supported paths, not arbitrary exception messages,
 stack traces or provider JSON errors. Misuse throws before admission; runtime results retain failure

@@ -585,8 +585,10 @@ An indefinitely blocked callback can leave its daemon observer alive after the
 handle resolves. Clajent cannot revoke it or undo its external effects. Callbacks are
 ordinary caller host code, not sandboxed functions; a callback's own calls can have
 effects even though its thrown error does not change native result projection.
-The diagnostic buffer limits entries, not individual exception-message length or
-publication sensitivity. Callback messages have no separate character cap/redaction.
+The diagnostic buffer limits entries; local callback-error messages additionally keep
+the final2,048 UTF-16 code units. Short/empty messages and missing-message class-name
+fallbacks remain exact. Other diagnostic messages retain their separate existing behavior.
+This does not redact text, limit caller allocation or change original native evidence.
 See the [public callback reference](PUBLIC-API.md#one-shot-callbacks-and-event-loss)
 for payload ownership, counter meanings and the supported observation boundary.
 

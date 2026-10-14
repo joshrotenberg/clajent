@@ -57,6 +57,7 @@
 (def ^:private forced-wait-ms 1000)
 (def ^:private observer-capacity 64)
 (def ^:private observer-drain-ms 100)
+(def ^:private callback-message-limit 2048)
 
 (defn- cleanup-wait! [^Process process wait-ms interrupted stop-on-interrupt?]
   ;; Repeated interrupts never restart the forced-wait budget.
@@ -235,7 +236,8 @@
                       (catch Throwable t
                         (locking lock
                           (when-not (get-in @state [:observer :closed?])
-                            (diagnostic! {:kind :callback-error :message (message t)})
+                            (diagnostic! {:kind :callback-error
+                                          :message (tail (message t) callback-message-limit)})
                             (swap! state update-in [:progress :callback-error-count] inc))))
                       (finally
                         (locking lock

@@ -52,7 +52,7 @@ release dependency. No app action is performed by this library cadence.
 Audited baseline: library e9762d9 on unified-session-structured-contracts, mainba5f3e0 separately.
 Initial round1 local tests: JVM and Babashka each647tests13983assertions, optional8/725. Current
 common setup-wait interruption hardening checkpoint: JVM and Babashka each676tests15019assertions;
-optional11/1091 retains its prior descriptor scope,
+later local callback-message hardening: each677tests15175assertions. Optional11/1091 retains its prior descriptor scope,
 zero failures/errors. See [VALIDATION.md](VALIDATION.md) for exact per-checkpoint scope. Canonical CLI
 example prints equivalent plans on both runtimes and launches nothing by require/default main.
 Example evidence retains its recorded scope; no provider repeats accompany this status update.
@@ -61,8 +61,9 @@ exceptions versus returned failure reports, retained ownership, explicit waits a
 Its documentation verification is separate from the reused full-suite evidence above.
 The [public callback reference](PUBLIC-API.md#one-shot-callbacks-and-event-loss) records payload
 ownership, observation loss and callback effects separately from authoritative invocation results.
-Diagnostic entry limits do not imply a per-message length cap or redaction; further hardening would
-need its own scoped change and checks rather than a stronger documentation-only promise.
+Local callback-error messages now have a separately tested2,048 UTF-16-unit suffix limit;
+short messages/class-name fallbacks remain exact. This is compatible supported-interface
+hardening, not redaction or a blanket cap on all diagnostic messages/caller allocations.
 
 The local runtime evidence is macOS/Clojure1.12.5/JDK21/Babashka1.13.225. CLI native evidence records
 Claude2.1.296 and Codex0.162.0, not universal or newest-version compatibility. README's JDK17+

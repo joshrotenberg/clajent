@@ -131,8 +131,12 @@ leave its daemon alive after result delivery; host cancellation does not revoke 
 undo its external effects. There is no reliable-delivery or callback-join guarantee.
 
 The diagnostic buffer retains the last16 entries, including other process/cleanup diagnostics.
-Callback exception messages themselves have no separate character cap or redaction guarantee;
-do not treat a bounded entry count as bounded text or safe publication. For deeper resource limits
+Local `:callback-error` messages retain the final2,048 UTF-16 code units; messages within that
+limit, including missing-message class-name fallbacks, remain exact. This clips only the stored local
+message, without changing the original exception, native payloads, diagnostic kind or observer
+counters. It is a string-unit limit, not a UTF-8 byte limit, redaction, or a bound on other diagnostic
+messages or memory allocated by caller code. Do not treat diagnostics as safe publication.
+For deeper resource limits
 and the synthetic overflow/late-error evidence, see [EXECUTION-REFERENCE.md](EXECUTION-REFERENCE.md#lifecycle-limits)
 and [VALIDATION.md](VALIDATION.md#bounded-callback-observation--october-12-2026).
 

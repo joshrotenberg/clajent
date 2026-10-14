@@ -3767,3 +3767,35 @@ Due policy read/direct caller work; no delegated review/A-B/paid CLI/auth/histor
 REPL/trial activity. Independent review/packaging acceptance pending; not merge-ready.
 Next: assess a bounded local callback exception-message policy and its compatibility before
 implementation; preserve original native payloads/outcomes and observer counter authority.
+
+
+## Bounded local callback diagnostic text — October14,2026,03:28 Pacific
+
+Compatible supported-interface hardening: only stored local callback-error message now uses the
+existing suffix helper/final2048UTF-16 code units. Short/empty messages and class-name fallbacks
+within that limit remain exact. Original Throwable/native frames/root outcome/diagnostic kind/
+observer counter authority unchanged; no message redaction, general diagnostic or caller-memory
+bound, callback revocation or publication safety promise. Existing last16 diagnostic entries and
+observer64 queue/100ms optional grace unchanged. No new arity/export/tier/shape/dependency.
+
+One controlled synthetic test156assertions: both providers, literal whitespace/newline/Unicode/NUL,
+empty/nil-message class fallback, exact2048lambda units, oversize prefix plus retained lambda suffix,
+65536-unit message plus end marker. Original gated child holds terminal until second serial callback
+proves first thrown-error catch/finally completed. Checks local bound/exact suffix/no ex-data/original
+exception unchanged, one error count, native completed text/terminal kind and stopped direct child.
+RedBB1/156 had8expected oversized-message failures/0errors (148other assertions passed); production
+constant plus callback-only tail expression then JVM-BB1/156 and observer group8/263 passed.
+No test acceptance weakening or executed unrelated failure. Native facades share the path; this
+new test is common both-provider scope, not a paid native callback-specific proof.
+
+Final full JVM-BB each677tests15175assertions exit0/zero failures-errors, no source/test edits after.
+Optional11/1091 prior descriptor scope/not rerun (no descriptor change). Actual public27exports/
+exact arities/native subsets/accepted18supported9experimental pass both. Public/audit/extended/release
+references updated to distinguish callback cap from other diagnostics and redaction. Local guide
+links/anchors/diff and194-file library-only source bundle/current bytes/CRC checked; apps/private/
+raw/cache/build excluded, primary artifacts untouched.
+
+Due caller policy read/direct work; no delegation/review/A-B/paid native/auth/history/app/primary
+REPL/trial actions. Independent review/packaging acceptance pending; locally verified/not merge-ready.
+Next: refresh dated PORTABILITY.md evidence/reproduction claims against current validation/native
+coverage ledger; no new OS/JDK/platform guarantee, environment install or paid baseline repeat.

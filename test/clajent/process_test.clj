@@ -919,6 +919,52 @@
         (is (= 1 (get-in (core/snapshot handle) [:progress :callback-error-count])))
         (is (= :callback-error (get-in result [:native :diagnostics 0 :kind])))))))
 
+(deftest callback-diagnostic-text-is-bounded-without-changing-native-outcome
+  (doseq [provider [:claude :codex]
+          text [" literal\nλ\u0000 " "" nil
+                (apply str (repeat 2048 "λ"))
+                (str "discarded-prefix" (apply str (repeat 2048 "λ")))
+                (str (apply str (repeat 65536 "x")) "tail-kept")]]
+    (with-fixture [cwd {"mode" "gated"}]
+      (let [error (ex-info text {:caller-private "not-a-diagnostic-field"})
+            original (or (.getMessage error) (.getName (class error)))
+            expected (if (> (count original) 2048)
+                       (subs original (- (count original) 2048)) original)
+            after-error (promise) calls (atom 0)
+            handle (core/start! (request provider cwd)
+                                {:binary fixture-binary
+                                 :on-event (fn [_]
+                                             (case (swap! calls inc)
+                                               1 (throw error)
+                                               2 (deliver after-error true)
+                                               nil))})]
+        (try
+          (wait-ready! cwd)
+          ;; The second serial callback proves the first catch/finally ran before
+          ;; native terminal release; diagnostic assertions cannot race closure.
+          (is (= true (deref after-error 3000 ::stuck)))
+          (is (= 1 (get-in (core/snapshot handle) [:progress :callback-error-count])))
+          (spit (io/file cwd "release") "")
+          (let [result (deref handle 3000 ::stuck)
+                diagnostic (first (filter #(= :callback-error (:kind %))
+                                          (get-in result [:native :diagnostics])))]
+            (is (= :completed (:status result)))
+            (is (= "Terminal answer" (:text result)))
+            (is (= #{:kind :message} (set (keys diagnostic))))
+            (is (= expected (:message diagnostic)))
+            (is (<= (count (:message diagnostic)) 2048))
+            (is (= original (or (.getMessage error) (.getName (class error)))))
+            (is (= 1 (get-in (core/snapshot handle) [:progress :callback-error-count])))
+            (is (true? (get-in result [:native :observer :closed?])))
+            (is (= (if (= provider :claude) "result" "turn.completed")
+                   (get-in result [:native :terminal "type"])))
+            (is (false? (get-in result [:native :process :alive?])))
+            (is (false? (fixture-alive? cwd))))
+          (finally
+            (spit (io/file cwd "release") "")
+            (core/cancel! handle)
+            (deref handle 5000 nil)))))))
+
 (deftest snapshots-remain-compact-on-native-failure
   (with-fixture [cwd {"mode" "native-failure" "error" (apply str (repeat 20000 "x"))}]
     (let [handle (core/start! (request :claude cwd) {:binary fixture-binary})
