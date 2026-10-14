@@ -5,6 +5,16 @@ its library worktree; the dashboard session owns its dashboard worktree. Use
 explicit working directories because a Codex chat's displayed cwd may still
 point at the primary checkout. Existing ignored evidence stays where it was.
 
+## Provider-call authorization
+
+On October 14, 2026, Josh authorized all Claude and Codex calls for this work.
+This includes task-related development/review and Clajent product trials. Do not
+ask again solely for provider-call authorization. Keep each task bounded, use
+Due for delegated development and public Clajent APIs for product execution,
+and retain failed or unknown effects before deciding follow-up work. Host
+permissions still apply. This does not reset the original exhausted document
+trial, accept a candidate, or authorize unrelated publication or deployment.
+
 ## Checks
 
 From a worktree root:
@@ -35,9 +45,10 @@ Build/test namespaces do not start providers. Root library tests use synthetic C
    declaring the new revision running. Keep the previous revision available for
    recovery. Do not reload lifecycle namespaces under active provider handles.
 
-No automated self-upgrade or restart service is needed initially. The next app
-milestone is a single live code task in its own checkout with caller-run checks,
-exact-diff review, and explicit acceptance. The `#/code` path is implemented and
-rehearsed with synthetic agents; live self-development remains unverified. See
+No automated self-upgrade or restart service is needed initially. The first live
+`#/code` task produced a four-file duration-display candidate: Codex wrote it,
+caller-run tests/build passed, and Claude reviewed the exact candidate. Main was
+returned to disabled mode with the ready result retained. Explicit candidate
+acceptance and later integration are still pending. See
 `apps/dashboard/CODE-WORK.md` and `apps/dashboard/plans/self-development.edn`.
 The main runtime may lag the development branch until its next coordinated merge.

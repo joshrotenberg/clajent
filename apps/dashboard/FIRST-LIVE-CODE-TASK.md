@@ -1,8 +1,12 @@
 # First live code task: restart review
 
-Status: app development resumed by the user, October 13, 2026. This is preparation, not authorization
-to execute the proposed live task. Main is now integrated at `dd5323e` and observed running disabled
-on loopback port 4313. No model calls or trial replay ran. Read the current observation below.
+Status: Josh authorized all task-related Claude and Codex calls on October 14, 2026.
+The duration task below completed through the main dashboard at `dd5323e`,
+using a separate private code-work home. Candidate `1c0899a` is ready with passing
+caller checks and Claude review. Main is disabled again; explicit candidate
+acceptance and integration remain separate. Do not repeat provider-call approval.
+Current run identity/status is in `work-log.edn`; historical readiness observations
+below describe their own times and are not current runtime claims.
 Core library work continues on the 30-minute cadence; every interval reports done/next/blockers/
 decisions plus code or screenshot evidence.
 
@@ -10,6 +14,39 @@ Initial saved app: dashboard-code-work at 89ade794baba911ff3b84c41ad797e8ea0da36
 Previous main was ba5f3e07bb2c63d07037868f11841deb731b6434; current main is `dd5323e`.
 The independently maintained library worktree appeared at 4b105d6 in Git inventory; it was not modified. Its unfinished structured work/review is not a prerequisite for the app's
 existing public one-shot execution path.
+
+## Live result: October 14, 2026
+
+Submitted once through the actual dashboard. Codex completed in 133256 ms; the
+caller captured four in-scope files and retained commit
+`1c0899af8952aa5a67c6d276ab5b1b7dffdc9cd5`, tree
+`9eb4ea497a4077d36dc72f498bbc38b7a45ba258`, based on `dd5323e`.
+
+- Actual fixed `dashboard/test`: 106 tests, 675 assertions, zero failures/errors,
+  exit 0, 95058 ms. Actual `dashboard/build`: exit 0, 24763 ms, 168 files /
+  101 compiled / zero warnings. Both sources unchanged after checks; root exited
+  with no remaining observed descendants. Host enumeration access was available.
+- Claude supplied-evidence review completed in 16999 ms with `pass`. Caller
+  validated the exact base/tree/commit and three nonblocking observations. Real
+  runtime maps and the candidate browser resolve the review's questions about
+  `:duration-ms` and `:review`; malformed durations remain displayed as recorded.
+- Candidate paired preview displayed real durations of 133256 ms and 16999 ms.
+  It used copied result metadata and closed decision controls, no calls. The
+  preview's stop-requested banner reflects read-only preview shutdown, not a
+  stopped trial. The temporary preview server/tab were closed after inspection.
+- Actual trial reached `:ready`. Main restarted with live mode disabled and the
+  same result recovered, idle with accept/reject available. Main remains
+  `dd5323e`; candidate acceptance and integration have not happened.
+- Exactly two product calls, no retry/fallback/third call. No Due delegation or
+  A/B trial; different writer/reviewer roles are not a controlled comparison.
+  Original paused/exhausted document state and all 12 local evidence files match
+  their prior hashes. Raw provider evidence remains private, outside source.
+
+Current trial/submission/home/runtime receipts are in `work-log.edn`. The new
+helper renders completed recorded durations, preserves `0 ms`, and renders
+missing/nil as `unknown`. Tests cover both roles/providers and non-completed
+statuses. This demonstrates one useful self-development task through review;
+it is not general provider parity or automatic deployment.
 
 ## Existing complete fixture loop
 
@@ -20,7 +57,7 @@ are guarded. Acceptance retains a local ref; it never merges or changes the runn
 Prior browser evidence covered both provider orders and reload/recovery with synthetic agents.
 This is not live permission/schema/self-development proof.
 
-## Gates before a provider launch
+## Readiness gates recorded before the October 14 launch
 
 | Gate | Required evidence | Current state |
 | --- | --- | --- |
@@ -43,7 +80,7 @@ provider access, fresh check checkout, and concrete task scope. Keep original do
 exhausted3/3 and unchanged. Do not copy an active schedule into an isolated server. Coordinate main
 integration/restart at an idle boundary with its owner. The integration below followed that existing authorization.
 
-## Current observation: October 13, 2026, 21:48 PDT
+## Earlier integration observation: October 13, 2026, 21:48 PDT
 
 Merged `7255e2c` into clean idle main `ba5f3e0` with a non-fast-forward milestone:
 `dd5323eab91e27e194aa491ec6219ede45d54354`. Its tree is exactly the selected dashboard
@@ -71,11 +108,10 @@ Private receipt/scripts/logs: `/private/tmp/clajent-main-integration-20261013-21
 `main-runtime.edn` binds the observed commit/tree, source paths, paired version,
 repository, state file, code home, disabled admission and document-trial facts.
 
-Next gate is the separate execution decision for the exact task and native policies
-below. If authorized, record fresh trial/submission IDs and a separate code-work
-home before enabling that scoped attempt. No retry, fallback or third call. A
-failed/unknown outcome remains retained; acceptance and later integration are
-separate decisions. Until answered, leave main disabled without repeating checks.
+At that stopping point, the execution decision was pending. Josh's October 14
+authorization satisfied it and the result above supersedes that historical gate.
+The attempt used a separate home, one writer and one reviewer, with no retry or
+fallback. Candidate acceptance and later integration remain separate.
 
 ## Earlier readiness observation: October 13, 2026, 21:20 PDT
 
