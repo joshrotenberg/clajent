@@ -57,7 +57,8 @@
 (defn open!
   "Validate complete intent and explicit cleanup wait before launch. Return opening
   facts/opaque handle or sanitized failed stage plus cleanup outcome. No retry/turn.
-  Waits bound local waiting only; setup timeout may have remote effects."
+  Waits bound local waiting only; setup timeout may have remote effects.
+  Setup-wait interruption restores caller flag after the bounded cleanup attempt."
   [opening-request cleanup-timeout-ms]
   (when-not (initialize/timeout? cleanup-timeout-ms)
     (throw (ex-info "A positive bounded cleanup wait is required"
@@ -90,13 +91,20 @@
                                             (= provider :codex) (assoc :initialization :completed
                                                                       :thread (assoc owned-thread :status :created))))}))
       (catch Throwable t
-        {:status :failed :stage @stage
-         :error (error-summary (ex-data t) transport :setup)
-         :cleanup (if-let [conn @owner] (cleanup! conn cleanup-timeout-ms)
-                      {:status (if (or (= :invalid-input (:kind (ex-data t)))
-                                       (and (= :executable (:kind (ex-data t)))
-                                            (= :launch (:reason (ex-data t)))))
-                                 :not-started :unavailable)})}))))
+        (let [interrupted? (instance? InterruptedException t)]
+          ;; Preserve caller intent after owned cleanup has had its bounded chance.
+          ;; A native layer may already have restored the flag before rethrowing.
+          (when interrupted? (Thread/interrupted))
+          (try
+            {:status :failed :stage @stage
+             :error (error-summary (ex-data t) transport :setup)
+             :cleanup (if-let [conn @owner] (cleanup! conn cleanup-timeout-ms)
+                        {:status (if (or (= :invalid-input (:kind (ex-data t)))
+                                         (and (= :executable (:kind (ex-data t)))
+                                              (= :launch (:reason (ex-data t)))))
+                                   :not-started :unavailable)})}
+            (finally
+              (when interrupted? (.interrupt (Thread/currentThread))))))))))
 
 (defn- owned-handle! [handle]
   (when-not (instance? OwnedSession handle)

@@ -138,6 +138,11 @@ the handle for explicit later snapshot/closure collection. This does not resend 
 or recreate the session. Failed-opening cleanup waits use the same rule, without changing the
 original setup error or returning a failed opening handle.
 
+Interruption of open!'s setup wait retains its failed stage/error report, attempts cleanup with
+the requested budget, then restores the caller flag. It returns no handle and does not retry
+setup. An already-sent initialize/thread-start can still have remote effects; stopped local
+child is not proof that remote setup never happened.
+
 An interrupted internal supervisor closes transport admission and runs owned-child cleanup.
 It does not send a native interrupt or recreate the session. Inspect the snapshot/cleanup report;
 a transport cleanup failure is distinct from caller wait interruption and native root settlement.

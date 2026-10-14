@@ -63,6 +63,7 @@ for line in sys.stdin:
             emit({"id": frame["id"], "error": {"code": -32600, "message": "synthetic refusal", "data": None}})
             continue
         if mode == "hang-init":
+            pathlib.Path("initialize-waiting").touch()
             while True:
                 time.sleep(0.01)
         emit({"method": "future/interleaved", "params": {"kept": True}, "extra": 1})
@@ -84,6 +85,7 @@ for line in sys.stdin:
         # Unrelated notifications cannot supply an RPC request's identity.
         emit({"method": "thread/started", "params": {"thread": {"id": "019b1e96-6935-7a02-a61e-325504b0b833"}}})
         if case.get("mode") == "hang":
+            pathlib.Path("thread-waiting").touch()
             while True:
                 time.sleep(0.01)
         elif case.get("mode") == "eof":

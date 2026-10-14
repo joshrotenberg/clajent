@@ -51,7 +51,7 @@ release dependency. No app action is performed by this library cadence.
 
 Audited baseline: library e9762d9 on unified-session-structured-contracts, mainba5f3e0 separately.
 Initial round1 local tests: JVM and Babashka each647tests13983assertions, optional8/725. Current
-caller cleanup-wait interruption hardening checkpoint: JVM and Babashka each675tests14895assertions;
+common setup-wait interruption hardening checkpoint: JVM and Babashka each676tests15019assertions;
 optional11/1091 retains its prior descriptor scope,
 zero failures/errors. See [VALIDATION.md](VALIDATION.md) for exact per-checkpoint scope. Canonical CLI
 example prints equivalent plans on both runtimes and launches nothing by require/default main.

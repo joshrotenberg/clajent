@@ -235,3 +235,11 @@ original supervisor/child/done promise continues, with explicit later collection
 handle. Shared failed-opening cleanup retains the outer setup error/no returned handle. This
 is compatible flag preservation, not throw conversion/native interrupt/automatic retry/reopen/
 worker/promise/export/tier/domain change. No blanket claim for every opening-stage wait.
+
+
+Common open! setup-wait hardening restores the caller flag after its existing bounded failure
+cleanup, retaining original stage/error/no handle and cleanup outcome. A collaborator-restored
+flag is temporarily cleared so it cannot short-circuit the cleanup wait. Tested original Codex
+initialize reply/thread-result promises; direct native initializer code/authorities remain
+unchanged and are not a new supported interface. No throw conversion/retry/remote-effect denial/
+new worker/promise/schema/export/arity/tier. Not a universal arbitrary-callback interruption claim.

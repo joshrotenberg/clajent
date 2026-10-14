@@ -3668,3 +3668,41 @@ zero failures-errors. No implementation/test changes after full checks. Optional
 descriptor scope/not rerun. JVM-BB27exports/exact arities/native subsets/accepted18-9 pass unchanged;
 24local changed-guide links/diff-check pass. Local194-file library-only source bundle CRC/current
 bytes verified, apps/private/raw/cache/build excluded, primary outputs untouched.
+
+
+## Caller interruption during Codex common setup — October14,2026,02:05 Pacific
+
+Original native initialize reply and projected thread-result waits each lost common opener
+caller flag while keeping expected failed stage/setup error/closed cleanup/no handle. Fixture
+markers after complete recorded RPC pin the wait phase; before-wait flag and mid-wait interrupt
+variants. One missing test delimiter fixed before assertions. First redBB1/80 had8failures:4
+flag losses and4 spy double-counts because native request!3arity delegates through4arity var.
+Corrected fixture spy only at actual4arity boundary, no production/RPC weakening; corrected
+red1/80 had4expected flag failures/0errors exit1 (76other assertions passed).
+
+Common opener failure boundary records concrete InterruptedException, clears any collaborator-
+restored caller flag locally for the existing bounded cleanup attempt, restores in finally.
+Exact stage/error report/no returned handle/native admission and params/explicit separate setup
+budgets/child cleanup/one original connection-promise pipeline unchanged. No retry/reopen/native
+interrupt/root turn/worker/promise/registry/new default/shape/export/tier. Sent setup can have
+remote effects even when owned child stops; closure isn't remote rollback/completion proof.
+
+One new test124assertions: six variants/actual native written-and-recorded request/original reply
+settled closed/RPC pending0/thread projected promise identity and closed result/one open-cleanup/
+exact setup methods/stopped child/no user turn. Additional native collaborator wrapper restores
+flag before original exception rethrow; identity-selected caller done-wait observes flag false
+during bounded cleanup, flag true on return. Native code itself unchanged; no direct-native
+initializer flag guarantee/public promotion. BB5/258 then expanded5/302 green; Python marker-only
+peer compiles without cache writes/default output unchanged. Affected/full runtime checks below.
+
+Optional11/1091 prior descriptor scope/not rerun/no data shape changes; public27exports/18supported
+9experimental retained. Due caller policy read/direct work; no model delegation/review/A-B/paid
+native/auth/history/app/primary REPL/trial activity. Independent review/packaging acceptance pending/
+not merge-ready. Next: review/consolidate the verified caller-versus-worker interruption behavior
+in the supported public lifecycle docs/examples, no new features or paid repeats for that slice.
+
+Affected focused JVM-BB each32tests861assertions, final full each676tests15019assertions exit0/
+zero failures-errors; no implementation/test edits afterward. Optional11/1091 prior descriptor
+scope/not rerun. JVM-BB27exports/exact arities/native subsets/accepted18-9 pass unchanged;24local
+changed-guide links/diff-check pass. Library-only194-file source bundle CRC/current bytes verified,
+apps/private/raw/cache/build excluded and primary outputs untouched.

@@ -14,7 +14,9 @@
   "Validate complete opening intent and explicit positive cleanup wait, then own
   one native connection. Claude opening proves local process ownership only;
   Codex adds initialization and created owned thread, not a completed model turn.
-  Setup failure includes bounded cleanup evidence; no retry or automatic turn."
+  Setup failure includes bounded cleanup evidence; no retry or automatic turn.
+  Caller setup-wait interruption restores flag after the bounded cleanup attempt,
+  retaining the failed setup report rather than rethrowing or returning a handle."
   [opening-request cleanup-timeout-ms]
   (managed/open! opening-request cleanup-timeout-ms))
 
