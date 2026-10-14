@@ -96,3 +96,12 @@ JVM-BB13tests393assertions and external build83/compare136CLI cases pass, no exe
 Isolated evolved prior project run/inspect accepted/not-reviewed; original9source files unchanged.
 New69-source/9-project-file snapshot hashes/CRC verified; library pin/runtime/API unchanged. No
 fresh-lead, model, Due, app, primary runtime, trial or schedule action; independent review pending.
+
+
+Incremental skill refinement product7c6c688550005c06af1fd32133dcad750aadb437: minimal-bb/skills/
+BB-CAPABILITIES.md uses Josh’s bb-playground as read-only source guidance. Initial clean feat/nrepl
+c5a484f advanced concurrently to clean main e59dd2e; selected examples unchanged, new nREPL/app
+additions excluded from kit. Prefer built-ins, then pinned BB-compatible deps, optional native pods;
+JVM has explicit Java/separate metadata role. Five built-in assertions/toy task composition/3links
+pass separately; no playground task, dependency install, JVM/pod binary or provider executed. All
+reference-only examples labelled; same minimal kit/runtime and exhausted3/3 allowance preserved.

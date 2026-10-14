@@ -5052,3 +5052,17 @@ example, exact-reviewed code hashes and current210/82checks pass. Source/test/li
 original3/3trial/main/REPL/app/auth/history/schedules untouched. Native result/source evidence local
 ignored only. New3/3allowance exhausted; await next decision, recommend keeping kit small. Kit/library
 independent review remains pending; no license/build/remote publication or global installation.
+
+
+## bb-playground shipped skills — 2026-10-14 14:31 PDT
+
+Docs-only product7c6c688550005c06af1fd32133dcad750aadb437/tree16d522dfe87f39c73de1c87d07e6681f32e094f3.
+Read README/bb.edn/demo/local libraries; clean c5a484f feat/nrepl reference advanced concurrently to
+clean main e59dd2e. Committed selected sources/hash/diff checked; nREPL/app additions not adopted.
+Concise capability skill: built-ins/deps/pods selection, native task composition/CLI/checks, optional
+JVM/Java/separate deps role, on-demand pod namespace/data/stream/error/cleanup limits, provenance and
+portability. Primary docs plus installed pod API presence checked without loading a pod. Separate
+BB toy dependency-value/imperative/parallel/return-value and CLI/JSON/process5assertions pass;3local
+links/diff pass. No reference tasks/hook/format/build/watch, added dependency/pod/JVM execution,
+provider call or allowance change. Existing6/66/82/210 scopes reused, not rerun. Playground/main/app/
+other projects untouched; minimal trial still3/3exhausted, independent kit/library review pending.
