@@ -1,0 +1,27 @@
+{:status :proposal
+ :implemented? false
+ :first-slice :explicit-file-metadata
+ :excludes [:transcript-content :home-discovery :pid-probes :provider-start
+            :live-handle-adoption :continuation :accounting :public-api-promotion]
+ :examples
+ {:claude
+  {:request {:provider :claude :mode :filename-and-stat
+             :files ["/explicit/fixture/project/synthetic-session.jsonl"]
+             :limits {:max-files 32}}
+   :report {:status :metadata-only :provider :claude
+            :entries [{:source {:kind :claude-project-jsonl
+                                :path "/explicit/fixture/project/synthetic-session.jsonl"}
+                       :identity {:status :observed :id "synthetic-session" :basis :filename}
+                       :file {:size-bytes 0 :modified-ms 0}}]
+            :coverage {:scope :supplied-files :files-requested 1 :files-inspected 1 :complete? true}}}
+  :codex
+  {:request {:provider :codex :mode :filename-and-stat
+             :files ["/explicit/fixture/sessions/2026/10/13/rollout-2026-10-13T10-00-00-aaaaaaaa-1111-2222-3333-444444444444.jsonl"]
+             :limits {:max-files 32}}
+   :report {:status :metadata-only :provider :codex
+            :entries [{:source {:kind :codex-rollout-jsonl
+                                :path "/explicit/fixture/sessions/2026/10/13/rollout-2026-10-13T10-00-00-aaaaaaaa-1111-2222-3333-444444444444.jsonl"}
+                       :identity {:status :observed :id "aaaaaaaa-1111-2222-3333-444444444444" :basis :filename}
+                       :file {:size-bytes 0 :modified-ms 0}}]
+            :coverage {:scope :supplied-files :files-requested 1 :files-inspected 1 :complete? true}}}}
+ :note "Synthetic design data only. Shapes, limits and adapters are not implemented or promoted."}

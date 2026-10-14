@@ -4120,8 +4120,8 @@ The human resumed this chat's cadence at30 minutes and subsequently allowed core
 This supersedes the prior paused schedule/feature hold; historical checkpoints retain their original
 scope. Preserve accepted18supported/9experimental tiers, review public changes deliberately, and choose
 one useful bounded core runner/common-interface chunk per interval. Package choices still await
-acceptance before root license/build installation. App revival remains under consideration, not
-restart/integration authorization. Keep assigned library worktree/private branch ownership; never
+acceptance before root license/build installation. App development resumed separately on its30-minute cadence at dashboard checkpointde7401d;
+no library-cadence app edits/main restart or live-task authorization inferred. Keep assigned library worktree/private branch ownership; never
 merge/push main/restart primary or reload its REPL. App candidate89ade79 and original exhausted3/3
 trial remain preserved. Next: obtain exact-candidate independent review once available, then assess
 one further concrete lifecycle/result hardening gap or separately scoped structured workflow slice.
@@ -4230,3 +4230,40 @@ to answer those design questions. No cross-chat reply authorization inferred.
 
 Local183-file reference bundle CRC/current bytes verified; excludes app/private/raw/build content,
 primary outputs untouched. Code checkpoint locally verified only; independent review still pending.
+
+
+## Historical discovery/recall design — October13,2026, Pacific evening
+
+One bounded source/contract audit, docs only: HISTORY-DESIGN.md plus synthetic HISTORY-DESIGN.edn
+request/report examples. Two provider-native read sides with a common historical view, deliberately
+separate from owned live handles/native continuation/ancestry/permission/completion authority.
+First proposal: explicit finite file vector/provider/max-files, filename-and-stat only; no HOME/
+CODEX_HOME discovery, body read, registry/PID probe, RPC/provider/worker or automatic indexing.
+No scanner/schema/adapter/export/dependency implemented or release tier expanded. Unknown/missing/
+denied/bounded coverage/source-ID basis/lossy project slug/duplicate/history freshness questions
+explicit; leaf symlink rejection is initial subset, not full parent-path containment guarantee.
+
+Reference clean start/end: Claude Rustc65e12ac14df95a0aa1b381ab8b19ecb9ef541b8 history/sessions, Codex
+Rust8af7cfbd54d87a5812f33196ece369160caee9d2 history, Claude Elixir150c1502d7533b9f314968f7d71ab22199d7a363
+history. No reference runtime tests or real private history/config/auth/transcript reads. Claude
+summary methods scan message content for preview/title/count/usage before page limiting; Codex
+filename/date listing avoids body reads until cwd filtering/read opens a log. A result limit isn't
+a scan/read budget. Native filename/header ID distinctions, missing legacy cwd, stale live registry
+and documented2.1.219-internal-layout limit retained; no current CLI format proof. Rust Claude token
+summary includes cache reads while Elixir excludes them, so no common accounting total selected.
+
+JVM/BB mechanical design EDN/roundtrip/exact null-free synthetic examples and unchanged27-export/
+18-9 inventory checks below; no production/test/source/dependency change or redundant broad/optional
+suite repeat. Prior649/14062 full scopes and optional8/725 retained. No paid native/Due call or A/B/
+independent review this interval; prior wait-hardening review blocked/pending, not repeated. App
+readinessde7401d belongs to separately resumed app cadence; original3/3/primary artifacts/REPL untouched.
+Next: refine historical request/report descriptor and pure provider filename adapter with synthetic
+no-I/O guards before any reader/public promotion. Packaging choices still awaiting acceptance.
+
+Final JVM/BB mechanical checks exit0: synthetic design EDN roundtrip/provider/file provenance and
+exact zero stats, unchanged full27-export/arity/native-subset/accepted18-9 inventory. These checks are
+not schema validation of an implemented history API. Changed-guide local links29 resolve, diff-check
+clean and src/test/examples/deps/bb.edn/apps diff empty. All three reference checkouts remain clean.
+No broad/optional/provider repeats. One scratch verifier extra delimiter corrected before evaluation;
+no library assertion/test failure. Local185-file library-only reference bundle CRC/current bytes
+verified, apps/private/raw/build excluded, primary artifacts untouched.

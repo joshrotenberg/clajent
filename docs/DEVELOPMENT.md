@@ -10,8 +10,9 @@ point at the primary checkout. Existing ignored evidence stays where it was.
 User direction: continue portable-library core features, hardening and release readiness on the
 resumed30-minute cadence. This supersedes the prior pause and core feature hold. Use PUBLIC-API.md
 and examples/clajent/public_api.clj as the entry point; preserve the accepted18-supported/9-experimental
-boundary and review compatibility effects of changes. App revival remains under consideration;
-dashboard-code-work is saved at89ade79. No app merge/restart/removal or resumed3/3 trial is authorized.
+boundary and review compatibility effects of changes. App development resumed on its own30-minute
+cadence in the dashboard worktree/original integration chat; saved readiness checkpointde7401d.
+No app edits/merge/restart from the library cadence, and no resumed3/3 trial.
 
 Release preparation follows docs/RELEASE-READINESS.md. The support boundary is accepted;
 docs/PACKAGING.md proposes license/coordinates/version/build choices that await owner acceptance.

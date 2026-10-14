@@ -3385,3 +3385,23 @@ except explanatory public docstrings. Independent review pending; no merge/publi
 
 Local183-file reference bundle CRC/current bytes verified; excludes app/private/raw/build content,
 primary outputs untouched. Code checkpoint locally verified only; independent review still pending.
+
+
+## History/recall source and bounded design — October13,2026
+
+Docs only; no scanner/parser/descriptor/public export or native state activity. Three reference
+checkouts clean at recorded revisions, read repository history/session implementation source only.
+No private provider history/auth/config content read. Design examples are synthetic, not captured
+observations. Body-scanning Claude summaries versus Codex filename listing/cwd-read distinction
+and differing cache-read summation recorded without endorsing either as normalized accounting.
+Mechanical EDN/roundtrip/support-inventory checks and local bundle below; production/test/deps
+unchanged, prior649/14062 JVM-BB scopes/optional8/725 retained, no broad paid or provider repeat.
+No Due/runtime/worker/A-B/independent review this interval; prior blocked review remains pending.
+
+Final JVM/BB mechanical checks exit0: synthetic design EDN roundtrip/provider/file provenance and
+exact zero stats, unchanged full27-export/arity/native-subset/accepted18-9 inventory. These checks are
+not schema validation of an implemented history API. Changed-guide local links29 resolve, diff-check
+clean and src/test/examples/deps/bb.edn/apps diff empty. All three reference checkouts remain clean.
+No broad/optional/provider repeats. One scratch verifier extra delimiter corrected before evaluation;
+no library assertion/test failure. Local185-file library-only reference bundle CRC/current bytes
+verified, apps/private/raw/build excluded, primary artifacts untouched.

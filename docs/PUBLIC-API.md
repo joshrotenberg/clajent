@@ -5,7 +5,7 @@ prepared in deliberate rounds; [RELEASE-READINESS.md](RELEASE-READINESS.md) reco
 boundary and packaging/evidence gates. Current implementation is not yet a versioned guarantee. See [API-AUDIT.md](API-AUDIT.md) for
 the accepted first-release boundary:18 supported and9 experimental operations across all27 exports. Consolidation adds no
 runner feature, dependency or new permission policy. Core development is focused on these four
-interfaces; core features/hardening have resumed, while app development is parked. Native options use native strings; Clajent-owned
+interfaces; core features/hardening continue, with app development resumed separately. Native options use native strings; Clajent-owned
 fields use keyword keys, arbitrary native JSON fields retain string keys.
 
 | Interface | Choose it when | Options/results |
@@ -154,3 +154,8 @@ Managed await-turn, await-control and await-structured-turn propagate caller Int
 with that thread's interrupt flag preserved. Interrupting a local waiting thread does not send a
 native interrupt, close a session, resend a control or resolve the original native promise. Another
 caller may explicitly collect that same operation later. Use interrupt! for a native control request.
+
+
+A [history/recall design](HISTORY-DESIGN.md) proposes provider-native historical access composed
+through a common historical view. It is not implemented/exported and changes no support tier.
+Historical metadata/transcripts are distinct from owned live handles and explicit continuation.
