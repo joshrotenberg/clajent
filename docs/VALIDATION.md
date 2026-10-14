@@ -3303,3 +3303,14 @@ scope. No paid/provider/native trial activity. Docs/examples-only checkpoint sav
 local178-file library bundle CRC/current bytes verified/excludes app/private/raw/build/primary outputs.
 Main/app/runtime unchanged, schedule remains PAUSED, feature work on hold. Independent review of
 prior incomplete structured milestone remains pending, not a requirement to add its next feature.
+
+
+## Release direction planning — October 13, 2026
+
+Read-only tracked-file/deps/runtime-evidence audit plus docs/README positioning. Missing library-root
+license/changelog/build-POM-coordinate-version/workflow recorded, app files not adopted as library
+metadata. Proposed three readiness rounds/supported-experimental boundary not release promises.
+No source/examples/tests/deps/app/runtime/tag/publish/private-to-public/auth/provider activity. Prior
+647/13983 JVM-BB and optional8/725 unchanged/not rerun for prose. Consolidated local links/content
+checked and library bundle refreshed; schedule stays paused/features held. Due policy read/direct
+work/no delegated trials/findings, exact-candidate independent review remains planned/pending.

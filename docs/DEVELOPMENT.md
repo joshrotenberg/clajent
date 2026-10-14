@@ -11,7 +11,9 @@ User direction: consolidate the portable library's two CLI-specific runners and 
 managed interfaces, keep the development schedule paused, and add no features. Use PUBLIC-API.md
 and examples/clajent/public_api.clj as the entry point. App development is parked; dashboard-code-work
 is committed/pushed at89ade79. Existing main app files and private trial state remain preserved.
-No app merge/restart/removal or resumed3/3 trial is part of this work. The commands below remain
+No app merge/restart/removal or resumed3/3 trial is part of this work. Release preparation now
+follows docs/RELEASE-READINESS.md; license/package/support decisions and exact-candidate checks
+come before a publication decision. No public release or automatic feature expansion is authorized. The commands below remain
 reference material, not instructions to launch the app or resume a schedule.
 
 ## Checks

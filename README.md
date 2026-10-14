@@ -1,9 +1,13 @@
 # Clajent
 
-A portable JVM Clojure/Babashka library around the installed Claude Code and Codex CLIs.
-Clajent delegates model reasoning and tools to those CLIs and owns validation, processes,
-protocol evidence and cleanup. Core development is focused on consolidating the existing APIs;
-new features and app development are on hold.
+An agent tooling layer for Clojure and Babashka, wrapping the installed Claude Code and Codex CLIs.
+Use ordinary Lisp functions, data and REPL workflows to compose execution and local checks. Clajent
+owns validation, processes, protocol evidence and cleanup; the CLIs own model reasoning and tools.
+
+The library is moving toward a first release after further API, packaging and validation rounds.
+It is still pre-release: no published artifact or compatibility guarantee is declared yet. Core
+consolidation continues, with new features and app development on hold. See the
+[release-readiness plan](docs/RELEASE-READINESS.md).
 
 ## Choose an interface
 

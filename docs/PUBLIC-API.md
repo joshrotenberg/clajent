@@ -1,6 +1,8 @@
 # Core public API
 
-This is the entry point for the existing JVM Clojure/Babashka library. Consolidation adds no
+This is the entry point for the existing JVM Clojure/Babashka library. A first release is being
+prepared in deliberate rounds; [RELEASE-READINESS.md](RELEASE-READINESS.md) records proposed support
+boundaries and packaging/evidence gates. Current implementation is not yet a versioned guarantee. Consolidation adds no
 runner feature, dependency or new permission policy. Core development is focused on these four
 interfaces; app and feature development are parked. Native options use native strings; Clajent-owned
 fields use keyword keys, arbitrary native JSON fields retain string keys.

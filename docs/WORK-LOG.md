@@ -4035,10 +4035,30 @@ local178-file library bundle CRC/current bytes verified/excludes app/private/raw
 Main/app/runtime unchanged, schedule remains PAUSED, feature work on hold. Independent review of
 prior incomplete structured milestone remains pending, not a requirement to add its next feature.
 
+## Release direction checkpoint — October 13, 2026
+
+User positions Clajent as mature-language agent tooling, alongside their distinct Squero BEAM Lisp
+and Finnochio Fennel-derived paths, and intends a release after a few more rounds. Recorded that
+positioning as user-provided context, not an audit/comparison of other implementations. New
+RELEASE-READINESS.md proposes a bounded portable first-release surface around two native runners
+and common one-shot/managed interfaces, with explicit supported vs experimental policy to decide.
+Three rounds: compatibility/support freeze, package/clean consumers, exact candidate/native evidence/
+independent review/release decision. Optional structured/work scope not expanded to finish backlog.
+Audit confirms root production src-only paths/Clojure+data.json deps, synthetic checks/public examples;
+no tracked root license/changelog/library build-POM-coordinate-version/workflow, app metadata does
+not substitute. Current local ZIP not a released artifact. Runtime/CLI evidence baseline and remaining
+schema efficacy/recovery/descendant limits retained, no CI/live/review maturity claims added.
+README updated to agent-tooling/pre-release direction; public/development guides link release plan.
+Docs only: no source/dependency/API/app/paid/provider/build/publication/tag/visibility changes. No
+broad passing test repeat for prose; prior647/13983 runtime/8/725 optional evidence retains scope.
+Due policy read/direct work/no runtime/worker/A-B/empirical findings; independent review still pending.
+Schedule remains paused, feature hold/app branch preservation/main serialization unchanged. User
+license/artifact/version/support choices not invented; no permission question needed for planning.
+
 ## Paused scope and next action
 
 Keep Clajent schedule PAUSED and hold all feature work, including prior structured preparation
-backlog. Await user direction. If core consolidation continues, review canonical public guide/examples
+backlog. Await user direction on release round1 support/package decisions. If core consolidation continues, review canonical public guide/examples
 against existing source and caller feedback; do not resume app/Elixir/scheduler/structured features
 or live trials automatically. App candidate retained on private dashboard-code-work89ade79; no
 coordination message authorization inferred, no primary merge/switch/push/restart. Library current
