@@ -1,7 +1,7 @@
 {:execution-authority
  "Deterministic migration and implementation can proceed within the user's development scope. New live product code work needs a separate bounded execution decision once the path is concrete and reviewable. Task-related Claude delegation through Due is already authorized. Preserve the original trial's exhausted accounting.",
  :restart-review
- {:status :prepared,
+ {:status :isolated-readiness-verified,
   :source "apps/dashboard/FIRST-LIVE-CODE-TASK.md",
   :live-authorized? false,
   :proposed-worker :codex,
@@ -14,7 +14,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "Current code-work runtime/UI slice remains next; one-off outcomes reuse existing execution and persistence later."},
+  "Runtime/UI fixture path exists; fresh production catalog and disabled runtime verified. Main integration and separate first live-task decision remain. Later one-offs reuse the outcome/evidence path."},
  :purpose
  "Use the Electric dashboard to develop its own frontend and the Clajent library, starting with one reviewable code change at a time.",
  :layout
@@ -72,7 +72,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "App restarted for pre-live review; FIRST-LIVE-CODE-TASK.md records deployment/check/provider/trial gates and stage-duration task proposal. Code UI/runtime already fixture verified; no live task or primary integration executed.",
+ "Fresh production check catalog and isolated disabled paired runtime verified for de7401d. Next: serialized main integration and observed disabled runtime, then explicit bounded live-task decision. Current checkpoint remains authoritative.",
  :review
  {:via :due,
   :provider :claude,
@@ -115,7 +115,7 @@
    :fixture-first
    "Deterministically rehearse success, failed check, disallowed changed path, stale base, interruption and rejection without live providers. A separate checkout is not itself a security sandbox.",
    :implemented-slice
-   "Candidate capture/retention, caller checks and a synchronous public-Clajent worker/opposite-review coordinator, exact review validation and explicit local-ref acceptance/rejection, verified with injected fake providers. No UI/runtime admission or live product execution yet.",
+   "Candidate capture, retention, production caller checks, public one-shot worker/opposite review, validated identity, serialized runtime and task/status/diff/check/review/accept/reject UI exist. Both provider orders fixture-verified; selected production catalog and disabled paired runtime verified. Main integration and live product execution still pending.",
    :integration
    "Acceptance pins the candidate and base revisions, rechecks current target state and rejects stale/dirty/conflicting application rather than overwriting work. Retain rejected or failed candidates. Define the exact accept operation before implementing its button.",
    :verification

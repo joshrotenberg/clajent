@@ -1,4 +1,4 @@
-{:updated-at "2026-10-14T03:40:57.428124Z",
+{:updated-at "2026-10-14T04:22:49.522382Z",
  :trial-state-sha256
  "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
  :checkpoint-policy
@@ -44,7 +44,7 @@
   :previous-details
   "work-log-history/2026-10-13-before-colocation.edn",
   :guide "OPERATOR-GUIDE.md",
-  :current-evidence "/private/tmp/clajent-code-ui-20261013",
+  :current-evidence "/private/tmp/clajent-prelive-20261013-2114",
   :due-review
   "https://github.com/joshrotenberg/due/issues/34#issuecomment-6153008222",
   :code-work-source "src/lab/code_work.clj",
@@ -58,33 +58,37 @@
   :plan "plans/self-development.edn",
   :implementation "DEMO.md",
   :screenshot
-  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-code-work-fixture.jpg"},
+  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-prelive-disabled-20261013-2120.jpg"},
  :cadence
  {:minutes 30,
   :report [:done :next :blockers :decisions :snippet-or-screenshot]},
  :current
  {:done
-  ["Resumed saved dashboard-code-work89ade79; inspected complete candidate/check/review/decision implementation and native request plans without starting providers."
-   "Recorded pre-live gates and a small proposed stage-duration task in FIRST-LIVE-CODE-TASK.md; paired build/selected runtime/provider access/new trial still pending."
-   "Read committed gen_agent pipeline/checkpointer/workspace references and archived ensemble README. Map concepts to current app ownership; no dependency or generic engine selected."],
+  ["Verified selected de7401d source tree through the unchanged production test/build catalog in a fresh retained-commit checkout. Reconstructed the already-committed docs delta; no agent-generated change, product call or acceptance."
+   "Served the paired build on isolated port 4315, disabled and idle, with copied paused state and separate code-work home. Actual backend denied submission before storage creation; complete browser draft still had Submit disabled."
+   "Read-only CLI status in the intended host context reports Codex and Claude logged in; recorded only redacted booleans/methods. No auth/config changes or model probe."
+   "Closed temporary browser/server at idle. Main source/state preserved. Updated first-live readiness evidence; no production source/test/dependency changes."],
   :checks
-  ["App JVM deterministic suite in restricted sandbox:103tests591assertions,14failures14errors/exit1. ProcessHandle.descendants denied by macOS; downstream check/review assertions failed."
-   "Same suite with approved host process-enumeration context:103tests647assertions, zero failures/errors/exit0. No code changes, provider calls, auth read/change, app server/build/browser/primary REPL activity."
-   "Source status initially clean dashboard-code-work89ade79; primary mainba5f3e0 and library281c7cc independently unchanged. Docs/EDN/link/diff checks recorded after edit."],
+  ["lab.code-checks/run! production dashboard/test: 103 tests / 647 assertions, zero failures/errors, exit 0, 97257ms, source-after unchanged. dashboard/build: exit 0, 24822ms, 167 files / 100 compiled / zero warnings, source-after unchanged. assert-passed! succeeded."
+   "Command cleanup reports root-and-observed-descendants, roots not alive and no remaining observed PIDs. Host enumeration access is required; no escaped-process containment or restricted-context support claim."
+   "Selected commit de7401d38b5975a7b4d06de71280b78bfa46d25c, tree 36b60f01eaf7978bde4e8ac94c2f9a616125b8c1. Reconstructed retained commit 315c0d62afdc29f64fdc5c79f3483336d76a3f5a has the same tree, different commit identity."
+   "Paired Electric ID clajent-ui-lab-36a6ba2a-fdf2-4415-9f92-c70275ee6e21; actual loaded app resource paths from verification checkout retained in disabled-runtime.edn. No browser errors observed; fresh screenshot saved."
+   "Runtime :mode :disabled, :busy? false, :can-submit? false; valid direct submission rejected, code-work home absent. Copied trial active false, schedule false, 3/3. Existing unknown/recovery/ownership regressions passed in the full production test command; no live interruption."
+   "Codex 0.162.0 and Claude Code 2.1.296 status commands exit 0, logged-in true under intended host context. Not proof of task permission/schema/inference access; does not diagnose prior restricted Due Not logged in result."
+   "Primary clean main ba5f3e0, original document state SHA unchanged. No primary port4313 listener observed at initial inspection. No primary start/restart, library-worktree effect, Due/A-B/independent review or remote CI claim. Docs/checkpoint reader and git diff checks run before commit."],
   :next
-  "Verify selected paired build and disabled-mode #/code runtime in an isolated state context or coordinate idle integration with primary owner. Confirm host check-runner and both provider prerequisites without repeating failed review blindly. Then present exact first task/provider order/new2-call trial for a decision; do not enable live execution automatically. Core library cadence continues separately.",
-  :decisions
-  ["Reuse existing one-shot public Clajent worker/check/review path; managed structured work does not gate app."
-   "First task proposal: show recorded stage duration, preserving zero versus unknown; no accounting inference or runtime enablement."
-   "Keep explicit caller checks/review/decision and retained failures. Worktrees/native policies are not equivalent sandboxes."
-   "Pipeline/checkpointer/workspace/logical coordinator patterns are good targets. Pools/fan-out/debate/consensus follow need, not a prerequisite."],
+  "Next bounded gate: inspect actual primary/base/combined tree and integrate the already-reviewed app milestones at a serialized idle boundary under the existing app-owner workflow; build/serve main with live code work still disabled and preserve original paused 3/3 state. No primary listener was observed in this interval, so inspect again rather than assuming a running version. Library worktree continues separately; no managed-session parity prerequisite. Once exact integrated runtime is observed, present FIRST-LIVE-CODE-TASK.md's duration task/Codex-writer->Claude-reviewer/new two-call scope for explicit execution decision. Recheck narrow prerequisites if host or source changes; don't repeat completed broad catalog/browser rehearsals without cause. Live provider/tool behavior remains unverified until separately authorized; no retry/fallback or old trial reset.",
   :blockers
-  ["Selected main/runtime paired build and disabled UI not reverified; current primary remains prior baseline."
-   "Actual app-host Claude/Codex access/native permissions not established. Recent restricted Due Claude review reported Not logged in; no cause/login fix inferred."
-   "Fresh-checkout actual test/build catalog must be verified before live use; sandbox process enumeration unavailable under current check-runner contract."]},
+  ["Primary integration/loaded combined runtime is not yet verified. This interval verified an isolated selected tree, not a deployed main revision."
+   "Live task remains unapproved. Logged-in status alone cannot establish success under the proposed native tool/permission policies; record any future failure without automatic retry."],
+  :decisions
+  ["Use the enumeration-enabled host context for caller checks; retain restricted-context failure as a real unsupported-context limit. No silent reduced-cleanup fallback added."
+   "No production implementation change was needed for these gates. Due comparison/review deferred: this was deterministic readiness verification of already-reviewed code, with no paid model task."
+   "Keep live mode disabled and original document trial unchanged. The next live task remains the small recorded-duration presentation change, not new scheduling or accounting."
+   "Keep private scratch checkouts/refs/logs/runtime receipt for inspection. Code acceptance/integration remain separate; no accepted ref was created in this rehearsal."]},
  :version 1,
  :last-interval
- {:status :pre-live-readiness-reviewed,
+ {:status :prelive-catalog-and-disabled-runtime-verified,
   :product-calls 0,
   :app-work-resumed? true,
   :live-self-development :not-yet-verified,
