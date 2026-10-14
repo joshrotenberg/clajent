@@ -87,7 +87,54 @@ Calling `run!` again starts new work; it does not collect an earlier invocation.
 Common results retain status/text/data-presence/session/error/native evidence. Completed means
 provider-root success, not accepted work. JSON null is present `:data nil`; missing data is absent.
 A returned session ID supports explicit same-provider continuation via a new invocation; it is not
-an active handle or a durable recovery guarantee. One-shot callbacks are bounded; inspect loss facts.
+an active handle or a durable recovery guarantee. One-shot callbacks use the bounded observer
+described below; result delivery does not establish that caller callback code has finished.
+
+## One-shot callbacks and event loss
+
+Host option `:on-event` observes execution; it is not part of authoritative stdout parsing or a
+permission-response API. Common `core` callbacks receive an envelope containing `:run-id`,
+`:provider`, `:type`, `:data` and original `:native` JSON. The native `query!`/`exec!` callbacks
+receive only that native string-keyed JSON map. Common event types are loose correspondence
+(`:run-state`, `:message`, `:tool`, `:unknown`), not a portable provider protocol or complete wire
+capture. Native payloads remain version-bound. A terminal event can precede child exit; collect
+the original handle's result for the library outcome.
+
+One daemon observer per invocation executes admitted callbacks in FIFO order. Its queue holds
+64 events, excluding the admitted in-flight callback; a full queue drops the incoming observer
+event while parsing continues. Callback exceptions observed before observer closure add a
+`:callback-error` diagnostic and increment snapshot `:progress :callback-error-count`; they do
+not turn native success into failure. This separation does not constrain a callback's own effects:
+it is ordinary host code and may block, throw, write files or explicitly call other APIs.
+
+After execution and stream draining, observation gets at most100ms extra delivery grace,
+shortened by the invocation deadline and skipped on cancellation/failure. Observer grace is
+excluded from deadline accounting; result projection still counts toward the invocation deadline.
+Backlog alone does not cause execution failure or timeout. Closure discards unstarted events and
+freezes these facts in common snapshots at `:observer` and results at `:native :observer`;
+native runner results expose them directly at `:observer`. Without a callback, these facts are absent.
+
+| Observer fact | Meaning |
+| --- | --- |
+| `:capacity` | Queue event count limit, not a byte/heap-memory bound. |
+| `:enqueued-count` | Successfully queued observer events. |
+| `:started-count` | Callbacks admitted under the closure gate; admission may precede actual host-code entry. |
+| `:completed-count` | Callbacks that returned or threw before closure; not a successful-callback count. |
+| `:overflow-count` | Incoming observer events dropped when the queue was full. |
+| `:discarded-count` | Enqueued events not admitted when the observer closed. |
+| `:in-flight?` | An admitted callback is locally unresolved; frozen at closure, not a later liveness probe. |
+| `:closed?` | Observer admission has closed; this does not mean every callback returned. |
+
+An admitted callback may enter or return after closure. Later returns/errors cannot change the
+final result, diagnostics or snapshot, and no later callback is admitted. A blocked callback can
+leave its daemon alive after result delivery; host cancellation does not revoke caller code or
+undo its external effects. There is no reliable-delivery or callback-join guarantee.
+
+The diagnostic buffer retains the last16 entries, including other process/cleanup diagnostics.
+Callback exception messages themselves have no separate character cap or redaction guarantee;
+do not treat a bounded entry count as bounded text or safe publication. For deeper resource limits
+and the synthetic overflow/late-error evidence, see [EXECUTION-REFERENCE.md](EXECUTION-REFERENCE.md#lifecycle-limits)
+and [VALIDATION.md](VALIDATION.md#bounded-callback-observation--october-12-2026).
 
 ## Common managed execution
 

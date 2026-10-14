@@ -122,6 +122,9 @@ Core callback envelope/run ownership and bounded observer facts are in the suppo
 callback payloads remain version-bound. Observer64-entry queue can drop new callback events while
 parsing continues; FIFO applies to admitted events. Blocked callbacks can outlive terminal delivery
 on a daemon thread. Local errors/pending/loss counters are observations, not callbacks-finished proof.
+The [public callback reference](PUBLIC-API.md#one-shot-callbacks-and-event-loss) records the
+supported envelope/counter meanings and native payload distinction. Diagnostic entry limits do
+not cap or redact individual caller exception messages; no new validation/tier is introduced.
 
 Freeze documented error kinds/reasons/paths on supported paths, not arbitrary exception messages,
 stack traces or provider JSON errors. Misuse throws before admission; runtime results retain failure

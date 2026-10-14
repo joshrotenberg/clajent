@@ -59,6 +59,10 @@ Example evidence retains its recorded scope; no provider repeats accompany this 
 The [public lifecycle reference](PUBLIC-API.md#lifecycle-and-interruption) consolidates caller
 exceptions versus returned failure reports, retained ownership, explicit waits and native controls.
 Its documentation verification is separate from the reused full-suite evidence above.
+The [public callback reference](PUBLIC-API.md#one-shot-callbacks-and-event-loss) records payload
+ownership, observation loss and callback effects separately from authoritative invocation results.
+Diagnostic entry limits do not imply a per-message length cap or redaction; further hardening would
+need its own scoped change and checks rather than a stronger documentation-only promise.
 
 The local runtime evidence is macOS/Clojure1.12.5/JDK21/Babashka1.13.225. CLI native evidence records
 Claude2.1.296 and Codex0.162.0, not universal or newest-version compatibility. README's JDK17+

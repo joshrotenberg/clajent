@@ -582,7 +582,13 @@ cannot mutate final results, diagnostics or snapshots. No new admission occurs
 after closure. Queue capacity counts events, not heap bytes; stdout frames also
 have the wire-byte limit below. Parsed values can use more memory than raw bytes.
 An indefinitely blocked callback can leave its daemon observer alive after the
-handle resolves. Clajent cannot revoke it or undo its external effects.
+handle resolves. Clajent cannot revoke it or undo its external effects. Callbacks are
+ordinary caller host code, not sandboxed functions; a callback's own calls can have
+effects even though its thrown error does not change native result projection.
+The diagnostic buffer limits entries, not individual exception-message length or
+publication sensitivity. Callback messages have no separate character cap/redaction.
+See the [public callback reference](PUBLIC-API.md#one-shot-callbacks-and-event-loss)
+for payload ownership, counter meanings and the supported observation boundary.
 
 Stdout frames are limited to 1 MiB (1,048,576 raw payload bytes), excluding LF,
 CR or CRLF delimiters. The reader checks before growing beyond that limit, so it

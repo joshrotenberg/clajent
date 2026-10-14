@@ -63,6 +63,11 @@
   @run
   ;; (core/cancel! run) ; explicit host termination, not native interrupt
   ;; core/run! starts a NEW invocation; it does not collect an existing handle.
+  ;; Optional :on-event observes on a separate daemon; callback return/throw does
+  ;; not certify native success. After collection, inspect observer loss facts:
+  ;; (select-keys (get-in @run [:native :observer])
+  ;;              [:overflow-count :discarded-count :in-flight? :closed?])
+  ;; Result delivery does not join/revoke an already admitted callback.
 
   ;; Common managed lifecycle, one selected provider and one turn. Setup failure
   ;; is data; cleanup outcome is separate from the model result. A pending wait

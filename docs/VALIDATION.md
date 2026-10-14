@@ -3733,3 +3733,37 @@ Due policy read/direct caller work; no delegation/review/A-B/paid native/auth/hi
 REPL/trial actions. Independent review and packaging acceptance remain pending/not merge-ready.
 Next: audit supported one-shot callback failure/loss ownership and documentation against current
 implementation/synthetic evidence, before proposing any change. No automatic paid baseline repeat.
+
+
+## Supported one-shot callback audit — October14,2026,02:54 Pacific
+
+Source audit of process observer/evidence/native facade mapping and existing synthetic tests.
+PUBLIC-API now documents common envelope versus original native string-keyed payload, daemon
+FIFO admission,64-entry queue/overflow/unstarted closure discard,100ms optional grace/deadline
+accounting, original result authority and frozen counters. Completed observer count includes
+thrown callbacks; in-flight at closure is not later liveness. Admitted host code can outlive
+result delivery and have its own effects; cancellation cannot revoke/undo it. No callback join,
+reliable delivery, permission response, byte-memory bound or native-protocol normalization.
+
+Clarified a documentation gap: last16 diagnostic entries is a count limit, not a character cap
+or redaction of caller exception messages. Actual process message helper preserves getMessage
+(or class name); no separately bounded callback text policy is implemented. No new bug/fix or
+runtime field/domain claimed from this source audit. Linked accepted audit/release/extended
+reference and added comment-only observer inspection to canonical example; executable reader
+forms unchanged. Public27exports/18supported9experimental remain accepted/unchanged.
+
+Fresh existing focused JVM-BB each7tests107assertions, zero failures/errors: projection unaffected
+by callbacks, native facade evidence (Claude raw callback; Codex result), slow callback success,
+projection deadline, both-provider blocked flood/late error frozen facts, responsive cancellation
+and quick FIFO/early-error diagnostics. Common both-provider tests plus shared native wrapper
+source inspection do not invent a new direct Codex-native callback-specific live proof.
+JVM-BB inventory/exact arities/native subsets/accepted18-9/default-main/guarded plans and unchanged
+reader forms pass; printed plans identical. No new committed tests or production/dependency/API/
+tier changes. Reused full676/15019 per runtime from6a9a00e and optional11/1091 prior shape scope;
+not repeated. Guide links/anchors/diff and library-only194-file current-byte/CRC bundle checked,
+apps/private/raw/cache/build excluded, primary artifacts untouched.
+
+Due policy read/direct caller work; no delegated review/A-B/paid CLI/auth/history/app/primary
+REPL/trial activity. Independent review/packaging acceptance pending; not merge-ready.
+Next: assess a bounded local callback exception-message policy and its compatibility before
+implementation; preserve original native payloads/outcomes and observer counter authority.
