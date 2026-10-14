@@ -2,6 +2,7 @@
   (:require [clojure.string :as str]
             [hyperfiddle.electric3 :as e]
             [hyperfiddle.electric-dom3 :as dom]
+            [lab.code-format :as code-format]
             #?(:clj [lab.dashboard-state :as backend])))
 
 (defn blank-draft [] {:id (str (random-uuid)) :title "" :acceptance "" :provider :codex :area :dashboard})
@@ -100,7 +101,7 @@
               (dom/p (dom/text "Accepted " (:commit accepted) ". The running version has not changed.")))
             (e/for-by :role [call (:calls current)]
               (dom/p (dom/props {:class "block-note"})
-                (dom/text (name (:role call)) " · " (name (:provider call)) " · " (name (:status call)))))
+                (dom/text (code-format/call-label call))))
             (when-let [candidate (:candidate current)]
               (when (:tree candidate)
                 (dom/p (dom/props {:class "code-identity"}) (dom/text "Base " (:base candidate) " · Tree " (:tree candidate)))))
