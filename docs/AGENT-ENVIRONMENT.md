@@ -33,8 +33,8 @@ Library suites were not repeated merely for this consumer slice; older689/15761/
 helper-rename plus3/294/final-focus and11/1102/optional retain their earlier exact scope.
 
 Progress/source hashes/review gaps live in product `work/progress.json`; product docs record the
-P001–P005 backlog and shared findings behavior. P002 build is implemented/locally verified; next freeze ID-comparison acceptance and evolve the
-installed tool/task, then independent fresh-lead filtering transfer.
+P001–P005 backlog and shared findings behavior. P002 build/comparison are implemented/locally verified; next prepare the fresh-lead filtering
+transfer handoff/acceptance and explicit worker allowances.
 Teams/workflows/cancellation/resident scheduling/personal templates/local distribution follow.
 Independent review, native trial decisions and external packaging choices remain explicit. Pending
 library license/publication and an old review packet do not block unrelated local product work.
@@ -58,3 +58,12 @@ review-not-performed. One test syntax parse error fixed before assertions, no ex
 Ignored local stage snapshot source66 hashes/CRC and unchanged45-file library pin verified. No
 library runtime/test/API/dependency/tier change or old library baseline rerun; no paid model/Due/
 review/auth/history/app/primary REPL/trial/schedule effect. Snapshot isn't a publication/release JAR.
+
+P002 comparison product81136c28765cbf6854d126b4a23687f7d17cbbef/treebe4bfb6b87ef041309b107b70f7aed53e0e0dd57
+reuses findings validation/tool, scalar sorting and mechanical task/check retention. Comparison
+contract/corpus/tests frozen first0a265ad; new/resolved/unchanged/changed use exact IDs, changed full
+before/after. Report behavior unchanged; CLI command/usage deliberately extended. Final product
+JVM-BB13tests393assertions and external build83/compare136CLI cases pass, no executed failures.
+Isolated evolved prior project run/inspect accepted/not-reviewed; original9source files unchanged.
+New69-source/9-project-file snapshot hashes/CRC verified; library pin/runtime/API unchanged. No
+fresh-lead, model, Due, app, primary runtime, trial or schedule action; independent review pending.

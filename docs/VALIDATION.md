@@ -4079,3 +4079,21 @@ Library source/test/API/deps untouched; earlier library suites retain prior scop
 A-B/provider model/auth/history/app/main/primary REPL/trial or schedule mutation. Meta owns30min
 product cadence; frontend/Squero/Due development remain paused. Publication/licensing unadopted.
 Next: freeze comparison acceptance/evolve reusable task/tool, then fresh-lead exact-severity transfer.
+
+
+## P002 snapshot comparison — 2026-10-14 12:25 PDT
+
+Product81136c28765cbf6854d126b4a23687f7d17cbbef/treebe4bfb6b87ef041309b107b70f7aed53e0e0dd57;
+69source files/local-only product-work. Frozen comparison acceptance/corpus/tests0a265ad precede
+implementation. Reuses Python snapshot validation/canonical fields and mechanical task/check path;
+new/resolved/unchanged/changed by exact ID, full before/after, scalar ID order. Report input/output
+unchanged; compare command/usage deliberately extends CLI boundary. Fresh JVM-BB13/393 and external
+build3methods83CLI cases/compare3methods136CLI cases pass/zero failures-errors. Final source/tests
+unchanged after checks. Negative completed/wrong-category result rejected with original exit/output
+retained. Isolated copy of prior project discover/plan/run/inspect pass; runcab3a037-7950-40c8-b8fd-
+ee2bf7f6d3a1 accepted/review-not-performed. Original9project source files/results preserved; new
+69source/9evolved files/45library pin hashes plus stage ZIP CRC verified; progress/snapshot updated.
+No library runtime/test/API/deps/tier change/old broad-optional-paid repeat. Due policy direct caller;
+no delegation/review/A-B/auth/history/app/main/primary REPL/trial/schedule activity. Independent
+review/transfer pending; next prepare frozen severity-filter fresh-lead handoff/explicit allowances.
+Interpreter/read-output bounds/mechanical cancellation/load isolation remain product gaps.
