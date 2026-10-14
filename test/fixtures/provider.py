@@ -67,6 +67,14 @@ if mode == "malformed-gated":
                 "result": "AFTER FAILURE", "session_id": sid} if claude else {"type": "turn.completed"}
     # All later frames are already buffered when the malformed frame is read.
     print("{invalid json\n" + json.dumps(late) + "\n" + json.dumps(terminal), flush=True)
+if mode == "invalid-utf8-gated":
+    pathlib.Path("ready").touch()
+    # Valid JSON after replacement would admit this invented frame; strict bytes must reject it.
+    sys.stdout.buffer.write(b'{"type":"future.invalid.utf8","text":"A\x80B"}\n'
+                            + b'{"type":"future.after.invalid"}\n')
+    sys.stdout.buffer.flush()
+    while not pathlib.Path("release").exists():
+        time.sleep(0.01)
 if mode == "malformed":
     print("{invalid json", flush=True)
 if mode == "flood":
@@ -96,7 +104,9 @@ else:
         sys.exit(1)
     if mode != "missing-final":
         path = pathlib.Path(args[args.index("--output-last-message") + 1])
-        if "artifact_size" in config:
+        if "artifact_bytes" in config:
+            path.write_bytes(bytes(config["artifact_bytes"]))
+        elif "artifact_size" in config:
             prefix = b'"' if config.get("artifact_structured", False) else b""
             suffix = prefix
             budget = config["artifact_size"] - len(prefix) - len(suffix)

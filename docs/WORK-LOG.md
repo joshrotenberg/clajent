@@ -4893,3 +4893,40 @@ packaging acceptance pending/not merge-ready, source ZIP not consumable release 
 Next: wire bounded frame/artifact consumers and known error mapping with malformed/valid/endings/
 EOF/raw-cap precedence regressions; separately actual synthetic one-shot/owned first-cause/resource/
 root/control/cleanup fixtures and optional descriptor checks when error-reason domain changes.
+
+
+## Bounded strict UTF-8 reader wiring — October14,2026,06:27 Pacific
+
+Frame EOF/LF/CR branches and bounded Codex answer EOF now call shared strict decoder after raw
+byte caps. Malformed bytes fail transport/invalid-utf8; exact valid Unicode/literalU+FFFD/BOM/NUL
+remain, no replacement fallback/normalization/retry. Artifact adds last-message context without
+raw cause; stdout/owned handlers preserve only exact known helper error, not arbitrary transport
+ex-data. Shared closed error-reasons explicitly includes invalid-utf8; three plain/Malli cases
+cover both transports and forbidden raw bytes. Other errors/first-cause/budgets/native payloads/
+resources/promises/exports/arities/18supported9experimental/dependencies unchanged. Deliberate
+pre-release narrowing of malformed admission, not provider failure/identity/effective setting proof.
+Stderr and outbound encoding outside this slice.
+
+Reader redBB13tests248assertions52expected failures/0errors under replacement; shell tail command
+returned0 after printing runner failures, not passing evidence. Green readers13/248. Six new default
+tests plus extended existing cases add176assertions to full count. Focused JVM-BB18tests687assertions
+pass: malformed EOF/LF/CR/CRLF, valid exact literal replacement/BOM/NUL, raw-cap precedence, actual
+malformed disposable artifact and no raw cause. Synthetic both-provider common stdout rejects bad/
+late buffered frames without callback admission, keeps prior identity/narration/event count and
+stops direct child. Native/common sync/retained async Codex keeps toy turn.completed/exit0 yet local
+artifact failure/no answer-data-last-message promotion/removes owned artifacts. Actual Codex owned
+connection invalid bytes close original pending RPC replies/first cause/frozen snapshot/reap child.
+No public common managed opening/root/control mapping or Claude invalid-byte settlement proof;
+shared-reader use/plain shape validity not that evidence. Those gates remain next.
+
+Final full JVM-BB each686tests15467assertions exit0/zero failures-errors; no code/test edits after.
+Optional each11tests1102assertions separate/pass; BB uses JVM-resolved classpath/no home writes.
+Public27exports/exact arities/native subsets/accepted18-9 pass both, Python peer compile/no cache,
+local guide links/anchors/diff and199-file library-only bundle/current bytes/CRC checked. Synthetic
+peer changes opt-in only/default frames unchanged; no paid/native CLI/Due/review/A-B/auth/private
+history/app/primary REPL/trial actions. Primary artifacts untouched/excludes apps/private/raw/cache/
+build. Old85ace09 review packet excludes this new source; new exact commit/tree needed for future
+review, not independent approval. Review/packaging acceptance pending/not merge-ready/no publication.
+Next: both-provider actual owned/common managed malformed-before-ready and active root/control
+fixtures preserving original resources/native-local outcomes/first-cause/cleanup; no paid probe or
+baseline repeat absent source/failure. Broader runtime/descendant/effective native claims deferred.

@@ -9,7 +9,10 @@
                :identity {:requested-id nil :observed {:status :unknown}}})
 (defrecord Facts [provider])
 (def cases
-  [[data/error {:kind :protocol :reason :missing-structured-output :transport :claude-duplex} true]
+  [[data/error {:kind :transport :reason :invalid-utf8 :transport :claude-duplex} true]
+   [data/error {:kind :transport :reason :invalid-utf8 :transport :codex-app-server} true]
+   [data/error {:kind :transport :reason :invalid-utf8 :bytes [128]} false]
+   [data/error {:kind :protocol :reason :missing-structured-output :transport :claude-duplex} true]
    [data/opening opening true]
    [data/opening (assoc opening :provider :codex :transport :codex-app-server :initialization :completed
                                :thread {:provider :codex :status :created :id connection-id :connection-id connection-id}) true]

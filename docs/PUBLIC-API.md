@@ -89,11 +89,14 @@ provider-root success, not accepted work. JSON null is present `:data nil`; miss
 A returned session ID supports explicit same-provider continuation via a new invocation; it is not
 an active handle or a durable recovery guarantee. One-shot callbacks use the bounded observer
 described below; result delivery does not establish that caller callback code has finished.
-Current stdout-frame and Codex answer-file UTF-8 readers replace malformed byte sequences.
-Exact text means the decoded string, not original-byte preservation or strict encoding validation;
-Where JSON parsing is requested, it follows decoding. See the
-[decoding audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit).
-This does not relabel any prior native run as malformed or change input admission.
+Stdout-frame and Codex answer-file readers now reject malformed UTF-8 after enforcing raw-byte
+limits. This deliberately narrows pre-release admission; valid Unicode, literal U+FFFD, BOM and
+NUL remain exact decoded text. A local failure reports :transport/:invalid-utf8 with stdout or
+last-message context; it is not a provider failure or native identity proof. JSON parsing follows
+byte decoding where requested. No original-byte capture, replacement fallback or retry is implied.
+See the [dated audit and current wiring](EXECUTION-REFERENCE.md#utf-8-decoding-audit) and
+[strict UTF-8 design](UTF8-DESIGN.md) for fixture scope and remaining managed gates.
+Earlier native evidence is not relabeled as malformed.
 
 ## One-shot callbacks and event loss
 

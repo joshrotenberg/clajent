@@ -1,20 +1,26 @@
 (ns clajent.internal.artifact
   "Bounded Codex final-message reads; no symlink traversal or size-check-only cap."
+  (:require [clajent.internal.utf8 :as utf8])
   (:import (java.io ByteArrayOutputStream IOException InputStream)
-           (java.nio.charset StandardCharsets)
            (java.nio.file Files LinkOption OpenOption Path)))
 
 (def last-message-limit-bytes (* 1024 1024))
 
 (defn read-utf8!
-  "Read at most limit raw bytes plus the first excess byte. Caller owns input."
+  "Read at most limit raw bytes plus the first excess byte, then strictly decode.
+  Caller owns input. Malformed UTF-8 fails locally with last-message context."
   [^InputStream input limit]
   (let [bytes (ByteArrayOutputStream. (min limit 8192))
         buffer (byte-array 8192)]
     (loop [total 0]
       (let [n (.read input buffer 0 (int (min 8192 (inc (- limit total)))))]
         (cond
-          (neg? n) (String. (.toByteArray bytes) StandardCharsets/UTF_8)
+          (neg? n) (try (utf8/decode (.toByteArray bytes))
+                        (catch clojure.lang.ExceptionInfo e
+                          (if (= {:kind :transport :reason :invalid-utf8} (ex-data e))
+                            (throw (ex-info "Invalid UTF-8 input"
+                                            {:kind :transport :reason :invalid-utf8 :artifact :last-message}))
+                            (throw e))))
           (> (+ total n) limit)
           (throw (ex-info "Codex last-message artifact exceeds byte limit"
                           {:kind :output-limit :reason :artifact-too-large

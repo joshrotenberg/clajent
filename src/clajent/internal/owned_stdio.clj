@@ -47,9 +47,12 @@
 
 (defn- fail! [connection throwable reason]
   (close! connection
-          (if (#{:protocol :output-limit} (:kind (ex-data throwable)))
+          (cond
+            (#{:protocol :output-limit} (:kind (ex-data throwable)))
             (assoc (ex-data throwable) :transport (:transport connection))
-            (error connection :transport reason))))
+            (= {:kind :transport :reason :invalid-utf8} (ex-data throwable))
+            (error connection :transport :invalid-utf8)
+            :else (error connection :transport reason))))
 
 (defn- enqueue! [{:keys [state lock writes] :as connection} native admit! commit!]
   ;; Encode before registration in the queue; serialization failure never sends.

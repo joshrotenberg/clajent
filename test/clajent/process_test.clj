@@ -1081,3 +1081,48 @@
                    (core/start! (assoc (request :codex cwd) :provider-options options)
                                 {:binary fixture-binary})))
       (is (not (.exists (io/file cwd "seen.json")))))))
+
+(deftest malformed-utf8-stdout-retains-earlier-evidence-and-stops-child
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {"mode" "invalid-utf8-gated"}]
+      (let [events (atom [])
+            handle (core/start! (request provider cwd)
+                                {:binary fixture-binary :on-event #(swap! events conj %)})]
+        (try
+          (let [result (deref handle 4000 ::stuck) error (:error result)
+                final-snapshot (core/snapshot handle)]
+            (is (= :failed (:status result)) result)
+            (is (= {:kind :transport :reason :invalid-utf8 :stream :stdout
+                    :message "Invalid UTF-8 input"} error))
+            (is (= error (get-in result [:native :process-error])))
+            (is (= (if (= provider :codex) codex-session-id "synthetic-session")
+                   (get-in result [:session :id])))
+            (is (= "Narration, not the final answer" (:text result)))
+            (is (= 3 (get-in result [:native :event-count])))
+            (is (nil? (get-in result [:native :terminal])))
+            (is (not (contains? result :data)))
+            (is (<= (count @events) 3))
+            (is (every? #(not (contains? #{"future.invalid.utf8" "future.after.invalid"}
+                                        (get-in % [:native "type"]))) @events))
+            (is (false? (fixture-alive? cwd)))
+            (is (= result @handle))
+            (is (= final-snapshot (core/snapshot handle))))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest malformed-utf8-answer-keeps-native-terminal-without-answer-promotion
+  (doseq [mode [:native :sync :async]]
+    (with-fixture [cwd {"artifact_bytes" [65 128 66]}]
+      (let [result (invoke-codex mode (request :codex cwd))
+            native (if (= :native mode) result (:native result)) error (:error result)]
+        (is (= :failed (:status result)))
+        (is (= {:kind :transport :reason :invalid-utf8 :artifact :last-message
+                :message "Invalid UTF-8 input"} error))
+        (is (= error (:process-error native)))
+        (is (= "turn.completed" (get-in native [:terminal "type"])))
+        (is (= 0 (:exit-code native)))
+        (is (= codex-session-id (if (= :native mode) (:thread-id result) (get-in result [:session :id]))))
+        (is (nil? (:last-message native)))
+        (is (= "Narration, not the final answer" (:partial-text native)))
+        (is (not (contains? result :data)))
+        (is (false? (fixture-alive? cwd)))
+        (assert-artifact-cleaned! cwd)))))

@@ -15,7 +15,7 @@
   #{:invalid-input :transport :protocol :rpc :timeout :executable :capacity :output-limit :cancelled :provider})
 (def error-reasons
   #{:initialize-error :initialize-reply :initialize-wait :initialize :stdin :stdout :stderr
-    :serialization :frame-too-large :message-overflow :write-overflow :connection-not-ready
+    :serialization :invalid-utf8 :frame-too-large :message-overflow :write-overflow :connection-not-ready
     :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup :missing-structured-output
     :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer :interrupt :turn-control :interrupt-rejected :invalid-control-response :control-projection :turn-message-overflow :turn-pre-ack-overflow :side-observation :observation-interrupted})
 

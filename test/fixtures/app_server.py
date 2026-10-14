@@ -390,6 +390,9 @@ for line in sys.stdin:
         sys.stderr.write("synthetic EOF diagnostic\n")
         sys.stderr.flush()
         sys.exit(0)
+    elif method == "invalid-utf8":
+        sys.stdout.buffer.write(b'{"method":"future.invalid.utf8","params":"A\x80B"}\n')
+        sys.stdout.buffer.flush()
     elif method == "malformed":
         print("{invalid json", flush=True)
         while True:

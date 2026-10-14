@@ -54,7 +54,8 @@
         (is (= "approval" (get (last (seen cwd)) "method")))))))
 
 (deftest eof-and-malformed-stream-close-pending-and-reap-child
-  (doseq [[method kind reason] [["eof" :transport :eof] ["malformed" :protocol :invalid-json]]]
+  (doseq [[method kind reason] [["eof" :transport :eof] ["malformed" :protocol :invalid-json]
+                               ["invalid-utf8" :transport :invalid-utf8]]]
     (with-peer [conn cwd {}]
       (init! conn cwd)
       (let [pending (connection/request! conn "pending" {})

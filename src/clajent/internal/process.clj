@@ -205,8 +205,11 @@
                            (fn []
                              (try (f)
                                   (catch Throwable t
-                                    (fail! (merge (if (= :output-limit (:kind (ex-data t)))
-                                                    (ex-data t) {:kind :transport})
+                                    (fail! (merge (cond
+                                                  (= :output-limit (:kind (ex-data t))) (ex-data t)
+                                                  (= {:kind :transport :reason :invalid-utf8} (ex-data t))
+                                                  {:kind :transport :reason :invalid-utf8}
+                                                  :else {:kind :transport})
                                                   {:stream label :message (message t)}))
                                     (throw t))))))
         deadline! (fn []

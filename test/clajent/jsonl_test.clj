@@ -39,3 +39,25 @@
     (is (= text (read!)))
     (is (= "next" (read!)))
     (is (nil? (read!)))))
+
+(deftest malformed-frame-bytes-fail-before-json-at-each-ending
+  (doseq [payload [[128] [194] [192 175] [237 160 128] [244 144 128 128]]
+          ending [[] [10] [13] [13 10]]]
+    (let [input (ByteArrayInputStream. (byte-array (map unchecked-byte (into payload ending))))
+          problem (try ((jsonl/frame-reader input (count payload))) nil
+                       (catch clojure.lang.ExceptionInfo e e))]
+      (is (= {:kind :transport :reason :invalid-utf8} (ex-data problem)))
+      (is (= "Invalid UTF-8 input" (some-> problem .getMessage)))
+      (is (nil? (some-> problem .getCause))))))
+
+(deftest strict-frame-text-and-raw-cap-precedence
+  (doseq [ending ["" "\n" "\r" "\r\n"]]
+    (let [text "\uFEFFλ🦀\uFFFD\u0000"
+          size (alength (.getBytes text "UTF-8")) read! (reader (str text ending) size)]
+      (is (= text (read!)))
+      (is (nil? (read!))))
+    (let [input (ByteArrayInputStream. (byte-array (map unchecked-byte [128 120])))
+          problem (try ((jsonl/frame-reader input 1)) nil
+                       (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+      (is (= {:kind :output-limit :reason :frame-too-large :limit-bytes 1 :observed-bytes 2}
+             problem)))))

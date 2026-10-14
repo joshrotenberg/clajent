@@ -606,9 +606,9 @@ or silently truncated into success. Previously accepted session/progress evidenc
 is preserved and the existing stop policy reaps the owned direct child. This is a
 fixed host policy, not a native provider option. The fixed input buffer can read
 ahead by up to 8 KiB; the cap bounds raw frame accumulation, not total JSON parser
-heap, aggregate event volume or final-message artifact size. Current UTF-8 decoding
-uses replacement behavior as detailed below; JSON syntax/envelope validation follows
-bounded framing.
+heap, aggregate event volume or final-message artifact size. UTF-8 decoding
+now rejects malformed bytes after bounded framing; JSON syntax/envelope validation follows.
+The dated replacement audit below preserves the prior source scope.
 
 Codex final-message files also have a fixed 1 MiB raw-byte limit, applied during
 reading before answer decoding. Unlike frame delimiters, every file byte counts.
@@ -625,12 +625,12 @@ answer and fail the existing completion contract. An I/O error while opening or
 reading is a transport failure marked `:artifact :last-message`. Cleanup deletes
 owned paths without following links. This is a read cap, not an atomic content
 snapshot or a total parser-heap/aggregate-output bound. Structured JSON must still
-pass its separate decoding contract after the current UTF-8 decoding step.
+pass its separate decoding contract after strict UTF-8 byte decoding.
 
 ### UTF-8 decoding audit
 
-The current frame and answer-file readers both construct `String(bytes, UTF_8)`
-after enforcing their raw-byte cap. They replace malformed UTF-8 sequences rather
+At checkpoint25ae13b, frame and answer-file readers both constructed `String(bytes, UTF_8)`
+after enforcing their raw-byte cap. They replaced malformed UTF-8 sequences rather
 than rejecting them. Thus an exact returned string is exact **decoded text**, not
 a byte-faithful capture or proof that the input encoding was valid. Strict JSON
 syntax checking afterward does not detect bytes already replaced inside a string.
@@ -660,10 +660,21 @@ including literal U+FFFD, and byte-limit precedence; map local encoding failures
 without inventing provider failure/identity or rewriting previously accepted
 native evidence. The frame reader is also used by owned stdio, so admission,
 first-cause/cleanup/root/control behavior needs separate fixtures before claiming
-managed coverage. No strict decoder or production behavior changed in this audit. The follow-up
-[strict UTF-8 design](UTF8-DESIGN.md) records the proposed mapping and pure prototype;
-consumer wiring and managed settlement fixtures remain pending. Its internal pure helper is now
-implemented/tested separately; these readers still do not call it.
+managed coverage. No strict decoder or production behavior changed in that audit. The follow-up
+[strict UTF-8 design](UTF8-DESIGN.md) led to a separately tested helper and now reader wiring.
+Both bounded readers reject malformed bytes with a constant local transport/invalid-utf8 error;
+stdout adds stream context and answer files add last-message context. Raw-cap errors still win
+before decoding. Valid literal U+FFFD/BOM/NUL and Unicode remain exact; no fallback or retry.
+Known errors are narrowly mapped through one-shot/owned handlers and the common reason enum.
+
+Fresh synthetic one-shot children for both providers preserve accepted identity/narration, reject
+invalid/later buffered frames before callback admission and stop the direct child. Codex native,
+common sync and retained async handles preserve the actual toy turn.completed terminal/exit0
+while malformed answer bytes fail locally without text/data/last-message promotion; owned artifacts
+are removed. A Codex owned-connection fixture checks malformed bytes close original pending RPC
+replies, retain first close cause/frozen snapshot and stop the direct child. These are invented toy
+frames, not native CLI/model evidence. Claude managed setup/root/control and common managed outcome
+mapping/first-cause races still require separate fixtures; shared-reader use does not prove them.
 
 Fatal parsing, protocol-evidence or stream I/O failures now signal the supervisor
 immediately, stop the owned child and wait for its exit. The first failure

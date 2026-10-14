@@ -1,8 +1,8 @@
 # Strict UTF-8 input design
 
-Status: internal pure helper implemented October14,2026; consumer policy remains proposed.
-No reader wiring, admission change or public support promotion is installed.
-Current readers retain the [audited replacement behavior](EXECUTION-REFERENCE.md#utf-8-decoding-audit).
+Status: helper and bounded frame/artifact wiring implemented October14,2026; managed gates remain.
+Malformed-byte admission deliberately narrows; public exports/arities/support tiers are unchanged.
+Prior replacement behavior remains in the [dated audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit).
 This design chooses a local encoding error mapping; it does not claim a native provider failure.
 
 ## Boundary and compatibility
@@ -13,7 +13,7 @@ normalization, BOM removal or newline conversion. Valid literal U+FFFD, NUL and 
 characters remain valid input; JSON syntax/envelope checks remain a separate subsequent stage.
 Do not search decoded strings for replacement characters to infer encoding validity.
 
-When wired, this deliberately narrows admission: malformed bytes that currently produce replaced
+The wiring deliberately narrows admission: malformed bytes that currently produce replaced
 text would fail locally. All valid UTF-8 remains exact decoded text, not retained original wire
 bytes. No retry, provider option or automatic fallback to replacement decoding is proposed.
 Supported runner hardening would preserve exports/arities and native payload authority, but this
@@ -25,7 +25,7 @@ excess payload byte; answer-file reading counts every byte through EOF. Only a c
 frame/document reaches decoding. If both oversized and malformed, existing output-limit errors
 win. This does not bound parser memory, aggregate output, read-ahead, filesystem latency or time.
 
-## Implemented helper and proposed consumer mapping
+## Implemented helper and consumer mapping
 
 The internal helper [utf8/decode](../src/clajent/internal/utf8.clj) accepts supplied bytes; it does no I/O or size-policy
 selection. Each call creates its own decoder, so a failed call cannot poison later decoding.
@@ -40,16 +40,16 @@ in that local error. Unexpected exceptions retain the existing failure path. The
 validate JSON, authenticate origin or establish native completion. :decode remains the existing
 structured-content/JSON concern; :invalid-utf8 identifies the preceding byte conversion failure.
 
-| Consumer | Required future mapping | Authority retained |
+| Consumer | Current mapping | Authority retained |
 | --- | --- | --- |
-| One-shot stdout | Preserve only the known helper kind/reason through process/stream!, then add :stream :stdout. Its current catch retains output-limit details but would discard this reason. | First failure/earlier stop policy, accepted session/partial evidence, original callback/native frames and direct-child cleanup. Invalid frame is never parsed or emitted. |
-| Codex answer file | read-utf8! calls the helper after the cap. Add :artifact :last-message to this known local error; IOException wrapping remains separate. | Accepted native terminal/identity/partial output and owned artifact cleanup; invalid answer is never text/data/last-message success. |
-| Owned stdio stdout | fail! preserves the known helper kind/reason and adds its actual transport. Existing catch currently maps it to generic :stdout. | Atomic first close cause, closed admission, original pending writes/replies/root/control promises and original cleanup pipeline. No root status fabricated from decoder success. |
-| Common managed projection | Explicitly add :invalid-utf8 to shared error-reasons; review projections and optional shape parity. The current closed descriptor would fall back to a generic reason. | Separate opening/turn/control/cleanup reports, original scoped identities/resources and native-versus-local outcome rules. |
+| One-shot stdout | Preserve only the known helper kind/reason through process/stream!, then add :stream :stdout. The catch retains only this exact helper data or the existing output-limit branch. | First failure/earlier stop policy, accepted session/partial evidence, original callback/native frames and direct-child cleanup. Invalid frame is never parsed or emitted. |
+| Codex answer file | read-utf8! calls the helper after the cap and adds :artifact :last-message to this known local error; IOException wrapping remains separate. | Accepted native terminal/identity/partial output and owned artifact cleanup; invalid answer is never text/data/last-message success. |
+| Owned stdio stdout | fail! preserves the known helper kind/reason and adds its actual transport. Other unknown exceptions retain generic stream failure behavior. | Atomic first close cause, closed admission, original pending writes/replies/root/control promises and original cleanup pipeline. No root status fabricated from decoder success. |
+| Common managed projection | :invalid-utf8 is explicitly included in shared error-reasons; plain/Malli parity checks preserve bounded closed errors. Actual common managed root/control mapping fixtures remain pending. | Separate opening/turn/control/cleanup reports, original scoped identities/resources and native-versus-local outcome rules. |
 
 Only the known local failure should pass through these boundaries. Do not broadly grant arbitrary
-transport ex-data, exception messages or provider fields admission into shared errors. The table is
-an implementation plan, not proof those mappings exist or their managed effects have been tested.
+transport ex-data, exception messages or provider fields admission into shared errors. The mappings exist; the table
+does not establish all managed effects or native cause merely from schema-valid data.
 
 ## Pure prototype evidence
 
@@ -86,17 +86,27 @@ Three new tests/116assertions pass on JVM and Babashka; focused existing reader 
 run to9tests/156assertions. Full default JVM/Babashka suites each pass680tests/15291assertions,
 zero failures/errors. They do not establish helper use by any reader or managed settlement.
 The default test runner includes the new namespace. Shared error descriptors are unchanged;
-consumer mapping/optional descriptor parity remain future work.
+This was the helper-only checkpoint; subsequent consumer/descriptor evidence is recorded below.
+
+## Reader wiring evidence
+
+Current default suites pass686tests/15467assertions per runtime, optional plain/Malli parity each
+11tests/1102assertions. Reader regressions first exposed52 expected replacement-admission failures;
+focused current JVM/Babashka checks pass18tests/687assertions, including synthetic one-shot and
+Codex owned pending-RPC closure. See [VALIDATION.md](VALIDATION.md) for exact scope/remaining gates.
+No paid provider/CLI or managed common root/control completion is established by this slice.
 
 ## Next implementation gates
 
-1. Shared helper/durable pure regressions are implemented. Wire bounded frame and artifact
-   consumers with exact valid strings, all delimiter/EOF paths and raw-cap precedence tests.
-2. Check actual synthetic one-shot children for both providers: earlier accepted identity/partial
+1. Helper and bounded frame/artifact wiring are implemented. Durable regressions cover malformed
+   EOF/LF/CR/CRLF, exact valid strings/literal U+FFFD and raw-cap precedence; an actual disposable
+   malformed artifact preserves bounded context without a raw cause.
+2. Initial actual synthetic one-shot fixtures for both providers pass: earlier accepted identity/partial
    output retained, no invalid callback/frame/answer promotion, original stop/result and cleanup.
-3. Separately check owned stdio with actual synthetic children: malformed-before-ready and active
+3. Codex owned pending-RPC closure has a fixture; broader owned stdio gates remain: malformed-before-ready and active
    root/control waits, original pending resources, first-cause races and stopped direct child.
-   Common reports and optional descriptors need their own parity checks when their domain changes.
+   Common reports need their own actual outcome fixtures. The new reason domain has explicit
+   plain/Malli parity checks, which are shape evidence rather than runtime completion proof.
 4. Run relevant JVM/Babashka tests; broader checks follow changed behavior or unresolved failures.
    No paid probe is required for these local mapping fixtures. Do not claim native efficacy from them.
 5. Pin a new exact source candidate before a future review. The prepared [review packet](REVIEW-HANDOFF.md)

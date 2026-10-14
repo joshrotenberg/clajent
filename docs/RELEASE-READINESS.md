@@ -71,13 +71,13 @@ JDK17+ minimum is unverified on17; recorded JVM checks use21, not a multi-JDK/pl
 See [PORTABILITY.md](PORTABILITY.md) and
 [NATIVE-COVERAGE.md](NATIVE-COVERAGE.md) for exact scope and gaps. Native acknowledgments, partial
 text, requested settings and empty accounting fields are not completion, grants or billing proof.
-The [UTF-8 audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit) records replacement decoding in
-current stdout/answer-file readers. Strict byte decoding is a separate hardening decision;
-exact decoded text and byte caps do not imply encoding validity or full wire preservation. The
-[strict UTF-8 design](UTF8-DESIGN.md) now proposes bounded local errors and consumer gates;
-its implemented pure helper/durable tests are not installed reader behavior or native validation.
-The helper checkpoint full suites each pass680tests15291assertions; its unused consumer status
-means these tests do not establish strict stdout/artifact/managed admission.
+The [dated UTF-8 audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit) retains prior replacement
+behavior. Current bounded stdout/answer readers reject malformed bytes locally; valid Unicode/
+literal U+FFFD/BOM/NUL remain exact. This deliberately narrows pre-release admission without new
+exports/arities/support tiers or normalized provider failure. [UTF8-DESIGN.md](UTF8-DESIGN.md)
+records reader/one-shot fixture coverage and remaining managed setup/root/control/first-cause gates.
+Pure helper baseline680/15291 remains dated; current wiring evidence is separate in VALIDATION.
+No native schema/encoding/platform efficacy or independent review is inferred from toy fixtures.
 
 Present: src-only production deps.edn paths, shared JVM/BB implementation, synthetic process fixtures,
 public guide, plan-only canonical example, bounded execution/evidence/cleanup and explicit failures.
