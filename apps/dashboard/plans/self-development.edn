@@ -1,9 +1,9 @@
 {:execution-authority
- "Deterministic migration and implementation can proceed within the user's development scope. New live product code work needs a separate bounded execution decision once the path is concrete and reviewable. Task-related Claude delegation through Due is already authorized. Preserve the original trial's exhausted accounting.",
+ "All task-related Claude/Codex development, review and product calls. Do not ask again merely for call/transmission permission. Due-only delegated development and public-Clajent product execution retain their respective roles.",
  :restart-review
- {:status :isolated-readiness-verified,
+ {:status :first-live-task-ready,
   :source "apps/dashboard/FIRST-LIVE-CODE-TASK.md",
-  :live-authorized? false,
+  :live-authorized? true,
   :proposed-worker :codex,
   :proposed-reviewer :claude},
  :product-direction
@@ -14,7 +14,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "Runtime/UI fixture path exists; fresh production catalog and disabled runtime verified. Main integration and separate first live-task decision remain. Later one-offs reuse the outcome/evidence path."},
+  "First real code task checked/reviewed through main dashboard; candidate acceptance is pending. Later one-offs reuse retained outcomes."},
  :purpose
  "Use the Electric dashboard to develop its own frontend and the Clajent library, starting with one reviewable code change at a time.",
  :layout
@@ -72,7 +72,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Fresh production check catalog and isolated disabled paired runtime verified for de7401d. Next: serialized main integration and observed disabled runtime, then explicit bounded live-task decision. Current checkpoint remains authoritative.",
+ "Decide ready candidate 1c0899a through #/code; acceptance pins a local ref. Integration follows at a verified idle boundary. Calls already authorized, no repeated call approval or trial submission.",
  :review
  {:via :due,
   :provider :claude,
@@ -115,7 +115,7 @@
    :fixture-first
    "Deterministically rehearse success, failed check, disallowed changed path, stale base, interruption and rejection without live providers. A separate checkout is not itself a security sandbox.",
    :implemented-slice
-   "Candidate capture, retention, production caller checks, public one-shot worker/opposite review, validated identity, serialized runtime and task/status/diff/check/review/accept/reject UI exist. Both provider orders fixture-verified; selected production catalog and disabled paired runtime verified. Main integration and live product execution still pending.",
+   "Complete fixture and live product path through actual capture, fresh caller checks and opposite-provider review verified. First live task has 106 tests/675 assertions, zero-warning build, exact Claude pass and candidate browser proof. Acceptance pending; not yet integrated.",
    :integration
    "Acceptance pins the candidate and base revisions, rechecks current target state and rejects stale/dirty/conflicting application rather than overwriting work. Retain rejected or failed candidates. Define the exact accept operation before implementing its button.",
    :verification
@@ -140,10 +140,10 @@
    :deliverable
    "Submit, observe, review and accept a small real frontend code change from the dashboard.",
    :suggested-task
-   "Show the specific retained provider failure cause in the lead summary, with a regression check for failure versus session mismatch. Final task scope is chosen when the code-work path is ready.",
+   "Completed worker/review duration display with zero versus unknown preserved; actual candidate 1c0899a retained.",
    :success
    "Actual diff and passing relevant checks are visible; independent review is retained; acceptance creates the intended tested candidate without editing code in an external chat.",
-   :status :not-authorized-live}
+   :status :awaiting-candidate-acceptance}
   {:id :first-library-change,
    :deliverable
    "Use the same UI/work path for a small Clajent fix or capability required by real dashboard work.",
@@ -153,7 +153,9 @@
     "relevant dashboard integration check"],
    :success
    "A library candidate passes JVM/Babashka and relevant app checks, is reviewed and accepted through the same tool. The stable running manager stays usable throughout.",
-   :status :not-authorized-live}],
+   :status :not-started,
+   :execution-authority
+   "Provider calls authorized; choose a useful bounded library task and coordinate with its owning session before execution."}],
  :user-direction
  ["Decide the first useful milestone for developing both frontend and library through the tool itself."
   "Keep both under the Clajent project directory initially; split only if actual use warrants it."

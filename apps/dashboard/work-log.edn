@@ -1,4 +1,4 @@
-{:updated-at "2026-10-14T04:22:49.522382Z",
+{:updated-at "2026-10-14T12:03:02.750426Z",
  :trial-state-sha256
  "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
  :checkpoint-policy
@@ -13,7 +13,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "Code-work runtime and UI fixture-verified. Integrate main with live execution disabled, then separately scope the first real code task. Later one-offs reuse saved results; no new platform machinery."},
+  "First real code task produced a checked/reviewed candidate through the dashboard; awaiting explicit candidate acceptance. Later one-offs reuse saved outcomes."},
  :purpose
  "Clajent frontend and backend in one repository; use public portable library APIs.",
  :authorizations
@@ -33,7 +33,15 @@
   {:scope
    "User resumed app development from the saved dashboard branch and requested first-live readiness review, keeping core cadence active.",
    :boundary
-   "This authorizes preparation/development, not the proposed live task, primary merge/restart, old trial replay or publication."}},
+   "Preparation does not authorize live calls or trial replay. Serialized verified primary integration/restart is covered by the existing repository-workflow authorization."},
+  :provider-calls
+  {:authorized? true,
+   :date "2026-10-14",
+   :user-statement "I’m authorizing all Claude and codex calls",
+   :scope
+   "All task-related Claude/Codex development, review and product calls. Do not ask again merely for call/transmission permission. Due-only delegated development and public-Clajent product execution retain their respective roles.",
+   :boundary
+   "Keep work bounded and respect host permissions. This is not candidate acceptance, automatic deployment, unrelated disclosure, or a reset/replay of the exhausted document trial. Failed/unknown effects require inspection before any follow-up."}},
  :development-root
  "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-worktrees/dashboard",
  :references
@@ -44,7 +52,7 @@
   :previous-details
   "work-log-history/2026-10-13-before-colocation.edn",
   :guide "OPERATOR-GUIDE.md",
-  :current-evidence "/private/tmp/clajent-prelive-20261013-2114",
+  :current-evidence "/private/tmp/clajent-live-duration-20261014",
   :due-review
   "https://github.com/joshrotenberg/due/issues/34#issuecomment-6153008222",
   :code-work-source "src/lab/code_work.clj",
@@ -58,40 +66,94 @@
   :plan "plans/self-development.edn",
   :implementation "DEMO.md",
   :screenshot
-  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-prelive-disabled-20261013-2120.jpg"},
+  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-first-live-candidate-20261014.jpg"},
  :cadence
  {:minutes 30,
   :report [:done :next :blockers :decisions :snippet-or-screenshot]},
  :current
  {:done
-  ["Verified selected de7401d source tree through the unchanged production test/build catalog in a fresh retained-commit checkout. Reconstructed the already-committed docs delta; no agent-generated change, product call or acceptance."
-   "Served the paired build on isolated port 4315, disabled and idle, with copied paused state and separate code-work home. Actual backend denied submission before storage creation; complete browser draft still had Submit disabled."
-   "Read-only CLI status in the intended host context reports Codex and Claude logged in; recorded only redacted booleans/methods. No auth/config changes or model probe."
-   "Closed temporary browser/server at idle. Main source/state preserved. Updated first-live readiness evidence; no production source/test/dependency changes."],
+  ["Standing task-related Claude/Codex call authorization recorded. First real dashboard code task completed: Codex writer, actual four-file capture, fixed caller checks, Claude supplied-evidence review and exact local identity validation."
+   "Candidate 1c0899a shows completed worker/review durations, preserves zero versus unknown, adds pure tests; no runtime/budget/call/schedule changes."
+   "Main dd5323e restarted disabled at settled idle boundary with the same trial home; ready result and decision controls recovered. Candidate preview displayed real 133256 ms worker and 16999 ms review durations, then preview server/tab closed."
+   "Original paused/exhausted document trial and all 12 local evidence files unchanged. No candidate acceptance or integration, library-worktree edits, new Due delegation or A/B calls."],
   :checks
-  ["lab.code-checks/run! production dashboard/test: 103 tests / 647 assertions, zero failures/errors, exit 0, 97257ms, source-after unchanged. dashboard/build: exit 0, 24822ms, 167 files / 100 compiled / zero warnings, source-after unchanged. assert-passed! succeeded."
-   "Command cleanup reports root-and-observed-descendants, roots not alive and no remaining observed PIDs. Host enumeration access is required; no escaped-process containment or restricted-context support claim."
-   "Selected commit de7401d38b5975a7b4d06de71280b78bfa46d25c, tree 36b60f01eaf7978bde4e8ac94c2f9a616125b8c1. Reconstructed retained commit 315c0d62afdc29f64fdc5c79f3483336d76a3f5a has the same tree, different commit identity."
-   "Paired Electric ID clajent-ui-lab-36a6ba2a-fdf2-4415-9f92-c70275ee6e21; actual loaded app resource paths from verification checkout retained in disabled-runtime.edn. No browser errors observed; fresh screenshot saved."
-   "Runtime :mode :disabled, :busy? false, :can-submit? false; valid direct submission rejected, code-work home absent. Copied trial active false, schedule false, 3/3. Existing unknown/recovery/ownership regressions passed in the full production test command; no live interruption."
-   "Codex 0.162.0 and Claude Code 2.1.296 status commands exit 0, logged-in true under intended host context. Not proof of task permission/schema/inference access; does not diagnose prior restricted Due Not logged in result."
-   "Primary clean main ba5f3e0, original document state SHA unchanged. No primary port4313 listener observed at initial inspection. No primary start/restart, library-worktree effect, Due/A-B/independent review or remote CI claim. Docs/checkpoint reader and git diff checks run before commit."],
+  ["Actual production dashboard/test: 106 tests, 675 assertions, 0 failures/errors, exit 0, 95058 ms. dashboard/build: exit 0, 168 files/101 compiled/0 warnings, 24763 ms. Both source-after unchanged; root exited, no observed remaining descendants."
+   "Claude review pass matches exact base/tree/commit; caller independently inspected actual diff, validated identity/shape, and resolved role/duration observations from real runtime and candidate browser."
+   "Separate paired candidate browser verified duration labels and passing check/review sections without new provider calls. This verifies one host-context product task, not provider parity, escaped-descendant containment, integration or remote CI."],
   :next
-  "Next bounded gate: inspect actual primary/base/combined tree and integrate the already-reviewed app milestones at a serialized idle boundary under the existing app-owner workflow; build/serve main with live code work still disabled and preserve original paused 3/3 state. No primary listener was observed in this interval, so inspect again rather than assuming a running version. Library worktree continues separately; no managed-session parity prerequisite. Once exact integrated runtime is observed, present FIRST-LIVE-CODE-TASK.md's duration task/Codex-writer->Claude-reviewer/new two-call scope for explicit execution decision. Recheck narrow prerequisites if host or source changes; don't repeat completed broad catalog/browser rehearsals without cause. Live provider/tool behavior remains unverified until separately authorized; no retry/fallback or old trial reset.",
-  :blockers
-  ["Primary integration/loaded combined runtime is not yet verified. This interval verified an isolated selected tree, not a deployed main revision."
-   "Live task remains unapproved. Logged-in status alone cannot establish success under the proposed native tool/permission policies; record any future failure without automatic retry."],
+  "Explicitly accept/reject the ready candidate through main #/code. Acceptance pins a local ref only. After acceptance, integrate the exact verified candidate at a coordinated clean idle boundary using the authorized repository workflow; no automatic merge. Calls are already authorized, so do not re-ask for provider permission or repeat readiness/model calls while awaiting the candidate decision.",
+  :blockers [],
   :decisions
-  ["Use the enumeration-enabled host context for caller checks; retain restricted-context failure as a real unsupported-context limit. No silent reduced-cleanup fallback added."
-   "No production implementation change was needed for these gates. Due comparison/review deferred: this was deterministic readiness verification of already-reviewed code, with no paid model task."
-   "Keep live mode disabled and original document trial unchanged. The next live task remains the small recorded-duration presentation change, not new scheduling or accounting."
-   "Keep private scratch checkouts/refs/logs/runtime receipt for inspection. Code acceptance/integration remain separate; no accepted ref was created in this rehearsal."]},
+  ["Candidate acceptance pending; calls are authorized. Keep main disabled with the ready result retained. Do not submit the same task again."
+   "Exactly two product calls used, no retry/fallback. No Due A/B: writer and reviewer had different roles and this fixed product trial was not a controlled comparison."]},
  :version 1,
  :last-interval
- {:status :prelive-catalog-and-disabled-runtime-verified,
-  :product-calls 0,
+ {:status :first-live-code-task-ready,
   :app-work-resumed? true,
-  :live-self-development :not-yet-verified,
-  :main-integrated? false},
+  :main-integrated? true,
+  :candidate-integrated? false,
+  :provider-calls-admitted 2,
+  :live-self-development :verified-through-review},
+ :live-code-trial
+ {:provider-order [:codex :claude],
+  :home
+  "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-code-work-trials/duration-0b21dd88-17e1-44fb-8f99-4b0b8e0f480e",
+  :automatic-retries 0,
+  :max-calls 2,
+  :review-limit-ms 300000,
+  :worker-limit-ms 600000,
+  :result
+  {:integrated? false,
+   :candidate
+   {:base "dd5323eab91e27e194aa491ec6219ede45d54354",
+    :tree "9eb4ea497a4077d36dc72f498bbc38b7a45ba258",
+    :commit "1c0899af8952aa5a67c6d276ab5b1b7dffdc9cd5",
+    :ref
+    "refs/clajent/candidates/8cf71de2-3709-4e6a-bbb0-cc9fc551cd33"},
+   :checks
+   {:tests 106,
+    :assertions 675,
+    :failures 0,
+    :errors 0,
+    :build-warnings 0,
+    :source-after :unchanged,
+    :context :host-process-enumeration,
+    :cleanup-coverage :root-and-observed-descendants},
+   :accepted? false,
+   :preview
+   {:verified? true,
+    :closed? true,
+    :port 4315,
+    :limit
+    "Copied result metadata, no calls or decisions. Preview shutdown closes controls and shows a stop-requested banner; actual trial completed ready."},
+   :review
+   {:verdict :pass,
+    :identity-validated? true,
+    :nonblocking-observations 3,
+    :caller-resolution
+    "Actual runtime call maps and candidate browser confirm duration-ms and :review role. Malformed duration values remain printed as recorded, within scope."},
+   :status :ready,
+   :runtime
+   {:mode :disabled,
+    :pid 64367,
+    :exec-session 71861,
+    :port 4313,
+    :source "dd5323eab91e27e194aa491ec6219ede45d54354",
+    :receipt
+    "/private/tmp/clajent-live-duration-20261014/disabled-runtime.edn",
+    :result-recovered? true,
+    :busy? false},
+   :calls
+   [{:role :worker,
+     :provider :codex,
+     :status :completed,
+     :duration-ms 133256}
+    {:role :review,
+     :provider :claude,
+     :status :completed,
+     :duration-ms 16999}]},
+  :id "0b21dd88-17e1-44fb-8f99-4b0b8e0f480e",
+  :submission "657baa75-7541-494a-bd86-657d18a479e1",
+  :base "dd5323eab91e27e194aa491ec6219ede45d54354"},
  :archive-root
  "/Users/joshrotenberg/Documents/Codex/2026-10-12/cljs-demos/electric"}

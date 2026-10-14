@@ -1,15 +1,52 @@
 # First live code task: restart review
 
-Status: app development resumed by the user, October 13, 2026. This is preparation, not authorization
-to execute the proposed live task. The 21:20 PDT readiness check below served an isolated disabled
-app; no model calls, primary integration/restart or trial replay ran.
+Status: Josh authorized all task-related Claude and Codex calls on October 14, 2026.
+The duration task below completed through the main dashboard at `dd5323e`,
+using a separate private code-work home. Candidate `1c0899a` is ready with passing
+caller checks and Claude review. Main is disabled again; explicit candidate
+acceptance and integration remain separate. Do not repeat provider-call approval.
+Current run identity/status is in `work-log.edn`; historical readiness observations
+below describe their own times and are not current runtime claims.
 Core library work continues on the 30-minute cadence; every interval reports done/next/blockers/
 decisions plus code or screenshot evidence.
 
 Initial saved app: dashboard-code-work at 89ade794baba911ff3b84c41ad797e8ea0da3611.
-Primary remains main at ba5f3e07bb2c63d07037868f11841deb731b6434. Independently maintained library branch
-last inspected at 281c7cc. Its unfinished structured work/review is not a prerequisite for the app's
+Previous main was ba5f3e07bb2c63d07037868f11841deb731b6434; current main is `dd5323e`.
+The independently maintained library worktree appeared at 4b105d6 in Git inventory; it was not modified. Its unfinished structured work/review is not a prerequisite for the app's
 existing public one-shot execution path.
+
+## Live result: October 14, 2026
+
+Submitted once through the actual dashboard. Codex completed in 133256 ms; the
+caller captured four in-scope files and retained commit
+`1c0899af8952aa5a67c6d276ab5b1b7dffdc9cd5`, tree
+`9eb4ea497a4077d36dc72f498bbc38b7a45ba258`, based on `dd5323e`.
+
+- Actual fixed `dashboard/test`: 106 tests, 675 assertions, zero failures/errors,
+  exit 0, 95058 ms. Actual `dashboard/build`: exit 0, 24763 ms, 168 files /
+  101 compiled / zero warnings. Both sources unchanged after checks; root exited
+  with no remaining observed descendants. Host enumeration access was available.
+- Claude supplied-evidence review completed in 16999 ms with `pass`. Caller
+  validated the exact base/tree/commit and three nonblocking observations. Real
+  runtime maps and the candidate browser resolve the review's questions about
+  `:duration-ms` and `:review`; malformed durations remain displayed as recorded.
+- Candidate paired preview displayed real durations of 133256 ms and 16999 ms.
+  It used copied result metadata and closed decision controls, no calls. The
+  preview's stop-requested banner reflects read-only preview shutdown, not a
+  stopped trial. The temporary preview server/tab were closed after inspection.
+- Actual trial reached `:ready`. Main restarted with live mode disabled and the
+  same result recovered, idle with accept/reject available. Main remains
+  `dd5323e`; candidate acceptance and integration have not happened.
+- Exactly two product calls, no retry/fallback/third call. No Due delegation or
+  A/B trial; different writer/reviewer roles are not a controlled comparison.
+  Original paused/exhausted document state and all 12 local evidence files match
+  their prior hashes. Raw provider evidence remains private, outside source.
+
+Current trial/submission/home/runtime receipts are in `work-log.edn`. The new
+helper renders completed recorded durations, preserves `0 ms`, and renders
+missing/nil as `unknown`. Tests cover both roles/providers and non-completed
+statuses. This demonstrates one useful self-development task through review;
+it is not general provider parity or automatic deployment.
 
 ## Existing complete fixture loop
 
@@ -20,13 +57,13 @@ are guarded. Acceptance retains a local ref; it never merges or changes the runn
 Prior browser evidence covered both provider orders and reload/recovery with synthetic agents.
 This is not live permission/schema/self-development proof.
 
-## Gates before a provider launch
+## Readiness gates recorded before the October 14 launch
 
 | Gate | Required evidence | Current state |
 | --- | --- | --- |
-| Exact source/runtime | Clean pinned candidate, integration owner, known built/running revision | Selected de7401d tree verified in isolated server; main not integrated/restarted |
+| Exact source/runtime | Clean pinned candidate, integration owner, known built/running revision | Main dd5323e merged tree matches dashboard candidate 7255e2c; actual loaded paths/build/disabled runtime observed |
 | Baseline checks | Deterministic tests in intended execution context | Fresh-checkout production catalog: 103 tests / 647 assertions pass in host context; restricted-context failure remains documented |
-| Paired build/UI | Selected Electric client/server build; #/code disabled-mode inspection | Fresh build passed with zero warnings; isolated #/code verified disabled with a complete draft |
+| Paired build/UI | Selected Electric client/server build; #/code disabled-mode inspection | Fresh main build passed with zero warnings; main #/code verified disabled with complete task draft |
 | Check-runner context | Fresh verification checkout runs fixed catalog, resolves dependencies and observes child cleanup | Both production checks passed from a fresh retained tree; source unchanged, root exited, no observed children remaining; enumeration-enabled host context required |
 | Provider access | Both selected CLIs usable in the actual app context | Read-only status in host context reports both logged in; execution under the proposed native policies remains unverified |
 | New trial scope | One task, selected provider order, limits and separate evidence home | Proposal below, not enabled/executed |
@@ -41,9 +78,42 @@ process-enumeration access, without providers or server startup; that did not es
 Before enabling CLAJENT_CODE_WORK_LIVE=1: verify idle/unknown-job state, selected build and runtime,
 provider access, fresh check checkout, and concrete task scope. Keep original document trial paused/
 exhausted3/3 and unchanged. Do not copy an active schedule into an isolated server. Coordinate main
-integration/restart at an idle boundary with its owner; this review leaves the primary application unchanged.
+integration/restart at an idle boundary with its owner. The integration below followed that existing authorization.
 
-## Readiness observation: October 13, 2026, 21:20 PDT
+## Earlier integration observation: October 13, 2026, 21:48 PDT
+
+Merged `7255e2c` into clean idle main `ba5f3e0` with a non-fast-forward milestone:
+`dd5323eab91e27e194aa491ec6219ede45d54354`. Its tree is exactly the selected dashboard
+tree `f5937df262a7a206efef0fc1aebab4dba2e42a79`. Only documentation differs from the
+prior fresh-checkout test source; implementation, tests, dependencies and build
+inputs are unchanged. No library branch merge, conflict resolution or new code.
+
+Built the paired main app: exit 0, 167 files / 3 compiled / zero warnings, 16.38s
+compiler time. Started main at `http://127.0.0.1:4313/#/code` with
+`CLAJENT_CODE_WORK_LIVE=0`. Actual loaded source resources resolve to main and the
+Electric version is `clajent-ui-lab-20f72a78-be7b-4868-95db-b0433a030779`.
+The host JVM can enumerate descendants; that remains a required runner capability.
+Runtime is idle, current result absent, admission false; a valid backend submission
+was rejected. The browser keeps Submit disabled with the complete proposed task
+below filled in. No browser errors were observed.
+
+The existing document project shows paused schedule and exhausted 3/3. Its original
+state SHA and all 12 files under the primary app's local evidence directory are
+unchanged. No code-work home was created. The main server remains running,
+PID 88294; inspect its current ownership/idle state before any later restart.
+Main was pushed privately. No new model call, Due review/A-B or remote CI result.
+The previous full test result is retained, not claimed as a rerun this interval.
+
+Private receipt/scripts/logs: `/private/tmp/clajent-main-integration-20261013-2144/`.
+`main-runtime.edn` binds the observed commit/tree, source paths, paired version,
+repository, state file, code home, disabled admission and document-trial facts.
+
+At that stopping point, the execution decision was pending. Josh's October 14
+authorization satisfied it and the result above supersedes that historical gate.
+The attempt used a separate home, one writer and one reviewer, with no retry or
+fallback. Candidate acceptance and later integration remain separate.
+
+## Earlier readiness observation: October 13, 2026, 21:20 PDT
 
 Verified selected commit `de7401d38b5975a7b4d06de71280b78bfa46d25c`, source tree
 `36b60f01eaf7978bde4e8ac94c2f9a616125b8c1`. The caller reconstructed its existing
@@ -79,10 +149,9 @@ The temporary browser/server were closed at the idle boundary. Main remains
 `ba5f3e0`; its original state hash is unchanged. No source/test/dependency change,
 Due worker, A/B comparison, new review or remote CI claim belongs to this check.
 
-Next gate: serialize integration of the reviewed app milestones into main, verify
-its actual combined tree and disabled runtime at an idle boundary, then obtain the
-separate decision for the exact task below. Preserve host-context prerequisites;
-never silently substitute a restricted runner that cannot enumerate children.
+That earlier integration gate is now satisfied by the current observation above.
+Preserve host-context prerequisites; never silently substitute a restricted runner
+that cannot enumerate children.
 
 ## Proposed first task and limits
 
