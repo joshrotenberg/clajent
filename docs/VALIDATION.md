@@ -3496,3 +3496,24 @@ Final JVM-BB27-export/arity/native-subset/accepted18-9 checks and synthetic desi
 pass unchanged. Diff-check/13local guide links pass. Local191-file library-only bundle/current
 bytes/CRC verified, apps/private/raw/cache/build excluded and primary artifacts untouched. Only
 explanatory docstring formatting after broad checks; no implementation/test changes afterward.
+
+
+## Synchronous core/native runner wait interruption — October13,2026
+
+New focused JVM-BB2tests86assertions pass. Mock all6arity routes rethrow exact exception/restore flag/
+one start. Real synthetic common-Claude/common-Codex/native-Claude/native-Codex paths keep original
+handle pending/direct child alive/exact stdin/no stop reason after caller interruption; explicit
+later collection or cancellation settles same handle/stops child. No new launch/cancel/result rewrite.
+Initial nonexistent mock cwd caused input error, fixture corrected to actual owned directory; existing
+one-shot validation preserved. Corrected redBB2/86 had10expected flag failures, green zero errors/fails.
+Catch starts only after successful start!, raw native promise semantics unmodified. No descriptors,
+core dependencies, public exports/tier promotion; prior optional11/1091 retains recorded scope.
+No paid native/Due/review/auth/A-B/app/history calls. Independent review/packaging gates pending.
+
+Final full JVM-BB each666tests14598assertions exit0/zero failures-errors. Optional11/1091 unchanged
+prior scope/no schema changes, not rerun. Public export/arity/tier/inventory and source bundle checks
+recorded below. No implementation/test edits after broad checks.
+
+Final JVM-BB27-export/arity/native-subset/accepted18-9 inventory passes unchanged, diff-check and
+23local changed-guide links pass. Local192-file library-only reference bundle CRC/current bytes
+verified; excludes apps/private/raw/cache/build, primary artifacts untouched. No review/merge claim.

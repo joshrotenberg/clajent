@@ -37,6 +37,8 @@
   observed ID, never substitute the requested ID.
   This verifies completion, not cancellation before native effects. Host options:
   :binary and :on-event (receives native JSON maps with string keys).
+  Caller wait interruption restores the flag/rethrows unchanged, without cancelling
+  native work. Use common start! to retain a handle for explicit collection/cancel.
   Returns native :terminal/:last-message/:thread-id plus exit metadata and lifecycle."
   ([options] (exec! options {}))
   ([options execution-options] (native/run! :codex options execution-options)))

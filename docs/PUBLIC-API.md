@@ -80,6 +80,13 @@ model leaves native configuration; metadata is caller-owned and not sent. Unknow
 reject before launch. One-shot optional nil values generally must be omitted; do not apply managed
 turn null rules to this request shape.
 
+Synchronous `run!`, `query!` and `exec!` restore the caller thread's interrupt flag and rethrow the
+same InterruptedException if waiting is interrupted. This does not cancel, restart or replace the
+already started invocation. Validation/start precedes that wait, so interruption does not prove
+absence of native effects. Use `start!` and retain the handle if explicit later collection/cancel is
+needed. Calling `run!` again starts new work. Direct deref of the original handle/promise retains
+runtime promise behavior; there is no wrapper, recovery registry or new handle-retrieval API.
+
 Common results retain status/text/data-presence/session/error/native evidence. Completed means
 provider-root success, not accepted work. JSON null is present `:data nil`; missing data is absent.
 A returned session ID supports explicit same-provider continuation via a new invocation; it is not

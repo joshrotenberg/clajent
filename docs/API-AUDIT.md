@@ -187,10 +187,19 @@ namespace promoted. Focused existing public/request/handle/result/control/exampl
 passed zero failures/errors. These use synthetic peers only; no paid/native call. Prior full647/13983
 and optional8/725 retain their original scope, not rerun here. No source/dependency/API/runtime metadata
 changed, no new tests/features. Links/classification coverage checked separately. Independent review
-unperformed/pending, schedule remains PAUSED, app preserved, main untouched.
+unperformed/pending at that audit, with schedule then paused/app preserved/main untouched.
+The later30-minute core/app cadences and checkpoints are recorded in DEVELOPMENT.md/WORK-LOG.md.
 
 
 Post-audit wait hardening preserves caller thread interruption intent: the three managed root/
 structured/receipt waits rethrow the original InterruptedException and restore the flag, with no
 native cancellation, duplicate send or root-status rewrite. Arity/classification/report domains
 remain unchanged; synthetic wait/recollection/cleanup evidence is recorded in VALIDATION.md.
+
+
+Further supported-interface hardening: synchronous core/run!, claude/query! and codex/exec! now
+restore caller interruption/rethrow the original wait exception without cancelling native work.
+Both arities/option validation/native projection/status authorities remain unchanged; catch begins
+only after start! returns the original handle. Raw handle/promise deref behavior is unchanged.
+Callers needing later collection/cancel retain start! handles; no retry/recovery API is implied.
+This is compatible hardening of3existing supported operations, not a new export/tier promotion.

@@ -9,6 +9,8 @@
   settings/plugins, budgets, stream events and debugging; see docs/CLAUDE-OPTIONS.md.
   Unknown, conflicting and unsupported transport options fail before launch.
   Optional host options: :binary and :on-event (native JSON maps with string keys).
+  Caller wait interruption restores the flag/rethrows unchanged, without cancelling
+  native work. Use common start! to retain a handle for explicit collection/cancel.
   Returns native :result/:terminal plus exit metadata and lifecycle outcome."
   ([options] (query! options {}))
   ([options execution-options] (native/run! :claude options execution-options)))

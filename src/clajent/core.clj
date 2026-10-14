@@ -19,9 +19,16 @@
      (process/start! request execution-options plan))))
 
 (defn run!
-  "Run one turn through the same execution path as start!, returning terminal data."
+  "Run one turn through start!, returning terminal data. Caller wait interruption
+  restores the thread flag and rethrows the original exception, without cancelling
+  native work. Use start! to retain a handle for explicit later collection/cancel."
   ([request] (run! request {}))
-  ([request execution-options] @(start! request execution-options)))
+  ([request execution-options]
+   (let [handle (start! request execution-options)]
+     (try @handle
+          (catch InterruptedException error
+            (.interrupt (Thread/currentThread))
+            (throw error))))))
 
 (defn snapshot
   "Return compact process/progress facts and live elapsed-ms; final views freeze."

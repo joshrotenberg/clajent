@@ -4420,3 +4420,38 @@ Final JVM-BB27-export/arity/native-subset/accepted18-9 checks and synthetic desi
 pass unchanged. Diff-check/13local guide links pass. Local191-file library-only bundle/current
 bytes/CRC verified, apps/private/raw/cache/build excluded and primary artifacts untouched. Only
 explanatory docstring formatting after broad checks; no implementation/test changes afterward.
+
+
+## Synchronous runner caller interruption — October13,2026,23:27 Pacific
+
+Inspected supervisor termination/shared cleanup and common/native synchronous path; cleanup helper
+unchanged this chunk. Found core/run! bare deref clearing caller interrupt flag unlike managed waits.
+Added wait-only InterruptedException catch after start! returns: restore flag/rethrow exact original.
+Native claude/query! and codex/exec! inherit same behavior through existing native/core path; both
+arities/validation/request/receipt/result/model/error authorities unchanged. No cancellation/deadline/
+retry/restart/new invocation/worker/promise/registry/public export. Raw original promise deref retains
+runtime semantics. Sync wait interruption can leave native work running with no exposed recovery
+handle; callers needing collection/cancel retain start! handle, not repeat run!. No no-effects proof
+from a thrown wait exception. Compatibility decision: harden3existing supported operations,18/9fixed.
+
+Two new fixtures86assertions: injected exact exception/all6arities/one start and real synthetic4paths
+(common both providers/native both runners), interrupted caller flag, same pending original handle/
+child/stdin/no stop, later explicit root completion or explicit cancellation/identity/stopped child.
+Initial mock used nonexistent /fixture cwd, got input error (existing one-shot domain intact); changed
+only fixture to owned existing dir. Corrected redBB2/86 had10expected lost-flag failures; after fix
+focused JVM-BB2/86 pass zero failures/errors. Full results below; optional11/1091 retained, no shapes
+changed/redundant optional run. Native/public invocation and process cleanup behavior not widened.
+
+No paid native/Due/A-B/review/auth attempt. Independent review remains pending after earlier login
+failure, no automatic repeat/substitute. Packaging choices pending, checkpoint locally verified/not
+merge-ready/released. Primary/app/REPL/3of3trial/native history/evidence untouched. Next: independently
+probe supervising-worker cleanup interruption in a controlled synthetic helper if useful, or another
+concrete supported runner gap; do not infer a verified cleanup bug/fix from source inspection alone.
+
+Final full JVM-BB each666tests14598assertions exit0/zero failures-errors. Optional11/1091 unchanged
+prior scope/no schema changes, not rerun. Public export/arity/tier/inventory and source bundle checks
+recorded below. No implementation/test edits after broad checks.
+
+Final JVM-BB27-export/arity/native-subset/accepted18-9 inventory passes unchanged, diff-check and
+23local changed-guide links pass. Local192-file library-only reference bundle CRC/current bytes
+verified; excludes apps/private/raw/cache/build, primary artifacts untouched. No review/merge claim.
