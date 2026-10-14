@@ -3799,3 +3799,34 @@ Due caller policy read/direct work; no delegation/review/A-B/paid native/auth/hi
 REPL/trial actions. Independent review/packaging acceptance pending; locally verified/not merge-ready.
 Next: refresh dated PORTABILITY.md evidence/reproduction claims against current validation/native
 coverage ledger; no new OS/JDK/platform guarantee, environment install or paid baseline repeat.
+
+
+## Portability evidence reconciliation — October14,2026,03:58 Pacific
+
+Documentation-only audit of PORTABILITY against validation/native coverage and actual public
+inventory/source types/deps/tasks. Removed current-reading claims that only original three paid
+calls exist or actual RPC handshake remains unverified. Preserved dated initial one-shot/REPL/
+toolbox evidence and latest paid native harness16:08Z October13, distinct from failed Due review.
+Coverage summary now separates ordinary-root groups from four public common control counterparts
+and retains old BB Codex1/15 versus later1/16 harness scopes. No raw evidence/history read.
+
+Clarified shared API versus runtime class support, one-shot original promises versus opaque
+managed handles, actual toy peers versus native effects, caller/worker interruption and current
+callback text limits. JVM-only repeated-wait Process double/BB NIO import restrictions remain
+explicit, not relabeled as cross-runtime proof. README/release/portability identify intended17+
+minimum versus recorded21 JVM/macOS/BB1.13.225; Linux/Windows/other runtimes/fresh artifact consumers
+remain unverified. No minimum/runtime/version metadata change, environment install or stronger
+platform/schema/approval/descendant/accounting/persistence guarantee.
+
+Fresh JVM-BB scratch inventory27exports/exact arities/native subsets/accepted18supported9experimental,
+default-main/guarded both-provider plans/unchanged example reader forms pass; printed plans match.
+No source/test/dependency/arity/tier change, new tests or executed failures. Reused full677/15175
+frome76dfb3 and optional11/1091 prior descriptor scope; neither broad nor optional repeated.
+Changed-guide links/anchors/diff and194-file library-only bundle/current bytes/CRC checked;
+apps/private/raw/cache/build excluded, primary artifacts/runtime/REPL/trial untouched.
+
+Due policy read/direct caller; no delegation/review/A-B/paid CLI/auth/history/app/primary actions.
+Independent review/packaging acceptance pending; locally verified/not merge-ready.
+Next: prepare a local candidate review packet/checklist for supported lifecycle hardening and
+experimental exclusions, source/test provenance and remaining gates. No automatic Due retry
+without relevant external change/explicit decision, no claim that packet preparation is review.

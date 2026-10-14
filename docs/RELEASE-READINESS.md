@@ -66,8 +66,9 @@ short messages/class-name fallbacks remain exact. This is compatible supported-i
 hardening, not redaction or a blanket cap on all diagnostic messages/caller allocations.
 
 The local runtime evidence is macOS/Clojure1.12.5/JDK21/Babashka1.13.225. CLI native evidence records
-Claude2.1.296 and Codex0.162.0, not universal or newest-version compatibility. README's JDK17+
-requirement is not a tested multi-JDK/platform matrix. See [PORTABILITY.md](PORTABILITY.md) and
+Claude2.1.296 and Codex0.162.0, not universal or newest-version compatibility. README's intended
+JDK17+ minimum is unverified on17; recorded JVM checks use21, not a multi-JDK/platform matrix.
+See [PORTABILITY.md](PORTABILITY.md) and
 [NATIVE-COVERAGE.md](NATIVE-COVERAGE.md) for exact scope and gaps. Native acknowledgments, partial
 text, requested settings and empty accounting fields are not completion, grants or billing proof.
 

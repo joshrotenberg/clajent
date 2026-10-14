@@ -4,10 +4,14 @@ This is a map of bounded native evidence, not a promise that every parameter or 
 works. Default synthetic checks exercise the shared JVM/Babashka implementation.
 Detailed limits, exact IDs, dates and paid-group bounds are in [LIVE-TESTS.md](LIVE-TESTS.md).
 A receipt or requested setting alone is not a completed root or verified effect.
+The table is a summary of separately dated groups; the sections below preserve their
+original source/harness scopes. [PORTABILITY.md](PORTABILITY.md) records runtime evidence
+and gaps without treating fixture parity as native efficacy or a platform matrix.
 
 | Native behavior | JVM evidence | Babashka evidence | Remaining limit |
 | --- | --- | --- | --- |
-| Common managed opening/turn/result/snapshot/cleanup | Passed14:38Z Claude + Codex with common observation polling and turn snapshot | Passed13:54Z Claude + Codex, old diagnostic capture path | Basic roots only; no live common interrupt receipts, updated BB path remains separate |
+| Common ordinary roots: opening/turn/result/snapshot/cleanup | Passed14:38Z Claude + Codex with common observation polling and turn snapshot | Passed13:54Z Claude + Codex, old diagnostic capture path | Ordinary-root groups contain no interrupts; later public-control groups are separate evidence |
+| Public common interrupt receipt/root settlement/reuse | Codex15:53Z1/16 and Claude16:08Z1/16 | Codex15:30Z1/15 older harness and Claude15:40Z1/16 | Both providers/runtimes scoped; no tool/descendant/cause proof or relabeling older harness assertions |
 | Basic owned managed turns | Claude sequential + Codex marker passed03:10Z | Later provider control groups verify owned starts; basic group not separately repeated | Full parameter effects remain separate |
 | Claude close/resume token recall | Passed11:03Z | Passed03:35Z | Immediate toy recall; durability and broad persistence unverified |
 | Claude interrupt/settlement/reuse | Passed11:19Z | Passed03:40Z | No tool interruption or general mid-turn steering proof |

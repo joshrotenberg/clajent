@@ -28,7 +28,9 @@ public facades. [PUBLIC-API.md](docs/PUBLIC-API.md) is the canonical API and exa
 
 ## Start without provider activity
 
-Requirements: JDK17+ and Clojure CLI, or tested Babashka1.13.225. Synthetic tests also need Python3;
+The intended JVM minimum is JDK17+ with Clojure CLI; recorded JVM tests use JDK21.
+Babashka1.13.225 is the tested BB baseline. These are local macOS checks, not a verified
+multi-JDK/OS matrix; see [PORTABILITY.md](docs/PORTABILITY.md). Synthetic tests also need Python3;
 live calls need installed/authenticated `claude` or `codex`. No app/Electric dependency is needed.
 
 ```sh
