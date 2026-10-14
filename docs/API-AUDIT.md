@@ -203,3 +203,12 @@ Both arities/option validation/native projection/status authorities remain uncha
 only after start! returns the original handle. Raw handle/promise deref behavior is unchanged.
 Callers needing later collection/cancel retain start! handles; no retry/recovery API is implied.
 This is compatible hardening of3existing supported operations, not a new export/tier promotion.
+
+
+Shared host-cleanup hardening: an interrupted internal terminate! wait now attempts force/exit
+cleanup within the existing1000ms forced stage before rethrowing its first InterruptedException
+with the worker flag restored. Repeated interruptions do not reset that stage budget. Existing
+500ms normal grace/termination facts/legacy helper arities remain; failure to stop stays explicit.
+No public worker-interrupt API, native interrupt/cancel semantics, export or support-tier promotion.
+This is an internal resource-ownership fix, not a new guarantee of root/receipt settlement or
+complete descendant cleanup. Current caller wait interruption still leaves native work running.

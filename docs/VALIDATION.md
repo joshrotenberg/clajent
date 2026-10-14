@@ -3517,3 +3517,39 @@ recorded below. No implementation/test edits after broad checks.
 Final JVM-BB27-export/arity/native-subset/accepted18-9 inventory passes unchanged, diff-check and
 23local changed-guide links pass. Local192-file library-only reference bundle CRC/current bytes
 verified; excludes apps/private/raw/cache/build, primary artifacts untouched. No review/merge claim.
+
+
+## Interrupted host cleanup — October13,2026,23:58 Pacific
+
+Controlled disposable Python child ignoring SIGTERM reproduced prior internal terminate! behavior:
+pre-interrupted cleanup threw InterruptedException/flag false/direct child still alive. New two
+fixtures42assertions cover both helper arities/pre-interrupted and mid-grace interruption (fixture
+SIGTERM marker, no timing guess), assert stopped direct child before rethrow/flag true/bounded return
+and no graceful cleanup-complete claim. RedBB2/42 had12expected flag/live-child failures, no errors.
+Narrow fix retains first wait interruption, force-signals observed descendants/root, waits against
+a single forced-stage monotonic deadline, restores flag/rethrows after attempted cleanup. No
+new worker/retry/default/provider call/root-status rewrite/public control. Existing500ms normal
+grace/1000ms forced stage/termination map domains/helper1-2arity preserved. Stop may fail; syscall
+latency and arbitrary diagnostic callbacks are not hard wall-clock bounded by timed waits.
+
+Focused JVM-BB cleanup/process/session/runner checks each61tests1921assertions passed. A separate
+JVM synthetic Process double repeatedly threw the same interruption:72wait calls/1023ms, decreasing
+forced-stage remaining budgets, exact first exception rethrown/flag true/explicit did-not-exit
+diagnostic. It intentionally reported alive; this is deadline/exception evidence, not real-child
+termination proof. BB cannot proxy java.lang.Process in that exploratory probe (No matching clause);
+actual-child fixtures pass both runtimes. No portability or supervising-worker completion claim
+from the JVM double. Full-suite evidence recorded below. Optional11/1091 retains prior shape scope,
+no descriptor changes/no repeat. Compatibility: internal cleanup ownership hardening only, public
+27exports/18supported9experimental unchanged. No paid native/Due/A-B/review/auth/history/app/primary
+REPL/trial/artifact effects. Review and packaging acceptance pending; not merge-ready/released.
+
+Next bounded chunk: separately examine one-shot/owned-stdio supervisor settlement when the cleanup
+helper rethrows after stopping a child, before claiming worker-level completion/flag guarantees.
+Do not infer that user cancellation interrupts the supervisor or equals native provider interrupt.
+
+Final full JVM-BB each668tests14640assertions exit0/zero failures-errors. Optional11/1091
+unchanged/not rerun. Public27-export/exact-arity/native-subset/accepted18-9 inventory both pass;
+no implementation/test edits after broad checks. Guide links/diff/local bundle checked separately.
+
+Final11local changed-guide links/diff-check pass; local193-file library-only reference bundle
+CRC/current bytes verified, apps/private/raw/cache/build excluded and primary outputs untouched.

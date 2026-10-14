@@ -58,9 +58,26 @@
 (def ^:private observer-capacity 64)
 (def ^:private observer-drain-ms 100)
 
+(defn- cleanup-wait! [^Process process wait-ms interrupted stop-on-interrupt?]
+  ;; Repeated interrupts never restart the forced-wait budget.
+  (let [deadline (+ (System/nanoTime) (* wait-ms 1000000))]
+    (loop []
+      (let [remaining (- deadline (System/nanoTime))
+            outcome (if (pos? remaining)
+                      (try (.waitFor process remaining TimeUnit/NANOSECONDS)
+                           (catch InterruptedException error
+                             (compare-and-set! interrupted nil error)
+                             :interrupted))
+                      (not (.isAlive process)))]
+        (if (= :interrupted outcome)
+          (if stop-on-interrupt? false (recur))
+          outcome)))))
+
 (defn ^{:private false} terminate!
   "Internal cleanup helper. Retain the one-argument call used by older loaded
-  process workers when these shared helpers are refreshed in a persistent REPL."
+  process workers when these shared helpers are refreshed in a persistent REPL.
+  Interrupted cleanup escalates to bounded force/exit waiting before rethrowing
+  the first wait interruption with the caller flag restored; stopping may fail."
   ([process] (terminate! process (fn [_] nil)))
   ([^Process process diagnostic!]
     ;; Host normal termination is not native SIGINT or a protocol interrupt.
@@ -78,19 +95,24 @@
         (doseq [child descendants]
           (signal! (fn [^ProcessHandle p] (.destroy p)) child))
         (signal! (fn [^Process p] (.destroy p)) process)
-        (let [exited? (.waitFor process termination-grace-ms TimeUnit/MILLISECONDS)]
-          (doseq [^ProcessHandle child descendants]
-            (when (.isAlive child)
-              (signal! (fn [^ProcessHandle p] (.destroyForcibly p)) child)))
-          (when-not exited?
-            (signal! (fn [^Process p] (.destroyForcibly p)) process)
-            (when-not (.waitFor process forced-wait-ms TimeUnit/MILLISECONDS)
-              (diagnostic! {:kind :cleanup-error :message "Process did not exit after forced termination"})))
-          {:termination (cond exited? :exited-after-terminate
-                              (.isAlive process) :still-alive
-                              :else :forced)
-           :grace-ms termination-grace-ms
-           :descendants-observed (when descendants (count descendants))})))))
+        (let [interrupted (atom nil)]
+          (try
+            (let [exited? (cleanup-wait! process termination-grace-ms interrupted true)]
+              (doseq [^ProcessHandle child descendants]
+                (when (.isAlive child)
+                  (signal! (fn [^ProcessHandle p] (.destroyForcibly p)) child)))
+              (when-not exited?
+                (signal! (fn [^Process p] (.destroyForcibly p)) process)
+                (when-not (cleanup-wait! process forced-wait-ms interrupted false)
+                  (diagnostic! {:kind :cleanup-error :message "Process did not exit after forced termination"})))
+              (when-let [error @interrupted] (throw error))
+              {:termination (cond exited? :exited-after-terminate
+                                  (.isAlive process) :still-alive
+                                  :else :forced)
+               :grace-ms termination-grace-ms
+               :descendants-observed (when descendants (count descendants))})
+            (finally
+              (when @interrupted (.interrupt (Thread/currentThread))))))))))
 
 (defn- artifacts! [plan]
   (when (seq (:artifacts plan))
