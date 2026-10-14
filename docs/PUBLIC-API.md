@@ -131,6 +131,11 @@ be awaited independently; a preview, receipt or locally completed phase is not r
 Side observations are one consuming poll of bounded managed evidence, not a full wire/event journal.
 Close confirms stopped direct child, not every descendant. See [UNIFIED-SESSIONS.md](UNIFIED-SESSIONS.md).
 
+An interrupted internal supervisor closes transport admission and runs owned-child cleanup.
+It does not send a native interrupt or recreate the session. Inspect the snapshot/cleanup report;
+a transport cleanup failure is distinct from caller wait interruption and native root settlement.
+
+
 ## Optional contracts and advanced material
 
 `clajent.work` prepares/checks caller-owned work without automatically launching it. Text managed

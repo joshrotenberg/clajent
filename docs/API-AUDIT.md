@@ -219,3 +219,11 @@ or interruption of a bounded task drain. It preserves the worker flag at exit an
 repeat a task wait, change first close cause/native protocol settlement, or turn closure into
 root completion. No new worker/control/promise, export, arity, data shape or support-tier change.
 One-shot supervisors already settle in the controlled post-cleanup fault fixture; unchanged.
+
+
+Early owned-supervisor interruption now closes admission with the existing transport/cleanup
+failure, preserving any already recorded close cause, then uses the same owned-child cleanup
+and original closure promise. One worker-wide interrupt record also retains caught cleanup/fallback
+interruptions even if a timed wait consumed the flag. No native interrupt request/replacement
+session/public worker-control API/descriptor/export/tier change. Compatible exceptional resource
+ownership hardening; no new effective permissions or successful-root assertion.

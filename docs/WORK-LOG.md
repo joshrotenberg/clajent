@@ -4533,3 +4533,42 @@ rethrow and held-drain entry; interruption in earlier poll/cleanup fallback rema
 Public27-export/arity/native-subset/accepted18-9 inventory both pass,11local guide links/diff-check
 pass. Local194-file library-only bundle/current bytes/CRC verified; excludes apps/private/raw/cache/
 build and primary artifacts untouched. No independent review/integration/publication claim.
+
+
+## Early owned-supervisor interruption — October14,2026,01:01 Pacific
+
+Explicitly gated supervisor starts after both-provider synthetic public opening. Flag injected
+before its first closure poll exposed live child/no terminate! call/lost flag/worker exception/
+original done pending/close timeout; already-closed cases kept existing first local-close cause.
+Initial test-vars probe displayed20failures but returned0 because the scratch runner omitted
+aggregation/exit logic; not a passed check. Correct counted redBB1test60assertions20expected failures/
+0errors exit1. No native provider/model/task call or public worker interruption interface.
+
+Narrow fix: worker-wide interruption record/finally; early poll InterruptedException closes
+admission with existing {:kind :transport :reason :cleanup}, then runs same cleanup/drains/
+settlement. Existing close! atomic first-cause authority/no callback grant/message adoption unchanged.
+Catch concrete cleanup InterruptedException/current flag and fallback wait interruption before
+it can be lost, restore worker flag after settlement. Existing normal-grace/forced/fallback/drain
+budgets/one original supervisor/closure promise unchanged; no new retry/reopen/native interrupt/
+control/root/worker/default/supported export. Stopped direct child is not descendant/root proof.
+
+Two new tests82assertions: both providers with open versus already-closed admission, exactly1
+terminate! call/stopped child/original done/snapshot/repeated closure/first cause/no user turn;
+cleanup exception with consumed flag then actual live-child fallback cleanup/restored worker flag.
+Initial fallback probe5/156 had1failure from fixture naturally exiting when writer closed stdin.
+Added explicit hold_after_stdin toy setting to both synthetic peers, default frames/EOF unchanged,
+retained the live-before-fallback assertion. No production acceptance weakening. Final focusedBB
+5/156 passed; Python peers compile without cache writes. Other affected checks below.
+
+No shared data descriptor/native domain/tier/arity changes; optional11/1091 prior scope/not rerun.
+Due caller policy read/direct work, no delegation/runtime/review/A-B/auth/history/native CLI/app/
+primary REPL/trial effects; independent review and packaging acceptance pending/not merge-ready.
+Next bounded slice: controlled caller interruption during public session/close!'s explicit local
+cleanup wait. Its catch path was source-inspected, not a reproduced/fixed bug. Preserve current
+cleanup reports/native ownership/wait versus host/native cancellation; no paid baseline repeat.
+
+Affected focused JVM-BB each64tests1991assertions and final full each673tests14796assertions
+exit0/zero failures-errors; no implementation/test changes afterward. Optional11/1091 not rerun/
+prior descriptor scope. JVM-BB public27-export/exact-arity/native-subsets/accepted18-9 pass unchanged;
+24local changed-guide links/diff-check pass. Local194-file portable library bundle CRC/current
+bytes verified, apps/private/raw/cache/build excluded and primary outputs untouched.

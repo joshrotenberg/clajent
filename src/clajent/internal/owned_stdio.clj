@@ -185,20 +185,30 @@
     (process/daemon!
      "clajent-stdio-supervisor"
      (fn []
-       (loop [] (when-not (:closed? @state) (Thread/sleep 10) (recur)))
-       (let [diagnostics (atom [])
-             facts (try (process/terminate! child
-                                           (fn [item] (swap! diagnostics #(vec (take-last 16 (conj % item))))))
-                        (catch Throwable _
-                          (swap! diagnostics conj (error connection :transport :cleanup))
-                          (try (.destroyForcibly child) (.waitFor child 1000 TimeUnit/MILLISECONDS)
-                               (catch Throwable _))
-                          {:termination (if (.isAlive child) :still-alive :forced)}))]
-         ;; Cleanup can rethrow with the supervisor flag restored. Preserve that
-         ;; intent while bounded drains and closure settlement finish; each task
-         ;; is awaited once, without retrying or resetting its local wait.
-         (let [interrupted (atom (Thread/interrupted))]
+       (let [interrupted (atom false)]
+         (try
            (try
+             (loop [] (when-not (:closed? @state) (Thread/sleep 10) (recur)))
+             (catch InterruptedException _
+               (reset! interrupted true)
+               ;; An interrupted owner cannot leave admission open and its child
+               ;; unsupervised. This is transport cleanup, not native interrupt.
+               (close! connection (error connection :transport :cleanup))))
+           (let [diagnostics (atom [])
+                 facts (try (process/terminate! child
+                                               (fn [item] (swap! diagnostics #(vec (take-last 16 (conj % item))))))
+                            (catch Throwable cause
+                              ;; Preserve intent even if the fallback wait consumes it.
+                              (when (or (instance? InterruptedException cause)
+                                        (.isInterrupted (Thread/currentThread)))
+                                (reset! interrupted true))
+                              (swap! diagnostics conj (error connection :transport :cleanup))
+                              (try (.destroyForcibly child) (.waitFor child 1000 TimeUnit/MILLISECONDS)
+                                   (catch InterruptedException _ (reset! interrupted true))
+                                   (catch Throwable _))
+                              {:termination (if (.isAlive child) :still-alive :forced)}))]
+             ;; Each original drain is awaited once. No retry or new wait budget.
+             (when (Thread/interrupted) (reset! interrupted true))
              (doseq [task [out err writer]]
                (try (deref task 100 nil)
                     (catch InterruptedException _ (reset! interrupted true))))
@@ -206,7 +216,7 @@
                (swap! state assoc :phase :closed :alive? (.isAlive child)
                       :exit-code (when-not (.isAlive child) (.exitValue child))
                       :termination facts :diagnostics @diagnostics)
-               (deliver (:done connection) (dissoc @state :pending-writes)))
-             (finally
-               (when @interrupted (.interrupt (Thread/currentThread)))))))))
+               (deliver (:done connection) (dissoc @state :pending-writes))))
+           (finally
+             (when @interrupted (.interrupt (Thread/currentThread))))))))
     connection))

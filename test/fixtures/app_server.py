@@ -404,3 +404,8 @@ for line in sys.stdin:
         pass
     else:
         emit({"id": frame["id"], "error": {"code": -32601, "message": "Unknown method"}})
+
+# Opt-in disposable cleanup probe; default event/EOF behavior is unchanged.
+if config.get("hold_after_stdin", False):
+    while True:
+        time.sleep(0.01)

@@ -219,3 +219,8 @@ for line in sys.stdin:
             time.sleep(0.01)
     else:
         emit({"type": "fixture/echo", "input": frame})
+
+# Opt-in disposable cleanup probe; default event/EOF behavior is unchanged.
+if config.get("hold_after_stdin", False):
+    while True:
+        time.sleep(0.01)
