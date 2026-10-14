@@ -40,6 +40,9 @@
                         {:status :timeout :connection (connection-facts connection)}
                         {:status (if (false? (:alive? finished)) :closed :incomplete)
                          :connection (project-connection finished (:transport connection))})))
+    (catch InterruptedException _
+      (.interrupt (Thread/currentThread))
+      {:status :failed :error {:kind :transport :reason :cleanup}})
     (catch Throwable _ {:status :failed :error {:kind :transport :reason :cleanup}})))
 (defn- wait-for-thread! [operation wait-ms transport]
   (let [result (deref (:result operation) wait-ms ::timeout)]
@@ -104,6 +107,7 @@
 (defn close!
   "Close admission and wait with the handle's explicit cleanup budget. Repeatable.
   :closed confirms stopped direct child; timeout/incomplete/failed stays explicit.
+  Caller cleanup-wait interruption retains failed report/flag; cleanup continues.
   Does not interrupt a native turn or establish descendant termination."
   [handle]
   (owned-handle! handle)

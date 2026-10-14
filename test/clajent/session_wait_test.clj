@@ -2,6 +2,12 @@
   (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clajent.session :as session]
+            [clajent.session-test :as opening]
+            [clajent.internal.process :as process]
+            [clajent.internal.owned-stdio :as stdio]
+            [clajent.internal.claude-duplex :as claude]
+            [clajent.internal.codex-connection :as codex]
+            [clajent.codex-connection-test :as codex-peer]
             [clajent.session-structured-result-test :as structured]
             [clajent.session-result-test :as guards]
             [clajent.session-control-test :as controls]
@@ -89,3 +95,139 @@
         (is (= 1 (count (controls/controls provider cwd))))
         (is (= :closed (:status (session/close! h))))
         (is (false? (:alive? (:connection (session/snapshot h)))))))))
+
+
+(deftest interrupted-close-wait-preserves-failed-report-and-owned-cleanup
+  (doseq [provider [:claude :codex] pre-interrupted? [false true]]
+    (process-fixture/with-fixture [cwd {"hold_after_stdin" true}]
+      (let [req (opening/opening provider cwd)
+            captured (atom nil) opens (atom 0) cleanups (atom 0)
+            cleanup-entered (promise) release (promise) outcome (promise)
+            caller-ref (atom nil)
+            terminate process/terminate! claude-open claude/open! codex-open codex/open!
+            capture (fn [open opts]
+                      (swap! opens inc)
+                      (let [conn (open opts)] (reset! captured conn) conn))]
+        (.setExecutable (io/file (:binary req)) true)
+        (with-redefs [claude/open! #(capture claude-open %)
+                      codex/open! #(capture codex-open %)
+                      process/terminate!
+                      (fn [& args]
+                        (swap! cleanups inc)
+                        (deliver cleanup-entered {:worker-flag (.isInterrupted (Thread/currentThread))})
+                        (deref release 5000 nil)
+                        (apply terminate args))]
+          (let [opened (session/open! req 10000) h (:handle opened)
+                done (:done @captured)
+                caller (Thread. ^Runnable
+                                (fn []
+                                  (when pre-interrupted? (.interrupt (Thread/currentThread)))
+                                  (try
+                                    (let [report (session/close! h)]
+                                      (deliver outcome {:report report
+                                                        :flag (.isInterrupted (Thread/currentThread))}))
+                                    (catch Throwable error (deliver outcome {:unexpected-error error})))))]
+            (.setDaemon caller true)
+            (reset! caller-ref caller)
+            (try
+              (is (= :opened (:status opened)))
+              (process-fixture/wait-ready! cwd)
+              (.start caller)
+              (is (= {:worker-flag false} (deref cleanup-entered 2000 ::pending)))
+              (when-not pre-interrupted? (.interrupt caller))
+              (let [result (deref outcome 2000 ::pending)
+                    s (session/snapshot h)]
+                (.join caller 1000)
+                (is (not (.isAlive caller)))
+                (is (= {:status :failed :error {:kind :transport :reason :cleanup}} (:report result)))
+                (is (true? (:flag result)))
+                (is (identical? done (:done @captured)))
+                (is (not (realized? done)))
+                (is (true? (get-in s [:connection :closed?])))
+                (is (= :closing (get-in s [:connection :phase])))
+                (is (= :local-close (get-in s [:connection :close-error :reason])))
+                (is (process-fixture/fixture-alive? cwd))
+                (is (= 1 @opens @cleanups)))
+              (deliver release true)
+              (let [finished (deref done 5000 ::pending)
+                    closed (session/close! h)]
+                (is (= :closed (:phase finished)))
+                (is (false? (:alive? finished)))
+                (is (= :closed (:status closed)))
+                (is (= closed (session/close! h)))
+                (is (identical? done (:done @captured)))
+                (is (= 1 @opens @cleanups))
+                (is (false? (process-fixture/fixture-alive? cwd)))
+                (if (= :codex provider)
+                  (is (= ["initialize" "initialized" "thread/start"]
+                         (mapv #(get % "method") (codex-peer/seen cwd))))
+                  (is (not (.exists (io/file cwd "seen.jsonl"))))))
+              (finally
+                (deliver release true)
+                (when-let [thread @caller-ref]
+                  (.interrupt ^Thread thread)
+                  (.join ^Thread thread 1000))
+                (when @captured
+                  (stdio/close! @captured)
+                  (deref done 5000 nil)
+                  (when (.isAlive ^Process (:child @captured))
+                    (terminate (:child @captured))))))))))))
+
+(deftest interrupted-failed-opening-cleanup-preserves-setup-error-and-flag
+  (process-fixture/with-fixture [cwd {"mode" "init-error" "hold_after_stdin" true}]
+    (let [req (opening/opening :codex cwd)
+          captured (atom nil) opens (atom 0) cleanups (atom 0)
+          cleanup-entered (promise) release (promise) outcome (promise)
+          terminate process/terminate! native-open codex/open!
+          caller (Thread. ^Runnable
+                          (fn []
+                            (try
+                              (let [report (session/open! req 10000)]
+                                (deliver outcome {:report report :flag (.isInterrupted (Thread/currentThread))}))
+                              (catch Throwable error (deliver outcome {:unexpected-error error})))))]
+      (.setExecutable (io/file (:binary req)) true)
+      (.setDaemon caller true)
+      (with-redefs [codex/open! (fn [opts]
+                                 (swap! opens inc)
+                                 (let [conn (native-open opts)] (reset! captured conn) conn))
+                    process/terminate! (fn [& args]
+                                         (swap! cleanups inc)
+                                         (deliver cleanup-entered true)
+                                         (deref release 5000 nil)
+                                         (apply terminate args))]
+        (try
+          (.start caller)
+          (is (true? (deref cleanup-entered 2000 false)))
+          (.interrupt caller)
+          (let [result (deref outcome 2000 ::pending) report (:report result)
+                done (:done @captured)]
+            (.join caller 1000)
+            (is (not (.isAlive caller)))
+            (is (true? (:flag result)))
+            (is (= :failed (:status report)))
+            (is (= :initialize (:stage report)))
+            (is (= :rpc (get-in report [:error :kind])))
+            (is (= :initialize-error (get-in report [:error :reason])))
+            (is (integer? (get-in report [:error :rpc-code])))
+            (is (= {:status :failed :error {:kind :transport :reason :cleanup}} (:cleanup report)))
+            (is (not (contains? report :handle)))
+            (is (not (realized? done)))
+            (is (process-fixture/fixture-alive? cwd))
+            (is (= 1 @opens @cleanups))
+            (is (= ["initialize"] (mapv #(get % "method") (codex-peer/seen cwd))))
+            (deliver release true)
+            (let [finished (deref done 5000 ::pending)]
+              (is (= :closed (:phase finished)))
+              (is (false? (:alive? finished)))
+              (is (identical? done (:done @captured)))
+              (is (false? (process-fixture/fixture-alive? cwd)))
+              (is (= 1 @opens @cleanups))))
+          (finally
+            (deliver release true)
+            (.interrupt caller)
+            (.join caller 1000)
+            (when @captured
+              (stdio/close! @captured)
+              (deref (:done @captured) 5000 nil)
+              (when (.isAlive ^Process (:child @captured))
+                (terminate (:child @captured))))))))))

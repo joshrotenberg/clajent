@@ -20,7 +20,9 @@
 
 (defn close!
   "Close admission and await the stored cleanup budget; repeatable. :closed
-  confirms stopped direct child, not native interrupt or descendant termination."
+  confirms stopped direct child, not native interrupt or descendant termination.
+  Caller cleanup-wait interruption returns the existing failed cleanup report with
+  the caller flag restored; original owned cleanup continues independently."
   [handle] (managed/close! handle))
 
 (defn capabilities

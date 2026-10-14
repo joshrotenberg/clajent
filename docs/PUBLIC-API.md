@@ -129,7 +129,14 @@ Raw signals expose original provider promises, not universal start acknowledgmen
 context differs from Codex start acknowledgment. Interrupt receipt and matching root terminal must
 be awaited independently; a preview, receipt or locally completed phase is not root evidence.
 Side observations are one consuming poll of bounded managed evidence, not a full wire/event journal.
-Close confirms stopped direct child, not every descendant. See [UNIFIED-SESSIONS.md](UNIFIED-SESSIONS.md).
+A :closed cleanup report confirms a stopped direct child, not every descendant. Other reports
+do not. See [UNIFIED-SESSIONS.md](UNIFIED-SESSIONS.md).
+
+If the caller is interrupted while close! awaits cleanup, it retains the existing failed cleanup
+report and restores the caller's interrupt flag. Owned cleanup continues independently; retain
+the handle for explicit later snapshot/closure collection. This does not resend native control
+or recreate the session. Failed-opening cleanup waits use the same rule, without changing the
+original setup error or returning a failed opening handle.
 
 An interrupted internal supervisor closes transport admission and runs owned-child cleanup.
 It does not send a native interrupt or recreate the session. Inspect the snapshot/cleanup report;

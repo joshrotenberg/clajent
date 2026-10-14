@@ -227,3 +227,11 @@ and original closure promise. One worker-wide interrupt record also retains caug
 interruptions even if a timed wait consumed the flag. No native interrupt request/replacement
 session/public worker-control API/descriptor/export/tier change. Compatible exceptional resource
 ownership hardening; no new effective permissions or successful-root assertion.
+
+
+Supported close! caller cleanup-wait hardening: preserve the existing failed cleanup report and
+restore the caller's interrupt flag on InterruptedException. Admission is already closed; the
+original supervisor/child/done promise continues, with explicit later collection on the same
+handle. Shared failed-opening cleanup retains the outer setup error/no returned handle. This
+is compatible flag preservation, not throw conversion/native interrupt/automatic retry/reopen/
+worker/promise/export/tier/domain change. No blanket claim for every opening-stage wait.

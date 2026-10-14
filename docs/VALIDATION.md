@@ -3634,3 +3634,37 @@ exit0/zero failures-errors; no implementation/test changes afterward. Optional11
 prior descriptor scope. JVM-BB public27-export/exact-arity/native-subsets/accepted18-9 pass unchanged;
 24local changed-guide links/diff-check pass. Local194-file portable library bundle CRC/current
 bytes verified, apps/private/raw/cache/build excluded and primary outputs untouched.
+
+
+## Caller interruption during managed cleanup wait — October14,2026,01:30 Pacific
+
+Controlled actual original connection/done promise: both synthetic providers retain open
+child after stdin EOF, helper gate holds original supervisor cleanup, caller closes admission
+then waits on original done. Both already-interrupted and mid-wait caller variants returned
+the existing failed cleanup map but cleared caller flag. Counted redBB1test80assertions4expected
+flag failures/0errors exit1; other76assertions already passed. Worker flag false/one opening/one
+cleanup/first local-close/pending original done/live child preserved; no public replacement wait
+promise or registry. Three-line InterruptedException catch restores caller flag/returns same
+{:status :failed :error {:kind :transport :reason :cleanup}}, broader failure catch unchanged.
+It does not rethrow like await-turn/control/structured; old cleanup result authority is retained.
+
+Two new tests99assertions: four real public close cases/return-map/flag/original promise identity/
+admission closed-cleanup pending/worker unaffected/exact one open-cleanup/no user turn; release
+original worker then same-handle explicit closure collection/stopped child/repeatable result.
+Additional rejected Codex initialization then interrupted cleanup retains original RPC reason/
+code/stage/no public handle, pending/live before release and original done/stopped child after.
+FocusedBB3/159 then4/178 green, affected runtime evidence below; no executed green-test failures.
+No native domain/error/report shape/default/retry/turn/control/worker change; same fixed arities/
+27exports/18supported9experimental. Shared failed-open helper only guarantees interrupted cleanup
+wait flag preservation, not every opener stage. Optional11/1091 prior descriptor scope/not rerun.
+
+Due policy read/direct caller, no model delegation/review/A-B/paid native/auth/history/app/primary
+REPL/trial actions. Independent review and packaging acceptance pending/not merge-ready.
+Next: inspect/probe caller interruption during Codex common opening initialization/thread waits,
+synthetic only, before making a universal opening flag claim. No baseline paid repeat.
+
+Affected focused JVM-BB each26tests737assertions, final full each675tests14895assertions exit0/
+zero failures-errors. No implementation/test changes after full checks. Optional11/1091 prior
+descriptor scope/not rerun. JVM-BB27exports/exact arities/native subsets/accepted18-9 pass unchanged;
+24local changed-guide links/diff-check pass. Local194-file library-only source bundle CRC/current
+bytes verified, apps/private/raw/cache/build excluded, primary outputs untouched.
