@@ -3,6 +3,8 @@
 Clajent means the frontend and backend. The root portable Clojure/Babashka library
 and `apps/dashboard` Electric app are one project. Use public library APIs from
 the app; keep Electric/JVM server dependencies out of the portable library.
+Product direction, including Clajent as the intended Custode successor and
+one-off outcome work, is recorded in `docs/PRODUCT.md`.
 
 The primary checkout runs `main`. Develop in an assigned worktree; inspect its
 branch and status before edits. Coordinate merges and restarts with the session

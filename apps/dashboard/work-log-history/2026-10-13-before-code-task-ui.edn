@@ -1,0 +1,81 @@
+{:updated-at "2026-10-13T18:40:36.794270Z",
+ :trial-state-sha256
+ "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
+ :checkpoint-policy
+ "Keep :current compact and replace it at each verified stopping point. Before replacement, retain the previous checkpoint as a dated EDN file under work-log-history/. Read historical details only when needed. Record checks actually run and unknowns honestly; do not append whole transcripts or raw traces to the current checkpoint.",
+ :project-root
+ "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent/apps/dashboard",
+ :product-direction
+ {:status :product-direction-not-implemented,
+  :source "docs/PRODUCT.md (repository root)",
+  :role
+  "Clajent frontend/backend is the intended Custode successor for now.",
+  :one-offs
+  "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
+  :sequence
+  "Code-work sequence fixture-verified; serialized runtime/UI next. Reuse execution/state/artifacts for later one-offs; no new live trial or Custode migration triggered."},
+ :purpose
+ "Clajent frontend and backend in one repository; use public portable library APIs.",
+ :authorizations
+ {:claude-transmission
+  {:authorized? true,
+   :user-statement "I can authorize all sending to Claude",
+   :scope
+   "Task-related prompts, code and project evidence needed for authorized Claude delegation; use Due under the standing policy. Do not ask again solely to transmit such material.",
+   :boundary
+   "This transmission authorization does not reset the exhausted product trial, enable its schedule, replay a failed/unknown turn or authorize unrelated disclosures."},
+  :repository-workflow
+  {:scope
+   "User explicitly authorized coordinating with the Clajent session, colocating frontend/backend, worktree development, verified merges and idle restarts.",
+   :boundary
+   "Does not reset or replay the exhausted document trial. Code-task live calls need their own bounded scope and native permissions once implemented."}},
+ :development-root
+ "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-worktrees/dashboard",
+ :references
+ {:candidate-guide "CODE-WORK.md",
+  :product-direction "../../docs/PRODUCT.md",
+  :candidate-source "src/lab/code_candidate.clj",
+  :previous-details
+  "work-log-history/2026-10-13-before-colocation.edn",
+  :guide "OPERATOR-GUIDE.md",
+  :current-evidence "/private/tmp/clajent-code-work-20261013",
+  :due-review
+  "https://github.com/joshrotenberg/due/issues/34#issuecomment-6152590309",
+  :code-work-source "src/lab/code_work.clj",
+  :library-worktree
+  "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-worktrees/library",
+  :migration-evidence "/private/tmp/clajent-colocation-20261013",
+  :running-source
+  "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent",
+  :plan "plans/self-development.edn",
+  :implementation "DEMO.md"},
+ :cadence
+ {:minutes 15,
+  :report [:done :next :decisions :blockers :snippet-or-screenshot]},
+ :current
+ {:done
+  ["Added synchronous lab.code-work coordinator: fresh worker through public Clajent starter, actual candidate capture/retention, caller checks, opposite-provider review, locally validated exact base/tree/commit, then explicit decision."
+   "Persisted stage/call intent and private raw results. Default live starter requires explicit live authorization; fixture starters are marked :injected. One worker and one review maximum; no automatic retry/scheduler/merge."
+   "Explicit acceptance rechecks evidence and the clean pinned target, then creates a local accepted ref without moving HEAD. Rejection preserves artifacts. Uncertain Git/save outcomes record the intended ref and cannot replay."
+   "Due review identified exceptional wait/cancel ownership loss. Fixed handle retention/interrupted outcome; fake throwing-wait regression verifies retained ownership and blocked acceptance. UI/runtime still pending."],
+  :checks
+  ["bb dashboard:test: 98 tests / 601 assertions, zero failures/errors; /private/tmp/clajent-code-work-final2.log."
+   "Fake-provider sequences validate both provider orders, actual disposable Git edits/checks, explicit acceptance/rejection, worker/check/scope/review failures, stale/dirty target, stop/restart, exceptional wait and post-ref-write save failure. Public invocation plans validated without provider execution."
+   "Earlier flow suite passed 96/591 before ownership regressions. New fixture and cleanup-branch delimiter errors repaired before assertions. No second provider review of post-review corrections."
+   "Due Claude review: succeeded/exit 0, independently schema-valid, complete trace/zero drops. Sanitized findings: https://github.com/joshrotenberg/due/issues/34#issuecomment-6152590309. No repeat A/B after immediately preceding #40 comparison."
+   "Main clean and original trial hash unchanged. No product calls, UI build, runtime restart or main integration; portable library untouched."],
+  :next
+  "Connect lab.code-work to a serialized server runtime and Electric task/status/diff/check/review controls. Keep one owned work item active, keep its handle reachable until settled, and never offer retries for interrupted/unknown outcomes. Use separate code-work state/run directories outside source checkouts; preserve original paused 3/3 document trial exactly. UI uses fixed repository, server-resolved base and named checks/areas, not arbitrary client argv/evidence. Rehearse submission, duplicate prevention, review, accept/reject and reload with injected providers and clearly marked fixture data on an isolated candidate server/state/port. Default live execution stays disabled; show one-worker/one-review and deadline scope before any later bounded live submission. Acceptance creates a local ref only; manual verified idle integration remains separate. Read CODE-WORK.md, code_work.clj and relevant backend/Electric source. Do not repeat completed helper experiments or wait for managed structured library work.",
+  :decisions
+  ["Straight app-owned sequence, not a new workflow engine. The future server caller owns serialized admission, the handle atom and shutdown. Unknown ownership must block later admission."
+   "Worker: ten-minute limit; review: five-minute limit and 64 KiB full-diff prompt budget. Actual native permissions and live task outcome remain unverified."
+   "Acceptance is a recorded candidate ref, not integration or a running-version change. Manual merge/restart must recheck target state at an idle boundary."
+   "The visible UI slice is next. Use injected fixtures first; heartbeat does not authorize live product calls or old trial replay."],
+  :blockers []},
+ :version 1,
+ :last-interval
+ {:status :code-work-sequence-fixture-verified,
+  :product-calls 0,
+  :live-self-development :not-yet-implemented},
+ :archive-root
+ "/Users/joshrotenberg/Documents/Codex/2026-10-12/cljs-demos/electric"}

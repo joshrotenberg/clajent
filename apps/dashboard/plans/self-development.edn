@@ -1,5 +1,20 @@
 {:execution-authority
  "Deterministic migration and implementation can proceed within the user's development scope. New live product code work needs a separate bounded execution decision once the path is concrete and reviewable. Task-related Claude delegation through Due is already authorized. Preserve the original trial's exhausted accounting.",
+ :restart-review
+ {:status :isolated-readiness-verified,
+  :source "apps/dashboard/FIRST-LIVE-CODE-TASK.md",
+  :live-authorized? false,
+  :proposed-worker :codex,
+  :proposed-reviewer :claude},
+ :product-direction
+ {:status :product-direction-not-implemented,
+  :source "docs/PRODUCT.md (repository root)",
+  :role
+  "Clajent frontend/backend is the intended Custode successor for now.",
+  :one-offs
+  "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
+  :sequence
+  "Runtime/UI fixture path exists; fresh production catalog and disabled runtime verified. Main integration and separate first live-task decision remain. Later one-offs reuse the outcome/evidence path."},
  :purpose
  "Use the Electric dashboard to develop its own frontend and the Clajent library, starting with one reviewable code change at a time.",
  :layout
@@ -57,7 +72,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Implement one deterministic code-work path. Current checkpoint in work-log.edn.",
+ "Fresh production check catalog and isolated disabled paired runtime verified for de7401d. Next: serialized main integration and observed disabled runtime, then explicit bounded live-task decision. Current checkpoint remains authoritative.",
  :review
  {:via :due,
   :provider :claude,
@@ -99,13 +114,15 @@
    "Changes after checks or review invalidate prior evidence. Acceptance rechecks candidate/base hashes and clean target state; it must not overwrite newer work.",
    :fixture-first
    "Deterministically rehearse success, failed check, disallowed changed path, stale base, interruption and rejection without live providers. A separate checkout is not itself a security sandbox.",
+   :implemented-slice
+   "Candidate capture, retention, production caller checks, public one-shot worker/opposite review, validated identity, serialized runtime and task/status/diff/check/review/accept/reject UI exist. Both provider orders fixture-verified; selected production catalog and disabled paired runtime verified. Main integration and live product execution still pending.",
    :integration
    "Acceptance pins the candidate and base revisions, rechecks current target state and rejects stale/dirty/conflicting application rather than overwriting work. Retain rejected or failed candidates. Define the exact accept operation before implementing its button.",
    :verification
    "After the worker has stopped, caller runs the named checks in its candidate checkout under the task's declared permissions. Record actual command, exit status and bounded output against the exact base/candidate/diff hash. Worker-reported checks are advisory. Validate all actual changed, untracked and deleted paths; reject out-of-scope changes.",
    :review
    "Status plus a bounded log tail is sufficient initially. Show the exact candidate diff, caller-run checks and other-provider findings. Request changes can be a new explicitly scoped task using the prior candidate and review; no live-session steering is required.",
-   :status :not-started,
+   :status :in-progress,
    :id :one-code-work-item,
    :environment
    "Define the worker's inherited environment, native tool/command permissions and network access explicitly. No push/deploy capability is needed for the first loop. A checkout or observed diff is not an OS sandbox.",

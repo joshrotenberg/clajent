@@ -36,7 +36,8 @@ Build/test namespaces do not start providers. Root library tests use synthetic C
    recovery. Do not reload lifecycle namespaces under active provider handles.
 
 No automated self-upgrade or restart service is needed initially. The next app
-milestone is a single code task in its own checkout with caller-run checks,
-exact-diff review, and explicit acceptance. See
-`apps/dashboard/plans/self-development.edn`. That path is still to be implemented;
-colocation alone does not mean Clajent can develop itself through the UI.
+milestone is a single live code task in its own checkout with caller-run checks,
+exact-diff review, and explicit acceptance. The `#/code` path is implemented and
+rehearsed with synthetic agents; live self-development remains unverified. See
+`apps/dashboard/CODE-WORK.md` and `apps/dashboard/plans/self-development.edn`.
+The main runtime may lag the development branch until its next coordinated merge.
