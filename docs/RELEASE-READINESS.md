@@ -1,9 +1,10 @@
 # Clajent release direction and readiness
 
 Status: pre-release planning, not a release announcement or permission to publish.
-The user intends a release after a few more rounds. The30-minute cadence is active and core features/
-hardening are authorized. App development has resumed on its separate assigned cadence/worktree.
-Library cadence does not edit/integrate/restart the app. Tags, visibility changes, uploads and
+The user intends a library release and now selected the full BB/Clajent headless product. The
+meta-managed30-minute cadence advances the environment and relevant library work. The frontend is
+paused; product work is separate in explicitly authorized work/agent-environment. No app integration/
+restart occurs here. See [AGENT-ENVIRONMENT.md](AGENT-ENVIRONMENT.md) for the latest track. Tags, visibility changes, uploads and
 publication remain unauthorized.
 
 ## Direction
@@ -43,8 +44,8 @@ unfinished. No generic JSONSchema validation, durable session recovery or descen
 claim should appear in release material without corresponding implementation and evidence.
 
 App code and private state remain preserved; dashboard-code-work89ade79 and readinessde7401d
-belong to the separate app/integration chat. Development there has resumed; initial new live task
-decision/prerequisites remain separate. The app is not part of the portable library artifact or a
+belong to the separate app/integration chat. The frontend is now paused under the accepted portfolio; saved code/evidence and initial live-task
+prerequisites remain separate. The app is not part of the portable library artifact or a
 release dependency. No app action is performed by this library cadence.
 
 ## Current evidence and missing infrastructure

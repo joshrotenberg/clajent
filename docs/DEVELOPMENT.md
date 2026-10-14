@@ -7,19 +7,18 @@ point at the primary checkout. Existing ignored evidence stays where it was.
 
 ## Current focus
 
-User direction: continue portable-library core features, hardening and release readiness on the
-resumed30-minute cadence. This supersedes the prior pause and core feature hold. Use PUBLIC-API.md
-and examples/clajent/public_api.clj as the entry point; preserve the accepted18-supported/9-experimental
-boundary and review compatibility effects of changes. App development resumed on its own30-minute
-cadence in the dashboard worktree/original integration chat; saved readiness checkpointde7401d.
-No app edits/merge/restart from the library cadence, and no resumed3/3 trial.
+Latest human portfolio direction: build the full BB/Clajent headless agent tool environment on
+this chat's meta-managed30-minute cadence. Clojure is the accepted product language. Library work
+continues in its assigned worktree; product work is expressly authorized under primary ignored
+work/agent-environment with a local-only repository. Primary/main integration/runtime remain
+coordinator-owned. The frontend is paused; do not edit/build/restart it from this track.
+See docs/AGENT-ENVIRONMENT.md and the product's PRODUCT/BACKLOG/VALIDATION/progress record.
 
-Release preparation follows docs/RELEASE-READINESS.md. The support boundary is accepted;
-docs/PACKAGING.md proposes license/coordinates/version/build choices that await owner acceptance.
-Continue independent useful core work while those choices are pending. No tagging/publication or
-repository visibility changes. Use only the assigned library worktree and separate test processes;
-primary runtime/REPL and serialized integration remain coordinator-owned. App commands below are
-reference material, not permission to launch or restart it.
+Preserve the accepted18-supported/9-experimental library boundary and native ownership/evidence
+contracts. Use public APIs from the product. Library review and PACKAGING proposals remain pending;
+no tags/publication/visibility changes. Independent local product packaging can be provisional;
+those release choices do not block useful product work. Preserve the exhausted original3/3 trial,
+primary artifacts/REPL and other projects. Meta owns cadence changes; do not restore an older prompt.
 
 ## Checks
 

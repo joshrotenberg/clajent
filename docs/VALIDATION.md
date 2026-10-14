@@ -4024,3 +4024,32 @@ trial activity. App/cadence ownership separate, primary artifacts untouched/excl
 raw/cache/build. Old review packet85ace09 excludes new UTF-8 source; review/packaging acceptance
 pending/not merge-ready/source ZIP not consumable JAR. Next: pin refreshed exact UTF-8/lifecycle
 review candidate and scoped provenance; preparation isn't independent review/no automatic Due retry.
+
+
+## Portfolio adoption and P001 environment — October14,2026,11:38 Pacific
+
+Verified actual human direction in Agent Lisp meta: full BB/Clajent product; Clojure accepted,
+frontend/Squero/Due development paused, meta owns cadence/rollups. Read accepted portfolio and shared
+Page sequence3 findings build/evolve/transfer design; no Page edits. Preserve latest existing active
+30-minute product prompt/no schedule mutation/restore.2PM Pacific portfolio review not automatic stop.
+
+Created expressly authorized primary ignored work/agent-environment, local-only product-work Git
+(no remote); primary/main tracked state still clean/untouched, dashboard/REPL/trial preserved.
+Product checkpoint3f6377227da24f76cfecfe95d092ebd17efafcbe/treefc613ae013a90f393f8244f90205be8909fa6610;
+62source hashes verified. Library src/deps vendored45files exact33cf572 pin/hashes, not working-tree
+following or license adoption. Bootstrap/discover/plan/run/inspect, EDN members, ordinary task code,
+mechanical summary/deterministic fake agent through supported Clajent core APIs, retained unique
+plans/results/checks/local acceptance/review-not-performed, unfinished/corrupt records unknown.
+No workflows/external cancellation/resident service/real-model adapter/transfer proof claimed.
+
+Initial API JVM-BB6/74 pass; generated CLI failed absolute BB paths before task execution. First
+relative fix failed macOS parent alias:7/89,13failures1error; canonical endpoint-relative generation
+fixed it, no effect assertions removed. Final product JVM-BB7/94 pass plus independent generated
+CLI demo bootstrap/discover/plan/mechanical+synthetic runs/inspect same report, rejected CLI retains
+completed execution with rejected local checks/exit1. Clojure1.12.5/JDK21/macOS/BB1.13.226 current;
+not broader/minimum platform proof. Runtime/test source unchanged afterward; source62 hashes match.
+Product source/verification/progress docs retained; license/publication/review pending. No Due/
+model worker/A-B/native paid/history/auth activity; old library689/15761/final-focused3/294 and
+optional11/1102 evidence reused by exact prior scope, no redundant suites. Curated library bundle
+remains library-only/excludes product/local state, primary outputs untouched. Next P002 fixed corpus/
+behavior acceptance and deterministic Python report build, then evolution/transfer per shared design.
