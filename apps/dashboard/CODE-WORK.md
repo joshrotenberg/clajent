@@ -169,3 +169,11 @@ Verified: deterministic provider sequences, actual disposable Git changes/checks
 admission/recovery guards, and browser submission/acceptance/reload with synthetic
 agents. Live native permissions and a real self-development task remain unverified.
 The old paused/exhausted document trial stays independent.
+
+
+## Resumed development and first live readiness
+
+App work resumed October13,2026. [FIRST-LIVE-CODE-TASK.md](FIRST-LIVE-CODE-TASK.md) records the
+reviewed preparation gates, actual restricted/host test outcomes, a small stage-duration task proposal,
+and useful gen_agent/ensemble patterns. It does not enable the proposed trial or restart main.
+Each30-minute interval reports done/next/blockers/decisions plus a code or screenshot snippet.

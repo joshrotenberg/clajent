@@ -1,4 +1,4 @@
-{:updated-at "2026-10-13T19:04:53.431115Z",
+{:updated-at "2026-10-14T03:40:57.428124Z",
  :trial-state-sha256
  "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
  :checkpoint-policy
@@ -28,12 +28,18 @@
   {:scope
    "User explicitly authorized coordinating with the Clajent session, colocating frontend/backend, worktree development, verified merges and idle restarts.",
    :boundary
-   "Does not reset or replay the exhausted document trial. Code-task live calls need their own bounded scope and native permissions once implemented."}},
+   "Does not reset or replay the exhausted document trial. Code-task live calls need their own bounded scope and native permissions once implemented."},
+  :app-restart
+  {:scope
+   "User resumed app development from the saved dashboard branch and requested first-live readiness review, keeping core cadence active.",
+   :boundary
+   "This authorizes preparation/development, not the proposed live task, primary merge/restart, old trial replay or publication."}},
  :development-root
  "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-worktrees/dashboard",
  :references
  {:candidate-guide "CODE-WORK.md",
   :product-direction "../../docs/PRODUCT.md",
+  :first-live-readiness "FIRST-LIVE-CODE-TASK.md",
   :candidate-source "src/lab/code_candidate.clj",
   :previous-details
   "work-log-history/2026-10-13-before-colocation.edn",
@@ -54,33 +60,33 @@
   :screenshot
   "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-code-work-fixture.jpg"},
  :cadence
- {:minutes 15,
-  :report [:done :next :decisions :blockers :snippet-or-screenshot]},
+ {:minutes 30,
+  :report [:done :next :blockers :decisions :snippet-or-screenshot]},
  :current
  {:done
-  ["Added #/code task form and result page: fixed area/provider selection, actual diff, caller check logs, matching review and explicit accept/reject. Project notes remain separate from code-task instructions."
-   "Added serialized server runtime with fixed repository, server-resolved base/catalog, persisted submission identity, duplicate suppression and retained handle ownership. Separate code-work home; live execution disabled by default."
-   "Due review found lost recovery identity, premature unvalidated review display and duplicate decision/draft effects. Corrected and regression-tested. Unknown/interrupted outcomes still require inspection; no reset/replay."
-   "Browser exercised both synthetic provider orders in a disposable repository with real Git/checks: first accepted, second rejected. Accepted result survived page reload and server restart; rejection survived reload. Fixture server stopped at idle; artifacts retained."],
+  ["Resumed saved dashboard-code-work89ade79; inspected complete candidate/check/review/decision implementation and native request plans without starting providers."
+   "Recorded pre-live gates and a small proposed stage-duration task in FIRST-LIVE-CODE-TASK.md; paired build/selected runtime/provider access/new trial still pending."
+   "Read committed gen_agent pipeline/checkpointer/workspace references and archived ensemble README. Map concepts to current app ownership; no dependency or generic engine selected."],
   :checks
-  ["Initial full bb dashboard:test passed 102 tests / 633 assertions. Final focused code runtime/work tests after review corrections passed 15 tests / 128 assertions; /private/tmp/clajent-code-ui-regression-canonical.log."
-   "Paired Electric build after source corrections passed: 167 files, 3 compiled, zero warnings. /private/tmp/clajent-code-ui-reviewed-build.log. git diff --check clean."
-   "Additional root JVM synthetic suite passed 617 tests / 12794 assertions; no library edits. Focused command initially lacked test classpath; corrected. New recovery assertion initially used noncanonical macOS tmp path; corrected before final pass."
-   "Real browser form submission, role selection, diff/check-log display, accept/reject and reload verified with injected starters. Source HEAD stayed pinned/clean; exactly one accepted ref for two retained runs. No live product-provider calls."
-   "Due Claude medium review succeeded, independently schema-valid, complete trace/zero drops. Three application findings fixed; no second provider review of corrections. Sanitized evidence at https://github.com/joshrotenberg/due/issues/34#issuecomment-6153008222. Recent A/B #40 not repeated."
-   "Main remains clean at ba5f3e0; original paused/exhausted document state SHA unchanged. Main runtime not restarted or merged."],
+  ["App JVM deterministic suite in restricted sandbox:103tests591assertions,14failures14errors/exit1. ProcessHandle.descendants denied by macOS; downstream check/review assertions failed."
+   "Same suite with approved host process-enumeration context:103tests647assertions, zero failures/errors/exit0. No code changes, provider calls, auth read/change, app server/build/browser/primary REPL activity."
+   "Source status initially clean dashboard-code-work89ade79; primary mainba5f3e0 and library281c7cc independently unchanged. Docs/EDN/link/diff checks recorded after edit."],
   :next
-  "Coordinate with library session, then integrate the verified dashboard code-work milestones into main at an idle boundary, build/restart with live code work still disabled, and confirm #/code plus unchanged paused 3/3 document trial. Do not overwrite the library worktree or require unfinished managed APIs. Main is ba5f3e0; dashboard branch owns candidate/check/sequence/runtime/UI commits. Review CODE-WORK.md and relevant source. Once integrated, choose a concrete small self-development task and record a separate bounded live trial scope/provider order/native permissions and expected checks before any provider execution. This heartbeat alone does not authorize live calls. No repeated fixture experiments or new workflow machinery needed. Acceptance is only a local ref; manual integration/restart remains separate.",
+  "Verify selected paired build and disabled-mode #/code runtime in an isolated state context or coordinate idle integration with primary owner. Confirm host check-runner and both provider prerequisites without repeating failed review blindly. Then present exact first task/provider order/new2-call trial for a decision; do not enable live execution automatically. Core library cadence continues separately.",
   :decisions
-  ["Task UI uses a fixed server repository and two named areas. Browser cannot supply base, argv, paths or evidence. At most one worker and one opposite-provider review per submitted task."
-   "Separate code-work storage, one current UI result, all older run directories retained. Interrupted/unknown work blocks new admission until manual inspection; no automatic retry."
-   "No main integration this slice. Live calls remain disabled; fixture success does not verify native provider permissions or prove real self-development."
-   "Keep public one-shot Clajent APIs; library managed structured-contract work stays independently owned. Datomic remains optional and unchanged."],
-  :blockers []},
+  ["Reuse existing one-shot public Clajent worker/check/review path; managed structured work does not gate app."
+   "First task proposal: show recorded stage duration, preserving zero versus unknown; no accounting inference or runtime enablement."
+   "Keep explicit caller checks/review/decision and retained failures. Worktrees/native policies are not equivalent sandboxes."
+   "Pipeline/checkpointer/workspace/logical coordinator patterns are good targets. Pools/fan-out/debate/consensus follow need, not a prerequisite."],
+  :blockers
+  ["Selected main/runtime paired build and disabled UI not reverified; current primary remains prior baseline."
+   "Actual app-host Claude/Codex access/native permissions not established. Recent restricted Due Claude review reported Not logged in; no cause/login fix inferred."
+   "Fresh-checkout actual test/build catalog must be verified before live use; sandbox process enumeration unavailable under current check-runner contract."]},
  :version 1,
  :last-interval
- {:status :code-task-ui-fixture-verified,
+ {:status :pre-live-readiness-reviewed,
   :product-calls 0,
+  :app-work-resumed? true,
   :live-self-development :not-yet-verified,
   :main-integrated? false},
  :archive-root

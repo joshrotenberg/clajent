@@ -1,5 +1,11 @@
 {:execution-authority
  "Deterministic migration and implementation can proceed within the user's development scope. New live product code work needs a separate bounded execution decision once the path is concrete and reviewable. Task-related Claude delegation through Due is already authorized. Preserve the original trial's exhausted accounting.",
+ :restart-review
+ {:status :prepared,
+  :source "apps/dashboard/FIRST-LIVE-CODE-TASK.md",
+  :live-authorized? false,
+  :proposed-worker :codex,
+  :proposed-reviewer :claude},
  :product-direction
  {:status :product-direction-not-implemented,
   :source "docs/PRODUCT.md (repository root)",
@@ -66,7 +72,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Worker/check/review/explicit acceptance sequence verified with injected providers. Serialized server admission and Electric task/result UI next; see work-log.edn.",
+ "App restarted for pre-live review; FIRST-LIVE-CODE-TASK.md records deployment/check/provider/trial gates and stage-duration task proposal. Code UI/runtime already fixture verified; no live task or primary integration executed.",
  :review
  {:via :due,
   :provider :claude,
