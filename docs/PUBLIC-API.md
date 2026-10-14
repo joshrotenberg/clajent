@@ -89,6 +89,11 @@ provider-root success, not accepted work. JSON null is present `:data nil`; miss
 A returned session ID supports explicit same-provider continuation via a new invocation; it is not
 an active handle or a durable recovery guarantee. One-shot callbacks use the bounded observer
 described below; result delivery does not establish that caller callback code has finished.
+Current stdout-frame and Codex answer-file UTF-8 readers replace malformed byte sequences.
+Exact text means the decoded string, not original-byte preservation or strict encoding validation;
+Where JSON parsing is requested, it follows decoding. See the
+[decoding audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit).
+This does not relabel any prior native run as malformed or change input admission.
 
 ## One-shot callbacks and event loss
 

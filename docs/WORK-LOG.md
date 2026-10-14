@@ -4800,3 +4800,38 @@ Prior Due281c7cc review failed pre-review, no new answer/provider availability/b
 no retry/substitute/publication. Independent review/packaging acceptance still pending/not merge-ready.
 Next: audit one-shot stdout/last-message UTF-8 decoding and exact-string/byte-limit error authority
 from source and existing fixtures before any probe/change; no assumed defect or paid baseline repeat.
+
+
+## UTF-8 decoding and byte-cap audit — October14,2026,05:00 Pacific
+
+Source audit: stdout jsonl/frame-reader and Codex artifact/read-utf8! both use String(bytes,UTF_8)
+after bounded accumulation; owned stdio shares frame-reader. Existing fixtures cover valid Unicode,
+frame endings/buffer boundaries/exact byte caps/oversize/growth/symlink behavior, not malformed bytes.
+No production change or strict encoding promise inferred from byte limits/strict JSON syntax.
+
+Fresh JVM-BB in-memory scratch probe outputs match: lone continuation80, truncatedC2, overlongC0AF,
+surrogateEDA080, out-of-rangeF4908080 replacement units and valid literalEFBFBD (U+FFFD). Six cases
+at frame EOF/LF/CR/CRLF and answer EOF; under limit1, malformed80plus78 still fails output-limit/
+limit1/observed2 before decoding. Invented in-memory Claude terminal/Codex answer evidence with
+41 80 42 can project completed A-U+FFFD-B, not actual owned provider/model/completion evidence.
+No real child/CLI/filesystem artifact/provider-history/auth read, no malformed-native-run or
+historical unexplained Codex failure cause/fix claim. Valid literal replacement char means a
+post-decode U+FFFD detector would reject valid text and cannot restore original bytes.
+
+Public/extended/release docs explicitly distinguish exact decoded string from byte-faithful wire
+or strict UTF-8 validity. First multi-file patch context mismatch made no changes, corrected exact
+context; no executed probe failures. Future strictness must deliberately map local decoding error,
+preserve all valid Unicode/literalU+FFFD and raw-cap precedence, and fixture-check shared owned-stdio
+admission/first-cause/cleanup/root/control before claiming managed coverage. No silent admission
+change/runtime helper/dependency/new public field/schema/tier or new committed tests this slice.
+
+Actual27exports/exact arities/native subsets/accepted18supported9experimental pass JVM-BB.
+Source/test/example/deps/bb equality to pinned85ace09 retained; review packet not retargeted/reviewed.
+Reused full677/15175 e76dfb3 and optional11/1091 earlier scope, no broad/optional/paid repeats.
+Changed-guide links/anchors/diff and196-file library-only bundle/current bytes/CRC verified;
+apps/private/raw/cache/build excluded, primary artifacts/runtime/REPL/trial untouched.
+Due policy read/direct caller; no delegation/review/A-B/auth/native-history/app/primary actions.
+Independent review/packaging acceptance pending; locally verified/not merge-ready.
+Next: design the explicit strict UTF-8 helper/error mapping and compatibility slice, with pure
+malformed/valid-byte regressions before production changes. Shared managed consumers need their
+own evidence; no automatic paid probe, native failure/identity invention or old packet approval.

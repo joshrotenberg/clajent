@@ -606,8 +606,9 @@ or silently truncated into success. Previously accepted session/progress evidenc
 is preserved and the existing stop policy reaps the owned direct child. This is a
 fixed host policy, not a native provider option. The fixed input buffer can read
 ahead by up to 8 KiB; the cap bounds raw frame accumulation, not total JSON parser
-heap, aggregate event volume or final-message artifact size. UTF-8 decoding behavior
-is unchanged; JSON syntax/envelope validation follows bounded framing.
+heap, aggregate event volume or final-message artifact size. Current UTF-8 decoding
+uses replacement behavior as detailed below; JSON syntax/envelope validation follows
+bounded framing.
 
 Codex final-message files also have a fixed 1 MiB raw-byte limit, applied during
 reading before answer decoding. Unlike frame delimiters, every file byte counts.
@@ -623,8 +624,43 @@ Only regular, non-symlink answer artifacts are read; the open also uses
 answer and fail the existing completion contract. An I/O error while opening or
 reading is a transport failure marked `:artifact :last-message`. Cleanup deletes
 owned paths without following links. This is a read cap, not an atomic content
-snapshot or a total parser-heap/aggregate-output bound. UTF-8 decoding stays as
-before; structured JSON must still pass its separate decoding contract.
+snapshot or a total parser-heap/aggregate-output bound. Structured JSON must still
+pass its separate decoding contract after the current UTF-8 decoding step.
+
+### UTF-8 decoding audit
+
+The current frame and answer-file readers both construct `String(bytes, UTF_8)`
+after enforcing their raw-byte cap. They replace malformed UTF-8 sequences rather
+than rejecting them. Thus an exact returned string is exact **decoded text**, not
+a byte-faithful capture or proof that the input encoding was valid. Strict JSON
+syntax checking afterward does not detect bytes already replaced inside a string.
+
+An October14 local in-memory audit matched on JVM and Babashka:
+
+| Supplied bytes (hex) | Decoded UTF-16 units |
+| --- | --- |
+| `80` (lone continuation) | `FFFD` |
+| `C2` (truncated sequence) | `FFFD` |
+| `C0 AF` (overlong sequence) | `FFFD FFFD` |
+| `ED A0 80` (encoded surrogate) | `FFFD` |
+| `F4 90 80 80` (out-of-range value) | `FFFD FFFD FFFD FFFD` |
+| `EF BF BD` (valid literal U+FFFD) | `FFFD` |
+
+These are supplied byte-array observations, not retained provider bytes or a
+universal malformed-sequence matrix. Each case was checked at EOF/LF/CR/CRLF for
+frames and at EOF for answer content. Raw-cap violations still fail before decoding:
+with limit1, supplied `80 78` reports `:output-limit`, limit1/observed2. The bytes
+are not truncated into a successful answer. Invented in-memory Claude terminal
+and Codex answer evidence containing `41 80 42` can project completed `A�B`
+without a strict encoding error. This is a local decoder/projector observation,
+not a successful native run or a cause/fix for the earlier unexplained JVM Codex failure.
+
+A future strict-decoding change must be deliberate: preserve all valid Unicode,
+including literal U+FFFD, and byte-limit precedence; map local encoding failures
+without inventing provider failure/identity or rewriting previously accepted
+native evidence. The frame reader is also used by owned stdio, so admission,
+first-cause/cleanup/root/control behavior needs separate fixtures before claiming
+managed coverage. No strict decoder or production behavior changed in this audit.
 
 Fatal parsing, protocol-evidence or stream I/O failures now signal the supervisor
 immediately, stop the owned child and wait for its exit. The first failure

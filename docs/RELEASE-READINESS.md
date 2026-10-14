@@ -71,6 +71,9 @@ JDK17+ minimum is unverified on17; recorded JVM checks use21, not a multi-JDK/pl
 See [PORTABILITY.md](PORTABILITY.md) and
 [NATIVE-COVERAGE.md](NATIVE-COVERAGE.md) for exact scope and gaps. Native acknowledgments, partial
 text, requested settings and empty accounting fields are not completion, grants or billing proof.
+The [UTF-8 audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit) records replacement decoding in
+current stdout/answer-file readers. Strict byte decoding is a separate hardening decision;
+exact decoded text and byte caps do not imply encoding validity or full wire preservation.
 
 Present: src-only production deps.edn paths, shared JVM/BB implementation, synthetic process fixtures,
 public guide, plan-only canonical example, bounded execution/evidence/cleanup and explicit failures.
