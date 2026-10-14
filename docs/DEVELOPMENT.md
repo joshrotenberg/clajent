@@ -7,12 +7,14 @@ point at the primary checkout. Existing ignored evidence stays where it was.
 
 ## Current focus
 
-Latest human portfolio direction: build the full BB/Clajent headless agent tool environment on
-this chat's meta-managed30-minute cadence. Clojure is the accepted product language. Library work
-continues in its assigned worktree; product work is expressly authorized under primary ignored
-work/agent-environment with a local-only repository. Primary/main integration/runtime remain
-coordinator-owned. The frontend is paused; do not edit/build/restart it from this track.
-See docs/AGENT-ENVIRONMENT.md and the product's PRODUCT/BACKLOG/VALIDATION/progress record.
+Latest human steering resumes Clajent alone on the meta-owned15-minute cadence: focus on the
+minimal BB kit and one design → implement → review findings Build experiment. Broader full-product
+backlog is preserved/deferred; other projects, frontend and Elixir remain paused. Product work stays
+in ignored work/agent-environment/minimal-bb; library changes stay in this worktree. No primary/main/
+REPL/runtime integration. See docs/AGENT-ENVIRONMENT.md and product CURRENT.md/minimal-bb/VALIDATION.md.
+Josh approved one cumulative three-call Clajent product-trial exception; it completed3/3, accepted.
+No further live calls/retries/repair/A-B or broader feature work without the next decision. Existing
+Due remains exclusive outside that narrow trial. Meta owns the sole schedule; do not create another.
 
 Preserve the accepted18-supported/9-experimental library boundary and native ownership/evidence
 contracts. Use public APIs from the product. Library review and PACKAGING proposals remain pending;

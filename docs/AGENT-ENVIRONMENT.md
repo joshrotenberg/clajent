@@ -1,4 +1,33 @@
-# Full BB/Clajent product track
+# Current minimal BB kit / completed findings trial
+
+Latest Josh direction supersedes the full-product backlog below for now: Clajent alone, minimal
+bb.edn kit and design → implement → review Build experiment, meta-owned15min cadence; all other
+projects/Elixir/frontend paused. Broader work81136c2 remains preserved/deferred, not overwritten.
+Current product35c906731e1f317542fcfc51f762009149fafa91/treea9bddbe7cc32743216052e98832642a79ae28134;
+live kit sourced3d6834. Minimal kit uses one source namespace/plain task functions, no consumer
+deps.edn, new dependency, generic launcher/registry/service/DSL. Library33cf572 pin unchanged.
+
+Josh explicitly allowed exactly3cumulative native Clajent calls for this one isolated Build trial,
+excepting Due-only for those stages only. All3 fresh Codex roots completed/native exit0/checks pass.
+Design plan consumed by implementation; target project BB check authored/actually executed. Caller
+unchanged frozen Build suite passes3methods82CLI cases; project BB task210checks. Review accepted
+exact8-file source/check evidence by hashes, source unchanged; same-provider fresh review, not
+cross-provider/kit/library review. Original native/source/check data stays ignored locally, not
+staged/shared. No new native auth read/repair by caller, fallback, repair loop or extra paid run.
+
+Caller scope audit found obsolete Build logistics prompted optional validation launcher/metadata.
+Exact reviewed target preserved. Four-file findings-example copies bb.edn/tools/findings.py/tools/
+check.clj/cases.json at exact reviewed hashes, no launcher/deps; targeted210/82checks pass. One
+actor validation log says external suite unavailable; later caller pass is distinct, record intact.
+Kit fixture6tests66assertions pass; failed terminal/check/throw short-circuits and admission no-repeat
+are tested. Passive bb inspect returns the same report without model dispatch. Full/library/optional
+baseline not repeated. Library independent review remains pending, no new whole-library approval.
+
+Read product work/progress.json and minimal-bb/.trial/live-run-pointer.edn before any next action:
+3/3trial admissions EXHAUSTED. Recommendation: retain this small BB form, simplify stale Build
+logistics, await next scope/live-call decision before expanding. No schedule mutation here.
+
+# Earlier full BB/Clajent product track (preserved history)
 
 Latest human portfolio direction October14,2026 accepts Clojure as the full product language.
 The track is now the headless programmable project environment plus the portable Clajent library.
