@@ -86,15 +86,19 @@
   (storage/save! (str (io/file directory "work.edn")) state)
   state)
 
+(defn interrupted-view
+  "View retained state without an owned handle; never changes the saved record."
+  [state]
+  (if (#{:preparing :working :checking :reviewing :accepting} (:status state))
+    (assoc state :status :interrupted :error {:reason :unknown-after-restart
+                                            :message "No owned handle after restart. Inspect retained work; do not replay automatically."})
+    state))
+
 (defn read-work
   "Read a retained work record. Running phases become interrupted in the view;
   this does not launch, retry or assert that an old native process has stopped."
   [directory]
-  (let [state (edn/read-string (slurp (io/file directory "work.edn")))]
-    (if (#{:preparing :working :checking :reviewing :accepting} (:status state))
-      (assoc state :status :interrupted :error {:reason :unknown-after-restart
-                                              :message "No owned handle after restart. Inspect retained work; do not replay automatically."})
-      state)))
+  (interrupted-view (edn/read-string (slurp (io/file directory "work.edn")))))
 
 (defn run!
   "Execute once into a NEW absolute directory outside the source checkout.

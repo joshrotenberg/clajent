@@ -8,6 +8,7 @@
             [lab.clajent-project :as storage]
             [lab.code-candidate :as candidate]
             [lab.code-checks :as checks]
+            [lab.code-history :as history]
             [lab.code-work :as work]))
 
 (def areas
@@ -34,6 +35,7 @@
         status (:status work)
         busy (busy? rt)]
     {:mode (:mode rt) :budget work/budget :busy? busy :closing? @(:closing? rt)
+     :recent-work (history/recent (:history-home rt) id)
      :areas (into {} (map (fn [[k v]] [k (select-keys v [:label :allowed-paths :checks])]) (:areas rt)))
      :can-submit? (boolean (and (not= :disabled (:mode rt)) (not @(:closing? rt)) (not busy)
                                (or (nil? work) (#{:accepted :rejected} status))))
@@ -61,7 +63,8 @@
   fixtures; native startup requires explicit :live-authorized?. Runtime owns its
   job and public turn handle. There is no client-side enable switch."
   [{:keys [repository home start live-authorized?] :as options}]
-  (let [repository (.getCanonicalPath (io/file repository)) home (.getCanonicalPath (io/file home))
+  (let [history-home home
+        repository (.getCanonicalPath (io/file repository)) home (.getCanonicalPath (io/file home))
         _ (when (or (.startsWith (.toPath (io/file home)) (.toPath (io/file repository)))
                     (.startsWith (.toPath (io/file repository)) (.toPath (io/file home))))
             (fail! "Code-work home must be separate from the source checkout."))
@@ -75,7 +78,7 @@
                                       {:status :interrupted :error {:message (.getMessage e)}}))))
                       (catch Exception e {:id "recovery" :title "Retained work needs inspection"
                                           :work {:status :interrupted :error {:message (.getMessage e)}}})))
-        rt {:repository repository :home home :pointer (str pointer)
+        rt {:repository repository :home home :history-home history-home :pointer (str pointer)
             :mode (cond start :fixture live-authorized? :live :else :disabled)
             :start (or start agent/start!) :live-authorized? (boolean live-authorized?)
             :commands (or (:commands options) checks/catalog) :areas (or (:areas options) areas)

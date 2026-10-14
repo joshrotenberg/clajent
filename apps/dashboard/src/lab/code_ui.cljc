@@ -11,7 +11,7 @@
 (def labels {:admitted "Preparing" :preparing "Preparing" :working "Worker is editing"
              :checking "Running checks" :reviewing "Independent review" :ready "Needs your decision"
              :changes-needed "Review requests changes" :accepted "Accepted candidate" :rejected "Rejected"
-             :failed "Needs inspection" :interrupted "Interrupted; inspect before continuing"
+             :failed "Needs inspection" :interrupted "Interrupted; inspect before continuing" :unavailable "Unavailable"
              :acceptance-failed "Target changed; inspect before continuing" :acceptance-unknown "Acceptance outcome unknown"})
 
 (e/defn Action [label command disabled?]
@@ -30,6 +30,29 @@
                                    (assoc draft :id (str (random-uuid))))
                                draft))))
             (ack)))))))
+
+(e/defn RecentWork [recent]
+  (e/client
+    (dom/section
+      (dom/props {:class "block code-history" :aria-labelledby "recent-code-work"})
+      (dom/h2 (dom/props {:id "recent-code-work"}) (dom/text "Recent work"))
+      (dom/p (dom/props {:class "block-note"})
+        (dom/text "Up to 10 retained submissions, newest first. The current task is shown separately."))
+      (if (:error recent)
+        (dom/p (dom/props {:class "block-note" :role "status"}) (dom/text (:error recent)))
+        (if (seq (:rows recent))
+          (dom/ul
+            (e/for-by :id [row (:rows recent)]
+              (dom/li
+                (dom/div (dom/props {:class "block-head"})
+                  (dom/span (dom/props {:class "code-identity"}) (dom/text "Submission " (:id row)))
+                  (dom/span (dom/props {:class "chip"}) (dom/text (get labels (:status row) (name (:status row))))))
+                (dom/p (dom/text (or (:message row) (:acceptance row) "No acceptance text retained.")))
+                (dom/p (dom/props {:class "block-note"})
+                  (dom/text "Created: " (or (:created-at row) "unknown") " · Finished: " (or (:finished-at row) "unknown")))
+                (when (:candidate-commit row)
+                  (dom/p (dom/props {:class "code-identity"}) (dom/text "Candidate " (:candidate-commit row))))))
+          (dom/p (dom/props {:class "block-note"}) (dom/text "No prior retained submissions found."))))))))
 
 (e/defn Page [state]
   (e/client
@@ -122,4 +145,5 @@
               (dom/h3 (dom/text "Independent review · " (:verdict review)))
               (dom/p (dom/text (:summary review)))
               (e/for-by identity [finding (:findings review)] (dom/p (dom/text finding))))
-            (dom/p (dom/props {:class "code-identity"}) (dom/text "Retained work: " (:directory current)))))))))
+            (dom/p (dom/props {:class "code-identity"}) (dom/text "Retained work: " (:directory current)))))
+        (RecentWork (:recent-work state))))))

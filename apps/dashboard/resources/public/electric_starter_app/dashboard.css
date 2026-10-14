@@ -783,3 +783,6 @@ aside.manager {
 .code-result summary { cursor: pointer; font-weight: 600; }
 .code-evidence { max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #f0f4f2; color: #213a34; border: 1px solid #d5dfda; border-radius: .5rem; padding: 1rem; font-size: .8rem; }
 .code-identity { font-family: monospace; font-size: .75rem; overflow-wrap: anywhere; color: #526760; }
+.code-history ul { list-style: none; padding: 0; margin: 0; }
+.code-history li { padding: 1rem 0; border-top: 1px solid #d5dfda; overflow-wrap: anywhere; }
+.code-history .block-head { flex-wrap: wrap; }
