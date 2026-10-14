@@ -3,8 +3,10 @@
 Status: Josh authorized all task-related Claude and Codex calls on October 14, 2026.
 The duration task below completed through the main dashboard at `dd5323e`,
 using a separate private code-work home. Candidate `1c0899a` is ready with passing
-caller checks and Claude review. Main is disabled again; explicit candidate
-acceptance and integration remain separate. Do not repeat provider-call approval.
+caller checks and Claude review. Josh subsequently authorized acceptance, merge
+and restart: accepted candidate is now running on main `e9ea524`. The historical
+ready-state observations below precede that promotion. Current checkpoint tracks
+the next recent-work task. Do not repeat provider-call approval.
 Current run identity/status is in `work-log.edn`; historical readiness observations
 below describe their own times and are not current runtime claims.
 Core library work continues on the 30-minute cadence; every interval reports done/next/blockers/

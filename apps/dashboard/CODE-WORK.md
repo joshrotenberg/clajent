@@ -113,7 +113,7 @@ Agent or MCP tools. Codex workers get native workspace-write with no approvals,
 network access or native agents enabled. Those policies are not equivalent OS
 sandboxes. Reviewer prompts request no tools; Claude tools are disabled and Codex
 uses native read-only permissions. The app still inherits the host/provider setup.
-These invocation plans are fixture-tested, not live-provider-verified in this slice.
+These invocation plans are fixture-tested. One Codex-writer/Claude-reviewer product task completed successfully in the approved host context; this is not general provider-policy parity.
 
 The caller must serialize admission and supply a `:handle` atom. `:on-state` publishes
 saved stage transitions; `:stopped?` prevents starting subsequent stages. Stop does
@@ -167,7 +167,7 @@ running checks finish at their own limits. Restart normally only when idle.
 
 Verified: deterministic provider sequences, actual disposable Git changes/checks,
 admission/recovery guards, and browser submission/acceptance/reload with synthetic
-agents. Live native permissions and a real self-development task remain unverified.
+agents. The first actual Codex-writer/Claude-reviewer task passed caller checks and review, was explicitly accepted, then merged and observed running on main. Other native combinations remain separately scoped.
 The old paused/exhausted document trial stays independent.
 
 
@@ -176,4 +176,4 @@ The old paused/exhausted document trial stays independent.
 App work resumed October13,2026. [FIRST-LIVE-CODE-TASK.md](FIRST-LIVE-CODE-TASK.md) records the
 reviewed preparation gates, actual restricted/host test outcomes, a small stage-duration task proposal,
 and useful gen_agent/ensemble patterns. It does not enable the proposed trial or restart main.
-Each30-minute interval reports done/next/blockers/decisions plus a code or screenshot snippet.
+Each20-minute interval reports done/next/blockers/decisions plus a code or screenshot snippet.

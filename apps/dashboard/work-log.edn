@@ -1,4 +1,4 @@
-{:updated-at "2026-10-14T12:03:02.750426Z",
+{:updated-at "2026-10-14T13:46:18.750204Z",
  :trial-state-sha256
  "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
  :checkpoint-policy
@@ -13,7 +13,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "First real code task produced a checked/reviewed candidate through the dashboard; awaiting explicit candidate acceptance. Later one-offs reuse saved outcomes."},
+  "First self-developed duration task accepted, integrated and observed running on main. Next real task adds a read-only Recent work list using existing retained records."},
  :purpose
  "Clajent frontend and backend in one repository; use public portable library APIs.",
  :authorizations
@@ -41,7 +41,12 @@
    :scope
    "All task-related Claude/Codex development, review and product calls. Do not ask again merely for call/transmission permission. Due-only delegated development and public-Clajent product execution retain their respective roles.",
    :boundary
-   "Keep work bounded and respect host permissions. This is not candidate acceptance, automatic deployment, unrelated disclosure, or a reset/replay of the exhausted document trial. Failed/unknown effects require inspection before any follow-up."}},
+   "Keep work bounded and respect host permissions. This is not candidate acceptance, automatic deployment, unrelated disclosure, or a reset/replay of the exhausted document trial. Failed/unknown effects require inspection before any follow-up."},
+  :duration-promotion
+  {:date "2026-10-14",
+   :candidate "1c0899af8952aa5a67c6d276ab5b1b7dffdc9cd5",
+   :scope
+   "Josh explicitly requested accepting this candidate, merging it, restarting Clajent, then continuing the next chunk. This is not automatic acceptance of later candidates."}},
  :development-root
  "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-worktrees/dashboard",
  :references
@@ -52,7 +57,7 @@
   :previous-details
   "work-log-history/2026-10-13-before-colocation.edn",
   :guide "OPERATOR-GUIDE.md",
-  :current-evidence "/private/tmp/clajent-live-duration-20261014",
+  :current-evidence "/private/tmp/clajent-recent-work-20261014",
   :due-review
   "https://github.com/joshrotenberg/due/issues/34#issuecomment-6153008222",
   :code-work-source "src/lab/code_work.clj",
@@ -66,34 +71,46 @@
   :plan "plans/self-development.edn",
   :implementation "DEMO.md",
   :screenshot
-  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-first-live-candidate-20261014.jpg"},
+  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-duration-on-main-20261014.jpg"},
  :cadence
- {:minutes 30,
+ {:minutes 20,
   :report [:done :next :blockers :decisions :snippet-or-screenshot]},
  :current
  {:done
-  ["Standing task-related Claude/Codex call authorization recorded. First real dashboard code task completed: Codex writer, actual four-file capture, fixed caller checks, Claude supplied-evidence review and exact local identity validation."
-   "Candidate 1c0899a shows completed worker/review durations, preserves zero versus unknown, adds pure tests; no runtime/budget/call/schedule changes."
-   "Main dd5323e restarted disabled at settled idle boundary with the same trial home; ready result and decision controls recovered. Candidate preview displayed real 133256 ms worker and 16999 ms review durations, then preview server/tab closed."
-   "Original paused/exhausted document trial and all 12 local evidence files unchanged. No candidate acceptance or integration, library-worktree edits, new Due delegation or A/B calls."],
+  ["Accepted candidate 1c0899a through the dashboard after explicit user instruction; retained accepted ref confirmed."
+   "Merged through dashboard-code-work into clean main e9ea524 at a verified idle boundary. Same implementation/tests/dependencies as the checked candidate; differences only documentation. Pushed both private branches."
+   "Rebuilt paired main and observed actual duration labels; preserved original document state/evidence and accepted result."
+   "Scoped and submitted one new recent-work task through Clajent. Same home keeps previous results available; a fresh trial/submission has its own two-call budget. No replay or old budget reset."],
   :checks
-  ["Actual production dashboard/test: 106 tests, 675 assertions, 0 failures/errors, exit 0, 95058 ms. dashboard/build: exit 0, 168 files/101 compiled/0 warnings, 24763 ms. Both source-after unchanged; root exited, no observed remaining descendants."
-   "Claude review pass matches exact base/tree/commit; caller independently inspected actual diff, validated identity/shape, and resolved role/duration observations from real runtime and candidate browser."
-   "Separate paired candidate browser verified duration labels and passing check/review sections without new provider calls. This verifies one host-context product task, not provider parity, escaped-descendant containment, integration or remote CI."],
+  ["Main build: exit 0, 168 files / 4 compiled / zero warnings, 17.24s compiler time. Loaded version clajent-ui-lab-7fdf979a-c69e-425d-a2ab-a27f730ad318 and main code-format source verified."
+   "Browser displayed worker133256ms/review16999ms on main. Original document hash and all12 evidence files unchanged; old accepted result copied and hashed before next task."
+   "No fresh result/check/review yet for the in-flight recent-work task. No Due/A-B call; actual Clajent product sequence, not a controlled comparison."],
   :next
-  "Explicitly accept/reject the ready candidate through main #/code. Acceptance pins a local ref only. After acceptance, integrate the exact verified candidate at a coordinated clean idle boundary using the authorized repository workflow; no automatic merge. Calls are already authorized, so do not re-ask for provider permission or repeat readiness/model calls while awaiting the candidate decision.",
-  :blockers [],
+  "Observe existing submission6d4a6735-92d3-496c-bf55-4fd02ec15a5b. Never resubmit. When settled, inspect exact diff/checks/review, return main to disabled using the same home, preview the candidate with copied evidence, and retain for an explicit later candidate decision.",
   :decisions
-  ["Candidate acceptance pending; calls are authorized. Keep main disabled with the ready result retained. Do not submit the same task again."
-   "Exactly two product calls used, no retry/fallback. No Due A/B: writer and reviewer had different roles and this fixed product trial was not a controlled comparison."]},
+  ["Next small chunk is read-only Recent work, up to10 retained submissions with bounded acceptance/status/timestamps/commit. No history decisions, scheduling, migration or new storage kernel."
+   "Current acceptance copy says the running version has not changed even after manual integration. It describes the acceptance action but is misleading as persistent text; carry a small copy correction forward without claiming runtime version tracking exists."],
+  :blockers []},
+ :active-code-trial
+ {:provider-order [:codex :claude],
+  :home
+  "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-code-work-trials/duration-0b21dd88-17e1-44fb-8f99-4b0b8e0f480e",
+  :max-calls 2,
+  :retries 0,
+  :server {:pid 62256, :exec-session 20331, :mode :live},
+  :review-limit-ms 300000,
+  :evidence "/private/tmp/clajent-recent-work-20261014",
+  :title "Keep recent code-work outcomes visible",
+  :worker-limit-ms 600000,
+  :status :in-flight,
+  :id "44623e99-f657-4514-b808-e8086db634b5",
+  :submission "6d4a6735-92d3-496c-bf55-4fd02ec15a5b",
+  :base "e9ea524b9442880062b3935c3c8bea1af9267643"},
  :version 1,
  :last-interval
- {:status :first-live-code-task-ready,
-  :app-work-resumed? true,
+ {:status :duration-promoted-next-task-in-flight,
   :main-integrated? true,
-  :candidate-integrated? false,
-  :provider-calls-admitted 2,
-  :live-self-development :verified-through-review},
+  :loaded-main "e9ea524b9442880062b3935c3c8bea1af9267643"},
  :live-code-trial
  {:provider-order [:codex :claude],
   :home
@@ -103,13 +120,26 @@
   :review-limit-ms 300000,
   :worker-limit-ms 600000,
   :result
-  {:integrated? false,
+  {:integrated? true,
    :candidate
    {:base "dd5323eab91e27e194aa491ec6219ede45d54354",
     :tree "9eb4ea497a4077d36dc72f498bbc38b7a45ba258",
     :commit "1c0899af8952aa5a67c6d276ab5b1b7dffdc9cd5",
     :ref
     "refs/clajent/candidates/8cf71de2-3709-4e6a-bbb0-cc9fc551cd33"},
+   :accepted
+   {:ref "refs/clajent/accepted/8cf71de2-3709-4e6a-bbb0-cc9fc551cd33",
+    :commit "1c0899af8952aa5a67c6d276ab5b1b7dffdc9cd5",
+    :base "dd5323eab91e27e194aa491ec6219ede45d54354",
+    :tree "9eb4ea497a4077d36dc72f498bbc38b7a45ba258"},
+   :integration
+   {:main "e9ea524b9442880062b3935c3c8bea1af9267643",
+    :tree "1cf4dcdf6cf6de08e3e0b712da7329b7d9e7540d",
+    :evidence "/private/tmp/clajent-duration-integration-20261014",
+    :build {:exit 0, :warnings 0, :files 168, :compiled 4},
+    :browser-verified? true,
+    :limit
+    "Only documentation differs from the previously checked/reviewed candidate; did not repeat unchanged tests. Main rebuilt and new duration labels observed. Acceptance took time to revalidate; UI showed accepted after reconnect, no second action."},
    :checks
    {:tests 106,
     :assertions 675,
@@ -119,7 +149,7 @@
     :source-after :unchanged,
     :context :host-process-enumeration,
     :cleanup-coverage :root-and-observed-descendants},
-   :accepted? false,
+   :accepted? true,
    :preview
    {:verified? true,
     :closed? true,
@@ -132,7 +162,7 @@
     :nonblocking-observations 3,
     :caller-resolution
     "Actual runtime call maps and candidate browser confirm duration-ms and :review role. Malformed duration values remain printed as recorded, within scope."},
-   :status :ready,
+   :status :accepted,
    :runtime
    {:mode :disabled,
     :pid 64367,

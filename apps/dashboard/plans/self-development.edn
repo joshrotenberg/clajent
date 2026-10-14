@@ -1,7 +1,7 @@
 {:execution-authority
  "All task-related Claude/Codex development, review and product calls. Do not ask again merely for call/transmission permission. Due-only delegated development and public-Clajent product execution retain their respective roles.",
  :restart-review
- {:status :first-live-task-ready,
+ {:status :first-live-task-integrated,
   :source "apps/dashboard/FIRST-LIVE-CODE-TASK.md",
   :live-authorized? true,
   :proposed-worker :codex,
@@ -14,7 +14,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "First real code task checked/reviewed through main dashboard; candidate acceptance is pending. Later one-offs reuse retained outcomes."},
+  "First frontend task accepted/integrated; read-only Recent work is the next bounded product task."},
  :purpose
  "Use the Electric dashboard to develop its own frontend and the Clajent library, starting with one reviewable code change at a time.",
  :layout
@@ -72,7 +72,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Decide ready candidate 1c0899a through #/code; acceptance pins a local ref. Integration follows at a verified idle boundary. Calls already authorized, no repeated call approval or trial submission.",
+ "Observe the current Recent work task through checks/review; return disabled at a settled boundary. Keep its later acceptance separate. Current work-log owns scope, identity and progress.",
  :review
  {:via :due,
   :provider :claude,
@@ -122,7 +122,7 @@
    "After the worker has stopped, caller runs the named checks in its candidate checkout under the task's declared permissions. Record actual command, exit status and bounded output against the exact base/candidate/diff hash. Worker-reported checks are advisory. Validate all actual changed, untracked and deleted paths; reject out-of-scope changes.",
    :review
    "Status plus a bounded log tail is sufficient initially. Show the exact candidate diff, caller-run checks and other-provider findings. Request changes can be a new explicitly scoped task using the prior candidate and review; no live-session steering is required.",
-   :status :in-progress,
+   :status :verified,
    :id :one-code-work-item,
    :environment
    "Define the worker's inherited environment, native tool/command permissions and network access explicitly. No push/deploy capability is needed for the first loop. A checkout or observed diff is not an OS sandbox.",
@@ -143,7 +143,8 @@
    "Completed worker/review duration display with zero versus unknown preserved; actual candidate 1c0899a retained.",
    :success
    "Actual diff and passing relevant checks are visible; independent review is retained; acceptance creates the intended tested candidate without editing code in an external chat.",
-   :status :awaiting-candidate-acceptance}
+   :status :verified,
+   :merge "e9ea524b9442880062b3935c3c8bea1af9267643"}
   {:id :first-library-change,
    :deliverable
    "Use the same UI/work path for a small Clajent fix or capability required by real dashboard work.",

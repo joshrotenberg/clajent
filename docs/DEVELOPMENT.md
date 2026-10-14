@@ -48,7 +48,8 @@ Build/test namespaces do not start providers. Root library tests use synthetic C
 No automated self-upgrade or restart service is needed initially. The first live
 `#/code` task produced a four-file duration-display candidate: Codex wrote it,
 caller-run tests/build passed, and Claude reviewed the exact candidate. Main was
-returned to disabled mode with the ready result retained. Explicit candidate
-acceptance and later integration are still pending. See
+returned to disabled mode with the ready result retained. Josh then accepted it;
+it was merged into main `e9ea524`, rebuilt and observed in the browser. The next
+bounded task adds read-only recent outcomes using retained work records. See
 `apps/dashboard/CODE-WORK.md` and `apps/dashboard/plans/self-development.edn`.
 The main runtime may lag the development branch until its next coordinated merge.
