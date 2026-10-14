@@ -278,3 +278,13 @@ from supplied text; it is not native ownership, observed file metadata, continua
 permission or a serialized live reference. Metadata readers/report shapes and public
 history promotion remain separate. The plan retains exact supplied paths; bounded
 error diagnostics do not make the plan a redacted publication payload.
+
+
+## Supplied historical report slice
+
+Internal `history-data/contract` checks closed plain report/outcome maps plus provider/source/filename
+and count/coverage consistency through one authority. Optional Malli compiles that same predicate;
+its generic explanation is not the indexed default checker path or a portable JSON Schema. No core
+dependency or parallel native validator. `:evidence :supplied-outcomes` establishes input provenance,
+not a filesystem observation. Original outcome/report values remain exact; file stats inspection and
+native history access are not performed by the pure constructor/checker.

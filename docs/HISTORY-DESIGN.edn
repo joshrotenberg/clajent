@@ -1,29 +1,76 @@
-{:status :proposal
- :implemented-slices [:internal-pure-request-and-filename-plan]
- :metadata-reader-implemented? false
- :client-limits {:max-files 1024 :max-path-code-units 4096 :max-id-code-units 1024}
- :first-slice :explicit-file-metadata
- :excludes [:transcript-content :home-discovery :pid-probes :provider-start
-            :live-handle-adoption :continuation :accounting :public-api-promotion]
+{:status :proposal,
+ :implemented-slices
+ [:internal-pure-request-and-filename-plan
+  :internal-pure-supplied-report-contract],
+ :metadata-reader-implemented? false,
+ :client-limits
+ {:max-files 1024, :max-path-code-units 4096, :max-id-code-units 1024},
+ :first-slice :explicit-file-metadata,
+ :excludes
+ [:transcript-content
+  :home-discovery
+  :pid-probes
+  :provider-start
+  :live-handle-adoption
+  :continuation
+  :accounting
+  :public-api-promotion],
  :examples
  {:claude
-  {:request {:provider :claude :mode :filename-and-stat
-             :files ["/explicit/fixture/project/synthetic-session.jsonl"]
-             :limits {:max-files 32}}
-   :report {:status :metadata-only :provider :claude
-            :entries [{:source {:kind :claude-project-jsonl
-                                :path "/explicit/fixture/project/synthetic-session.jsonl"}
-                       :identity {:status :observed :id "synthetic-session" :basis :filename}
-                       :file {:size-bytes 0 :modified-ms 0}}]
-            :coverage {:scope :supplied-files :files-requested 1 :files-inspected 1 :complete? true}}}
+  {:request
+   {:provider :claude,
+    :mode :filename-and-stat,
+    :files ["/explicit/fixture/project/synthetic-session.jsonl"],
+    :limits {:max-files 32}},
+   :report
+   {:status :metadata-only,
+    :provider :claude,
+    :mode :filename-and-stat,
+    :evidence :supplied-outcomes,
+    :entries
+    [{:source
+      {:kind :claude-project-jsonl,
+       :path "/explicit/fixture/project/synthetic-session.jsonl"},
+      :identity
+      {:status :candidate,
+       :id "synthetic-session",
+       :basis :supplied-filename},
+      :file {:status :inspected, :size-bytes 0, :modified-ms 0}}],
+    :coverage
+    {:scope :supplied-files,
+     :files-requested 1,
+     :files-attempted 1,
+     :files-inspected 1,
+     :attempts-complete? true,
+     :complete? true}}},
   :codex
-  {:request {:provider :codex :mode :filename-and-stat
-             :files ["/explicit/fixture/sessions/2026/10/13/rollout-2026-10-13T10-00-00-aaaaaaaa-1111-2222-3333-444444444444.jsonl"]
-             :limits {:max-files 32}}
-   :report {:status :metadata-only :provider :codex
-            :entries [{:source {:kind :codex-rollout-jsonl
-                                :path "/explicit/fixture/sessions/2026/10/13/rollout-2026-10-13T10-00-00-aaaaaaaa-1111-2222-3333-444444444444.jsonl"}
-                       :identity {:status :observed :id "aaaaaaaa-1111-2222-3333-444444444444" :basis :filename}
-                       :file {:size-bytes 0 :modified-ms 0}}]
-            :coverage {:scope :supplied-files :files-requested 1 :files-inspected 1 :complete? true}}}}
- :note "Synthetic metadata reports, not captured file observations. Internal request/filename planning is implemented; stat/report/reader/public history API are not. Filename candidates do not establish native identity or continuation authority."}
+  {:request
+   {:provider :codex,
+    :mode :filename-and-stat,
+    :files
+    ["/explicit/fixture/sessions/2026/10/13/rollout-2026-10-13T10-00-00-aaaaaaaa-1111-2222-3333-444444444444.jsonl"],
+    :limits {:max-files 32}},
+   :report
+   {:status :metadata-only,
+    :provider :codex,
+    :mode :filename-and-stat,
+    :evidence :supplied-outcomes,
+    :entries
+    [{:source
+      {:kind :codex-rollout-jsonl,
+       :path
+       "/explicit/fixture/sessions/2026/10/13/rollout-2026-10-13T10-00-00-aaaaaaaa-1111-2222-3333-444444444444.jsonl"},
+      :identity
+      {:status :candidate,
+       :id "aaaaaaaa-1111-2222-3333-444444444444",
+       :basis :supplied-filename},
+      :file {:status :inspected, :size-bytes 0, :modified-ms 0}}],
+    :coverage
+    {:scope :supplied-files,
+     :files-requested 1,
+     :files-attempted 1,
+     :files-inspected 1,
+     :attempts-complete? true,
+     :complete? true}}}},
+ :note
+ "Synthetic supplied-outcome reports only; no filesystem observations. Internal requests/filename plans and supplied report validation are implemented; reader/public history API are not. Candidates do not establish native identity or continuation authority."}

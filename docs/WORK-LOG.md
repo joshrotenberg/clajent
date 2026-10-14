@@ -4311,3 +4311,37 @@ Final synthetic design EDN requests pass internal planner on JVM/BB with candida
 not captured metadata. Diff-check/local changed-guide links pass. Local187-file curated library
 bundle rebuilt and CRC/current bytes verified; app/private/raw/cache/build excluded and primary
 artifacts untouched. No scanner or history/public API promotion.
+
+
+## Pure supplied metadata outcomes/report — October13,2026,21:58 Pacific
+
+Added internal history-data report constructor/closed contract/nil-pass checker, no I/O or public
+promotion. Exactly one caller-supplied outcome per requested path, source/filename candidate reused
+from history-request; order/duplicates/unknown/withheld IDs and exact outcome maps retained. Report
+explicit evidence supplied-outcomes, never filesystem-observed/native ownership/continuation/grant.
+Inspected input requires exact nonnegative signed64 size and signed64 modified-ms (0/negative times
+valid); failed reasons missing/denied/symlink/nonregular/io-error carry no raw exception data; unattempted
+remains not-inspected/not-attempted. No stats on failed entries, no records/resources/unknown payloads.
+Source-kind/filename-ID consistency plus requested/attempted/inspected counts and both coverage flags
+checked. Attempts complete with failures can coexist with successful coverage incomplete. Empty
+requested input0/both flags true is not no-history/exhaustive-search proof. No reader/stat/metadata
+observation, provider/header/registry/auth/content read, handle/IO/worker/callback/control/retry.
+
+New4default tests initially JVM-BB4/184 passed; added bound/withheld cases final focusedBB4/190 and
+full JVM-BB each657tests14370assertions exit0/zero failures-errors. Optional same-predicate Malli shape/
+default checker/plain explainer parity each10tests1008assertions/38report cases, counts separate.
+Predicate opaque to JSONSchema export, indexed default diagnostics not identical Malli paths; no
+production Malli/new native validator. No executed failures or code repairs. Design examples now
+checked supplied reports, not captured file stats. Mechanical inventory/design/bundle checks below.
+
+Public27exports/18supported9experimental unchanged. No paid/native/Due/review/A-B/auth attempts;
+prior independent review pending after Not-logged-in failure, not retried/substituted. Packaging
+choices still pending, candidate locally verified/not merge-ready. Primary/app/REPL/3of3trial/artifacts
+untouched; separate app cadence continues independently. Next: audit filesystem latency/exception/
+leaf-symlink bounds and implement only an explicitly selected disposable-fixture metadata reader,
+or choose a concrete existing runner gap. Real native private history access remains unauthorized.
+
+Final JVM-BB inventory27exports/exact arities/native subsets/accepted18-9 passes unchanged; design
+EDN supplied reports pass new checker with evidence supplied-outcomes/candidate IDs, not captured
+metadata. Diff-check and12local changed-guide links pass. Local189-file library-only reference
+bundle CRC/current bytes verified; excludes apps/private/raw/cache/build and primary artifacts.

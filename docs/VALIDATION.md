@@ -3432,3 +3432,22 @@ Final synthetic design EDN requests pass internal planner on JVM/BB with candida
 not captured metadata. Diff-check/local changed-guide links pass. Local187-file curated library
 bundle rebuilt and CRC/current bytes verified; app/private/raw/cache/build excluded and primary
 artifacts untouched. No scanner or history/public API promotion.
+
+
+## Internal supplied metadata report — October13,2026
+
+JVM/BB new focused4/184 initial pass; final focusedBB4tests190assertions and full each657tests14370
+assertions exit0/zero failures-errors. Pure supplied reports exercise exact signed64 bounds/zero/
+negative timestamps, per-file failures/unattempted outcomes, retained order/duplicates/unknown and
+withheld IDs, resources/records/malformed counts/statuses/identity/source and bounded indexed errors.
+Constructor uses existing filename planner plus shared report consistency authority; no filesystem
+or provider observation. No-effects helper guards plus source inspection retained. No executed
+failure/acceptance weakening. Optional same-predicate validator/default checker/plain explanation
+parity each10tests1008assertions separate,38report cases; BB existing JVM-resolved classpath.
+No JSONSchema-export/native causality/adoption/grant/accounting proof or core dependency. No paid
+provider/Due/A-B/review/auth retries; independent review and packaging/consumer checks remain pending.
+
+Final JVM-BB inventory27exports/exact arities/native subsets/accepted18-9 passes unchanged; design
+EDN supplied reports pass new checker with evidence supplied-outcomes/candidate IDs, not captured
+metadata. Diff-check and12local changed-guide links pass. Local189-file library-only reference
+bundle CRC/current bytes verified; excludes apps/private/raw/cache/build and primary artifacts.

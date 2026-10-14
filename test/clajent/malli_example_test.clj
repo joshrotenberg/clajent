@@ -2,6 +2,8 @@
   (:require [clojure.test :refer :all]
             [clajent.malli-example :as example]
             [clajent.work :as work]
+            [clajent.internal.history-data :as history-data]
+            [clajent.history-data-test :as history-data-fixtures]
             [clajent.internal.history-request :as history]
             [clajent.history-request-test :as history-fixtures]
             [clajent.internal.session-request :as session]
@@ -174,3 +176,15 @@
                        :limits {:max-files 1})]
       (is (false? (validate value)))
       (is (= :budget-exceeded (get-in (history/check value) [:problems 0 :reason]))))))
+
+
+(deftest supplied-historical-report-single-authority-parity
+  (let [validate (m/validator history-data/schema)
+        explain (example/checker history-data/schema)]
+    (doseq [[value valid?] history-data-fixtures/cases]
+      (is (= valid? (validate value)))
+      (is (= valid? (nil? (history-data/check value))))
+      (is (= valid? (nil? (explain value))))
+      (when-not valid?
+        (is (seq (:problems (explain value))))
+        (is (not (contains? (explain value) :value)))))))

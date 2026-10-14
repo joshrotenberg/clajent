@@ -1,6 +1,7 @@
 # Provider history and recall: bounded design slice
 
-Status: metadata access remains a proposal; pure internal filename planning is implemented. No
+Status: metadata access remains a proposal; pure internal filename planning and supplied-outcome
+reporting are implemented. No
 public history API. Core features are authorized; this work does not expand the accepted
 18-supported/9-experimental release boundary. Trovador is a conceptual reference, not a selected dependency. App development resumed separately; app state/persistence
 and primary runtime remain outside this library interval.
@@ -58,12 +59,13 @@ history accounting should be inferred from either implementation.
 Start with pure planning plus a later synthetic-fixture-only metadata implementation. Require
 explicit provider and a finite vector of absolute file paths. No default HOME/CODEX_HOME lookup,
 project traversal, glob, cwd reconstruction, transcript opening, label/preview extraction, PID probe,
-RPC or model call. Names/paths themselves can be sensitive: explicit input authorizes only this
-narrow local read, not transmission, publication or whole-home indexing.
+RPC or model call. Names/paths themselves can be sensitive. Planning/supplied reporting does not
+authorize reading them; a later explicitly invoked metadata reader must remain limited to the
+selected files. No transmission, publication or whole-home indexing is implied.
 
 A proposed request/report pair is recorded as data in [HISTORY-DESIGN.edn](HISTORY-DESIGN.edn).
-Its request shape is now checked by the internal planner; the metadata report remains synthetic
-future design, not reader output. Request:
+Its request and supplied-outcome report shapes are checked internally; examples remain synthetic
+data, not reader output. Request:
 
 ```clojure
 {:provider :claude
@@ -83,8 +85,9 @@ These are explicit client limits, not native storage restrictions.
 The same predicates supply an optional Malli shape; the nil-pass checker includes the cross-field
 file-count budget. Malli is not a production dependency. `plan` interprets supplied filename text
 only; it performs no stat/body/config/home/provider reads. It returns `:io :not-performed`, each
-entry's `:availability :not-inspected`, and `:files-inspected 0`. File stats/report validation, filesystem
-latency/symlink policy and public promotion are still pending.
+entry's `:availability :not-inspected`, and `:files-inspected 0`. A separate report contract now
+checks supplied stats/outcomes; filesystem observation, latency/symlink policy and public promotion
+remain pending.
 
 Claude recognition uses a nonblank `.jsonl` basename stem, preserving Unicode, whitespace and
 non-UUID spelling. Codex recognition is an explicit subset: `rollout-`, nonempty timestamp text,
@@ -109,23 +112,54 @@ unreadable, unsupported and inspection-budget outcomes remain distinct from an e
 Rejecting symlinks is a supported initial boundary, not universal native storage incompatibility.
 Filesystem call latency still needs an honest contract; max-files is not a hard wall-clock deadline.
 
-Proposed metadata-only result:
+## Supplied metadata reports: pure internal contract
+
+[history-data](../src/clajent/internal/history_data.clj) assembles exactly one supplied outcome per
+requested path. It reuses `history-request/plan` for provider/source/filename identity, retaining
+candidate/unknown/withheld status without header confirmation. Unknown names and duplicate paths
+stay in order. The closed report omits the original request/limits but retains exact selected paths
+and exact outcome maps. Shape checking is not publication redaction or verification of the stats.
+
+Synthetic example (no file was inspected):
 
 ```clojure
-{:status :metadata-only
- :provider :claude
+{:status :metadata-only :provider :claude :mode :filename-and-stat
+ :evidence :supplied-outcomes
  :entries [{:source {:kind :claude-project-jsonl :path "/explicit/fixture/project/synthetic-session.jsonl"}
-            :identity {:status :observed :id "synthetic-session" :basis :filename}
-            :file {:size-bytes 0 :modified-ms 0}}]
- :coverage {:scope :supplied-files :files-requested 1 :files-inspected 1 :complete? true}}
+            :identity {:status :candidate :id "synthetic-session" :basis :supplied-filename}
+            :file {:status :inspected :size-bytes 0 :modified-ms 0}}]
+ :coverage {:scope :supplied-files :files-requested 1 :files-attempted 1 :files-inspected 1
+            :attempts-complete? true :complete? true}}
 ```
 
-complete? means the requested metadata operations finished, not transcript completeness, historical
-search exhaustiveness, valid native session or resume availability. File size0 is not native failure.
-Filename-derived observations do not claim a header-confirmed ID. Provider/source kind is the
-caller-selected interpretation of the path, not proof that a provider wrote the file. Optional fields/body/privacy and
-error/path withholding rules must be settled before creating a public shape. Example timestamps
-are synthetic filesystem observations, not provider execution time. No global ID generated.
+The `:inspected` input status says the caller supplies available stats; this pure function performs
+no inspection. `:evidence :supplied-outcomes` cannot be replaced with an observed-native/filesystem
+claim. A future reader needs its own checked I/O boundary and evidence contract.
+
+| Supplied file outcome | Required fields | Coverage contribution |
+| --- | --- | --- |
+| `:inspected` | size-bytes nonnegative signed64 integer, modified-ms signed64 integer | One attempt, one successful metadata result |
+| `:failed` | reason missing/denied/symlink/nonregular/io-error | One attempt, no successful metadata result |
+| `:not-inspected` | reason not-attempted | No attempt, no successful metadata result |
+
+Fields are presence-sensitive and closed: absent/null/false/floating stats and extra payloads reject.
+Zero size/time and negative pre-epoch times are retained without normalization. Failure reasons are
+small declared labels, never native exception messages/data, and do not establish permission grants.
+The report rejects resources/records and source kinds, filename IDs or counts inconsistent with its
+selected provider/paths/outcomes. Diagnostic paths are bounded literal keys/indexes; values/raw errors
+are omitted. Original report validation returns its exact value/reference.
+
+`attempts-complete?` means all requested inputs have a supplied attempted outcome; `complete?` means
+all have successful supplied stats. A denied or missing entry can finish attempts but cannot complete
+successful metadata coverage. Neither flag is transcript/search completeness, durable availability,
+valid native identity or resume authority. Empty requested files yields zero counts/both flags true,
+which says nothing about the existence of provider history. Failed/unattempted entries never disappear.
+No wall-clock deadline, traversal, file/header read, freshness guarantee or normalized accounting.
+
+One contract authority validates closed shape and these consistency rules. Optional Malli wraps that
+same predicate and supplies generic explanations; indexed default diagnostics remain available. The
+predicate schema is intentionally opaque to JSON Schema export, with no second validator or new core
+dependency. Public history promotion and independent review remain separate gates.
 
 ## Layering and future contracts
 
@@ -164,6 +198,6 @@ belong only in separately opted-in raw containers; metadata-only output does not
    a checked implementation, not this document's shape examples.
 
 The initial source audit implemented no scanner/parser/descriptor. The follow-up pure planner
-adds no reader, scanner, dependency or public export. Existing runner/core/session/work behavior
+and supplied-outcome report add no reader, scanner, dependency or public export. Existing runner/core/session/work behavior
 and27-export audit remain unchanged. No repeat of the blocked Due review; independent review
 of prior hardening remains pending. Packaging license/coordinate/version/build acceptance is separate.
