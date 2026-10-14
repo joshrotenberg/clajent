@@ -3338,3 +3338,20 @@ Markdown links resolve; source/examples/tests/deps/app diff empty from audited c
 181-file library-only reference bundle current bytes/CRC verified/excludes apps/private/raw/build,
 not a release artifact. Owner support-boundary acceptance and subsequent package/candidate review
 still pending. Private branch documentation checkpoint only; schedule PAUSED/features held/main unchanged.
+
+
+## Packaging round2 proposal and accepted support boundary — October13,2026
+
+Documentation only. Owner acceptance recorded in audit EDN/guide/readiness without runtime changes.
+JVM/BB verifier each exit0: all27 exports/arity/native-subset coverage plus accepted-boundary/date and
+exact18supported/9experimental tiers. Changed guides36 local links resolve; diff-check passes and
+src/test/examples/deps.edn/bb.edn/apps diff empty. No production tests changed or redundant passing
+broad checks; prior647/13983 JVM-BB and optional8/725 retain scope. Official license/build/group/
+version/deps references read; recommendation tools.build0.10.14 not downloaded/executed. Clojars
+coordinate ownership/availability unverified (endpoint retrieval error is not nonexistence).
+Root license/build script absent confirmed; package choices/version/pin pending acceptance. No build/
+JAR/POM/checksum/consumer/provider/auth/native/app/primary runtime effects. Local documentation bundle
+check below; it is not a release artifact. Schedule PAUSED; independent candidate review pending.
+
+Local182-file library reference bundle CRC/current bytes verified, app/private/raw/build content
+excluded and primary artifacts untouched. This ZIP is not a consumable release package.

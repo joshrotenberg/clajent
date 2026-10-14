@@ -1,11 +1,12 @@
-# First-release API audit and support proposal
+# First-release API audit and accepted support boundary
 
-Status: proposal for owner review, not a shipped compatibility guarantee. Audited library source
+Status: owner accepted this support boundary on October13,2026. It is not yet a shipped
+compatibility guarantee. Audited library source
 423a7bcea09a283513d1477e9209842110bde255 on unified-session-structured-contracts, October13,2026.
 Mainba5f3e0 is a different saved baseline; app candidate89ade79 stays on dashboard-code-work.
 No implementation changes, features, live providers, publication, main integration or schedule resume.
 
-## Recommendation
+## Accepted boundary
 
 Support the two native runner entrypoints, common one-shot lifecycle and common managed **text**
 lifecycle. Mark optional work contracts, managed structured output, raw signal views and capability
@@ -14,12 +15,12 @@ Ship existing experimental code only with explicit documentation; do not finish 
 as a prerequisite. Supported means a documented library contract on a tested baseline, not proof of
 every native option's effectiveness, a sandbox, durable recovery or universal provider parity.
 
-Runtime inspection found27 exports across five production public namespaces. Proposed classification:
-18 supported candidates and9 experimental candidates. [API-AUDIT.edn](API-AUDIT.edn) records every
+Runtime inspection found27 exports across five production public namespaces. Accepted classification:
+18 supported operations and9 experimental operations. [API-AUDIT.edn](API-AUDIT.edn) records every
 export/arity and native recognized-key inventory. Classification is documentation only; nothing is
 removed, renamed, rejected differently or given new runtime stability metadata.
 
-| Surface | Supported candidate operations | Experimental operations | Why |
+| Surface | Supported operations | Experimental operations | Why |
 | --- | --- | --- | --- |
 | clajent.claude | query! | Advanced option paths below | Same native/common execution evidence; flat Claude vocabulary |
 | clajent.codex | exec! | Advanced option paths below | Same execution evidence; exec differs from managed app-server |
@@ -48,13 +49,13 @@ Internal functions are packaged implementation dependencies, not additional supp
 
 ## Input support boundary
 
-Propose these ordinary one-shot settings as supported: provider/prompt/cwd/model/timeout-ms/
+The accepted ordinary one-shot settings are: provider/prompt/cwd/model/timeout-ms/
 provider-options/metadata, plus host binary/on-event. Native counterparts include prompt/cwd/model/
 timeout-ms/metadata. Freeze validation and mapping for the documented valid domains; native model
 availability and permissions remain provider-owned. Common provider/cwd is explicit, prompt is stdin
 data rather than shell interpolation. Provider options are nested only in common requests.
 
-Baseline native provider options proposed for first supported release:
+Accepted baseline native provider options for the first supported release:
 
 - Claude: tools, allowed-tools, disallowed-tools, permission-mode, max-turns, system-prompt,
   append-system-prompt. These are requested native settings, not independently enforced grants/tool
@@ -68,16 +69,16 @@ transport assertion or false value; recognized does not mean every value or acti
 These are stability labels, not new option allowlists in code. Valid experimental options keep working.
 
 One-shot session/resume/fork/latest selectors and schema paths (common output-schema, native Claude
-json-schema/Codex output-schema) are proposed experimental until an explicit release commitment.
+json-schema/Codex output-schema) remain experimental for the first release.
 Validation/mapping is fixture-tested and selected native behavior exists, but durable continuation,
 ancestry and every schema/provider path are not established. Native-only controls remain internal.
 
 Managed text support includes the closed opening/turn container and owned thread/connection admission.
 Opening uses explicit provider/cwd/optional binary. Claude baseline launch model/tools/permission-mode/
-max-turns and Codex ephemeral/sandbox/approval-policy/reviewer user are support candidates. Codex
+max-turns and Codex ephemeral/sandbox/approval-policy/reviewer user are in the supported boundary. Codex
 requires explicit initialization params/wait and separate thread-start wait. Unknown native initialization
 extensions, experimentalApi opt-in, other reviewer modes and advanced thread/turn settings remain
-experimental. Codex per-turn model intent is a baseline candidate; other optional typed turn fields
+experimental. Codex per-turn model intent is in the supported boundary; other optional typed turn fields
 are experimental for this first boundary. Claude has no per-turn options container, including empty.
 
 Important existing differences to preserve, not normalize away:
@@ -116,7 +117,7 @@ child frame's ancestry. Empty does not mean closed or permanently exhausted. Old
 historical and do not steal a new turn's lease. Concurrent pollers share consumption. Overflow/loss
 semantics follow the documented native buffers; no reliable-delivery guarantee is added.
 
-Core callback envelope/run ownership and bounded observer facts are support candidates. Native
+Core callback envelope/run ownership and bounded observer facts are in the supported boundary. Native
 callback payloads remain version-bound. Observer64-entry queue can drop new callback events while
 parsing continues; FIFO applies to admitted events. Blocked callbacks can outlive terminal delivery
 on a daemon thread. Local errors/pending/loss counters are observations, not callbacks-finished proof.
@@ -151,7 +152,7 @@ claims. Shape-valid caller reports/work acceptance are not independently establi
 2. README JDK17+ minimum is broader than actual JDK21 testing. Recommend initial tested support
    baseline macOS, Clojure1.12.5/JDK21 and Babashka1.13.225. Other JDK/OS combinations unverified until
    checked or explicitly supported. Higher/other CLI versions are not automatically verified.
-3. Proposed native baseline Claude2.1.296/Codex0.162.0. No automatic CLI version admission exists;
+3. Accepted tested native baseline Claude2.1.296/Codex0.162.0. No automatic CLI version admission exists;
    binary overrides preserve user deployment choices. Upgrades require recorded compatibility
    checks; failure data stays honest. A version mismatch is not automatically auth/model failure.
 4. Snapshot and capability shapes need named compatibility commitments. Closed fact descriptors
@@ -167,7 +168,7 @@ claims. Shape-valid caller reports/work acceptance are not independently establi
    still pending. Current synthetic count is strong evidence, not a consumable release or completed
    review. Actions quota is a tooling limit; no assertion of green remote CI.
 
-## Proposed compatibility policy
+## Accepted compatibility policy
 
 Within the first selected minor release line, preserve supported names/arities, documented admitted
 input domains and required output meanings; patches fix behavior without silent defaults/coercion or
@@ -175,7 +176,8 @@ semantic reinterpretation. Breaking pre-1.0 changes require a new minor line and
 notes. Experimental changes are called out in release notes even when the initial promise is weaker.
 No artifact/version number selected here. Provider raw schemas/setting effectiveness are excluded;
 new provider versions are checked rather than silently repaired. Exact candidate review/integration
-and publication remain later gates; this is a proposal pending owner acceptance.
+and publication remain later gates. The owner accepted this boundary; package choices are proposed
+separately in [PACKAGING.md](PACKAGING.md).
 
 ## Audit verification
 

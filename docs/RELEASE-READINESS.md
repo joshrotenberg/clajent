@@ -17,7 +17,7 @@ Erlang AST; Finnochio pursues a Fennel-derived language and agent harness. Claje
 language/tooling path. These descriptions are user-provided positioning, not independent audits or
 comparisons of implementation maturity. Their runtime/dependency paths are not Clajent release scope.
 
-## Proposed first release boundary
+## Accepted first release boundary
 
 The candidate product is the portable library, with four execution interfaces:
 
@@ -28,13 +28,13 @@ The candidate product is the portable library, with four execution interfaces:
 | clajent.core | Common one-shot planning/execution/result/snapshot/host cancellation |
 | clajent.session | Owned connection/turn lifecycle, explicit waits, visibility and native controls |
 
-This is a proposed compatibility boundary to settle in round1, not a declaration that every current
-public function or native parameter is stable. Internal namespaces ship as needed implementation
+The owner accepted round1's support boundary:18 supported operations and9 experimental operations
+in [API-AUDIT.md](API-AUDIT.md). Not every current public function or native parameter is stable. Internal namespaces ship as needed implementation
 code, but callers should not depend on them. Native-only steering/queues/permission replies retain
 experimental/version/capability boundaries; do not turn them into release promises by implication.
 
-Optional clajent.work and structured session APIs are already implemented in part. Decide whether
-to label them experimental for the first release or require their outstanding validation/review.
+Optional clajent.work and structured session APIs are already implemented in part. They are
+experimental for the first release; their outstanding validation/review remains explicit.
 Do not add structured preparation or another feature simply to complete the backlog. The common
 text lifecycle has scoped native evidence; structured branch preparation/native efficacy/review is
 unfinished. No generic JSONSchema validation, durable session recovery or descendant containment
@@ -63,21 +63,22 @@ Production dependencies are Clojure and data.json; optional Malli and app depend
 Missing from tracked portable root at audit: library LICENSE, CHANGELOG, artifact coordinate/version
 and library JAR/POM build/release workflow. The app's LICENSE/build are app files, not library release
 metadata. The ignored curated source ZIP is a local reference bundle, not a released consumable JAR.
-No license choice, package name or version is inferred here. Known malformed local tracking-ref/fetch
+License, coordinates, versions and build setup are now proposed in [PACKAGING.md](PACKAGING.md),
+not adopted or installed. Known malformed local tracking-ref/fetch
 issue is preserved; specific pushes work, fresh-consumer checks must not depend on that checkout.
 
 ## Round1: public contract and support policy
 
-Audit/proposal completed in [API-AUDIT.md](API-AUDIT.md), with complete public arity/classification
-inventory in [API-AUDIT.edn](API-AUDIT.edn). Owner acceptance of the proposed boundary remains pending;
-no versioned support promise or runtime metadata change is declared.
+Audit and accepted policy recorded in [API-AUDIT.md](API-AUDIT.md), with complete public arity/classification
+inventory in [API-AUDIT.edn](API-AUDIT.edn). Owner acceptance recorded October13,2026;
+no published versioned guarantee or runtime metadata change is declared.
 
-- [ ] Choose the initial supported vs experimental namespace/operation boundary; freeze additions.
+- [x] Choose the initial supported vs experimental namespace/operation boundary; freeze additions.
 - [x] Audit fixed arities, optional omission/null rules, native option ownership, result/error shapes,
       handle opacity and callback behavior against the canonical guide and actual source.
 - [x] Document request deadline versus local timed wait, host cancellation versus native interrupt,
       receipt versus root terminal, direct-child cleanup versus descendants, decoding versus acceptance.
-- [ ] Define tested runtime/OS/CLI baseline and how unsupported/new CLI versions are handled. Prefer
+- [x] Define tested runtime/OS/CLI baseline and how unsupported/new CLI versions are handled. Prefer
       honest compatibility policy over claiming every exposed parameter is natively effective.
 - [x] Review clean setup/launch/failed/pending/interrupted/closed examples, resource ownership and
       bounded evidence/loss behavior. Keep no-launch default examples and explicit live selection.
@@ -88,11 +89,17 @@ Exit: a reviewable public compatibility/support policy with no hidden feature re
 
 ## Round2: consumable package and clean consumer
 
+Proposal prepared in [PACKAGING.md](PACKAGING.md): Apache-2.0,
+io.github.joshrotenberg/clajent, target0.1.0 with alpha candidates, tools.build source JAR/POM.
+Choices await owner acceptance; no LICENSE/build/dependency/artifact/tag has been installed or created.
+
 - [ ] Owner chooses a root library license, artifact coordinate and initial version policy.
 - [ ] Add a local build/package workflow when explicitly selected: runtime source/resources plus
       appropriate license/POM metadata, no app/tests/private traces/auth/ignored scratch or build output.
-- [ ] Define example/docs distribution. Repository example namespaces require the examples classpath;
-      a consuming project should be able to use the four production namespaces directly.
+- [x] Propose example/docs distribution: repository docs/examples separate from the source JAR.
+      Repository example namespaces require the examples classpath;
+      a consuming project should be able to use all five public namespaces directly, including
+      experimental clajent.work, without the examples classpath.
 - [ ] Exercise the built artifact from a fresh JVM consumer outside this repo, with no app dependencies.
 - [ ] Exercise the chosen Babashka distribution path from a fresh consumer, not merely bb test here.
 - [ ] Check artifact contents/checksum and optional dependency separation; document installation and
@@ -118,7 +125,8 @@ Publication/tagging/uploads remain separate authorized actions. Rounds are gates
 
 ## Current next step
 
-Review/accept round1's proposed compatibility boundary and release packaging choices. Proposals
-and focused verification exist; tested support baseline remains a proposal pending acceptance. Maintain the feature
-hold and paused schedule. This planning checkpoint changes no runner/dependency/handle behavior and
-executes no provider. Preserve all saved branch work, native failures/limits and the original3/3 trial.
+Review round2's license/coordinate/version/build proposal. After acceptance, install the chosen root
+license and local build metadata, then build/inspect one candidate and check isolated JVM/BB consumers.
+No publication yet. Maintain the feature hold and paused schedule. This documentation checkpoint
+changes no runner/dependency/handle behavior and executes no provider. Preserve saved branch work,
+native failures/limits, app isolation and the original3/3 trial. Exact candidate review remains pending.

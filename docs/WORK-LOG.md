@@ -4088,10 +4088,37 @@ Markdown links resolve; source/examples/tests/deps/app diff empty from audited c
 not a release artifact. Owner support-boundary acceptance and subsequent package/candidate review
 still pending. Private branch documentation checkpoint only; schedule PAUSED/features held/main unchanged.
 
+## Packaging round2 proposal — October13,2026
+
+Owner accepted round1's support boundary:18 supported/9 experimental public operations, documented
+native subsets/tested baseline/compatibility policy. API-AUDIT.edn now accepted-boundary with explicit
+support-tier fields; runtime/source/API domains unchanged. Canonical guides and readiness checkboxes
+record acceptance without claiming a shipped version or completed release.
+
+PACKAGING.md proposes Apache-2.0, io.github.joshrotenberg/clajent, first public target0.1.0 with
+0.1.0-alpha.N candidates and protected supported minor lines. Recommend tools.build0.10.14 optional
+alias/root build tasks, runtime-only source JAR/POM/license/checksum, explicit content allowlist and
+isolated JVM local-JAR/BB source-JAR no-provider consumers. No AOT/uberjar/deploy/install task required.
+All package choices remain pending acceptance; no root LICENSE/build/release metadata/dependency or
+artifact installed/created. App license retained separately; no app/private content distribution.
+Official Apache/Clojars/Clojure/tools.build/SemVer sources read; tools.build0.10.14 source-verified,
+not locally built (only0.10.8 found cached). Registry name/verified group rights unverified; registry
+endpoint read failed, no availability inference/credential read/auth changes. No provider/native trial.
+
+JVM and BB coverage verifier each passes exact27 exports/arities/recognized subsets plus18/9 accepted
+classification. Changed guide local links36 resolve; diff-check clean; source/deps/examples/tests/app
+unchanged. Prior full647/13983 and optional8/725 remain original scope/no redundant broad repeats.
+Consumer/artifact/build checks remain unperformed until the setup is accepted and implemented.
+Due policy read/direct work/no runtime/worker/A-B/empirical findings; independent candidate review
+still pending. Library-only bundle refreshed/verified below, primary outputs/REPL/app/trial untouched.
+Schedule PAUSED/features held; private library docs checkpoint only, no main merge/tag/publish/visibility
+change. Next: owner packaging choice, then one locally built/checked candidate before release decision.
+
 ## Paused scope and next action
 
 Keep Clajent schedule PAUSED and hold all feature work, including prior structured preparation
-backlog. Await user direction on release round1 support/package decisions. If core consolidation continues, review canonical public guide/examples
+backlog. Round1 support boundary is accepted; await owner selection of round2 packaging proposals before
+installing license/build metadata. If core consolidation continues, review canonical public guide/examples
 against existing source and caller feedback; do not resume app/Elixir/scheduler/structured features
 or live trials automatically. App candidate retained on private dashboard-code-work89ade79; no
 coordination message authorization inferred, no primary merge/switch/push/restart. Library current
@@ -4148,3 +4175,6 @@ Choose one bounded item, keep its tests meaningful, update this log with exact
 outcomes and the next item, and refresh the user-facing source bundle/reference
 when it changes. Do not repeat passing broad tests without a new change or
 unresolved concern. Keep original source/reference repositories read-only.
+
+Local182-file library reference bundle CRC/current bytes verified, app/private/raw/build content
+excluded and primary artifacts untouched. This ZIP is not a consumable release package.

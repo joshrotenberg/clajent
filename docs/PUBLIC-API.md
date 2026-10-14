@@ -1,9 +1,9 @@
 # Core public API
 
 This is the entry point for the existing JVM Clojure/Babashka library. A first release is being
-prepared in deliberate rounds; [RELEASE-READINESS.md](RELEASE-READINESS.md) records proposed support
-boundaries and packaging/evidence gates. Current implementation is not yet a versioned guarantee. See [API-AUDIT.md](API-AUDIT.md) for
-the first-release proposal:18 supported candidates and9 experimental candidates across all27 exports. Consolidation adds no
+prepared in deliberate rounds; [RELEASE-READINESS.md](RELEASE-READINESS.md) records the accepted support
+boundary and packaging/evidence gates. Current implementation is not yet a versioned guarantee. See [API-AUDIT.md](API-AUDIT.md) for
+the accepted first-release boundary:18 supported and9 experimental operations across all27 exports. Consolidation adds no
 runner feature, dependency or new permission policy. Core development is focused on these four
 interfaces; app and feature development are parked. Native options use native strings; Clajent-owned
 fields use keyword keys, arbitrary native JSON fields retain string keys.
@@ -144,6 +144,6 @@ runs are part of consolidation. App candidate89ade79 is retained on dashboard-co
 not switched/merged/restarted, app files/private state are not removed, schedule stays paused.
 
 
-The audit classification proposes documentation-only stability labels; no runtime option rejection,
+The accepted audit classification supplies documentation-only stability labels; no runtime option rejection,
 function removal or changed capability metadata is introduced. Native recognized-key inventories
 contain assertions/explicitly unsupported values too; do not interpret them as universal features.

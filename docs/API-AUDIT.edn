@@ -1,39 +1,40 @@
-{:status :proposal,
+{:status :accepted-boundary,
+ :accepted-on "2026-10-13",
  :audited-commit "423a7bcea09a283513d1477e9209842110bde255",
  :public-api
  {clajent.claude
-  {query! {:arities [1 2], :proposed-status :supported}},
-  clajent.codex {exec! {:arities [1 2], :proposed-status :supported}},
+  {query! {:arities [1 2], :support-tier :supported}},
+  clajent.codex {exec! {:arities [1 2], :support-tier :supported}},
   clajent.core
-  {cancel! {:arities [1], :proposed-status :supported},
-   plan {:arities [1 2], :proposed-status :supported},
-   run! {:arities [1 2], :proposed-status :supported},
-   snapshot {:arities [1], :proposed-status :supported},
-   start! {:arities [1 2], :proposed-status :supported}},
+  {cancel! {:arities [1], :support-tier :supported},
+   plan {:arities [1 2], :support-tier :supported},
+   run! {:arities [1 2], :support-tier :supported},
+   snapshot {:arities [1], :support-tier :supported},
+   start! {:arities [1 2], :support-tier :supported}},
   clajent.session
-  {await-control {:arities [2], :proposed-status :supported},
+  {await-control {:arities [2], :support-tier :supported},
    await-structured-turn
-   {:arities [3], :proposed-status :experimental},
-   await-turn {:arities [2], :proposed-status :supported},
-   capabilities {:arities [1], :proposed-status :experimental},
-   close! {:arities [1], :proposed-status :supported},
-   control-signals {:arities [1], :proposed-status :experimental},
-   interrupt! {:arities [1], :proposed-status :supported},
-   next-observation! {:arities [2], :proposed-status :supported},
-   open! {:arities [2], :proposed-status :supported},
-   plan {:arities [1], :proposed-status :supported},
-   snapshot {:arities [1], :proposed-status :supported},
-   start-turn! {:arities [2], :proposed-status :supported},
-   turn-plan {:arities [2], :proposed-status :supported},
-   turn-signals {:arities [1], :proposed-status :experimental},
-   turn-snapshot {:arities [1], :proposed-status :supported}},
+   {:arities [3], :support-tier :experimental},
+   await-turn {:arities [2], :support-tier :supported},
+   capabilities {:arities [1], :support-tier :experimental},
+   close! {:arities [1], :support-tier :supported},
+   control-signals {:arities [1], :support-tier :experimental},
+   interrupt! {:arities [1], :support-tier :supported},
+   next-observation! {:arities [2], :support-tier :supported},
+   open! {:arities [2], :support-tier :supported},
+   plan {:arities [1], :support-tier :supported},
+   snapshot {:arities [1], :support-tier :supported},
+   start-turn! {:arities [2], :support-tier :supported},
+   turn-plan {:arities [2], :support-tier :supported},
+   turn-signals {:arities [1], :support-tier :experimental},
+   turn-snapshot {:arities [1], :support-tier :supported}},
   clajent.work
-  {check {:arities [3], :proposed-status :experimental},
-   check-session {:arities [3], :proposed-status :experimental},
+  {check {:arities [3], :support-tier :experimental},
+   check-session {:arities [3], :support-tier :experimental},
    check-structured-session
-   {:arities [3], :proposed-status :experimental},
-   prepare {:arities [3], :proposed-status :experimental},
-   prepare-session {:arities [3], :proposed-status :experimental}}},
+   {:arities [3], :support-tier :experimental},
+   prepare {:arities [3], :support-tier :experimental},
+   prepare-session {:arities [3], :support-tier :experimental}}},
  :supported-native-option-subsets
  {:claude
   [:tools
@@ -142,4 +143,4 @@
    :web-search
    :worktree]},
  :note
- "Recognized keys can still reject unsupported values; documentation proposal changes no runtime behavior."}
+ "Recognized keys can still reject unsupported values; accepted documentation boundary changes no runtime behavior; no artifact has been published."}

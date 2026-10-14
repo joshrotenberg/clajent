@@ -8,8 +8,9 @@ The library is moving toward a first release after further API, packaging and va
 It is still pre-release: no published artifact or compatibility guarantee is declared yet. Core
 consolidation continues, with new features and app development on hold. See the
 [release-readiness plan](docs/RELEASE-READINESS.md). The first-round
-[API support audit](docs/API-AUDIT.md) proposes a supported text execution core and explicitly
-experimental structured/work/native diagnostic surfaces; the proposal is not yet a release guarantee.
+[accepted API support boundary](docs/API-AUDIT.md) covers a supported text execution core and
+experimental structured/work/native diagnostic surfaces. [Packaging choices](docs/PACKAGING.md)
+remain proposals; no artifact has been published.
 
 ## Choose an interface
 
