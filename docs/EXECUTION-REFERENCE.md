@@ -662,7 +662,8 @@ native evidence. The frame reader is also used by owned stdio, so admission,
 first-cause/cleanup/root/control behavior needs separate fixtures before claiming
 managed coverage. No strict decoder or production behavior changed in this audit. The follow-up
 [strict UTF-8 design](UTF8-DESIGN.md) records the proposed mapping and pure prototype;
-consumer wiring and managed settlement fixtures remain pending.
+consumer wiring and managed settlement fixtures remain pending. Its internal pure helper is now
+implemented/tested separately; these readers still do not call it.
 
 Fatal parsing, protocol-evidence or stream I/O failures now signal the supervisor
 immediately, stop the owned child and wait for its exit. The first failure

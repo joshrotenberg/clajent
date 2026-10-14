@@ -4866,3 +4866,30 @@ Review/packaging acceptance pending/not merge-ready; source ZIP not consumable J
 Next: shared helper/durable pure regressions and bounded reader wiring with raw-cap precedence;
 separately actual synthetic one-shot/owned mapping/first-cause/root/control/cleanup fixtures before
 claiming managed coverage. Any future source candidate must be freshly pinned for review.
+
+
+## Internal strict UTF-8 helper — October14,2026,05:53 Pacific
+
+Added internal.utf8/decode: per-call REPORT decoder over supplied byte array, exact valid
+Unicode/literalU+FFFD/BOM/NUL, no IO/size selection/normalization/fallback/shared decoder state.
+Only CharacterCodingException maps to constant transport/invalid-utf8, no raw bytes/path/offset/
+native IDs/cause. New default3tests116assertions:14valid/17invalid cases, exact bounded errors/
+no cause/input unchanged/valid call after failure,49167-byte whole-array exact repeated content.
+No reader calls it yet; replacement admission and process/owned/common error mappings remain
+unchanged/proposed. Stderr/outbound/domain/defaults/public27exports/arity/18supported9experimental/
+dependencies/descriptor shapes unchanged. Compatible internal addition, not supported strictness.
+
+Focused JVM-BB each9tests156assertions pass, including unchanged frame/artifact contracts.
+Final full each680tests15291assertions exit0/zero failures-errors; no code/test edits after full.
+Optional11/1091 retains prior descriptor scope/not repeated. Actual inventory27/arities/native
+subsets/accepted18-9 passes both. No executed test failures, no native/paid/Due/review/A-B/auth/
+private-history/app/primary REPL/trial actions; default suite uses existing synthetic child peers.
+Fresh helper tests aren't actual strict-reader/managed root/control/cleanup efficacy evidence.
+Docs mark implemented helper versus pending consumer mappings;43local links/anchors/diff checked.
+Local199-file library-only bundle/current bytes/CRC verified/excludes apps/private/raw/cache/build,
+primary artifacts untouched. Old review packet remains pinned85ace09/prepared-not-reviewed; new
+source diverges and must name its own exact revision/tree for future review. Independent review/
+packaging acceptance pending/not merge-ready, source ZIP not consumable release JAR.
+Next: wire bounded frame/artifact consumers and known error mapping with malformed/valid/endings/
+EOF/raw-cap precedence regressions; separately actual synthetic one-shot/owned first-cause/resource/
+root/control/cleanup fixtures and optional descriptor checks when error-reason domain changes.

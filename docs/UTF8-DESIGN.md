@@ -1,7 +1,7 @@
 # Strict UTF-8 input design
 
-Status: proposed consumer policy, with a pure scratch prototype verified October14,2026.
-No production helper, reader wiring, admission change or public support promotion is installed.
+Status: internal pure helper implemented October14,2026; consumer policy remains proposed.
+No reader wiring, admission change or public support promotion is installed.
 Current readers retain the [audited replacement behavior](EXECUTION-REFERENCE.md#utf-8-decoding-audit).
 This design chooses a local encoding error mapping; it does not claim a native provider failure.
 
@@ -25,9 +25,9 @@ excess payload byte; answer-file reading counts every byte through EOF. Only a c
 frame/document reaches decoding. If both oversized and malformed, existing output-limit errors
 win. This does not bound parser memory, aggregate output, read-ahead, filesystem latency or time.
 
-## Proposed helper and error mapping
+## Implemented helper and proposed consumer mapping
 
-The internal helper accepts bytes supplied by its bounded readers; it does no I/O or size-policy
+The internal helper [utf8/decode](../src/clajent/internal/utf8.clj) accepts supplied bytes; it does no I/O or size-policy
 selection. Each call creates its own decoder, so a failed call cannot poison later decoding.
 Only CharacterCodingException becomes a constant exception message and bounded data:
 
@@ -75,9 +75,22 @@ clojure -Srepro -M /private/tmp/clajent-strict-utf8-prototype.clj
 bb /private/tmp/clajent-strict-utf8-prototype.clj
 ```
 
+## Durable helper evidence
+
+The implemented helper and [default regressions](../test/clajent/utf8_test.clj) preserve the
+prototype's14 valid/17 invalid cases, exact error/no raw cause/input unchanged and valid decoding
+after each failed call. A49,167-byte whole-array case retains BOM, repeated lambda/crab, NUL,
+CR/LF and literal U+FFFD across the readers' usual8KiB buffer size. This helper selects no size
+policy and performs no I/O; callers remain responsible for bounds before supplying bytes.
+Three new tests/116assertions pass on JVM and Babashka; focused existing reader checks bring each
+run to9tests/156assertions. Full default JVM/Babashka suites each pass680tests/15291assertions,
+zero failures/errors. They do not establish helper use by any reader or managed settlement.
+The default test runner includes the new namespace. Shared error descriptors are unchanged;
+consumer mapping/optional descriptor parity remain future work.
+
 ## Next implementation gates
 
-1. Add the shared helper with durable pure regressions, then wire bounded frame and artifact
+1. Shared helper/durable pure regressions are implemented. Wire bounded frame and artifact
    consumers with exact valid strings, all delimiter/EOF paths and raw-cap precedence tests.
 2. Check actual synthetic one-shot children for both providers: earlier accepted identity/partial
    output retained, no invalid callback/frame/answer promotion, original stop/result and cleanup.

@@ -75,7 +75,9 @@ The [UTF-8 audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit) records replaceme
 current stdout/answer-file readers. Strict byte decoding is a separate hardening decision;
 exact decoded text and byte caps do not imply encoding validity or full wire preservation. The
 [strict UTF-8 design](UTF8-DESIGN.md) now proposes bounded local errors and consumer gates;
-its pure prototype is not installed reader behavior or native validation.
+its implemented pure helper/durable tests are not installed reader behavior or native validation.
+The helper checkpoint full suites each pass680tests15291assertions; its unused consumer status
+means these tests do not establish strict stdout/artifact/managed admission.
 
 Present: src-only production deps.edn paths, shared JVM/BB implementation, synthetic process fixtures,
 public guide, plan-only canonical example, bounded execution/evidence/cleanup and explicit failures.
