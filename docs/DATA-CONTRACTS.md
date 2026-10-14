@@ -266,3 +266,15 @@ skipped for noncompleted/nondecoded/no-checks. Optional schema root intent check
 object-or-boolean predicate before callbacks, not a generic schema validator or provider adoption
 proof. New checker errors omit exception messages/data and bound class label; legacy diagnostics
 unchanged. Optional report/capability8tests725assertions baseline unchanged, no schema change/repeat.
+
+## Pure historical request slice
+
+Internal `history-request/schema` uses the same plain-map, path and explicit-budget
+predicates as the nil-pass default checker. Optional compiled Malli validation and
+plain explanations agree on closed keys, records/nil, lexical path bounds and the
+file-count/max-files cross-field constraint. No production Malli dependency.
+Filename interpretation happens only after validation and establishes a candidate
+from supplied text; it is not native ownership, observed file metadata, continuation
+permission or a serialized live reference. Metadata readers/report shapes and public
+history promotion remain separate. The plan retains exact supplied paths; bounded
+error diagnostics do not make the plan a redacted publication payload.

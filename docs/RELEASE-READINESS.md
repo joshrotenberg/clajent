@@ -2,8 +2,9 @@
 
 Status: pre-release planning, not a release announcement or permission to publish.
 The user intends a release after a few more rounds. The30-minute cadence is active and core features/
-hardening are authorized. App revival is under consideration; app work, tags, visibility changes,
-uploads and deployments remain outside current authorization.
+hardening are authorized. App development has resumed on its separate assigned cadence/worktree.
+Library cadence does not edit/integrate/restart the app. Tags, visibility changes, uploads and
+publication remain unauthorized.
 
 ## Direction
 
@@ -41,15 +42,19 @@ text lifecycle has scoped native evidence; structured branch preparation/native 
 unfinished. No generic JSONSchema validation, durable session recovery or descendant containment
 claim should appear in release material without corresponding implementation and evidence.
 
-App code and its private state remain preserved; dashboard-code-work89ade79 is saved remotely.
-It is not part of the portable library artifact or a release dependency. No app merge/restart/removal.
+App code and private state remain preserved; dashboard-code-work89ade79 and readinessde7401d
+belong to the separate app/integration chat. Development there has resumed; initial new live task
+decision/prerequisites remain separate. The app is not part of the portable library artifact or a
+release dependency. No app action is performed by this library cadence.
 
 ## Current evidence and missing infrastructure
 
 Audited baseline: library e9762d9 on unified-session-structured-contracts, mainba5f3e0 separately.
-Last full local tests: JVM and Babashka each647tests13983assertions, zero failures/errors; optional
-contracts prior8/725. Canonical CLI example prints equivalent plans on both runtimes and launches
-nothing by require/default main. These are recorded checks, not rerun for this planning document.
+Initial round1 local tests: JVM and Babashka each647tests13983assertions, optional8/725. Current
+internal history-planner checkpoint: JVM and Babashka each653tests14180assertions, optional9/828,
+zero failures/errors. See [VALIDATION.md](VALIDATION.md) for exact per-checkpoint scope. Canonical CLI
+example prints equivalent plans on both runtimes and launches nothing by require/default main.
+Example evidence retains its recorded scope; no provider repeats accompany this status update.
 
 The local runtime evidence is macOS/Clojure1.12.5/JDK21/Babashka1.13.225. CLI native evidence records
 Claude2.1.296 and Codex0.162.0, not universal or newest-version compatibility. README's JDK17+

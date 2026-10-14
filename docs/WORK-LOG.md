@@ -4267,3 +4267,47 @@ clean and src/test/examples/deps/bb.edn/apps diff empty. All three reference che
 No broad/optional/provider repeats. One scratch verifier extra delimiter corrected before evaluation;
 no library assertion/test failure. Local185-file library-only reference bundle CRC/current bytes
 verified, apps/private/raw/build excluded, primary artifacts untouched.
+
+
+## Pure bounded historical request and filename plan — October13,2026,21:30 Pacific
+
+One internal no-I/O slice: history-request closed plain request/limits, nil-pass checker,
+indexed bounded errors and optional Malli shape with shared predicates/cross-field budget.
+Explicit provider/mode/files/max-files required; empty vector valid, exact order/duplicates/
+original request retained. Client bounds1024files/max-files1..1024, lexical host-absolute
+NUL-free nonblank paths4096UTF-16units, candidate IDs1024units. No stat/existence/normalization/
+HOME/config/body/history/auth/provider/worker/RPC/write/encoding or handle construction.
+Filename-only plan reports planned/not-inspected/io-not-performed/files-inspected0, not file
+observations or empty-history proof. Claude nonblank jsonl stem exact Unicode/non-UUID text;
+Codex explicit rollout/nonempty timestamp-text/canonical hexadecimal UUID-tail recognition
+subset preserves case, doesn't validate date/version, doesn't reject unknown paths. Audited
+Rust reference's five-tail-group extraction is wider; no native ID domain changed. Candidate
+basis supplied-filename, never observed header/origin/ancestry/continuation/liveness authority.
+Oversize IDs withheld with length/reason, never truncated; original supplied paths retained.
+No scanner/report-validator/reader/public history API/release-tier expansion. Existing27public
+exports/18supported9experimental and runtime/native state authorities remain unchanged.
+
+Four default tests118assertions cover malformed/records/null/unknown/indexed errors/redaction,
+no-effects guards plus direct lexical Java-call inspection, exact original plans/EDN/order/dups,
+provider unknown/candidate recognition, explicit budgets and code-unit bounds. Focused JVM/BB
+4/118 zero failures/errors. Optional new shape test exercises26shared cases/explicit crossed
+budget; JVM/BB9tests828assertions zero failures/errors, separate from default. First JVM optional
+shell wrapper used zsh readonly status variable after tests passed; corrected subsequent task
+variables, no library assertion failure. Full default outcomes recorded below.
+
+No paid provider/native/Due/review/auth attempt this interval; prior failed Due supplied-facts
+review remains pending without retry/substitution. No A/B/independent-review claim; checkpoint
+locally checked, not merge-ready/released. Packaging choices still await acceptance. App cadence
+resumed separately; primary/app/REPL/trial/artifacts untouched. Metadata access remains proposed,
+real private provider history not read. Next: define metadata report/failure/coverage shape on
+synthetic data before a bounded fixture-only reader, or choose another concrete runner gap.
+
+Final default JVM/BB each653tests14180assertions exit0/zero failures-errors. Optional9/828 each
+passed separately (BB JVM-resolved classpath avoids home-cache writes). Full27public export/arity/
+native-subset/accepted18-9 verifier passes both runtimes, unchanged supported surface. Design EDN
+checks and local187-file bundle/current bytes/CRC recorded below. No app/native/primary activity.
+
+Final synthetic design EDN requests pass internal planner on JVM/BB with candidates/0inspected,
+not captured metadata. Diff-check/local changed-guide links pass. Local187-file curated library
+bundle rebuilt and CRC/current bytes verified; app/private/raw/cache/build excluded and primary
+artifacts untouched. No scanner or history/public API promotion.

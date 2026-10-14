@@ -1,5 +1,7 @@
 {:status :proposal
- :implemented? false
+ :implemented-slices [:internal-pure-request-and-filename-plan]
+ :metadata-reader-implemented? false
+ :client-limits {:max-files 1024 :max-path-code-units 4096 :max-id-code-units 1024}
  :first-slice :explicit-file-metadata
  :excludes [:transcript-content :home-discovery :pid-probes :provider-start
             :live-handle-adoption :continuation :accounting :public-api-promotion]
@@ -24,4 +26,4 @@
                        :identity {:status :observed :id "aaaaaaaa-1111-2222-3333-444444444444" :basis :filename}
                        :file {:size-bytes 0 :modified-ms 0}}]
             :coverage {:scope :supplied-files :files-requested 1 :files-inspected 1 :complete? true}}}}
- :note "Synthetic design data only. Shapes, limits and adapters are not implemented or promoted."}
+ :note "Synthetic metadata reports, not captured file observations. Internal request/filename planning is implemented; stat/report/reader/public history API are not. Filename candidates do not establish native identity or continuation authority."}

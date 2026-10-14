@@ -2,6 +2,8 @@
   (:require [clojure.test :refer :all]
             [clajent.malli-example :as example]
             [clajent.work :as work]
+            [clajent.internal.history-request :as history]
+            [clajent.history-request-test :as history-fixtures]
             [clajent.internal.session-request :as session]
             [clajent.internal.session-data :as session-data]
             [clajent.session-data-test :as fact-fixtures]
@@ -156,3 +158,19 @@
   (let [r (run-tests 'clajent.malli-example-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail r) (:error r))) (System/exit 1))))
+
+
+(deftest historical-request-shape-and-explicit-budget-parity
+  (let [validate (m/validator history/schema)
+        explain (example/checker history/schema)]
+    (doseq [[value valid?] history-fixtures/cases]
+      (is (= valid? (validate value)))
+      (is (= valid? (nil? (history/check value))))
+      (is (= valid? (nil? (explain value))))
+      (when-not valid?
+        (is (seq (:problems (explain value))))))
+    ;; Cross-field budget validation rejects before any filename interpretation.
+    (let [value (assoc history-fixtures/request :files ["/a.jsonl" "/b.jsonl"]
+                       :limits {:max-files 1})]
+      (is (false? (validate value)))
+      (is (= :budget-exceeded (get-in (history/check value) [:problems 0 :reason]))))))

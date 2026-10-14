@@ -1,8 +1,8 @@
 # Provider history and recall: bounded design slice
 
-Status: proposal, not implemented/public API. Core features are authorized; this source audit does
-not expand the accepted18-supported/9-experimental release boundary. Trovador is a conceptual
-reference, not a selected dependency. App development resumed separately; app state/persistence
+Status: metadata access remains a proposal; pure internal filename planning is implemented. No
+public history API. Core features are authorized; this work does not expand the accepted
+18-supported/9-experimental release boundary. Trovador is a conceptual reference, not a selected dependency. App development resumed separately; app state/persistence
 and primary runtime remain outside this library interval.
 
 The target shape follows the existing architecture: Claude-native history access and Codex-native
@@ -62,7 +62,8 @@ RPC or model call. Names/paths themselves can be sensitive: explicit input autho
 narrow local read, not transmission, publication or whole-home indexing.
 
 A proposed request/report pair is recorded as data in [HISTORY-DESIGN.edn](HISTORY-DESIGN.edn).
-It is a concrete example for contract review, not an execution API or validator. Proposed request:
+Its request shape is now checked by the internal planner; the metadata report remains synthetic
+future design, not reader output. Request:
 
 ```clojure
 {:provider :claude
@@ -71,12 +72,33 @@ It is a concrete example for contract review, not an execution API or validator.
  :limits {:max-files 32}}
 ```
 
-The implementation decision still needs a shared plain closed descriptor and semantic checks:
-nonblank NUL-free path strings, lexical absolute paths without normalization/existence checks in
-the pure planner, explicit positive bounded max-files and finite vector size within that budget.
-No automatic coercion, deduplication or fallback root. Preserve supplied order/duplicates. No limit
-default; reject over-budget input before I/O. Historical filename IDs need their own supported domain,
-not the stricter live Codex resume UUID rule applied by implication.
+The implemented internal [history-request](../src/clajent/internal/history_request.clj) accepts a
+plain closed request and limits map. It requires explicit max-files1..1024, a vector of at most1024
+paths within that budget, and nonblank NUL-free lexical host-absolute paths of at most4096 UTF-16
+code units. Empty files is valid. No normalization, existence check, coercion, deduplication, fallback
+root or default budget. Original request/path spelling/order/duplicates are retained. Error paths
+contain only bounded literal keys/indexes; invalid values and arbitrary unknown keys are omitted.
+These are explicit client limits, not native storage restrictions.
+
+The same predicates supply an optional Malli shape; the nil-pass checker includes the cross-field
+file-count budget. Malli is not a production dependency. `plan` interprets supplied filename text
+only; it performs no stat/body/config/home/provider reads. It returns `:io :not-performed`, each
+entry's `:availability :not-inspected`, and `:files-inspected 0`. File stats/report validation, filesystem
+latency/symlink policy and public promotion are still pending.
+
+Claude recognition uses a nonblank `.jsonl` basename stem, preserving Unicode, whitespace and
+non-UUID spelling. Codex recognition is an explicit subset: `rollout-`, nonempty timestamp text,
+a canonical hexadecimal UUID tail and `.jsonl`. Timestamp syntax and UUID version are not checked;
+UUID case is preserved. The audited Rust reference instead takes the last five hyphen groups without
+UUID validation. Clajent's stricter *recognition* does not reject a supplied path, change a live native
+ID domain or establish native-format compatibility. Unrecognized names remain entries with unknown
+identity. Trailing host separators never supply file identity.
+
+Recognized IDs are `:candidate` with `:basis :supplied-filename`, not observed file/header/native IDs.
+Candidates over1024 UTF-16 code units are withheld with length/reason, never a truncated prefix.
+The plan retains the original supplied path, so it is not a redacted publication payload or storage
+boundary. Provider/source kind is caller-selected interpretation, not verified file origin. No owned
+session, continuation permission, ancestry or liveness follows from a candidate.
 
 A later reader should lstat each supplied file, reject leaf symlinks/nonregular files under this
 first subset, and never open its bytes. Parent path resolution is still the host filesystem's behavior,
@@ -121,7 +143,7 @@ Neither a valid map nor an ID collision establishes ancestry or current ownershi
 across paths/providers unless a later identity contract defines safe grouping. Native extensions
 belong only in separately opted-in raw containers; metadata-only output does not echo arbitrary JSON.
 
-## Questions and checks before implementation
+## Questions and checks before metadata access
 
 1. Confirm supplied-file metadata as first slice versus broader discovery. Broader discovery needs
    explicit root selection, traversal/symlink policy, scan/byte/error budgets and incomplete coverage.
@@ -141,6 +163,7 @@ belong only in separately opted-in raw containers; metadata-only output does not
    or duplicate native validator. Public promotion/support-tier review and independent review follow
    a checked implementation, not this document's shape examples.
 
-This interval implements no scanner/parser/dependency/export. Existing runner/core/session/work
-behavior and27-export audit remain unchanged. No repeat of the blocked Due review; independent review
+The initial source audit implemented no scanner/parser/descriptor. The follow-up pure planner
+adds no reader, scanner, dependency or public export. Existing runner/core/session/work behavior
+and27-export audit remain unchanged. No repeat of the blocked Due review; independent review
 of prior hardening remains pending. Packaging license/coordinate/version/build acceptance is separate.

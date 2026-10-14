@@ -3405,3 +3405,30 @@ clean and src/test/examples/deps/bb.edn/apps diff empty. All three reference che
 No broad/optional/provider repeats. One scratch verifier extra delimiter corrected before evaluation;
 no library assertion/test failure. Local185-file library-only reference bundle CRC/current bytes
 verified, apps/private/raw/build excluded, primary artifacts untouched.
+
+
+## Internal historical filename request/plan — October13,2026
+
+Focused JVM/BB4tests118assertions zero failures/errors: closed plain request/limits/exact explicit
+budget/path domains, bounded errors with indexed paths, literal candidate names/order/duplicates/
+unknown/withheld identity and original request reference. Empty input is planned with0inspected,
+not an empty-history observation. Source inspection confirms Java File.isAbsolute/getName are
+lexical; tests guard Clojure read/write/runner/worker/stdio/RPC helpers. These checks are not proof
+of a filesystem metadata reader, which is not implemented. No native private history read.
+Optional compiled shape/default checker/plain explainer parity JVM/BB9tests828assertions passes,
+including cross-field max-files and26shared cases. No core Malli dependency, handle/result authority
+or public support-tier change. JVM optional shell wrapper failed after passing tests due to zsh
+readonly status variable; no executed library test failure. Full/default outcomes below.
+
+Independent Due review remains unperformed/pending after prior Not-logged-in attempt; no automatic
+retry/auth/substitute/native/A-B/provider activity. Packaging/consumer verification pending.
+
+Final default JVM/BB each653tests14180assertions exit0/zero failures-errors. Optional9/828 each
+passed separately (BB JVM-resolved classpath avoids home-cache writes). Full27public export/arity/
+native-subset/accepted18-9 verifier passes both runtimes, unchanged supported surface. Design EDN
+checks and local187-file bundle/current bytes/CRC recorded below. No app/native/primary activity.
+
+Final synthetic design EDN requests pass internal planner on JVM/BB with candidates/0inspected,
+not captured metadata. Diff-check/local changed-guide links pass. Local187-file curated library
+bundle rebuilt and CRC/current bytes verified; app/private/raw/cache/build excluded and primary
+artifacts untouched. No scanner or history/public API promotion.
