@@ -212,3 +212,10 @@ with the worker flag restored. Repeated interruptions do not reset that stage bu
 No public worker-interrupt API, native interrupt/cancel semantics, export or support-tier promotion.
 This is an internal resource-ownership fix, not a new guarantee of root/receipt settlement or
 complete descendant cleanup. Current caller wait interruption still leaves native work running.
+
+
+Owned-stdio supervisor hardening completes its original closure promise after cleanup rethrow
+or interruption of a bounded task drain. It preserves the worker flag at exit and does not
+repeat a task wait, change first close cause/native protocol settlement, or turn closure into
+root completion. No new worker/control/promise, export, arity, data shape or support-tier change.
+One-shot supervisors already settle in the controlled post-cleanup fault fixture; unchanged.

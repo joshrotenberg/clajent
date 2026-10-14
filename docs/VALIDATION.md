@@ -3553,3 +3553,45 @@ no implementation/test edits after broad checks. Guide links/diff/local bundle c
 
 Final11local changed-guide links/diff-check pass; local193-file library-only reference bundle
 CRC/current bytes verified, apps/private/raw/cache/build excluded and primary outputs untouched.
+
+
+## Owned supervisor closure after cleanup interruption — October14,2026,00:26 Pacific
+
+Controlled post-cleanup rethrow fixture uses an actually stopped disposable child then throws
+InterruptedException with worker flag set, equivalent to the earlier cleanup helper's outward
+interruption behavior. No real provider/worker interruption API or native control request.
+One-shot both-provider cancellation keeps first cancelled status/error, one terminate! call,
+original result collection/stopped child, captured supervisor returns with flag true. Owned
+stdio both-provider pending reader gate exposed loss of flag/supervisor InterruptedException:
+child stopped but original done promise never delivered/common close timeout/stale process facts.
+RedBB2tests52assertions had14expected owned-settlement failures/no errors; one-shot passed.
+
+Narrow production change only in owned-stdio supervisor drain/settlement: capture/clear restored
+worker flag locally, await each existing task once for at most100ms, retain incoming drain
+interruption, deliver original done/current actual child facts, restore flag in finally. No
+new worker/retry/replaced promise/lease/write/root turn/control/native cause/default; existing
+cleanup error diagnostic/first close cause/helper fallback unchanged. Timeout of drain is not
+reader completion proof. Closed does not mean successful native root or whole-tree cleanup.
+
+New3tests74assertions exercise both public owned providers/open-close-repeat snapshot/actual
+stopped child/correlated first local-close/cleanup diagnostic/no user-turn submission, plus
+one-shot both providers. A second drain fixture interrupts actual supervisor at an exact
+pending-promise wait entry; one100ms attempt/no retry/flag true/closure delivered. Initially
+IBlockingDeref fixture could not load in BB (not supported interface), changed only fixture to
+one identity-selected original-promise deref view; no global queue guard or production weakening.
+GreenfocusedBB3/74 passed; affected focused/full runtime evidence recorded below. Optional
+11/1091 remains prior descriptor scope/no shape change/no repeat. Public27exports/18supported
+9experimental unchanged. Direct caller work/no paid/native CLI/Due/review/A-B/auth/history/app/
+primary REPL/trial changes. Independent review and packaging acceptance pending/not merge-ready.
+
+Next: investigate whether an interrupt before owned supervisor observes closure needs a separate
+cleanup safeguard; controlled synthetic evidence first. This chunk only covers post-cleanup/task
+drain interruption, and user cancellation does not imply supervisor interruption/native interrupt.
+
+Affected focused JVM-BB each62tests1909assertions and final full each671tests14714assertions
+exit0/zero failures-errors. No implementation/test edits after full checks. Optional11/1091
+retains prior descriptor scope/not rerun. Worker flag evidence covers stopped-child post-cleanup
+rethrow and held-drain entry; interruption in earlier poll/cleanup fallback remains unprobed.
+Public27-export/arity/native-subset/accepted18-9 inventory both pass,11local guide links/diff-check
+pass. Local194-file library-only bundle/current bytes/CRC verified; excludes apps/private/raw/cache/
+build and primary artifacts untouched. No independent review/integration/publication claim.

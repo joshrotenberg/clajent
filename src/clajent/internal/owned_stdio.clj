@@ -194,10 +194,19 @@
                           (try (.destroyForcibly child) (.waitFor child 1000 TimeUnit/MILLISECONDS)
                                (catch Throwable _))
                           {:termination (if (.isAlive child) :still-alive :forced)}))]
-         (doseq [task [out err writer]] (deref task 100 nil))
-         (locking lock
-           (swap! state assoc :phase :closed :alive? (.isAlive child)
-                  :exit-code (when-not (.isAlive child) (.exitValue child))
-                  :termination facts :diagnostics @diagnostics)
-           (deliver (:done connection) (dissoc @state :pending-writes))))))
+         ;; Cleanup can rethrow with the supervisor flag restored. Preserve that
+         ;; intent while bounded drains and closure settlement finish; each task
+         ;; is awaited once, without retrying or resetting its local wait.
+         (let [interrupted (atom (Thread/interrupted))]
+           (try
+             (doseq [task [out err writer]]
+               (try (deref task 100 nil)
+                    (catch InterruptedException _ (reset! interrupted true))))
+             (locking lock
+               (swap! state assoc :phase :closed :alive? (.isAlive child)
+                      :exit-code (when-not (.isAlive child) (.exitValue child))
+                      :termination facts :diagnostics @diagnostics)
+               (deliver (:done connection) (dissoc @state :pending-writes)))
+             (finally
+               (when @interrupted (.interrupt (Thread/currentThread)))))))))
     connection))
