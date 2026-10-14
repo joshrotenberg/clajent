@@ -1,8 +1,9 @@
 # Clajent release direction and readiness
 
 Status: pre-release planning, not a release announcement or permission to publish.
-The user intends a release after a few more rounds. Schedule remains paused; no new features,
-app work, tags, repository visibility changes, uploads or deployments are authorized by this plan.
+The user intends a release after a few more rounds. The30-minute cadence is active and core features/
+hardening are authorized. App revival is under consideration; app work, tags, visibility changes,
+uploads and deployments remain outside current authorization.
 
 ## Direction
 
@@ -73,7 +74,7 @@ Audit and accepted policy recorded in [API-AUDIT.md](API-AUDIT.md), with complet
 inventory in [API-AUDIT.edn](API-AUDIT.edn). Owner acceptance recorded October13,2026;
 no published versioned guarantee or runtime metadata change is declared.
 
-- [x] Choose the initial supported vs experimental namespace/operation boundary; freeze additions.
+- [x] Choose the initial supported vs experimental boundary; review later additions against it.
 - [x] Audit fixed arities, optional omission/null rules, native option ownership, result/error shapes,
       handle opacity and callback behavior against the canonical guide and actual source.
 - [x] Document request deadline versus local timed wait, host cancellation versus native interrupt,
@@ -127,6 +128,6 @@ Publication/tagging/uploads remain separate authorized actions. Rounds are gates
 
 Review round2's license/coordinate/version/build proposal. After acceptance, install the chosen root
 license and local build metadata, then build/inspect one candidate and check isolated JVM/BB consumers.
-No publication yet. Maintain the feature hold and paused schedule. This documentation checkpoint
-changes no runner/dependency/handle behavior and executes no provider. Preserve saved branch work,
+No publication yet. Meanwhile continue bounded core features/hardening and release checks on the
+active cadence. Preserve saved branch work,
 native failures/limits, app isolation and the original3/3 trial. Exact candidate review remains pending.

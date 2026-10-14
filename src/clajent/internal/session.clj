@@ -252,6 +252,14 @@
                        (or (:text result) (get-in result [:native :partial-text]) ""))
       :error (when-let [cause (:error result)] (error-summary cause transport :turn-result))})))
 
+(defn- wait-native-result [result timeout-ms]
+  (try
+    (deref result timeout-ms ::pending)
+    (catch InterruptedException error
+      ;; Preserve caller cancellation intent without cancelling native work.
+      (.interrupt (Thread/currentThread))
+      (throw error))))
+
 (defn await-turn
   "Wait only on this operation's native root result, with an explicit bounded budget.
   :pending/:expired means local waiting expired, never cancellation or completion.
@@ -263,7 +271,7 @@
     (throw (ex-info "A positive bounded turn wait is required"
                     {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
   (let [p (.-plan ^OwnedTurn turn)
-        result (deref (:result (.-operation ^OwnedTurn turn)) timeout-ms ::pending)]
+        result (wait-native-result (:result (.-operation ^OwnedTurn turn)) timeout-ms)]
     (if (= ::pending result)
       (data/validate! data/turn-result {:provider (:provider p) :transport (:transport p)
                                       :status :pending :wait-status :expired})
@@ -292,7 +300,7 @@
                             (values/json-schema? (get (:start-params op) "outputSchema"))))
       (throw (ex-info "Original supported structured schema intent is required"
                       {:kind :unsupported-configuration :stage :structured-result :reason :schema-not-requested})))
-    (let [result (deref (:result op) timeout-ms ::pending)
+    (let [result (wait-native-result (:result op) timeout-ms)
           base {:provider provider :transport transport :format format}]
       (data/validate!
        data/structured-turn-result
@@ -377,7 +385,7 @@
                     {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
   (let [turn (.-turn ^OwnedControl control)
         {:keys [provider transport]} (.-plan ^OwnedTurn turn)
-        result (deref (:result (.-operation ^OwnedControl control)) timeout-ms ::pending)
+        result (wait-native-result (:result (.-operation ^OwnedControl control)) timeout-ms)
         base {:provider provider :transport transport :action :interrupt}]
     (data/validate!
      data/control-receipt

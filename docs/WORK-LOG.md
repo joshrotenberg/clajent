@@ -4114,20 +4114,18 @@ still pending. Library-only bundle refreshed/verified below, primary outputs/REP
 Schedule PAUSED/features held; private library docs checkpoint only, no main merge/tag/publish/visibility
 change. Next: owner packaging choice, then one locally built/checked candidate before release decision.
 
-## Paused scope and next action
+## Active core scope and next action
 
-Keep Clajent schedule PAUSED and hold all feature work, including prior structured preparation
-backlog. Round1 support boundary is accepted; await owner selection of round2 packaging proposals before
-installing license/build metadata. If core consolidation continues, review canonical public guide/examples
-against existing source and caller feedback; do not resume app/Elixir/scheduler/structured features
-or live trials automatically. App candidate retained on private dashboard-code-work89ade79; no
-coordination message authorization inferred, no primary merge/switch/push/restart. Library current
-checkpoint saved/private branch only; main runtime still owned by coordinator. Preserve original
-paused/exhausted3/3 trial and ignored artifacts, current native limits/failures/Git metadata issue.
-Library source bundle local only, not primary outputs. Product persistence/framework work remains
-outside this core library consolidation. Native efficacy and independent review remain pending for
-saved structured milestone, never claimed passed or discarded. Existing ordered backlog below is
-reference only while paused, not authorization to implement it.
+The human resumed this chat's cadence at30 minutes and subsequently allowed core features/hardening.
+This supersedes the prior paused schedule/feature hold; historical checkpoints retain their original
+scope. Preserve accepted18supported/9experimental tiers, review public changes deliberately, and choose
+one useful bounded core runner/common-interface chunk per interval. Package choices still await
+acceptance before root license/build installation. App revival remains under consideration, not
+restart/integration authorization. Keep assigned library worktree/private branch ownership; never
+merge/push main/restart primary or reload its REPL. App candidate89ade79 and original exhausted3/3
+trial remain preserved. Next: obtain exact-candidate independent review once available, then assess
+one further concrete lifecycle/result hardening gap or separately scoped structured workflow slice.
+No automatic repeat of provider calls or unfinished backlog. Prior native limitations/failures remain.
 
 ## Ordered backlog
 
@@ -4178,3 +4176,57 @@ unresolved concern. Keep original source/reference repositories read-only.
 
 Local182-file library reference bundle CRC/current bytes verified, app/private/raw/build content
 excluded and primary artifacts untouched. This ZIP is not a consumable release package.
+
+
+## Managed wait interruption hardening — October13,2026, Pacific evening
+
+A private wait-native-result helper now restores the calling Java thread's interrupt flag and rethrows
+the same InterruptedException from original timed native promise deref. Used by await-turn,
+await-control and await-structured-turn; preflight/order/promise/result/schema/native authorities
+unchanged. No native interrupt/cancel/close/resend/retry/worker/receipt-to-root promotion. Public
+arity/classification stays27/18supported/9experimental. Supported text/receipt contract hardened;
+structured waiter remains experimental. Public docstrings/guide updated; current scope docs now
+record active30-minute cadence/core feature authorization and continued app/publication boundaries.
+
+Two new real-synthetic-peer tests79assertions interrupt only dedicated caller threads for both providers,
+prove original root/receipt stays pending and collectible, exact false/text/identity retained, no extra
+start/control and stopped direct child. Red BB baseline2/79 had6 failures solely lost flag; after helper
+JVM-BB2/79 pass. Initial full JVM649/14062 passed; BB649/14020 had2failures1error in existing signal-view
+fixture. Cause identified: global no-frame-read redefinition raced the already-started native projector.
+Test-only thread-scoped read guard preserves caller no-consumption assertion while allowing existing
+worker reads. No native/projection acceptance weakening. Final affected group JVM-BB9/225 passes.
+Final full BB result recorded in VALIDATION.md; JVM full before guard refinement plus focused-after
+is retained, no unnecessary repeat. Optional schemas unchanged/prior8/725 retained. Export/arity/
+native-subset/accepted18-9 verifier passes both; no primary REPL/app tests or native harness probes.
+
+Used Due skill/embedded run-contracts-observe guidance for one supplied-facts-only Claude independent
+review, no tools/delegation/MCP, ephemeral/no model-effort override. Dry-run planned exit0; actual
+Due0.1.0 run exit1/status failed/provider error “Not logged in” after3285ms, structured answer absent.
+Review unperformed/pending, no auth read/change/automatic retry/escalation/substitute. Due clean source
+76d33d410319d860425a2dd3609863a4ba5ca565; executable5ff8d62842cf50457ff7011bf9366ddb807a157d51af92a0f52f8917630d4ef7
+unchanged identity, actual compiled-source correspondence/effective model/complete accounting unknown.
+Offline trace8records/start-terminal/zero gaps-drops/incompletefalse, no observed activities; not global
+inactivity/effect proof. A/B deferred after pre-review failure; no comparison conclusion. Sanitized
+favorable failure-envelope/trace and unfavorable blocked-review evidence posted to matching Due issue:
+https://github.com/joshrotenberg/due/issues/11#issuecomment-6160225109. Initial issue-comment network
+failure resolved through authorized posting escalation; no provider retry. Raw review inputs/results/
+trace remain ignored library work/reviews, never staged/uploaded. Prior16:08Z paid native smoke scope
+unchanged; this Due review attempt is distinct. Candidate locally checked, not independently reviewed
+or merge-ready/released. Private checkpoint only; all primary/app/trial artifacts untouched.
+
+Final broad BB649tests14062assertions exit0/zero failures-errors; broad JVM649/14062 passed before
+test guard refinement and focused JVM9/225 passed afterward. No production changes after broad checks
+except explanatory public docstrings. Independent review pending; no merge/publication claim.
+
+Planning input received from the Agent Lisp meta chat: consider Claude-native and Codex-native
+read-only history discovery/recall, composed through a common historical interface. Treat it as a
+proposal to refine, not an implemented feature or expanded release commitment. Historical metadata/
+transcripts/search must stay distinct from live owned handles, continuation authorization and observed
+completion. No Trovador dependency selected. First candidate slice: inspect provider history sources
+and define a no-effect metadata/listing contract with explicit source/identity/availability boundaries;
+questions include discovery roots, opt-in privacy, stale/missing entries, format versions, bounded
+search and exclusion of credentials. Do not read private native history under this heartbeat merely
+to answer those design questions. No cross-chat reply authorization inferred.
+
+Local183-file reference bundle CRC/current bytes verified; excludes app/private/raw/build content,
+primary outputs untouched. Code checkpoint locally verified only; independent review still pending.

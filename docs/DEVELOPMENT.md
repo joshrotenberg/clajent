@@ -7,15 +7,18 @@ point at the primary checkout. Existing ignored evidence stays where it was.
 
 ## Current focus
 
-User direction: consolidate the portable library's two CLI-specific runners and common one-shot/
-managed interfaces, keep the development schedule paused, and add no features. Use PUBLIC-API.md
-and examples/clajent/public_api.clj as the entry point. App development is parked; dashboard-code-work
-is committed/pushed at89ade79. Existing main app files and private trial state remain preserved.
-No app merge/restart/removal or resumed3/3 trial is part of this work. Release preparation now
-follows docs/RELEASE-READINESS.md. The support boundary is accepted; docs/PACKAGING.md proposes
-license/coordinates/version/build choices before implementation and exact-candidate consumer checks.
-These come before a publication decision. No public release or automatic feature expansion is authorized. The commands below remain
-reference material, not instructions to launch the app or resume a schedule.
+User direction: continue portable-library core features, hardening and release readiness on the
+resumed30-minute cadence. This supersedes the prior pause and core feature hold. Use PUBLIC-API.md
+and examples/clajent/public_api.clj as the entry point; preserve the accepted18-supported/9-experimental
+boundary and review compatibility effects of changes. App revival remains under consideration;
+dashboard-code-work is saved at89ade79. No app merge/restart/removal or resumed3/3 trial is authorized.
+
+Release preparation follows docs/RELEASE-READINESS.md. The support boundary is accepted;
+docs/PACKAGING.md proposes license/coordinates/version/build choices that await owner acceptance.
+Continue independent useful core work while those choices are pending. No tagging/publication or
+repository visibility changes. Use only the assigned library worktree and separate test processes;
+primary runtime/REPL and serialized integration remain coordinator-owned. App commands below are
+reference material, not permission to launch or restart it.
 
 ## Checks
 

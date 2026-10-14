@@ -4,7 +4,8 @@ Status: owner accepted this support boundary on October13,2026. It is not yet a 
 compatibility guarantee. Audited library source
 423a7bcea09a283513d1477e9209842110bde255 on unified-session-structured-contracts, October13,2026.
 Mainba5f3e0 is a different saved baseline; app candidate89ade79 stays on dashboard-code-work.
-No implementation changes, features, live providers, publication, main integration or schedule resume.
+Original round1 audit changed no implementation. Subsequent core hardening is recorded in WORK-LOG.md;
+core cadence resumed, while publication/main integration/app restart remain separate decisions.
 
 ## Accepted boundary
 
@@ -187,3 +188,9 @@ passed zero failures/errors. These use synthetic peers only; no paid/native call
 and optional8/725 retain their original scope, not rerun here. No source/dependency/API/runtime metadata
 changed, no new tests/features. Links/classification coverage checked separately. Independent review
 unperformed/pending, schedule remains PAUSED, app preserved, main untouched.
+
+
+Post-audit wait hardening preserves caller thread interruption intent: the three managed root/
+structured/receipt waits rethrow the original InterruptedException and restore the flag, with no
+native cancellation, duplicate send or root-status rewrite. Arity/classification/report domains
+remain unchanged; synthetic wait/recollection/cleanup evidence is recorded in VALIDATION.md.

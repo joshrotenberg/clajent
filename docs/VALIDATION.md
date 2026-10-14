@@ -3355,3 +3355,33 @@ check below; it is not a release artifact. Schedule PAUSED; independent candidat
 
 Local182-file library reference bundle CRC/current bytes verified, app/private/raw/build content
 excluded and primary artifacts untouched. This ZIP is not a consumable release package.
+
+
+## Managed wait caller interruption — October13,2026
+
+Public text/root/structured/receipt waits retain same InterruptedException and restore current thread
+flag without touching native work. New2tests79assertions: both synthetic providers, original promises,
+pending result/receipt and later explicit collection, no new start/control, same identity/false-data,
+same native root settlement/reuse and direct-child stopped close. Red baseline BB2/79 had6 expected
+flag failures; helper then focused JVM-BB2/79 zero failures/errors. Initial broad JVM649/14062 exit0;
+BB649/14020 exit1 with2failures1error in existing signal-view test. Native worker was accidentally
+blocked by a global test queue-read guard; fix scopes guard to inspecting thread only. Post-fix focus
+JVM-BB9tests225assertions exit0. Source schemas/arities/classification unchanged; optional8/725 baseline
+not rerun. Mechanical public inventory/classification verifier passes JVM/BB; diff-check clean.
+No provider native harness/app/runtime/primary REPL activity. Full BB final evidence below.
+
+One independent Due Claude supplied-facts review could not run: dry-run exit0 planned; execution
+exit1/statusfailed/provider error Not logged in, structured output absent, model/accounting unknown.
+Trace summary8records/zero gaps/drops/observed terminal/final incompletefalse; no successful review
+or A/B finding. No retry/auth changes/substitute. Sanitized evidence posted to matching issue11,
+https://github.com/joshrotenberg/due/issues/11#issuecomment-6160225109; raw supplied source/trace/result
+stay ignored local work/reviews. Native error classification retained, auth root cause not inferred.
+Review remains pending before integration. Library core schedule active30 minutes/features-hardening
+allowed, app revival under consideration/no new live trial/pub/tag/license/build adoption.
+
+Final broad BB649tests14062assertions exit0/zero failures-errors; broad JVM649/14062 passed before
+test guard refinement and focused JVM9/225 passed afterward. No production changes after broad checks
+except explanatory public docstrings. Independent review pending; no merge/publication claim.
+
+Local183-file reference bundle CRC/current bytes verified; excludes app/private/raw/build content,
+primary outputs untouched. Code checkpoint locally verified only; independent review still pending.

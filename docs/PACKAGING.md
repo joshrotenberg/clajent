@@ -1,7 +1,8 @@
 # Packaging round2 proposal
 
 Status: proposed defaults, pending owner acceptance. The first-release support boundary is accepted;
-packaging choices below have not been adopted. Schedule remains PAUSED, features held. This round
+packaging choices below have not been adopted. Core cadence/features/hardening have since resumed.
+This proposal round
 creates documentation only: no root LICENSE, build alias/script, JAR/POM, tag, registry upload,
 repository visibility change or main integration. The app stays saved on its own branch.
 

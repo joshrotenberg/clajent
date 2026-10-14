@@ -35,8 +35,16 @@
         (is (identical? (:result @captured) (:result signals)))
         (is (not (str/includes? (pr-str op) prompt)))
         (is (not (contains? view :ack)))
-        (fixture-session/no-turn-effects ; signal access allocates no worker/lease/write.
-          (is (= view (session/turn-signals op))))
+        (let [native-poll stdio/next-message! caller (Thread/currentThread)]
+          (fixture-session/no-turn-effects ; signal access allocates no worker/lease/write.
+            ;; The already-started native worker must keep reading its queue. Guard
+            ;; only the inspecting caller, not concurrent projection activity.
+            (with-redefs [stdio/next-message!
+                          (fn [& args]
+                            (when (identical? caller (Thread/currentThread))
+                              (throw (AssertionError. "No inspecting-thread frame consumption")))
+                            (apply native-poll args))]
+              (is (= view (session/turn-signals op))))))
         (clajent.process-test/wait-file! cwd "turn-ready")
         (is (= :written (:status (deref (:written signals) 2000 ::stuck))))
         (if (= provider :claude)

@@ -5,7 +5,7 @@ prepared in deliberate rounds; [RELEASE-READINESS.md](RELEASE-READINESS.md) reco
 boundary and packaging/evidence gates. Current implementation is not yet a versioned guarantee. See [API-AUDIT.md](API-AUDIT.md) for
 the accepted first-release boundary:18 supported and9 experimental operations across all27 exports. Consolidation adds no
 runner feature, dependency or new permission policy. Core development is focused on these four
-interfaces; app and feature development are parked. Native options use native strings; Clajent-owned
+interfaces; core features/hardening have resumed, while app development is parked. Native options use native strings; Clajent-owned
 fields use keyword keys, arbitrary native JSON fields retain string keys.
 
 | Interface | Choose it when | Options/results |
@@ -141,9 +141,16 @@ success/decoding. Checkers are ordinary host functions, not sandboxed or automat
 Current saved library branch is unified-session-structured-contracts; main has the prior text API
 baseline. Existing code is preserved, including unfinished structured work. No new features or paid
 runs are part of consolidation. App candidate89ade79 is retained on dashboard-code-work; main is
-not switched/merged/restarted, app files/private state are not removed, schedule stays paused.
+not switched/merged/restarted and app files/private state are not removed. The core30-minute cadence
+is active; publication and app restart remain separate decisions.
 
 
 The accepted audit classification supplies documentation-only stability labels; no runtime option rejection,
 function removal or changed capability metadata is introduced. Native recognized-key inventories
 contain assertions/explicitly unsupported values too; do not interpret them as universal features.
+
+
+Managed await-turn, await-control and await-structured-turn propagate caller InterruptedException
+with that thread's interrupt flag preserved. Interrupting a local waiting thread does not send a
+native interrupt, close a session, resend a control or resolve the original native promise. Another
+caller may explicitly collect that same operation later. Use interrupt! for a native control request.

@@ -52,6 +52,7 @@
 
 (defn await-turn
   "Wait only for the original root result, with explicit positive bounded ms.
+  Caller InterruptedException preserves the thread flag and does not cancel native work.
   Pending/expired does not cancel. Completed carries exact answer; noncompleted
   carries nil answer and separate partial/error text, retaining historical scope.
   Structured-only native completion raises :structured-only-result; use
@@ -62,6 +63,7 @@
   "Wait only for the original owned root with explicit provider format and positive
   bounded ms. Requires original object/boolean schema intent: Claude launch presence
   with :native-structured-output, Codex turn outputSchema with :json-document.
+  Caller InterruptedException preserves the thread flag without cancelling native work.
   Pending/expired never cancels. Settled reports separate native root status/identity
   from local decoded/error/not-evaluated output. Exact nil/false data is retained;
   JSON decode failure never rewrites native success. No schema validation or retry."
@@ -91,5 +93,6 @@
 
 (defn await-control
   "Wait only for original projected native receipt with explicit positive ms.
-  Acknowledged/failed/closed/pending-expired never proves root completion or cause."
+  Acknowledged/failed/closed/pending-expired never proves root completion or cause.
+  Caller InterruptedException preserves the thread flag, without resending or cancellation."
   [control timeout-ms] (managed/await-control control timeout-ms))
