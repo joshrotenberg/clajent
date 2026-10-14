@@ -68,16 +68,21 @@ issue is preserved; specific pushes work, fresh-consumer checks must not depend 
 
 ## Round1: public contract and support policy
 
+Audit/proposal completed in [API-AUDIT.md](API-AUDIT.md), with complete public arity/classification
+inventory in [API-AUDIT.edn](API-AUDIT.edn). Owner acceptance of the proposed boundary remains pending;
+no versioned support promise or runtime metadata change is declared.
+
 - [ ] Choose the initial supported vs experimental namespace/operation boundary; freeze additions.
-- [ ] Audit fixed arities, optional omission/null rules, native option ownership, result/error shapes,
+- [x] Audit fixed arities, optional omission/null rules, native option ownership, result/error shapes,
       handle opacity and callback behavior against the canonical guide and actual source.
-- [ ] Document request deadline versus local timed wait, host cancellation versus native interrupt,
+- [x] Document request deadline versus local timed wait, host cancellation versus native interrupt,
       receipt versus root terminal, direct-child cleanup versus descendants, decoding versus acceptance.
 - [ ] Define tested runtime/OS/CLI baseline and how unsupported/new CLI versions are handled. Prefer
       honest compatibility policy over claiming every exposed parameter is natively effective.
-- [ ] Review clean setup/launch/failed/pending/interrupted/closed examples, resource ownership and
+- [x] Review clean setup/launch/failed/pending/interrupted/closed examples, resource ownership and
       bounded evidence/loss behavior. Keep no-launch default examples and explicit live selection.
-- [ ] Record compatibility rules and release notes; do not retrofit silent normalization/defaults.
+- [x] Propose compatibility rules; final candidate release notes remain later work. Do not retrofit
+      silent normalization/defaults.
 
 Exit: a reviewable public compatibility/support policy with no hidden feature requirement.
 
@@ -113,6 +118,7 @@ Publication/tagging/uploads remain separate authorized actions. Rounds are gates
 
 ## Current next step
 
-Discuss/select round1's compatibility boundary and release packaging choices. Maintain the feature
+Review/accept round1's proposed compatibility boundary and release packaging choices. Proposals
+and focused verification exist; tested support baseline remains a proposal pending acceptance. Maintain the feature
 hold and paused schedule. This planning checkpoint changes no runner/dependency/handle behavior and
 executes no provider. Preserve all saved branch work, native failures/limits and the original3/3 trial.

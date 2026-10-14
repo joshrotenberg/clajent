@@ -4055,6 +4055,39 @@ Due policy read/direct work/no runtime/worker/A-B/empirical findings; independen
 Schedule remains paused, feature hold/app branch preservation/main serialization unchanged. User
 license/artifact/version/support choices not invented; no permission question needed for planning.
 
+## Release readiness round1 — public API audit proposal
+
+Audited source423a7bc, all27 public exports/arity/native recognized-key inventory on JVM/BB. Proposed
+18 supported candidates: two native entrypoints, all five core funcs, eleven managed text lifecycle/
+control/observation funcs. Nine experimental: raw signals2/static capabilitytable/structuredwait plus
+all five work functions. Native basic option subsets explicit; other recognized typed keys remain
+version-bound experimental, and existing unsupported values still reject. No runtime stability
+metadata/validation/feature removal or new feature. API-AUDIT.md records contract fields/budgets/
+ownership/identity/status/error/raw-event/callback/loss/host-vs-native/wait-vs-deadline/continuation/
+structured/compat policy and genuine gaps; API-AUDIT.edn classifies every export with no omission.
+Native history inspected: initial JVM exec failure unexplained, later BB and deliberate JVM exec
+passed; no unverified cause/fix/runtime defect inferred, app-server evidence separate. Recommend
+triage/disposition before publication, not an automatic paid rerun. Runtime/CLI baseline narrows
+claims to actual macOS/Clojure1.12.5/JDK21/BB1.13.225/Claude2.1.296/Codex0.162.0; other versions/OS
+unverified, no automatic version enforcement introduced. Work callback timing/legacy diagnostics
+and exact capabilitytable current implemented-vs-stable distinctions explain experimental labels.
+JVM/BB dynamic inventories match; focused existing6namespace40tests880assertions each pass zero
+failures/errors/synthetic only. Prior full647/13983/optional8/725 not redundantly rerun. Source-
+classification assertions cover27 with18supported/9experimental. Links/bundle checks below.
+Due policy read/direct caller audit/no runtime/worker/A-B/empirical findings, independent review
+pending before exact candidate integration. Owner acceptance pending, no complete release claim.
+Schedule stays PAUSED, no features/source/deps/tests/app/primary runtime/publish/tag/native calls.
+
+
+Final coverage verifier passes on JVM/BB: every current export/arity exactly matches API-AUDIT.edn,
+and supported native option subsets are recognized. A one-off verification form/script had a missing
+delimiter on initial parse attempts (BB and JVM); corrected before assertions ran, no library/source
+failure. Focused6namespace40/880 tests each runtime remain passed/no executed test failures. Local
+Markdown links resolve; source/examples/tests/deps/app diff empty from audited code baseline. Local
+181-file library-only reference bundle current bytes/CRC verified/excludes apps/private/raw/build,
+not a release artifact. Owner support-boundary acceptance and subsequent package/candidate review
+still pending. Private branch documentation checkpoint only; schedule PAUSED/features held/main unchanged.
+
 ## Paused scope and next action
 
 Keep Clajent schedule PAUSED and hold all feature work, including prior structured preparation

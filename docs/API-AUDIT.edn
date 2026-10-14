@@ -1,0 +1,145 @@
+{:status :proposal,
+ :audited-commit "423a7bcea09a283513d1477e9209842110bde255",
+ :public-api
+ {clajent.claude
+  {query! {:arities [1 2], :proposed-status :supported}},
+  clajent.codex {exec! {:arities [1 2], :proposed-status :supported}},
+  clajent.core
+  {cancel! {:arities [1], :proposed-status :supported},
+   plan {:arities [1 2], :proposed-status :supported},
+   run! {:arities [1 2], :proposed-status :supported},
+   snapshot {:arities [1], :proposed-status :supported},
+   start! {:arities [1 2], :proposed-status :supported}},
+  clajent.session
+  {await-control {:arities [2], :proposed-status :supported},
+   await-structured-turn
+   {:arities [3], :proposed-status :experimental},
+   await-turn {:arities [2], :proposed-status :supported},
+   capabilities {:arities [1], :proposed-status :experimental},
+   close! {:arities [1], :proposed-status :supported},
+   control-signals {:arities [1], :proposed-status :experimental},
+   interrupt! {:arities [1], :proposed-status :supported},
+   next-observation! {:arities [2], :proposed-status :supported},
+   open! {:arities [2], :proposed-status :supported},
+   plan {:arities [1], :proposed-status :supported},
+   snapshot {:arities [1], :proposed-status :supported},
+   start-turn! {:arities [2], :proposed-status :supported},
+   turn-plan {:arities [2], :proposed-status :supported},
+   turn-signals {:arities [1], :proposed-status :experimental},
+   turn-snapshot {:arities [1], :proposed-status :supported}},
+  clajent.work
+  {check {:arities [3], :proposed-status :experimental},
+   check-session {:arities [3], :proposed-status :experimental},
+   check-structured-session
+   {:arities [3], :proposed-status :experimental},
+   prepare {:arities [3], :proposed-status :experimental},
+   prepare-session {:arities [3], :proposed-status :experimental}}},
+ :supported-native-option-subsets
+ {:claude
+  [:tools
+   :allowed-tools
+   :disallowed-tools
+   :permission-mode
+   :max-turns
+   :system-prompt
+   :append-system-prompt],
+  :codex [:sandbox :approval-policy]},
+ :recognized-native-options
+ {:claude-option-keys
+  [:add-dir
+   :advisor
+   :agent
+   :agents
+   :agents-json
+   :allow-dangerously-skip-permissions
+   :allowed-tools
+   :append-subagent-system-prompt
+   :append-subagent-system-prompt-file
+   :append-system-prompt
+   :append-system-prompt-file
+   :autocompact
+   :bare
+   :betas
+   :brief
+   :chrome
+   :continue-session
+   :dangerously-skip-permissions
+   :debug
+   :debug-file
+   :debug-filter
+   :disable-slash-commands
+   :disallowed-tools
+   :effort
+   :exclude-dynamic-system-prompt-sections
+   :fallback-model
+   :files
+   :fork-session
+   :forward-subagent-text
+   :from-pr
+   :hermetic
+   :ide
+   :include-hook-events
+   :include-partial-messages
+   :input-format
+   :max-budget-usd
+   :max-thinking-tokens
+   :max-turns
+   :mcp-config
+   :name
+   :no-session-persistence
+   :output-format
+   :permission-mode
+   :permission-prompt-tool
+   :permission-prompts
+   :plugin-dirs
+   :plugin-urls
+   :prompt-suggestions
+   :prompt-via-stdin
+   :replay-user-messages
+   :restricted
+   :safe-mode
+   :session-id
+   :setting-sources
+   :settings
+   :strict-mcp-config
+   :system-prompt
+   :system-prompt-file
+   :system-prompt-snapshot
+   :tmux
+   :tools
+   :verbose
+   :worktree],
+  :codex-option-keys
+  [:add-dirs
+   :approval-policy
+   :approve-for-me
+   :color
+   :config-overrides
+   :cyber-access-program
+   :dangerously-bypass-approvals-and-sandbox
+   :dangerously-bypass-hook-trust
+   :disabled-features
+   :enabled-features
+   :ephemeral
+   :fork-from
+   :full-auto
+   :ignore-rules
+   :ignore-user-config
+   :images
+   :json
+   :local-provider
+   :oss
+   :profile
+   :prompt-via-stdin
+   :reasoning-effort
+   :reasoning-summary
+   :rollout-budget
+   :sandbox
+   :skip-git-repo-check
+   :strict-config
+   :thread-source
+   :verbosity
+   :web-search
+   :worktree]},
+ :note
+ "Recognized keys can still reject unsupported values; documentation proposal changes no runtime behavior."}

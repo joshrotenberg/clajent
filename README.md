@@ -7,7 +7,9 @@ owns validation, processes, protocol evidence and cleanup; the CLIs own model re
 The library is moving toward a first release after further API, packaging and validation rounds.
 It is still pre-release: no published artifact or compatibility guarantee is declared yet. Core
 consolidation continues, with new features and app development on hold. See the
-[release-readiness plan](docs/RELEASE-READINESS.md).
+[release-readiness plan](docs/RELEASE-READINESS.md). The first-round
+[API support audit](docs/API-AUDIT.md) proposes a supported text execution core and explicitly
+experimental structured/work/native diagnostic surfaces; the proposal is not yet a release guarantee.
 
 ## Choose an interface
 

@@ -3314,3 +3314,27 @@ No source/examples/tests/deps/app/runtime/tag/publish/private-to-public/auth/pro
 647/13983 JVM-BB and optional8/725 unchanged/not rerun for prose. Consolidated local links/content
 checked and library bundle refreshed; schedule stays paused/features held. Due policy read/direct
 work/no delegated trials/findings, exact-candidate independent review remains planned/pending.
+
+
+## Release readiness round1 API audit — October13,2026
+
+Read source423a7bc and native evidence; public inventory/arity and recognized-option sets match on
+JVM/BB. All27 exports classified in proposal18supported/9experimental with mechanical coverage
+assertions; documentation only/no runtime metadata or validator changes. Focused existing public/
+request/portable handle/result/control/canonical example tests each40tests880assertions pass zero
+failures/errors on JVM/BB, synthetic peers only. Prior full647/13983 and optional8/725 retained
+original scope/no broad repeats. Dynamic inventory tmp artifacts are local, not provider traces.
+Audit captures real input/error/identity/callback/result/raw-payload/capability differences; initial
+JVM exec failure plus successful later BB/JVM exec acknowledged without root-cause/fix inference.
+Support policy and compatibility recommendations pending owner acceptance, not release guarantee.
+Due policy read/direct audit/no runtime/worker/A-B/empirical findings; independent candidate review
+pending. Schedule remains paused/no features/source/tests/deps/app/main/runtime/trial/publish/tag.
+
+Final coverage verifier passes on JVM/BB: every current export/arity exactly matches API-AUDIT.edn,
+and supported native option subsets are recognized. A one-off verification form/script had a missing
+delimiter on initial parse attempts (BB and JVM); corrected before assertions ran, no library/source
+failure. Focused6namespace40/880 tests each runtime remain passed/no executed test failures. Local
+Markdown links resolve; source/examples/tests/deps/app diff empty from audited code baseline. Local
+181-file library-only reference bundle current bytes/CRC verified/excludes apps/private/raw/build,
+not a release artifact. Owner support-boundary acceptance and subsequent package/candidate review
+still pending. Private branch documentation checkpoint only; schedule PAUSED/features held/main unchanged.
