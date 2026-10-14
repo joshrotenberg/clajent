@@ -4384,3 +4384,39 @@ Final public27-export/arity/native-subset/accepted18-9 inventory passes JVM/BB u
 design EDN reader-wrapper check passes JVM/BB with disposable-fixtures-only scope (no stat performed
 by that check). Diff-check/13local changed-guide links pass. Local191-file library-only bundle
 CRC/current bytes verified; excludes app/private/raw/cache/build, primary artifacts unchanged.
+
+
+## Known NIO path interpretation stays a per-file outcome — October13,2026,22:57 Pacific
+
+Both runtimes reproduced a lexically valid absolute NUL-free unpaired-surrogate path failing NIO
+conversion as InvalidPathException; prior reader stopped whole batch as unexpected/filesystem error.
+Reader now catches only that actual class/ancestry under IllegalArgumentException, retains failed/
+invalid-path entry and continues later inputs. No path coercion/replacement/normalization/lexical-ban/
+retry/raw native input-reason-index-message disclosure; exact source/filename candidate/duplicates and
+existing operation counts retained. Other IllegalArgumentException, including a fake message naming
+InvalidPathException, still stops with the original bounded effects-unknown diagnostic. No public API/
+tier expansion or runner/managed semantic change. Shared report adds only internal invalid-path label.
+Official Java21 exception definition/fields inspected; no provider or auth/history content read.
+
+Red BB7tests103assertions had1 expected invalid-path fixture error before fix. New fixtures high/low
+surrogates both providers/bad-valid-bad plus spoofed-message/no second call: focused JVM-BB11tests330
+assertions pass zero failures/errors. Disposable named-pipe stat-only probe JVM/BB exit0/no writer,
+returns nonregular/one attempt/0inspected; outer10s process budget is not a library wall-clock/other-
+filesystem guarantee. No new FIFO/library dependency/runtime-scheduling/control/worker feature.
+Full/optional results recorded below. Prior actual exception/leaf/parent/interrupt proof retains scope.
+
+No paid native/Due/A-B/review/auth attempt; earlier Due login failure/review pending, no retry or
+substitute. Packaging owner choices pending, checkpoint locally checked/not merge-ready. Primary/
+app/REPL/3of3trial/raw evidence unchanged. Next: focus a concrete existing runner lifecycle gap or
+source/contract review before deliberate history public surface decisions; no private native history
+reading/promotion authorization inferred from an internal stat reader.
+
+Final JVM-BB each664tests14512assertions exit0/zero failures-errors; optional each11tests1091assertions
+separate, both new invalid-path report/operation cases included. Focused11/330 preceded final extra
+operation-shape case; full checks cover final tree. Attempt includes NIO conversion failure before OS
+stat, not exact syscall count. JVM/BB public inventory/design/current bundle checks recorded below.
+
+Final JVM-BB27-export/arity/native-subset/accepted18-9 checks and synthetic design wrapper checks
+pass unchanged. Diff-check/13local guide links pass. Local191-file library-only bundle/current
+bytes/CRC verified, apps/private/raw/cache/build excluded and primary artifacts untouched. Only
+explanatory docstring formatting after broad checks; no implementation/test changes afterward.

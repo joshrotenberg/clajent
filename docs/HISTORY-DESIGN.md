@@ -140,7 +140,7 @@ retains the method and returned/stopped state. Report-shape validation alone nev
 | Supplied file outcome | Required fields | Coverage contribution |
 | --- | --- | --- |
 | `:inspected` | size-bytes nonnegative signed64 integer, modified-ms signed64 integer | One attempt, one successful metadata result |
-| `:failed` | reason missing/denied/symlink/nonregular/io-error/interrupted | One attempt, no successful metadata result |
+| `:failed` | reason missing/denied/symlink/nonregular/io-error/interrupted/invalid-path | One attempt, no successful metadata result |
 | `:not-inspected` | reason not-attempted | No attempt, no successful metadata result |
 
 Fields are presence-sensitive and closed: absent/null/false/floating stats and extra payloads reject.
@@ -199,6 +199,15 @@ attempt as failed/interrupted and stop with `:status :stopped :reason :caller-in
 collected stats remain. This is local metadata-reader interruption, not CLI cancellation, native
 root interruption, cause/grant proof or a deadline. A flag appearing after the last successful stat
 need not change the already returned outcome. Empty input returns no attempts, not no-history proof.
+
+NUL-free lexical absolute strings are not a promise that the host can form a NIO path. Actual
+InvalidPathException (including the verified unpaired-surrogate case) becomes a failed/invalid-path
+entry and later paths are still attempted. A metadata attempt can fail in path conversion before
+any OS stat syscall; attempted counts are not a syscall counter. The exact original path/filename candidate remains;
+there is no replacement/normalization, extra lexical ban or retry. Other IllegalArgumentException
+values still stop as unexpected bounded errors, even if their message names InvalidPathException.
+Native input/reason/index/message exception fields are not exposed in the file outcome. See
+[Java21 InvalidPathException](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/InvalidPathException.html).
 
 Expected exception classification uses actual class ancestry, not messages; some NIO subclasses
 are not importable in Babashka's native image. Shared data-level mappings/normal I/O/missing/security

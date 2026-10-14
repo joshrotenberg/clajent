@@ -26,6 +26,7 @@
 (defrecord Result [status method report])
 (def cases
   [[returned true] [stopped true]
+   [(assoc returned :report (report/report report-fixtures/intent [{:status :failed :reason :invalid-path}])) true]
    [(assoc stopped :report (report/report report-fixtures/intent [{:status :failed :reason :interrupted}])) true]
    [nil false] [{} false] [(map->Result returned) false]
    [(assoc returned :method :read-transcript) false]
@@ -168,3 +169,34 @@
       (let [e (request-fixtures/error #(metadata/validate! value))]
         (is (= :contract (:kind e)))
         (is (< (count (pr-str e)) 200))))))
+
+(deftest nio-invalid-paths-stay-entries-and-do-not-abort-later-stats
+  (with-directory [root]
+    (let [valid (str (Files/createFile (path root "valid.jsonl") (make-array FileAttribute 0)))]
+      (doseq [provider [:claude :codex] character [(char 55296) (char 56320)]]
+        (let [bad (str root "/invalid-" character ".jsonl")
+              paths [bad valid bad]
+              r (request-fixtures/no-effects
+                 (metadata/inspect! (assoc intent :provider provider :files paths :limits {:max-files 3})))]
+          (is (= :returned (:status r)))
+          (is (= paths (mapv #(get-in % [:source :path]) (get-in r [:report :entries]))))
+          (is (= [{:status :failed :reason :invalid-path}
+                  {:status :inspected :size-bytes 0 :modified-ms (.toMillis (.lastModifiedTime (attributes (.toPath (java.io.File. valid)))))}
+                  {:status :failed :reason :invalid-path}]
+                 (mapv :file (get-in r [:report :entries]))))
+          (is (= {:scope :supplied-files :files-requested 3 :files-attempted 3 :files-inspected 1
+                  :attempts-complete? true :complete? false} (get-in r [:report :coverage])))
+          (is (nil? (metadata/check r)))
+          (is (not (.isInterrupted (Thread/currentThread)))))))))
+
+(deftest illegal-argument-message-is-not-native-path-classification
+  (let [calls (atom 0)]
+    (with-redefs-fn {#'metadata/read-attributes (fn [_]
+                                               (swap! calls inc)
+                                               (throw (IllegalArgumentException. "java.nio.file.InvalidPathException: private")))}
+      (fn []
+        (let [e (request-fixtures/error #(metadata/inspect! intent))]
+          (is (= {:kind :history-inspection :reason :unexpected-filesystem-error :path [:files 0]
+                  :files-attempted 1 :inspection-effects :unknown} e))
+          (is (= 1 @calls))
+          (is (< (count (pr-str e)) 200)))))))

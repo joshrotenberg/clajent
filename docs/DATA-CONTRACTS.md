@@ -299,3 +299,10 @@ stay in the reader implementation; a schema-valid wrapper is not proof of filesy
 freshness, containment, provider origin or live ownership. Same-predicate optional Malli explanations
 and indexed nil-pass checker remain distinct views, no new dependency/native validator. The only
 new supplied-report failure label is local interrupted, with no CLI-root interruption implication.
+
+
+Known NIO path-interpretation failures now use the supplied-report failure label `:invalid-path`.
+This expands an internal outcome enum only; lexical request/CLI path domains, caller interruption,
+public exports and supported/experimental tiers stay unchanged. Actual exception ancestry determines
+the label, never message text; exact source paths/candidates remain caller data. Report checking is
+not proof of native filename/header identity, path readability or a filesystem containment boundary.

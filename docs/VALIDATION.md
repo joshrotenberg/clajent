@@ -3473,3 +3473,26 @@ Final public27-export/arity/native-subset/accepted18-9 inventory passes JVM/BB u
 design EDN reader-wrapper check passes JVM/BB with disposable-fixtures-only scope (no stat performed
 by that check). Diff-check/13local changed-guide links pass. Local191-file library-only bundle
 CRC/current bytes verified; excludes app/private/raw/cache/build, primary artifacts unchanged.
+
+
+## Known NIO path failure classification — October13,2026
+
+JVM-BB reproducer: lexical check valid, actual NIO class InvalidPathException, prior bounded whole-
+batch unexpected error. Red focusedBB7tests103assertions had1expected error. After scoped class catch,
+focused JVM-BB11tests330assertions pass: malformed surrogate paths remain failure entries, later valid
+file inspected, duplicate/exact source preserved, spoofed IllegalArgumentException message still
+aborts after one call/no raw payload. No request-domain narrowing/new defaults/retry/public effect.
+Manual disposable FIFO probe both runtimes exit0/nonregular/one attempt/0inspected without writer;
+externally10s-bounded probe is not a library stat deadline or general mounted-filesystem proof.
+Same-predicate optional report/operation schemas retain parity; internal failure enum only.
+No provider/auth/history/app activity; independent Due review/package/consumer gates remain pending.
+
+Final JVM-BB each664tests14512assertions exit0/zero failures-errors; optional each11tests1091assertions
+separate, both new invalid-path report/operation cases included. Focused11/330 preceded final extra
+operation-shape case; full checks cover final tree. Attempt includes NIO conversion failure before OS
+stat, not exact syscall count. JVM/BB public inventory/design/current bundle checks recorded below.
+
+Final JVM-BB27-export/arity/native-subset/accepted18-9 checks and synthetic design wrapper checks
+pass unchanged. Diff-check/13local guide links pass. Local191-file library-only bundle/current
+bytes/CRC verified, apps/private/raw/cache/build excluded and primary artifacts untouched. Only
+explanatory docstring formatting after broad checks; no implementation/test changes afterward.

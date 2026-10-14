@@ -37,6 +37,10 @@
     (catch InterruptedException _
       (.interrupt (Thread/currentThread)) {:status :failed :reason :interrupted})
     (catch SecurityException _ {:status :failed :reason :denied})
+    (catch IllegalArgumentException e
+      (if (some #{"java.nio.file.InvalidPathException"} (exception-classes e))
+        {:status :failed :reason :invalid-path}
+        (throw e)))
     (catch IOException e
       (let [reason (io-reason (exception-classes e))]
         (when (= :interrupted reason) (.interrupt (Thread/currentThread)))
@@ -84,8 +88,8 @@
   "Validate all intent before stat; one basic-attributes attempt per supplied path.
   No transcript bytes, home/config lookup, traversal, canonicalization, worker or retry.
   Paths/order/duplicates stay exact in reports; parent symlinks can resolve on the host.
-  Expected I/O failures remain entries. Preexisting/local caller interruption stops
-  additional calls, preserving the flag and unattempted entries, not cancelling CLI work.
+  Expected I/O and NIO path-interpretation failures remain entries. Caller interruption
+  stops additional calls, preserving the flag/unattempted entries, not cancelling CLI work.
   No hard elapsed-time bound/prompt cancellation/atomic snapshot/durable availability.
   Unexpected exceptions stop with bounded counts/effects-unknown diagnostics, no raw data."
   [intent]
