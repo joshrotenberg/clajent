@@ -3277,3 +3277,29 @@ assertions prior baseline unchanged/no new shape or repeat. Library-only fresh r
 nREPL/evidence/artifacts untouched/no paid activity. Curated174-file local library bundle current
 bytes/CRC verified/excludes apps/private/raw/build; primary outputs unchanged. Verified checkpoint
 private branch push only, preparation/native efficacy/independent review pending/not merge-ready.
+
+
+## Core public API/example consolidation — October 13, 2026
+
+No production source/dependency/API behavior changes. Canonical guide covers two native runners
+and common one-shot/owned managed interfaces; extended README material retained in execution
+reference, advanced examples preserved. New main/require never call providers; separately selected
+live forms gated. Three synthetic fixture tests42assertions verify plan-only main, exact native
+flat/common nested options and original result vocabulary, both managed opening/one turn/stopped
+child cleanup. Focused BB3/42 passed zero failures/errors, full/CLI verification below. No new
+shared descriptors/optional Malli repeat; prior8/725 baseline retained.
+App candidate clean/committed/pushed dashboard-code-work89ade79; actual private remote verified
+with read-only ls-remote, no new app commit required. Primary mainba5f3e0 clean and unchanged.
+Schedule verified PAUSED, no app source/remove/build/serve/restart/trial3/3/primary artifact changes.
+Due policy read/direct work/no delegated runtime/A-B/empirical findings or independent review;
+saved structured milestone incomplete/review pending. Feature work expressly on hold by user.
+
+Final library JVM/Babashka each647tests13983assertions passed zero failures/errors/exit0. New
+example focused3/42 passed; actual JVM/BB canonical CLI usage and plan-only commands exit0 and
+printed plan EDN equivalent. Consolidated local Markdown links resolve. No production src/deps/
+bb.edn/app changes from prior library checkpoint; no optional descriptor changes/Malli repeat or
+app broad repeat needed. Prior optional8/725 and app63/407 baselines retained with their original
+scope. No paid/provider/native trial activity. Docs/examples-only checkpoint saved/private branch;
+local178-file library bundle CRC/current bytes verified/excludes app/private/raw/build/primary outputs.
+Main/app/runtime unchanged, schedule remains PAUSED, feature work on hold. Independent review of
+prior incomplete structured milestone remains pending, not a requirement to add its next feature.

@@ -4002,26 +4002,52 @@ nREPL/evidence/artifacts untouched/no paid activity. Curated174-file local libra
 bytes/CRC verified/excludes apps/private/raw/build; primary outputs unchanged. Verified checkpoint
 private branch push only, preparation/native efficacy/independent review pending/not merge-ready.
 
-## Next bounded checkpoint
+## Current checkpoint — October 13, 2026, core API consolidation
 
-One pure named structured-work preparation slice: inspect work/prepare-session/schema intent planner
-and shared provider option ownership. Design explicit provider/schema stage fragments separately
-from executable common turn envelope; work owns prompt and declared supported schema, optional
-provider-native options retain exact omission/null/false and reject conflicting schema override
-before callbacks. Claude schema belongs opening, never existing handle mutation/reopen/per-turn
-container. Codex schema belongs turn/start on actual owned session later; no caller IDs/provider/
-cwd/metadata/work-id injected into closed turn request. Reuse input/render/schema/option authorities,
-plain closed option container before callbacks, local provenance separate; not negotiated/current
-readiness/delivery/native schema compliance. Text/legacy preparation/checking unchanged. No file/
-JSON text parse/config lookup/IO/launch/write/worker/control/retry/implicit generic validation.
-Fixture-test exact schema-prompt-options/absence-false/input checker and render errors/invalid before
-callbacks/provider ownership/current native turn-plan compatibility/no effects JVM/BB and optional
-parity only if new shared descriptor. Then coherent workflow example, purposeful separately gated
-native schema effectiveness/local-validation probes and independent Due review before reporting
-complete integration candidate. No paid calls for pure preparation, app product loop independent.
-Primary/main/app/restarts/trial3/3/storage/evidence/nREPL remain coordinator-owned; report readiness
-here with no inferred cross-thread message authority. Preserve native limits/prior failures/local
-Actions gate/Git metadata/raw privacy. Product memory/one-off result persistence outside library scope.
+User paused the schedule and explicitly redirected work to consolidating the library public API
+and examples, no new features. Canonical docs/PUBLIC-API.md identifies native Claude query!/Codex
+exec!, common core one-shot lifecycle and common session owned lifecycle. README now core-first;
+extended runner/results/examples content preserved in docs/EXECUTION-REFERENCE.md. SPEC current
+surface corrections/development focus clarify internal transports vs supported public interfaces,
+settings/admission/receipt/root/local decode/acceptance and lifecycle domains; optional work/structured
+scope remains documented without finishing it. No src/dependency/runner behavior changes.
+New examples/clajent/public_api.clj require/main print usage/plans only, explicit selected live REPL
+forms for native/common one-shot/managed providers; original advanced comparison/work examples
+preserved and marked secondary. Three fixture tests42assertions verify no invocation from main,
+native/common flat-nested exact options and result vocabulary, both real synthetic managed openings/
+turns/cleanup. Focused BB3/42 passed zero failures/errors. CLI/full outcomes recorded below.
+Schedule confirmed PAUSED. Dashboard worktree clean at89ade79 on dashboard-code-work; HEAD equals
+tracking ref and actual private remote branch verified read-only via ls-remote. No app commit needed,
+app candidate already saved, no main/app source/runtime/restart/build/trial/private-state operation.
+Primary clean mainba5f3e0, library changes only in assigned worktree. No files removed from app.
+Due policy read/direct work; no runtime/worker/A-B/empirical findings/independent review by this
+session. Structured branch incomplete/review pending remains saved; no complete milestone merge
+claim. Local checks gate documentation/example checkpoint, not native feature effectiveness.
+
+
+Final library JVM/Babashka each647tests13983assertions passed zero failures/errors/exit0. New
+example focused3/42 passed; actual JVM/BB canonical CLI usage and plan-only commands exit0 and
+printed plan EDN equivalent. Consolidated local Markdown links resolve. No production src/deps/
+bb.edn/app changes from prior library checkpoint; no optional descriptor changes/Malli repeat or
+app broad repeat needed. Prior optional8/725 and app63/407 baselines retained with their original
+scope. No paid/provider/native trial activity. Docs/examples-only checkpoint saved/private branch;
+local178-file library bundle CRC/current bytes verified/excludes app/private/raw/build/primary outputs.
+Main/app/runtime unchanged, schedule remains PAUSED, feature work on hold. Independent review of
+prior incomplete structured milestone remains pending, not a requirement to add its next feature.
+
+## Paused scope and next action
+
+Keep Clajent schedule PAUSED and hold all feature work, including prior structured preparation
+backlog. Await user direction. If core consolidation continues, review canonical public guide/examples
+against existing source and caller feedback; do not resume app/Elixir/scheduler/structured features
+or live trials automatically. App candidate retained on private dashboard-code-work89ade79; no
+coordination message authorization inferred, no primary merge/switch/push/restart. Library current
+checkpoint saved/private branch only; main runtime still owned by coordinator. Preserve original
+paused/exhausted3/3 trial and ignored artifacts, current native limits/failures/Git metadata issue.
+Library source bundle local only, not primary outputs. Product persistence/framework work remains
+outside this core library consolidation. Native efficacy and independent review remain pending for
+saved structured milestone, never claimed passed or discarded. Existing ordered backlog below is
+reference only while paused, not authorization to implement it.
 
 ## Ordered backlog
 

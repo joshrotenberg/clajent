@@ -5,6 +5,15 @@ its library worktree; the dashboard session owns its dashboard worktree. Use
 explicit working directories because a Codex chat's displayed cwd may still
 point at the primary checkout. Existing ignored evidence stays where it was.
 
+## Current focus
+
+User direction: consolidate the portable library's two CLI-specific runners and common one-shot/
+managed interfaces, keep the development schedule paused, and add no features. Use PUBLIC-API.md
+and examples/clajent/public_api.clj as the entry point. App development is parked; dashboard-code-work
+is committed/pushed at89ade79. Existing main app files and private trial state remain preserved.
+No app merge/restart/removal or resumed3/3 trial is part of this work. The commands below remain
+reference material, not instructions to launch the app or resume a schedule.
+
 ## Checks
 
 From a worktree root:
@@ -35,8 +44,7 @@ Build/test namespaces do not start providers. Root library tests use synthetic C
    declaring the new revision running. Keep the previous revision available for
    recovery. Do not reload lifecycle namespaces under active provider handles.
 
-No automated self-upgrade or restart service is needed initially. The next app
-milestone is a single code task in its own checkout with caller-run checks,
-exact-diff review, and explicit acceptance. See
-`apps/dashboard/plans/self-development.edn`. That path is still to be implemented;
-colocation alone does not mean Clajent can develop itself through the UI.
+No automated self-upgrade or restart service is introduced. The saved app candidate implements
+code-task/check/review/acceptance controls on dashboard-code-work; main is the prior runtime.
+See apps/dashboard/plans/self-development.edn and the branch's own work log if app work is resumed.
+This consolidation does not validate or deploy that candidate. Preserve serialized integration.

@@ -1,8 +1,12 @@
-# Clajent proof of concept
+# Clajent execution specification
+
+Current public surface and canonical examples: [PUBLIC-API.md](PUBLIC-API.md).
+The original one-shot design below is retained with current scope corrections; native managed
+contracts are specified separately in [UNIFIED-SESSIONS.md](UNIFIED-SESSIONS.md).
 
 ## Purpose and boundaries
 
-Clajent is one Clojure library targeting both JVM Clojure and Babashka, wrapping the existing Claude Code and Codex CLI agents. It explores making individual agent sessions interchangeable resources through plain functions and data. It does not implement model reasoning/tool loops, a work kernel, an MCP server, a dashboard, a scheduler, or a platform. Due is the simple execution baseline; Custode is the broader platform experiment. This workspace is independent of those repositories. No publication, release, remote repository, or deployment is part of this POC.
+Clajent is one Clojure library targeting both JVM Clojure and Babashka, wrapping the existing Claude Code and Codex CLI agents. It explores making individual agent sessions interchangeable resources through plain functions and data. It does not implement model reasoning/tool loops, a work kernel, an MCP server, a dashboard, a scheduler, or a platform. Due is the simple execution baseline; Custode is the broader platform experiment. This workspace is independent of those repositories. The library is saved privately in Git. App development is parked on its separate branch; this consolidation does not deploy or add features.
 
 Clojure MCP's persistent nREPL is a possible consumer: a manager can evaluate successive forms against this library. Its legacy agent toolkit is a different approach. No MCP configuration changes are required. REPL state survives calls, not process loss; events do not automatically wake a manager conversation.
 
@@ -13,9 +17,10 @@ One pinned `deps.edn` library provides:
 - `clajent.claude/query!`: the expanded Claude print-runner option surface.
 - `clajent.codex/exec!`: the Codex exec runner, expanded in verified checkpoints.
 - `clajent.core/plan`, `run!`, `start!`, `snapshot`, `cancel!`: common execution.
-- `clajent.work/prepare`, `check`: optional work definitions and local contracts.
+- `clajent.session`: explicit owned reusable sessions, root/receipt waits, native interruption and observations.
+- `clajent.work`: optional local preparation/checking, separate from provider execution; see current public guide.
 
-Adapters, parsers and process machinery are internal. There is no public adapter protocol, registry, builder, macro, workflow language, shared permission boolean, shared effort/system-prompt mutation, or environment-management API. JVM and Babashka portability is an explicit design target. Keep the same public request/result/work-definition API across runtimes, and exercise actual fixture execution and handle behavior on both. Prefer shared implementation; isolate any unavoidable runtime-specific code internally. Native coverage is intentionally incomplete; no live Claude duplex or Codex app-server support is implied.
+Adapters, parsers and process machinery are internal. There is no public adapter protocol, registry, builder, macro, workflow language, shared permission boolean, shared effort/system-prompt mutation, or environment-management API. JVM and Babashka portability is an explicit design target. Keep the same public request/result/work-definition API across runtimes, and exercise actual fixture execution and handle behavior on both. Prefer shared implementation; isolate any unavoidable runtime-specific code internally. Native coverage is intentionally incomplete; scoped duplex/app-server turn and control evidence is recorded in NATIVE-COVERAGE.md. Internal native modules are not additional public facades.
 
 `plan`, `run!`, and `start!` take a request and an optional execution-options map. `plan` returns inspection data without launching or creating temporary files. `run!` returns a terminal result. `start!` returns an opaque derefable handle immediately after validation. `@handle` has the same result shape as `run!`; timed deref bounds the wait only and never cancels work. Handles support `realized?`. `snapshot` is a nonblocking, compact, printable data view. `cancel!` requests cancellation of that invocation. Blocking and asynchronous calls, with and without callbacks, use one parser/execution path.
 
@@ -64,7 +69,7 @@ Preserve native resolution of these requested settings. In particular, native ef
 
 Codex `:profile`, `:oss`, `:local-provider`, `:add-dirs`, and `:color` emit their native exec flags in that order before an optional `resume` subcommand, so all five apply to fresh and resumed requests. Profile names match the native ASCII `[A-Za-z0-9_-]+` grammar and select `$CODEX_HOME/NAME.config.toml`; a missing file is a native empty layer, not a planning error. OSS is boolean; local-provider is an open nonblank string without NUL, including built-ins lmstudio/ollama and native configured provider IDs. It requires explicit `:oss true` because native otherwise ignores it; provider setup and model support remain native. Profile conflicts with `:ignore-user-config true`, which suppresses both base and selected profile layers. Add-dirs is a vector of nonblank strings without NUL, allowing commas; color is always/never/auto and affects stderr ANSI color, not JSON stdout. Omitted values, false OSS, and an empty directory vector emit no parent flag. Planning does not read profiles or validate added directory existence; the common cwd check remains. Added directories request workspace roots and do not override a read-only sandbox, so no local conflict is added for that combination.
 
-Claude keeps the single text-stdin/stream-json execution path. `:output-format "stream-json"`, `:input-format "text"`, `:verbose true`, and `:prompt-via-stdin true` are optional assertions of that path; alternatives fail before launch. Replay-user-messages, tmux, and IDE auto-connect can only be explicitly false. Live duplex/stdio permission control, alternate transports, background/cloud/interactive/service modes, raw argv, host env management, and retry policy objects remain unsupported.
+Claude keeps the single text-stdin/stream-json execution path. `:output-format "stream-json"`, `:input-format "text"`, `:verbose true`, and `:prompt-via-stdin true` are optional assertions of that path; alternatives fail before launch. Replay-user-messages, tmux, and IDE auto-connect can only be explicitly false. These print/exec entrypoints do not select duplex/app-server transports. Use the separate common managed interface for implemented owned sessions; other alternate/background/cloud/interactive/service modes, raw argv, host env management and retry objects remain unsupported here.
 
 `:tools []` still disables native tools. Pattern vectors retain spaces and parentheses as individual argv values. Ordinary inline/file system prompts can be combined by native Claude; subagent inline/file prompt variants conflict. Native prompt snapshots can retain the original system prompt across resume unless explicitly disabled where supported. Hermetic presets expand to setting sources, strict MCP config, and dynamic-prompt exclusion; contradictory explicit settings fail rather than being overridden.
 
