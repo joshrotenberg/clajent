@@ -1,4 +1,4 @@
-{:updated-at "2026-10-14T13:46:18.750204Z",
+{:updated-at "2026-10-14T14:05:35.319002Z",
  :trial-state-sha256
  "9065e70b95cfda328b59555690a6bf48dc73f4ac71b183c933cff439bfc96f2c",
  :checkpoint-policy
@@ -13,7 +13,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "First self-developed duration task accepted, integrated and observed running on main. Next real task adds a read-only Recent work list using existing retained records."},
+  "Duration task accepted/integrated. Recent work completed two calls and passed host checks/review, but caller browser inspection found a rendering defect. Correct and verify a replacement before proposing acceptance."},
  :purpose
  "Clajent frontend and backend in one repository; use public portable library APIs.",
  :authorizations
@@ -71,46 +71,124 @@
   :plan "plans/self-development.edn",
   :implementation "DEMO.md",
   :screenshot
-  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-duration-on-main-20261014.jpg"},
+  "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-recent-work-rendering-defect-20261014.jpg"},
  :cadence
  {:minutes 20,
   :report [:done :next :blockers :decisions :snippet-or-screenshot]},
+ :runtime
+ {:receipt
+  "/private/tmp/clajent-recent-work-20261014/disabled-runtime.edn",
+  :exec-session 96994,
+  :observed-at "2026-10-14T13:59:28.714745Z",
+  :tree "1cf4dcdf6cf6de08e3e0b712da7329b7d9e7540d",
+  :script "/private/tmp/clajent-recent-work-20261014/serve-task.clj",
+  :mode :disabled,
+  :source "e9ea524b9442880062b3935c3c8bea1af9267643",
+  :port 4313,
+  :pid 23096,
+  :busy? false,
+  :result-recovered? true,
+  :electric-manifest
+  #:hyperfiddle{:electric-user-version
+                "clajent-ui-lab-7fdf979a-c69e-425d-a2ab-a27f730ad318"}},
  :current
  {:done
-  ["Accepted candidate 1c0899a through the dashboard after explicit user instruction; retained accepted ref confirmed."
-   "Merged through dashboard-code-work into clean main e9ea524 at a verified idle boundary. Same implementation/tests/dependencies as the checked candidate; differences only documentation. Pushed both private branches."
-   "Rebuilt paired main and observed actual duration labels; preserved original document state/evidence and accepted result."
-   "Scoped and submitted one new recent-work task through Clajent. Same home keeps previous results available; a fresh trial/submission has its own two-call budget. No replay or old budget reset."],
+  ["Accepted duration candidate1c0899a through the actual dashboard, merged through the app worktree into main e9ea524, rebuilt, privately pushed and observed duration labels."
+   "Completed the next actual Clajent product task: one Codex writer and one Claude review, no retries. Seven in-scope files retained as candidate5bea876."
+   "Caller inspected exact changes and passing checks/review, then used a copied-state paired browser preview. Browser found contradictory populated/empty Recent work text; candidate is not suitable for acceptance yet."
+   "Returned main to disabled mode at a settled boundary; ready result and decision controls recovered. Closed only the temporary preview. Preserved both trial evidence sets."],
   :checks
-  ["Main build: exit 0, 168 files / 4 compiled / zero warnings, 17.24s compiler time. Loaded version clajent-ui-lab-7fdf979a-c69e-425d-a2ab-a27f730ad318 and main code-format source verified."
-   "Browser displayed worker133256ms/review16999ms on main. Original document hash and all12 evidence files unchanged; old accepted result copied and hashed before next task."
-   "No fresh result/check/review yet for the in-flight recent-work task. No Due/A-B call; actual Clajent product sequence, not a controlled comparison."],
+  ["Actual host caller checks:114 tests718 assertions,0 failures/errors; paired build168 files101 compiled0 warnings. Sources unchanged after checks. Worker sandbox failures did not substitute for caller evidence."
+   "Claude verdict pass matched exact base/tree/commit. Browser then caught a UI branch-nesting defect missed by tests/review. Retained workflow says ready, but caller recommendation is changes-needed."
+   "Read-only parsed-form inspection confirms missing else. A one-parenthesis relocation is saved privately as a proposal; no repair is applied to original checked candidate."
+   "Original document hash/all12 files and prior accepted metadata unchanged after the run. Main recovered ready result with live mode disabled; no owned task/handle. No Due/A-B call; product writer/reviewer roles are not a controlled comparison."],
   :next
-  "Observe existing submission6d4a6735-92d3-496c-bf55-4fd02ec15a5b. Never resubmit. When settled, inspect exact diff/checks/review, return main to disabled using the same home, preview the candidate with copied evidence, and retain for an explicit later candidate decision.",
+  "Repair the RecentWork rows/empty-state branch in a separate development checkout derived from candidate5bea876, preserving the original retained candidate/evidence. Verify populated and empty browser cases using a fresh paired build and obtain independent review for the corrected exact candidate. Existing call authorization covers bounded follow-up; do not accept original5bea876, replay its two calls, overwrite its verification checkout, or rebuild the workflow kernel. Primary remains e9ea524 until a corrected candidate is explicitly accepted.",
   :decisions
-  ["Next small chunk is read-only Recent work, up to10 retained submissions with bounded acceptance/status/timestamps/commit. No history decisions, scheduling, migration or new storage kernel."
-   "Current acceptance copy says the running version has not changed even after manual integration. It describes the acceptance action but is misleading as persistent text; carry a small copy correction forward without claiming runtime version tracking exists."],
-  :blockers []},
+  ["Browser verification remains part of candidate assessment even when tests/build/review pass; do not present5bea876 as ready for user acceptance."
+   "Do not conflate the accepted duration candidate with the new Recent work candidate. The latter has no acceptance or integration authority."
+   "Keep scope to read-only recent outcomes and the concrete rendering defect. Existing accepted-result running-version copy issue remains a later small correction."],
+  :blockers
+  ["RecentWork empty-state paragraph is nested inside the populated list; corrected build/browser evidence and review are still required."]},
  :active-code-trial
  {:provider-order [:codex :claude],
   :home
   "/Users/joshrotenberg/Documents/Codex/2026-10-11/clajent-code-work-trials/duration-0b21dd88-17e1-44fb-8f99-4b0b8e0f480e",
   :max-calls 2,
   :retries 0,
-  :server {:pid 62256, :exec-session 20331, :mode :live},
   :review-limit-ms 300000,
   :evidence "/private/tmp/clajent-recent-work-20261014",
   :title "Keep recent code-work outcomes visible",
   :worker-limit-ms 600000,
-  :status :in-flight,
+  :status :caller-changes-needed,
+  :result
+  {:integrated? false,
+   :candidate
+   {:base "e9ea524b9442880062b3935c3c8bea1af9267643",
+    :tree "9a7eec244b9ba3de4b29a051ebb2a4a8c7de3c11",
+    :commit "5bea87613e7dc1271d635fec503e454dfa0b8ca3",
+    :ref
+    "refs/clajent/candidates/5f9a36b3-981a-4f9f-b81c-14ab80915f69"},
+   :workflow-status :ready,
+   :repair
+   {:status :proposed-only,
+    :path
+    "/private/tmp/clajent-recent-work-20261014/proposed-rendering-fix.patch",
+    :diagnostic
+    "Moving one closing parenthesis restores the missing else in the parsed form. Proposed source parses; no fixed paired build/browser/review yet. Original candidate and evidence unchanged."},
+   :checks
+   {:build-duration-ms 26405,
+    :errors 0,
+    :tests 114,
+    :source-after :unchanged,
+    :build-warnings 0,
+    :build-compiled 101,
+    :build-files 168,
+    :context :host-process-enumeration,
+    :test-duration-ms 105748,
+    :cleanup-coverage :root-and-observed-descendants,
+    :failures 0,
+    :assertions 718},
+   :accepted? false,
+   :preview
+   {:tree "9a7eec244b9ba3de4b29a051ebb2a4a8c7de3c11",
+    :port 4315,
+    :source-and-build-verified? true,
+    :closed? true,
+    :passed? false,
+    :commit "5bea87613e7dc1271d635fec503e454dfa0b8ca3",
+    :limits
+    "Copied metadata only; preview decisions disabled by shutdown, causing its stop-requested banner. Actual run settled ready. Empty-home browser case not separately exercised.",
+    :finding
+    "Populated Recent work incorrectly also renders its empty-state paragraph. Parsed rows conditional has no else; paragraph is nested in dom/ul. This invalidates the reviewer acceptance recommendation, not the retained test results.",
+    :prior-accepted-row-visible? true,
+    :screenshot
+    "/Users/joshrotenberg/.codex/visualizations/2026/10/11/01a12b92-0316-7c81-b44c-ffffad3ce41b/clajent-recent-work-rendering-defect-20261014.jpg"},
+   :review
+   {:verdict :pass,
+    :identity-validated? true,
+    :nonblocking-findings 4,
+    :caller-resolution
+    "Persisted work begins preparing; admitted is not persisted. History projection is outside atom swap. Full-home rescan is a small-store scaling limitation. Final symlink home rejection is intentional. Partial retained-map commit fallback is nonblocking for normal successful receipts."},
+   :calls
+   [{:role :worker,
+     :provider :codex,
+     :status :completed,
+     :duration-ms 544949}
+    {:role :review,
+     :provider :claude,
+     :status :completed,
+     :duration-ms 38388}],
+   :caller-verdict :changes-needed},
   :id "44623e99-f657-4514-b808-e8086db634b5",
   :submission "6d4a6735-92d3-496c-bf55-4fd02ec15a5b",
   :base "e9ea524b9442880062b3935c3c8bea1af9267643"},
  :version 1,
  :last-interval
- {:status :duration-promoted-next-task-in-flight,
+ {:status :duration-promoted-recent-work-browser-defect,
   :main-integrated? true,
-  :loaded-main "e9ea524b9442880062b3935c3c8bea1af9267643"},
+  :loaded-main "e9ea524b9442880062b3935c3c8bea1af9267643",
+  :next-candidate-integrated? false},
  :live-code-trial
  {:provider-order [:codex :claude],
   :home

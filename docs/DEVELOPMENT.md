@@ -50,6 +50,8 @@ No automated self-upgrade or restart service is needed initially. The first live
 caller-run tests/build passed, and Claude reviewed the exact candidate. Main was
 returned to disabled mode with the ready result retained. Josh then accepted it;
 it was merged into main `e9ea524`, rebuilt and observed in the browser. The next
-bounded task adds read-only recent outcomes using retained work records. See
+bounded task produced read-only recent outcomes and passed host checks/review,
+but browser verification found an empty-state rendering defect. Its original
+candidate remains unmerged pending correction. See
 `apps/dashboard/CODE-WORK.md` and `apps/dashboard/plans/self-development.edn`.
 The main runtime may lag the development branch until its next coordinated merge.

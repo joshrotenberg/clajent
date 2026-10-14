@@ -14,7 +14,7 @@
   :one-offs
   "First-class project/workspace research, review and memory work. Save the outcome with provenance, release the worker, follow up from the result; native continuation optional.",
   :sequence
-  "First frontend task accepted/integrated; read-only Recent work is the next bounded product task."},
+  "Duration task accepted/integrated. Recent work completed two calls and passed host checks/review, but caller browser inspection found a rendering defect. Correct and verify a replacement before proposing acceptance."},
  :purpose
  "Use the Electric dashboard to develop its own frontend and the Clajent library, starting with one reviewable code change at a time.",
  :layout
@@ -72,7 +72,7 @@
    :trial
    "Original document trial stays preserved and paused at 3/3. This plan never resets or resumes it."}},
  :next
- "Observe the current Recent work task through checks/review; return disabled at a settled boundary. Keep its later acceptance separate. Current work-log owns scope, identity and progress.",
+ "Repair the RecentWork rows/empty-state branch in a separate development checkout derived from candidate5bea876, preserving the original retained candidate/evidence. Verify populated and empty browser cases using a fresh paired build and obtain independent review for the corrected exact candidate. Existing call authorization covers bounded follow-up; do not accept original5bea876, replay its two calls, overwrite its verification checkout, or rebuild the workflow kernel. Primary remains e9ea524 until a corrected candidate is explicitly accepted.",
  :review
  {:via :due,
   :provider :claude,
@@ -115,7 +115,7 @@
    :fixture-first
    "Deterministically rehearse success, failed check, disallowed changed path, stale base, interruption and rejection without live providers. A separate checkout is not itself a security sandbox.",
    :implemented-slice
-   "Complete fixture and live product path through actual capture, fresh caller checks and opposite-provider review verified. First live task has 106 tests/675 assertions, zero-warning build, exact Claude pass and candidate browser proof. Acceptance pending; not yet integrated.",
+   "Complete fixture/live path verified. First duration task passed106tests675assertions and exact Claude review, was explicitly accepted and integrated into main e9ea524. Second Recent work task passed114tests718assertions/build/review, but caller browser verification caught a rendering defect. Preserve original candidate and correct before acceptance.",
    :integration
    "Acceptance pins the candidate and base revisions, rechecks current target state and rejects stale/dirty/conflicting application rather than overwriting work. Retain rejected or failed candidates. Define the exact accept operation before implementing its button.",
    :verification
