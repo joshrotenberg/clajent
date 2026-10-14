@@ -195,6 +195,8 @@ Post-audit wait hardening preserves caller thread interruption intent: the three
 structured/receipt waits rethrow the original InterruptedException and restore the flag, with no
 native cancellation, duplicate send or root-status rewrite. Arity/classification/report domains
 remain unchanged; synthetic wait/recollection/cleanup evidence is recorded in VALIDATION.md.
+The consolidated [public lifecycle reference](PUBLIC-API.md#lifecycle-and-interruption) distinguishes
+these thrown wait exceptions from opening/cleanup failure reports and raw promise semantics.
 
 
 Further supported-interface hardening: synchronous core/run!, claude/query! and codex/exec! now

@@ -80,12 +80,9 @@ model leaves native configuration; metadata is caller-owned and not sent. Unknow
 reject before launch. One-shot optional nil values generally must be omitted; do not apply managed
 turn null rules to this request shape.
 
-Synchronous `run!`, `query!` and `exec!` restore the caller thread's interrupt flag and rethrow the
-same InterruptedException if waiting is interrupted. This does not cancel, restart or replace the
-already started invocation. Validation/start precedes that wait, so interruption does not prove
-absence of native effects. Use `start!` and retain the handle if explicit later collection/cancel is
-needed. Calling `run!` again starts new work. Direct deref of the original handle/promise retains
-runtime promise behavior; there is no wrapper, recovery registry or new handle-retrieval API.
+Use `start!` and retain its handle when later collection or host cancellation may be needed.
+Calling `run!` again starts new work; it does not collect an earlier invocation. See the
+[lifecycle and interruption reference](#lifecycle-and-interruption) below for local wait behavior.
 
 Common results retain status/text/data-presence/session/error/native evidence. Completed means
 provider-root success, not accepted work. JSON null is present `:data nil`; missing data is absent.
@@ -132,20 +129,45 @@ Side observations are one consuming poll of bounded managed evidence, not a full
 A :closed cleanup report confirms a stopped direct child, not every descendant. Other reports
 do not. See [UNIFIED-SESSIONS.md](UNIFIED-SESSIONS.md).
 
-If the caller is interrupted while close! awaits cleanup, it retains the existing failed cleanup
-report and restores the caller's interrupt flag. Owned cleanup continues independently; retain
-the handle for explicit later snapshot/closure collection. This does not resend native control
-or recreate the session. Failed-opening cleanup waits use the same rule, without changing the
-original setup error or returning a failed opening handle.
+## Lifecycle and interruption
 
-Interruption of open!'s setup wait retains its failed stage/error report, attempts cleanup with
-the requested budget, then restores the caller flag. It returns no handle and does not retry
-setup. An already-sent initialize/thread-start can still have remote effects; stopped local
-child is not proof that remote setup never happened.
+These rules describe the public calls above. A caller waiting on an operation and the internal
+worker supervising its process are different threads. Interrupting either is not a native turn
+interrupt. The table records caller behavior on a concrete `InterruptedException` during waiting;
+it does not promise that arbitrary host callbacks, process launch or every native-only interface
+have the same behavior.
 
-An interrupted internal supervisor closes transport admission and runs owned-child cleanup.
-It does not send a native interrupt or recreate the session. Inspect the snapshot/cleanup report;
-a transport cleanup failure is distinct from caller wait interruption and native root settlement.
+| Call or wait | Caller outcome | What happens to the owned work |
+| --- | --- | --- |
+| `core/run!`, `claude/query!`, `codex/exec!` | Rethrows the same exception; restores the caller flag | Start precedes this wait. The invocation continues; no automatic cancellation or restart. Use `start!` and retain its handle when recovery is needed. |
+| Direct `@handle` or timed `deref` of a handle/raw promise | Runtime promise semantics, without Clajent's interrupt-preserving wrapper | The original operation remains the collection target. There is no recovery registry or replacement handle. |
+| `session/await-turn`, `await-control`, experimental `await-structured-turn` | Rethrows the same exception; restores the caller flag | No native cancellation, close or resend. Retain the original turn/control and explicitly await it later. |
+| `session/open!` setup wait | Returns failed stage/error and separate cleanup report, no handle; restores the caller flag after the bounded cleanup attempt | The original owned connection is closed for cleanup. Sent initialize/thread-start requests may still have remote effects; local child termination is not remote rollback. |
+| `session/close!` cleanup wait | Returns `{:status :failed :error {:kind :transport :reason :cleanup}}`; restores the caller flag | Admission is already closed. Owned cleanup continues independently; retain the same handle for later snapshot/closure collection. |
+| Cleanup wait after failed opening | Retains the original setup error/no handle and failed cleanup report; restores the caller flag | Cleanup uses the original connection and budget; no automatic reopen. |
+
+A synchronous call's thrown wait exception does not prove absence of native effects, and it may
+leave the caller without a recovery handle. Raw deref deliberately retains runtime behavior;
+the explicit managed await functions supply the interrupt-preserving behavior in the table.
+
+| Budget or control | Meaning |
+| --- | --- |
+| One-shot request `:timeout-ms` | Invocation deadline that leads to host termination, distinct from a caller's timed wait. |
+| Timed `deref`, managed root/receipt/structured await | Local wait budget. Expiry does not cancel native work; managed awaits return pending with expired wait status. |
+| `next-observation!` wait | One local side-queue poll; zero is nonblocking. Empty does not establish root completion, closure or permanent exhaustion. |
+| Codex opening initialization/thread waits and opening cleanup budget | Separate explicit local waits, not one overall setup deadline or remote rollback guarantee. |
+| `core/cancel!` | Explicit host termination of a one-shot invocation; distinct from native turn interruption. |
+| `session/interrupt!` | One native control request. A written/correlated receipt and matching root settlement are independent evidence; acknowledgment is not completion or proof of causality. |
+
+Managed positive waits accept `1..Integer/MAX_VALUE`; side polling accepts
+`0..Integer/MAX_VALUE`. One-shot request timeout accepts a positive signed64 integer.
+Waiting budgets do not hard-bound process syscalls or caller callbacks. A `:closed` cleanup report
+confirms a stopped direct child, not every descendant, remote inactivity or model success.
+
+An interrupted internal supervisor closes transport admission and attempts owned-child cleanup,
+retaining the first close cause and original closure promise. This is transport cleanup behavior,
+not a public worker-interruption API or a native interrupt request. The verified helper, supervisor,
+caller-wait and setup-wait scopes are recorded separately in [VALIDATION.md](VALIDATION.md).
 
 
 ## Optional contracts and advanced material
@@ -174,12 +196,8 @@ function removal or changed capability metadata is introduced. Native recognized
 contain assertions/explicitly unsupported values too; do not interpret them as universal features.
 
 
-Managed await-turn, await-control and await-structured-turn propagate caller InterruptedException
-with that thread's interrupt flag preserved. Interrupting a local waiting thread does not send a
-native interrupt, close a session, resend a control or resolve the original native promise. Another
-caller may explicitly collect that same operation later. Use interrupt! for a native control request.
-
-
 A [history/recall design](HISTORY-DESIGN.md) proposes provider-native historical access composed
-through a common historical view. It is not implemented/exported and changes no support tier.
-Historical metadata/transcripts are distinct from owned live handles and explicit continuation.
+through a common historical view. There is no public discovery/recall API. Internal explicit-file
+metadata planning/inspection is a prototype verified on disposable fixtures, not authorization to
+read private native history. It changes no support tier. Historical metadata/transcripts are distinct
+from owned live handles and explicit continuation.

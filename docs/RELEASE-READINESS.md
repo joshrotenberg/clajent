@@ -56,6 +56,9 @@ optional11/1091 retains its prior descriptor scope,
 zero failures/errors. See [VALIDATION.md](VALIDATION.md) for exact per-checkpoint scope. Canonical CLI
 example prints equivalent plans on both runtimes and launches nothing by require/default main.
 Example evidence retains its recorded scope; no provider repeats accompany this status update.
+The [public lifecycle reference](PUBLIC-API.md#lifecycle-and-interruption) consolidates caller
+exceptions versus returned failure reports, retained ownership, explicit waits and native controls.
+Its documentation verification is separate from the reused full-suite evidence above.
 
 The local runtime evidence is macOS/Clojure1.12.5/JDK21/Babashka1.13.225. CLI native evidence records
 Claude2.1.296 and Codex0.162.0, not universal or newest-version compatibility. README's JDK17+

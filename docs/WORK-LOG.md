@@ -4644,3 +4644,30 @@ zero failures-errors; no implementation/test edits afterward. Optional11/1091 pr
 scope/not rerun. JVM-BB27exports/exact arities/native subsets/accepted18-9 pass unchanged;24local
 changed-guide links/diff-check pass. Library-only194-file source bundle CRC/current bytes verified,
 apps/private/raw/cache/build excluded and primary outputs untouched.
+
+
+## Public lifecycle reference consolidation — October14,2026,02:26 Pacific
+
+Documentation-only release-readiness slice: PUBLIC-API now has one caller-outcome/owned-work
+reference for synchronous waits, raw deref, managed root/receipt/structured awaits, opening and
+cleanup waits. Separate budget/control table distinguishes invocation deadline, local waiting,
+host cancellation, native control receipt/root settlement and direct-child cleanup. Arbitrary
+callback/launch/native-only interruption behavior remains outside these scoped guarantees.
+Canonical example comments explain retained handles and thrown versus returned failures;
+reader forms are byte-independent equal to the prior example, so executable forms are unchanged.
+API-AUDIT/RELEASE-READINESS link to the consolidated reference; accepted27exports/18supported9
+experimental unchanged. Corrected history prose: internal explicit-file metadata prototype exists,
+public discovery/recall is unexported; no new private-history access is authorized.
+
+JVM-BB scratch checks pass: actual exports/exact arities/native option subsets/accepted18-9,
+unchanged example reader forms, default-main usage and both provider plans under guarded execution
+entry points. Printed plans are identical across runtimes. No executed failures, source/dependency/
+API/feature change or new committed tests. Reused full676tests15019assertions per runtime from
+6a9a00e and optional11/1091 prior descriptor scope, neither repeated for prose/comments.
+Changed-guide local links/diff-check and library-only194-file bundle/current bytes/CRC checked;
+apps/private/raw/cache/build excluded, primary artifacts untouched.
+
+Due policy read/direct caller work; no delegation/review/A-B/paid native/auth/history/app/primary
+REPL/trial actions. Independent review and packaging acceptance remain pending/not merge-ready.
+Next: audit supported one-shot callback failure/loss ownership and documentation against current
+implementation/synthetic evidence, before proposing any change. No automatic paid baseline repeat.

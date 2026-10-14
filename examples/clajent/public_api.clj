@@ -54,10 +54,12 @@
     (codex/exec! (example/native-options :codex cwd)))
 
   ;; Common one-shot lifecycle. Changing provider also changes its native options.
+  ;; Retain start!'s handle for later collection/cancel. A synchronous run!/query!/
+  ;; exec! wait interruption rethrows and preserves the caller flag; work continues.
   (def run (when (= "1" (System/getenv "CLAJENT_LIVE_TESTS"))
              (core/start! (example/one-shot-request :codex cwd))))
   (core/snapshot run)
-  (deref run 100 ::waiting) ; bounds waiting only
+  (deref run 100 ::waiting) ; local wait only; raw deref keeps runtime interrupt semantics
   @run
   ;; (core/cancel! run) ; explicit host termination, not native interrupt
   ;; core/run! starts a NEW invocation; it does not collect an existing handle.
@@ -65,6 +67,8 @@
   ;; Common managed lifecycle, one selected provider and one turn. Setup failure
   ;; is data; cleanup outcome is separate from the model result. A pending wait
   ;; does not cancel, but this form explicitly closes on leaving the owned scope.
+  ;; Interrupted setup returns failed/no handle after bounded cleanup, with caller
+  ;; flag restored. Sent setup requests may still have remote effects.
   (when (= "1" (System/getenv "CLAJENT_LIVE_TESTS"))
     (let [opened (session/open! (example/opening-request :claude cwd) 5000)]
       (if (= :opened (:status opened))
@@ -76,6 +80,9 @@
         opened)))
   ;; Use :codex above for its explicit initialize/thread setup. Existing handles
   ;; can run sequential turns; await the root before admitting another turn.
+  ;; Managed await interruption rethrows/preserves caller flag without cancelling.
+  ;; Interrupted close wait returns failed cleanup/preserves flag; owned cleanup
+  ;; continues. Retain the handle when later closure collection is required.
   ;; Native interrupt is two independent waits, never acknowledgment-as-completion:
   ;; (def control (session/interrupt! active-turn))
   ;; (session/await-control control 10000)
