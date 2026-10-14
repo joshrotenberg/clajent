@@ -73,7 +73,9 @@ See [PORTABILITY.md](PORTABILITY.md) and
 text, requested settings and empty accounting fields are not completion, grants or billing proof.
 The [UTF-8 audit](EXECUTION-REFERENCE.md#utf-8-decoding-audit) records replacement decoding in
 current stdout/answer-file readers. Strict byte decoding is a separate hardening decision;
-exact decoded text and byte caps do not imply encoding validity or full wire preservation.
+exact decoded text and byte caps do not imply encoding validity or full wire preservation. The
+[strict UTF-8 design](UTF8-DESIGN.md) now proposes bounded local errors and consumer gates;
+its pure prototype is not installed reader behavior or native validation.
 
 Present: src-only production deps.edn paths, shared JVM/BB implementation, synthetic process fixtures,
 public guide, plan-only canonical example, bounded execution/evidence/cleanup and explicit failures.

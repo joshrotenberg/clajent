@@ -660,7 +660,9 @@ including literal U+FFFD, and byte-limit precedence; map local encoding failures
 without inventing provider failure/identity or rewriting previously accepted
 native evidence. The frame reader is also used by owned stdio, so admission,
 first-cause/cleanup/root/control behavior needs separate fixtures before claiming
-managed coverage. No strict decoder or production behavior changed in this audit.
+managed coverage. No strict decoder or production behavior changed in this audit. The follow-up
+[strict UTF-8 design](UTF8-DESIGN.md) records the proposed mapping and pure prototype;
+consumer wiring and managed settlement fixtures remain pending.
 
 Fatal parsing, protocol-evidence or stream I/O failures now signal the supervisor
 immediately, stop the owned child and wait for its exit. The first failure

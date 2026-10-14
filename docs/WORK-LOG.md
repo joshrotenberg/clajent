@@ -4835,3 +4835,34 @@ Independent review/packaging acceptance pending; locally verified/not merge-read
 Next: design the explicit strict UTF-8 helper/error mapping and compatibility slice, with pure
 malformed/valid-byte regressions before production changes. Shared managed consumers need their
 own evidence; no automatic paid probe, native failure/identity invention or old packet approval.
+
+
+## Strict UTF-8 design and pure prototype — October14,2026,05:28 Pacific
+
+Added UTF8-DESIGN.md: proposed fresh REPORT decoder over already bounded bytes, exact valid
+text/literalU+FFFD/BOM/NUL, no trimming/default/fallback/IO. Proposed constant transport/invalid-utf8
+without raw bytes/path/offset/native ID/cause. Compatibility explicitly narrows malformed-byte
+admission only when later wired. Current process stdout catch would discard helper reason; owned
+stdio fail! would map generic stdout; shared common reason enum also needs explicit review.
+Separate stdout/artifact/owned/common mappings and first-cause/native-local/resource/cleanup gates
+documented, no broad arbitrary ex-data admission or consumer settlement proof. Current replacement
+readers/admission/source/test/dependencies/exports/arity/tier remain unchanged.
+
+Pure scratch CharsetDecoder prototype JVM-BB each2tests121assertions exit0/zero failures-errors:
+14valid cases include Unicode boundaries/empty/literalU+FFFD/retainedBOM/NUL/CR/LF;17malformed
+cases cover truncation/overlong/surrogates/range/illegal leads/continuations. Exact bounded error/
+absent cause/input unchanged and valid follow-up after errors checked. Both existing readers still
+replace A-80-B;80-78 limit1 output-limit precedes decode. No child/provider/artifact file/private
+history/auth read; pure bytes are not managed/root/control/cleanup/native efficacy evidence.
+Prototype SHA256 recorded in design, scratch not shipped/durable test gate. No executed failures.
+
+Fresh JVM-BB actual27exports/arities/native subsets/accepted18supported9experimental pass.
+Source/test/examples/deps/bb diff to pinned85ace09 empty; old prepared review packet not retargeted.
+Reused full677/15175 e76dfb3 and optional11/1091 prior descriptor scope, no redundant suite/native
+repeat/new committed tests. Changed-guide links/anchors/diff and197-file library-only bundle
+current bytes/CRC checked; apps/private/raw/cache/build excluded/primary artifacts untouched.
+Due policy/direct caller/no delegation/review/A-B/paid CLI/auth/history/app/primary REPL/trial.
+Review/packaging acceptance pending/not merge-ready; source ZIP not consumable JAR.
+Next: shared helper/durable pure regressions and bounded reader wiring with raw-cap precedence;
+separately actual synthetic one-shot/owned mapping/first-cause/root/control/cleanup fixtures before
+claiming managed coverage. Any future source candidate must be freshly pinned for review.
