@@ -3451,3 +3451,25 @@ Final JVM-BB inventory27exports/exact arities/native subsets/accepted18-9 passes
 EDN supplied reports pass new checker with evidence supplied-outcomes/candidate IDs, not captured
 metadata. Diff-check and12local changed-guide links pass. Local189-file library-only reference
 bundle CRC/current bytes verified; excludes apps/private/raw/cache/build and primary artifacts.
+
+
+## Explicit-file stat reader — October13,2026
+
+New focusedBB5tests99assertions and affected JVM9/296 pass. Full JVM-BB each662tests14476assertions
+exit0/zero failures-errors. Optional each11tests1085assertions/16operation cases separate; same-predicate
+schema/default checker/explainer parity, no production dependency. Disposable fixtures only: zero
+size/epoch, exact native modified-ms/size projection, duplicate paths, directory/leaf symlink/parent
+resolution/missing/deleted file, coverage. Helpers guard body read/write/runner/RPC/worker effects;
+source inspection confirms only basic-attributes stat call. No real native history/auth content read.
+Mocks prove preflight-before-stat/max one call/path/no retry, bounded expected/unexpected exception
+labels and flag-preserving stop without next stat. JVM actual exception-class injection separately
+checks denial/interrupted-I/O classification; not native denied filesystem or BB subclass import proof.
+BB unavailable direct subclass imports resolved through IOException/class ancestry; source/test load
+and scratch-verifier quoting errors fixed before assertions. No executed assertion failures.
+At-most count bound, no elapsed-time/atomicity/containment/format/provider/grant/descendant proof.
+No paid native/Due/review/A-B/auth attempt; prior independent review and packaging gates still pending.
+
+Final public27-export/arity/native-subset/accepted18-9 inventory passes JVM/BB unchanged. Synthetic
+design EDN reader-wrapper check passes JVM/BB with disposable-fixtures-only scope (no stat performed
+by that check). Diff-check/13local changed-guide links pass. Local191-file library-only bundle
+CRC/current bytes verified; excludes app/private/raw/cache/build, primary artifacts unchanged.

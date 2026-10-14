@@ -1,7 +1,7 @@
 # Provider history and recall: bounded design slice
 
-Status: metadata access remains a proposal; pure internal filename planning and supplied-outcome
-reporting are implemented. No
+Status: internal explicit-file metadata inspection is implemented and checked on disposable
+fixtures. Filename planning and supplied-outcome reporting remain separate pure operations. No
 public history API. Core features are authorized; this work does not expand the accepted
 18-supported/9-experimental release boundary. Trovador is a conceptual reference, not a selected dependency. App development resumed separately; app state/persistence
 and primary runtime remain outside this library interval.
@@ -86,8 +86,8 @@ The same predicates supply an optional Malli shape; the nil-pass checker include
 file-count budget. Malli is not a production dependency. `plan` interprets supplied filename text
 only; it performs no stat/body/config/home/provider reads. It returns `:io :not-performed`, each
 entry's `:availability :not-inspected`, and `:files-inspected 0`. A separate report contract now
-checks supplied stats/outcomes; filesystem observation, latency/symlink policy and public promotion
-remain pending.
+checks supplied stats/outcomes. Internal filesystem observation is implemented below; public
+promotion and broader discovery/containment contracts remain pending.
 
 Claude recognition uses a nonblank `.jsonl` basename stem, preserving Unicode, whitespace and
 non-UUID spelling. Codex recognition is an explicit subset: `rollout-`, nonempty timestamp text,
@@ -103,8 +103,8 @@ The plan retains the original supplied path, so it is not a redacted publication
 boundary. Provider/source kind is caller-selected interpretation, not verified file origin. No owned
 session, continuation permission, ancestry or liveness follows from a candidate.
 
-A later reader should lstat each supplied file, reject leaf symlinks/nonregular files under this
-first subset, and never open its bytes. Parent path resolution is still the host filesystem's behavior,
+The internal reader inspects each selected file without following a leaf symlink, rejects
+leaf symlinks/nonregular files under this subset, and never opens transcript bytes. Parent path resolution is still the host filesystem's behavior,
 not a filesystem-containment guarantee. Metadata may change between calls; file stats are observations,
 not atomic snapshot/durable availability proof. Entries retain provider, source kind/path and ID
 basis. Unknown/unrecognized filenames are explicit, never silently guessed or dropped. Missing,
@@ -134,12 +134,13 @@ Synthetic example (no file was inspected):
 
 The `:inspected` input status says the caller supplies available stats; this pure function performs
 no inspection. `:evidence :supplied-outcomes` cannot be replaced with an observed-native/filesystem
-claim. A future reader needs its own checked I/O boundary and evidence contract.
+claim. The separately checked I/O reader below supplies outcomes from stat calls; its operation wrapper
+retains the method and returned/stopped state. Report-shape validation alone never verifies I/O.
 
 | Supplied file outcome | Required fields | Coverage contribution |
 | --- | --- | --- |
 | `:inspected` | size-bytes nonnegative signed64 integer, modified-ms signed64 integer | One attempt, one successful metadata result |
-| `:failed` | reason missing/denied/symlink/nonregular/io-error | One attempt, no successful metadata result |
+| `:failed` | reason missing/denied/symlink/nonregular/io-error/interrupted | One attempt, no successful metadata result |
 | `:not-inspected` | reason not-attempted | No attempt, no successful metadata result |
 
 Fields are presence-sensitive and closed: absent/null/false/floating stats and extra payloads reject.
@@ -160,6 +161,52 @@ One contract authority validates closed shape and these consistency rules. Optio
 same predicate and supplies generic explanations; indexed default diagnostics remain available. The
 predicate schema is intentionally opaque to JSON Schema export, with no second validator or new core
 dependency. Public history promotion and independent review remain separate gates.
+
+## Internal explicit-file metadata reader
+
+[history-metadata/inspect!](../src/clajent/internal/history_metadata.clj) validates the complete
+intent before any filesystem call. It uses one `Files.readAttributes` basic-attribute attempt per
+selected path with NOFOLLOW_LINKS, in order, preserving duplicates rather than caching stat results.
+A regular-file result retains size and the returned FileTime.toMillis modification value (no
+sub-millisecond/provider timestamp field); leaf symlinks/directories/other
+nonregular files remain failure entries. Missing, denied and other I/O failures are bounded labels,
+not silent empty history. No default roots, traversal, file bytes/parser, canonicalization, registry,
+provider/model call, permission replies, worker, retry or automatic live session adoption.
+
+```clojure
+{:status :returned
+ :method :basic-attributes-no-follow-leaf
+ :report {:status :metadata-only :evidence :supplied-outcomes ...}}
+```
+
+The outer operation wrapper describes this reader's selected method and return state; the nested
+report deliberately keeps its supplied-outcome provenance and filename candidates. No schema or
+copied wrapper establishes that an arbitrary caller really ran the I/O operation. Optional same-
+predicate Malli/default checker parity covers the closed wrapper and returned/stopped consistency;
+there is no JSON Schema export or core Malli dependency. All verification here uses disposable
+synthetic files; no actual provider history, credentials, config or transcript content was inspected.
+
+The bound is at most one attribute attempt per admitted file, not a hard wall-clock deadline. Calls
+run synchronously on the caller: network/mounted filesystem latency can block, and interruption is
+not guaranteed to wake an in-flight native stat. Parent symlinks resolve normally; this is not a
+filesystem-containment boundary. Attribute atomicity is implementation-specific; size/mtime do not
+prove an atomic or durable snapshot, freshness at use, valid native format or provider origin.
+See [Java21 Files.readAttributes](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#readAttributes(java.nio.file.Path,java.lang.Class,java.nio.file.LinkOption...)).
+
+Before each next path, a set caller interrupt flag stops further calls and preserves unattempted
+entries. Actual InterruptedException/interrupted-I/O subclasses restore the flag, retain the current
+attempt as failed/interrupted and stop with `:status :stopped :reason :caller-interrupted`. Previously
+collected stats remain. This is local metadata-reader interruption, not CLI cancellation, native
+root interruption, cause/grant proof or a deadline. A flag appearing after the last successful stat
+need not change the already returned outcome. Empty input returns no attempts, not no-history proof.
+
+Expected exception classification uses actual class ancestry, not messages; some NIO subclasses
+are not importable in Babashka's native image. Shared data-level mappings/normal I/O/missing/security
+paths are checked on both runtimes; additional actual interrupted-I/O/denial exception injection is
+JVM evidence. Denial injection is not a real denied-filesystem or permission-grant proof. Unexpected
+exceptions stop without retry and expose only a literal/indexed path, attempted count and effects-
+unknown classification. They do not return or claim complete partial metadata; raw path/message/
+exception/resource data is omitted. Fatal JVM Errors are not swallowed or converted to history.
 
 ## Layering and future contracts
 
@@ -198,6 +245,7 @@ belong only in separately opted-in raw containers; metadata-only output does not
    a checked implementation, not this document's shape examples.
 
 The initial source audit implemented no scanner/parser/descriptor. The follow-up pure planner
-and supplied-outcome report add no reader, scanner, dependency or public export. Existing runner/core/session/work behavior
+and supplied-outcome report perform no I/O; the follow-up internal reader adds selected stat only.
+No scanner, dependency or public export. Existing runner/core/session/work behavior
 and27-export audit remain unchanged. No repeat of the blocked Due review; independent review
 of prior hardening remains pending. Packaging license/coordinate/version/build acceptance is separate.

@@ -2,6 +2,8 @@
   (:require [clojure.test :refer :all]
             [clajent.malli-example :as example]
             [clajent.work :as work]
+            [clajent.internal.history-metadata :as history-metadata]
+            [clajent.history-metadata-test :as history-metadata-fixtures]
             [clajent.internal.history-data :as history-data]
             [clajent.history-data-test :as history-data-fixtures]
             [clajent.internal.history-request :as history]
@@ -184,6 +186,18 @@
     (doseq [[value valid?] history-data-fixtures/cases]
       (is (= valid? (validate value)))
       (is (= valid? (nil? (history-data/check value))))
+      (is (= valid? (nil? (explain value))))
+      (when-not valid?
+        (is (seq (:problems (explain value))))
+        (is (not (contains? (explain value) :value)))))))
+
+
+(deftest metadata-reader-outcome-shape-parity
+  (let [validate (m/validator history-metadata/schema)
+        explain (example/checker history-metadata/schema)]
+    (doseq [[value valid?] history-metadata-fixtures/cases]
+      (is (= valid? (validate value)))
+      (is (= valid? (nil? (history-metadata/check value))))
       (is (= valid? (nil? (explain value))))
       (when-not valid?
         (is (seq (:problems (explain value))))

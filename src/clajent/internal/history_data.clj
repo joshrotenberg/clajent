@@ -3,7 +3,7 @@
   (:require [clajent.internal.history-request :as request]
             [clajent.internal.session-data :as data]))
 
-(def failure-reasons #{:missing :denied :symlink :nonregular :io-error})
+(def failure-reasons #{:missing :denied :symlink :nonregular :io-error :interrupted})
 (defn- signed64? [x] (and (integer? x) (<= Long/MIN_VALUE x Long/MAX_VALUE)))
 (defn- size? [x] (and (signed64? x) (<= 0 x)))
 (defn- counter? [x] (and (integer? x) (<= 0 x request/max-files)))

@@ -1,11 +1,4 @@
-{:status :proposal,
- :implemented-slices
- [:internal-pure-request-and-filename-plan
-  :internal-pure-supplied-report-contract],
- :metadata-reader-implemented? false,
- :client-limits
- {:max-files 1024, :max-path-code-units 4096, :max-id-code-units 1024},
- :first-slice :explicit-file-metadata,
+{:metadata-verification-scope :disposable-fixtures-only,
  :excludes
  [:transcript-content
   :home-discovery
@@ -15,6 +8,17 @@
   :continuation
   :accounting
   :public-api-promotion],
+ :implemented-slices
+ [:internal-pure-request-and-filename-plan
+  :internal-pure-supplied-report-contract
+  :internal-explicit-file-stat-reader],
+ :client-limits
+ {:max-files 1024, :max-path-code-units 4096, :max-id-code-units 1024},
+ :metadata-reader-implemented? true,
+ :note
+ "Examples remain synthetic supplied metadata. Internal explicit-file stat reader verified on disposable fixtures only; no native private history/content read or public history API. Filename candidates do not establish native identity/continuation. Operation counts are not a hard wall-clock bound.",
+ :first-slice :explicit-file-metadata,
+ :status :proposal,
  :examples
  {:claude
   {:request
@@ -71,6 +75,4 @@
      :files-attempted 1,
      :files-inspected 1,
      :attempts-complete? true,
-     :complete? true}}}},
- :note
- "Synthetic supplied-outcome reports only; no filesystem observations. Internal requests/filename plans and supplied report validation are implemented; reader/public history API are not. Candidates do not establish native identity or continuation authority."}
+     :complete? true}}}}}

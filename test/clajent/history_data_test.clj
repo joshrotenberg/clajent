@@ -15,6 +15,7 @@
    [(history/report (assoc intent :files []) []) true]
    [(history/report intent [{:status :inspected :size-bytes Long/MAX_VALUE :modified-ms Long/MIN_VALUE}]) true]
    [(history/report intent [{:status :failed :reason :missing}]) true]
+   [(history/report intent [{:status :failed :reason :interrupted}]) true]
    [(history/report intent [{:status :not-inspected :reason :not-attempted}]) true]
    [nil false] [{} false] [(map->Report valid-report) false]
    [(assoc valid-report :provider :unknown) false]

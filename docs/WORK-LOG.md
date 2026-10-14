@@ -4345,3 +4345,42 @@ Final JVM-BB inventory27exports/exact arities/native subsets/accepted18-9 passes
 EDN supplied reports pass new checker with evidence supplied-outcomes/candidate IDs, not captured
 metadata. Diff-check and12local changed-guide links pass. Local189-file library-only reference
 bundle CRC/current bytes verified; excludes apps/private/raw/cache/build and primary artifacts.
+
+
+## Explicit-file metadata inspection — October13,2026,22:34 Pacific
+
+Internal history-metadata/inspect! validates all intent before I/O, one basic-attributes/no-follow-leaf
+attempt per supplied path, no retry/traversal/default-root/transcript bytes/parser/native history/
+auth/config/provider/worker/control/adoption. Leaf symlink/nonregular/missing/denied/io failures stay
+entries; size and FileTime.toMillis retained. Source paths/order/duplicates/candidate IDs exact, parent
+symlink resolution not containment. At-most1024 attempts is no hard wall-clock/prompt-interruption
+bound; filesystem latency may block, attributes are not universally atomic/durable/freshness proof.
+Java21 Files source docs audited; no native file-format compatibility claim. Operation wrapper
+returned/stopped/method contains existing supplied-outcome report, not new native identity/grants.
+Caller flag before next call stops additional stats, retains earlier outcomes and unattempted entries.
+Actual interrupt exceptions/interrupted-I/O preserve flag/current failed-interrupted attempt; local
+metadata scope, not CLI cancellation/root causality. Added only supplied-report interrupted label.
+Unexpected exceptions stop with bounded path/count/effects-unknown, no raw message/path/exception or
+complete partial-report claim; fatal Errors not swallowed. No permission weakening/extra worker.
+
+Five fixtures99assertions BB pass; affected JVM9/296 pass; full final JVM-BB each662tests14476assertions
+exit0/zero failures-errors. Optional each11tests1085assertions separate/16operation cases; BB resolved
+JVM classpath avoids home-cache writes. Real disposable zero/body/duplicate/directory/leaf/parent-
+symlink/missing/deleted fixtures, guarded no body/runner/RPC effects, preflight/no stat, one-call count,
+synthetic IO/security/unexpected errors and local flag/partial-stop/root shapes. Actual JVM subclass
+injections AccessDenied/InterruptedIOException/ClosedByInterrupt classify/retain flag/no extra calls;
+not actual denied filesystem evidence or universal BB exception-class availability proof. Initial
+BB class imports unavailable (InterruptedIOException/AccessDenied); changed to actual ancestry names
+via IOException, never message matching. Source/test delimiter/scope load errors fixed before assertions.
+Ad-hoc JVM verifier quote error fixed via saved script; no executed assertion failures/no weakening.
+
+Public27exports/18supported9experimental unchanged. No paid/native/Due/review/A-B/auth call; independent
+review pending after prior login failure, no repeat/substitute. Packaging choices pending; checkpoint
+locally verified/not merge-ready. Primary/app/REPL/3of3trial/evidence untouched. Next: evaluate a concrete
+runner/common hardening gap or additional fixture-only filesystem portability concerns before history
+facade/public support-tier promotion. No real native private-history discovery/content access authorized.
+
+Final public27-export/arity/native-subset/accepted18-9 inventory passes JVM/BB unchanged. Synthetic
+design EDN reader-wrapper check passes JVM/BB with disposable-fixtures-only scope (no stat performed
+by that check). Diff-check/13local changed-guide links pass. Local191-file library-only bundle
+CRC/current bytes verified; excludes app/private/raw/cache/build, primary artifacts unchanged.

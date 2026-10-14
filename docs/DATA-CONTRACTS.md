@@ -288,3 +288,14 @@ its generic explanation is not the indexed default checker path or a portable JS
 dependency or parallel native validator. `:evidence :supplied-outcomes` establishes input provenance,
 not a filesystem observation. Original outcome/report values remain exact; file stats inspection and
 native history access are not performed by the pure constructor/checker.
+
+
+## Internal metadata reader operation
+
+`history-metadata/contract` wraps the existing supplied report in a closed returned/stopped operation
+with explicit stat method. Returned requires all attempts accounted for and no interrupted outcome;
+stopped requires caller-interrupted plus unfinished/interrupted input. Actual I/O and caller state
+stay in the reader implementation; a schema-valid wrapper is not proof of filesystem execution,
+freshness, containment, provider origin or live ownership. Same-predicate optional Malli explanations
+and indexed nil-pass checker remain distinct views, no new dependency/native validator. The only
+new supplied-report failure label is local interrupted, with no CLI-root interruption implication.
