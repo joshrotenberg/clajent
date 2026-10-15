@@ -8,7 +8,8 @@
   Claude settings cover prompts, tools/permissions, sessions, agents, MCP,
   settings/plugins, budgets, stream events and debugging; see docs/CLAUDE-OPTIONS.md.
   Unknown, conflicting and unsupported transport options fail before launch.
-  Optional host options: :binary and :on-event (native JSON maps with string keys).
+  Optional host options: :binary, :on-event (native JSON maps with string keys)
+  and :retain-events N (keep the first N assistant/user records under :events).
   Returns native :result/:terminal plus exit metadata and lifecycle outcome."
   ([options] (query! options {}))
   ([options execution-options] (native/run! :claude options execution-options)))
