@@ -41,6 +41,8 @@ if not config.get("omit_session_start", False):
 emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Narration, not the final answer"}]}} if claude else
      {"type": "item.completed", "item": {"type": "agent_message", "text": "Narration, not the final answer"}})
 emit({"type": "future.native.event", "arbitrary": {"kept": True}})
+for event in config.get("extra_events", []):
+    emit(event)
 if mode in ("frame-sized", "frame-oversized-gated"):
     pathlib.Path("ready").touch()
     prefix = b'{"type":"future.native.event","payload":"'
