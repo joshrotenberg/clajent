@@ -3823,6 +3823,21 @@ Remote main3d8cc26 verified directly, existing malformed duplicate ref/fetch pre
 Checkpoint/private push then no-ff coherent text-work merge/main push/identical tested tree;
 structured-contract milestone next. Bundle165files/raw excluded; paid16:08Z/prior failures retained.
 
+## Retained CLI turn events — October 15, 2026
+
+Branch native-turn-events from main e9ea524, PR joshrotenberg/clajent#1 (draft). Consumer:
+babagent `bba agent run --events`, which needs a turn's tool calls in its result (a Codex turn
+told to spawn a generated agent left no evidence of what it called). New execution option
+`:retain-events N` (integer 1..10000) on plan/start!/run! and the native facades. Codex retains
+`item.completed` and `error`; Claude retains `assistant` and `user`, including parent-tagged
+child records. Retained events are the native string-keyed maps with strings over 4096 chars cut
+(not inside a surrogate pair); the first N are kept. Results gain `:native :events` and
+`:native :event-retention {:limit :retained :dropped :truncated :string-limit}`, also on the
+projection-failure fallback; without the option neither key appears. Plans are unchanged.
+Evidence/request/process tests added; the fixture gains `extra_events`. BB and JVM each
+625/12836 pass. No provider calls. Due policy read; direct caller work; independent review
+not performed. App-server and duplex sessions are out of scope.
+
 ## Next bounded checkpoint
 
 Begin separately typed structured-work intent with source/authority audit and one pure supported

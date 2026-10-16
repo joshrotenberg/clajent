@@ -2,9 +2,11 @@
   "One parser and bounded evidence projection for native CLI JSON streams."
   (:require [clajent.internal.strict-json :as strict-json]
             [clajent.internal.codex-id :as codex-id]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [clojure.walk :as walk]))
 
 (def ^:private partial-limit 8192)
+(def retained-string-limit 4096)
 
 (defn- nonblank-string? [x]
   (and (string? x) (not (str/blank? x))))
@@ -70,12 +72,57 @@
     (protocol-problem evidence "Multiple terminal events for one invocation")
     (assoc evidence :terminal native)))
 
+(defn initial
+  "Empty evidence for one invocation. :retain-events opts into a bounded event copy."
+  [execution-options]
+  (cond-> {}
+    (contains? execution-options :retain-events)
+    (assoc :retain-limit (:retain-events execution-options))))
+
+(defn- retained? [provider native]
+  (contains? (case provider
+               :claude #{"assistant" "user"}
+               :codex #{"item.completed" "error"})
+             (get native "type")))
+
+(defn- cut [^String s]
+  ;; Do not end on the high half of a surrogate pair.
+  (let [end (if (Character/isHighSurrogate (.charAt s (dec retained-string-limit)))
+              (dec retained-string-limit)
+              retained-string-limit)]
+    (subs s 0 end)))
+
+(defn- bound-strings [native]
+  (let [cut? (volatile! false)
+        bounded (walk/postwalk (fn [x]
+                                 (if (and (string? x) (> (count x) retained-string-limit))
+                                   (do (vreset! cut? true) (cut x))
+                                   x))
+                               native)]
+    [bounded @cut?]))
+
+(defn- retain [provider evidence native]
+  (let [limit (:retain-limit evidence)]
+    (cond
+      (not (and limit (retained? provider native))) evidence
+      (>= (count (:events evidence)) limit) (update evidence :events-dropped (fnil inc 0))
+      :else (let [[bounded cut?] (bound-strings native)]
+              (cond-> (update evidence :events (fnil conj []) bounded)
+                cut? (update :events-truncated (fnil inc 0)))))))
+
+(declare observe-provider)
+
 (defn observe
-  "Accumulate compact evidence without event history. Callback delivery is separate
-  bounded observation and can lose events without changing authoritative evidence.
-  :partial-text retains at most the last 8192 characters of current root message
-  progress. Claude parent-tagged child records cannot replace root evidence."
+  "Accumulate compact evidence. Event history is kept only when evidence came from
+  `initial` with :retain-events: the first N qualifying events, strings bounded.
+  Callback delivery is separate bounded observation and can lose events without
+  changing authoritative evidence. :partial-text retains at most the last 8192
+  characters of current root message progress. Claude parent-tagged child records
+  cannot replace root evidence."
   [provider evidence native]
+  (retain provider (observe-provider provider evidence native) native))
+
+(defn- observe-provider [provider evidence native]
   (let [type (get native "type")
         evidence (-> evidence
                      (update :event-count (fnil inc 0))
@@ -268,6 +315,17 @@
                             :fork-source-reused "Codex fork reported the source thread as its child")}
           (some? observed) (assoc :observed-session-id observed))))))
 
+(defn retention
+  "Retained events and their accounting for :native, or nil when not requested."
+  [evidence]
+  (when-let [limit (:retain-limit evidence)]
+    (let [events (or (:events evidence) [])]
+      {:events events
+       :event-retention {:limit limit :retained (count events)
+                         :dropped (or (:events-dropped evidence) 0)
+                         :truncated (or (:events-truncated evidence) 0)
+                         :string-limit retained-string-limit}})))
+
 (defn project
   "Project collected native evidence into terminal common fields.
   Context includes :request, :exit-code, :last-message (Codex), and :stderr.
@@ -298,11 +356,12 @@
         cost (when (= provider :claude)
                (let [value (or (get terminal "total_cost_usd") (get terminal "cost_usd"))]
                  (when (and (number? value) (not (neg? value))) value)))
-        native (cond-> {:terminal terminal :exit-code exit-code :stderr (or stderr "")
-                        :partial-text (:partial-text evidence)
-                        :event-count (or (:event-count evidence) 0)
-                        :last-event-type (:last-event-type evidence)
-                        :usage raw-usage}
+        native (cond-> (merge {:terminal terminal :exit-code exit-code :stderr (or stderr "")
+                               :partial-text (:partial-text evidence)
+                               :event-count (or (:event-count evidence) 0)
+                               :last-event-type (:last-event-type evidence)
+                               :usage raw-usage}
+                              (retention evidence))
                  (= provider :codex) (assoc :last-message last-message)
                  session-error (assoc :session-error session-error)
                  (:native-error evidence) (assoc :error-event (:native-error evidence))
