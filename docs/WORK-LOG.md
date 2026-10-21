@@ -4882,3 +4882,10 @@ unchanged source/history. Caller tightens select to require prior canonicalizati
 through read/validate, where legacy warnings are visible; no silent warning loss.
 008passes14tests/90assertions each. Fresh009/010 on committed final source precede
 full011/independent012. No model or Due work has run in issue11 yet.
+
+009BB/010JVM on finala5ec91b again agree on all runtime reuse receipt fields and
+3238-character context SHA33638762..., exact/short budgets, explicit catalog
+coverage and unchanged source/history. This repeated verified use grounds skillsv1;
+its source/usage provenance does not claim these prior attempts consumed that later
+guide. Independent review explicitly selects/runtime-renders it, replacing the
+manual-guidance bootstrap for that new attempt. Full011/independent012 are next.
