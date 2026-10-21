@@ -5,20 +5,22 @@
  :integration-checkout "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-mainline"
  :initial-driver {:checkout "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work"
                   :revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"}
- :policy {:one-bounded-item-per-interval true :carry-unfinished-forward true
+ :policy {:one-bounded-item-per-interval true
+          :existing-pr-stack-override :continue-sequentially-without-interval-delay :carry-unfinished-forward true
           :no-overlapping-mutations true :merge-authorized-after-review-and-checks true
           :merge-method :merge-commit :no-force-push-or-history-rewrite true
           :apps-out-of-main true :existing-app-runtime-untouched true
           :status-source :fresh-github-and-git-observations}
- :completed [{:kind :issue :number 15 :pull-request 16
+ :completed [{:kind :pull-request :number 3
+              :merge "5a583371ca6bb208b30e46cbf4609fd835aace5e"}
+             {:kind :issue :number 15 :pull-request 16
               :merge "12936c4385a103c8d2c4ef68f099fde1ce475ddc"}]
  :latest-review {:pull-request 3
                  :tested-commit "11dfedcd28f18cd31990efea26057acbc0426141"
                  :verification "003/010-final-verification"
                  :acceptance "003/011-final-acceptance"
                  :next-after-merge 4}
- :queue [{:kind :pull-request :number 3 :scope "Git/GitHub helpers"}
-         {:kind :pull-request :number 4 :scope "Run/task/schedule foundation"}
+ :queue [{:kind :pull-request :number 4 :scope "Run/task/schedule foundation"}
          {:kind :pull-request :number 12 :scope "Dogfooding and skills plan"}
          {:kind :pull-request :number 13 :scope "Immutable terminal history"}
          {:kind :pull-request :number 14 :scope "Bounded history queries"}

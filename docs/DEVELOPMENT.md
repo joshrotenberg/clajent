@@ -20,7 +20,9 @@ another mutation; continue an oversized issue in another interval. The durable
 queue is [ISSUE-CADENCE.edn](ISSUE-CADENCE.edn); resolve current state from GitHub
 and actual refs rather than replaying a cached plan.
 
-First park apps through issue #15. Then review/reconcile/verify/merge existing
+App parking (#15/#16) and PR #3 are complete. Josh requested continuous
+integration on October 21: do not wait for an interval between the remaining
+existing PRs. Review/reconcile/verify/merge existing
 PRs in order **#3, #4, #12, #13, #14**. Later library issues are #6, #7, #8, #11
 and #9, honoring dependencies. The user authorized merging owned PRs after review
 and checks; routine milestones do not require asking again.

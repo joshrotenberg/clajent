@@ -94,6 +94,15 @@ Final acceptance and integration are separate; see dogfood/attempts/003/.
 
 ## One-shot tasks and persistent REPLs
 
+The October 20 task/scheduling addition uses the same source and native
+promise/metadata/thread primitives on both runtimes. Final full suites passed
+**659 tests / 13,025 assertions** (historical pre-reconciliation branch evidence) each on Babashka 1.13.226/JVM Clojure 1.12.5;
+the synthetic three-issue example completed on each with twelve nested tasks.
+Tests exercise dynamic binding conveyance, cancellation, journal serialization,
+original provider result retention, scheduler ticks and timer shutdown. This
+establishes process-local library behavior, not scheduler recovery or a persistent
+service. See [WORKFLOWS.md](WORKFLOWS.md) for the execution contracts.
+
 The [Babashka task runner](https://book.babashka.org/#task-runner) provides
 discoverable documented commands in `bb.edn`. A one-shot task loads saved source
 and exchanges explicit EDN files with later tasks. Running handles, atoms and
@@ -114,3 +123,8 @@ The original three live calls remain the only real provider calls. This change
 does not claim new live Babashka/provider validation. The original launch syntax remains supported; expanded Claude parameters use
 the same shared path. Babashka validation uses real processes running synthetic
 fixtures. See CLAUDE-OPTIONS.md for native parameter and transport boundaries.
+
+October 21 combined-candidate verification: Babashka 1.13.226 and JVM Clojure
+1.12.5 each passed 678 tests / 13,122 assertions, zero failures/errors, after
+review-driven journal/cancellation repairs. Both workflow examples passed.
+Receipts: `dogfood/attempts/004/006-fixed-verification/`. No hosted checks reported.

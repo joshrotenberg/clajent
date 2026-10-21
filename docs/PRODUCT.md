@@ -16,10 +16,12 @@ Extract reusable tools and their behavior tests from Babagent, starting with Git
 and GitHub data APIs. Keep BBA commands, configuration layers and task dispatch
 in Babagent. Preserve Babashka compatibility alongside JVM Clojure, with explicit
 execution inputs rather than inherited BBA state. See [AGENT-TOOLS.md](AGENT-TOOLS.md)
-for the implemented slice and remaining extraction work.
+for the implemented slice and remaining extraction work. Clajent owns reusable
+task execution and scheduling, with explicit execution/storage context.
 
-Review and merge the existing toolkit stack before expanding it. Work one bounded
-issue per 45-minute interval, with meaningful caller checks and independent review.
+Review and merge the existing toolkit stack before expanding it. Josh requested continuous integration of the existing PR stack on October 21.
+Review and verify each PR sequentially without waiting for the heartbeat; resume
+the 45-minute target cadence for later issues.
 The queue lives in [ISSUE-CADENCE.edn](ISSUE-CADENCE.edn).
 
 Use the toolkit to build itself. Preserve exact trial code, selected inputs,

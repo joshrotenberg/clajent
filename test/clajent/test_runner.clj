@@ -2,6 +2,8 @@
   (:require [clojure.test :as test]
             clajent.git-test
             clajent.gh-test
+            clajent.run-test
+            clajent.schedule-test
             clajent.session-work-test
             clajent.common-control-live-harness-test
             clajent.public-session-test
@@ -116,6 +118,7 @@
                                'clajent.runtime-test 'clajent.toolbox-test
                                'clajent.claude-options-test
                                'clajent.codex-options-test
-                               'clajent.git-test 'clajent.gh-test)]
+                               'clajent.git-test 'clajent.gh-test
+                               'clajent.run-test 'clajent.schedule-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

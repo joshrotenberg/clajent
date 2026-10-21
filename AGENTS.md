@@ -14,8 +14,10 @@ Josh authorized review and merge of our PRs after exact candidate review and
 relevant checks. Reconcile current main and dependencies first, use non-fast-forward
 merges, and never force-push. Do not restart an existing app while merging library
 work. Read `docs/DEVELOPMENT.md`, the latest `docs/WORK-LOG.md` checkpoint and
-`docs/ISSUE-CADENCE.edn`; work one bounded item per 45-minute interval, carrying
-unfinished work forward rather than overlapping or forcing completion.
+`docs/ISSUE-CADENCE.edn`; Josh requested continuous review and integration of the existing PR stack on
+October 21. Work through #4, #12, #13 and #14 sequentially without waiting for
+an interval. The later issue queue retains the 45-minute checkpoint cadence.
+Reconcile unfinished work before starting another mutation.
 
 Read `/Users/joshrotenberg/Code/github.com/due/docs/caller-policy.md` at each task
 start. Direct caller work is allowed. Delegated work uses Due under that policy;

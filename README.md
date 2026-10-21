@@ -5,7 +5,7 @@ Main focuses on composable library APIs. Application work is preserved on
 `apps-paused`; see [parked apps](docs/PARKED-APPS.md) for revisions and resumption.
 
 The package exposes Claude/Codex execution, provider-native calls, optional work
-contracts and Git/GitHub data helpers. It delegates reasoning and agent tools to
+contracts, Git/GitHub data helpers, task execution and scheduling. It delegates reasoning and agent tools to
 the installed CLIs. Library APIs work independently of a frontend or task runner.
 
 The implementation specification is [docs/SPEC.md](docs/SPEC.md). Validation
@@ -36,6 +36,37 @@ GitHub JSON objects retain string keys; check summaries use local keyword keys.
 These are synchronous CLI calls. See [the contracts and examples](docs/AGENT-TOOLS.md)
 for command errors, pagination and execution limits. Tests use temporary Git
 repositories and a synthetic `gh`; no GitHub account or network is needed.
+
+## Tasks and scheduling as libraries
+
+Compose named tasks with ordinary Clojure. Runs own results, events, optional
+journals, cancellation hooks and explicit input gates. The same API works from
+scripts, REPLs and applications without a BBA dispatcher.
+
+```clojure
+(require '[clajent.run :as run] '[clajent.task :as task]
+         '[clajent.schedule :as schedule])
+(defn batch [ctx issues]
+  (task/map! ctx {:concurrency 3}
+             (fn [ctx issue]
+               (task/run! ctx {:key [:issue issue]} (fn [_] {:issue issue})))
+             issues))
+(def handle (run/start! {:name "issues"} #(batch % [101 102 103])))
+(run/await handle 1000) ; wait only; original handle remains authoritative
+(run/events handle)
+
+(def scheduler (schedule/create {:handlers {:issues batch}}))
+(schedule/add! scheduler {:id :hourly :task :issues :input [101 102 103]
+                         :at-ms (System/currentTimeMillis) :every-ms 3600000})
+;; Explicitly tick once, or start the optional timer. Registration starts nothing.
+(schedule/tick! scheduler)
+(schedule/close! scheduler {:cancel? true})
+```
+
+Schedules prevent overlap, coalesce missed occurrences and pause after workflow
+failure. Full contracts and limits are in [docs/WORKFLOWS.md](docs/WORKFLOWS.md).
+Try `bb -m clajent.workflow` for an invented three-issue plan/implement/review
+example that never starts a provider or contacts GitHub.
 
 ## Try it
 
@@ -213,8 +244,9 @@ An agent can retain a useful function and its `bb.edn` task for another session
 to discover later. One-shot tasks exchange saved EDN artifacts; active handles
 remain in the process that created them. A persistent Babashka REPL or nREPL can
 retain bindings and handles between manager calls. Do not start a turn in a
-one-shot task and expect that handle to survive process exit. There is no added
-MCP server, tool registry, scheduler, or automatic self-modification subsystem.
+one-shot task and expect that handle to survive process exit. The toolbox adds no
+MCP server, tool registry or automatic self-modification subsystem. Scheduling is
+available separately through `clajent.schedule`.
 
 The implementation is shared across runtimes, including parser and process code.
 [docs/PORTABILITY.md](docs/PORTABILITY.md) records the tested versions, the handle
