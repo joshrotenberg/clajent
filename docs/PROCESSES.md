@@ -94,8 +94,8 @@ window of that size. A descendant may keep inherited pipes open. This can leave
 `:pending-closes`. Blocking native close/read workers are daemon threads and may
 outlive the result until native I/O unblocks; sealed capture stops changing.
 Settled snapshots are frozen. Cleanup status can be `:completed`, `:incomplete`
-or `:failed`, with bounded diagnostic count. Primary cancellation/deadline/nonzero
-or transport errors remain separate from cleanup failures and actual exit codes.
+or `:failed`, with bounded diagnostic count. Stop intent, recorded execution
+failures, native exit codes and cleanup diagnostics remain separately observable.
 `:execution-error` preserves any supervisor/stream failure even when the primary
 `:error` is cancellation or deadline. Non-Exception supervisor throwables also
 produce failed results; a failed launch cannot become a no-child success.
@@ -105,7 +105,9 @@ repeats no native mutations. It seals capture and delivers a failed cleanup
 record with `:settlement-failed? true`; unknown pending/observation facts remain
 nil. Stop intent, execution-error, native observations and renderable output are
 retained. A rendering failure uses nil `:text` with `:capture-error`, not invented
-empty output. As with ordinary JVM host code, fatal resource exhaustion can
+empty output. Without an earlier stop/execution error, the fallback's primary
+error is cleanup; the actual child exit code remains in process facts. As with
+ordinary JVM host code, fatal resource exhaustion can
 prevent even fallback recording when the host cannot execute/allocate further.
 
 Deadline/cleanup budgets bound library waits; native launch, signal/close calls,

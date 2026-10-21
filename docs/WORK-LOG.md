@@ -4553,3 +4553,10 @@ Reader workers catch Throwable and post-launch status/phase share the stop lock.
 Fresh009 passed18tests/141assertions in BB/JVM. New full010 and review011 follow;
 the same bounded issue continues past its target checkpoint without another item,
 worker deadline, automatic retry or claim that provider approval was acceptance.
+
+Fresh010 on committed `723bbff` passed748tests/13838assertions in both runtimes,
+zero failures/errors, plus both examples, through bounded task/process! checks
+with complete untruncated capture and cleanup. Exact fingerprints and terminal
+history roundtrip are retained. Processv2 archive preserves earlier selected
+guidance; v3 promotes verified settlement/attribution patterns. Taskv4 unchanged.
+Independent011 reviews this source; do not integrate based on older007 approval.
