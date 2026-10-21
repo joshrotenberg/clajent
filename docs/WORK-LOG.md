@@ -4992,3 +4992,10 @@ checks pass. They explicitly consume schedulev2 with17434characters/hashc54619e5
 and exact raw/canonical/operation pins; older guide versions/attempts remain.
 Current full015 and independent016 review must pass before acceptance; no old
 010/earlier green result admits these changed source paths.
+
+Final015 on committed6c4cc8c passes828tests/14294assertions each BB/JVM, zero
+failures/errors, and both recovery examples through current public process/task
+APIs. Actual runtime/command IDs, untruncated EOF/completed cleanup, unchanged
+protected tree and exact terminal history are retained. Final013/014 restart
+proofs use this same source. Independent016 selects schedulev2 through the actual
+skills runtime; draft PR remains unaccepted until review and current remote gates.
