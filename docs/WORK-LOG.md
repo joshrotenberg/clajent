@@ -4843,3 +4843,17 @@ started here. #10 remains the retention method. Heartbeat stays active for that
 finite queue; no extra work/service/frontend/framework was added. Original app/
 primary checkouts/runtime, malformed refs, paused/exhausted trial and unrelated
 older automations remain untouched. No accepted/unknown attempt was replayed.
+
+## October21 issue11 runtime started
+
+Fresh remote main remains c1259d3; clean owned namespace-skills-runtime contains
+only the prior postmerge checkpoint and no in-flight command/worker/candidate.
+Issue11 acceptance and prior042/041/038 lessons are selected. Pin the first
+runtime contract in SKILLS.md before implementation: standalone bounded strict
+read/validate, explicit catalog/ns/op selection and whole-skill budgeted rendering.
+The design/catalog mismatch is observed: saved operation keys are keywords, though
+the proposal says symbols. Preserve old versions and expose explicit warning-bearing
+legacy conversion; new run/task seeds use canonical symbols. No implicit loading,
+permission grants, var invocation, latest selection or provider-native adapter.
+Caller implements directly, retaining saved Clajent attempts and independent
+Claude review; no denied implementation replay/native workers/recursive work.

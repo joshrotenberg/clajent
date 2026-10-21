@@ -107,3 +107,82 @@ API checks as well as guidance selection. Consult each attempt's pinned skill
 list before claiming that a version was sent to a provider. Those immutable
 versions are not silently rewritten to the newer task-v3 distinction; #11 must
 make any accepted schema/compatibility interpretation explicit.
+
+## Issue11 first runtime contract (pinned before implementation)
+
+The v1 runtime uses these ordinary standalone calls. No call requires a task,
+provider, namespace load or hook. Definitions are guidance data, not authority.
+
+```clojure
+(skills/validate definition {:api-index '#{clajent.task/map!}})
+;; {:valid? boolean :definition canonical-or-nil :diagnostics [...]}
+(skills/read-file "/chosen/task.edn" {:max-bytes 65536})
+;; {:definition ... :path ... :bytes n :sha256 exact-file-byte-hash :diagnostics [...]}
+(skills/read-catalog "/chosen/catalog" 'clajent.task {})
+;; reads exactly catalog/clajent/task.edn, no directory scan or fallback
+(skills/select [(:definition loaded)]
+  {:namespaces '[clajent.task] :operations '[clajent.task/map!]})
+;; {:format :clajent.skills.selection/v1 :items [full canonical definitions]
+;;  :pins [{:id ... :version ... :namespace ... :sha256 canonical-definition-hash
+;;          :operations [sorted selected symbols]}]}
+(skills/render selected {:max-chars 12000})
+;; {:text ... :sha256 exact-text-hash :chars ... :max-chars ... :complete? ...
+;;  :included [pins] :omitted [pins] :diagnostics [...] :counts {...}}
+```
+
+Canonical operation keys are qualified **symbols**, matching the original design.
+Existing pre-runtime catalog definitions actually use qualified keyword keys.
+They remain immutable. An explicit `:legacy-operations? true` option to validation,
+reading or selection accepts and converts those keys, with a compatibility
+warning. Symbol/keyword aliases of the same operation are rejected as ambiguous.
+New run/task seeds use symbols; no older selected version is silently rewritten.
+Raw file hashes and canonical definition hashes are separate identities, especially
+when compatibility conversion occurs. Version integers normalize to longs.
+
+The closed top-level schema requires format/id/version/namespace/summary/operations/
+provenance; optional when/pitfalls/related/examples are vectors. IDs are qualified
+keywords whose namespace matches the target. Target namespaces use dot-separated
+identifier segments; catalog paths replace dots with slashes and hyphens with
+underscores. Operations (1..128) belong to the target namespace and contain purpose,
+arguments (vector), returns and invariants (vector), with optional example vectors.
+Examples require a path and optionally a qualified var, section, phase keyword,
+requires-local-retained-evidence boolean and runnable-standalone? boolean. Examples
+and provenance paths are references, never read or executed by validation/rendering.
+
+Provenance requires explicit status/library-revision/sources. Supported historical
+statuses proposed/observed/reviewed/caller-reviewed retain their original meaning;
+validation does not endorse the guidance. Optional library-base/target-revision,
+source-sha256, observed-usage-attempts, verified-attempts and guidance-verification
+remain explicit facts. Unknown keys, unsupported formats, bad field types and
+namespace mismatches are errors. Optional API validation uses only a supplied set
+of qualified symbols (maximum4096); missing operation/example vars are errors,
+without var resolution or implicit require. No filesystem existence is inferred.
+
+Every definition is limited to32 nested levels,10000 data nodes,262144 aggregate
+string/name characters,8192 characters per string,128 per vector/map/set, and no
+metadata/runtime objects. These are validation/work bounds, not hard RSS/CPU limits.
+Files use strict UTF8 and at most max-bytes+1 raw bytes (default65536, max1048576).
+A lexical depth/reader-macro check precedes EDN parsing: comments, ordinary EDN and
+namespaced maps are allowed; executable/custom/built-in tags, discard/conditional
+macros, metadata and character literals are unsupported by this skill schema.
+Exactly one form is required; trailing forms and unsupported versions fail.
+Read paths must be normalized absolute spellings. Symlink entries/ancestors are
+rejected and final opens use NOFOLLOW, with before/after stamp checks. Trusted
+storage is required; hostile concurrent swaps, parser CPU and FS latency are not
+hard-bounded. No writes, catalogs, homes or dependencies are discovered implicitly.
+
+Selection accepts at most32 validated definitions, one unambiguous skill per
+namespace and ID (multiple versions are an explicit error, never latest-wins).
+Namespaces are a required nonempty explicit vector. An optional operation vector
+must name at least one existing operation in every selected namespace and nothing
+outside that namespace selection. Missing/duplicate filters or identities fail
+visibly. Results and pins sort by namespace then ID; operation names sort by str.
+Full definitions stay in the receipt so rendering can revalidate each pin/hash.
+
+Rendering requires max-chars (1..1048576), measured in UTF16 code units like
+Clojure count. Each selected skill, including all selected operations/invariants,
+is one atomic canonical EDN block with a data-only label. A block that does not fit
+is omitted whole with required/remaining character diagnostics; later smaller
+blocks may fit. No invariant or Unicode sequence is clipped. Empty text is valid
+when no block fits; its exact hash/count and incomplete receipt remain visible.
+Output limits bound returned text, not already supplied data/serialization work.
