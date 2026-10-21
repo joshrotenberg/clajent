@@ -112,7 +112,8 @@ storage location, payload selection and retention remain caller choices.
 Each term can match text, source or any single tag using locale-independent
 lowercase matching. A quoted phrase must fit inside one field; different terms
 may match different fields. Quotes delimit phrases even beside a word; there is
-no quote-escape language, and unclosed quotes fail. Empty queries list newest records. Ordering compares recording
+no quote-escape language, and unclosed quotes fail. Empty queries list newest
+records. Ordering compares recording
 instants descending, then UUID strings ascending, including equal instants with
 different fractional precision. Brief files and other scopes are not scanned.
 

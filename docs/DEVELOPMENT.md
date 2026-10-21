@@ -22,8 +22,9 @@ and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
 The continuous-stack override is fulfilled; library issues are #6, #7, #8, #11
-and #9 on the 45-minute checkpoint cadence, honoring dependencies. The user authorized merging owned PRs after review
-and checks; routine milestones do not require asking again.
+and #9 on the 45-minute checkpoint cadence, honoring dependencies. The user
+authorized merging owned PRs after review and checks; routine milestones do not
+require asking again.
 
 For each PR, fetch current main, inspect the exact diff/review findings, reconcile
 conflicts, run meaningful checks for the combined candidate, and bind acceptance
@@ -62,8 +63,9 @@ selects integrated mainline source, initially 7799fea, with exact revision/dirty
 snapshots. The implementation worker was rejected before launch by host review;
 caller implements directly and retains that denial. Authorized read-only Claude
 review and ordinary Clajent verification/product workflows remain the selected
-path. No direct Codex worker retry or alternate implementation delegation. File/command/manifest helpers and skill rendering
-remain explicit bootstrap gaps until library APIs replace them.
+path. No direct Codex worker retry or alternate implementation delegation.
+File/command/manifest helpers and skill rendering remain explicit bootstrap gaps
+until library APIs replace them.
 
 Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or

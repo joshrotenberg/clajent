@@ -5,8 +5,8 @@ Main focuses on composable library APIs. Application work is preserved on
 `apps-paused`; see [parked apps](docs/PARKED-APPS.md) for revisions and resumption.
 
 The package exposes Claude/Codex execution, provider-native calls, optional work
-contracts, Git/GitHub data helpers, immutable terminal history, scoped context and briefs, task execution
-and scheduling. It delegates reasoning and agent tools to
+contracts, Git/GitHub data helpers, immutable terminal history, scoped context
+and briefs, task execution and scheduling. It delegates reasoning and agent tools to
 the installed CLIs. Library APIs work independently of a frontend or task runner.
 
 The implementation specification is [docs/SPEC.md](docs/SPEC.md). Validation

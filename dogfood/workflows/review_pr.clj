@@ -120,6 +120,14 @@
     (assert (= :pending (get-in m [:outcome :acceptance])))
     (assert (empty? (git/git target "diff" "HEAD" "--" "src" "test" "examples" "deps.edn" "bb.edn"))
             "Commit the verified source unchanged before acceptance")
+    (assert (empty? (git/git target "ls-files" "--others" "--exclude-standard" "--"
+                            "src" "test" "examples" "deps.edn" "bb.edn"))
+            "Untracked source could affect execution but would not be committed")
+    (assert (= (set (keys current))
+               (set (remove str/blank?
+                            (str/split (git/git target "ls-tree" "-r" "--name-only" "-z" "HEAD" "--"
+                                                "src" "test" "examples" "deps.edn" "bb.edn") #"\u0000"))))
+            "The commit must contain exactly the fingerprinted path set")
     (dogfood.integrate-pr/save! (io/file directory "source-binding.edn")
       {:verification verification :accepted-source current
        :tested-candidate-commit (git/resolve-commit target "HEAD")

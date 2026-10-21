@@ -289,12 +289,16 @@
             b (context/brief {:scope "project/a" :version 1 :text "brief λ"})
             file (io/file root "scopes" "project/a" "@briefs" "1.edn") calls (atom 0)]
         (io/make-parents file)
-        (doseq [text ["{" (t/encode (assoc b :scope "project/b"))
-                      (t/encode (assoc b :version 2)) (t/encode (assoc b :format :unknown))
-                      (str (t/encode b) " {}") "#danger {:run true}"]]
+        (spit file "{" :encoding "UTF-8")
+        (is (failed? #(context/read-brief cfg "project/a" 1)))
+        (doseq [[text expected-kind] [[(t/encode (assoc b :scope "project/b")) :invalid-input]
+                                     [(t/encode (assoc b :version 2)) :invalid-input]
+                                     [(t/encode (assoc b :format :unknown)) :unsupported-format]
+                                     [(str (t/encode b) " {}") :invalid-input]
+                                     ["#danger {:run true}" :invalid-input]]]
           (spit file text :encoding "UTF-8")
           (binding [*data-readers* {'danger (fn [_] (swap! calls inc))}]
-            (is (failed? #(context/read-brief cfg "project/a" 1)))))
+            (is (= expected-kind (:kind (error-data #(context/read-brief cfg "project/a" 1)))))))
         (is (zero? @calls))
         (spit file (t/encode b) :encoding "UTF-8")
         (is (= :record-too-large
