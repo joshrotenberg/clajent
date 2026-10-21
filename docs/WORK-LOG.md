@@ -4217,3 +4217,16 @@ transient persistence/diagnostic limits for recovery #9, corrected the old toolb
 scheduler wording, retained all seven attempts and accepted the unchanged tested
 source. Next: fresh final-head/tree/remote gates, merge #4, then immediately #12,
 #13 and #14 per Josh's explicit continuous-integration instruction.
+
+## PR #12 integration review — October 21, 2026
+
+PR #4 merged74ad17f with exact accepted tree/parents and clean main. Reconciled
+#12 through saved001, preserving historical logs and app-free source. Review003
+found overlooked stale prose and provenance wording: skillv3 now separates
+observed API usage from guidance verification; v1/v2 remain unchanged archives.
+Caller retained rejected checker revision004 and fixed the stray binding. Fresh
+005 passes both runtimes with assertions disabled, checks all example sections
+and original v1 bytes, and confirms the skills runtime remains planned. A premature
+preparation was rejected before model launch; final settled evidence is retained.
+No runtime source/test/example/dependency change from accepted main74ad17f.
+Final review pending; continue immediately to #13/#14 after admission and merge.
