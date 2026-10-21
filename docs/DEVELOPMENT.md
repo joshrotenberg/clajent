@@ -21,8 +21,8 @@ queue is [ISSUE-CADENCE.edn](ISSUE-CADENCE.edn); resolve current state from GitH
 and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
-The continuous-stack override is fulfilled. Issue #6 merged through PR #17;
-the remaining library issues are #7, #8, #11
+The continuous-stack override is fulfilled. Issues #6/#7 merged through PRs #17/#18;
+the remaining library issues are #8, #11
 and #9 on the 45-minute checkpoint cadence, honoring dependencies. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
@@ -71,10 +71,17 @@ until library APIs replace them.
 Issue #6 merged as `44c86d1` after exact source/tree gates. Its ten retained attempts
 and integration witness are under dogfood/attempts/006. The clean integration
 checkout advanced main to that merge, then seeded bounded-process-tools with
-the post-merge checkpoint. Issue #7 now has caller implementation and saved
-process-owned focused checks; see the latest WORK-LOG checkpoint. Select and
+the post-merge checkpoint. Issue #7 then added the bounded process boundary;
+its verified merge is recorded below. Select and
 pin current integrated source for new attempts instead of silently reusing an
 older driver revision. Preserve all original evidence/source identities.
+
+Issue #7 merged as `4e3d896` through PR #18 after independent review, fresh
+process-owned checks and exact source/whole-tree gates. Its sixteen attempts,
+including failed drafts/regressions and raw local evidence, remain retained.
+Current main advanced to that verified merge. The new native-session-recall
+branch contains only the post-merge queue/witness checkpoint; #8 implementation
+has not started. Keep the remaining finite queue #8, #11, #9 on its target cadence.
 
 Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or

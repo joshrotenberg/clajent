@@ -4591,3 +4591,17 @@ test, example or dependency source changed after015. Both-runtime evidence check
 pass90attempt pins/18skill definitions/90journals; all16issue7 attempts remain.
 Next: fresh remote main/head/reviews/checks/full-source gates, merge18, verify
 actual parents/whole tree and #7 closure, then queue #8 without starting it here.
+
+PR #18 merged as `4e3d8960579104a4a0c898de8820632dc36d5257` at 14:27:51Z;
+issue #7 closed. Fresh fetch verified parents `44c86d1`/`0a781b2` and the entire
+merged tree equals admitted `0a781b2`. All 173 protected source/test/example/config
+paths, blobs and modes match actual tested `a02561c`. No hosted checks reported.
+All three app snapshot refs remain unchanged; no old checkout/runtime, malformed
+ref or paused/exhausted trial was modified. All 16 attempts remain; both-runtime
+evidence validation passed 90 attempt pins, 18 skill files and 90 journals.
+
+The integration checkout advanced main to that merge, then seeded the owned
+native-session-recall branch with only post-merge docs/receipts. #8 is queued,
+not implemented here. Remaining finite queue: #8, #11, #9; #10 remains the method.
+New attempts explicitly select current integrated driver/source and prior lessons;
+do not replay accepted process attempts or reopen the parked application scope.

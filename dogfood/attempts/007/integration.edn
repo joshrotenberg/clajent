@@ -1,0 +1,17 @@
+{:format :clajent.integration/v1
+ :issue 7 :issue-state :closed :pull-request 18 :pull-request-state :merged
+ :merge "4e3d8960579104a4a0c898de8820632dc36d5257"
+ :merged-at "2026-10-21T14:27:51Z"
+ :parents ["44c86d1274423ffdf6f8c5ff7d8a25600bdc9342"
+           "0a781b2924b18be4575a32ccc765b29fe36a3e91"]
+ :admitted-head "0a781b2924b18be4575a32ccc765b29fe36a3e91"
+ :actual-tested-commit "a02561ccd52d71947469504b42a42dcaa567e315"
+ :source-file-count 173 :entire-merged-tree-equals-admitted-head? true
+ :protected-tree-equals-actual-verification? true
+ :admission "final-admission.edn" :verification "015-verification"
+ :accepted-review "016-review" :actual-verification-binding "016-review/verification-tree-binding.edn"
+ :checks {:bb {:tests 752 :assertions 13858 :failures 0 :errors 0}
+          :jvm {:tests 752 :assertions 13858 :failures 0 :errors 0}
+          :examples :both-passed :jvm-diagnostic :passed :hosted :none-reported}
+ :retained-attempts 16 :namespace-guidance {:process 4 :task 4}
+ :next {:issue 8 :state :queued}}
