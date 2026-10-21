@@ -45,7 +45,10 @@ The handle cannot be persisted or reattached through a recorded PID.
 | `:timed-out`, error `:deadline` | Execution deadline requested a stop; inspect cleanup and exit. |
 | `:failed`, `:cleanup` | Child may have exited 0, but capture/cleanup was incomplete. |
 
-`cancel!` promptly requests stopping and returns true once. It returns false after
+`cancel!` requests stopping without waiting for native cleanup and returns true
+once. An active snapshot copies/decodes capture under the control lock; snapshot
+cost and its lock hold scale with retained bytes and can delay stop/deadline
+admission. Polling `await` avoids that rendering cost. `cancel!` returns false after
 a prior stop, collection beginning, settlement or observed direct-child exit.
 The supervisor marks collection under the stop lock when a launch/execution
 failure is recorded, so later cancellation cannot relabel that known failure.
@@ -110,7 +113,9 @@ produce failed results; a failed launch cannot become a no-child success.
 If cleanup collection itself throws, a fallback starts no additional threads and
 repeats no native mutations. It seals capture and delivers a failed cleanup
 record with `:settlement-failed? true`; unknown pending/observation facts remain
-nil. Stop intent, execution-error, native observations and renderable output are
+nil. A termination-time Error can bypass ordinary stream closing; the fallback
+performs no closing, so open streams may remain until native release or GC.
+Stop intent, execution-error, native observations and renderable output are
 retained. A rendering failure uses nil `:text` with `:capture-error`, not invented
 empty output. Without an earlier stop/execution error, the fallback's primary
 error is cleanup; the actual child exit code remains in process facts. As with

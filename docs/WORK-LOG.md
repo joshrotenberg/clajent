@@ -4580,3 +4580,14 @@ bounded untruncated capture, exit0 and completed cleanup; source hashes unchange
 and terminal history round-tripped. Process skillv3 is archived unchanged and v4
 captures verified collection/signal/await/seal patterns. Final016 reviews this
 source. Do not use older approval or green tests to admit a different candidate.
+
+Final016 approved. Caller accepted173source/test/example/config files after
+comparing the actual tested a02561c path/blob/mode tree with the current commit
+and verifying source hashes/clean protected paths. The additional binding receipt
+retains the actual verification commit alongside the acceptance commit. Two low
+latency/exceptional-close refinements use the reviewer's documentation alternatives;
+PROCESSES.md makes snapshot lock cost and skipped closing explicit. No library,
+test, example or dependency source changed after015. Both-runtime evidence checks
+pass90attempt pins/18skill definitions/90journals; all16issue7 attempts remain.
+Next: fresh remote main/head/reviews/checks/full-source gates, merge18, verify
+actual parents/whole tree and #7 closure, then queue #8 without starting it here.

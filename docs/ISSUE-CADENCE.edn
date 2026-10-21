@@ -57,11 +57,11 @@
   :apps-out-of-main true,
   :carry-unfinished-forward true},
  :latest-review
- {:pull-request 17,
-  :tested-commit "887a8bc16316d24b1732d5191e0586eada2d2ab2",
-  :verification "006/010-verification",
-  :acceptance "006/009-review",
-  :next-after-merge {:issue 7}},
+ {:pull-request 18,
+  :tested-commit "a02561ccd52d71947469504b42a42dcaa567e315",
+  :verification "007/015-verification",
+  :acceptance "007/016-review",
+  :next-after-merge {:issue 8}},
  :minutes 45,
  :thread-id "01a15a0c-7cb2-7650-9a7c-25ab18707dfa",
  :dogfooding
@@ -72,7 +72,7 @@
   :lessons-from-verified-usage true,
   :provider-success-is-not-acceptance true},
  :active-item {:issue 7 :pull-request 18 :branch "bounded-process-tools"
-               :phase :independent-review :verification "007/015-verification"
+               :phase :final-admission :verification "007/015-verification"
                :review "007/016-review"},
  :next-item {:issue 8 :phase :queued},
  :completion
