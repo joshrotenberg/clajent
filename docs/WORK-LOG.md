@@ -3936,3 +3936,53 @@ Representative library use:
 (git/status "/absolute/repository")
 (gh/pr-checks 42 {:cwd "/absolute/repository" :repo "owner/repository"})
 ```
+
+## Task/scheduling checkpoint — October 20, 2026
+
+On `agent-work-toolkit` after Git/GitHub extraction `bde6405`. User clarified that
+reusable task execution and scheduling also belong in Clajent; BBA CLI task
+dispatch remains outside. No primary/dashboard/Babagent change or merge/restart.
+
+Done: `clajent.run`, `clajent.task`, `clajent.schedule` with shared internal
+helpers and no new dependency. Nested named tasks, stable caller paths/fresh
+attempt IDs, bounded ordered map with joined errors, original derefable run,
+cooperative cancellation/hooks, explicit gates, cursor events and optional EDN
+journals/artifacts. `task/agent!` composes existing common turns and cancellation
+without changing native results or inventing an acceptance verdict. Process-local
+one-shot/interval scheduler has passive registration, injected clock, serialized
+ticks, overlap suppression, missed-occurrence coalescing, failure pause/explicit
+resume and optional owned timer. Closing admission is distinct from cancellation.
+
+Verification: 28 new tests/152 assertions. Initial BB smoke found invalid atom
+metadata construction; scheduler now uses the already portable opaque-promise
+pattern. Fixed one test delimiter before focused checks. Focused BB 22/133 then
+27/149 passed; first full JVM/BB each 658/13022 passed. A final stale-child
+cancellation-hook guard/regression was then added. Final full `bb test` and
+`clojure -Srepro -M:test` each passed 659/13025, zero failures/errors. Both
+`bb -m clajent.workflow` and JVM counterpart completed the three-issue fixture
+with twelve nested tasks. Tests used local synthetic providers, no paid/live
+model or GitHub request. No independent model review/A-B: user requested skipping
+Due for this chat; no empirical Due runtime findings. Local contract/diff review.
+
+Decisions/limits: host functions require cooperative cancellation; unjoined host
+work is reported unknown rather than successful. Task/provider/local-acceptance
+outcomes stay separate. Journal failure always settles the original handle;
+records are evidence, without fsync transactions/replay guarantees. Scheduling
+is process-local and has no cron/time-zone or restart restoration implementation.
+Runtime retention has no eviction policy yet. README/product/API/portability
+references and public test runner updated. The original prototype archive remains
+ignored; hardened source is now the public library.
+
+Next: explicit-location atomic run/context storage and bounded process helpers;
+then checkpoint reconciliation and scheduler restoration before a persistent
+service. BBA/dashboard migration remains separate. Blockers: none for this slice;
+independent model review remains unperformed.
+
+```clojure
+(def scheduler (schedule/create {:handlers {:issues workflow/batch}}))
+(schedule/add! scheduler {:id :hourly :task :issues :input workflow/issues
+                         :at-ms (System/currentTimeMillis) :every-ms 3600000})
+(schedule/tick! scheduler)
+(run/await (schedule/run-handle scheduler :hourly) 1000)
+(schedule/close! scheduler {:cancel? true})
+```

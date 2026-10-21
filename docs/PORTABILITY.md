@@ -79,6 +79,15 @@ validation or establish testing on other OSes/Babashka versions.
 
 ## One-shot tasks and persistent REPLs
 
+The October 20 task/scheduling addition uses the same source and native
+promise/metadata/thread primitives on both runtimes. Final full suites passed
+**659 tests / 13,025 assertions** each on Babashka 1.13.226/JVM Clojure 1.12.5;
+the synthetic three-issue example completed on each with twelve nested tasks.
+Tests exercise dynamic binding conveyance, cancellation, journal serialization,
+original provider result retention, scheduler ticks and timer shutdown. This
+establishes process-local library behavior, not scheduler recovery or a persistent
+service. See [WORKFLOWS.md](WORKFLOWS.md) for the execution contracts.
+
 The [Babashka task runner](https://book.babashka.org/#task-runner) provides
 discoverable documented commands in `bb.edn`. A one-shot task loads saved source
 and exchanges explicit EDN files with later tasks. Running handles, atoms and

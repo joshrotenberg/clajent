@@ -6,8 +6,9 @@ Use `bb dashboard:test`, `bb dashboard:build`, and `bb dashboard:serve` from her
 Work in separate worktrees while the primary checkout runs `main`.
 
 Portable libraries for agent work on JVM Clojure and Babashka. One package exposes
-Claude/Codex execution, provider-native calls, optional work contracts, and
-Git/GitHub data helpers. It delegates reasoning and agent tools to the installed CLIs.
+Claude/Codex execution, provider-native calls, optional work contracts,
+Git/GitHub data helpers, task execution and scheduling. It delegates reasoning
+and agent tools to the installed CLIs.
 The library APIs can be used independently of the dashboard or any task runner.
 
 The implementation specification is [docs/SPEC.md](docs/SPEC.md). Validation
@@ -38,6 +39,37 @@ GitHub JSON objects retain string keys; check summaries use local keyword keys.
 These are synchronous CLI calls. See [the contracts and examples](docs/AGENT-TOOLS.md)
 for command errors, pagination and execution limits. Tests use temporary Git
 repositories and a synthetic `gh`; no GitHub account or network is needed.
+
+## Tasks and scheduling as libraries
+
+Compose named tasks with ordinary Clojure. Runs own results, events, optional
+journals, cancellation hooks and explicit input gates. The same API works from
+scripts, REPLs and applications without a BBA dispatcher.
+
+```clojure
+(require '[clajent.run :as run] '[clajent.task :as task]
+         '[clajent.schedule :as schedule])
+(defn batch [ctx issues]
+  (task/map! ctx {:concurrency 3}
+             (fn [ctx issue]
+               (task/run! ctx {:key [:issue issue]} (fn [_] {:issue issue})))
+             issues))
+(def handle (run/start! {:name "issues"} #(batch % [101 102 103])))
+(run/await handle 1000) ; wait only; original handle remains authoritative
+(run/events handle)
+
+(def scheduler (schedule/create {:handlers {:issues batch}}))
+(schedule/add! scheduler {:id :hourly :task :issues :input [101 102 103]
+                         :at-ms (System/currentTimeMillis) :every-ms 3600000})
+;; Explicitly tick once, or start the optional timer. Registration starts nothing.
+(schedule/tick! scheduler)
+(schedule/close! scheduler {:cancel? true})
+```
+
+Schedules prevent overlap, coalesce missed occurrences and pause after workflow
+failure. Full contracts and limits are in [docs/WORKFLOWS.md](docs/WORKFLOWS.md).
+Try `bb -m clajent.workflow` for an invented three-issue plan/implement/review
+example that never starts a provider or contacts GitHub.
 
 ## Try it
 

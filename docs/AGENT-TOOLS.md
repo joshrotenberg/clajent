@@ -1,7 +1,7 @@
 # General-purpose agent work libraries
 
 Clajent is the reusable library home for the work around agents, as well as the
-Claude/Codex execution APIs. Babagent supplies the `bba` CLI, task dispatch,
+Claude/Codex execution APIs. Babagent supplies the `bba` CLI, CLI task dispatch,
 configuration layers and plugin packaging. A script, REPL or dashboard can call
 the library directly, using ordinary Clojure functions and explicit inputs.
 
@@ -12,7 +12,7 @@ have not changed; moving its callers onto these APIs is a later consumer change.
 
 ## Boundary
 
-Library calls do not load a BBA layer, choose a state directory, discover tasks,
+Git/GitHub calls do not load a BBA layer, choose a state directory, discover tasks,
 register a CLI command or require a workflow context. They neither start an
 agent nor add provider/model policy. Existing `clajent.core`, `clajent.session`
 and `clajent.work` keep their contracts.
@@ -120,10 +120,11 @@ at the call site:
 5. Named agent specifications and bounded fan-out where they compose with the
    existing session/work contracts without rewriting native results.
 
-Scheduling, workflow recovery and persistent runner services remain separate
-design work. No BBA task dispatcher or replacement task engine is being added.
-The earlier uncommitted run/task prototype is preserved under ignored
-`work/agent-work-prototype/`; it is not part of the source API or validation.
+Reusable task/run execution and process-local scheduling now live in Clajent;
+see [WORKFLOWS.md](WORKFLOWS.md). BBA's CLI task dispatcher remains a consumer
+concern. Calendar schedules, workflow recovery and persistent runner services
+remain later work. Storage and process helpers can compose with these execution
+contexts while retaining standalone library calls.
 
 ## Verification
 
