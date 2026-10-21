@@ -108,7 +108,9 @@
                                {:key :jvm-suite :argv ["clojure" "-Srepro" "-M:test"]}]))
                         remote (task/run! ctx {:key :github-state}
                                  (fn [_]
-                                   (let [options {:cwd target :repo "joshrotenberg/clajent"}
+                                   (if-not pull-request
+                                     {:state :not-requested :reason :no-pr-created}
+                                     (let [options {:cwd target :repo "joshrotenberg/clajent"}
                                          pr (gh/pr-view pull-request (assoc options :fields
                                               [:number :state :isDraft :headRefOid :baseRefName
                                                :reviewDecision :mergeable :mergeStateStatus]))
@@ -118,7 +120,7 @@
                                                       (assoc options :method "GET"))]
                                      (save! (io/file raw "github.edn") {:pr pr :checks checks :check-runs runs})
                                      {:pr pr :checks checks
-                                      :check-runs (get runs "check_runs")})))
+                                      :check-runs (get runs "check_runs")}))))
                         facts {:tracked-apps-absent? (empty? (git/git target "ls-files" "apps"))
                                :base-still-current? (= base (git/resolve-commit target "origin/main"))
                                :unmerged-absent? (empty? (git/git target "diff" "--name-only" "--diff-filter=U"))

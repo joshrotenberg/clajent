@@ -1,17 +1,11 @@
 {:integration-checkout
  "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-mainline",
- :existing-stack-pacing
- :continuous-integration-request-fulfilled-after-pr14-merge,
+ :existing-stack-pacing :fulfilled,
  :format :clajent.issue-cadence/v1,
  :initial-driver
  {:checkout
   "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work",
   :revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"},
- :integration-gate
- {:pull-request 14,
-  :state :accepted-pending-merge,
-  :required-witness :fresh-github-merged-state,
-  :before-issue 6},
  :queue
  [{:kind :issue, :number 6, :scope "Context records and briefs"}
   {:kind :issue, :number 7, :scope "Bounded process tools"}
@@ -36,8 +30,16 @@
    :merge "8e9c47aabc2379e4f07d62d5dfc10674ede8671c"}
   {:kind :pull-request,
    :number 13,
-   :merge "1b726950979376e834308e4aaa4e24774e8e1992"}],
+   :merge "1b726950979376e834308e4aaa4e24774e8e1992"}
+  {:kind :pull-request,
+   :number 14,
+   :merge "7799fea10cd715f117351c783b8c185a471e10aa"}],
  :automation-id "clajent-45-minute-issue-cadence",
+ :active-driver
+ {:checkout
+  "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-mainline",
+  :initial-revision "7799fea10cd715f117351c783b8c185a471e10aa",
+  :capture-revision-and-dirty-state-per-attempt true},
  :policy
  {:status-source :fresh-github-and-git-observations,
   :no-overlapping-mutations true,
@@ -65,5 +67,9 @@
   :pin-source-skills-rendered-context true,
   :lessons-from-verified-usage true,
   :provider-success-is-not-acceptance true},
+ :active-item
+ {:issue 6,
+  :branch "context-records-briefs",
+  :phase :caller-implementation},
  :completion
  "Pause this heartbeat after the finite queue is complete; report the verified result."}

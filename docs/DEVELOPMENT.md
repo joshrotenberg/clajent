@@ -20,11 +20,9 @@ another mutation; continue an oversized issue in another interval. The durable
 queue is [ISSUE-CADENCE.edn](ISSUE-CADENCE.edn); resolve current state from GitHub
 and actual refs rather than replaying a cached plan.
 
-App parking (#15/#16) and PR #3 are complete. Josh requested continuous
-integration on October 21: do not wait for an interval between the remaining
-existing PRs. Review/reconcile/verify/merge existing
-PRs in order **#3, #4, #12, #13, #14**. Later library issues are #6, #7, #8, #11
-and #9, honoring dependencies. The user authorized merging owned PRs after review
+App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
+The continuous-stack override is fulfilled; library issues are #6, #7, #8, #11
+and #9 on the 45-minute checkpoint cadence, honoring dependencies. The user authorized merging owned PRs after review
 and checks; routine milestones do not require asking again.
 
 For each PR, fetch current main, inspect the exact diff/review findings, reconcile
@@ -58,10 +56,13 @@ prior evidence and namespace skills explicitly, and keep every failed/partial
 attempt. Obtain an independent other-provider review when available. The caller
 checks actual effects; provider success does not establish acceptance.
 
-Until the toolkit stack lands, a workflow may explicitly load the verified
-library at `clajent-agent-work` commit `30903a2` while operating on the clean
-target checkout. Record that source root/revision instead of implying the new
-APIs already exist on main. File/command/manifest helpers and skill rendering
+Earlier stack workflows explicitly loaded `clajent-agent-work` commit30903a2;
+those original trials and source identities remain untouched. New issue6 work
+selects integrated mainline source, initially7799fea, with exact revision/dirty
+snapshots. The implementation worker was rejected before launch by host review;
+caller implements directly and retains that denial. Authorized read-only Claude
+review and ordinary Clajent verification/product workflows remain the selected
+path. No direct Codex worker retry or alternate implementation delegation. File/command/manifest helpers and skill rendering
 remain explicit bootstrap gaps until library APIs replace them.
 
 Follow the Due caller policy for delegated work outside the explicit product

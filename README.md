@@ -771,3 +771,11 @@ resolution or inferred tier/cost effects are introduced.
 Turn approval policy and reviewer overrides reuse thread policy validation, retaining
 nullable turn intent and exact granular flags. These settings do not send approval
 responses; pending requests still require explicit scoped decisions and expire normally.
+
+### Scoped context and briefs
+
+`clajent.context` stores explicitly selected observations and immutable brief
+versions at a caller-owned root. Exact scope/ID/version reads and bounded
+word/phrase queries preserve caller-supplied provenance. No prompt injection or
+automatic summarization occurs. See [CONTEXT.md](docs/CONTEXT.md) and run
+`bb -m clajent.context-example` for a synthetic multi-phase example.
