@@ -4002,6 +4002,33 @@ independent model review remains unperformed.
 (schedule/close! scheduler {:cancel? true})
 ```
 
+## Dogfooding/skills plan — October 20, 2026
+
+User direction: build toolkit pieces with Clajent as much as possible, preserve
+all attempts as code/evidence/learning material, and plan namespace-aligned EDN
+skills. Created issues #10/#11 and extended roadmap #2 and follow-up acceptance
+criteria. Separate planning branch stacked on the task/scheduler candidate;
+existing implementation branches, primary checkout and runtime remain unchanged.
+
+Done: `dogfood/` working loop, empty attempts directory with retention guidance,
+unfilled EDN manifest, proposed `clajent.task` skill data and `docs/SKILLS.md`.
+Keep exact scripts, inputs/skill hashes, requested/observed settings and distinct
+host/provider/acceptance/integration outcomes. Retain raw local evidence in an
+ignored per-attempt directory; commit selected scripts and sanitized findings.
+Reviewed findings may improve versioned skills, with provenance to prior attempts.
+
+Verification: BB and JVM Clojure each read both EDN templates as single plain-data
+values and verified the task operation exports, example vars/files and provenance
+source references. Markdown references, raw-directory ignore behavior and whitespace
+were checked. No runtime source changed, so the broad suites were not repeated.
+No actual product attempt, new provider call, skills runtime or recovery feature
+is claimed. No delegated review was run in this planning slice.
+
+Next: integrate/validate foundation PRs #3/#4, then save the first bounded #5
+workflow and attempt before execution. Bootstrap with existing APIs, record gaps,
+and repeat with new history/skills/process capabilities as they land. Skills
+implementation is a separate PR and does not block the initial attempt.
+
 ## Library-first cadence and parked apps — October 20, 2026
 
 Josh requested a 45-minute one-issue cadence, review/merge of our PR stack, apps
@@ -4190,3 +4217,23 @@ transient persistence/diagnostic limits for recovery #9, corrected the old toolb
 scheduler wording, retained all seven attempts and accepted the unchanged tested
 source. Next: fresh final-head/tree/remote gates, merge #4, then immediately #12,
 #13 and #14 per Josh's explicit continuous-integration instruction.
+
+## PR #12 integration review — October 21, 2026
+
+PR #4 merged74ad17f with exact accepted tree/parents and clean main. Reconciled
+#12 through saved001, preserving historical logs and app-free source. Review003
+found overlooked stale prose and provenance wording: skillv3 now separates
+observed API usage from guidance verification; v1/v2 remain unchanged archives.
+Caller retained rejected checker revision004 and fixed the stray binding. Fresh
+005 passes both runtimes with assertions disabled, checks all example sections
+and original v1 bytes, and confirms the skills runtime remains planned. A premature
+preparation was rejected before model launch; final settled evidence is retained.
+No runtime source/test/example/dependency change from accepted main74ad17f.
+Final review pending; continue immediately to #13/#14 after admission and merge.
+
+Final review 012/006 approved. Caller clarified provenance semantics and improved
+archive verification without changing skillv3 or production source. Fresh007 checks
+passed both runtimes on committed425bcdb, including current/archived byte identities
+and tracked workflow sources. Evidence checker is run only after attempts settle.
+All seven attempts retained; final merge gates bind source to current accepted
+main and reviewed docs to the pushed head. Continue #13 immediately after merge.

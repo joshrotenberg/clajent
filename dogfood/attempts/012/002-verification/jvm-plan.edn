@@ -1,0 +1,1 @@
+{:key :jvm-plan, :argv ["clojure" "-Srepro" "-M:repl" "-e" "(load-file \"dogfood/workflows/verify_skill_plan.clj\") (dogfood.verify-skill-plan/-main)"], :exit 0, :started-at "2026-10-21T11:34:09.550540Z", :finished-at "2026-10-21T11:34:10.416922Z", :duration-ms 866, :reported-runtime nil, :passed? true}

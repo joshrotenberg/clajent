@@ -1,0 +1,77 @@
+{:format :clajent.skill/v1,
+ :when
+ ["Work has named phases or several independent items."
+  "Progress, cancellation and results must remain inspectable."],
+ :related [clajent.run clajent.core clajent.work],
+ :summary
+ "Compose named phases and bounded agent work inside an owned run.",
+ :pitfalls
+ ["Do not return handles, functions, contexts or lazy sequences as task data."
+  "Keep tracked concurrency joined before the root run returns."
+  "Host task completion does not establish assignment correctness."],
+ :id :clajent.task/overview,
+ :provenance
+ {:status :observed,
+  :library-revision "74ad17f6d343447ddc9e323cd3851f200fade542",
+  :sources
+  ["src/clajent/task.clj"
+   "dogfood/workflows/integrate_pr.clj"
+   "dogfood/workflows/agent_attempt.clj"
+   "docs/WORKFLOWS.md"],
+  :verified-attempts [],
+  :observed-usage-attempts
+  ["004/002-verification"
+   "004/004-review"
+   "004/005-journal-regressions"
+   "004/006-fixed-verification"
+   "004/007-final-review"]},
+ :operations
+ #:clajent.task{run!
+                {:purpose
+                 "Record a nested task and return its function's plain-data value.",
+                 :arguments
+                 ["ctx"
+                  "{:key required; :name and :input optional}"
+                  "f(child-ctx)"],
+                 :returns
+                 "The function value; exceptions are recorded and rethrown.",
+                 :invariants
+                 ["Use the supplied child context only during the task."
+                  "A phase is an ordinary named task; control flow stays in Clojure."],
+                 :examples
+                 [{:path "examples/clajent/workflow.clj",
+                   :var clajent.workflow/work-issue}]},
+                map!
+                {:purpose
+                 "Apply f(ctx,item) to a vector with bounded joined concurrency.",
+                 :arguments
+                 ["ctx"
+                  "{:concurrency n}"
+                  "f(ctx,item)"
+                  "items vector"],
+                 :returns "A vector preserving input order.",
+                 :invariants
+                 ["Concurrency defaults to 1 and is limited to 1..256."
+                  "A failure stops admission and joins in-flight work before throwing."],
+                 :examples
+                 [{:path "examples/clajent/workflow.clj",
+                   :var clajent.workflow/batch}]},
+                agent!
+                {:purpose
+                 "Run an existing common agent turn as a task.",
+                 :arguments
+                 ["ctx"
+                  "task-options"
+                  "request"
+                  "optional execution-options"],
+                 :returns
+                 "The original provider result, including native failures.",
+                 :invariants
+                 ["Workflow cancellation is forwarded to the owned turn."
+                  "A returned provider failure is data; apply acceptance explicitly."
+                  "Provider/model/permissions/retry policy are caller choices."],
+                 :examples
+                 [{:path "docs/WORKFLOWS.md",
+                   :section "Agent work and acceptance"}]}},
+ :version 3,
+ :namespace clajent.task}

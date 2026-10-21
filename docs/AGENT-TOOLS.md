@@ -144,6 +144,12 @@ Clajent adds no retry loop.
 
 ## Further extraction
 
+Use the public library to develop these pieces wherever practical. Preserve the
+actual workflow, inputs, checks and lessons for every attempt under
+[`dogfood/`](../dogfood/README.md), including unsuccessful attempts. Namespace-aligned
+EDN skills are planned in [SKILLS.md](SKILLS.md); implementation is tracked in
+[issue #11](https://github.com/joshrotenberg/clajent/issues/11).
+
 Bring behavior and tests across in bounded changes, keeping application defaults
 at the call site:
 

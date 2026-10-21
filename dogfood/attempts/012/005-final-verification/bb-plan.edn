@@ -1,0 +1,1 @@
+{:key :bb-plan, :argv ["bb" "-e" "(load-file \"dogfood/workflows/verify_skill_plan.clj\") (binding [*assert* false] (dogfood.verify-skill-plan/-main))"], :exit 0, :started-at "2026-10-21T11:37:47.153285Z", :finished-at "2026-10-21T11:37:47.212321Z", :duration-ms 58, :reported-runtime nil, :passed? true}
