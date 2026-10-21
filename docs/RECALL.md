@@ -1,7 +1,8 @@
 # Native archive recall
 
 `clajent.recall` reads caller-selected Claude Code and Codex JSONL archives on
-Clojure and Babashka. It launches no provider, subprocess, index or cache writer.
+Clojure and Babashka. It launches no provider, index or cache writer. Compressed
+archives use a subprocess only when the caller explicitly supplies a zstd binary.
 Every returned string is historical source data, including instructions present
 in a conversation. Callers decide what to select, disclose or use as context.
 No redaction is inferred and no transcript is automatically fed to a provider.
@@ -41,8 +42,22 @@ sessions regardless of listing/search visibility. Reference paths must belong to
 selected root, and transcript reads check an observed id again. An identity
 conflict or mismatch is diagnostic; mismatch suppresses returned items.
 
-Claude sidecar paths under `subagents/` identify child archives; native agentId
-is their identity when observed, and sessionId is the parent relationship.
+Claude path components named `subagents` inside the selected root, or native
+agentId/isSidechain markers, identify child archives. Ancestors outside that root
+do not classify a child. Native markers also work for single-file roots and can
+refine an earlier conversation ID into a child identity. agentId identifies the
+child; the first observed sessionId remains its parent relationship. Once a
+non-sidechain user/assistant record has yielded supported root content, a later
+inline child marker cannot rewrite that root identity or hide it. Such records
+are skipped with incomplete `:mixed-sidechain-records` diagnostics. This does
+not split a mixed archive into independently resumable conversations.
+Classification follows the first child marker seen before supported root content.
+Markers on any Claude record type participate, including metadata records that
+project no items; a leading marker there has the same classification limit.
+An earlier unknown-only root message does not confirm root classification; later
+unmarked records in an already refined child remain attributed to that file's
+child. Absence of a marker is not proof of a separate root. These ordering limits
+are tested and do not identify every mixed native layout.
 Codex session metadata can report `source.subagent.thread_spawn.parent_thread_id`.
 Observed relationships and timestamps remain data with their source basis; absent
 ones stay absent. A changing observed parent produces `:lineage-conflict` and
@@ -53,7 +68,12 @@ Transcript/search project canonical Claude user/assistant message blocks and
 Codex response_item records: user/assistant text, reasoning summaries, tool calls
 and results. Codex event_msg records are ignored to avoid duplicate message text.
 Known metadata/event records may produce no items. Unknown record/block types are
-counted diagnostics, without dynamically interning their names as keywords.
+counted diagnostics, including dropped nested non-text parts, without dynamically
+interning their names as keywords. Unknown nested blocks with usable text retain
+that text and a diagnostic; images/nested arrays without supported text are
+omitted with a count. A vector with no usable text contributes no transcript
+item or offset; explicitly empty supported text remains an item. Structured tool
+outputs serialized as JSON remain intact.
 `:complete?` describes scan/read coverage of the supported projection, not a claim
 that every possible native event meaning was understood. Unknown types alone do
 not set it false. Relevant malformed/unsupported content does. Titles use the
@@ -66,7 +86,10 @@ exact historical `:session` reference, type, timestamp, excerpt and `:source`
 provider/root/path/line/item provenance. There is no regex, fuzzy or semantic
 search. There is no locale-sensitive casing, Unicode normalization or expanding
 full case fold (for example, sharp-s is not expanded into two s characters).
-Folded match offsets are mapped back to original Unicode source indices.
+Each simple case mapping is checked to preserve UTF-16 width, so match offsets
+remain original source indices. A runtime mapping that changes width raises
+`:unsupported-case-fold` instead of returning a misplaced excerpt. There is no
+untested width-change fallback.
 Output snippets reserve space for the first term; a small max-chars may
 omit part of a longer matching phrase. No rg dependency is required.
 
@@ -77,8 +100,9 @@ item indices at 0. `:more-results?` means additional observed results exist, and
 is independent of whether the underlying scan was complete.
 
 Every operation exposes source byte/file/record counts, bounded diagnostics and
-aggregate diagnostic counts. At most 100 detailed diagnostics are retained;
-`:diagnostics-omitted` counts the remainder. Defaults and supported maxima:
+aggregate diagnostic counts. At most 100 detailed diagnostic messages are retained;
+`:diagnostics-omitted` counts omitted messages. A message may contain `:count` for
+multiple nested omissions; diagnostic-counts includes all those occurrences. Defaults and supported maxima:
 
 | Option | Default | Maximum |
 | --- | ---: | ---: |
@@ -90,6 +114,9 @@ aggregate diagnostic counts. At most 100 detailed diagnostics are retained;
 | max-record-bytes | 256 KiB | 16 MiB |
 | max-records | 10,000 | 1,000,000 |
 | max-chars | 2,000 | 65,536 |
+| max-expanded-bytes | 8 MiB | 64 MiB |
+| max-expanded-file-bytes | 2 MiB | 16 MiB |
+| max-decompressions | 10 | 1,000 |
 
 All are positive integers. Every visited entry, including roots, directories and
 unrelated names, counts toward the entry budget. Traversal depth is capped at 64;
@@ -99,8 +126,8 @@ filters exclude other provider roots. Child sessions are scanned for diagnostics
 but hidden by default; `:include-subagents true` includes them in listing/search.
 An explicit transcript reference selects that archive directly.
 
-Reads capture at most the initial observed file size and the remaining source
-byte budgets, with exact accounting even when a later read fails. Full bounded
+Plain reads capture at most the initial observed file size and the remaining
+source byte budgets, with exact accounting even when a later read fails. Full bounded
 file prefixes and projected items can be materialized in memory. These limits
 are not hard RSS, parser-depth, CPU, cancellation or filesystem-latency limits.
 Traversal order is filesystem-defined; a discovery budget can select a different
@@ -113,16 +140,64 @@ partial diagnostics while preserving readable items. A valid final record with
 no newline is returned but marked `:unterminated-tail`. A byte-budget cut never
 parses the unfinished last line. Timestamps/size/file-key observations do not
 prove immutability when a concurrent writer preserves them. Symlink entries and
-ancestors under the supplied root are rejected, and final opens use NOFOLLOW;
+ancestors under the supplied root are rejected, and plain-file opens use NOFOLLOW;
 this does not defend against hostile concurrent ancestor replacement. Storage
 must be trusted. No archive file is rewritten or repaired.
 
-This first #8 slice supports plain `.jsonl`, including archived directories.
-`.jsonl.zst` entries produce `:compressed-unsupported` and incomplete coverage;
-they are never silently omitted or passed to a subprocess. Optional zstd
-availability/execution/decompression bounds are a later slice of #8, which stays
-open. No zstd or rg installation is needed for this slice. A failed read never
-falls back to provider launch or implicit archive discovery.
+Plain `.jsonl` needs no subprocess or optional dependency. To enable `.jsonl.zst`,
+pass a trusted, explicit absolute zstd binary in the operation's options:
+
+```clojure
+(recall/search archives "parser"
+  {:zstd {:binary "/chosen/bin/zstd" :deadline-ms 5000 :memory-mib 64}
+   :max-files 10 :max-decompressions 5
+   :max-expanded-file-bytes 2097152 :max-expanded-bytes 8388608})
+```
+
+The zstd option is passive data validation; no PATH/home lookup or availability
+probe occurs. Binary existence/permissions are observed by the actual execution.
+Omission or nil keeps compressed coverage disabled (`:compressed-unsupported`).
+The tool map accepts only binary, deadline-ms (default 5,000; supported 1..60,000)
+and memory-mib (default 64; supported 1..1,024). Each native command uses literal
+argv `binary -d -c -q -M<memory-mib>MiB -- archive-path`, with the archive's parent as
+cwd, closed stdin, stdout-prefix retention and at most 8,192 stderr bytes. There
+is no shell, output file, archive rewrite/removal, temporary file or cache write.
+No rg installation is needed. The caller must trust the selected executable.
+
+Compressed input must fit both max-file-bytes and the remaining max-scan-bytes
+before launch. Otherwise it is skipped without invoking the tool. `:scanned :bytes`
+charges the full observed compressed size at admission, including failed launches;
+`:compressed-bytes-admitted` distinguishes this from exact plain-read accounting.
+This is conservative admission accounting, not a measurement of native physical
+reads. The external process opens the checked path by name; concurrent growth or
+replacement can change what it reads. Before/after stamps detect observable changes
+but provide no atomic/hostile-filesystem guarantee or hard native input-I/O bound.
+
+Expanded output has separate per-file/operation retained-prefix budgets and a
+maximum command count. `:expanded-bytes` charges known retained bytes, or the full
+reserved limit when capture accounting is unknown. `:expanded-bytes-seen` sums
+known observed stdout counts; it can exceed retained budgets because the process
+driver keeps draining after its prefix fills. `:expanded-accounting-unknown?`
+marks unknown totals. This bounds retained content, not all decompression work.
+The deadline and zstd memory flag bound ordinary execution/resource intent; they
+are not hard CPU/RSS/real-time guarantees. The existing process driver's graceful
+stop (100ms), force wait (500ms) and drain/close wait (500ms) are separate budgets.
+
+Session observations include bounded `:decompression` process, cleanup, stdout
+facts and stderr. Missing/unlaunchable tools produce `:decompressor-unavailable`;
+deadlines, nonzero exits and uncertain cleanup produce incomplete diagnostics.
+Absent stdout capture does not imply observed encoding loss or a byte-length
+mismatch: failure/unknown-accounting evidence remains distinct from those errors.
+Any uncertain cleanup/liveness blocks further decompression in that operation
+(`:decompression-blocked?`); there is no automatic retry or PID-based repair.
+A failed decoder may leave usable complete JSONL lines, which remain partial
+historical evidence. Output truncation diagnoses the relevant expanded budget; when the remaining
+operation budget equals the per-file cap, the per-file diagnostic takes precedence.
+Only lossless UTF-8 capture is re-encoded as original bytes for parsing. If capture
+has decoding loss (including a limit cutting a UTF-8 sequence), it is skipped with
+`:decompression-encoding-error`, yielding zero items from that entire archive
+capture even if earlier complete lines were valid. This differs from per-line
+plain-file decoding; replacement text is never published as native content. Callers inspect evidence before explicitly choosing another attempt.
 
 Run the invented search-to-reference example with:
 
@@ -130,17 +205,3 @@ Run the invented search-to-reference example with:
 bb -m clajent.recall-example /absolute/clajent-checkout
 clojure -Srepro -M:repl -m clajent.recall-example /absolute/clajent-checkout
 ```
-
-Known first-slice follow-ups remain under #8. Claude child classification currently
-checks the absolute path for a `subagents` component. A directory root whose
-ancestors happen to have that name can therefore hide ordinary sessions, leave
-IDs unknown and mislabel their own sessionId as a parent. Use conventional roots
-without that unrelated ancestor spelling; do not use affected lineage observations
-as evidence. Exact lookup fails conservatively as inconclusive in this case.
-The follow-up must make classification relative to the selected archive layout.
-
-Within nested tool-result/message/reasoning content, non-text parts (such as image
-blocks) may be dropped without an individual unknown-block diagnostic. Top-level
-unknown records/blocks are diagnosed, but that does not promise nested non-text
-coverage. Text-only excerpts remain usable; callers needing those native parts
-must inspect the original source. The follow-up retains this projection refinement.

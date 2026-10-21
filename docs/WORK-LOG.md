@@ -4695,3 +4695,129 @@ open and its next slice retains all three plus optional bounded decompression.
 No assertion that these were repaired/tested is made. All20attempts remain, and
 both-runtime evidence checks pass110attempt pins/21skill definitions/110journals.
 Next fresh remote/head/review/check/source gates precede PR19 integration.
+
+PR19 merged as d9c5190cf64b9fc51ae84b317e458a6c552306b3 at15:34:43Z.
+Fresh fetch verified parents4e3d896/4ab459f and the entire merge tree equals the
+admitted head. All179protected paths/blobs/modes match actual tested69c240e;
+no hosted checks were reported. All three parked app refs remain unchanged, and
+#8 is confirmed open. Retained20attempts, original raw evidence and recallv1/v2
+archives remain intact; both-runtime evidence checks passed110pins/21skills/
+110journals. Provider approval, caller acceptance and integration have separate
+receipts. Native proofs matched the original selected record without modification.
+
+Main advanced to that verified merge and seeded native-recall-followups with only
+this post-merge witness/queue checkpoint. The next bounded item is still #8:
+optional bounded decompression and the retained layout/projection/coverage lows,
+explicitly selecting020review/019verification lessons. No next-slice source was
+implemented here. Then #11 and #9, with #10 the ongoing retention method. No app,
+old checkout/runtime, malformed ref, exhausted trial or unrelated automation was
+modified, and no accepted/unknown attempt was replayed.
+
+
+## October21 issue8 completion slice in progress
+
+021 reproduced the remaining classification/nested findings and proposed :zstd
+API rejection on both runtimes (35tests/138assertions, six failures/six errors).
+Caller implemented opt-in fixed-argv zstd through clajent.proc, admitted compressed
+source-size accounting, reserved/refunded retained expanded-prefix budgets,
+command/deadline/memory caps and typed failure/encoding/cleanup diagnostics.
+Expanded bytes observed may exceed retained bytes; trusted path races/native I/O
+are not a hard bound. No archive/cache mutation occurs in the recall API.
+
+Claude child markers now refine identity relative to the chosen root or native
+agentId/isSidechain metadata; nested nontext parts contribute unknown counts.
+Per-code-point width guarding replaces the unexercised coordinate fallback,
+with expansion/contraction forced in tests.022 passes39tests/188assertions on each
+runtime with unchanged protected source, untruncated EOF/completed cleanup and
+exact terminal history. The Python decoder is explicitly synthetic. Next actual
+zstd proofs reuse one explicitly selected prior native Claude archive and an
+invented Codex record before full checks and authorized independent review.
+No delegated implementation retry, recursive worker, app or original archive
+mutation; existing selected skills/lessons and failed attempts remain intact.
+
+023 actual zstd rejected -M64 with exit11/zero expanded bytes. Caller diagnosis
+verified explicit -M64MiB yields681914bytes; fixture now checks exact defaultargv.
+024 focused passes39tests/188assertions each. Committed842dd07 then passed025BB
+and026JVM real-zstd/native proofs:85436 admitted compressed bytes →681914expanded/
+27records, same native ID/line6/item0/excerpt hash as the plain original. Invented
+Codex165→225bytes/two records also matches. Actual truncated frame and retained
+prefix budget diagnosed, original/full trial archives/candidate unchanged, exact
+terminal history.023 failure is retained; no earlier green hid the nativeflagbug.
+Recallv3 is archived unchanged; v4 records these verified usage/repair lessons.
+Next fresh full027 and independent028 precede source/remote admission for #8.
+
+Fresh027 on committedc18ee88 passed791tests/14046assertions each in BB/JVM,
+zero failures/errors, and both examples through task/process!, with unchanged
+protected source, untruncated EOF/completed cleanup, runtime identity and exact
+terminal history. Recallv4/procv4/contextv2 and024/025 lessons are pinned. New
+completion PR and independent028 on this actual tree are next; #8 stays open
+until final source/remote gates and merge. Earlier failed023 remains retained.
+
+028 independent Claude review requested changes: inline child records could
+silently reclassify root content, and the memory maximum was unsupported; four
+other lows covered capture limits, tied labels, empty items and missing tests.
+Caller native diagnosis disproved4095as sufficient (2049/4095parameter errors,
+4096overflow); select verified practical1024MiB cap.029/029a retain caller draft
+syntax/escaped-Unicode errors separately;029b reproduced11failures/zero errors
+in46tests/216assertions each.030 passed46tests/216assertions each after repairs.
+Root content survives mixed child records with incomplete skip diagnostics;
+unknown-only parts add no offsets, tie labels prefer file caps, custom argv and
+unknown/throw cleanup paths are covered. UTF8 loss still visibly discards the
+entire capture, now documented/tested even after a valid prior line. Fresh native
+proofs/full suites and independent re-review are required; PR20 remains draft.
+
+031/032 actualzstd proofs on9857583 passed1/128/1024MiB and all earlier native/
+Codex/prefix/corrupt-frame checks, with original/candidate unchanged. Caller then
+caught an introduced empty-array regression:030a had47tests/219assertions, two
+failures/zero errors each.030b passes47/219each after making supported empty vectors
+explicit omissions with no error. This final source needs fresh033/034 native
+proofs/full035/independent036; no older receipt admits changed source.
+
+033BB/034JVM on finalbdde60d again prove realzstd1/128/1024/default64MiB, exact
+native ID/line6/item0/original/query/excerpt hashes and both providers' projection,
+expanded-prefix and actual corrupt-frame diagnostics, unchanged original/full
+trial archives/candidate and exact terminal history. Recallv4 remains archived;
+v5 records verified mixed-root, practical memory, omission and loss-limit patterns.
+Fresh full035 then independent036 are next, with no protected changes permitted
+between verification and admission. #8/PR20 remain open/draft pending those gates.
+
+Final035 on committed35a43a5 passes799tests/14077assertions each in BB/JVM,
+zero failures/errors, plus both examples through saved task/process! commands,
+with unchanged protected tree, untruncated EOF/completed cleanup, runtime IDs and
+exact terminal history. Recallv5/procv4/contextv2 and030b/033 lessons are pinned.
+Independent036 on this actual tree is next; no earlier green/review admits it.
+
+036 independently approved035 and left four lows. Caller bounded final polish:
+037 reproduced only two diagnostic-set failures in48tests/236assertions each;
+noisy stderr, dash-leading filename and classification-order probes already passed.
+038 passes48/236each after separating absent capture from observed encoding/length
+errors and preventing absent capture native success. RECALL.md explicitly records
+first-marker-before-supported-root and later-unmarked-child attribution limits;
+no claim that all mixed layouts are split/recognized. Skillv5 is unchanged and
+selected with036/033 lessons. Final039/040 codec proofs, full041 and independent042
+must bind this changed source before merging PR20. No earlier green admits it.
+
+039BB/040JVM on0d0823f repeat actualzstd/native evidence successfully at64/1/128/
+1024MiB with original-record/candidate/archive/history invariants. Full041 and
+independent042 are the next required gates for this final diagnostic-only change. Recallv5 stays
+unchanged; final lessons are explicitly selected, never silently edited guidance.
+
+Admission041 on committed4682a64 passes800tests/14094assertions each in BB/JVM,
+zero failures/errors, both examples, unchanged protected source, untruncated EOF/
+completed cleanup, runtime/command IDs and exact terminal history. Recallv5/
+procv4/contextv2 and038/039 lessons are selected. Independent042 now reviews this
+actual tree; no protected changes may follow these gates without new evidence.
+
+042 independently approved041's actual source. Caller accepted181 protected files
+and explicit actual-test4682a64 path/blob/mode binding; no protected changes followed
+041. Two lows are accepted/documented limits: markers on any Claude record type
+can refine before supported root content, and a dash-leading basename passed as
+an absolute path proves basename/space handling plus exact argv, not the separator's
+protective necessity. RECALL.md clarifies the former per the review; neither is
+claimed a fixed native-format defect. All46attempts and raw local material remain.
+Fresh remote/main/head/threads/check gates and merge remain pending. Skillv5 and
+selected earlier versions are unchanged, no old approval admits altered source.
+
+Both-runtime evidence validation passes136attempt pins/23skill definitions/136
+contiguous journals. All46issue8attempts are settled and retained; raw files stay
+local/ignored. The accepted181-path protected tree still equals actual4682a64.
