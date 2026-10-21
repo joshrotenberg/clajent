@@ -4734,3 +4734,14 @@ zstd proofs reuse one explicitly selected prior native Claude archive and an
 invented Codex record before full checks and authorized independent review.
 No delegated implementation retry, recursive worker, app or original archive
 mutation; existing selected skills/lessons and failed attempts remain intact.
+
+023 actual zstd rejected -M64 with exit11/zero expanded bytes. Caller diagnosis
+verified explicit -M64MiB yields681914bytes; fixture now checks exact defaultargv.
+024 focused passes39tests/188assertions each. Committed842dd07 then passed025BB
+and026JVM real-zstd/native proofs:85436 admitted compressed bytes →681914expanded/
+27records, same native ID/line6/item0/excerpt hash as the plain original. Invented
+Codex165→225bytes/two records also matches. Actual truncated frame and retained
+prefix budget diagnosed, original/full trial archives/candidate unchanged, exact
+terminal history.023 failure is retained; no earlier green hid the nativeflagbug.
+Recallv3 is archived unchanged; v4 records these verified usage/repair lessons.
+Next fresh full027 and independent028 precede source/remote admission for #8.
