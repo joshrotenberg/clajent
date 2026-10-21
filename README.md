@@ -1,9 +1,8 @@
 # Clajent
 
-Clajent now includes the frontend and backend in one project. The portable library
-lives at the repository root; the Electric dashboard is in [apps/dashboard](apps/dashboard).
-Use `bb dashboard:test`, `bb dashboard:build`, and `bb dashboard:serve` from here.
-Work in separate worktrees while the primary checkout runs `main`.
+Clajent is a portable Clojure/Babashka library for Claude and Codex agent work.
+Main focuses on composable library APIs. Application work is preserved on
+`apps-paused`; see [parked apps](docs/PARKED-APPS.md) for revisions and resumption.
 
 A bounded Clojure proof of concept for JVM Clojure and Babashka, wrapping Claude Code and Codex CLI turns.
 One package exposes provider-native calls, a common execution API, and optional
@@ -26,7 +25,7 @@ configuration is changed by Clajent. Provider CLIs retain their own normal
 configuration and session storage behavior.
 
 ```sh
-cd /Users/joshrotenberg/Documents/Codex/2026-10-11/clajent
+# From the repository root:
 clojure -Srepro -M:test
 clojure -Srepro -M:repl
 # Or the same library and behavior tests under Babashka:

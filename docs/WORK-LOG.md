@@ -3903,3 +3903,55 @@ Choose one bounded item, keep its tests meaningful, update this log with exact
 outcomes and the next item, and refresh the user-facing source bundle/reference
 when it changes. Do not repeat passing broad tests without a new change or
 unresolved concern. Keep original source/reference repositories read-only.
+
+
+## Library-first cadence and parked apps — October 20, 2026
+
+Josh requested a 45-minute one-issue cadence, review/merge of our PR stack, apps
+preserved off main and continued Clajent dogfooding with all attempts/skills.
+The new clajent-45-minute-issue-cadence heartbeat is ACTIVE in the current chat;
+older paused automations were left alone. The durable queue is ISSUE-CADENCE.edn:
+first app isolation (#15), then #3/#4/#12/#13/#14, then #6/#7/#8/#11/#9 with
+actual dependencies. Forty-five minutes is a checkpoint target, not a deadline.
+
+The old shared Git repository failed normal fetch on malformed duplicate refs.
+Created the clean clajent-mainline clone from remote main bf50bc1, preserving
+retained-turn-events #1. No old checkout, untracked file, raw trial or app runtime
+was changed. Preserved remote apps-paused1456e8c (later dashboard8709 merged with
+bf50bc1), apps-main-snapshotbf50bc1 and the unaccepted RecentWork candidate5bea876
+on apps-paused-recent-work. The latter still has its known rendering defect and
+is not accepted or deployed by preservation.
+
+Saved Clajent run/task/Git workflows checked exact tree identities before removing
+71 tracked app files and exactly three dashboard aliases. Other bb data and root
+src/test/examples/deps.edn are unchanged. Updated current product/development/
+agent guidance and provided exact return paths; historical logs remain evidence.
+Both caller-owned root suites passed625tests/12836assertions, zero failures/errors,
+on actual remote main. Subsequent edits are guidance and retained trial helpers;
+portable source/test/example/dependency and bb behavior remain unchanged.
+
+Dogfooding uses the explicitly loaded toolkit driver30903a2 until its stack lands,
+not a claim those APIs are already on main. Eight attempts preserve exact scripts,
+public selected facts and local raw native/failed evidence. Reviews exposed an
+incomplete diff context (untracked new files), stale paths, and real helper failure-
+labeling/provenance gaps. New staged reviews include the complete deliverable.
+Follow-up checks record all exact commits, merge parents, main ancestry, literal
+app tree IDs and unchanged non-app library content. A read-only injected mismatch
+produced a failed root/checks-failed manifest and saved history, verifying the
+failure path without Git mutation. Original attempts remain unchanged.
+
+Git namespace skillv1 records preservation/fetch observations; v2 adds actual
+status use and the untracked-diff lesson; v3 cites the exact status workflow and
+correct failure/provenance patterns. Prior selected versions are archived. Manual
+branch push, file operations, manifests and skill rendering remain explicit
+bootstrap steps. No Due trial or provider A/B comparison occurred in this explicitly
+requested Clajent product work.
+
+Acceptance re-review approved. The remaining low notes were independently
+assessed: Git failure propagation is explicit in the loaded library source;
+actual parent order/status are in retained receipts; the negative probe now links
+its public helper snapshot and selected predecessor. Public README commands are
+checkout-neutral. No library/runtime behavior changed after the passing suites.
+Next: merge app isolation after artifact checks, then start PR #3 on the next interval. Reconcile each PR with current app-free main,
+retain independent review/check evidence and merge commits; never blindly merge
+old app trees or restart the primary app. No automatic replay or force push.

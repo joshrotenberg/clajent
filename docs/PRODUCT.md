@@ -1,37 +1,27 @@
 # Clajent product direction
 
-Clajent means the frontend and backend together. It is the intended successor
-to Custode for now: one place to direct work, track outcomes, make decisions and
-use Claude/Codex as interchangeable workers where their capabilities permit.
-Useful results must justify added complexity. Bring proven Custode ideas across
-as concrete needs arise.
+Clajent is the general-purpose, portable Clojure/Babashka library for composing
+agent work. Wrappers, sessions, jobs/tasks, scheduling, Git/GitHub, historical
+results, context and namespace skills should compose through ordinary functions,
+data and language control flow. Keep provider-native identity and permissions
+visible and make storage, effects and lifecycle ownership explicit.
 
-## One-off work
+Main focuses on the library. Application frontends and application defaults are
+parked on `apps-paused`; [PARKED-APPS.md](PARKED-APPS.md) records preserved work.
+This keeps the prior dashboard experiments available without requiring a frontend
+or daemon to use the toolkit. Babagent remains a separate consumer; ciurma and
+the Fennel exploration remain independent.
 
-Research, reviews and Clajent-wide memory work are first-class uses alongside
-ongoing projects. A one-off request can belong to a project or the workspace.
-The desired result and its destination matter more than maintaining a session.
+Review and merge the existing toolkit stack before expanding it. Work one bounded
+issue per 45-minute interval, with meaningful caller checks and independent review.
+The queue lives in [ISSUE-CADENCE.edn](ISSUE-CADENCE.edn).
 
-Proposed minimal flow:
+Use the toolkit to build itself. Preserve exact trial code, selected inputs,
+native outcomes, caller acceptance and failed attempts. Reuse historical evidence
+deliberately, never as implicit instructions or automatic replay. Derive versioned
+namespace EDN skills from checked usage patterns and retain selected old versions.
 
-1. Submit a question/task, desired deliverable and destination.
-2. A fresh worker does the work; progress appears while it runs.
-3. Save the report, review or memory note with its scope, provenance, source
-   references, status and enough context for a follow-up. Distinguish generated
-   findings from settled decisions.
-4. Release the worker and clear it from active work. Keep the result discoverable
-   in its destination and work history. Preserve execution evidence according to
-   the existing retention policy; completion does not imply deleting native history.
-5. Follow up from the result. A fresh worker can receive bounded saved context;
-   an available native continuation reference is an optional convenience. Neither
-   discoverability nor follow-up should require an idle process or session card.
-
-Persistent project leads can request the same one-off work. Project-scoped and
-workspace-scoped results should use the same basic work/result flow. A memory
-note is a scoped saved result; storage technology can change independently.
-
-This is product direction, not an implemented feature. The immediate build
-sequence remains candidate verification and the first code-work loop. Keep that
-shape useful for research/review/memory outcomes too, then add the small one-off
-flow. The dashboard's existing local state and artifacts are sufficient for the
-first experiment; Datomic remains optional until actual use earns it.
+Historical results are evidence, not current process liveness or interpreter
+recovery. A saved journal does not imply restart restoration. Add recovery,
+persistent services, frontend attach/detach and broader orchestration only through
+their own verified contracts after the underlying library pieces are useful.
