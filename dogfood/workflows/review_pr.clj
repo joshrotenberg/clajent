@@ -12,7 +12,7 @@
                                     (str/split-lines (slurp path)))) "\n"))
 
 (defn prepare! [config-path output]
-  (let [{:keys [issue pull-request attempt verification paths lessons scope]
+  (let [{:keys [issue pull-request attempt verification paths lessons scope skill-path]
          :as config} (edn/read-string (slurp config-path))
         target (.getCanonicalPath (io/file "."))
         directory (str target "/dogfood/attempts/" attempt)
@@ -54,7 +54,7 @@
                                   :strict-mcp-config true :mcp-config ["{\"mcpServers\":{}}"]}
                :prompt prompt :goal (str "Independent review of PR #" pull-request)
                :scope scope :previous-attempts (:previous-attempts config)
-               :skill-path "dogfood/skills/clajent/git.edn" :allowed-writes []
+               :skill-path (or skill-path "dogfood/skills/clajent/git.edn") :allowed-writes []
                :history-root (str directory "/raw/history")}]
     (assert (not (.exists (io/file output))))
     (dogfood.integrate-pr/save! output input)
