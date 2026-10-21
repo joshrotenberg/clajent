@@ -1,9 +1,11 @@
 # Namespace-aligned skills
 
 Design proposal for [issue #11](https://github.com/joshrotenberg/clajent/issues/11).
-`clajent.skills` is planned, not implemented by this document. The initial
-[task skill](../dogfood/skills/clajent/task.edn) is proposed EDN that can be read
-explicitly with ordinary EDN tools today. It is not automatically loaded.
+`clajent.skills` is planned, not implemented by this document. The current
+[task skill](../dogfood/skills/clajent/task.edn) is versioned EDN guidance that can be read
+explicitly with ordinary EDN tools today. Version 2 records actual integration
+workflow observations; proposed version 1 is archived unchanged. It is not
+automatically loaded.
 
 ## Shape and alignment
 

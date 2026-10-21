@@ -1,0 +1,40 @@
+{:format :clajent.skill/v1
+ :id :clajent.gh/review-receipts
+ :namespace clajent.gh
+ :version 1
+ :summary "Read native PR/check data with explicit cwd and repository, and retain absence as absence."
+ :when ["An integration workflow needs the actual PR head and native GitHub check evidence."]
+ :related [clajent.git clajent.run clajent.task]
+ :operations
+ {:clajent.gh/pr-view
+  {:purpose "Read explicitly selected native PR fields."
+   :arguments ["PR number" "{:cwd absolute-directory :repo owner/repository :fields [...]}"]
+   :returns "A map with native string keys, including the explicitly selected headRefOid."
+   :invariants ["Compare the returned head with the candidate actually checked."]}
+  :clajent.gh/pr-checks
+  {:purpose "Read native checks, exit and stderr with a local summary."
+   :arguments ["PR number" "{:cwd absolute-directory :repo owner/repository}"]
+   :returns "Summary keyword keys plus native check objects, :exit and :stderr."
+   :invariants ["Observed native exit 1 with the no-checks message maps to :state :none."
+                "No checks is not a hosted test pass; the outer caller owns acceptance."]}
+  :clajent.gh/api
+  {:purpose "Read the explicit commit check-runs endpoint using GET."
+   :arguments ["repos/owner/repository/commits/exact-head/check-runs"
+               "{:cwd absolute-directory :repo owner/repository :method GET}"]
+   :returns "Native JSON with string keys; observed check_runs was an empty array."
+   :invariants ["The raw API can mutate when called with other methods/fields."
+                "This observed read does not grant authority for other effects."]}}
+ :pitfalls ["An empty reviewDecision does not establish independent review."
+            "Native CLI auth/environment are retained; this library adds no credentials."
+            "Calls collect synchronous output without a timeout or output bound."
+            "A check receipt is evidence, not an automatic merge policy."]
+ :examples [{:path "dogfood/workflows/integrate_git_tools.clj"
+             :var dogfood.integrate-git-tools/-main :phase :verify}]
+ :provenance {:status :observed
+              :library-revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"
+              :target-revision "0a312ab8851fc23243c12d48eb5b75109048bef5"
+              :source-sha256 {"src/clajent/gh.clj"
+                              "f9c93c4ccb653ab6aa19ad4bdaee38bc3a9ffb73713de2fa105cf1bef9e37f9f"}
+              :verified-attempts ["003/002-verification"]
+              :sources ["dogfood/attempts/003/002-verification/github-checks.edn"
+                        "dogfood/attempts/003/002-verification/lessons.md"]}}

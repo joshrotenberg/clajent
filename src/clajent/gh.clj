@@ -45,7 +45,8 @@
 
 (defn api
   "Call any gh API endpoint. Required :cwd; :repo supplies GH_REPO placeholders.
-  :fields and :raw-fields are vectors of gh key=value strings. Fields select
+  :fields (-F) uses gh typing, placeholders and @file reads; use :raw-fields (-f)
+  for literal text. Both are vectors of key=value strings. Fields select
   POST natively unless :method is supplied. :paginate combines every page.
   This raw API can mutate GitHub; callers choose the method and own the effects."
   [endpoint {:keys [method fields raw-fields paginate repo] :as options}]
@@ -64,8 +65,16 @@
                             (mapcat #(vector "-f" %) raw-fields)
                             (when paginate ["--paginate" "--slurp"])))
           execution (cond-> execution repo (update :env #(assoc (or % {}) "GH_REPO" repo)))
-          value (parse (:out (run args execution)))]
-      (if paginate (combine-pages value) value))))
+          {:keys [out err exit]} (run args execution)
+          value (parse out)]
+      (if paginate
+        (do (when-not (vector? value)
+              (throw (ex-info "Expected a slurped JSON page array after gh completed"
+                              {:kind :invalid-command-output :operation :api-pagination
+                               :command "gh" :argv args :cwd (tools/directory! (:cwd execution))
+                               :exit exit :stdout out :stderr err})))
+            (combine-pages value))
+        value))))
 
 (def pr-list-fields
   ["number" "title" "state" "isDraft" "author" "headRefName" "baseRefName" "url" "updatedAt"])
@@ -126,7 +135,9 @@
 
 (defn summarize-checks
   "Summarize gh check objects with string keys. Failure outranks pending;
-  unrecognized buckets produce :unknown rather than an assumed pass."
+  unrecognized buckets produce :unknown rather than an assumed pass.
+  Skipping-only is :pass in the sense of no failed/pending checks; :counts
+  retains zero actual passes."
   [checks]
   (when-not (and (vector? checks) (every? map? checks))
     (throw (ex-info "Expected a JSON array of check objects" {:kind :invalid-command-output})))
@@ -141,9 +152,9 @@
                   (seq checks) :pass :else :none)}))
 
 (defn pr-checks
-  "Read PR checks and their summary. Native exit 8 (pending) and 1 (failed)
-  carry useful JSON. Retain :exit/:stderr beside the summary. Authentication/API
-  failures still throw command-failed."
+  "Read PR checks and their summary. Accept exits 0/1/8 defensively and derive
+  state from JSON buckets, including exit 0 with pending/failed checks. Retain
+  :exit/:stderr; authentication/API failures still throw command-failed."
   [pr {:keys [repo] :as options}]
   (let [execution (options! options #{:repo})]
     (when (some? pr)
@@ -157,6 +168,8 @@
                         (str/includes? err "no checks reported")) []
                    (and parsed (vector? (:value parsed))) (:value parsed)
                    :else (throw (ex-info (str "gh pr checks: " (str/trim err))
-                                         {:kind :command-failed :command "gh" :argv args
-                                          :exit exit :stdout out :stderr err})))]
+                                         (cond-> {:kind :command-failed :command "gh" :argv args
+                                                  :cwd (tools/directory! (:cwd execution))
+                                                  :exit exit :stdout out :stderr err}
+                                           parsed (assoc :body (:value parsed))))))]
       (assoc (summarize-checks checks) :checks checks :exit exit :stderr err))))

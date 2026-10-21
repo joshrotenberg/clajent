@@ -73,6 +73,54 @@
          (git/parse-diff-stat (str "1\t2\ta\tb\nc\u0000-\t-\tbinary\u0000"
                                    "0\t0\t\u0000old\nname\u0000new\tname\u0000")))))
 
+(deftest status-does-not-refresh-the-index-and-is-independent-of-display-config
+  (with-directory
+    (fn [directory]
+      (init! directory)
+      (write! directory "tracked.txt" "same content\n")
+      (g directory "add" "tracked.txt")
+      (g directory "commit" "-m" "fixture")
+      (let [tracked (io/file directory "tracked.txt")
+            index (io/file directory ".git/index")
+            before (vec (java.nio.file.Files/readAllBytes (.toPath index)))]
+        (is (.setLastModified tracked (+ (.lastModified tracked) 10000)))
+        (is (empty? (:changes (git/status directory))))
+        (is (= before (vec (java.nio.file.Files/readAllBytes (.toPath index))))))
+      (g directory "config" "status.showUntrackedFiles" "no")
+      (g directory "config" "status.renames" "false")
+      (g directory "mv" "tracked.txt" "renamed.txt")
+      (write! directory "untracked.txt" "new\n")
+      (let [status (git/status directory)]
+        (is (= ["untracked.txt"] (:untracked status)))
+        (is (= [{:path "renamed.txt" :from "tracked.txt"
+                 :staged :renamed :unstaged :unmodified}] (:changes status)))))))
+
+(deftest diff-stat-is-root-relative-and-detects-renames-despite-display-config
+  (with-directory
+    (fn [directory]
+      (init! directory)
+      (write! directory "root.txt" "one\n")
+      (write! directory "sub/old.txt" "same\n")
+      (g directory "add" ".")
+      (g directory "commit" "-m" "fixture")
+      (g directory "mv" "sub/old.txt" "sub/new.txt")
+      (write! directory "root.txt" "one\ntwo\n")
+      (g directory "config" "diff.renames" "false")
+      (g directory "config" "diff.relative" "true")
+      (is (= [{:path "root.txt" :added 1 :deleted 0}
+              {:path "sub/new.txt" :from "sub/old.txt" :added 0 :deleted 0}]
+             (git/diff-stat (str directory "/sub") "HEAD"))))))
+
+(deftest log-decodes-utf8-despite-native-output-encoding-config
+  (with-directory
+    (fn [directory]
+      (init! directory)
+      (write! directory "tracked.txt" "one\n")
+      (g directory "add" ".")
+      (g directory "commit" "-m" "café")
+      (g directory "config" "i18n.logOutputEncoding" "ISO-8859-1")
+      (is (= "café" (:subject (first (git/log directory))))))))
+
 (deftest invalid-input-and-malformed-output-fail-explicitly
   (is (= :invalid-input (:kind (error-data #(git/status ".")))))
   (doseq [text ["unterminated" "2 R. bad\u0000" "1 ? bad\u0000"]]

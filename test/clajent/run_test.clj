@@ -297,3 +297,75 @@
         (is (= :completed (:status result)))
         (is (= :failed (get-in result [:value :status])))
         (is (= :completed (:status (first (vals (:tasks result))))))))))
+
+(deftest broken-journal-does-not-prevent-owned-cancellation
+  (with-directory
+    (fn [directory]
+      (let [ready (promise) release (promise) hooks (atom 0)
+            handle (run/start! {:name "broken-cancel" :journal-dir directory}
+                     (fn [ctx]
+                       (run/on-cancel! ctx #(do (swap! hooks inc) (deliver release true)))
+                       (deliver ready true)
+                       @release
+                       (run/check! ctx)))]
+        (try
+          (is (= true (deref ready 5000 ::missing)))
+          (let [journal (io/file (:journal (run/snapshot handle)))]
+            (is (.delete journal))
+            (is (.mkdir journal)))
+          (is (= true (try (run/cancel! handle) (catch Exception _ :threw))))
+          (is (= 1 @hooks))
+          (is (:cancel-requested? (run/snapshot handle)))
+          (deliver release true)
+          (let [result (collect handle)]
+            (is (= :cancelled (:status result)))
+            (is (map? (:journal-error result))))
+          (finally (deliver release true)))))))
+
+(deftest broken-journal-cleanup-preserves-primary-task-error
+  (with-directory
+    (fn [directory]
+      (let [result (run/run! {:name "broken-task" :journal-dir directory}
+                     (fn [ctx]
+                       (task/run! ctx {:key :work}
+                         (fn [_]
+                           (let [file (io/file directory (:run-id ctx) "events.edn")]
+                             (.delete file) (.mkdir file))
+                           (throw (ex-info "primary task error" {:kind :primary}))))))]
+        (is (= :failed (:status result)))
+        (is (= :primary (get-in result [:error :data :kind])))
+        (is (= :failed (:status (first (vals (:tasks result))))))
+        (is (= :primary (get-in (first (vals (:tasks result))) [:error :data :kind])))
+        (is (map? (:journal-error result)))))))
+
+(deftest broken-terminal-journal-keeps-completed-task-value
+  (with-directory
+    (fn [directory]
+      (let [result (run/run! {:name "completed-task" :journal-dir directory}
+                     (fn [ctx]
+                       (task/run! ctx {:key :work}
+                         (fn [_]
+                           (let [file (io/file directory (:run-id ctx) "events.edn")]
+                             (.delete file) (.mkdir file))
+                           :actual-value))))]
+        (is (= :failed (:status result)))
+        (is (= :actual-value (:value result)))
+        (is (= :completed (:status (first (vals (:tasks result))))))
+        (is (= :actual-value (:value (first (vals (:tasks result))))))
+        (is (map? (:journal-error result)))))))
+
+(deftest broken-journal-gate-cleanup-keeps-cancellation
+  (with-directory
+    (fn [directory]
+      (let [handle (run/start! {:name "broken-gate" :journal-dir directory}
+                     #(run/gate! % {:message "Continue?" :choices ["yes" "no"]}))]
+        (try
+          (let [approval (wait-for #(first (vals (:approvals (run/snapshot handle)))))
+                file (io/file (:journal (run/snapshot handle)))]
+            (.delete file) (.mkdir file)
+            (is (true? (run/cancel! handle)))
+            (let [result (collect handle)]
+              (is (= :cancelled (:status result)))
+              (is (= :cancelled (get-in result [:approvals (:id approval) :status])))
+              (is (map? (:journal-error result)))))
+          (finally (run/cancel! handle)))))))

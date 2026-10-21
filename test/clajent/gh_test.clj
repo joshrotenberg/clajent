@@ -37,6 +37,18 @@
       (is (= (:cwd execution) (get (invocation) "cwd")))
       (is (true? (get (invocation) "path_present"))))))
 
+(deftest malformed-slurped-output-is-an-output-error-after-launch
+  (doseq [out ["" "{}"]]
+    (with-gh {:out out :exit 0}
+      (fn [execution invocation]
+        (let [error (error-data #(gh/api "repos/o/r/issues"
+                                       (assoc execution :method "GET" :paginate true)))]
+          (is (some? (invocation)))
+          (is (= :invalid-command-output (:kind error)))
+          (is (= out (:stdout error)))
+          (is (= (:cwd execution) (:cwd error)))
+          (is (= 0 (:exit error))))))))
+
 (deftest lists-and-views
   (with-gh {:out "[{\"number\":7}]"}
     (fn [execution invocation]
@@ -76,9 +88,21 @@
       (is (= :command-failed (:kind (error-data #(gh/pr-checks 3 execution)))))))
   (with-gh {:out "{\"message\":\"Not Found\"}" :exit 1}
     (fn [execution _]
-      (is (= :command-failed (:kind (error-data #(gh/pr-checks 3 execution)))))))
+      (let [error (error-data #(gh/pr-checks 3 execution))]
+        (is (= :command-failed (:kind error)))
+        (is (= (.getCanonicalPath (io/file (:cwd execution))) (:cwd error)))
+        (is (= {"message" "Not Found"} (:body error))))))
   (is (= :fail (:state (gh/summarize-checks [{"bucket" "pass"} {"bucket" "cancel"}]))))
   (is (= :unknown (:state (gh/summarize-checks [{"bucket" "future-state"}])))))
+
+(deftest json-checks-use-their-buckets-even-with-successful-native-exits
+  (doseq [[bucket expected] [["pending" :pending] ["fail" :fail]]]
+    (with-gh {:out (str "[{\"bucket\":\"" bucket "\"}]") :exit 0}
+      (fn [execution _]
+        (let [result (gh/pr-checks 3 execution)]
+          (is (= expected (:state result)))
+          (is (= 0 (:exit result)))))))
+  (is (= :pass (:state (gh/summarize-checks [{"bucket" "skipping"}])))))
 
 (deftest errors-carry-native-message-body-and-exit
   (with-gh {:out "{\"message\":\"Not Found\",\"status\":\"404\"}"

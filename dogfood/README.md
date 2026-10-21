@@ -3,11 +3,14 @@
 Use ordinary Clojure/Babashka workflows and the public Clajent APIs to build the
 toolkit. Keep the workflow source and every attempt so a later run can inspect
 what happened, test a hypothesis, and improve it. Track this work in
-[issue #10](https://github.com/joshrotenberg/clajent/issues/10); the first product
-attempt will be a bounded slice of [run history #5](https://github.com/joshrotenberg/clajent/issues/5).
+[issue #10](https://github.com/joshrotenberg/clajent/issues/10); the first retained product
+attempt targeted [run history #5](https://github.com/joshrotenberg/clajent/issues/5).
 
-This directory currently contains a plan, templates and proposed skill data.
-It records no real agent attempt yet and starts no provider or scheduler.
+This directory contains plans, versioned skill data and actual saved integration
+attempts under 015, 003, 004 and 012. Earlier run-history attempts remain preserved
+in the history PR stack and original evidence checkout until integration. Loading
+these definitions starts no provider or scheduler. The skills runtime remains
+planned under #11; current selection/rendering are explicit bootstrap operations.
 
 ## Layout
 
