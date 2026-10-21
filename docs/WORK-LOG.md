@@ -5024,3 +5024,31 @@ owner-exit proofs bind this source and full/bounded failure history. Revised022
 will consume schedulev3 through the actual skills runtime; all prior selected
 versions, rejected review and failures remain. No earlier approval accepts this
 changed tree; PR22 stays draft pending revised review/admission.
+
+Revised022 could not obtain a review: native Claude weekly/seven_day limit returned
+429 usage_limit_reached, overage org-disabled. Clajent correctly reports provider
+failed despite native result subtype success/is_error=true; host completion and
+exact terminal history do not turn that into provider success or approval. Native
+reports zero usage/cost; no verdict exists. Configured init modelopus5.5[1m] is
+known, review effort unknown. Real guidancev3 was read/selected/rendered at6865
+characters with all hashes pinned. Raw native messages and full input stay local.
+
+Native reset1792638000 is October21 8pm America/Los_Angeles /2026-10-22T03:00:00Z.
+No further provider attempt before that timestamp, no account/overage/permission
+change or alternate delegation mechanism. After reset reconcile current main/head/
+protected source and allocate fresh023; never replay022. This is native capacity,
+not automatic approval review rejection, a Due defect or permission needed from
+Josh. His session-wide Claude authorization persists.
+
+Current021 remains green at833tests/14316assertions each BB/JVM, both examples.
+All187 protected paths/blobs/modes still equal actualtested81bfa90. Separate pending
+candidate-tree-binding records that equality WITHOUT accepting review/admitting a
+merge. Both-runtime evidence checks pass171attempt pins/30skill definitions/171
+contiguous journals. All22issue9attempts, failures/rejections and selectedv1/v2/v3
+skills remain. Fresh remote main15881a9 and all three parked app refs are unchanged.
+
+PR22 stays draft, #9 stays open, finite queue remains[#9], heartbeat stays active.
+Until the reported reset there is no new provider work to dispatch; stay quiet on
+unchanged checkpoints. Reconcile this same item later without parallel mutations
+or inventing more scope. Original apps/runtime, malformed shared refs, historical
+raw evidence, paused/exhausted trial and unrelated automations remain untouched.

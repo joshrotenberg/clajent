@@ -123,3 +123,17 @@ data could block checkpoints; focused018 verifies bounded diagnostic summaries,
 structural tick order, superseded recovery flags and evidence projection. New
 restart/full/review receipts must bind this repaired candidate before admission.
 No prior green check or rejected review admits later protected changes.
+
+Current recovery021 on81bfa90 passes833tests/14316assertions each BB/JVM and both
+examples.019/020 controlled owner-exit trials verify full failure history and
+bounded diagnostic restoration on that tree. Revised independent022 encountered
+the native Claude weekly quota before a verdict. PR22 remains draft/unaccepted;
+all187 protected paths still match actual verification, with a pending-only tree
+binding. All22attempts remain; evidence checks pass171pins/30skills/171journals.
+
+Do not launch a review again before2026-10-22T03:00:00Z (October21 8pm America/
+Los_Angeles), the native-reported reset. Preserve permissions/account/overage and
+all original paused trials. After that time reconcile current source/main/head
+and allocate fresh023; do not replay022 or treat provider-unavailable as approval.
+The finite queue is still #9, so the existing heartbeat remains active and stays
+quiet while this checkpoint is unchanged. Pause it only after reviewed integration.
