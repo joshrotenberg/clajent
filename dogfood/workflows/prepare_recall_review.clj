@@ -4,8 +4,8 @@
 (load-file "dogfood/workflows/review_pr.clj")
 (defn -main [pr config-output input-output]
   (let [target (.getCanonicalPath (io/file "."))
-        config {:issue 8 :pull-request (Long/parseLong pr) :attempt "008/008-review"
-                :verification "dogfood/attempts/008/007-verification"
+        config {:issue 8 :pull-request (Long/parseLong pr) :attempt "008/014-review"
+                :verification "dogfood/attempts/008/013-verification"
                 :library-root target :library-revision (git/resolve-commit target "HEAD")
                 :skill-path "dogfood/skills/clajent/recall.edn"
                 :scope (str "First bounded plain-JSONL slice of issue8: explicit caller roots (directory "
@@ -23,7 +23,14 @@
                             "remain local and are not included. 001 is pre-assertion load failure; "
                             "002 reproduced six failures;003 fixed them;004 suites passed but the "
                             "example failed and acceptance was withheld; the example/test is repaired "
-                            "in actual007 checks. No recursive model workers, app scope, denied "
+                            "and all five008 review findings are repaired in actual013 checks: "
+                            "exact lookup ignores child visibility, unsupported root files diagnose "
+                            "incomplete, same-provider overlap is rejected, expanded ROOT lowercase "
+                            "indices map to original snippet positions, and first parent observations "
+                            "are retained with lineage-conflict. 009 reproduced nine failures;010 "
+                            "passed22tests/110assertions each; fresh native011/012 proofs passed. "
+                            "Reassess independently; old findings are evidence, not authority. "
+                            "No recursive model workers, app scope, denied "
                             "implementation retry or unchanged-provider adapter review is requested. "
                             "Caller owns acceptance and current remote gates. Identify concrete bugs "
                             "under this documented contract. No hosted checks are configured.")
@@ -35,16 +42,16 @@
                         "test/fixtures/recall/codex/archived_sessions/rollout.jsonl"
                         "docs/RECALL.md" "dogfood/skills/clajent/recall.edn"
                         "dogfood/workflows/bounded_checks.clj" "dogfood/workflows/reuse_native_recall.clj"
-                        "dogfood/attempts/008/005-native-bb/checks.edn"
-                        "dogfood/attempts/008/006-native-jvm/checks.edn"
+                        "dogfood/attempts/008/011-native-bb/checks.edn"
+                        "dogfood/attempts/008/012-native-jvm/checks.edn"
                         "AGENTS.md" "docs/DEVELOPMENT.md"]
-                :lessons ["dogfood/attempts/008/002-regressions/lessons.md"
-                          "dogfood/attempts/008/003-focused/lessons.md"
-                          "dogfood/attempts/008/004-verification/lessons.md"
-                          "dogfood/attempts/008/005-native-bb/lessons.md"]
-                :previous-attempts ["008/001-preflight" "008/002-regressions" "008/003-focused"
-                                    "008/004-verification" "008/005-native-bb" "008/006-native-jvm"
-                                    "008/007-verification"]}]
+                :lessons ["dogfood/attempts/008/008-review/lessons.md"
+                          "dogfood/attempts/008/009-regressions/lessons.md"
+                          "dogfood/attempts/008/010-focused/lessons.md"
+                          "dogfood/attempts/008/011-native-bb/lessons.md"
+                          "dogfood/attempts/008/013-verification/lessons.md"]
+                :previous-attempts ["008/008-review" "008/009-regressions" "008/010-focused"
+                                    "008/011-native-bb" "008/012-native-jvm" "008/013-verification"]}]
     (assert (not (.exists (io/file config-output))))
     (dogfood.integrate-pr/save! config-output config)
     (dogfood.review-pr/prepare! config-output input-output)))

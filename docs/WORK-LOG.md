@@ -4655,3 +4655,11 @@ original archive/ID/excerpt, unchanged candidate/native content and exact termin
 history. Recallv1 is archived unchanged; v2 captures these verified repair patterns.
 Fresh full013 and independent014 are required; earlier approvals/greens cannot
 admit this changed source. #8 remains open for its bounded compression follow-up.
+
+Fresh013 on committed8fe8bde passed774tests/13968assertions each in BB/JVM,
+zero failures/errors, plus both examples. All commands again used task/process!
+with untruncated EOF/completed cleanup, unchanged source hashes and exact terminal
+history publication. Recallv2/processv4/contextv2 and010/011 lessons were selected.
+PR19 remains draft awaiting independent014 on this actual repaired source. The
+first008 changes-requested result and all failures/raw evidence remain preserved;
+no prior provider completion or earlier green suite implies current acceptance.

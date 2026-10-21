@@ -11,6 +11,6 @@ not silently change. No provider verdict was treated as acceptance/integration.
 A load-only follow-up test draft had extra closing parentheses before009; its
 exact draft is retained under008/raw. A source bracket typo was corrected before
 010. These are caller editing/preflight errors, separate from actual regressions.
-The metadata-only observer helper also had a discarded unmatched-close typo; it
+The metadata-only observer helper also had a discarded unmatched-delimiter typo; it
 read no events and changed no files. Review's original manifest/raw events/prompt,
 JSON result, config and builder remain retained.

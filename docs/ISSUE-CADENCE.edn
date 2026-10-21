@@ -76,7 +76,7 @@
   :lessons-from-verified-usage true,
   :provider-success-is-not-acceptance true},
  :active-item {:issue 8 :branch "native-session-recall" :slice :plain-jsonl
-               :phase :independent-review :verification "008/007-verification" :remaining [:optional-bounded-decompression]},
+               :phase :independent-review :verification "008/013-verification" :pull-request 19 :remaining [:optional-bounded-decompression]},
  :next-item {:issue 8 :branch "native-session-recall" :phase :in-progress},
  :completion
  "Pause this heartbeat after the finite queue is complete; report the verified result."}
