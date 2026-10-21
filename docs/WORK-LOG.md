@@ -4591,3 +4591,107 @@ test, example or dependency source changed after015. Both-runtime evidence check
 pass90attempt pins/18skill definitions/90journals; all16issue7 attempts remain.
 Next: fresh remote main/head/reviews/checks/full-source gates, merge18, verify
 actual parents/whole tree and #7 closure, then queue #8 without starting it here.
+
+PR #18 merged as `4e3d8960579104a4a0c898de8820632dc36d5257` at 14:27:51Z;
+issue #7 closed. Fresh fetch verified parents `44c86d1`/`0a781b2` and the entire
+merged tree equals admitted `0a781b2`. All 173 protected source/test/example/config
+paths, blobs and modes match actual tested `a02561c`. No hosted checks reported.
+All three app snapshot refs remain unchanged; no old checkout/runtime, malformed
+ref or paused/exhausted trial was modified. All 16 attempts remain; both-runtime
+evidence validation passed 90 attempt pins, 18 skill files and 90 journals.
+
+The integration checkout advanced main to that merge, then seeded the owned
+native-session-recall branch with only post-merge docs/receipts. #8 is queued,
+not implemented here. Remaining finite queue: #8, #11, #9; #10 remains the method.
+New attempts explicitly select current integrated driver/source and prior lessons;
+do not replay accepted process attempts or reopen the parked application scope.
+
+#8 began from verified main4e3d896 on native-session-recall. Caller implemented
+plain JSONL recall directly, adapting Babagent's provider projections while
+removing implicit homes, cache writes and rg/zstd launch. The bounded first slice
+adds passive explicit directory/file roots, native metadata/lineage, exact lookup,
+item-based transcript windows and literal search with source coordinates. Partial
+scan/error/change diagnostics stay visible; compressed files are unsupported with
+an explicit diagnostic. #8 stays open for optional bounded decompression later.
+
+001 retained both-runtime test-draft load failures before assertions. 002 ran
+14tests/85assertions each with six failures; repaired parent symlink reads,
+identity/conflict/content diagnostics, unobserved identity absence and Unicode
+clipping. Added byte-after-I/O-failure accounting and changing-file probes. 003
+passed16tests/96assertions on both runtimes, no failures/errors. Existing process
+and context guidance/prior lessons were explicitly pinned. New recall skillv1
+records verified focused patterns without changing earlier selected versions.
+
+Source committede55c558; new bounded_checks workflow supplies issue/goal as data
+and uses ordinary run/task/process/history. Full actual-source verification, a
+saved real selected-native recall proof and independent Claude review precede
+acceptance/integration. No provider implementation retry, Due/native collaboration
+worker, recursive delegation, archive write or old app/runtime change occurred.
+
+004 full suites passed768tests/13954assertions each, but both examples failed
+because the new example used a keyword run name. Acceptance withheld and attempt
+retained. Caller fixed the string name and tested the actual example. 005BB and
+006JVM then each queried one explicitly selected prior native Claude archive;
+1entry/1file/681914bytes/27records yielded the same observed ID and line6/item0.
+The excerpt independently matched the original JSON user-message string. Source,
+query and snippet hashes agree across runtimes; archive/candidate stayed unchanged.
+Only sanitized hashes/counts/booleans are public, full raw material local/ignored.
+
+Fresh007 on committed1e55895 passed769tests/13957assertions in BB/JVM, zero
+failures/errors, and both examples through task/process!, with untruncated capture
+and completed cleanup. Terminal history round-tripped and source hashes match.
+First plain-JSONL PR will remain explicitly partial for #8; independent current
+Claude review is next. No stronger native resumability/projection or compression
+claim is made. No Due run/A-B/model ranking, denied-worker retry or app mutation.
+
+008 independent Claude review requested five changes: hidden child exact-ID
+lookup, unsupported explicit file-root false emptiness, overlapping roots,
+expanded Unicode indices and silently changing lineage. Caller reproduced nine
+failures in22tests/109assertions per runtime (009), then repaired all five.
+010 passed22tests/110assertions each. Retained the failed follow-up test draft;
+load-only caller parentheses/bracket typos are separate from actual regressions.
+Native proofs011BB/012JVM on committed0f3c58b again verified the same selected
+original archive/ID/excerpt, unchanged candidate/native content and exact terminal
+history. Recallv1 is archived unchanged; v2 captures these verified repair patterns.
+Fresh full013 and independent014 are required; earlier approvals/greens cannot
+admit this changed source. #8 remains open for its bounded compression follow-up.
+
+Fresh013 on committed8fe8bde passed774tests/13968assertions each in BB/JVM,
+zero failures/errors, plus both examples. All commands again used task/process!
+with untruncated EOF/completed cleanup, unchanged source hashes and exact terminal
+history publication. Recallv2/processv4/contextv2 and010/011 lessons were selected.
+PR19 remains draft awaiting independent014 on this actual repaired source. The
+first008 changes-requested result and all failures/raw evidence remain preserved;
+no prior provider completion or earlier green suite implies current acceptance.
+
+014 requested changes for contextual Greek case conversion plus two lows. Caller
+reproduced the Greek substring/sigma misses and missing-provider-root exact lookup
+in015:25tests/114assertions, three failures/zero errors each. The alleged NUL bug
+is disproved: existing t/text! rejects NUL before native Path construction; its
+new pre-repair test passes both runtimes. Retain the review and that disposition.
+Caller implemented per-code-point simple Unicode upper-then-lower folding, keeps
+source-index mapping and rejects exact lookup without selected provider coverage.
+016 passed25tests/114assertions per runtime. Fresh017BB/018JVM on18c68cf again
+matched the original selected native archive/ID/excerpt. Recallv2 is archived;
+v3 records the verified context-free pattern and independent finding validation.
+Continue this same PR beyond its target checkpoint through full019/final020;
+no new issue, arbitrary worker deadline or automatic provider/mutation retry.
+
+Fresh019 on committed69c240e passed777tests/13972assertions in both runtimes,
+zero failures/errors, plus both examples through task/process!, with unchanged
+source, untruncated EOF, completed cleanup and exact terminal history. Native
+017/018 correspond to this protected tree and original evidence. Processv4,
+contextv2/recallv3 and explicit016/017 lessons are pinned. Final020 independently
+reviews the current documented simple-fold contract; no earlier green or review
+verdict admits this changed candidate. Continue same PR, #8 remains partial.
+
+020 Claude approved the actual019 source. Caller accepted179 protected files
+with an explicit actual-test69c240e path/blob/mode binding; no library/test/example/
+dependency changes followed019. Three lows remain explicitly accepted limits for
+this first slice: absolute-path Claude sidecar classification under unrelated
+subagents ancestors, nested non-text diagnostic gaps and an unforced fold-width
+fallback branch. RECALL.md documents applicable layout/projection limits; #8 stays
+open and its next slice retains all three plus optional bounded decompression.
+No assertion that these were repaired/tested is made. All20attempts remain, and
+both-runtime evidence checks pass110attempt pins/21skill definitions/110journals.
+Next fresh remote/head/review/check/source gates precede PR19 integration.

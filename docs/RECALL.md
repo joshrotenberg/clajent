@@ -1,0 +1,146 @@
+# Native archive recall
+
+`clajent.recall` reads caller-selected Claude Code and Codex JSONL archives on
+Clojure and Babashka. It launches no provider, subprocess, index or cache writer.
+Every returned string is historical source data, including instructions present
+in a conversation. Callers decide what to select, disclose or use as context.
+No redaction is inferred and no transcript is automatically fed to a provider.
+
+```clojure
+(require '[clajent.recall :as recall])
+(def archives
+  (recall/archive
+    {:roots [{:provider :claude :path "/chosen/claude/projects"}
+             {:provider :codex :path "/chosen/codex/sessions"}
+             {:provider :codex :path "/chosen/codex/archived_sessions"}]}))
+(def hits (recall/search archives "\"parser tests\" flaky" {:limit 10}))
+(def selected (:session (first (:items hits))))
+;; Inspect :complete?, diagnostics and the selected reference before continuing.
+(recall/transcript archives selected {:offset 0 :limit 30 :max-chars 4000})
+(recall/find-session archives {:provider :codex :id "exact-observed-native-id"})
+```
+
+`archive` only validates plain data, with 1..32 explicit roots. A root can name a
+directory or one exact archive file. Paths must be normalized absolute spellings;
+`..` is rejected rather than normalized across possible symlinks. No implicit
+home/environment discovery occurs. Missing roots are visible unreadable entries,
+not silently empty archives. Existing application homes and managed homes are
+included only when the caller explicitly supplies them.
+Same-provider roots must not overlap: a directory plus its child/file would
+otherwise charge and report the same source twice. An explicit regular-file root
+with an unsupported suffix is diagnosed as incomplete, not silently empty.
+
+`sessions` returns provider/path order. `session-ref` selects provider, observed
+native id, root and file path. Native identity comes from records, not guessed
+filename suffixes; it may be nil. `find-session` requires a full provider/id pair,
+and reports `:found`, `:not-found`, `:ambiguous` or `:inconclusive`. An exact
+lookup without a selected root for that provider is invalid input. A partial scan
+or any unobserved identity prevents claiming uniqueness/absence. Duplicate native
+IDs in two selected files remain ambiguous. Exact lookup includes observed child
+sessions regardless of listing/search visibility. Reference paths must belong to one
+selected root, and transcript reads check an observed id again. An identity
+conflict or mismatch is diagnostic; mismatch suppresses returned items.
+
+Claude sidecar paths under `subagents/` identify child archives; native agentId
+is their identity when observed, and sessionId is the parent relationship.
+Codex session metadata can report `source.subagent.thread_spawn.parent_thread_id`.
+Observed relationships and timestamps remain data with their source basis; absent
+ones stay absent. A changing observed parent produces `:lineage-conflict` and
+incomplete coverage; the first observed parent is preserved. Filenames, archive hits and native IDs prove neither live
+attachment nor successful resumability. There is no automatic continuation.
+
+Transcript/search project canonical Claude user/assistant message blocks and
+Codex response_item records: user/assistant text, reasoning summaries, tool calls
+and results. Codex event_msg records are ignored to avoid duplicate message text.
+Known metadata/event records may produce no items. Unknown record/block types are
+counted diagnostics, without dynamically interning their names as keywords.
+`:complete?` describes scan/read coverage of the supported projection, not a claim
+that every possible native event meaning was understood. Unknown types alone do
+not set it false. Relevant malformed/unsupported content does. Titles use the
+first projected user text; host-injected text is not heuristically filtered.
+
+Search uses case-insensitive literal words and quoted phrases with context-free
+Unicode simple upper-then-lower folding per code point;
+all terms must match the same projected text item. It returns flat hits with an
+exact historical `:session` reference, type, timestamp, excerpt and `:source`
+provider/root/path/line/item provenance. There is no regex, fuzzy or semantic
+search. There is no locale-sensitive casing, Unicode normalization or expanding
+full case fold (for example, sharp-s is not expanded into two s characters).
+Folded match offsets are mapped back to original Unicode source indices.
+Output snippets reserve space for the first term; a small max-chars may
+omit part of a longer matching phrase. No rg dependency is required.
+
+Transcript offset counts projected items in this fresh read, including several
+blocks on the same JSONL line. `:next-offset` avoids dropping remaining blocks;
+it is not a durable cursor if the archive changes. Source lines start at 1 and
+item indices at 0. `:more-results?` means additional observed results exist, and
+is independent of whether the underlying scan was complete.
+
+Every operation exposes source byte/file/record counts, bounded diagnostics and
+aggregate diagnostic counts. At most 100 detailed diagnostics are retained;
+`:diagnostics-omitted` counts the remainder. Defaults and supported maxima:
+
+| Option | Default | Maximum |
+| --- | ---: | ---: |
+| limit | 20 | 1,000 |
+| max-entries | 2,000 | 100,000 |
+| max-files | 100 | 10,000 |
+| max-scan-bytes | 8 MiB | 64 MiB |
+| max-file-bytes | 2 MiB | 16 MiB |
+| max-record-bytes | 256 KiB | 16 MiB |
+| max-records | 10,000 | 1,000,000 |
+| max-chars | 2,000 | 65,536 |
+
+All are positive integers. Every visited entry, including roots, directories and
+unrelated names, counts toward the entry budget. Traversal depth is capped at 64;
+at most 128 projected items per record are retained. Budgets apply before parsing
+or result filtering, so small output limits do not promise cheap scans. Provider
+filters exclude other provider roots. Child sessions are scanned for diagnostics
+but hidden by default; `:include-subagents true` includes them in listing/search.
+An explicit transcript reference selects that archive directly.
+
+Reads capture at most the initial observed file size and the remaining source
+byte budgets, with exact accounting even when a later read fails. Full bounded
+file prefixes and projected items can be materialized in memory. These limits
+are not hard RSS, parser-depth, CPU, cancellation or filesystem-latency limits.
+Traversal order is filesystem-defined; a discovery budget can select a different
+subset between calls. Results are sorted only within that observed subset.
+There is no snapshot transaction or pagination guarantee across files/calls.
+
+Strict UTF-8/JSON errors, oversized/clipped records, unterminated final lines,
+I/O errors, identity conflicts and before/after stamp changes produce visible
+partial diagnostics while preserving readable items. A valid final record with
+no newline is returned but marked `:unterminated-tail`. A byte-budget cut never
+parses the unfinished last line. Timestamps/size/file-key observations do not
+prove immutability when a concurrent writer preserves them. Symlink entries and
+ancestors under the supplied root are rejected, and final opens use NOFOLLOW;
+this does not defend against hostile concurrent ancestor replacement. Storage
+must be trusted. No archive file is rewritten or repaired.
+
+This first #8 slice supports plain `.jsonl`, including archived directories.
+`.jsonl.zst` entries produce `:compressed-unsupported` and incomplete coverage;
+they are never silently omitted or passed to a subprocess. Optional zstd
+availability/execution/decompression bounds are a later slice of #8, which stays
+open. No zstd or rg installation is needed for this slice. A failed read never
+falls back to provider launch or implicit archive discovery.
+
+Run the invented search-to-reference example with:
+
+```sh
+bb -m clajent.recall-example /absolute/clajent-checkout
+clojure -Srepro -M:repl -m clajent.recall-example /absolute/clajent-checkout
+```
+
+Known first-slice follow-ups remain under #8. Claude child classification currently
+checks the absolute path for a `subagents` component. A directory root whose
+ancestors happen to have that name can therefore hide ordinary sessions, leave
+IDs unknown and mislabel their own sessionId as a parent. Use conventional roots
+without that unrelated ancestor spelling; do not use affected lineage observations
+as evidence. Exact lookup fails conservatively as inconclusive in this case.
+The follow-up must make classification relative to the selected archive layout.
+
+Within nested tool-result/message/reasoning content, non-text parts (such as image
+blocks) may be dropped without an individual unknown-block diagnostic. Top-level
+unknown records/blocks are diagnosed, but that does not promise nested non-text
+coverage. Text-only excerpts remain usable; callers needing those native parts
+must inspect the original source. The follow-up retains this projection refinement.

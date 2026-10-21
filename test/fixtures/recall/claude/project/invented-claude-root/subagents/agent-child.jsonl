@@ -1,0 +1,1 @@
+{"type": "user", "sessionId": "invented-claude-root", "agentId": "invented-claude-child", "isSidechain": true, "message": {"content": "Inspect parser edge cases."}}

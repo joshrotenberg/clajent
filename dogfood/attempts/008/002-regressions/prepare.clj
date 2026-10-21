@@ -1,0 +1,25 @@
+(ns dogfood.prepare-recall-checks
+  "Prepare explicit issue8 process-owned check inputs; passive on load."
+  (:require [clojure.java.io :as io] [clojure.string :as str] [clajent.git :as git]))
+(load-file "dogfood/workflows/integrate_pr.clj")
+(defn -main [attempt output kind]
+  (let [target (.getCanonicalPath (io/file ".")) id (str/replace attempt "/" "-")
+        expr "(require 'clajent.recall-test) (let [r (clojure.test/run-tests 'clajent.recall-test)] (shutdown-agents) (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))"
+        focused [{:key :bb-focused :argv ["bb" "-e" expr]}
+                 {:key :jvm-focused :argv ["clojure" "-Srepro" "-Sdeps" "{:paths [\"src\" \"test\" \"examples\"]}" "-M" "-e" expr]}]
+        full [{:key :bb-suite :argv ["bb" (str "-Dclajent.test.command-id=" id "-bb") "test"]
+               :expect-runtime :bb :command-id (str id "-bb")}
+              {:key :jvm-suite :argv ["clojure" "-Srepro" (str "-J-Dclajent.test.command-id=" id "-jvm") "-M:test"]
+               :expect-runtime :jvm :command-id (str id "-jvm")}
+              {:key :bb-example :argv ["bb" "-m" "clajent.recall-example" target]}
+              {:key :jvm-example :argv ["clojure" "-Srepro" "-M:repl" "-m" "clajent.recall-example" target]}]
+        input {:issue 8 :id id :attempt-dir (str target "/dogfood/attempts/" attempt)
+               :goal "Verify bounded plain native recall through owned Clajent process/task checks"
+               :base (git/resolve-commit target "origin/main")
+               :previous-attempts ["008/001-preflight" "007/015-verification" "007/016-review"]
+               :skill-paths ["dogfood/skills/clajent/proc.edn" "dogfood/skills/clajent/context.edn"]
+               :lessons ["dogfood/attempts/007/014-regressions/lessons.md" "dogfood/attempts/007/015-verification/lessons.md"]
+               :commands (case kind "focused" focused "full" full)}]
+    (assert (not (.exists (io/file output))))
+    (dogfood.integrate-pr/save! output input)
+    (prn {:prepared output})))

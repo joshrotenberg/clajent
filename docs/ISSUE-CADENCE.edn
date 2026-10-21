@@ -7,8 +7,7 @@
   "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work",
   :revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"},
  :queue
- [{:kind :issue, :number 7, :scope "Bounded process tools"}
-  {:kind :issue, :number 8, :scope "Native recall/search"}
+ [{:kind :issue, :number 8, :scope "Native recall/search"}
   {:kind :issue,
    :number 11,
    :scope "Explicit namespace skills runtime"}
@@ -37,7 +36,12 @@
    :number 6,
    :pull-request 17,
    :merge "44c86d1274423ffdf6f8c5ff7d8a25600bdc9342",
-   :evidence "dogfood/attempts/006/integration.edn"}],
+   :evidence "dogfood/attempts/006/integration.edn"}
+  {:kind :issue,
+   :number 7,
+   :pull-request 18,
+   :merge "4e3d8960579104a4a0c898de8820632dc36d5257",
+   :evidence "dogfood/attempts/007/integration.edn"}],
  :automation-id "clajent-45-minute-issue-cadence",
  :active-driver
  {:checkout
@@ -57,11 +61,11 @@
   :apps-out-of-main true,
   :carry-unfinished-forward true},
  :latest-review
- {:pull-request 18,
-  :tested-commit "a02561ccd52d71947469504b42a42dcaa567e315",
-  :verification "007/015-verification",
-  :acceptance "007/016-review",
-  :next-after-merge {:issue 8}},
+ {:pull-request 19,
+  :tested-commit "69c240eec50add52346d76fc5342d61de128669a",
+  :verification "008/019-verification",
+  :acceptance "008/020-review",
+  :next-after-merge {:issue 8 :scope :bounded-decompression-and-retained-lows}},
  :minutes 45,
  :thread-id "01a15a0c-7cb2-7650-9a7c-25ab18707dfa",
  :dogfooding
@@ -71,9 +75,9 @@
   :pin-source-skills-rendered-context true,
   :lessons-from-verified-usage true,
   :provider-success-is-not-acceptance true},
- :active-item {:issue 7 :pull-request 18 :branch "bounded-process-tools"
-               :phase :final-admission :verification "007/015-verification"
-               :review "007/016-review"},
- :next-item {:issue 8 :phase :queued},
+ :active-item {:issue 8 :branch "native-session-recall" :slice :plain-jsonl
+               :phase :final-admission :verification "008/019-verification" :review "008/020-review" :pull-request 19 :remaining [:optional-bounded-decompression :claude-root-relative-classification
+                           :nested-nontext-projection :fold-fallback-coverage]},
+ :next-item {:issue 8 :branch "native-session-recall" :phase :in-progress},
  :completion
  "Pause this heartbeat after the finite queue is complete; report the verified result."}
