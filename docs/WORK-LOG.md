@@ -4230,3 +4230,10 @@ and original v1 bytes, and confirms the skills runtime remains planned. A premat
 preparation was rejected before model launch; final settled evidence is retained.
 No runtime source/test/example/dependency change from accepted main74ad17f.
 Final review pending; continue immediately to #13/#14 after admission and merge.
+
+Final review 012/006 approved. Caller clarified provenance semantics and improved
+archive verification without changing skillv3 or production source. Fresh007 checks
+passed both runtimes on committed425bcdb, including current/archived byte identities
+and tracked workflow sources. Evidence checker is run only after attempts settle.
+All seven attempts retained; final merge gates bind source to current accepted
+main and reviewed docs to the pushed head. Continue #13 immediately after merge.
