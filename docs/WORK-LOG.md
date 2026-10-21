@@ -4745,3 +4745,10 @@ prefix budget diagnosed, original/full trial archives/candidate unchanged, exact
 terminal history.023 failure is retained; no earlier green hid the nativeflagbug.
 Recallv3 is archived unchanged; v4 records these verified usage/repair lessons.
 Next fresh full027 and independent028 precede source/remote admission for #8.
+
+Fresh027 on committedc18ee88 passed791tests/14046assertions each in BB/JVM,
+zero failures/errors, and both examples through task/process!, with unchanged
+protected source, untruncated EOF/completed cleanup, runtime identity and exact
+terminal history. Recallv4/procv4/contextv2 and024/025 lessons are pinned. New
+completion PR and independent028 on this actual tree are next; #8 stays open
+until final source/remote gates and merge. Earlier failed023 remains retained.
