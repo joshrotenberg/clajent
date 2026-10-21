@@ -6,7 +6,7 @@
   (let [root (str checkout "/test/fixtures/recall")
         config (recall/archive {:roots [{:provider :claude :path (str root "/claude")}
                                         {:provider :codex :path (str root "/codex")}]})]
-    (run/run! {:name :recall-example}
+    (run/run! {:name "recall-example"}
       (fn [ctx]
         (let [hits (task/run! ctx {:key :search}
                      (fn [_] (recall/search config "\"parser tests\"" {:limit 4 :max-scan-bytes 16384})))

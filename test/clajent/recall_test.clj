@@ -1,5 +1,6 @@
 (ns clajent.recall-test
-  (:require [clajent.recall :as recall] [clajent.tools-test-support :refer [with-directory write! error-data]]
+  (:require [clajent.recall :as recall] [clajent.recall-example :as example]
+            [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json] [clojure.java.io :as io] [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
   (:import [java.nio.file Files] [java.nio.file.attribute FileAttribute]))
@@ -29,6 +30,12 @@
   root)
 (defn reference [config provider id]
   (recall/session-ref (first (:items (recall/find-session config {:provider provider :id id})))) )
+
+(deftest executable-search-to-reference-example
+  (let [result (example/demo (.getCanonicalPath (io/file ".")))]
+    (is (= :completed (:status result)))
+    (is (= :history-read (get-in result [:value :acceptance])))
+    (is (false? (get-in result [:value :provider-started?])))))
 
 (deftest passive-config-and-invalid-input
   (with-directory
