@@ -4663,3 +4663,16 @@ history publication. Recallv2/processv4/contextv2 and010/011 lessons were select
 PR19 remains draft awaiting independent014 on this actual repaired source. The
 first008 changes-requested result and all failures/raw evidence remain preserved;
 no prior provider completion or earlier green suite implies current acceptance.
+
+014 requested changes for contextual Greek case conversion plus two lows. Caller
+reproduced the Greek substring/sigma misses and missing-provider-root exact lookup
+in015:25tests/114assertions, three failures/zero errors each. The alleged NUL bug
+is disproved: existing t/text! rejects NUL before native Path construction; its
+new pre-repair test passes both runtimes. Retain the review and that disposition.
+Caller implemented per-code-point simple Unicode upper-then-lower folding, keeps
+source-index mapping and rejects exact lookup without selected provider coverage.
+016 passed25tests/114assertions per runtime. Fresh017BB/018JVM on18c68cf again
+matched the original selected native archive/ID/excerpt. Recallv2 is archived;
+v3 records the verified context-free pattern and independent finding validation.
+Continue this same PR beyond its target checkpoint through full019/final020;
+no new issue, arbitrary worker deadline or automatic provider/mutation retry.
