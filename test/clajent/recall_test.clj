@@ -285,3 +285,21 @@
           (is (false? (:complete? result)))
           (is (= 2 (get-in result [:diagnostic-counts :lineage-conflict])))
           (is (= ["first" "first"] (mapv #(get-in % [:parent :id]) (:items result)))))))))
+
+(deftest literal-search-folds-greek-sigma-without-word-context
+  (with-directory
+    (fn [root]
+      (put! root "a.jsonl" [(claude "a" "ΟΔΟΣΑ") (claude "a" "ΟΣ")])
+      (let [config {:roots [{:provider :claude :path root}]}]
+        (is (= 1 (count (:items (recall/search config "ΟΔΟΣ")))))
+        (is (= 2 (count (:items (recall/search config "Σ")))))))))
+
+(deftest exact-lookup-requires-explicit-provider-coverage
+  (with-directory
+    (fn [root]
+      (let [config {:roots [{:provider :claude :path root}]}]
+        (is (= :invalid-input (:kind (error-data #(recall/find-session config {:provider :codex :id "a"})))))))))
+
+(deftest nul-paths-are-rejected-before-constructing-a-native-path
+  (is (= :invalid-input
+         (:kind (error-data #(recall/archive {:roots [{:provider :claude :path "/invented/\u0000bad"}]}))))))

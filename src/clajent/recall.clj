@@ -9,10 +9,10 @@
            [java.nio ByteBuffer]
            [java.nio.charset StandardCharsets CodingErrorAction]
            [java.nio.file Files LinkOption OpenOption StandardOpenOption]
-           [java.nio.file.attribute BasicFileAttributes]
-           [java.util Locale]))
+           [java.nio.file.attribute BasicFileAttributes]))
 
 (defn- absolute! [value key]
+  ;; text! rejects NUL before File/Path construction.
   (t/text! value key)
   (let [path (.toPath (io/file value))]
     (when-not (and (.isAbsolute path) (= path (.normalize path))
@@ -57,7 +57,16 @@
     (when-not (boolean? (:include-subagents result))
       (t/invalid! "include-subagents must be boolean" {}))
     result))
-(defn- lower [^String value] (.toLowerCase value Locale/ROOT))
+(defn- fold [^String value]
+  ;; Context-free Unicode simple case folding: a term must fold identically
+  ;; alone and as a substring (whole-string lowercasing breaks final sigma).
+  (let [out (StringBuilder.)]
+    (loop [offset 0]
+      (if (= offset (.length value)) (str out)
+        (let [point (.codePointAt value offset)
+              folded (Character/toLowerCase (int (Character/toUpperCase (int point))))]
+          (.appendCodePoint out (int folded))
+          (recur (+ offset (Character/charCount (int point)))))))))
 (defn- end-boundary [^String value n]
   (let [end (min n (count value))]
     (if (and (pos? end) (< end (count value)) (Character/isHighSurrogate (.charAt value (dec end)))
@@ -295,6 +304,8 @@
    (t/options! identity #{:provider :id}) (t/text! (:id identity) :id)
    (when-not (#{:claude :codex} (:provider identity)) (t/invalid! "Invalid identity provider" {}))
    (let [config (archive config) opts (options! options #{}) state (state)
+         _ (when-not (some #(= (:provider identity) (:provider %)) (:roots config))
+             (t/invalid! "Exact lookup requires a selected root for its provider" {:argument :provider}))
          _ (when (and (:provider opts) (not= (:provider identity) (:provider opts)))
              (t/invalid! "Conflicting provider filter" {}))
          records (collect config (assoc opts :provider (:provider identity)) state)
@@ -328,16 +339,15 @@
   [query]
   (t/text! query :query)
   (when (> (count query) 4096) (t/invalid! "Query exceeds 4096 characters" {}))
-  (vec (keep (fn [[_ phrase word]] (let [s (or phrase word)] (when-not (str/blank? s) (lower s))))
+  (vec (keep (fn [[_ phrase word]] (let [s (or phrase word)] (when-not (str/blank? s) (fold s))))
              (re-seq #"\"([^\"]+)\"|([^\s\"]+)" query))))
 (defn- original-index [^String original ^String folded index]
-  ;; ROOT lowercasing can expand a character (e.g. U+0130). Locate the original
-  ;; prefix boundary; folded offsets cannot be used directly as source offsets.
+  ;; Keep source-coordinate mapping if a simple fold changes UTF-16 width.
   (if (= (count original) (count folded)) index
     (loop [lo 0 hi (count original)]
       (if (= lo hi) lo
         (let [mid (quot (+ lo hi 1) 2)]
-          (if (<= (count (lower (.substring original 0 mid))) index)
+          (if (<= (count (fold (.substring original 0 mid))) index)
             (recur mid hi) (recur lo (dec mid))))))))
 (defn search
   "Find projected items containing all literal terms in the same text item.
@@ -348,7 +358,7 @@
          _ (when (empty? terms) (t/invalid! "Expected at least one query term" {}))
          state (state) records (collect config opts state)
          hits (for [{:keys [session items]} records :when (visible? opts session)
-                    item items :let [folded (when (string? (:text item)) (lower (:text item)))]
+                    item items :let [folded (when (string? (:text item)) (fold (:text item)))]
                     :when (and folded (every? #(str/includes? folded %) terms))]
                 (let [s (:text item) at (original-index s folded (str/index-of folded (first terms)))
                       before (min 80 (max 0 (- (:max-chars opts) (count (first terms)))))

@@ -33,7 +33,8 @@ with an unsupported suffix is diagnosed as incomplete, not silently empty.
 `sessions` returns provider/path order. `session-ref` selects provider, observed
 native id, root and file path. Native identity comes from records, not guessed
 filename suffixes; it may be nil. `find-session` requires a full provider/id pair,
-and reports `:found`, `:not-found`, `:ambiguous` or `:inconclusive`. A partial scan
+and reports `:found`, `:not-found`, `:ambiguous` or `:inconclusive`. An exact
+lookup without a selected root for that provider is invalid input. A partial scan
 or any unobserved identity prevents claiming uniqueness/absence. Duplicate native
 IDs in two selected files remain ambiguous. Exact lookup includes observed child
 sessions regardless of listing/search visibility. Reference paths must belong to one
@@ -58,11 +59,14 @@ that every possible native event meaning was understood. Unknown types alone do
 not set it false. Relevant malformed/unsupported content does. Titles use the
 first projected user text; host-injected text is not heuristically filtered.
 
-Search uses case-insensitive literal words and quoted phrases with Locale/ROOT;
+Search uses case-insensitive literal words and quoted phrases with context-free
+Unicode simple upper-then-lower folding per code point;
 all terms must match the same projected text item. It returns flat hits with an
 exact historical `:session` reference, type, timestamp, excerpt and `:source`
 provider/root/path/line/item provenance. There is no regex, fuzzy or semantic
-search. Folded match offsets are mapped back to original Unicode source indices.
+search. There is no locale-sensitive casing, Unicode normalization or expanding
+full case fold (for example, sharp-s is not expanded into two s characters).
+Folded match offsets are mapped back to original Unicode source indices.
 Output snippets reserve space for the first term; a small max-chars may
 omit part of a longer matching phrase. No rg dependency is required.
 
