@@ -4684,3 +4684,14 @@ source, untruncated EOF, completed cleanup and exact terminal history. Native
 contextv2/recallv3 and explicit016/017 lessons are pinned. Final020 independently
 reviews the current documented simple-fold contract; no earlier green or review
 verdict admits this changed candidate. Continue same PR, #8 remains partial.
+
+020 Claude approved the actual019 source. Caller accepted179 protected files
+with an explicit actual-test69c240e path/blob/mode binding; no library/test/example/
+dependency changes followed019. Three lows remain explicitly accepted limits for
+this first slice: absolute-path Claude sidecar classification under unrelated
+subagents ancestors, nested non-text diagnostic gaps and an unforced fold-width
+fallback branch. RECALL.md documents applicable layout/projection limits; #8 stays
+open and its next slice retains all three plus optional bounded decompression.
+No assertion that these were repaired/tested is made. All20attempts remain, and
+both-runtime evidence checks pass110attempt pins/21skill definitions/110journals.
+Next fresh remote/head/review/check/source gates precede PR19 integration.

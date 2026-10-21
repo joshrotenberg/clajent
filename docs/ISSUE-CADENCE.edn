@@ -61,11 +61,11 @@
   :apps-out-of-main true,
   :carry-unfinished-forward true},
  :latest-review
- {:pull-request 18,
-  :tested-commit "a02561ccd52d71947469504b42a42dcaa567e315",
-  :verification "007/015-verification",
-  :acceptance "007/016-review",
-  :next-after-merge {:issue 8}},
+ {:pull-request 19,
+  :tested-commit "69c240eec50add52346d76fc5342d61de128669a",
+  :verification "008/019-verification",
+  :acceptance "008/020-review",
+  :next-after-merge {:issue 8 :scope :bounded-decompression-and-retained-lows}},
  :minutes 45,
  :thread-id "01a15a0c-7cb2-7650-9a7c-25ab18707dfa",
  :dogfooding
@@ -76,7 +76,8 @@
   :lessons-from-verified-usage true,
   :provider-success-is-not-acceptance true},
  :active-item {:issue 8 :branch "native-session-recall" :slice :plain-jsonl
-               :phase :independent-review :verification "008/019-verification" :pull-request 19 :remaining [:optional-bounded-decompression]},
+               :phase :final-admission :verification "008/019-verification" :review "008/020-review" :pull-request 19 :remaining [:optional-bounded-decompression :claude-root-relative-classification
+                           :nested-nontext-projection :fold-fallback-coverage]},
  :next-item {:issue 8 :branch "native-session-recall" :phase :in-progress},
  :completion
  "Pause this heartbeat after the finite queue is complete; report the verified result."}

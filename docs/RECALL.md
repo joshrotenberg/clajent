@@ -130,3 +130,17 @@ Run the invented search-to-reference example with:
 bb -m clajent.recall-example /absolute/clajent-checkout
 clojure -Srepro -M:repl -m clajent.recall-example /absolute/clajent-checkout
 ```
+
+Known first-slice follow-ups remain under #8. Claude child classification currently
+checks the absolute path for a `subagents` component. A directory root whose
+ancestors happen to have that name can therefore hide ordinary sessions, leave
+IDs unknown and mislabel their own sessionId as a parent. Use conventional roots
+without that unrelated ancestor spelling; do not use affected lineage observations
+as evidence. Exact lookup fails conservatively as inconclusive in this case.
+The follow-up must make classification relative to the selected archive layout.
+
+Within nested tool-result/message/reasoning content, non-text parts (such as image
+blocks) may be dropped without an individual unknown-block diagnostic. Top-level
+unknown records/blocks are diagnosed, but that does not promise nested non-text
+coverage. Text-only excerpts remain usable; callers needing those native parts
+must inspect the original source. The follow-up retains this projection refinement.
