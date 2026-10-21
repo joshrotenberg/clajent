@@ -4752,3 +4752,16 @@ protected source, untruncated EOF/completed cleanup, runtime identity and exact
 terminal history. Recallv4/procv4/contextv2 and024/025 lessons are pinned. New
 completion PR and independent028 on this actual tree are next; #8 stays open
 until final source/remote gates and merge. Earlier failed023 remains retained.
+
+028 independent Claude review requested changes: inline child records could
+silently reclassify root content, and the memory maximum was unsupported; four
+other lows covered capture limits, tied labels, empty items and missing tests.
+Caller native diagnosis disproved4095as sufficient (2049/4095parameter errors,
+4096overflow); select verified practical1024MiB cap.029/029a retain caller draft
+syntax/escaped-Unicode errors separately;029b reproduced11failures/zero errors
+in46tests/216assertions each.030 passed46tests/216assertions each after repairs.
+Root content survives mixed child records with incomplete skip diagnostics;
+unknown-only parts add no offsets, tie labels prefer file caps, custom argv and
+unknown/throw cleanup paths are covered. UTF8 loss still visibly discards the
+entire capture, now documented/tested even after a valid prior line. Fresh native
+proofs/full suites and independent re-review are required; PR20 remains draft.

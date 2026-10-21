@@ -201,3 +201,97 @@
         (is (= 1 (count (:items result))))
         (is (false? (:complete? result)))
         (is (= 1 (get-in result [:diagnostic-counts :archive-changed])))))))
+
+(deftest mixed-inline-claude-sidechain-keeps-root-visible-and-does-not-rewrite-identity
+  (with-directory
+    (fn [root]
+      (let [file (fixture/put! root "mixed.jsonl"
+                   [(fixture/claude "root" "root work")
+                    (assoc (fixture/claude "root" "child work") "isSidechain" true "agentId" "child")])
+            config (archive :claude file) listed (recall/sessions config)
+            found (recall/find-session config {:provider :claude :id "root"})
+            window (recall/transcript config {:provider :claude :root file :path file :id "root"})]
+        (is (= "root" (get-in listed [:items 0 :id])))
+        (is (false? (get-in listed [:items 0 :subagent?])))
+        (is (= 1 (get-in listed [:diagnostic-counts :mixed-sidechain-records])))
+        (is (false? (:complete? listed)))
+        (is (= :inconclusive (:state found)))
+        (is (= ["root work"] (mapv :text (:items window))))))))
+
+(deftest wholly-unknown-nested-content-counts-without-empty-transcript-items
+  (with-directory
+    (fn [root]
+      (let [file (fixture/put! root "image.jsonl"
+                   [{"type" "user" "sessionId" "a" "message" {"content"
+                     [{"type" "tool_result" "content" [{"type" "image"}]}]}}])
+            result (recall/transcript (archive :claude file) {:provider :claude :root file :path file :id "a"})]
+        (is (empty? (:items result)))
+        (is (= 1 (get-in result [:diagnostic-counts :unknown-record])))
+        (is (nil? (get-in result [:diagnostic-counts :unsupported-content])))
+        (is (:complete? result))))))
+
+(deftest equal-expanded-budgets-name-the-file-cap-consistently
+  (with-directory
+    (fn [root]
+      (let [tool (decoder! root)
+            file (compressed! root "a.jsonl.zst" {:text (fixture/jsonl [(fixture/claude "a" "known")]) :repeat 100})
+            result (recall/sessions (archive :claude file)
+                     (assoc (opts tool) :max-expanded-file-bytes 100 :max-expanded-bytes 100))]
+        (is (= 1 (get-in result [:diagnostic-counts :expanded-file-byte-budget])))
+        (is (nil? (get-in result [:diagnostic-counts :expanded-scan-byte-budget])))))))
+
+(deftest unknown-capture-accounting-keeps-the-reserved-budget
+  (with-directory
+    (fn [root]
+      (let [tool (decoder! root) selected (str root "/archives")
+            _ (compressed! selected "a.jsonl.zst" {:text "unused"})
+            _ (compressed! selected "b.jsonl.zst" {:text "unused"}) calls (atom 0)
+            result (with-redefs [proc/run! (fn [_] (swap! calls inc)
+                                           {:status :completed :process {:alive? false :exit-code 0}
+                                            :cleanup {:status :completed}
+                                            :stdout {:text "" :decode-loss? false :eof? true}})]
+                     (recall/sessions (archive :claude selected)
+                       (assoc (opts tool) :max-expanded-file-bytes 100 :max-expanded-bytes 100)))]
+        (is (= 1 @calls))
+        (is (= 100 (get-in result [:scanned :expanded-bytes])))
+        (is (get-in result [:scanned :expanded-accounting-unknown?]))
+        (is (= 1 (get-in result [:diagnostic-counts :decompression-accounting-unknown])))
+        (is (false? (:complete? result)))))))
+
+(deftest thrown-process-call-blocks-later-decompression-and-keeps-reservation
+  (with-directory
+    (fn [root]
+      (let [tool (decoder! root) selected (str root "/archives")
+            _ (compressed! selected "a.jsonl.zst" {:text "unused"})
+            _ (compressed! selected "b.jsonl.zst" {:text "unused"}) calls (atom 0)
+            result (with-redefs [proc/run! (fn [_] (swap! calls inc) (throw (ex-info "invented call failure" {})))]
+                     (recall/sessions (archive :claude selected)
+                       (assoc (opts tool) :max-expanded-file-bytes 100 :max-expanded-bytes 200)))]
+        (is (= 1 @calls))
+        (is (= 100 (get-in result [:scanned :expanded-bytes])))
+        (is (get-in result [:scanned :decompression-blocked?]))
+        (is (= 1 (get-in result [:diagnostic-counts :decompression-cleanup-blocked])))
+        (is (false? (:complete? result)))))))
+
+(deftest memory-limits-use-explicit-nondefault-units-and-reject-unsupported-maximum
+  (with-directory
+    (fn [root]
+      (let [tool (decoder! root)
+            file (compressed! root "a.jsonl.zst" {:text (fixture/jsonl [(fixture/claude "a" "known")]) :memory_mib 128})
+            config (archive :claude file)
+            found (recall/find-session config {:provider :claude :id "a"} (opts (assoc tool :memory-mib 128)))]
+        (is (= :found (:state found)))
+        (is (= :invalid-input (:kind (error-data #(recall/sessions config (opts (assoc tool :memory-mib 1025)))))))))))
+
+(deftest mid-character-expanded-prefix-cut-visibly-drops-the-entire-capture
+  (with-directory
+    (fn [root]
+      (let [tool (decoder! root) good (fixture/jsonl [(fixture/claude "a" "known")])
+            tail (str/replace (fixture/jsonl [(fixture/claude "a" "é suffix")]) "\\u00e9" "é")
+            limit (+ (alength (.getBytes good "UTF-8")) (str/index-of tail "é") 1)
+            file (compressed! root "a.jsonl.zst" {:text (str good tail)})
+            result (recall/search (archive :claude file) "known" (assoc (opts tool) :max-expanded-file-bytes limit))]
+        (is (empty? (:items result)))
+        (is (false? (:complete? result)))
+        (is (= 1 (get-in result [:diagnostic-counts :decompression-encoding-error])))
+        (is (= limit (get-in result [:scanned :expanded-bytes])))))))

@@ -46,7 +46,11 @@ Claude path components named `subagents` inside the selected root, or native
 agentId/isSidechain markers, identify child archives. Ancestors outside that root
 do not classify a child. Native markers also work for single-file roots and can
 refine an earlier conversation ID into a child identity. agentId identifies the
-child; the first observed sessionId remains its parent relationship.
+child; the first observed sessionId remains its parent relationship. Once a
+non-sidechain user/assistant record has yielded supported root content, a later
+inline child marker cannot rewrite that root identity or hide it. Such records
+are skipped with incomplete `:mixed-sidechain-records` diagnostics. This does
+not split a mixed archive into independently resumable conversations.
 Codex session metadata can report `source.subagent.thread_spawn.parent_thread_id`.
 Observed relationships and timestamps remain data with their source basis; absent
 ones stay absent. A changing observed parent produces `:lineage-conflict` and
@@ -60,7 +64,9 @@ Known metadata/event records may produce no items. Unknown record/block types ar
 counted diagnostics, including dropped nested non-text parts, without dynamically
 interning their names as keywords. Unknown nested blocks with usable text retain
 that text and a diagnostic; images/nested arrays without supported text are
-omitted with a count. Structured tool outputs serialized as JSON remain intact.
+omitted with a count. A vector with no usable text contributes no transcript
+item or offset; explicitly empty supported text remains an item. Structured tool
+outputs serialized as JSON remain intact.
 `:complete?` describes scan/read coverage of the supported projection, not a claim
 that every possible native event meaning was understood. Unknown types alone do
 not set it false. Relevant malformed/unsupported content does. Titles use the
@@ -145,7 +151,7 @@ The zstd option is passive data validation; no PATH/home lookup or availability
 probe occurs. Binary existence/permissions are observed by the actual execution.
 Omission or nil keeps compressed coverage disabled (`:compressed-unsupported`).
 The tool map accepts only binary, deadline-ms (default 5,000; supported 1..60,000)
-and memory-mib (default 64; supported 1..4,096). Each native command uses literal
+and memory-mib (default 64; supported 1..1,024). Each native command uses literal
 argv `binary -d -c -q -M<memory-mib>MiB -- archive-path`, with the archive's parent as
 cwd, closed stdin, stdout-prefix retention and at most 8,192 stderr bytes. There
 is no shell, output file, archive rewrite/removal, temporary file or cache write.
@@ -176,11 +182,13 @@ deadlines, nonzero exits and uncertain cleanup produce incomplete diagnostics.
 Any uncertain cleanup/liveness blocks further decompression in that operation
 (`:decompression-blocked?`); there is no automatic retry or PID-based repair.
 A failed decoder may leave usable complete JSONL lines, which remain partial
-historical evidence. Output truncation diagnoses the relevant expanded budget.
+historical evidence. Output truncation diagnoses the relevant expanded budget; when the remaining
+operation budget equals the per-file cap, the per-file diagnostic takes precedence.
 Only lossless UTF-8 capture is re-encoded as original bytes for parsing. If capture
 has decoding loss (including a limit cutting a UTF-8 sequence), it is skipped with
-`:decompression-encoding-error`, rather than publishing replacement text as native
-content. Callers inspect evidence before explicitly choosing another attempt.
+`:decompression-encoding-error`, yielding zero items from that entire archive
+capture even if earlier complete lines were valid. This differs from per-line
+plain-file decoding; replacement text is never published as native content. Callers inspect evidence before explicitly choosing another attempt.
 
 Run the invented search-to-reference example with:
 

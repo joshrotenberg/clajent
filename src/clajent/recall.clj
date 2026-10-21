@@ -65,7 +65,7 @@
           (absolute! (:binary tool) :binary)
           (let [tool (merge {:deadline-ms 5000 :memory-mib 64} tool)]
             (t/integer! (:deadline-ms tool) 1 60000 :deadline-ms)
-            (t/integer! (:memory-mib tool) 1 4096 :memory-mib)
+            (t/integer! (:memory-mib tool) 1 1024 :memory-mib)
             (assoc result :zstd tool)))
       result)))
 (defn- fold-point [point]
@@ -99,7 +99,8 @@
                               kind (when (map? part) (get part "type"))]
                           {:text s ::unknown (if (and s (or (nil? kind)
                                                           (#{"text" "input_text" "output_text" "summary_text"} kind))) 0 1)})) value)]
-      {:text (str/join "\n" (keep :text parts)) ::unknown (reduce + 0 (map ::unknown parts))})
+      {:text (when-let [strings (seq (keep :text parts))] (str/join "\n" strings))
+       ::unknown (reduce + 0 (map ::unknown parts))})
     :else {:text nil ::unknown (if (nil? value) 0 1)}))
 (defn- text-item [item value] (merge item (text-content value)))
 (defn- json-text [value] (if (string? value) value (writer/write-str value)))
@@ -204,14 +205,16 @@
   (str (.decode (doto (.newDecoder StandardCharsets/UTF_8)
                   (.onMalformedInput CodingErrorAction/REPORT) (.onUnmappableCharacter CodingErrorAction/REPORT))
                 (ByteBuffer/wrap bytes start (- end start)))))
+(defn- claude-child-marker? [m]
+  (or (true? (get m "isSidechain"))
+      (let [id (get m "agentId")] (and (string? id) (not (str/blank? id))))))
 (defn- metadata [session m]
   (let [claude? (= :claude (:provider session)) p (if claude? m (get m "payload"))
         meta? (or claude? (= "session_meta" (get m "type")))
         native-id (when meta? (get p (if claude? "sessionId" "id")))
         parent (when (and (not claude?) meta?) (get-in p ["source" "subagent" "thread_spawn" "parent_thread_id"]))
         agent-id (when claude? (get m "agentId"))
-        child? (and claude? (or (:subagent? session) (true? (get m "isSidechain"))
-                               (and (string? agent-id) (not (str/blank? agent-id)))))
+        child? (and claude? (or (:subagent? session) (claude-child-marker? m)))
         refined? (and child? (not (:subagent? session)))
         prior-conversation (when refined? (:id session))
         session (cond-> session
@@ -289,7 +292,7 @@
                                :executable :decompressor-unavailable :deadline :decompression-deadline
                                :decompression-failed) source true))
             _ (when (:truncated? out)
-                (note! state (if (= limit expanded) :expanded-scan-byte-budget :expanded-file-byte-budget) source true))
+                (note! state (if (< expanded (:max-expanded-file-bytes opts)) :expanded-scan-byte-budget :expanded-file-byte-budget) source true))
             _ (when (get-in result [:stderr :truncated?]) (note! state :decompression-stderr-truncated source false))
             encoding? (and (string? (:text out)) (false? (:decode-loss? out)))
             _ (when-not encoding? (note! state :decompression-encoding-error source true))
@@ -298,8 +301,43 @@
             _ (when (and encoding? (not capture?)) (note! state :decompression-capture-error source true))]
         {:bytes (if capture? bytes (byte-array 0))
          :clipped? (or (not success?) (not seen-known?) (true? (:truncated? out)) (not capture?))}))))
+(defn- observe-record! [source location m state session items root-content?]
+  (if (and (= :claude (:provider source)) @root-content? (claude-child-marker? m))
+    (note! state :mixed-sidechain-records location true)
+    (do
+      (let [previous @session updated (swap! session metadata m)]
+        (when (and (:identity-conflict? updated) (not (:identity-conflict? previous)))
+          (note! state :identity-conflict location true))
+        (when (and (:lineage-conflict? updated) (not (:lineage-conflict? previous)))
+          (note! state :lineage-conflict location true)))
+      (let [projected (vec (take 129 (project (:provider source) m)))]
+        (when (> (count projected) 128) (note! state :item-budget location true))
+        (doseq [[index item] (map-indexed vector (take 128 projected))]
+          (when (pos? (::unknown item 0))
+            (note! state :unknown-record (assoc location :item index) false (::unknown item)))
+          (cond
+            (or (nil? item) (= :unknown (:type item))) (note! state :unknown-record location false)
+            (and (nil? (:text item)) (nil? (:name item)) (pos? (::unknown item 0))) nil
+            (not (or (string? (:text item)) (string? (:name item))))
+            (note! state :unsupported-content location true)
+            :else
+            (let [_ (when (or (and (some? (:text item)) (not (string? (:text item))))
+                              (and (some? (:name item)) (not (string? (:name item)))))
+                      (note! state :unsupported-content location true))
+                  item (-> (dissoc item ::unknown)
+                           (update :text #(when (string? %) %))
+                           (update :name #(cut % 512))
+                           (assoc :source (assoc location :item index)
+                                  :timestamp (cut (get m "timestamp") 128)))]
+              (when (and (= :claude (:provider source)) (not (:subagent? @session))
+                         (#{"user" "assistant"} (get m "type")))
+                (reset! root-content? true))
+              (when (and (= :user (:type item)) (nil? (:title @session)) (string? (:text item)))
+                (swap! session assoc :title (cut (:text item) 200)))
+              (swap! items conj item))))))))
 (defn- read-file [source opts state]
-  (let [path (.toPath (io/file (:path source))) session (atom (initial-session source)) items (atom [])]
+  (let [path (.toPath (io/file (:path source))) session (atom (initial-session source)) items (atom [])
+        root-content? (atom false)]
     (swap! state update :files inc)
     (try
         (let [_ (source-path! source) before (attrs path)
@@ -323,32 +361,7 @@
                     (try
                       (let [raw (decode bytes start end) m (json/read-document raw)]
                         (if-not (map? m) (note! state :non-object-record location true)
-                          (do
-                            (let [previous @session updated (swap! session metadata m)]
-                              (when (and (:identity-conflict? updated) (not (:identity-conflict? previous)))
-                                (note! state :identity-conflict location true))
-                              (when (and (:lineage-conflict? updated) (not (:lineage-conflict? previous)))
-                                (note! state :lineage-conflict location true)))
-                            (let [projected (vec (take 129 (project (:provider source) m)))]
-                              (when (> (count projected) 128) (note! state :item-budget location true))
-                              (doseq [[index item] (map-indexed vector (take 128 projected))]
-                                (when (pos? (::unknown item 0))
-                                  (note! state :unknown-record (assoc location :item index) false (::unknown item)))
-                                (if (or (nil? item) (= :unknown (:type item)))
-                                  (note! state :unknown-record location false)
-                                  (if-not (or (string? (:text item)) (string? (:name item)))
-                                    (note! state :unsupported-content location true)
-                                    (let [_ (when (or (and (some? (:text item)) (not (string? (:text item))))
-                                                       (and (some? (:name item)) (not (string? (:name item)))))
-                                              (note! state :unsupported-content location true))
-                                          item (-> (dissoc item ::unknown)
-                                                   (update :text #(when (string? %) %))
-                                                   (update :name #(cut % 512))
-                                                   (assoc :source (assoc location :item index)
-                                                          :timestamp (cut (get m "timestamp") 128)))]
-                                      (when (and (= :user (:type item)) (nil? (:title @session)) (string? (:text item)))
-                                        (swap! session assoc :title (cut (:text item) 200)))
-                                      (swap! items conj item)))))))))
+                          (observe-record! source location m state session items root-content?)))
                       (catch Exception _ (note! state (if terminated? :malformed-record :truncated-record) location true))))
                   (when (and (not terminated?) (not clipped?)) (note! state :unterminated-tail location true))
                   (recur (inc end) (inc end) (inc line))))))

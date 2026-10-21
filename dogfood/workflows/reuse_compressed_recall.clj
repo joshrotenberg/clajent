@@ -83,6 +83,14 @@
                                :limit 4 :max-chars 1000}
                        native-config (recall/archive {:roots [{:provider :claude :path (str native-zst)}]})
                        codex-config (recall/archive {:roots [{:provider :codex :path (str codex-zst)}]})
+                       memory-proofs (mapv (fn [memory]
+                                             (let [result (task/run! ctx {:key (str "memory-" memory)}
+                                                            (fn [_] (recall/find-session native-config
+                                                                      {:provider :claude :id expected-id}
+                                                                      (assoc-in bounds [:zstd :memory-mib] memory))))]
+                                               (save! (io/file raw (str "memory-" memory ".edn")) result)
+                                               (assert (= :found (:state result)))
+                                               memory)) [1 128 1024])
                        lookup (task/run! ctx {:key :lookup-native}
                                 (fn [_] (recall/find-session native-config {:provider :claude :id expected-id} bounds)))
                        _ (save! (io/file raw "lookup.edn") lookup) _ (assert (= :found (:state lookup)))
@@ -121,6 +129,7 @@
                    {:state :compressed-native-evidence-verified :exact-session-identity? true
                     :excerpt-in-original-record? true :invented-codex-verified? true
                     :expanded-prefix-budget-verified? true :truncated-frame-diagnosed? true
+                    :memory-mib-verified memory-proofs
                     :original-unchanged? true :compressed-archives-unchanged? true :candidate-unchanged? true
                     :original-sha256 (sha original) :compressed-sha256 native-hash :query-sha256 (sha query)
                     :excerpt-sha256 (sha (:text hit)) :line (get-in hit [:source :line]) :item (get-in hit [:source :item])
