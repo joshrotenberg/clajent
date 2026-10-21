@@ -6,6 +6,16 @@ use Claude/Codex as interchangeable workers where their capabilities permit.
 Useful results must justify added complexity. Bring proven Custode ideas across
 as concrete needs arise.
 
+## Reusable agent-work toolkit
+
+The portable library also supports ordinary Clojure/Babashka scripts and REPLs
+independently of the dashboard. Extract general-purpose tools and their tests
+from Babagent into Clajent, starting with Git and GitHub data APIs. Keep BBA CLI
+commands, configuration layers and task dispatch in Babagent. Library calls take
+explicit inputs and storage/execution context rather than inheriting BBA state.
+Preserve full Babashka compatibility alongside the existing JVM API. See
+[AGENT-TOOLS.md](AGENT-TOOLS.md) for the implemented slice and next extractions.
+
 ## One-off work
 
 Research, reviews and Clajent-wide memory work are first-class uses alongside

@@ -5,9 +5,10 @@ lives at the repository root; the Electric dashboard is in [apps/dashboard](apps
 Use `bb dashboard:test`, `bb dashboard:build`, and `bb dashboard:serve` from here.
 Work in separate worktrees while the primary checkout runs `main`.
 
-A bounded Clojure proof of concept for JVM Clojure and Babashka, wrapping Claude Code and Codex CLI turns.
-One package exposes provider-native calls, a common execution API, and optional
-work contracts. It delegates reasoning and tools to the installed CLIs.
+Portable libraries for agent work on JVM Clojure and Babashka. One package exposes
+Claude/Codex execution, provider-native calls, optional work contracts, and
+Git/GitHub data helpers. It delegates reasoning and agent tools to the installed CLIs.
+The library APIs can be used independently of the dashboard or any task runner.
 
 The implementation specification is [docs/SPEC.md](docs/SPEC.md). Validation
 evidence and limits are in [docs/VALIDATION.md](docs/VALIDATION.md).
@@ -15,12 +16,35 @@ Runner parameter references are
 [docs/CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md) and
 [docs/CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md).
 The current checkpoint and upcoming work are in [docs/WORK-LOG.md](docs/WORK-LOG.md).
+The toolkit boundary, extracted Babagent APIs and remaining extraction work are in
+[docs/AGENT-TOOLS.md](docs/AGENT-TOOLS.md).
+
+## Git and GitHub as data
+
+These library namespaces need no BBA command, task context or configuration layer.
+Git calls take an explicit absolute directory; GitHub calls take `:cwd` and use
+the `gh` executable's existing authentication.
+
+```clojure
+(require '[clajent.git :as git] '[clajent.gh :as gh])
+(git/status "/absolute/project")
+(git/log "/absolute/project" {:n 5})
+(git/diff-stat "/absolute/project" "HEAD~1")
+(gh/issue-view 101 {:cwd "/absolute/project" :repo "owner/repository"})
+(gh/pr-checks 42 {:cwd "/absolute/project" :repo "owner/repository"})
+```
+
+GitHub JSON objects retain string keys; check summaries use local keyword keys.
+These are synchronous CLI calls. See [the contracts and examples](docs/AGENT-TOOLS.md)
+for command errors, pagination and execution limits. Tests use temporary Git
+repositories and a synthetic `gh`; no GitHub account or network is needed.
 
 ## Try it
 
 Requirements: JDK 17 or newer plus Clojure CLI, **or Babashka 1.13.225** (the tested
-baseline). Python 3 is needed for synthetic process tests; Git for the toolbox
-example. Live runs additionally need `claude` and/or `codex` on PATH with existing
+baseline). Python 3 is needed for synthetic process tests; Git for the Git helpers
+and toolbox example; `gh` for GitHub helpers. Live runs additionally need `claude`
+and/or `codex` on PATH with existing
 authentication. Dependencies are pinned in `deps.edn`; no login or user
 configuration is changed by Clajent. Provider CLIs retain their own normal
 configuration and session storage behavior.
@@ -37,7 +61,8 @@ bb repl
 `-Srepro` excludes user-level Clojure dependencies; it does not change provider
 configuration. Babashka uses its bundled data.json 2.5.2; the JVM dependency is
 pinned to the same version. Test fixtures are invented protocol examples, never presented as
-actual CLI captures. Tests launch only the Python CLI double.
+actual CLI captures. Provider tests launch Python CLI doubles; Git/GitHub tests
+use temporary local repositories and a synthetic `gh` executable.
 
 In the REPL:
 

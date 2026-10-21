@@ -3888,3 +3888,51 @@ Choose one bounded item, keep its tests meaningful, update this log with exact
 outcomes and the next item, and refresh the user-facing source bundle/reference
 when it changes. Do not repeat passing broad tests without a new change or
 unresolved concern. Keep original source/reference repositories read-only.
+
+## Toolkit extraction checkpoint — October 20, 2026
+
+Independent `agent-work-toolkit` worktree based on main `e9ea524`. User direction:
+make Clajent the general-purpose library home for Babagent tools, keeping BBA CLI,
+configuration layers and task dispatch in Babagent. This is an additive library
+slice; no primary checkout, running dashboard, existing wrapper or Babagent/vendor
+change. Preserve the separately active library/dashboard worktrees and their next
+checkpoints above. No merge/restart is part of this change.
+
+Done: adapted Babagent `45adae3` Git/GitHub implementations and behavior tests into
+`clajent.git`, `clajent.gh`, and a small shared stdlib command boundary. Explicit
+absolute cwd; optional gh binary/environment; native auth/config retained. NUL
+Git framing fixes display-quoted/tab/newline/Unicode path handling, including
+renames and binary numstats. History is eager and NUL-framed. GitHub JSON preserves
+string keys, pagination is an explicit projection, check summaries preserve
+native arrays/exit/stderr, unknown buckets stay unknown, auth/API errors throw.
+No BBA error flags, hidden storage, task context, new dependency or model call.
+
+Verification: initial focused BB 14 tests/75 assertions passed; added explicit
+environment validation, native exit retention and multi-commit history checks.
+Final full `bb test` and `clojure -Srepro -M:test` each passed 631 tests/12873
+assertions, zero failures/errors. New tests contribute 14/79. Actual temporary
+Git repositories and synthetic Python gh fixture only; no live agent/GitHub call.
+Babashka 1.13.226/JVM Clojure 1.12.5. Local diff/contract review; no independent
+model review or A/B trial because the user requested skipping Due for this chat.
+No empirical Due findings to report. README/product/toolkit/portability references
+updated; no tracked source-bundle generator exists in this checkout.
+
+Decisions: reusable library behavior first; ordinary Clojure remains the workflow
+language. Original four uncommitted run/task prototype files moved intact into
+ignored `work/agent-work-prototype/`, outside the source API. New helpers collect
+stdout/stderr synchronously without a new timeout/output bound; launch exceptions
+remain host I/O errors. These limits are documented, not process-service claims.
+
+Next: extract atomic run records with explicit storage location, then scoped
+context/briefs, process ownership and native recall with their tests. Port named
+agent/fan-out helpers only with deliberate policy/result boundaries. Consumer
+migration, task recovery, scheduling and persistent services remain separate.
+Blockers: no implementation blocker; independent model review remains unperformed.
+
+Representative library use:
+
+```clojure
+(require '[clajent.git :as git] '[clajent.gh :as gh])
+(git/status "/absolute/repository")
+(gh/pr-checks 42 {:cwd "/absolute/repository" :repo "owner/repository"})
+```

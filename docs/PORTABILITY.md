@@ -65,6 +65,18 @@ fixture, and recollected identical findings in another invocation. This is task
 discovery/reuse evidence, not a new live Claude-to-Codex handoff experiment.
 See VALIDATION.md for evidence and TOOLBOX.md for task commands.
 
+## Agent-tool extraction — October 20, 2026
+
+`clajent.git` and `clajent.gh` use the same source and existing dependencies on
+both runtimes. Explicit cwd validation, literal argv/environment, NUL-delimited
+Git paths/history, strict GitHub JSON, check-status handling and native errors
+passed real local Git/synthetic gh tests. Complete suites passed on Babashka
+1.13.226 and JVM Clojure 1.12.5: **631 tests / 12,873 assertions** each, zero
+failures/errors. No live GitHub/provider call. The new helpers are synchronous
+and do not add a timeout, output-size bound or process-tree supervision contract.
+See [AGENT-TOOLS.md](AGENT-TOOLS.md). This does not expand prior native-provider
+validation or establish testing on other OSes/Babashka versions.
+
 ## One-shot tasks and persistent REPLs
 
 The [Babashka task runner](https://book.babashka.org/#task-runner) provides
