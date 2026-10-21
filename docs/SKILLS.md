@@ -1,11 +1,11 @@
 # Namespace-aligned skills
 
 Design proposal for [issue #11](https://github.com/joshrotenberg/clajent/issues/11).
-`clajent.skills` is planned, not implemented by this document. The current
-[task skill](../dogfood/skills/clajent/task.edn) is versioned EDN guidance that can be read
-explicitly with ordinary EDN tools today. Version 3 distinguishes observed API usage
-from verification of guidance; versions 1 and 2 are archived unchanged. It is not
-automatically loaded.
+`clajent.skills` now implements explicit validation, file/catalog reading,
+namespace/operation selection and bounded deterministic rendering. The pinned
+first-runtime contract below fixes the API and compatibility interpretation.
+Current runv1/taskv5 seeds and Gitv4 use complete canonical records; earlier
+selected definitions remain unchanged. Loading the namespace starts no work.
 
 ## Shape and alignment
 
@@ -48,7 +48,8 @@ skill/plugin adapters are separate consumers of this data.
 
 ## Proposed library surface
 
-These signatures are proposals to validate in the first library PR:
+The initial sketch below is retained for context; the pinned runtime contract
+below defines the implemented receipts and required options:
 
 ```clojure
 (skills/validate definition)                  ; pure structured report
@@ -131,11 +132,14 @@ provider, namespace load or hook. Definitions are guidance data, not authority.
 ```
 
 Canonical operation keys are qualified **symbols**, matching the original design.
-Existing pre-runtime catalog definitions actually use qualified keyword keys.
+Several pre-runtime catalog definitions use qualified keyword keys; the original
+task definition already uses symbols (including its namespaced map syntax).
 They remain immutable. An explicit `:legacy-operations? true` option to validation,
 reading or selection accepts and converts those keys, with a compatibility
 warning. Symbol/keyword aliases of the same operation are rejected as ambiguous.
 New run/task seeds use symbols; no older selected version is silently rewritten.
+Legacy conversion does not fill missing schema fields: incomplete old Git skill
+versions stay rejected, while an explicit new version fills empty invariant lists.
 Raw file hashes and canonical definition hashes are separate identities, especially
 when compatibility conversion occurs. Version integers normalize to longs.
 
@@ -151,7 +155,9 @@ and provenance paths are references, never read or executed by validation/render
 
 Provenance requires explicit status/library-revision/sources. Supported historical
 statuses proposed/observed/reviewed/caller-reviewed retain their original meaning;
-validation does not endorse the guidance. Optional library-base/target-revision,
+validation does not endorse the guidance. A present nil library-revision remains
+unknown, with an unrecorded-library-revision warning; it is never fabricated.
+Canonical values must round-trip the same strict EDN subset. Optional library-base/target-revision,
 source-sha256, observed-usage-attempts, verified-attempts and guidance-verification
 remain explicit facts. Unknown keys, unsupported formats, bad field types and
 namespace mismatches are errors. Optional API validation uses only a supplied set

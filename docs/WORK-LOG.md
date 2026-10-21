@@ -4857,3 +4857,19 @@ legacy conversion; new run/task seeds use canonical symbols. No implicit loading
 permission grants, var invocation, latest selection or provider-native adapter.
 Caller implements directly, retaining saved Clajent attempts and independent
 Claude review; no denied implementation replay/native workers/recursive work.
+
+Issue11 focused001 records the absent proposed API;002 passes8tests/70assertions,
+003passes11/81,004passes12/84 (a suspected parser portability gap was disproved),
+005passes13/87 each on BB/JVM. Strict scalar roundtrip/caller-print bindings,
+unknown nil revisions, source changes/ancestor links and budget/pin tests pass.
+Actual catalog exploration distinguishes keyword-keyed guides from already-symbol
+namespaced task keys. Taskv4/Gitv3 bytes are archived unchanged; taskv5 updates
+source/usage provenance, Gitv4 supplies missing empty invariant vectors, runv1
+records observed APIs. All eight current entries load with explicit legacy flags;
+older incomplete Git archives remain invalid under the strict schema, not edited.
+
+New saved consumer workflow uses public read/select/render with exact raw/canonical
+hashes and rendered-context pinning. An opt-in existing agent workflow now uses
+that runtime for future explicit review guidance; old manual workflows/copies
+remain unchanged. Next committed-source006BB/007JVM reuse proofs, full008 and
+independent009 precede admission. No worker/Due/provider has run in this slice yet.

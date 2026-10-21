@@ -49,7 +49,7 @@
 (defn -main [input-file]
   (let [{:keys [issue id attempt-dir target library-root provider provider-options
                 prompt goal scope previous-attempts skill-path allowed-writes
-                history-root]} (read! input-file)
+                history-root guidance-renderer guidance-max-chars]} (read! input-file)
         directory (io/file attempt-dir)
         _ (io/make-parents directory)
         _ (Files/createDirectory (.toPath directory) (make-array FileAttribute 0))
@@ -59,8 +59,19 @@
         input-text (slurp input-file :encoding "UTF-8")
         skill-text (slurp skill-path :encoding "UTF-8")
         skill (edn/read-string skill-text)
-        context (str (:summary skill) "\n"
-                     (encode (select-keys skill [:operations :pitfalls])) "\n")
+        _ (assert (#{nil :clajent.skills} guidance-renderer) "Unsupported guidance renderer")
+        runtime-guidance
+        (when (= :clajent.skills guidance-renderer)
+          (let [loaded ((requiring-resolve 'clajent.skills/read-file) (.getCanonicalPath (io/file skill-path)))
+                _ (assert (= (sha skill-text) (:sha256 loaded)))
+                selected ((requiring-resolve 'clajent.skills/select) [(:definition loaded)]
+                          {:namespaces [(:namespace skill)]})
+                rendered ((requiring-resolve 'clajent.skills/render) selected
+                          {:max-chars (or guidance-max-chars 12000)})]
+            (assert (:complete? rendered) "Selected guidance did not fit; no provider call")
+            {:selection selected :rendered rendered}))
+        context (if runtime-guidance (get-in runtime-guidance [:rendered :text])
+                  (str (:summary skill) "\n" (encode (select-keys skill [:operations :pitfalls])) "\n"))
         request {:provider provider :cwd target
                  :prompt (str prompt "\n\nExplicitly selected library guidance:\n" context)
                  :provider-options provider-options}
@@ -96,13 +107,15 @@
                         :outcome {:host :not-started :provider :not-started
                                   :acceptance :not-evaluated :integration :not-integrated}
                         :checks [] :artifacts {:raw "raw/"}
-                        :bootstrap-gaps [:manual-edn-recording :manual-skill-selection-rendering
-                                         :host-file-and-command-operations]
+                        :bootstrap-gaps (cond-> [:manual-edn-recording :host-file-and-command-operations]
+                                          (not runtime-guidance) (conj :manual-skill-selection-rendering))
+                        :guidance-renderer guidance-renderer
                         :lessons []})]
     (spit (io/file directory "workflow.clj") source :encoding "UTF-8")
     (spit (io/file raw "inputs.edn") input-text :encoding "UTF-8")
     (spit (io/file raw "skill.edn") skill-text :encoding "UTF-8")
     (spit (io/file raw "skill-context.txt") context :encoding "UTF-8")
+    (when runtime-guidance (save! (io/file raw "runtime-guidance.edn") runtime-guidance))
     (save! (io/file directory "inputs.edn") {:goal goal :scope scope :provider provider
                                             :allowed-writes allowed-writes})
     (save! manifest-file @manifest)

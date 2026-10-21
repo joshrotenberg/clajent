@@ -54,6 +54,13 @@ historical source references; no provider or index is started. It
 supports plain JSONL and opt-in zstd archives through the bounded process driver.
 See [RECALL.md](docs/RECALL.md) and the `clajent.recall-example` workflow.
 
+## Namespace guidance
+
+`clajent.skills` validates bounded namespace EDN, reads exact caller-supplied files
+or catalog entries, selects explicit operations and renders whole skill blocks
+within a character budget. It never loads referenced APIs or grants permissions.
+See [SKILLS.md](docs/SKILLS.md) and `clajent.skills-example` for the run/task seeds.
+
 ## Scoped context and briefs
 
 `clajent.context` stores explicitly selected observations and immutable brief
