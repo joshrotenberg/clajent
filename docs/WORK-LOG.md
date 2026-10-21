@@ -4676,3 +4676,11 @@ matched the original selected native archive/ID/excerpt. Recallv2 is archived;
 v3 records the verified context-free pattern and independent finding validation.
 Continue this same PR beyond its target checkpoint through full019/final020;
 no new issue, arbitrary worker deadline or automatic provider/mutation retry.
+
+Fresh019 on committed69c240e passed777tests/13972assertions in both runtimes,
+zero failures/errors, plus both examples through task/process!, with unchanged
+source, untruncated EOF, completed cleanup and exact terminal history. Native
+017/018 correspond to this protected tree and original evidence. Processv4,
+contextv2/recallv3 and explicit016/017 lessons are pinned. Final020 independently
+reviews the current documented simple-fold contract; no earlier green or review
+verdict admits this changed candidate. Continue same PR, #8 remains partial.
