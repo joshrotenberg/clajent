@@ -4955,3 +4955,25 @@ this deterministic controlled restart contract and explicit Clajent product scop
 no comparison or model ranking is claimed. No nREPL server was available; no
 existing runtime is restarted to provide one. Actual cross-process fixtures and
 source/dirty/skill/lesson pins are required before acceptance.
+
+Issue9 focused001 retained a noncompiling caller test draft;002 ran22tests/140
+assertions each with1failure/3errors from a source-metadata list fixture and
+cascading absent file checks. Plain list construction fixed the fixture without
+weakening metadata rejection. Caller separately preserved a prior same-run
+journal-error when supplied terminal evidence lacks it. Focused003passes24/168;
+005passes25/175 each including exact/one-over data/definition/depth bounds.
+
+004's child fixture failed before scheduler effects because self-PID lookup was
+unavailable in BB; it remains a failed attempt. Native process receipts provide
+portable PID/exit evidence. Real006BB/007JVM then verified old-owner exit, paused
+fresh-owner restore and unknown preservation with zero restored launches.008BB/
+009JVM extend that proof with actually published/read immutable terminal history,
+selected by exact latest UUID and validated name/input. All child EOF/cleanup and
+root history checks pass; original apps/providers remain untouched.
+
+All four restart proofs consume public runtime-selected guidance with11284
+characters/hash a06a462a...; raw/canonical/operation pins are matched by namespace.
+Schedulev1 is derived from this repeated observed API use and sourcee5dd122; it
+does not claim those earlier attempts selected a guide published later. Final
+review will explicitly consume that guide through public skills APIs. Full010
+and independent011 review are next before caller acceptance/admission.

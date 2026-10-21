@@ -1,6 +1,6 @@
 (ns dogfood.schedule-restart-fixture
   "Synthetic child process for the controlled owner-exit proof; passive load."
-  (:require [clajent.schedule :as schedule] [clajent.run :as run]
+  (:require [clajent.schedule :as schedule] [clajent.run :as run] [clajent.history :as history]
             [clojure.java.io :as io] [clojure.edn :as edn]))
 (defn save [path value] (spit path (pr-str value) :encoding "UTF-8"))
 (defn -main [phase root]
@@ -17,7 +17,9 @@
         (schedule/add! s {:id :waiting :task :waiting :input nil :at-ms 1000})
         (schedule/tick! s)
         (assert (= true (deref entered 5000 :missing)))
-        (assert (= :completed (:status (run/await (schedule/run-handle s :finished) 5000))))
+        (let [result (run/await (schedule/run-handle s :finished) 5000)]
+          (assert (= :completed (:status result)))
+          (history/publish! (history/store {:root (str root "/terminal-history")}) (history/run-record result)))
         (let [d (schedule/checkpoint s)]
           (schedule/save! d checkpoint)
           (save (str root "/before.edn") {:phase :old-owner :snapshot (schedule/snapshot s) :checkpoint d})
@@ -29,10 +31,14 @@
       (let [calls (atom 0) starts (atom 0) d (schedule/read-file checkpoint)
             before (edn/read-string (slurp (str root "/before.edn")))
             _ (assert (= d (:checkpoint before)))
-            report (schedule/reconcile d)
+            finished (first (filter #(= :finished (:id %)) (:schedules d)))
+            envelope (history/read-record (history/store {:root (str root "/terminal-history")}) (:last-run-id finished))
+            _ (assert (= :workflow (:kind envelope)))
+            results {:finished (:result envelope)}
+            report (schedule/reconcile d {:results results})
             handlers (zipmap [:active :finished :waiting] (repeat (fn [_ _] (swap! calls inc) :unexpected)))
             s (with-redefs [run/start! (fn [& _] (swap! starts inc) (throw (ex-info "Unexpected restored launch" {})))]
-                (let [s (schedule/restore d {:handlers handlers :clock (constantly 100)})]
+                (let [s (schedule/restore d {:handlers handlers :clock (constantly 100) :results results})]
                   (assert (= [] (schedule/tick! s)))
                   s))]
         (try
@@ -51,7 +57,7 @@
           (save (str root "/after-manifest.edn") {:phase :new-owner :snapshot (schedule/snapshot s) :report report
                                                    :handler-calls @calls :run-starts @starts})
           (prn {:phase :read :runtime runtime
-                :passive? true :handler-calls @calls :run-starts @starts :unknown-preserved? true})
+                :passive? true :handler-calls @calls :run-starts @starts :unknown-preserved? true :selected-terminal-history-match? true})
           (finally (schedule/close! s))))
       (throw (ex-info "Unknown fixture phase" {})))
     (shutdown-agents)))
