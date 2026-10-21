@@ -4040,3 +4040,47 @@ library functions. No nREPL server, daemon, frontend or new backlog item was bui
 Next interval: continue PR #3's independent review gate once explicit review
 authorization is available, using a fresh attempt/current source context; then
 address findings and merge only after checks/review. PR #4 remains next in order.
+
+## PR #3 authorized review and verified fixes — October 21, 2026
+
+Human explicitly approved sending the private PR #3 review bundle to Claude.
+Fresh attempt004 ran through the saved Clajent run/task/agent workflow with Git
+skillv3 and selected prior lessons. Tools were disabled; native initialization
+reported claude-opus-5-5[1m], no model/effort override. The completed root/history
+and 114 observer events are retained. Reviewer requested changes, not approval.
+
+Caller checked all twelve findings. Git2.39 source already supports rev-parse
+--end-of-options, so keep the revision safeguard; actual hostGit2.54.0/gh2.102.0
+recorded. Reproduced optional index refresh writes, config-hidden status data and
+missing canonical cwd/parsed body on the check-error path. Attempt005 retained
+the original implementation failing five assertions in16tests/91assertions.
+
+Repaired higher-level readers to disable optional locks and force normal status
+untracked/rename behavior; raw Git escape hatch unchanged. Check errors now keep
+cwd/body. Added exit0 pending/fail cases, documented skipping-only non-failure,
+UTF-8-only byte paths, native Git environment selection, comma-label semantics,
+and gh2.48+ pagination. Confirmed native JSON exporter returns before table-mode
+exit calculation; synthetic exits1/8 are defensive fixtures. Confirmed the old
+agent runner is tracked on main. No wrapper, app or existing runtime changed.
+
+Attempt006 ran fresh sequential full suites: BB1.13.226 and JVM Clojure1.12.5 each
+passed641tests/12927assertions, zero failures/errors. Child runtime/command IDs
+and distinct UTC timestamps/durations are retained. Original002 raw journal has
+separate task IDs/argv and close but distinct timestamps consistent with equal
+rounded durations; precise cause unknown, no relabeling/performance comparison.
+Candidate source/test/dependency/task hashes are unchanged after the new checks.
+
+Prepared acceptance review007 with repaired source and all findings/receipts.
+Automatic approval review rejected it before launch: the revised199346-character
+private bundle was outside its interpretation of the earlier snapshot approval.
+New human authorization question covers that bundle and optionally the bounded
+existing PR stack's read-only Claude review revisions. No alternate route or
+retry. 007 is a local denial record with no provider result/verdict/journal.
+PR #3 remains draft/unmerged; queued PR #4 still follows after this gate.
+
+All seven PR3 attempts and previous app/history evidence are retained. Original
+denials/failures/reviews remain intact; selected manifests distinguish caller
+disposition from provider completion and integration. Gitv3/ghv1 remain unchanged.
+Due policy read; explicit Clajent product flow only, no Due worker/A-B trial or
+empirical Due finding. Next: after revised-payload approval, use a fresh attempt
+and the prepared bundle, complete acceptance, address any findings, then merge.

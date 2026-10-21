@@ -73,6 +73,28 @@
          (git/parse-diff-stat (str "1\t2\ta\tb\nc\u0000-\t-\tbinary\u0000"
                                    "0\t0\t\u0000old\nname\u0000new\tname\u0000")))))
 
+(deftest status-does-not-refresh-the-index-and-is-independent-of-display-config
+  (with-directory
+    (fn [directory]
+      (init! directory)
+      (write! directory "tracked.txt" "same content\n")
+      (g directory "add" "tracked.txt")
+      (g directory "commit" "-m" "fixture")
+      (let [tracked (io/file directory "tracked.txt")
+            index (io/file directory ".git/index")
+            before (vec (java.nio.file.Files/readAllBytes (.toPath index)))]
+        (is (.setLastModified tracked (+ (.lastModified tracked) 10000)))
+        (is (empty? (:changes (git/status directory))))
+        (is (= before (vec (java.nio.file.Files/readAllBytes (.toPath index))))))
+      (g directory "config" "status.showUntrackedFiles" "no")
+      (g directory "config" "status.renames" "false")
+      (g directory "mv" "tracked.txt" "renamed.txt")
+      (write! directory "untracked.txt" "new\n")
+      (let [status (git/status directory)]
+        (is (= ["untracked.txt"] (:untracked status)))
+        (is (= [{:path "renamed.txt" :from "tracked.txt"
+                 :staged :renamed :unstaged :unmodified}] (:changes status)))))))
+
 (deftest invalid-input-and-malformed-output-fail-explicitly
   (is (= :invalid-input (:kind (error-data #(git/status ".")))))
   (doseq [text ["unterminated" "2 R. bad\u0000" "1 ? bad\u0000"]]

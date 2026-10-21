@@ -21,6 +21,8 @@ Every Git invocation receives an absolute existing working directory. Every
 GitHub invocation receives explicit `:cwd`; `:binary` can choose a `gh` executable
 and `:env` overlays string environment variables on the inherited environment.
 No login, credentials or native configuration are rewritten.
+The inherited Git environment still applies: GIT_DIR, GIT_WORK_TREE and
+GIT_INDEX_FILE can override repository selection despite the process cwd.
 
 ## Git
 
@@ -38,7 +40,8 @@ No login, credentials or native configuration are rewritten.
 ```
 
 Status and diff statistics use NUL framing, preserving spaces, tabs, newlines and
-Unicode in paths. Renames include `:from`. Binary diff counts are `nil`, rather
+UTF-8 Unicode in paths. Non-UTF-8 byte paths cannot round-trip through this text
+API. Renames include `:from`. Binary diff counts are `nil`, rather
 than zero. Untracked paths are reported by status but excluded from diff stats.
 History is an eager vector, defaults to ten commits and accepts `:n` from 1 to
 10000. No pager is started. Malformed machine records fail explicitly.
@@ -47,6 +50,14 @@ History is an eager vector, defaults to ten commits and accepts `:n` from 1 to
 stdout. The caller chooses its arguments and effects; it can also run mutations.
 Revision resolution uses `--end-of-options` to keep revision text separate from
 Git options.
+
+The higher-level readers disable optional Git locks, preventing status from
+refreshing/writing the index. Status explicitly enables rename detection and
+normal untracked listing even when display configuration hides them. The raw
+`git/git` escape hatch retains native locking and configuration behavior.
+`resolve-commit` requires `rev-parse --end-of-options` support; that option already
+exists in [Git 2.39.0 source](https://github.com/git/git/blob/v2.39.0/builtin/rev-parse.c).
+The current host uses Git 2.54.0 (Apple Git-157); older binaries were not executed.
 
 ## GitHub
 
@@ -67,13 +78,20 @@ branch. Issue views require an explicit number or URL. List operations accept
 `:state`, `:limit`, `:labels` and `:fields`; view operations accept `:fields`.
 Fields can be comma-separated text or a vector of string/keyword names. Omitting
 `:repo` uses the native CLI's repository resolution from the explicit `:cwd`.
+Label strings retain gh's comma-separated flag semantics; a literal label name
+containing a comma is not represented as one exact label by this helper.
 
 GitHub JSON keys stay strings, including unusual keys. This deliberately differs
 from Babagent's convenience keywordization. The local summary has keyword keys
 and preserves native check objects under `:checks`, plus `:exit` and `:stderr`.
 Check failures/cancellation outrank pending checks. Unknown buckets yield
-`:unknown`, rather than an assumed pass. Known check exits 1 and 8 are accepted
-only with check arrays or the native no-checks message; API/auth failures throw.
+`:unknown`, rather than an assumed pass. Skipping-only resolves to `:pass` as a
+non-failure summary; `:counts` still records zero actual passes. Exits 0/1/8 are
+accepted defensively with check arrays or the native no-checks message; API/auth
+failures throw. State comes from JSON buckets even when the exit is zero.
+The [gh 2.102.0 JSON exporter](https://github.com/cli/cli/blob/v2.102.0/pkg/cmd/pr/checks/checks.go)
+returns before pending/failure table-mode exit calculation. Synthetic nonzero
+JSON fixtures do not establish that native JSON mode emits those exits.
 
 ```clojure
 (gh/api "repos/{owner}/{repo}/issues"
@@ -86,6 +104,9 @@ for query parameters. `:repo` supplies `GH_REPO` for endpoint placeholders.
 Pagination uses `--paginate --slurp`; arrays concatenate, maps merge recursively
 and later scalars win. That is a convenience projection, not a preserved page
 envelope. `combine-pages` is separately available for already saved pages.
+Pagination requires gh 2.48.0 or newer for `--slurp`, introduced in the
+[2.48.0 release](https://github.com/cli/cli/releases/tag/v2.48.0).
+The current host uses gh 2.102.0.
 
 `gh/run` accepts explicit gh argv and execution options, including an optional
 `:ok-exits` set. Both it and `api` can perform mutations. Calls run exactly once;
@@ -140,6 +161,9 @@ October 20 integration candidate `0a312ab` reconciles this slice with app-free
 main `12936c4`, including retained-turn-events #1. Both complete suites passed
 **639 tests / 12,915 assertions**, zero failures/errors. The saved Clajent workflow
 also exercised the real read-only GitHub helpers: the exact remote head matched,
-native checks were absent, and check-runs was empty. Independent Claude review
-was blocked by host approval before launch; the PR remains draft. See
+native checks were absent, and check-runs was empty. The first Claude review
+proposal was blocked before launch. After explicit human authorization, review
+identified index-refresh/config and error-data gaps. The repairs pass both full
+suites: **641 tests / 12,927 assertions**, zero failures/errors, with fresh
+sequential runtime/timing receipts. Final acceptance review remains separate. See
 [the retained integration attempts](../dogfood/attempts/003/README.md).

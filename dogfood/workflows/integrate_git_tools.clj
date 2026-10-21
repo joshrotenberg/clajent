@@ -32,7 +32,7 @@
           [path (sha (slurp (io/file target path) :encoding "UTF-8"))])))
 
 (defn -main [input-path]
-  (let [{:keys [id attempt-dir target library-root phase base previous-attempts skill-path]
+  (let [{:keys [id attempt-dir target library-root phase base previous-attempts skill-path commands]
          :as input} (edn/read-string (slurp input-path))
         directory (io/file attempt-dir) _ (io/make-parents directory)
         _ (Files/createDirectory (.toPath directory) (make-array FileAttribute 0))
@@ -81,21 +81,31 @@
                               (throw error)))))))
                   :verify
                   (let [checks
-                        (task/map! ctx {:concurrency 2}
-                          (fn [child {:keys [key argv]}]
+                        (task/map! ctx {:concurrency 1}
+                          (fn [child {:keys [key argv expect-runtime command-id]}]
                             (task/run! child {:key key}
                               (fn [_]
-                                (let [start (System/nanoTime)
+                                (let [started-at (str (Instant/now))
+                                      start (System/nanoTime)
                                       result (apply shell/sh (concat argv [:dir target]))
+                                      reported (when expect-runtime
+                                                 (try (edn/read-string (first (str/split-lines (:out result))))
+                                                      (catch Exception _ nil)))
                                       receipt {:key key :argv argv :exit (:exit result)
+                                               :started-at started-at :finished-at (str (Instant/now))
                                                :duration-ms (quot (- (System/nanoTime) start) 1000000)
-                                               :passed? (zero? (:exit result))}]
+                                               :reported-runtime reported
+                                               :passed? (and (zero? (:exit result))
+                                                             (or (nil? expect-runtime)
+                                                                 (and (= expect-runtime (:test-runtime reported))
+                                                                      (= command-id (:command-id reported)))))}]
                                   (spit (io/file raw (str (name key) ".stdout")) (:out result))
                                   (spit (io/file raw (str (name key) ".stderr")) (:err result))
                                   (save! (io/file directory (str (name key) ".edn")) receipt)
                                   receipt))))
-                          [{:key :bb-suite :argv ["bb" "test"]}
-                           {:key :jvm-suite :argv ["clojure" "-Srepro" "-M:test"]}])
+                          (or commands
+                              [{:key :bb-suite :argv ["bb" "test"]}
+                               {:key :jvm-suite :argv ["clojure" "-Srepro" "-M:test"]}]))
                         remote (task/run! ctx {:key :github-state}
                                  (fn [_]
                                    (let [options {:cwd target :repo "joshrotenberg/clajent"}
