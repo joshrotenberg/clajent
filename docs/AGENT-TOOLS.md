@@ -135,3 +135,11 @@ October 20, 2026: both complete library suites passed **631 tests / 12,873
 assertions**, zero failures/errors, on Babashka 1.13.226 and JVM Clojure 1.12.5.
 The new extraction contributes 14 tests / 79 assertions. No live provider calls
 or GitHub requests were made.
+
+October 20 integration candidate `0a312ab` reconciles this slice with app-free
+main `12936c4`, including retained-turn-events #1. Both complete suites passed
+**639 tests / 12,915 assertions**, zero failures/errors. The saved Clajent workflow
+also exercised the real read-only GitHub helpers: the exact remote head matched,
+native checks were absent, and check-runs was empty. Independent Claude review
+was blocked by host approval before launch; the PR remains draft. See
+[the retained integration attempts](../dogfood/attempts/003/README.md).

@@ -4002,3 +4002,41 @@ checkout-neutral. No library/runtime behavior changed after the passing suites.
 Next: merge app isolation after artifact checks, then start PR #3 on the next interval. Reconcile each PR with current app-free main,
 retain independent review/check evidence and merge commits; never blindly merge
 old app trees or restart the primary app. No automatic replay or force push.
+
+## PR #3 reconciliation and review gate — October 20, 2026
+
+Reconciled clean remote main12936c4 (app parking #16 complete) with the existing
+Git/GitHub PR headbde6405. The saved Clajent run/task/Git attempt001 retained the
+native merge conflict as needs-resolution, not acceptance. Caller resolved only
+PRODUCT.md and WORK-LOG.md conflicts, retained useful toolkit docs and current
+library-first direction, and committed the no-ff reconciliation as0a312ab with
+parents [bde6405,12936c4]. No apps/dashboard aliases were restored; retained-turn-
+events #1 remains. Old app checkouts/runtime and malformed refs are untouched.
+
+Attempt002 ran both complete target suites through Clajent task/map!: each passed
+639tests/12915assertions, zero failures/errors. Tracked src/test/examples/dependency/
+task files were unchanged across checks. The pinned external driver30903a2 is
+explicit, since run/task/history have not landed on main. The workflow also used
+gh/pr-view, gh/pr-checks and explicit GET gh/api: remote head0a312ab matched, PR was
+mergeable, native checks reported none and check-runs was empty. No hosted CI pass
+is claimed. The terminal root was published/read back through Clajent history.
+
+Prepared a read-only tools-disabled Claude review with Git skillv3 and explicitly
+selected prior lessons (015/005,015/008,003/001,003/002). Automatic approval review
+rejected the outer command before launch: the 169141-character private source/
+test/workflow/lesson bundle needs explicit payload/destination authorization.
+Question pending in this chat. Attempt003 records the denial with exact proposed
+inputs local/ignored; no provider result, verdict or journal exists. No alternate
+route or automatic retry occurred. PR #3 stays draft and is not merged.
+
+Git skillv3 remains unchanged; new gh skillv1 records the observed native key/
+exit/no-checks contracts with exact source and receipt provenance. Original app
+and issue5 attempts are untouched. Local raw inputs/results stay ignored. Manual
+file/manifest preparation and Git push remain explicit bootstrap gaps. Due policy
+read; no Due worker, provider launch, A/B trial or empirical Due finding here.
+
+Latest nREPL discussion supports a possible optional live workspace over ordinary
+library functions. No nREPL server, daemon, frontend or new backlog item was built.
+Next interval: continue PR #3's independent review gate once explicit review
+authorization is available, using a fresh attempt/current source context; then
+address findings and merge only after checks/review. PR #4 remains next in order.
