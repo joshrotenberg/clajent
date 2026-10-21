@@ -50,8 +50,12 @@ a prior stop, settlement or observed direct-child exit. The first accepted stop
 reason wins. Native exit may race a request. Accepted cancellation is intent,
 not proof of termination or application-level rollback. Deadline uses monotonic
 launch/running time from `start!`; it does not replace bounded waiting. Once the
-direct child exits, separate drain/cleanup budgets apply. Cancellation accepted
-before launch suppresses launch. There is no automatic retry.
+direct child exits, separate drain/cleanup budgets apply. Cancellation observed
+before atomic launch admission suppresses launch. Admission sets process phase
+`:launching` under the same lock as stop requests; native launch runs outside
+that lock. A stop racing an admitted launch can start and then stop/collect the
+child. There is no claim that such a race prevented child effects or launch.
+There is no automatic retry.
 
 ## Byte limits and decoding
 
@@ -89,8 +93,11 @@ window of that size. A descendant may keep inherited pipes open. This can leave
 `:pending-closes`. Blocking native close/read workers are daemon threads and may
 outlive the result until native I/O unblocks; sealed capture stops changing.
 Settled snapshots are frozen. Cleanup status can be `:completed`, `:incomplete`
-or `:failed`, with bounded diagnostics. Primary cancellation/deadline/nonzero or
-transport errors remain separate from cleanup failures and actual exit codes.
+or `:failed`, with bounded diagnostic count. Primary cancellation/deadline/nonzero
+or transport errors remain separate from cleanup failures and actual exit codes.
+`:execution-error` preserves any supervisor/stream failure even when the primary
+`:error` is cancellation or deadline. Non-Exception supervisor throwables also
+produce failed results; a failed launch cannot become a no-child success.
 
 Deadline/cleanup budgets bound library waits; native launch, signal/close calls,
 scheduling and filesystem operations are not hard real-time guarantees. Direct

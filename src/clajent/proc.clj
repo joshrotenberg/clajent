@@ -149,9 +149,13 @@
       (str "clajent-proc-" (:id @state))
       (fn []
         (try
-          (when (and (:deadline-ms request) (>= (elapsed begun) (:deadline-ms request)))
-            (request-stop! owner :deadline))
-          (when-not (:stop @control)
+          (when (locking lock
+                  (when (and (:deadline-ms request) (>= (elapsed begun) (:deadline-ms request)))
+                    (request-stop! owner :deadline))
+                  (when-not (:stop @control)
+                    (swap! control assoc :launch-admitted? true)
+                    (swap! state update :process assoc :phase :launching)
+                    true))
             (let [^Process process (launch! request)]
               (reset! child process)
               (let [instant (.orElse (.startInstant (.info (.toHandle process))) nil)]
@@ -188,7 +192,7 @@
                   (when (and (not-every? realized? @readers) (< (elapsed drain-begun) (:drain-ms request)))
                     (Thread/sleep 2) (recur))))
               (reset! drain-timeout? (not-every? realized? @readers))))
-          (catch Exception error
+          (catch Throwable error
             (compare-and-set! primary nil {:kind (if @child :transport :executable) :message (message error)}))
           (finally
             (when-let [^Process process @child]
@@ -230,7 +234,8 @@
                         status (case stop :cancelled :cancelled :deadline :timed-out (if error :failed :completed))
                         duration (elapsed begun)
                         result (-> @state
-                                   (assoc :status status :error error :stdout out :stderr err :cleanup cleanup
+                                   (assoc :status status :error error :execution-error @primary
+                                          :stdout out :stderr err :cleanup cleanup
                                           :capture-complete? complete? :finished-at (t/now)
                                           :duration-ms duration :elapsed-ms duration)
                                    (update :process merge {:phase (if alive? :stop-failed (if process :exited :not-started))

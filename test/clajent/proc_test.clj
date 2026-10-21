@@ -269,6 +269,61 @@
                     (.destroyForcibly ^ProcessHandle native)
                     (.get (.onExit ^ProcessHandle native) 2 java.util.concurrent.TimeUnit/SECONDS)))))))))))
 
+(deftest cancellation-retains-a-concurrent-execution-error
+  (with-directory
+    (fn [cwd]
+      (let [close-var (ns-resolve 'clajent.proc 'close-stream!) original @close-var
+            entered (promise) release (promise) calls (atom 0)]
+        (with-redefs-fn {close-var (fn [stream]
+                                   (if (= 1 (swap! calls inc))
+                                     (do (deliver entered true) @release
+                                         (throw (java.io.IOException. "synthetic stdin-close failure")))
+                                     (original stream)))}
+          (fn []
+            (let [handle (proc/start! (request cwd "wait"))]
+              (try
+                (is (= true (deref entered 5000 ::stuck)))
+                (wait-file! cwd "ready")
+                (is (true? (proc/cancel! handle)))
+                (deliver release true)
+                (let [result (collect handle)]
+                  (is (= :cancelled (:status result)))
+                  (is (= :cancelled (get-in result [:error :kind])))
+                  (is (= :transport (get-in result [:execution-error :kind])))
+                  (is (= "synthetic stdin-close failure" (get-in result [:execution-error :message]))))
+                (finally (deliver release true) (tidy! handle cwd))))))))))
+
+(deftest non-exception-throwables-cannot-produce-false-success
+  (with-directory
+    (fn [cwd]
+      (with-redefs-fn {(ns-resolve 'clajent.proc 'launch!)
+                      (fn [_] (throw (AssertionError. "synthetic native linkage failure")))}
+        (fn []
+          (let [result (proc/run! (request cwd "echo"))]
+            (is (= :failed (:status result)))
+            (is (= :executable (get-in result [:error :kind])))
+            (is (= "synthetic native linkage failure" (get-in result [:error :message])))
+            (is (nil? (get-in result [:process :pid])))))))))
+
+(deftest cancellation-after-launch-admission-is-visible-and-collected
+  (with-directory
+    (fn [cwd]
+      (let [launch-var (ns-resolve 'clajent.proc 'launch!) original @launch-var
+            entered (promise) release (promise)]
+        (with-redefs-fn {launch-var (fn [request] (deliver entered true) @release (original request))}
+          (fn []
+            (let [handle (proc/start! (request cwd "echo"))]
+              (try
+                (is (= true (deref entered 5000 ::stuck)))
+                (is (= :launching (get-in (proc/snapshot handle) [:process :phase])))
+                (is (true? (proc/cancel! handle)))
+                (deliver release true)
+                (let [result (collect handle)]
+                  (is (= :cancelled (:status result)))
+                  (is (some? (get-in result [:process :pid])))
+                  (is (false? (get-in result [:process :alive?]))))
+                (finally (deliver release true) (tidy! handle cwd))))))))))
+
 (defn -main [& _]
   (prn {:test-runtime (if (System/getProperty "babashka.version") :bb :jvm)
         :runtime-version (or (System/getProperty "babashka.version") (clojure-version))
