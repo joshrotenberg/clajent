@@ -12,6 +12,11 @@
           :status-source :fresh-github-and-git-observations}
  :completed [{:kind :issue :number 15 :pull-request 16
               :merge "12936c4385a103c8d2c4ef68f099fde1ce475ddc"}]
+ :latest-review {:pull-request 3
+                 :tested-commit "11dfedcd28f18cd31990efea26057acbc0426141"
+                 :verification "003/010-final-verification"
+                 :acceptance "003/011-final-acceptance"
+                 :next-after-merge 4}
  :queue [{:kind :pull-request :number 3 :scope "Git/GitHub helpers"}
          {:kind :pull-request :number 4 :scope "Run/task/schedule foundation"}
          {:kind :pull-request :number 12 :scope "Dogfooding and skills plan"}

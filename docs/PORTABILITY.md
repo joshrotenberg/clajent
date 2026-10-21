@@ -88,7 +88,9 @@ Pagination needs gh 2.48.0+ for --slurp. JSON check state comes from buckets eve
 when native exit is zero. UTF-8 byte-path and inherited Git environment limits
 are explicit in AGENT-TOOLS.md. Hosted checks were absent; independent acceptance
 review 008 approved that repaired candidate. Its low-note follow-ups have their
-own verification before merge; see dogfood/attempts/003/.
+own verification at committed 11dfedc: **644 tests / 12,939 assertions** pass on
+each runtime, with exact commit-blob correspondence and matching remote head.
+Final acceptance and integration are separate; see dogfood/attempts/003/.
 
 ## One-shot tasks and persistent REPLs
 

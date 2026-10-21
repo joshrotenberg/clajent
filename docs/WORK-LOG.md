@@ -4084,3 +4084,36 @@ disposition from provider completion and integration. Gitv3/ghv1 remain unchange
 Due policy read; explicit Clajent product flow only, no Due worker/A-B trial or
 empirical Due finding. Next: after revised-payload approval, use a fresh attempt
 and the prepared bundle, complete acceptance, address any findings, then merge.
+
+## PR #3 final acceptance — October 21, 2026
+
+Josh explicitly authorized all Claude sends for this session; DEVELOPMENT.md
+records the quote and current chat identity for subsequent heartbeat runs.
+Fresh acceptance 008 approved b9c6055 with seven low notes. Caller retained the
+review and source/receipt correspondence, then made bounded configuration/output
+follow-ups: root-relative rename-aware diff, UTF-8 log output, and explicit
+post-launch pagination output errors with actual command facts. Raw -F typing,
+placeholder and file-read semantics are documented; the example now uses exit 0.
+
+Attempt 009 retained 19 tests / 103 assertions with ten failures before those
+fixes. Commit 11dfedc was pushed before final verification 010: both BB 1.13.226
+and JVM Clojure 1.12.5 passed 644 tests / 12,939 assertions, zero failures/errors.
+Each child has independent runtime/command/timing evidence. The same exact remote
+head was mergeable with no reported checks; no hosted test pass is claimed.
+All 155 tested blobs match 11dfedc, and code fingerprints remain unchanged.
+
+Final review 011 approved the source. Its six low notes are explicitly handled:
+three remaining GitHub output-normalization limits documented/backlogged for the
+adapter follow-up to #7; fresh final-head path-set/content/tree binding without
+overwriting earlier evidence; exact preparation wrapper/builder retained with
+source/check/driver guards for future use; and future verifier metadata separates
+verification from pending caller acceptance. Existing manifests/skills unchanged
+except explicit model-review acceptance curation with original backups retained.
+No library source/test/dependency change follows final checks or approval.
+
+All eleven PR3 attempts, including two host denials and both regression failures,
+remain linked with exact workflows and local ignored raw evidence. No Due worker,
+A/B comparison, unrelated delegation, application restart or old-ref repair.
+Ready to merge PR #3 only after fresh final-head/base/check observations and exact
+source binding. Then resolve fresh queue state and take PR #4 next interval; the
+queue's historical first entry is not a reason to replay an already merged PR.

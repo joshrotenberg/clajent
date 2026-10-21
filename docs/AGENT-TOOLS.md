@@ -124,9 +124,13 @@ Invalid inputs throw `ExceptionInfo` with `:kind :invalid-input` before launch.
 Command failures carry `:kind :command-failed`, command, argv, cwd, exit, stdout
 and stderr. GitHub errors additionally retain a parsed native `:body` when
 available. There are no BBA exit annotations or application-specific exceptions.
-Blank or non-array slurped pagination output raises `:invalid-command-output`
+Blank or decoded non-array slurped pagination output raises `:invalid-command-output`
 after launch, retaining argv/cwd/exit/stdout/stderr. It is not an input rejection
 and does not imply that no request was sent.
+Other strict JSON decode failures currently propagate decoder data without command
+evidence; malformed pr-checks output is `:command-failed` even with exit 0. Blank
+failed-command stdout currently gives a present `:body nil`. These normalization
+limits are retained for the focused Git/GitHub adapter follow-up to issue #7.
 Malformed Git records use `:invalid-command-output`; malformed JSON fails strict
 single-document decoding. Process launch failures, such as a missing executable,
 remain host I/O exceptions. Exceptions are caller-visible and are not converted
@@ -174,5 +178,8 @@ native checks were absent, and check-runs was empty. The first Claude review
 proposal was blocked before launch. After explicit human authorization, review
 identified index-refresh/config and error-data gaps. The repairs pass both full
 suites: **641 tests / 12,927 assertions**, zero failures/errors, with fresh
-sequential runtime/timing receipts. Final acceptance review remains separate. See
+sequential runtime/timing receipts. Acceptance review 008 approved that candidate;
+its small configuration/encoding/pagination follow-ups at committed 11dfedc pass
+**644 tests / 12,939 assertions** on both runtimes. The exact checked Git blobs,
+remote head and independent final acceptance are recorded separately. See
 [the retained integration attempts](../dogfood/attempts/003/README.md).

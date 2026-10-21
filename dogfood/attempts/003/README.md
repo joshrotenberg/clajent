@@ -27,8 +27,21 @@ Original 002 receipts remain unchanged without runtime performance claims.
 
 007 retained a second host denial before launch: automatic approval review treated
 the first approval as covering only the earlier snapshot and rejected the revised
-199346-character acceptance bundle. Revised-payload authorization is pending.
-No acceptance verdict exists; PR #3 remains draft until that gate is completed.
+199346-character acceptance bundle. Revised-payload authorization was pending at
+that checkpoint. That proposal has no verdict; later fresh attempts follow below.
+
+The human subsequently authorized all Claude sends for this session. 008 approved
+the repaired candidate with low notes; 009 reproduced ten failing assertions for
+the bounded follow-ups. 010 verified committed 11dfedc on BB and JVM, each passing
+**644 tests / 12,939 assertions**, with stable fingerprints, matching remote head
+and an exact 155-file commit comparison. 011 independently approved that final
+source. Remaining output-normalization notes are documented for the adapter
+follow-up; caller tooling closes the evidence/guard bookkeeping notes.
+
+Before merge, 011's fresh final-head receipt must match the tested path set,
+contents and source tree identities without overwriting earlier evidence.
+Historical verifier :acceptance values such as checks-passed describe local
+verification only; explicit caller verdict and integration remain separate.
 
 The execution driver remains the explicit external toolkit at 30903a2. Git skill
 v3 and selected prior lessons are pinned in each attempt; this does not imply
@@ -46,3 +59,8 @@ After 007, both runtime evidence checks pass 51 public EDN files, fifteen attemp
 pins, four skill definitions and thirteen contiguous journals. The two denied
 reviews have no journals. New helper versions load passively; source fingerprints
 still match the passing 006 candidate.
+
+Final evidence checks pass on both runtimes: 70 public EDN files, nineteen attempt
+pins, four skill definitions and seventeen journals. The revised context guards
+also pass without a provider call. Library source still matches 010; final merge
+admission uses a fresh head-specific receipt and a fresh remote observation.

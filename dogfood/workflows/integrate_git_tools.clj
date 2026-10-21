@@ -136,8 +136,9 @@
         receipt {:host (:status root) :value (:value root) :error (:error root) :target-after after}
         final (assoc manifest :phase :settled :finished-at (str (Instant/now))
                      :outcome {:host (:status root) :provider :not-invoked
-                               :acceptance (if (= :completed (:status root))
-                                             (get-in root [:value :state]) :checks-failed)
+                               :verification (if (= :completed (:status root))
+                                               (get-in root [:value :state]) :checks-failed)
+                               :acceptance :pending
                                :integration :not-integrated}
                      :history {:id (:id record) :round-trip? true} :checks [receipt])]
     (save! (io/file directory "checks.edn") receipt)

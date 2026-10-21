@@ -3,6 +3,8 @@
   (:require [clajent.git :as git] [clojure.java.io :as io]
             [clojure.edn :as edn] [clojure.string :as str]))
 
+(load-file "dogfood/workflows/integrate_git_tools.clj")
+
 (defn numbered [path]
   (str "\nFILE " path "\n"
        (str/join "\n" (map-indexed #(str (inc %1) ": " %2)
@@ -12,6 +14,16 @@
   (let [target (.getCanonicalPath (io/file "."))
         directory (str target "/dogfood/attempts/003/" attempt-name)
         verification (str "dogfood/attempts/003/" verification-name)
+        verified-root (edn/read-string (slurp (str verification "/raw/root.edn")))
+        _ (assert (= :completed (:status verified-root)) "Verification must have completed")
+        _ (assert (= (get-in verified-root [:value :candidate-files])
+                     (dogfood.integrate-git-tools/fingerprints target))
+                  "Candidate source changed after verification")
+        github-facts (edn/read-string (slurp (str verification "/github-checks.edn")))
+        driver-root "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work"
+        driver-revision (git/resolve-commit driver-root "HEAD")
+        _ (assert (= "30903a2b08279474d3eee58a1a44a7285ea5df7a" driver-revision)
+                  "Review bootstrap driver changed; select its provenance explicitly")
         totals (mapv (fn [runtime]
                        (let [text (slurp (str verification "/raw/" runtime "-suite.stdout"))
                              [_ tests assertions] (re-find #"Ran (\d+) tests containing (\d+) assertions" text)]
@@ -46,8 +58,9 @@
           "documented limits from defects, and do not expand this into process supervision.\n"
           "The caller implemented/reconciled the candidate. Actual suite totals: "
           (pr-str totals) ". No library source/test/dependency change followed these checks. "
-          "CI reported no checks; it did not pass a hosted suite. "
-          "Run/task/history are loaded from the separate pinned toolkit driver30903a2, "
+          "Historical hosted check observation at verification: "
+          (pr-str (get-in github-facts [:checks :state])) ". "
+          "Run/task/history are loaded from the separate pinned toolkit driver " driver-revision ", "
           "not claimed to exist in this PR's production source. "
           "The human explicitly authorized sending this private PR #3 review bundle to Claude. "
           "This fresh acceptance review checks the current repair and all prior findings; "
@@ -69,7 +82,7 @@
         input {:issue 2 :id (str "003-" attempt-name)
                :attempt-dir directory
                :target target
-               :library-root "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work"
+               :library-root driver-root
                :provider :claude :provider-options {:tools [] :permission-mode "dontAsk"
                    :max-turns 3 :strict-mcp-config true :mcp-config ["{\"mcpServers\":{}}"]}
                :prompt prompt :goal "Independent review of combined Git/GitHub library slice"
