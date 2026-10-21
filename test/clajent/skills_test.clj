@@ -166,3 +166,10 @@
       (is (:valid? (skills/validate d)))
       (is (= selection (selected d)))
       (is (= expected (skills/render selection {:max-chars 10000}))))))
+
+(deftest selection-requires-an-explicit-prior-legacy-conversion-receipt
+  (let [d (definition) legacy (update d :operations #(into {} (map (fn [[k v]] [(keyword (str k)) v]) %)))
+        report (skills/validate legacy {:legacy-operations? true})]
+    (is (= (selected d) (selected (:definition report))))
+    (is (= :invalid-skill (:kind (error-data #(selected legacy)))))
+    (is (= :invalid-input (:kind (error-data #(skills/select [legacy] {:namespaces '[invented.work] :legacy-operations? true})))))))

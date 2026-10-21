@@ -237,7 +237,7 @@
   "Choose namespaces and optional exact operations. Duplicate identities/versions
   never select latest. Full definitions and recomputable pins remain data."
   [definitions options]
-  (t/options! options #{:namespaces :operations :api-index :legacy-operations?})
+  (t/options! options #{:namespaces :operations :api-index})
   (validation-options! (dissoc options :namespaces :operations))
   (when-not (and (vector? definitions) (<= 1 (count definitions) 32)) (t/invalid! "Expected 1..32 explicit definitions" {}))
   (distinct-vector! (:namespaces options) namespace-symbol?)

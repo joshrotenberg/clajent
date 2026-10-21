@@ -134,12 +134,14 @@ provider, namespace load or hook. Definitions are guidance data, not authority.
 Canonical operation keys are qualified **symbols**, matching the original design.
 Several pre-runtime catalog definitions use qualified keyword keys; the original
 task definition already uses symbols (including its namespaced map syntax).
-They remain immutable. An explicit `:legacy-operations? true` option to validation,
-reading or selection accepts and converts those keys, with a compatibility
+They remain immutable. An explicit `:legacy-operations? true` option to validation
+or reading accepts and converts those keys, with a compatibility
 warning. Symbol/keyword aliases of the same operation are rejected as ambiguous.
 New run/task seeds use symbols; no older selected version is silently rewritten.
 Legacy conversion does not fill missing schema fields: incomplete old Git skill
 versions stay rejected, while an explicit new version fills empty invariant lists.
+Selection accepts canonical definitions, not a legacy-conversion flag; explicitly
+read/validate and inspect compatibility diagnostics before passing the definition.
 Raw file hashes and canonical definition hashes are separate identities, especially
 when compatibility conversion occurs. Version integers normalize to longs.
 

@@ -4873,3 +4873,12 @@ hashes and rendered-context pinning. An opt-in existing agent workflow now uses
 that runtime for future explicit review guidance; old manual workflows/copies
 remain unchanged. Next committed-source006BB/007JVM reuse proofs, full008 and
 independent009 precede admission. No worker/Due/provider has run in this slice yet.
+
+006BB/007JVM on1d12169 replace manual guidance operations with public skills
+read/select/render. Both agree on the entire sanitized receipt, selected runv1/
+taskv5 identity/canonical hashes and3238-character context SHA33638762..., exact/
+one-character-short whole-block budgets, eight explicit catalog entries and
+unchanged source/history. Caller tightens select to require prior canonicalization
+through read/validate, where legacy warnings are visible; no silent warning loss.
+008passes14tests/90assertions each. Fresh009/010 on committed final source precede
+full011/independent012. No model or Due work has run in issue11 yet.
