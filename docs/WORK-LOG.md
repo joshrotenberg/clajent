@@ -4765,3 +4765,10 @@ unknown-only parts add no offsets, tie labels prefer file caps, custom argv and
 unknown/throw cleanup paths are covered. UTF8 loss still visibly discards the
 entire capture, now documented/tested even after a valid prior line. Fresh native
 proofs/full suites and independent re-review are required; PR20 remains draft.
+
+031/032 actualzstd proofs on9857583 passed1/128/1024MiB and all earlier native/
+Codex/prefix/corrupt-frame checks, with original/candidate unchanged. Caller then
+caught an introduced empty-array regression:030a had47tests/219assertions, two
+failures/zero errors each.030b passes47/219each after making supported empty vectors
+explicit omissions with no error. This final source needs fresh033/034 native
+proofs/full035/independent036; no older receipt admits changed source.

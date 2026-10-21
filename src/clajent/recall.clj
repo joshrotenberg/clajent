@@ -100,7 +100,7 @@
                           {:text s ::unknown (if (and s (or (nil? kind)
                                                           (#{"text" "input_text" "output_text" "summary_text"} kind))) 0 1)})) value)]
       {:text (when-let [strings (seq (keep :text parts))] (str/join "\n" strings))
-       ::unknown (reduce + 0 (map ::unknown parts))})
+       ::unknown (reduce + 0 (map ::unknown parts)) ::omit? (empty? value)})
     :else {:text nil ::unknown (if (nil? value) 0 1)}))
 (defn- text-item [item value] (merge item (text-content value)))
 (defn- json-text [value] (if (string? value) value (writer/write-str value)))
@@ -317,14 +317,14 @@
             (note! state :unknown-record (assoc location :item index) false (::unknown item)))
           (cond
             (or (nil? item) (= :unknown (:type item))) (note! state :unknown-record location false)
-            (and (nil? (:text item)) (nil? (:name item)) (pos? (::unknown item 0))) nil
+            (and (nil? (:text item)) (nil? (:name item)) (or (::omit? item) (pos? (::unknown item 0)))) nil
             (not (or (string? (:text item)) (string? (:name item))))
             (note! state :unsupported-content location true)
             :else
             (let [_ (when (or (and (some? (:text item)) (not (string? (:text item))))
                               (and (some? (:name item)) (not (string? (:name item)))))
                       (note! state :unsupported-content location true))
-                  item (-> (dissoc item ::unknown)
+                  item (-> (dissoc item ::unknown ::omit?)
                            (update :text #(when (string? %) %))
                            (update :name #(cut % 512))
                            (assoc :source (assoc location :item index)

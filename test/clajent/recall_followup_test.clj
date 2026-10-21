@@ -295,3 +295,15 @@
         (is (false? (:complete? result)))
         (is (= 1 (get-in result [:diagnostic-counts :decompression-encoding-error])))
         (is (= limit (get-in result [:scanned :expanded-bytes])))))))
+
+(deftest empty-supported-content-vectors-have-no-items-or-coverage-error
+  (with-directory
+    (fn [root]
+      (let [file (fixture/put! root "empty.jsonl"
+                   [{"type" "session_meta" "payload" {"id" "a"}}
+                    {"type" "response_item" "payload" {"type" "reasoning" "summary" []}}
+                    {"type" "response_item" "payload" {"type" "message" "role" "assistant" "content" []}}])
+            result (recall/transcript (archive :codex file) {:provider :codex :root file :path file :id "a"})]
+        (is (empty? (:items result)))
+        (is (empty? (:diagnostic-counts result)))
+        (is (:complete? result))))))
