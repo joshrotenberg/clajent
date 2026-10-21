@@ -216,6 +216,7 @@
         (is (:complete? result)) (is (:subagent? session))
         (is (= {:id "codex-parent" :basis :native} (:parent session)))
         (is (= "codex-child" (:id session)))
+        (is (= :found (:state (recall/find-session config {:provider :codex :id "codex-child"}))))
         (is (= 3 (count (:items (recall/transcript config (recall/session-ref session))))))))))
 
 (deftest changed-archives-and-read-errors-retain-observable-facts-and-byte-accounting
@@ -240,3 +241,47 @@
           (is (= 15 (get-in failed [:scanned :bytes])))
           (is (false? (:complete? failed)))
           (is (= 2 (get-in failed [:diagnostic-counts :unreadable-file]))))))))
+
+(deftest exact-lookup-is-independent-of-child-listing-visibility
+  (with-directory
+    (fn [root]
+      (fixtures! root)
+      (let [config (cfg root)]
+        (is (= :found (:state (recall/find-session config {:provider :claude :id "child-a"}))))
+        (put! root "claude/project/collision.jsonl" [(claude "child-a" "root with same native id")])
+        (is (= :ambiguous (:state (recall/find-session config {:provider :claude :id "child-a"}))))))))
+
+(deftest explicitly-selected-unsupported-root-file-is-inconclusive
+  (with-directory
+    (fn [root]
+      (let [path (put! root "copied.log" (codex "a")) config {:roots [{:provider :codex :path path}]}
+            result (recall/find-session config {:provider :codex :id "a"})]
+        (is (= :inconclusive (:state result)))
+        (is (= 1 (get-in result [:diagnostic-counts :unsupported-root-file])))))))
+
+(deftest same-provider-overlapping-roots-are-rejected
+  (with-directory
+    (fn [root]
+      (let [options {:roots [{:provider :codex :path root} {:provider :codex :path (str root "/sessions")}]}]
+        (is (= :invalid-input (:kind (error-data #(recall/archive options)))))))))
+
+(deftest search-excerpts-map-lowercase-indices-back-to-original-unicode
+  (with-directory
+    (fn [root]
+      (put! root "a.jsonl" [(claude "a" (str (apply str (repeat 200 "İ")) " needle finish"))])
+      (let [config {:roots [{:provider :claude :path root}]} result (recall/search config "needle" {:max-chars 20})]
+        (is (= 1 (count (:items result))))
+        (is (str/includes? (get-in result [:items 0 :text]) "needle"))))))
+
+(deftest observed-lineage-does-not-silently-change
+  (with-directory
+    (fn [root]
+      (let [child (fn [parent] (assoc (claude parent "child") "agentId" "c"))
+            records (codex "c")
+            meta-child (fn [parent] (assoc-in (first records) ["payload" "source"] {"subagent" {"thread_spawn" {"parent_thread_id" parent}}}))]
+        (put! root "claude/project/parent/subagents/c.jsonl" [(child "first") (child "second")])
+        (put! root "codex/c.jsonl" [(meta-child "first") (meta-child "second")])
+        (let [result (recall/sessions (cfg root) {:include-subagents true})]
+          (is (false? (:complete? result)))
+          (is (= 2 (get-in result [:diagnostic-counts :lineage-conflict])))
+          (is (= ["first" "first"] (mapv #(get-in % [:parent :id]) (:items result)))))))))

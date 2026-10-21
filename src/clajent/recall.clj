@@ -33,6 +33,11 @@
       (when-not (#{:claude :codex} (:provider root))
         (t/invalid! "Expected :claude or :codex" {:argument :provider}))
       (absolute! (:path root) :path))
+    (doseq [i (range (count roots)) j (range (inc i) (count roots))
+            :let [a (nth roots i) b (nth roots j)
+                  x (.toPath (io/file (:path a))) y (.toPath (io/file (:path b)))]]
+      (when (and (= (:provider a) (:provider b)) (or (.startsWith x y) (.startsWith y x)))
+        (t/invalid! "Same-provider archive roots must not overlap" {:argument :roots})))
     {:roots roots}))
 
 (def ^:private defaults
@@ -135,9 +140,10 @@
                         (with-open [stream (Files/newDirectoryStream path)]
                           (doseq [child stream] (visit root child (inc depth)))))
                       (.isRegularFile attr)
-                      (when (or (str/ends-with? (str path) ".jsonl") (str/ends-with? (str path) ".jsonl.zst"))
-                        (when (>= (count @found) (:max-files opts)) (halt! state :file-budget source))
-                        (swap! found conj source))
+                      (if (or (str/ends-with? (str path) ".jsonl") (str/ends-with? (str path) ".jsonl.zst"))
+                        (do (when (>= (count @found) (:max-files opts)) (halt! state :file-budget source))
+                            (swap! found conj source))
+                        (when (zero? depth) (note! state :unsupported-root-file source true)))
                       :else (note! state :special-file-skipped source true)))
                   (catch Exception e
                     (if (::halt (ex-data e)) (throw e) (note! state :unreadable-entry source true))))))]
@@ -165,6 +171,9 @@
         parent (when (and (not claude?) meta?) (get-in p ["source" "subagent" "thread_spawn" "parent_thread_id"]))
         agent-id (when claude? (get m "agentId"))
         id (if (:subagent? session) (or agent-id (when-not claude? native-id)) native-id)
+        observed-parent (cond (string? parent) {:id (cut parent 512) :basis :native}
+                              (and claude? (:subagent? session) (string? native-id))
+                              {:id (cut native-id 512) :basis :native-session-id})
         timestamp (get m "timestamp")]
     (cond-> session
       (and (string? id) (:id session) (not= id (:id session))) (assoc :identity-conflict? true)
@@ -172,9 +181,9 @@
       (and meta? (string? (get p "cwd")) (nil? (:cwd session))) (assoc :cwd (cut (get p "cwd") 4096))
       (and (string? timestamp) (nil? (:started-at session))) (assoc :started-at (cut timestamp 128))
       (string? timestamp) (assoc :last-event-at (cut timestamp 128))
-      (string? parent) (assoc :parent {:id (cut parent 512) :basis :native} :subagent? true)
-      (and claude? (:subagent? session) (string? native-id))
-      (assoc :parent {:id (cut native-id 512) :basis :native-session-id}))))
+      (and observed-parent (nil? (:parent session))) (assoc :parent observed-parent :subagent? true)
+      (and observed-parent (:parent session) (not= observed-parent (:parent session)))
+      (assoc :lineage-conflict? true))))
 (defn- initial-session [source]
   (let [sub? (and (= :claude (:provider source)) (str/includes? (:path source) "/subagents/"))]
     (merge source {:id nil :identity-source nil :cwd nil :title nil :parent nil :subagent? (boolean sub?)})))
@@ -211,7 +220,9 @@
                           (do
                             (let [previous @session updated (swap! session metadata m)]
                               (when (and (:identity-conflict? updated) (not (:identity-conflict? previous)))
-                                (note! state :identity-conflict location true)))
+                                (note! state :identity-conflict location true))
+                              (when (and (:lineage-conflict? updated) (not (:lineage-conflict? previous)))
+                                (note! state :lineage-conflict location true)))
                             (let [projected (vec (take 129 (project (:provider source) m)))]
                               (when (> (count projected) 128) (note! state :item-budget location true))
                               (doseq [[index item] (map-indexed vector (take 128 projected))]
@@ -287,8 +298,7 @@
          _ (when (and (:provider opts) (not= (:provider identity) (:provider opts)))
              (t/invalid! "Conflicting provider filter" {}))
          records (collect config (assoc opts :provider (:provider identity)) state)
-         matches (filterv #(and (visible? opts (:session %))
-                                (= (:id identity) (get-in % [:session :id]))) records)
+         matches (filterv #(= (:id identity) (get-in % [:session :id])) records)
          result (receipt state (mapv :session matches) (:limit opts))]
      (assoc result :state (cond (> (count matches) 1) :ambiguous
                                 (or (not (:complete? result)) (some #(nil? (get-in % [:session :id])) records)) :inconclusive
@@ -320,6 +330,15 @@
   (when (> (count query) 4096) (t/invalid! "Query exceeds 4096 characters" {}))
   (vec (keep (fn [[_ phrase word]] (let [s (or phrase word)] (when-not (str/blank? s) (lower s))))
              (re-seq #"\"([^\"]+)\"|([^\s\"]+)" query))))
+(defn- original-index [^String original ^String folded index]
+  ;; ROOT lowercasing can expand a character (e.g. U+0130). Locate the original
+  ;; prefix boundary; folded offsets cannot be used directly as source offsets.
+  (if (= (count original) (count folded)) index
+    (loop [lo 0 hi (count original)]
+      (if (= lo hi) lo
+        (let [mid (quot (+ lo hi 1) 2)]
+          (if (<= (count (lower (.substring original 0 mid))) index)
+            (recur mid hi) (recur lo (dec mid))))))))
 (defn search
   "Find projected items containing all literal terms in the same text item.
   Flat hits carry exact session refs and line/item provenance. No rg dependency."
@@ -329,10 +348,11 @@
          _ (when (empty? terms) (t/invalid! "Expected at least one query term" {}))
          state (state) records (collect config opts state)
          hits (for [{:keys [session items]} records :when (visible? opts session)
-                    item items :when (and (string? (:text item))
-                                          (every? #(str/includes? (lower (:text item)) %) terms))]
-                (let [s (:text item) at (or (str/index-of (lower s) (first terms)) 0)
-                      start (end-boundary s (max 0 (- at 80))) end (end-boundary s (+ start (:max-chars opts)))]
+                    item items :let [folded (when (string? (:text item)) (lower (:text item)))]
+                    :when (and folded (every? #(str/includes? folded %) terms))]
+                (let [s (:text item) at (original-index s folded (str/index-of folded (first terms)))
+                      before (min 80 (max 0 (- (:max-chars opts) (count (first terms)))))
+                      start (end-boundary s (max 0 (- at before))) end (end-boundary s (+ start (:max-chars opts)))]
                   (assoc (select-keys item [:type :name :timestamp :source])
                          :session (session-ref session) :text (subs s start end)
                          :text-truncated? (or (pos? start) (< end (count s))))))]

@@ -29,7 +29,7 @@
         manifest {:format :clajent.attempt/v1 :id id :issue 8 :phase :running
                   :started-at (str (java.time.Instant/now)) :target before :library before
                   :runtime (if (System/getProperty "babashka.version") :bb :jvm)
-                  :previous-attempts ["007/016-review" "008/003-focused" "008/004-verification"]
+                  :previous-attempts (:previous-attempts input)
                   :intent {:goal "Verify a selected native recall hit against original local evidence"
                            :workflow-path "workflow.clj" :workflow-sha256 (sha workflow)
                            :inputs-path "raw/inputs.edn" :inputs-sha256 (sha input-text)}

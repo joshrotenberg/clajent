@@ -26,13 +26,17 @@ directory or one exact archive file. Paths must be normalized absolute spellings
 home/environment discovery occurs. Missing roots are visible unreadable entries,
 not silently empty archives. Existing application homes and managed homes are
 included only when the caller explicitly supplies them.
+Same-provider roots must not overlap: a directory plus its child/file would
+otherwise charge and report the same source twice. An explicit regular-file root
+with an unsupported suffix is diagnosed as incomplete, not silently empty.
 
 `sessions` returns provider/path order. `session-ref` selects provider, observed
 native id, root and file path. Native identity comes from records, not guessed
 filename suffixes; it may be nil. `find-session` requires a full provider/id pair,
 and reports `:found`, `:not-found`, `:ambiguous` or `:inconclusive`. A partial scan
 or any unobserved identity prevents claiming uniqueness/absence. Duplicate native
-IDs in two selected files remain ambiguous. Reference paths must belong to one
+IDs in two selected files remain ambiguous. Exact lookup includes observed child
+sessions regardless of listing/search visibility. Reference paths must belong to one
 selected root, and transcript reads check an observed id again. An identity
 conflict or mismatch is diagnostic; mismatch suppresses returned items.
 
@@ -40,7 +44,8 @@ Claude sidecar paths under `subagents/` identify child archives; native agentId
 is their identity when observed, and sessionId is the parent relationship.
 Codex session metadata can report `source.subagent.thread_spawn.parent_thread_id`.
 Observed relationships and timestamps remain data with their source basis; absent
-ones stay absent. Filenames, archive hits and native IDs prove neither live
+ones stay absent. A changing observed parent produces `:lineage-conflict` and
+incomplete coverage; the first observed parent is preserved. Filenames, archive hits and native IDs prove neither live
 attachment nor successful resumability. There is no automatic continuation.
 
 Transcript/search project canonical Claude user/assistant message blocks and
@@ -57,7 +62,8 @@ Search uses case-insensitive literal words and quoted phrases with Locale/ROOT;
 all terms must match the same projected text item. It returns flat hits with an
 exact historical `:session` reference, type, timestamp, excerpt and `:source`
 provider/root/path/line/item provenance. There is no regex, fuzzy or semantic
-search. Output snippets are windows around the first term; a small max-chars may
+search. Folded match offsets are mapped back to original Unicode source indices.
+Output snippets reserve space for the first term; a small max-chars may
 omit part of a longer matching phrase. No rg dependency is required.
 
 Transcript offset counts projected items in this fresh read, including several
