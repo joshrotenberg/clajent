@@ -4627,3 +4627,19 @@ and uses ordinary run/task/process/history. Full actual-source verification, a
 saved real selected-native recall proof and independent Claude review precede
 acceptance/integration. No provider implementation retry, Due/native collaboration
 worker, recursive delegation, archive write or old app/runtime change occurred.
+
+004 full suites passed768tests/13954assertions each, but both examples failed
+because the new example used a keyword run name. Acceptance withheld and attempt
+retained. Caller fixed the string name and tested the actual example. 005BB and
+006JVM then each queried one explicitly selected prior native Claude archive;
+1entry/1file/681914bytes/27records yielded the same observed ID and line6/item0.
+The excerpt independently matched the original JSON user-message string. Source,
+query and snippet hashes agree across runtimes; archive/candidate stayed unchanged.
+Only sanitized hashes/counts/booleans are public, full raw material local/ignored.
+
+Fresh007 on committed1e55895 passed769tests/13957assertions in BB/JVM, zero
+failures/errors, and both examples through task/process!, with untruncated capture
+and completed cleanup. Terminal history round-tripped and source hashes match.
+First plain-JSONL PR will remain explicitly partial for #8; independent current
+Claude review is next. No stronger native resumability/projection or compression
+claim is made. No Due run/A-B/model ranking, denied-worker retry or app mutation.
