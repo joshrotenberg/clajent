@@ -4519,3 +4519,14 @@ duration/elapsed equality and full-suite discovery. Next: fresh committed full
 verification through this boundary, independent authorized Claude review, exact
 acceptance/remote gates. Original malformed refs, app checkouts/runtime and old
 exhausted/paused trial remain untouched; no denied implementation worker replay.
+
+Draft PR #18 is open/attached. Fresh003 on committed `9d229ef` passed742tests/
+13809assertions on BB1.13.226 and JVM Clojure1.12.5, zero failures/errors, plus
+both synthetic examples. All four checks ran via task/process! with exit0,
+untruncated EOF capture and completed cleanup; source fingerprints unchanged.
+The workflow's terminal history round-tripped. Process skillv1/taskv4 capture
+observed bounded-check/cancellation patterns with exact source hashes; archived
+taskv3 bytes remain unchanged. Evidence checker passes77attempts/15skill files/
+77journals. Independent tools-disabled Claude review004 is the next gate, using
+these source/receipts and explicit prior lessons. No A/B or Due runtime claim;
+the denied implementation route stays untouched and direct caller work continues.

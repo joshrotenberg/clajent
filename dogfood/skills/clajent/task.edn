@@ -12,7 +12,8 @@
  :id :clajent.task/overview,
  :provenance
  {:status :observed,
-  :library-revision "74ad17f6d343447ddc9e323cd3851f200fade542",
+  :library-revision "9d229ef9705b67b2c9cbe6029c0b4905d7a8933b",
+  :source-sha256 {"src/clajent/task.clj" "6fd60b4787c83d0f7b0ce5a24789e66a08c484e1666ce0e7c9552b74b8427d95"},
   :sources
   ["src/clajent/task.clj"
    "dogfood/workflows/integrate_pr.clj"
@@ -20,13 +21,20 @@
    "docs/WORKFLOWS.md"],
   :verified-attempts [],
   :observed-usage-attempts
-  ["004/002-verification"
+  ["007/002-focused" "007/003-verification" "004/002-verification"
    "004/004-review"
    "004/005-journal-regressions"
    "004/006-fixed-verification"
    "004/007-final-review"]},
  :operations
- #:clajent.task{run!
+ #:clajent.task{process!
+                {:purpose "Run an owned bounded subprocess as an explicit task."
+                 :arguments ["ctx" "task-options" "process-request"]
+                 :returns "Structured process result; cancellation may throw under the existing task contract."
+                 :invariants ["Cancellation hook is removed after collection and on failure paths."
+                              "Nonzero command results remain data; caller applies acceptance."
+                              "After workflow cancellation, collected process result is retained in error body-value."]}
+                run!
                 {:purpose
                  "Record a nested task and return its function's plain-data value.",
                  :arguments
@@ -73,5 +81,5 @@
                  :examples
                  [{:path "docs/WORKFLOWS.md",
                    :section "Agent work and acceptance"}]}},
- :version 3,
+ :version 4,
  :namespace clajent.task}
