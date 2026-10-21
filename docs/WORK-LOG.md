@@ -4821,3 +4821,25 @@ selected earlier versions are unchanged, no old approval admits altered source.
 Both-runtime evidence validation passes136attempt pins/23skill definitions/136
 contiguous journals. All46issue8attempts are settled and retained; raw files stay
 local/ignored. The accepted181-path protected tree still equals actual4682a64.
+
+
+PR20 merged as c1259d374de91abb3688c615a8eaec6c2a034574 at16:41:41Z;
+issue8 is verified CLOSED at16:41:42Z. Fresh fetch verifies parentsd9c5190/acaaba2
+and the entire merge tree equals that admitted head. All181 protected paths/blobs/
+modes equal actual tested4682a64; original apps remain absent and all three parked
+snapshot refs are unchanged. Independent042 approval, caller acceptance, final
+head admission and postmerge integration have separate retained receipts.
+
+All46issue8attempts remain, including failures/drafts/changes-requested reviews;
+raw prompts/results/native frames/transcripts stay local/ignored. Both-runtime
+checks passed800tests/14094assertions each, both examples; evidence validation
+passes136pins/23skills/136journals. Real039/040 proofs match the original selected
+native archive/record at1/64/128/1024MiB and diagnose prefix/corrupt-frame limits.
+Recallv5 and selected earlier v1–v4 remain unchanged. No hosted checks were reported.
+
+Main advanced to verifiedc1259d3, then seeded namespace-skills-runtime with only
+this postmerge witness/queue checkpoint. Next is #11, then #9; neither implementation
+started here. #10 remains the retention method. Heartbeat stays active for that
+finite queue; no extra work/service/frontend/framework was added. Original app/
+primary checkouts/runtime, malformed refs, paused/exhausted trial and unrelated
+older automations remain untouched. No accepted/unknown attempt was replayed.
