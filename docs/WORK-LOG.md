@@ -3823,6 +3823,21 @@ Remote main3d8cc26 verified directly, existing malformed duplicate ref/fetch pre
 Checkpoint/private push then no-ff coherent text-work merge/main push/identical tested tree;
 structured-contract milestone next. Bundle165files/raw excluded; paid16:08Z/prior failures retained.
 
+## Retained CLI turn events — October 15, 2026
+
+Branch native-turn-events from main e9ea524, PR joshrotenberg/clajent#1 (draft). Consumer:
+babagent `bba agent run --events`, which needs a turn's tool calls in its result (a Codex turn
+told to spawn a generated agent left no evidence of what it called). New execution option
+`:retain-events N` (integer 1..10000) on plan/start!/run! and the native facades. Codex retains
+`item.completed` and `error`; Claude retains `assistant` and `user`, including parent-tagged
+child records. Retained events are the native string-keyed maps with strings over 4096 chars cut
+(not inside a surrogate pair); the first N are kept. Results gain `:native :events` and
+`:native :event-retention {:limit :retained :dropped :truncated :string-limit}`, also on the
+projection-failure fallback; without the option neither key appears. Plans are unchanged.
+Evidence/request/process tests added; the fixture gains `extra_events`. BB and JVM each
+625/12836 pass. No provider calls. Due policy read; direct caller work; independent review
+not performed. App-server and duplex sessions are out of scope.
+
 ## Next bounded checkpoint
 
 Begin separately typed structured-work intent with source/authority audit and one pure supported
@@ -3936,3 +3951,54 @@ Representative library use:
 (git/status "/absolute/repository")
 (gh/pr-checks 42 {:cwd "/absolute/repository" :repo "owner/repository"})
 ```
+
+## Library-first cadence and parked apps — October 20, 2026
+
+Josh requested a 45-minute one-issue cadence, review/merge of our PR stack, apps
+preserved off main and continued Clajent dogfooding with all attempts/skills.
+The new clajent-45-minute-issue-cadence heartbeat is ACTIVE in the current chat;
+older paused automations were left alone. The durable queue is ISSUE-CADENCE.edn:
+first app isolation (#15), then #3/#4/#12/#13/#14, then #6/#7/#8/#11/#9 with
+actual dependencies. Forty-five minutes is a checkpoint target, not a deadline.
+
+The old shared Git repository failed normal fetch on malformed duplicate refs.
+Created the clean clajent-mainline clone from remote main bf50bc1, preserving
+retained-turn-events #1. No old checkout, untracked file, raw trial or app runtime
+was changed. Preserved remote apps-paused1456e8c (later dashboard8709 merged with
+bf50bc1), apps-main-snapshotbf50bc1 and the unaccepted RecentWork candidate5bea876
+on apps-paused-recent-work. The latter still has its known rendering defect and
+is not accepted or deployed by preservation.
+
+Saved Clajent run/task/Git workflows checked exact tree identities before removing
+71 tracked app files and exactly three dashboard aliases. Other bb data and root
+src/test/examples/deps.edn are unchanged. Updated current product/development/
+agent guidance and provided exact return paths; historical logs remain evidence.
+Both caller-owned root suites passed625tests/12836assertions, zero failures/errors,
+on actual remote main. Subsequent edits are guidance and retained trial helpers;
+portable source/test/example/dependency and bb behavior remain unchanged.
+
+Dogfooding uses the explicitly loaded toolkit driver30903a2 until its stack lands,
+not a claim those APIs are already on main. Eight attempts preserve exact scripts,
+public selected facts and local raw native/failed evidence. Reviews exposed an
+incomplete diff context (untracked new files), stale paths, and real helper failure-
+labeling/provenance gaps. New staged reviews include the complete deliverable.
+Follow-up checks record all exact commits, merge parents, main ancestry, literal
+app tree IDs and unchanged non-app library content. A read-only injected mismatch
+produced a failed root/checks-failed manifest and saved history, verifying the
+failure path without Git mutation. Original attempts remain unchanged.
+
+Git namespace skillv1 records preservation/fetch observations; v2 adds actual
+status use and the untracked-diff lesson; v3 cites the exact status workflow and
+correct failure/provenance patterns. Prior selected versions are archived. Manual
+branch push, file operations, manifests and skill rendering remain explicit
+bootstrap steps. No Due trial or provider A/B comparison occurred in this explicitly
+requested Clajent product work.
+
+Acceptance re-review approved. The remaining low notes were independently
+assessed: Git failure propagation is explicit in the loaded library source;
+actual parent order/status are in retained receipts; the negative probe now links
+its public helper snapshot and selected predecessor. Public README commands are
+checkout-neutral. No library/runtime behavior changed after the passing suites.
+Next: merge app isolation after artifact checks, then start PR #3 on the next interval. Reconcile each PR with current app-free main,
+retain independent review/check evidence and merge commits; never blindly merge
+old app trees or restart the primary app. No automatic replay or force push.

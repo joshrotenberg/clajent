@@ -1,0 +1,27 @@
+{:format :clajent.issue-cadence/v1
+ :minutes 45
+ :automation-id "clajent-45-minute-issue-cadence"
+ :thread-id "01a15a0c-7cb2-7650-9a7c-25ab18707dfa"
+ :integration-checkout "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-mainline"
+ :initial-driver {:checkout "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work"
+                  :revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"}
+ :policy {:one-bounded-item-per-interval true :carry-unfinished-forward true
+          :no-overlapping-mutations true :merge-authorized-after-review-and-checks true
+          :merge-method :merge-commit :no-force-push-or-history-rewrite true
+          :apps-out-of-main true :existing-app-runtime-untouched true
+          :status-source :fresh-github-and-git-observations}
+ :queue [{:kind :issue :number 15 :scope "Preserve app branches and remove apps from main"}
+         {:kind :pull-request :number 3 :scope "Git/GitHub helpers"}
+         {:kind :pull-request :number 4 :scope "Run/task/schedule foundation"}
+         {:kind :pull-request :number 12 :scope "Dogfooding and skills plan"}
+         {:kind :pull-request :number 13 :scope "Immutable terminal history"}
+         {:kind :pull-request :number 14 :scope "Bounded history queries"}
+         {:kind :issue :number 6 :scope "Context records and briefs"}
+         {:kind :issue :number 7 :scope "Bounded process tools"}
+         {:kind :issue :number 8 :scope "Native recall/search"}
+         {:kind :issue :number 11 :scope "Explicit namespace skills runtime"}
+         {:kind :issue :number 9 :scope "Recovery/reconciliation"}]
+ :dogfooding {:workflows :ordinary-clojure :preserve-all-attempts true
+              :raw-evidence :local-ignored :pin-source-skills-rendered-context true
+              :lessons-from-verified-usage true :provider-success-is-not-acceptance true}
+ :completion "Pause this heartbeat after the finite queue is complete; report the verified result."}
