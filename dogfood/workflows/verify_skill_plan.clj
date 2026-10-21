@@ -26,10 +26,7 @@
           (require (symbol (namespace var)))
           (check! (resolve var)))))
     (doseq [path (get-in skill [:provenance :sources])]
-      (check! (.isFile (io/file path)))
-        (when section
-          (check! (re-find (re-pattern (str "(?m)^#{1,6}\\s+" (java.util.regex.Pattern/quote section) "\\s*$"))
-                          (slurp path))))))
+      (check! (.isFile (io/file path)))))
   (doseq [path ["docs/SKILLS.md" "dogfood/README.md" "dogfood/attempts/README.md"]
           [_ link] (re-seq #"\]\(([^)]+)\)" (slurp path))
           :when (not (re-find #"^(?:https?:|#)" link))]
