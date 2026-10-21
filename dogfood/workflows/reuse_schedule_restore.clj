@@ -67,7 +67,7 @@
                                               :cleanup (:cleanup result) :stdout (dissoc (:stdout result) :text) :stderr (dissoc (:stderr result) :text)}]
                                  (save! (io/file directory (str phase ".edn")) receipt)
                                  (assert passed? "Fixture child failed; retain without replay") receipt)) ["write" "read"])
-                       _ (assert (not= (get-in receipts [0 :facts :pid]) (get-in receipts [1 :facts :pid])))
+                       _ (assert (not= (get-in receipts [0 :process :pid]) (get-in receipts [1 :process :pid])))
                        _ (assert (= candidate (dogfood.integrate-pr/fingerprints target)))]
                    {:state :controlled-restart-verified :phases receipts :candidate-unchanged? true
                     :old-owner-exited-before-restore? true :unknown-preserved? true :no-restored-launch? true

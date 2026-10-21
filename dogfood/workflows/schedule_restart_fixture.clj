@@ -24,7 +24,7 @@
           (assert (= #{:unknown :terminal :never-started} (set (map :state (:schedules (schedule/reconcile d)))))))
         ;; This child owns only the blocked synthetic daemon. Exit its process
         ;; without settling it: no live original app/provider/controller is touched.
-        (prn {:phase :write :runtime runtime :pid (.pid (ProcessHandle/current)) :active-at-exit? true}))
+        (prn {:phase :write :runtime runtime :active-at-exit? true}))
       "read"
       (let [calls (atom 0) starts (atom 0) d (schedule/read-file checkpoint)
             before (edn/read-string (slurp (str root "/before.edn")))
@@ -50,7 +50,7 @@
           (assert (= :unknown (-> (schedule/read-file (str root "/after.edn")) schedule/reconcile :schedules first :state)))
           (save (str root "/after-manifest.edn") {:phase :new-owner :snapshot (schedule/snapshot s) :report report
                                                    :handler-calls @calls :run-starts @starts})
-          (prn {:phase :read :runtime runtime :pid (.pid (ProcessHandle/current))
+          (prn {:phase :read :runtime runtime
                 :passive? true :handler-calls @calls :run-starts @starts :unknown-preserved? true})
           (finally (schedule/close! s))))
       (throw (ex-info "Unknown fixture phase" {})))
