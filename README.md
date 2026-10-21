@@ -244,8 +244,9 @@ An agent can retain a useful function and its `bb.edn` task for another session
 to discover later. One-shot tasks exchange saved EDN artifacts; active handles
 remain in the process that created them. A persistent Babashka REPL or nREPL can
 retain bindings and handles between manager calls. Do not start a turn in a
-one-shot task and expect that handle to survive process exit. There is no added
-MCP server, tool registry, scheduler, or automatic self-modification subsystem.
+one-shot task and expect that handle to survive process exit. The toolbox adds no
+MCP server, tool registry or automatic self-modification subsystem. Scheduling is
+available separately through `clajent.schedule`.
 
 The implementation is shared across runtimes, including parser and process code.
 [docs/PORTABILITY.md](docs/PORTABILITY.md) records the tested versions, the handle

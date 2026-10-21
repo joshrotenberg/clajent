@@ -117,6 +117,8 @@ and a final write failure still settles the original run handle as failed (or
 :cancelled when cancellation was requested), with :journal-error. Cancellation
 hooks and in-memory task/gate cleanup still run when journal writes fail; no
 missing journal event is presented as persisted. Task values/errors are retained.
+A :journal-error always indicates incomplete persistence; host completion alone
+does not accept the journal as complete.
 
 Journals are execution evidence, not serialized functions or a resumable VM.
 They are append-only application records without fsync/transaction guarantees;
@@ -189,7 +191,7 @@ the synthetic operations with explicit agent/check/Git calls in your own functio
 
 ## Verification
 
-October 20, 2026: `bb test` and `clojure -Srepro -M:test` each passed **659 tests /
+Historical pre-reconciliation branch evidence, October 20, 2026: `bb test` and `clojure -Srepro -M:test` each passed **659 tests /
 13,025 assertions**, zero failures/errors, on Babashka 1.13.226 and JVM Clojure
 1.12.5. The new run/scheduling cases contribute 28 tests / 152 assertions.
 Coverage includes concurrency barriers, joined failures, cancellation races,
@@ -198,3 +200,17 @@ provider failures, synthetic-turn cancellation, interval coalescing, concurrent
 ticks, explicit resume, timer failures and close semantics. Both example entry
 points completed with three results and twelve tasks. No live provider or GitHub
 request was made; no dashboard runtime or native session was restarted.
+
+October 21 combined-candidate verification: Babashka 1.13.226 and JVM Clojure
+1.12.5 each passed 678 tests / 13,122 assertions, zero failures/errors, after
+review-driven journal/cancellation repairs. Both workflow examples passed.
+Receipts: `dogfood/attempts/004/006-fixed-verification/`. No hosted checks reported.
+
+Known diagnostic limits after a transient journal error: the collected snapshot
+retains :journal-error, but a later successful terminal append does not include
+that earlier diagnostic. A journal alone therefore cannot establish complete
+transition persistence. Host status can be :completed and scheduler recurrence
+currently follows that status despite a retained journal error. Retain and inspect
+the collected result when persistence matters. Cancellation-hook failure events
+are best effort if the journal is broken or the run has already finished. These
+recovery/diagnostic follow-ups are tracked under #9; no automatic replay is safe.

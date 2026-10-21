@@ -4167,3 +4167,26 @@ A/B comparison, unrelated delegation, application restart or old-ref repair.
 Ready to merge PR #3 only after fresh final-head/base/check observations and exact
 source binding. Then resolve fresh queue state and take PR #4 next interval; the
 queue's historical first entry is not a reason to replay an already merged PR.
+
+## Continuous PR stack integration — October 21, 2026
+
+Josh requested integration through the existing PR stack without interval delays.
+PR #3 merged as5a58337. PR #4 reconciled main through no-ff c724402, preserving
+app parking, Git/GitHub repairs and native retained events. All attempts are under
+dogfood/attempts/004. First full suites672/13091 passed; a JVM example invocation
+missed :repl and failed correctly. Fresh003 used the documented command and passed.
+Claude review004 requested changes: journal I/O could prevent cancellation hooks
+and partially cancel a scheduler; cleanup could overwrite primary outcomes.
+Caller reproduced thirteen failures in005, then repaired the control/cleanup paths,
+retained cancellation errors per run and cleared stale launch/timer errors.
+New full suites006 each passed678tests/13122assertions, zero failures/errors; both
+examples passed. Native mergeability is CLEAN/MERGEABLE; no hosted checks exist.
+External toolkit driver30903a2 remains explicitly pinned. Final review pending.
+Original old app checkouts/runtime, malformed refs and paused trials untouched.
+No Due delegation/A-B trial occurred within this explicit Clajent product scope.
+
+Final independent review007 approved with five low notes. Caller documented the
+transient persistence/diagnostic limits for recovery #9, corrected the old toolbox
+scheduler wording, retained all seven attempts and accepted the unchanged tested
+source. Next: fresh final-head/tree/remote gates, merge #4, then immediately #12,
+#13 and #14 per Josh's explicit continuous-integration instruction.
