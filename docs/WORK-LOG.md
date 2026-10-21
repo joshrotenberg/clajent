@@ -4029,6 +4029,49 @@ workflow and attempt before execution. Bootstrap with existing APIs, record gaps
 and repeat with new history/skills/process capabilities as they land. Skills
 implementation is a separate PR and does not block the initial attempt.
 
+## History slice and preserved dogfooding — October 20, 2026
+
+On `agent-work-history` from planning commit `a3ca625`, stacked after PR #12.
+User explicitly requested Clajent to build #5 and save workflows/attempts/lessons.
+Foundation PRs #3/#4/#12 remain drafts; no main merge or running app restart.
+
+Done: passive explicit `clajent.history/store`, terminal agent/run adapters,
+versioned immutable envelopes, atomic no-replace hard-link publication, strict
+bounded UTF-8/EDN exact reads and an example with a distinct namespace/path.
+No new dependency, global location, automatic recording, query or replay API.
+
+Dogfooding: ordinary Clajent run/task workflows drove two real Codex turns
+(implementation/repair), two read-only Claude reviews, caller integration and
+independent BB/JVM reproductions. Eight directories retain exact workflow copies,
+input/library/skill hashes, native outcomes, caller checks and selected lessons.
+Full results/prompts/journals stay local under ignored raw directories; selected
+manifests/receipts/scripts are committed. Later attempts imported earlier real
+agent/workflow results through the new history API and read them back unchanged.
+New namespace-aligned history skill was selected in final review; v1 is retained
+unchanged and v2 incorporates the reviewed documentation lessons.
+
+Findings: initial example resource path shadowed the library under JVM aliases;
+caller integration renamed it and preserved the failure. Both first broad suites
+passed 673/13189, then independent review found accepted printable values that
+could not persist unchanged. Caller BB/JVM workflows confirmed Instant, malformed
+keyword and Float failures with a Date control. A bounded repair now strict-decodes
+and compares before any filesystem creation. Failed records remain evidence.
+
+Final verification: focused history BB/JVM each 16 tests/184 assertions; caller
+full `bb test` and `clojure -Srepro -M:test` each **675 tests/13209 assertions**,
+zero failures/errors. Both normal example commands and two-process no-overwrite
+check passed. Exact runtime-file hashes remained unchanged through final review
+approval. Two low documentation findings clarified CharacterCodingException and
+Clojure equality versus JVM classes/order; runtime code was not changed afterward.
+Native CLI versions: Codex 0.163.0, Claude 2.1.305. No provider A/B comparison or
+Due run/report occurred; these were explicitly requested Clajent product calls.
+
+Next: #5 remains open for bounded deterministic history queries. Tighten bootstrap
+manifest/file/command helpers through the future history/process/skills APIs as
+they land; requiring a workflow file stays passive. The raw callback log is a
+bounded-observer view, not a claimed complete token transcript. No implementation
+blocker remains for this slice; combined remote-main integration is still separate.
+
 ## Library-first cadence and parked apps — October 20, 2026
 
 Josh requested a 45-minute one-issue cadence, review/merge of our PR stack, apps
@@ -4237,3 +4280,22 @@ passed both runtimes on committed425bcdb, including current/archived byte identi
 and tracked workflow sources. Evidence checker is run only after attempts settle.
 All seven attempts retained; final merge gates bind source to current accepted
 main and reviewed docs to the pushed head. Continue #13 immediately after merge.
+
+## PR #13 combined-main verification — October 21, 2026
+
+PR #12 merged8e9c47a with exact tree/parents verified. Reconciled immutable history
+against this main without reverting Git/GH fixes, cancellation repairs, app parking
+or retained native events. Eight original005 attempt records remain unchanged;
+1,929,330 bytes of ignored raw evidence copied into this clean checkout for local
+validation, originals untouched. New001 retained conflicts;002 selected history
+skillv2 and original lessons. Both full suites passed694tests/13306assertions,
+zero failures/errors; both history examples passed on target source.
+External driver30903a2 remains explicit. Current source/skill archives are pinned;
+independent combined-candidate review is next, then merge and immediately #14.
+
+Independent combined review013/003 approved. Caller documented low cleanup/error,
+permission and validation-cost limits without changing the tested history source.
+Actual macOS probe published/read a synthetic run and observed owner read/write
+only; exact probe and receipt retained. Both-runtime evidence checks validate the
+original raw copies, 44 cumulative attempt pins, skill archives and journals.
+Ready for exact final-head/remote gates and merge; immediately continue #14.

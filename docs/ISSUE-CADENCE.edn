@@ -7,9 +7,6 @@
   :revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"},
  :queue
  [{:kind :pull-request,
-   :number 12,
-   :scope "Dogfooding and skills plan"}
-  {:kind :pull-request,
    :number 13,
    :scope "Immutable terminal history"}
   {:kind :pull-request, :number 14, :scope "Bounded history queries"}
@@ -30,7 +27,10 @@
    :merge "12936c4385a103c8d2c4ef68f099fde1ce475ddc"}
   {:kind :pull-request,
    :number 4,
-   :merge "74ad17f6d343447ddc9e323cd3851f200fade542"}],
+   :merge "74ad17f6d343447ddc9e323cd3851f200fade542"}
+  {:kind :pull-request,
+   :number 12,
+   :merge "8e9c47aabc2379e4f07d62d5dfc10674ede8671c"}],
  :automation-id "clajent-45-minute-issue-cadence",
  :policy
  {:status-source :fresh-github-and-git-observations,
@@ -45,11 +45,10 @@
   :apps-out-of-main true,
   :carry-unfinished-forward true},
  :latest-review
- {:pull-request 4,
-  :tested-commit "b5e8b0c03c22afd35c8e901447b698891b60eacf",
-  :verification "004/006-fixed-verification",
-  :acceptance "004/007-final-review",
-  :next-after-merge 12},
+ {:pull-request 12,
+  :verification "012/007-final-checks",
+  :acceptance "012/006-final-review",
+  :next-after-merge 13},
  :minutes 45,
  :thread-id "01a15a0c-7cb2-7650-9a7c-25ab18707dfa",
  :dogfooding

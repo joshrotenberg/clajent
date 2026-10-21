@@ -1,0 +1,9 @@
+{:verdict :changes-requested,
+ :findings 1,
+ :independently-confirmed? true,
+ :finding
+ "Admitted printable data could publish without a strict equal round trip.",
+ :reproductions
+ ["005/004-roundtrip-reproduction" "005/004b-jvm-roundtrip"],
+ :result-sha256
+ "e305b580899db4d41ef673ba6072224c5255ed57f0f5801f427d8fa181ed4b7f"}

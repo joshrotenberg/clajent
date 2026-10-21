@@ -1,0 +1,94 @@
+{:executions
+ [{:cost-usd 0.4233138M,
+   :task-path ["005-003-review"],
+   :duration-ms 133040,
+   :usage
+   {:input-tokens 2,
+    :output-tokens 13010,
+    :cache-read-input-tokens 649,
+    :cache-creation-input-tokens 20372},
+   :status :completed,
+   :kind :agent,
+   :observed
+   {:model "claude-opus-5-5[1m]",
+    :effort nil,
+    :model-source :native-system-init},
+   :result-ref "raw/provider.edn",
+   :binary-identity
+   {:command "claude",
+    :version-exit 0,
+    :version "2.1.305 (Claude Code)"},
+   :requested-options
+   {:tools [],
+    :permission-mode "dontAsk",
+    :max-turns 3,
+    :strict-mcp-config true,
+    :mcp-config ["{\"mcpServers\":{}}"]},
+   :requested {},
+   :provider :claude,
+   :run-id "c9142662-3d68-42eb-aade-d9a0f75d8bbd",
+   :session
+   {:provider :claude, :id "006f171f-6e15-41d4-a608-8bc4cefbd5e0"}}],
+ :format :clajent.attempt/v1,
+ :issue 5,
+ :started-at "2026-10-21T03:48:31.904020Z",
+ :history
+ {:id "e42c2540-97b4-4cc7-83ff-103290e7b89d",
+  :round-trip? true,
+  :record-sha256
+  "1ac1614db19b0566569f68b6c4ff929a0cad00508167110f52517711fa09fc05"},
+ :phase :settled,
+ :outcome
+ {:host :completed,
+  :provider :completed,
+  :acceptance :finding-confirmed,
+  :integration :not-merged},
+ :checks [],
+ :bootstrap-gaps
+ [:manual-edn-recording
+  :manual-skill-selection-rendering
+  :host-file-and-command-operations],
+ :library
+ {:revision "a3ca6253b22b57af2fea08bde3380b8db58597f3",
+  :dirty? true,
+  :patch-sha256
+  "9c689fe06b86716ce915d4b5c6d40963bd990f268319cb79817c678c78ae2193"},
+ :skills
+ [{:id :clajent.task/overview,
+   :version 1,
+   :sha256
+   "021bc6bb70ecaec12345118cca0a0eda7aa20a024eaa5fdc014d533b08659d03",
+   :content-ref "raw/skill.edn",
+   :rendered-sha256
+   "4601f4d83784060eeaf84743cb521621dc27b232ae6af9c7a8688d425c0ea967",
+   :rendered-ref "raw/skill-context.txt"}],
+ :id "005-003-review",
+ :runtime {:kind :bb, :version "1.13.226", :platform "Mac OS X"},
+ :intent
+ {:goal "Independently review the saved terminal-history candidate.",
+  :scope
+  "Read-only review of immutable publication, exact bounded reads, source preservation and checks.",
+  :workflow-path "workflow.clj",
+  :workflow-sha256
+  "eca115b3d0bf3c6db060eadccd73876a75280f7e3f0bba22f913c41795657160",
+  :inputs-path "raw/inputs.edn",
+  :inputs-sha256
+  "c51031cbce178c93a6ce87551aa27614e4dfd9af257027452bbd479004b06539"},
+ :lessons ["lessons.md"],
+ :target
+ {:revision "a3ca6253b22b57af2fea08bde3380b8db58597f3",
+  :dirty? true,
+  :patch-sha256
+  "9c689fe06b86716ce915d4b5c6d40963bd990f268319cb79817c678c78ae2193"},
+ :finished-at "2026-10-21T03:50:45.100373Z",
+ :candidate-files [],
+ :previous-attempts ["005/001-implement" "005/002-integration"],
+ :artifacts
+ {:raw "raw/",
+  :root "raw/root.edn",
+  :results "raw/provider.edn",
+  :journal
+  "raw/events/e42c2540-97b4-4cc7-83ff-103290e7b89d/events.edn",
+  :candidate-files "raw/candidate-files.edn",
+  :observer-events "raw/observer-events.edn",
+  :observer-count 109}}

@@ -1,0 +1,1 @@
+{:goal "Independently review the saved terminal-history candidate.", :scope "Read-only review of immutable publication, exact bounded reads, source preservation and checks.", :provider :claude, :allowed-writes []}

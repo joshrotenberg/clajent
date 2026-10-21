@@ -1,0 +1,1 @@
+{:goal "Independent review of PR #13", :scope "immutable terminal history publication, strict read/roundtrip contracts and preservation of combined main behavior; filesystem assumptions are caller-owned local storage, no fsync or hostile-filesystem guarantee", :provider :claude, :allowed-writes []}

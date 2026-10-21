@@ -124,7 +124,29 @@ does not claim new live Babashka/provider validation. The original launch syntax
 the same shared path. Babashka validation uses real processes running synthetic
 fixtures. See CLAUDE-OPTIONS.md for native parameter and transport boundaries.
 
-October 21 combined-candidate verification: Babashka 1.13.226 and JVM Clojure
+## Immutable history and product dogfooding — October 20, 2026
+
+The explicit terminal-history store uses the same source on Babashka 1.13.226 and
+JVM Clojure 1.12.5. Historical pre-integration full suites each passed **675 tests / 13,209 assertions**;
+history contributes 16 tests / 184 assertions. Both local examples passed and
+independent publisher processes verified one winner, one collision and a fresh
+reader. Hard-link publication was exercised on this local macOS filesystem;
+unsupported filesystems, power-loss durability and other OSes are not established.
+
+The user requested actual Clajent product workflows for this slice. Two Codex
+implementation/repair turns and two independent Claude review turns ran through
+the existing public task/agent APIs (codex-cli 0.163.0, Claude Code 2.1.305).
+Eight saved model/host attempts retain workflow hashes, native results locally,
+caller checks, rejected candidates and lessons. This is new scoped product
+evidence, separate from the older wrapper POC evidence above. There was no
+provider/model A/B comparison. See [attempts](../dogfood/attempts/005/README.md)
+and [HISTORY.md](HISTORY.md).
+
+Pre-history workflow-slice evidence, October 21: Babashka 1.13.226 and JVM Clojure
 1.12.5 each passed 678 tests / 13,122 assertions, zero failures/errors, after
 review-driven journal/cancellation repairs. Both workflow examples passed.
 Receipts: `dogfood/attempts/004/006-fixed-verification/`. No hosted checks reported.
+
+October 21 combined-main verification: BB 1.13.226 and JVM Clojure 1.12.5 each
+passed **694 tests / 13,306 assertions**, zero failures/errors. Both history
+examples passed. Receipts: dogfood/attempts/013/002-verification. No hosted checks.

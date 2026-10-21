@@ -7,8 +7,9 @@ what happened, test a hypothesis, and improve it. Track this work in
 attempt targeted [run history #5](https://github.com/joshrotenberg/clajent/issues/5).
 
 This directory contains plans, versioned skill data and actual saved integration
-attempts under 015, 003, 004 and 012. Earlier run-history attempts remain preserved
-in the history PR stack and original evidence checkout until integration. Loading
+attempts under 015, 003, 004, 012 and 013. The [first eight history attempts](attempts/005/README.md)
+are integrated with their original evidence preserved in its original checkout
+and copied into this checkout as ignored raw data for validation. Loading
 these definitions starts no provider or scheduler. The skills runtime remains
 planned under #11; current selection/rendering are explicit bootstrap operations.
 
@@ -84,7 +85,8 @@ new candidate and inputs; passing checks on another revision are historical fact
 The user requested Clajent product workflows for this dogfooding. Keep worker
 scope explicit; workers return observations rather than recursively delegating,
 publishing reports or independently merging candidates. The outer caller owns
-validation and integration. This planning change launches no model work.
+validation and integration. Real model attempts and their limits are identified
+in their manifests; a plan or synthetic check is not a paid product attempt.
 
 ## Preserve evidence, choose what goes into Git
 
