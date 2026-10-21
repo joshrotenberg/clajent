@@ -113,7 +113,10 @@ domain events to their task. Provider token streams are not automatically copied
 `run/read-events` reads a contiguous, versioned single-run EDN journal without
 evaluation or custom tags. Serialization is independent of REPL print limits.
 Malformed/truncated records fail explicitly. Journal I/O errors remain visible,
-and a final write failure still settles the original run handle as failed.
+and a final write failure still settles the original run handle as failed (or
+:cancelled when cancellation was requested), with :journal-error. Cancellation
+hooks and in-memory task/gate cleanup still run when journal writes fail; no
+missing journal event is presented as persisted. Task values/errors are retained.
 
 Journals are execution evidence, not serialized functions or a resumable VM.
 They are append-only application records without fsync/transaction guarantees;
@@ -162,7 +165,10 @@ Creation/addition is passive; only `tick!` or an explicitly started timer admits
 work. Timer errors stop its ticks and remain in snapshot. `close!` stops the timer
 and future admission; by default active runs keep running. The optional cancel
 flag requests cancellation on the first close, without waiting or killing host
-code. Keep original handles to collect or cancel work after closure.
+code. Cancellation failures are retained as :cancel-errors in snapshot while
+every owned handle is attempted. Keep original handles to collect or cancel work
+after closure. A successful launch clears a prior launch :error; installing a
+new timer clears :timer-error.
 
 These are process-local interval/one-shot schedules. Calendar/cron/time-zone
 expressions, durable scheduler restoration, distributed leases, checkpoint

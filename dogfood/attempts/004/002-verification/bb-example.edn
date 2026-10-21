@@ -1,0 +1,1 @@
+{:key :bb-example, :argv ["bb" "-m" "clajent.workflow"], :exit 0, :started-at "2026-10-21T11:20:20.551111Z", :finished-at "2026-10-21T11:20:20.650784Z", :duration-ms 99, :reported-runtime nil, :passed? true}

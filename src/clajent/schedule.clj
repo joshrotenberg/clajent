@@ -133,6 +133,7 @@
                        (swap! state assoc-in [:schedules id]
                               (-> advanced (assoc :active? true :attention? false
                                                   :last-run-id (:id (run/snapshot handle)))
+                                  (dissoc :error)
                                   (update :launch-count inc)
                                   (update :skipped-count + (dec count))))
                        (conj receipts {:id id :action :started :scheduled-at-ms at
@@ -197,12 +198,14 @@
                                   (deliver stop :failed)))
                            (recur)))))]
            (reset! timer {:stop stop :done done})
+           (swap! state dissoc :timer-error)
            true))))))
 
 (defn close!
   "Close future admission and stop the timer. Optional {:cancel? true} requests
   cooperative cancellation of owned runs; it does not wait or kill host code.
-  Original handles remain accessible for collecting results after closure."
+  Original handles remain accessible for collecting results after closure.
+  Cancellation failures are retained in snapshot :cancel-errors; all are attempted."
   ([scheduler] (close! scheduler {}))
   ([scheduler options]
    (t/options! options #{:cancel?})
@@ -215,5 +218,10 @@
                    (swap! state assoc :closed? true)
                    (vec (vals @handles))))]
      (when (and owned (:cancel? options))
-       (doseq [handle owned] (run/cancel! handle)))
+       (doseq [handle owned]
+         (try (run/cancel! handle)
+              (catch Throwable error
+                (locking lock
+                  (swap! state update :cancel-errors (fnil conj [])
+                         {:run-id (:id (run/snapshot handle)) :error (t/error-data error)}))))))
      (some? owned))))

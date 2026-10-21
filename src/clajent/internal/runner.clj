@@ -26,6 +26,15 @@
       (swap! state #(assoc (update-state %) :cursor (:cursor event)))
       event)))
 
+(defn- settle-transition!
+  "Control/cleanup must settle in memory even when its journal append fails."
+  [{:keys [state] :as rt} type payload update-state]
+  (t/data! payload)
+  (try (transition! rt type payload update-state)
+       (catch Throwable journal-error
+         (swap! state #(assoc (update-state %) :journal-error (t/error-data journal-error)))
+         nil)))
+
 (defn check! [ctx]
   (let [{:keys [lock state control]} (runtime! ctx)]
     (locking lock
@@ -85,10 +94,10 @@
   (let [{:keys [lock control] :as rt} (runtime! handle)
         hooks (locking lock
                 (when-not (or (:finished? @control) (:cancel? @control))
-                  (transition! rt :run/cancel-requested {}
-                               #(assoc % :cancel-requested? true))
                   (let [hooks (vals (:hooks @control))]
                     (swap! control assoc :cancel? true :hooks {})
+                    (settle-transition! rt :run/cancel-requested {}
+                                        #(assoc % :cancel-requested? true))
                     (vec hooks))))]
     (when (some? hooks)
       (doseq [hook hooks] (call-hook! rt hook)))
@@ -115,7 +124,7 @@
         (transition! rt :run/finished terminal settle)
         (catch Throwable journal-error
           ;; Always settle the original handle even if final persistence fails.
-          (swap! state #(assoc (settle %) :status :failed
+          (swap! state #(assoc (settle %) :status (if (:cancel? @control) :cancelled :failed)
                                :journal-error (t/error-data journal-error)))))
       (swap! control assoc :finished? true :hooks {})
       @state)))
@@ -175,14 +184,14 @@
                (catch clojure.lang.ExceptionInfo error
                  (throw (ex-info (ex-message error) (assoc (ex-data error) :body-value value) error))))
           (let [facts {:id id :status :completed :value value :finished-at (t/now)}]
-            (transition! rt :task/finished facts #(update-in % [:tasks id] merge facts))))
+            (settle-transition! rt :task/finished facts #(update-in % [:tasks id] merge facts))))
         value)
       (catch Throwable error
         (let [status (if (= :workflow-cancelled (:kind (ex-data error))) :cancelled :failed)
               facts {:id id :status status :error (t/error-data error) :finished-at (t/now)}]
           (locking (:lock rt)
             (when-not (:finished? @(:control rt))
-              (transition! rt :task/finished facts #(update-in % [:tasks id] merge facts)))))
+              (settle-transition! rt :task/finished facts #(update-in % [:tasks id] merge facts)))))
         (throw error)))))
 
 (defn map! [ctx options f items]
@@ -258,8 +267,8 @@
           (swap! approvals dissoc id)
           (when (and (not (:finished? @(:control rt)))
                      (= :pending (get-in @(:state rt) [:approvals id :status])))
-            (transition! rt :approval/cancelled {:id id}
-                         #(assoc-in % [:approvals id :status] :cancelled))))))))
+            (settle-transition! rt :approval/cancelled {:id id}
+                                #(assoc-in % [:approvals id :status] :cancelled))))))))
 
 (defn respond! [handle id choice]
   (let [{:keys [lock state approvals control] :as rt} (runtime! handle)]
