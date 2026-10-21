@@ -4430,3 +4430,27 @@ file hash and stored scope/version before supplying historical source data.
 Independent tools-disabled Claude review remains pending under Josh's explicit
 all-sends authorization. Provider completion will not establish acceptance.
 Original old checkouts/runtime, malformed refs and exhausted trial are untouched.
+
+Independent005 requested changes; its medium scope-layout collision matched the
+caller probe. 006 retained11 failing assertions before repair. Kind directories
+now use @records/@briefs outside the scope alphabet, so either publication order
+preserves exact scope isolation. Phrases stay within fields and quotes delimit
+beside words; brief corruption/nonregular/size and primary/cleanup-error tests
+now cover the shared read/publication branches. Docs, UTF-8 evidence reads and
+the version2 journal task were corrected; original attempt copies remain intact.
+
+Fresh007 passed730tests/13697assertions on both runtimes and both examples. It
+truthfully records dirty source at ab1a470: a preceding README formatting gate
+prevented the intended commit. An extra trailing delimiter in the one-off caller
+launcher then produced outer exit1 after the workflow had completed; actual
+root/check/history effects were inspected and never replayed. Commit bd11708
+contains the unchanged tested source. Acceptance now requires a clean source
+diff, identical actual hashes and a separately named tested-candidate commit;
+final admission still compares full source path/blob/mode sets.
+
+Fresh008 used repaired source to preserve original lesson provenance and reopen
+exact brief1 after journaled publication of2 in fresh BB/JVM processes. Context
+skillv1 is archived byte-for-byte; v2 captures the verified repairs and explicitly
+marks the local-evidence workflow's raw-input requirement. Final Claude review
+is pending. Sanitized outer-host policy friction, with no Due execution/A-B
+claim, is recorded at due#11 comment6316037034; no private source/logs uploaded.
