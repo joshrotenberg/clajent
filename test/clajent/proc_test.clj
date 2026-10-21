@@ -364,6 +364,100 @@
             (is (= "synthetic rendering failure" (get-in result [:stdout :capture-error])))
             (is (true? (get-in result [:cleanup :settlement-failed?])))))))))
 
+(deftest await-does-not-materialize-capture
+  (with-directory
+    (fn [cwd]
+      (let [handle (proc/start! (request cwd "wait"))]
+        (try
+          (wait-file! cwd "ready")
+          (with-redefs-fn {(ns-resolve 'clajent.proc 'view)
+                          (fn [_] (throw (AssertionError. "await decoded capture")))}
+            #(is (= :pending (:status (proc/await handle 0)))))
+          (finally (tidy! handle cwd)))))))
+
+(deftest signal-error-still-completes-one-grace-force-sequence
+  (with-directory
+    (fn [cwd]
+      (let [force-var (ns-resolve 'clajent.proc 'force!) original @force-var forces (atom 0)]
+        (with-redefs-fn {(ns-resolve 'clajent.proc 'destroy!)
+                        (fn [_] (throw (AssertionError. "synthetic signal linkage failure")))
+                        force-var (fn [p] (swap! forces inc) (original p))}
+          (fn []
+            (let [handle (proc/start! (assoc (request cwd "ignore") :termination-grace-ms 0))]
+              (wait-file! cwd "ready")
+              (let [native (.orElse (ProcessHandle/of (Long/parseLong (slurp (io/file cwd "pid")))) nil)]
+                (try
+                  (proc/cancel! handle)
+                  (let [result (collect handle)]
+                    (is (= :cancelled (:status result)))
+                    (is (= 1 @forces))
+                    (is (true? (get-in result [:process :force-requested?])))
+                    (is (false? (get-in result [:process :alive?])))
+                    (is (= :destroy (get-in result [:cleanup :errors 0 :stage]))))
+                  (finally
+                    (when (.isAlive ^ProcessHandle native) (.destroyForcibly ^ProcessHandle native))
+                    (.get (.onExit ^ProcessHandle native) 2 java.util.concurrent.TimeUnit/SECONDS)))))))))))
+
+(deftest cancellation-after-known-launch-failure-is-rejected
+  (with-directory
+    (fn [cwd]
+      (let [view-var (ns-resolve 'clajent.proc 'view) original @view-var
+            entered (promise) release (promise) calls (atom 0)]
+        (with-redefs-fn {(ns-resolve 'clajent.proc 'launch!)
+                        (fn [_] (throw (java.io.IOException. "known launch failure")))
+                        view-var (fn [capture]
+                                   (when (= 1 (swap! calls inc)) (deliver entered true) @release)
+                                   (original capture))}
+          (fn []
+            (let [handle (proc/start! (request cwd "echo"))]
+              (try
+                (is (= true (deref entered 5000 ::stuck)))
+                (is (false? (proc/cancel! handle)))
+                (deliver release true)
+                (let [result (collect handle)]
+                  (is (= :failed (:status result)))
+                  (is (= :executable (get-in result [:error :kind]))))
+                (finally (deliver release true) (collect handle))))))))))
+
+(deftest fallback-preserves-live-child-stop-and-execution-error
+  (with-directory
+    (fn [cwd]
+      (let [daemon-var (ns-resolve 'clajent.internal.process 'daemon!) daemon @daemon-var
+            close-var (ns-resolve 'clajent.proc 'close-stream!) close @close-var
+            entered (promise) release (promise) calls (atom 0)]
+        (with-redefs-fn {daemon-var (fn [name f]
+                                     (if (= name "clajent-proc-close")
+                                       (throw (AssertionError. "close-worker failure with live child"))
+                                       (daemon name f)))
+                        close-var (fn [stream]
+                                    (if (= 1 (swap! calls inc))
+                                      (do (deliver entered true) @release
+                                          (throw (java.io.IOException. "retained concurrent transport failure")))
+                                      (close stream)))
+                        (ns-resolve 'clajent.proc 'destroy!) (fn [_] nil)
+                        (ns-resolve 'clajent.proc 'force!) (fn [_] nil)}
+          (fn []
+            (let [handle (proc/start! (assoc (request cwd "wait") :termination-grace-ms 0 :force-wait-ms 0 :drain-ms 20))]
+              (is (= true (deref entered 5000 ::stuck)))
+              (wait-file! cwd "ready")
+              (let [native (.orElse (ProcessHandle/of (Long/parseLong (slurp (io/file cwd "pid")))) nil)]
+                (try
+                  (proc/cancel! handle) (deliver release true)
+                  (let [result (collect handle)]
+                    (is (= :cancelled (:status result)))
+                    (is (= :cancelled (get-in result [:error :kind])))
+                    (is (= :transport (get-in result [:execution-error :kind])))
+                    (is (= "retained concurrent transport failure" (get-in result [:execution-error :message])))
+                    (is (true? (get-in result [:process :alive?])))
+                    (is (= :stop-failed (get-in result [:process :phase])))
+                    (is (nil? (get-in result [:cleanup :pending-readers])))
+                    (is (nil? (get-in result [:cleanup :pending-closes])))
+                    (is (= :failed (get-in result [:cleanup :status]))))
+                  (finally
+                    (deliver release true)
+                    (.destroyForcibly ^ProcessHandle native)
+                    (.get (.onExit ^ProcessHandle native) 2 java.util.concurrent.TimeUnit/SECONDS)))))))))))
+
 (defn -main [& _]
   (prn {:test-runtime (if (System/getProperty "babashka.version") :bb :jvm)
         :runtime-version (or (System/getProperty "babashka.version") (clojure-version))

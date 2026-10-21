@@ -46,7 +46,10 @@ The handle cannot be persisted or reattached through a recorded PID.
 | `:failed`, `:cleanup` | Child may have exited 0, but capture/cleanup was incomplete. |
 
 `cancel!` promptly requests stopping and returns true once. It returns false after
-a prior stop, settlement or observed direct-child exit. The first accepted stop
+a prior stop, collection beginning, settlement or observed direct-child exit.
+The supervisor marks collection under the stop lock when a launch/execution
+failure is recorded, so later cancellation cannot relabel that known failure.
+The first accepted stop
 reason wins. Native exit may race a request. Accepted cancellation is intent,
 not proof of termination or application-level rollback. Deadline uses monotonic
 launch/running time from `start!`; it does not replace bounded waiting. Once the
@@ -96,6 +99,10 @@ outlive the result until native I/O unblocks; sealed capture stops changing.
 Settled snapshots are frozen. Cleanup status can be `:completed`, `:incomplete`
 or `:failed`, with bounded diagnostic count. Stop intent, recorded execution
 failures, native exit codes and cleanup diagnostics remain separately observable.
+Signal Throwables are diagnostic failures within the same grace/force sequence;
+diagnostic message conversion is guarded. Polling `await` reads identity directly
+without copying/decoding retained output. Reader-error recording and sealing
+share the capture lock, so post-seal errors are ignored.
 `:execution-error` preserves any supervisor/stream failure even when the primary
 `:error` is cancellation or deadline. Non-Exception supervisor throwables also
 produce failed results; a failed launch cannot become a no-child success.

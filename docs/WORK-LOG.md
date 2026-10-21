@@ -4560,3 +4560,15 @@ with complete untruncated capture and cleanup. Exact fingerprints and terminal
 history roundtrip are retained. Processv2 archive preserves earlier selected
 guidance; v3 promotes verified settlement/attribution patterns. Taskv4 unchanged.
 Independent011 reviews this source; do not integrate based on older007 approval.
+
+Review011 approved guarded source with bounded low findings. Caller adds cheap
+await identity polling, Throwable-consistent signals, guarded message conversion,
+atomic collection admission and reader error/seal ordering. Fallback reads the
+first execution error only after both captures seal. The added live-child test
+covers stop intent, retained execution error, live/stop-failed facts and unknown
+pending counts. Two test drafts012/013 failed before executing; parinfer guessed
+invalid map boundaries and was rejected/restored from the caller's saved draft.
+Valid014 reproduced seven failures/one error across22tests/161assertions per
+runtime. Those are distinct from the load failures, all retained. A JVM-only
+native Throwable proxy probe tests a getMessage failure without launching a child.
+Next: committed full015 plus that probe, then final review016/current gates.

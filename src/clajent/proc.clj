@@ -52,7 +52,9 @@
     (t/invalid! "Expected a Clajent subprocess handle" {}))
   (meta handle))
 (defn- elapsed [begun] (quot (- (System/nanoTime) begun) 1000000))
-(defn- message [^Throwable error] (or (.getMessage error) (.getName (class error))))
+(defn- message [^Throwable error]
+  (try (or (.getMessage error) (.getName (class error)))
+       (catch Throwable _ "Unprintable subprocess failure")))
 (defn- buffer [maximum]
   {:lock (Object.) :bytes (ByteArrayOutputStream. (int (min 8192 maximum)))
    :state (atom {:bytes-seen 0 :eof? false :sealed? false}) :limit maximum})
@@ -92,7 +94,7 @@
 
 (defn- request-stop! [{::keys [lock control state child]} reason]
   (locking lock
-    (when-not (or (:finished? @control) (:stop @control)
+    (when-not (or (:finished? @control) (:collecting? @control) (:stop @control)
                   (and @child (not (.isAlive ^Process @child))))
       (swap! control assoc :stop reason)
       (swap! state assoc :status :stopping)
@@ -100,7 +102,8 @@
       true)))
 (defn cancel!
   "Request cancellation once, promptly. False after settlement, a prior stop,
-  or an observed direct-child exit. A request is not proof of termination."
+  collection beginning or an observed direct-child exit. A request is not proof
+  of termination."
   [handle] (boolean (request-stop! (owner! handle) :cancelled)))
 
 (defn snapshot "Plain live facts; settled snapshots are frozen."
@@ -112,14 +115,14 @@
 (defn await
   "Bound only this wait. A :pending receipt never cancels or changes a deadline."
   [handle timeout-ms]
-  (owner! handle)
-  (t/integer! timeout-ms 0 Long/MAX_VALUE :timeout-ms)
-  (deref handle timeout-ms {:id (:id (snapshot handle)) :status :pending}))
+  (let [{::keys [state]} (owner! handle)]
+    (t/integer! timeout-ms 0 Long/MAX_VALUE :timeout-ms)
+    (deref handle timeout-ms {:id (:id @state) :status :pending})))
 
 (defn- terminate-child! [^Process child request diagnostic!]
   (if-not (.isAlive child) {:termination :already-exited :force-requested? false}
     (let [signal! (fn [stage f] (try (f child)
-                                    (catch Exception e (diagnostic! {:stage stage :message (message e)}))))]
+                                    (catch Throwable e (diagnostic! {:stage stage :message (message e)}))))]
       (signal! :destroy destroy!)
       (if (.waitFor child (:termination-grace-ms request) TimeUnit/MILLISECONDS)
         {:termination :exited-after-terminate :force-requested? false}
@@ -138,11 +141,11 @@
 (defn- settle-cleanup-failure!
   "Fallback starts no threads and repeats no native mutation. Unknown cleanup
   facts stay unknown; retain stop intent and the first execution error."
-  [{::keys [lock control state child stdout stderr begun]} completion primary diagnostics failure]
+  [{::keys [lock control state child stdout stderr begun]} completion primary-cell diagnostics failure]
   (doseq [capture [stdout stderr]] (try (seal! capture) (catch Throwable _ nil)))
   (locking lock
     (when-not (:finished? @control)
-      (let [process @child
+      (let [primary @primary-cell process @child
             facts (try (let [alive? (boolean (and process (.isAlive ^Process process)))]
                          {:alive? alive? :exit-code (when (and process (not alive?)) (.exitValue ^Process process))
                           :phase (if alive? :stop-failed (if process :exited :not-started))})
@@ -208,11 +211,12 @@
                                 (fn []
                                   (try (read-stream! stream capture)
                                        (catch Throwable error
-                                         (when-not (:sealed? @(:state capture))
-                                           (locking (:lock capture)
-                                             (swap! (:state capture) assoc :read-error (message error)))
-                                           (compare-and-set! primary nil {:kind :stream-error :stream label :message (message error)})
-                                           (request-stop! owner :stream-error)))))))
+                                         (let [recorded? (locking (:lock capture)
+                                                           (when-not (:sealed? @(:state capture))
+                                                             (swap! (:state capture) assoc :read-error (message error))
+                                                             (compare-and-set! primary nil {:kind :stream-error :stream label :message (message error)})
+                                                             true))]
+                                           (when recorded? (request-stop! owner :stream-error))))))))
                             [:stdout :stderr] (take 2 @streams) [stdout stderr]))
               (close-stream! (nth @streams 2))
               (loop []
@@ -232,8 +236,11 @@
                     (Thread/sleep 2) (recur))))
               (reset! drain-timeout? (not-every? realized? @readers))))
           (catch Throwable error
-            (compare-and-set! primary nil {:kind (if @child :transport :executable) :message (message error)}))
+            (locking lock
+              (swap! control assoc :collecting? true)
+              (compare-and-set! primary nil {:kind (if @child :transport :executable) :message (message error)})))
           (finally
+            (locking lock (swap! control assoc :collecting? true))
             (when-let [^Process process @child]
               (when (and (.isAlive process) (compare-and-set! termination-attempted? false true))
                 (try (swap! state update :process merge (terminate-child! process request diagnostic!))
@@ -283,7 +290,7 @@
                     (reset! state result)
                     (deliver completion result)))))))
         (catch Throwable error
-          (settle-cleanup-failure! owner completion @primary @diagnostics error)))))
+          (settle-cleanup-failure! owner completion primary @diagnostics error)))))
     handle))
 
 (defn run! "Start and collect one child. A nonzero exit remains a structured result."

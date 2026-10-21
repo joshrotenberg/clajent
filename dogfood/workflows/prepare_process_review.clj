@@ -27,7 +27,8 @@
                         "test/clajent/proc_test.clj" "test/fixtures/proc.py" "test/clajent/test_runner.clj"
                         "examples/clajent/process_example.clj" "docs/PROCESSES.md" "AGENTS.md"
                         "docs/DEVELOPMENT.md" "dogfood/skills/clajent/proc.edn" "dogfood/skills/clajent/task.edn"
-                        "dogfood/workflows/process_checks.clj" "dogfood/workflows/review_pr.clj"
+                        "dogfood/workflows/process_checks.clj" "dogfood/workflows/probe_throwable_message.clj"
+                        "dogfood/workflows/review_pr.clj"
                         "dogfood/workflows/bind_pr.clj"]
                 :lessons ["dogfood/attempts/007/001-focused/lessons.md" "dogfood/attempts/007/002-focused/lessons.md"
                           "dogfood/attempts/007/003-verification/lessons.md" "dogfood/attempts/006/010-verification/lessons.md"]
