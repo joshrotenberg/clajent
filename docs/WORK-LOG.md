@@ -4780,3 +4780,9 @@ trial archives/candidate and exact terminal history. Recallv4 remains archived;
 v5 records verified mixed-root, practical memory, omission and loss-limit patterns.
 Fresh full035 then independent036 are next, with no protected changes permitted
 between verification and admission. #8/PR20 remain open/draft pending those gates.
+
+Final035 on committed35a43a5 passes799tests/14077assertions each in BB/JVM,
+zero failures/errors, plus both examples through saved task/process! commands,
+with unchanged protected tree, untruncated EOF/completed cleanup, runtime IDs and
+exact terminal history. Recallv5/procv4/contextv2 and030b/033 lessons are pinned.
+Independent036 on this actual tree is next; no earlier green/review admits it.
