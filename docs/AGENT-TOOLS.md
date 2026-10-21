@@ -55,6 +55,9 @@ The higher-level readers disable optional Git locks, preventing status from
 refreshing/writing the index. Status explicitly enables rename detection and
 normal untracked listing even when display configuration hides them. The raw
 `git/git` escape hatch retains native locking and configuration behavior.
+Diff statistics explicitly enable rename detection and root-relative paths even
+from a subdirectory, overriding diff.renames/diff.relative display settings.
+History requests UTF-8 output rather than inheriting i18n.logOutputEncoding.
 `resolve-commit` requires `rev-parse --end-of-options` support; that option already
 exists in [Git 2.39.0 source](https://github.com/git/git/blob/v2.39.0/builtin/rev-parse.c).
 The current host uses Git 2.54.0 (Apple Git-157); older binaries were not executed.
@@ -70,7 +73,7 @@ The current host uses Git 2.54.0 (Apple Git-157); older binaries were not execut
 (gh/pr-view 42 (assoc context :fields [:number :title :headRefOid]))
 (gh/pr-checks 42 context)
 ;; {:state :pending :counts {:pass 1 :fail 0 :pending 1 :skipping 0 :cancel 0}
-;;  :checks [{"name" ... "bucket" ...}] :exit 8 :stderr ""}
+;;  :checks [{"name" ... "bucket" ...}] :exit 0 :stderr ""}
 ```
 
 `pr-view` and `pr-checks` accept `nil` to select the working directory's current
@@ -99,7 +102,10 @@ JSON fixtures do not establish that native JSON mode emits those exits.
 ```
 
 The raw API accepts `:method`, vectors of `:fields` (`-F`) and `:raw-fields` (`-f`),
-and `:paginate`. Native gh fields select POST by default; explicitly select GET
+and `:paginate`. Native `-F` converts booleans/null/integers, expands repository
+placeholders and reads local files for `key=@path` values. Use `:raw-fields` for
+literal or untrusted text; argv framing does not disable gh's field semantics.
+Native gh fields select POST by default; explicitly select GET
 for query parameters. `:repo` supplies `GH_REPO` for endpoint placeholders.
 Pagination uses `--paginate --slurp`; arrays concatenate, maps merge recursively
 and later scalars win. That is a convenience projection, not a preserved page
@@ -118,6 +124,9 @@ Invalid inputs throw `ExceptionInfo` with `:kind :invalid-input` before launch.
 Command failures carry `:kind :command-failed`, command, argv, cwd, exit, stdout
 and stderr. GitHub errors additionally retain a parsed native `:body` when
 available. There are no BBA exit annotations or application-specific exceptions.
+Blank or non-array slurped pagination output raises `:invalid-command-output`
+after launch, retaining argv/cwd/exit/stdout/stderr. It is not an input rejection
+and does not imply that no request was sent.
 Malformed Git records use `:invalid-command-output`; malformed JSON fails strict
 single-document decoding. Process launch failures, such as a missing executable,
 remain host I/O exceptions. Exceptions are caller-visible and are not converted

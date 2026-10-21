@@ -45,7 +45,8 @@
 
 (defn api
   "Call any gh API endpoint. Required :cwd; :repo supplies GH_REPO placeholders.
-  :fields and :raw-fields are vectors of gh key=value strings. Fields select
+  :fields (-F) uses gh typing, placeholders and @file reads; use :raw-fields (-f)
+  for literal text. Both are vectors of key=value strings. Fields select
   POST natively unless :method is supplied. :paginate combines every page.
   This raw API can mutate GitHub; callers choose the method and own the effects."
   [endpoint {:keys [method fields raw-fields paginate repo] :as options}]
@@ -64,8 +65,16 @@
                             (mapcat #(vector "-f" %) raw-fields)
                             (when paginate ["--paginate" "--slurp"])))
           execution (cond-> execution repo (update :env #(assoc (or % {}) "GH_REPO" repo)))
-          value (parse (:out (run args execution)))]
-      (if paginate (combine-pages value) value))))
+          {:keys [out err exit]} (run args execution)
+          value (parse out)]
+      (if paginate
+        (do (when-not (vector? value)
+              (throw (ex-info "Expected a slurped JSON page array after gh completed"
+                              {:kind :invalid-command-output :operation :api-pagination
+                               :command "gh" :argv args :cwd (tools/directory! (:cwd execution))
+                               :exit exit :stdout out :stderr err})))
+            (combine-pages value))
+        value))))
 
 (def pr-list-fields
   ["number" "title" "state" "isDraft" "author" "headRefName" "baseRefName" "url" "updatedAt"])

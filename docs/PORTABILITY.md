@@ -77,17 +77,18 @@ and do not add a timeout, output-size bound or process-tree supervision contract
 See [AGENT-TOOLS.md](AGENT-TOOLS.md). This does not expand prior native-provider
 validation or establish testing on other OSes/Babashka versions.
 
-The reconciled app-free candidate0a312ab passed639tests/12915assertions on both
-runtimes. Its subsequent review fixes passed **641 tests / 12,927 assertions**
-on BB1.13.226 and JVM Clojure1.12.5, zero failures/errors. Fresh sequential
+The reconciled app-free candidate 0a312ab passed **639 tests / 12,915 assertions**
+on both runtimes. Its subsequent review fixes passed **641 tests / 12,927 assertions**
+on BB 1.13.226 and JVM Clojure 1.12.5, zero failures/errors. Fresh sequential
 receipts include child runtime/command identity and independent timestamps;
 original equal-duration receipts are retained without performance claims.
-Git2.54.0 (Apple Git-157) and gh2.102.0 were observed. Git2.39.0 upstream source
+Git 2.54.0 (Apple Git-157) and gh 2.102.0 were observed. Git 2.39.0 upstream source
 already supports rev-parse --end-of-options; no older Git binary was executed.
-Pagination needs gh2.48.0+ for --slurp. JSON check state comes from buckets even
+Pagination needs gh 2.48.0+ for --slurp. JSON check state comes from buckets even
 when native exit is zero. UTF-8 byte-path and inherited Git environment limits
 are explicit in AGENT-TOOLS.md. Hosted checks were absent; independent acceptance
-review of the repaired candidate is pending. See dogfood/attempts/003/006-fixed-verification.
+review 008 approved that repaired candidate. Its low-note follow-ups have their
+own verification before merge; see dogfood/attempts/003/.
 
 ## One-shot tasks and persistent REPLs
 

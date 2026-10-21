@@ -95,6 +95,32 @@
         (is (= [{:path "renamed.txt" :from "tracked.txt"
                  :staged :renamed :unstaged :unmodified}] (:changes status)))))))
 
+(deftest diff-stat-is-root-relative-and-detects-renames-despite-display-config
+  (with-directory
+    (fn [directory]
+      (init! directory)
+      (write! directory "root.txt" "one\n")
+      (write! directory "sub/old.txt" "same\n")
+      (g directory "add" ".")
+      (g directory "commit" "-m" "fixture")
+      (g directory "mv" "sub/old.txt" "sub/new.txt")
+      (write! directory "root.txt" "one\ntwo\n")
+      (g directory "config" "diff.renames" "false")
+      (g directory "config" "diff.relative" "true")
+      (is (= [{:path "root.txt" :added 1 :deleted 0}
+              {:path "sub/new.txt" :from "sub/old.txt" :added 0 :deleted 0}]
+             (git/diff-stat (str directory "/sub") "HEAD"))))))
+
+(deftest log-decodes-utf8-despite-native-output-encoding-config
+  (with-directory
+    (fn [directory]
+      (init! directory)
+      (write! directory "tracked.txt" "one\n")
+      (g directory "add" ".")
+      (g directory "commit" "-m" "café")
+      (g directory "config" "i18n.logOutputEncoding" "ISO-8859-1")
+      (is (= "café" (:subject (first (git/log directory))))))))
+
 (deftest invalid-input-and-malformed-output-fail-explicitly
   (is (= :invalid-input (:kind (error-data #(git/status ".")))))
   (doseq [text ["unterminated" "2 R. bad\u0000" "1 ? bad\u0000"]]

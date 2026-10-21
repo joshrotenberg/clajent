@@ -37,6 +37,18 @@
       (is (= (:cwd execution) (get (invocation) "cwd")))
       (is (true? (get (invocation) "path_present"))))))
 
+(deftest malformed-slurped-output-is-an-output-error-after-launch
+  (doseq [out ["" "{}"]]
+    (with-gh {:out out :exit 0}
+      (fn [execution invocation]
+        (let [error (error-data #(gh/api "repos/o/r/issues"
+                                       (assoc execution :method "GET" :paginate true)))]
+          (is (some? (invocation)))
+          (is (= :invalid-command-output (:kind error)))
+          (is (= out (:stdout error)))
+          (is (= (:cwd execution) (:cwd error)))
+          (is (= 0 (:exit error))))))))
+
 (deftest lists-and-views
   (with-gh {:out "[{\"number\":7}]"}
     (fn [execution invocation]

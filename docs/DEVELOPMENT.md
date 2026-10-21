@@ -48,6 +48,9 @@ for new changes, failures or unresolved combined-code concerns.
 Josh's October 14 authorization covers task-related Claude/Codex calls and
 reviews; October 20 direction explicitly requests saved Clajent workflows to
 build the toolkit. Do not ask again solely for provider-call authorization.
+On October 21 Josh explicitly said, "Approve all sends to claude for the session."
+That covers private source/test/evidence bundles and their review revisions in
+this chat, including its heartbeat runs (01a15a0c-7cb2-7650-9a7c-25ab18707dfa).
 Use ordinary public run/task/agent functions for these product trials, select
 prior evidence and namespace skills explicitly, and keep every failed/partial
 attempt. Obtain an independent other-provider review when available. The caller

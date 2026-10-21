@@ -95,6 +95,7 @@
    (let [n (get options :n 10)]
      (tools/integer! n 1 10000 :n)
      (let [fields (records (read-git cwd "log" (str "--max-count=" n) "--no-show-signature" "--no-notes"
+                                "--encoding=UTF-8"
                                 "--format=%H%x00%h%x00%an%x00%ae%x00%aI%x00%s" "-z"))]
        (when-not (zero? (mod (count fields) 6)) (malformed! :log))
        (mapv #(zipmap [:sha :short :author :email :date :subject] %) (partition 6 fields))))))
@@ -126,11 +127,12 @@
       result)))
 
 (defn diff-stat
-  "Return per-file working-tree line counts against the index, or against an
-  explicit resolved commit. Untracked files are not included."
+  "Return root-relative working-tree line counts against the index, or against
+  an explicit resolved commit. Enable rename detection; exclude untracked files."
   ([cwd] (diff-stat cwd nil))
   ([cwd revision]
    (parse-diff-stat
-    (apply read-git cwd (cond-> ["diff" "--no-ext-diff" "--no-textconv" "--numstat" "-z"]
+    (apply read-git cwd (cond-> ["diff" "--no-ext-diff" "--no-textconv" "--no-relative"
+                               "--find-renames" "--numstat" "-z"]
                     (some? revision) (conj (resolve-commit cwd revision))
                     true (conj "--"))))))
