@@ -4643,3 +4643,15 @@ and completed cleanup. Terminal history round-tripped and source hashes match.
 First plain-JSONL PR will remain explicitly partial for #8; independent current
 Claude review is next. No stronger native resumability/projection or compression
 claim is made. No Due run/A-B/model ranking, denied-worker retry or app mutation.
+
+008 independent Claude review requested five changes: hidden child exact-ID
+lookup, unsupported explicit file-root false emptiness, overlapping roots,
+expanded Unicode indices and silently changing lineage. Caller reproduced nine
+failures in22tests/109assertions per runtime (009), then repaired all five.
+010 passed22tests/110assertions each. Retained the failed follow-up test draft;
+load-only caller parentheses/bracket typos are separate from actual regressions.
+Native proofs011BB/012JVM on committed0f3c58b again verified the same selected
+original archive/ID/excerpt, unchanged candidate/native content and exact terminal
+history. Recallv1 is archived unchanged; v2 captures these verified repair patterns.
+Fresh full013 and independent014 are required; earlier approvals/greens cannot
+admit this changed source. #8 remains open for its bounded compression follow-up.
