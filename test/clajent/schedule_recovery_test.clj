@@ -222,3 +222,55 @@
       (schedule/add! s {:id ":x" :task :work :at-ms 0})
       (is (= (schedule/checkpoint s) (binding [*print-readably* false] (schedule/checkpoint s))))
       (finally (schedule/close! s)))))
+
+(deftest automatically-captured-error-data-cannot-block-a-checkpoint
+  (doseq [payload [(with-meta [] {:source true}) (vec (repeat 10001 nil)) (nth (iterate vector nil) 40)]]
+    (let [s (schedule/create {:clock (constantly 0) :handlers {:work (fn [_ _] (throw (ex-info "captured" {:payload payload})))}})]
+      (try
+        (schedule/add! s {:id :job :task :work :at-ms 0})
+        (schedule/tick! s)
+        (let [result (collect (schedule/run-handle s :job))]
+          (is (= :failed (:status result)))
+          (is (= payload (get-in result [:error :data :payload]))))
+        (let [d (schedule/checkpoint s)]
+          (is (= :terminal (:state (fact d))))
+          (is (= :checkpoint-summary (get-in d [:schedules 0 :last-run :error :data-omitted]))))
+        (finally (schedule/close! s))))))
+
+(deftest a-new-owned-run-supersedes-live-recovery-admission-flags
+  (let [s (schedule/restore (doc (active)) {:clock (constantly 20) :handlers {:work (fn [_ _] :new-result)}})]
+    (try
+      (schedule/resume! s :job {:missed :coalesce :acknowledge-unknown? true})
+      (schedule/tick! s) (collect (schedule/run-handle s :job))
+      (schedule/pause! s :job)
+      (is (:enabled? (schedule/resume! s :job)))
+      (is (= :terminal (:state (fact (schedule/checkpoint s)))))
+      (is (= :unknown (get-in (schedule/snapshot s) [:reconciliation :schedules 0 :state])))
+      (finally (schedule/close! s)))))
+
+(deftest tick-receipt-order-is-independent-of-caller-printer-bindings
+  (let [make-owner (fn [] (let [s (schedule/create {:clock (constantly 0) :handlers {:work (fn [_ _] nil)}})]
+                           (doseq [id [:x ":x"]] (schedule/add! s {:id id :task :work :at-ms 0})) s))
+        a (make-owner) b (make-owner)]
+    (try
+      (is (= (mapv :id (schedule/tick! a)) (binding [*print-readably* false] (mapv :id (schedule/tick! b)))))
+      (finally (schedule/close! a {:cancel? true}) (schedule/close! b {:cancel? true})))))
+
+(deftest unrelated-large-result-values-are-not-reconciliation-evidence
+  (is (= :terminal (:state (fact (doc (active))
+                               {:results {:job (assoc (terminal) :value (vec (repeat 10001 nil))
+                                                     :tasks (with-meta {} {:source true}))}})))))
+
+(deftest diagnostic-text-is-bounded-with-explicit-loss-markers
+  (let [message (str (apply str (repeat 1023 "x")) "😀tail")
+        s (schedule/create {:clock (constantly 0) :handlers {:work (fn [_ _] (throw (ex-info message {:payload :retained})))}})]
+    (try
+      (schedule/add! s {:id :job :task :work :at-ms 0}) (schedule/tick! s)
+      (is (= message (get-in (collect (schedule/run-handle s :job)) [:error :message])))
+      (let [d (schedule/checkpoint s) error (get-in d [:schedules 0 :last-run :error])]
+        (is (= 1023 (count (:message error))))
+        (is (:message-truncated? error))
+        (is (= :checkpoint-summary (:data-omitted error)))
+        (with-directory (fn [dir] (let [path (str dir "/diagnostic.edn")]
+                                   (schedule/save! d path) (is (= d (schedule/read-file path)))))))
+      (finally (schedule/close! s)))))

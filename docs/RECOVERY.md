@@ -1,4 +1,4 @@
-# Passive scheduler restoration — issue #9 contract
+# Passive scheduler restoration: issue #9 contract
 
 This contract is pinned before implementation. The first slice adds ordinary
 functions to clajent.schedule, with the existing process-local scheduler as the
@@ -10,7 +10,12 @@ ordered by schedule identity. Each entry preserves the task identity/plain input
 original cadence, next-occurrence cursor, enabled/active observations, launch/skip
 counts and available latest-run identity/terminal summary/attention diagnostics.
 Handler functions, clocks, timers, handles and journal-directory configuration
-stay outside the checkpoint. Zero launches is never-started only in the absence
+stay outside the checkpoint. Captured :error/:journal-error diagnostics are
+checkpoint summaries: class/message text is capped at1024 UTF16 units per field,
+with truncation/encoding-loss markers; arbitrary exception data is omitted with
+:data-omitted :checkpoint-summary. Full errors remain in original run results/
+caller-retained history. Diagnostic summarization never changes host status.
+Zero launches is never-started only in the absence
 of a retained launch error. A saved cursor is an observation, not a transaction
 with handler effects.
 
@@ -21,7 +26,10 @@ strict UTF8 and exactly one EDN form with no evaluation/custom readers. Ordinary
 EDN UUID/instant/character values are data. Before parsing, a lexical nesting
 check caps depth32. In-memory validation caps100000 data nodes, collection sizes
 10000 and schedules1024; rejects runtime objects/metadata and invalid schema,
-format/identities/counters/cursors. Saved values must round-trip unchanged. Paths
+format/identities/counters/cursors. Native add! intentionally accepts broader
+plain data for local work. Inputs with metadata or beyond checkpoint limits can
+register but cannot be checkpointed: register paused and checkpoint/save before
+enabling when persistence is required. Saved values must round-trip unchanged. Paths
 are normalized absolute spellings; links in ancestors/final entries are rejected.
 Parents must already exist. Same-directory hard-link publication never replaces
 an existing target. Native filesystem errors remain errors; cleanup failure after
@@ -29,8 +37,12 @@ publication reports whether the target was published. There is no fsync, hostile
 filesystem-race, hard CPU/RSS/latency or crash-transaction guarantee.
 
 `reconcile checkpoint [options]` is pure. Optional :results maps exact schedule IDs
-to caller-selected terminal :clajent/run-v1 records (for example :result from an
-explicitly read history envelope). Every supplied record must match the latest
+to caller-selected terminal :clajent/run-v1 records/summaries (for example :result
+from an explicitly read history envelope). Only :format/:id/:name/:input/:status/
+:finished-at/:error/:journal/:journal-error participate: unrelated :value/:tasks/
+artifacts are ignored before limits. Diagnostics are summarized as above; consumed
+fields remain bounded by the same node/depth/collection limits. This validates
+summary evidence, not the full unrelated result. Every supplied summary must match the latest
 run UUID, workflow name and input. Unknown schedule keys, malformed records or
 identity mismatches fail; no history root scan, journal read or provider lookup
 occurs. A matching retained terminal summary or supplied result means :terminal;
@@ -56,8 +68,15 @@ count skipped occurrences; an overdue one-shot becomes exhausted). Unknown work
 also requires :acknowledge-unknown? true. This acknowledgement allows future
 occurrences; it is not evidence the old work succeeded or a request to replay it.
 Exhausted one-shots require a new schedule identity, as before. Native two-argument
-resume preserves the existing coalescing behavior. Per-schedule overlap handling
+resume preserves the existing coalescing behavior. A newer owned launch supersedes
+the old live :recovery admission flags; the original snapshot :reconciliation
+remains historical. Checkpoints retain the latest run only, not a ledger of
+acknowledged old unknowns. Keep original immutable checkpoints/history: admitting
+a new run never establishes an earlier unknown outcome. Per-schedule overlap handling
 continues under the scheduler lock.
+
+Strict in-memory node admission also accounts for the pending frontier before
+pushing children; repeated references are counted as repeated data.
 
 The caller must stop the prior controller and establish single ownership before
 resuming restored schedules. There is no distributed lease, persistent daemon,

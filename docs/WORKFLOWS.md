@@ -213,5 +213,16 @@ that earlier diagnostic. A journal alone therefore cannot establish complete
 transition persistence. Host status can be :completed and scheduler recurrence
 currently follows that status despite a retained journal error. Retain and inspect
 the collected result when persistence matters. Cancellation-hook failure events
-are best effort if the journal is broken or the run has already finished. These
-recovery/diagnostic follow-ups are tracked under #9; no automatic replay is safe.
+are best effort if the journal is broken or the run has already finished. Passive recovery now reports a retained :journal-error as :incomplete with
+attention (RECOVERY.md); native recurrence following host :completed remains an
+intentional existing limitation, not a replay/recovery guarantee. There is no
+active automatic-repair item for that diagnostic. Keep collected results and
+original checkpoint/history evidence; no automatic replay is safe.
+
+
+For persisted scheduling, register paused and checkpoint/save before enabling:
+add! retains the broader local-work plain-data input contract, while checkpoints
+reject metadata and enforce node/depth/collection bounds. Captured diagnostics are
+summarized separately so implicit exception data cannot block checkpoint creation.
+Full diagnostics remain in original run results/history. See RECOVERY.md for
+explicit evidence projection, latest-run lineage and single-owner limits.

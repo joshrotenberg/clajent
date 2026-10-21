@@ -111,7 +111,15 @@ canonical guidance binding is separate from raw-byte/rendered hashes. Existing
 selected versions and original app/runtime/document-trial evidence remain intact.
 
 Main advanced to verified15881a9, then seeded recovery-reconciliation with only
-postmerge docs/receipts. No #9 implementation has started. The heartbeat remains
+postmerge docs/receipts. PR #22 now implements the first bounded #9 slice; current checks/review gates are recorded below. The heartbeat remains
 active for that final finite-queue item; #10 continues as the retention method.
 The integration witness is dogfood/attempts/011/integration.edn; all three parked
 app refs remain unchanged, and original checkouts/runtime/trials stay preserved.
+
+
+Issue #9 PR #22 retains all attempts, including noncompiling/metadata fixtures,
+provider-requested changes and failing regressions. Review016 found captured error
+data could block checkpoints; focused018 verifies bounded diagnostic summaries,
+structural tick order, superseded recovery flags and evidence projection. New
+restart/full/review receipts must bind this repaired candidate before admission.
+No prior green check or rejected review admits later protected changes.

@@ -23,6 +23,38 @@
     (t/invalid! "Schedule and task identities must be keywords or strings" {}))
   (when (string? id) (t/text! id :id)))
 
+(defn- identity-key [id] (if (keyword? id) [0 (namespace id) (name id)] [1 id]))
+
+(defn- diagnostic [error]
+  ;; Original results keep full errors. Checkpoints carry only bounded diagnostic
+  ;; text and explicit omission/loss markers, never arbitrary exception data.
+  (when-not (and (map? error) (not (record? error)))
+    (t/invalid! "Expected diagnostic map" {}))
+  (reduce
+   (fn [out field]
+     (if-let [text (when (string? (get error field)) (get error field))]
+       (let [end (min 1024 (count text))
+             end (if (and (< end (count text)) (pos? end)
+                          (Character/isHighSurrogate (.charAt ^String text (dec end)))) (dec end) end)
+             prefix (subs text 0 end)
+             clean (String. (.getBytes ^String prefix "UTF-8") "UTF-8")]
+         (cond-> (assoc out field clean)
+           (or (< end (count text)) (get error (keyword (str (name field) "-truncated?"))))
+           (assoc (keyword (str (name field) "-truncated?")) true)
+           (or (not= prefix clean) (get error (keyword (str (name field) "-encoding-loss?"))))
+           (assoc (keyword (str (name field) "-encoding-loss?")) true))) out))
+   (cond-> {} (seq (dissoc error :class :message)) (assoc :data-omitted :checkpoint-summary))
+   [:class :message]))
+
+(defn- diagnostic-summary [record]
+  (reduce (fn [r k] (if (contains? r k) (update r k diagnostic) r)) record [:error :journal-error]))
+
+(defn- evidence-summary [result]
+  (when-not (and (map? result) (not (record? result)))
+    (t/invalid! "Expected a supplied workflow result or summary map" {}))
+  (diagnostic-summary
+   (select-keys result [:format :id :name :input :status :finished-at :error :journal :journal-error])))
+
 (defn create
   "Create a scheduler with explicit :handlers {task-id (fn [ctx input] ...)}.
   Optional :clock returns epoch milliseconds; :journal-dir enables run journals.
@@ -134,7 +166,7 @@
                        (swap! state assoc-in [:schedules id]
                               (-> advanced (assoc :active? true :attention? false
                                                   :last-run-id (:id (run/snapshot handle)))
-                                  (dissoc :error)
+                                  (dissoc :error :recovery)
                                   (update :launch-count inc)
                                   (update :skipped-count + (dec count))))
                        (conj receipts {:id id :action :started :scheduled-at-ms at
@@ -143,7 +175,7 @@
                        (swap! state assoc-in [:schedules id]
                               (assoc schedule :enabled? false :attention? true :error (t/error-data error)))
                        (conj receipts {:id id :action :launch-failed :error (t/error-data error)}))))))))
-         [] (sort-by pr-str (keys (:schedules @state))))))))
+         [] (sort-by identity-key (keys (:schedules @state))))))))
 
 (defn- enable! [scheduler id enabled?]
   (let [{:keys [lock state] :as rt} (runtime! scheduler)]
@@ -262,9 +294,10 @@
   (let [s (snapshot scheduler)]
     (store/checkpoint!
      {:format :clajent.schedule/v1
-      :schedules (mapv #(assoc (select-keys % store/fields) :input (:input %))
-                       (sort-by (fn [{:keys [id]}] (if (keyword? id) [0 (namespace id) (name id)] [1 id]))
-                                (vals (:schedules s))))})))
+      :schedules (mapv (fn [record]
+                         (cond-> (diagnostic-summary (assoc (select-keys record store/fields) :input (:input record)))
+                           (:last-run record) (update :last-run diagnostic-summary)))
+                       (sort-by (comp identity-key :id) (vals (:schedules s))))})))
 
 (defn save!
   "Publish one immutable checkpoint at an absolute normalized path. Parent must
@@ -285,9 +318,10 @@
    (store/checkpoint! checkpoint)
    (t/options! options #{:results})
    (let [results (get options :results {}) ids (set (map :id (:schedules checkpoint)))]
-     (store/plain! results)
      (when-not (and (map? results) (every? ids (keys results)))
        (t/invalid! "Results must name exact checkpoint schedules" {}))
+     (let [results (into {} (map (fn [[id result]] [id (evidence-summary result)])) results)]
+       (store/plain! results)
      {:format :clajent.schedule.reconciliation/v1
       :schedules
       (mapv
@@ -316,7 +350,7 @@
                                              (and terminal (not= :completed (:status terminal)))))
                     :persistence (if persistence-error :incomplete :not-established)}
              terminal (assoc :status (:status terminal)))))
-       (:schedules checkpoint))})))
+       (:schedules checkpoint))}))))
 
 (defn restore
   "Restore with explicit fresh handlers/clock/journal-dir and optional :results.
@@ -336,7 +370,7 @@
         {:closed? false :reconciliation report
          :schedules (into {}
                       (map (fn [s]
-                             (let [fact (get facts (:id s)) result (get results (:id s))]
+                             (let [fact (get facts (:id s)) result (when (contains? results (:id s)) (evidence-summary (get results (:id s))))]
                                [(:id s) (cond-> (assoc s :enabled? false :active? false
                                                         :attention? (:attention? fact) :recovery fact)
                                           result (assoc :last-run

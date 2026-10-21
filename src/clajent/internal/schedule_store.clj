@@ -18,7 +18,9 @@
         (if (coll? x)
           (do (when-not (or (map? x) (vector? x) (list? x) (set? x)) (invalid! :runtime-object))
               (when (> (count x) 10000) (invalid! :collection-limit))
-              (recur (into more (map #(vector % (inc depth)) (if (map? x) (mapcat identity x) x))) (inc n)))
+              (let [children (if (map? x) (mapcat identity x) x)]
+                (when (> (+ (inc n) (count more) (count children)) 100000) (invalid! :node-limit))
+                (recur (into more (map #(vector % (inc depth)) children)) (inc n))))
           (do (when-not (or (nil? x) (boolean? x) (string? x) (char? x) (symbol? x)
                            (keyword? x) (number? x) (uuid? x) (inst? x)) (invalid! :runtime-object))
               (recur more (inc n)))))))
