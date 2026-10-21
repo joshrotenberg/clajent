@@ -142,7 +142,7 @@ evidence, separate from the older wrapper POC evidence above. There was no
 provider/model A/B comparison. See [attempts](../dogfood/attempts/005/README.md)
 and [HISTORY.md](HISTORY.md).
 
-October 21 combined-candidate verification: Babashka 1.13.226 and JVM Clojure
+Pre-history workflow-slice evidence, October 21: Babashka 1.13.226 and JVM Clojure
 1.12.5 each passed 678 tests / 13,122 assertions, zero failures/errors, after
 review-driven journal/cancellation repairs. Both workflow examples passed.
 Receipts: `dogfood/attempts/004/006-fixed-verification/`. No hosted checks reported.

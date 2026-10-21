@@ -4292,3 +4292,10 @@ skillv2 and original lessons. Both full suites passed694tests/13306assertions,
 zero failures/errors; both history examples passed on target source.
 External driver30903a2 remains explicit. Current source/skill archives are pinned;
 independent combined-candidate review is next, then merge and immediately #14.
+
+Independent combined review013/003 approved. Caller documented low cleanup/error,
+permission and validation-cost limits without changing the tested history source.
+Actual macOS probe published/read a synthetic run and observed owner read/write
+only; exact probe and receipt retained. Both-runtime evidence checks validate the
+original raw copies, 44 cumulative attempt pins, skill archives and journals.
+Ready for exact final-head/remote gates and merge; immediately continue #14.

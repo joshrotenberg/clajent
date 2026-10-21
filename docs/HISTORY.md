@@ -136,3 +136,12 @@ clojure -Srepro -Sdeps '{:paths ["src" "test" "examples"]}' -M -e '(require (quo
 October 21 combined-main verification: BB 1.13.226 and JVM Clojure 1.12.5 each
 passed **694 tests / 13,306 assertions**, zero failures/errors. Both history
 examples passed. Receipts: dogfood/attempts/013/002-verification. No hosted checks.
+
+A temporary-file cleanup failure may occur after the final hard link has already
+been published, or may mask an earlier publication error. On any such I/O error,
+inspect the exact ID with read-record before deciding on a new attempt; never
+infer absence or blindly replay. Temporary files use JDK defaults and the final hard link inherits their
+permissions. The retained macOS probe observed owner read/write only (0600);
+permissions are not a portable sharing contract. Callers own filesystem access policy. Deeply nested values can
+be expensive to validate and may raise StackOverflowError; record byte limits do
+not establish a nesting-depth or validation-time bound.
