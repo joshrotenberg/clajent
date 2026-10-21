@@ -1,0 +1,1 @@
+{:tested-attempt "003/010-final-verification", :revision "11dfedcd28f18cd31990efea26057acbc0426141", :comparison :sha256-of-utf8-git-blobs, :files 155, :matches? true, :scope "Exact tested source correspondence; remote state requires a separate observation."}

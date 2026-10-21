@@ -10,8 +10,14 @@
           :merge-method :merge-commit :no-force-push-or-history-rewrite true
           :apps-out-of-main true :existing-app-runtime-untouched true
           :status-source :fresh-github-and-git-observations}
- :queue [{:kind :issue :number 15 :scope "Preserve app branches and remove apps from main"}
-         {:kind :pull-request :number 3 :scope "Git/GitHub helpers"}
+ :completed [{:kind :issue :number 15 :pull-request 16
+              :merge "12936c4385a103c8d2c4ef68f099fde1ce475ddc"}]
+ :latest-review {:pull-request 3
+                 :tested-commit "11dfedcd28f18cd31990efea26057acbc0426141"
+                 :verification "003/010-final-verification"
+                 :acceptance "003/011-final-acceptance"
+                 :next-after-merge 4}
+ :queue [{:kind :pull-request :number 3 :scope "Git/GitHub helpers"}
          {:kind :pull-request :number 4 :scope "Run/task/schedule foundation"}
          {:kind :pull-request :number 12 :scope "Dogfooding and skills plan"}
          {:kind :pull-request :number 13 :scope "Immutable terminal history"}

@@ -65,6 +65,33 @@ fixture, and recollected identical findings in another invocation. This is task
 discovery/reuse evidence, not a new live Claude-to-Codex handoff experiment.
 See VALIDATION.md for evidence and TOOLBOX.md for task commands.
 
+## Agent-tool extraction — October 20, 2026
+
+`clajent.git` and `clajent.gh` use the same source and existing dependencies on
+both runtimes. Explicit cwd validation, literal argv/environment, NUL-delimited
+Git paths/history, strict GitHub JSON, check-status handling and native errors
+passed real local Git/synthetic gh tests. Complete suites passed on Babashka
+1.13.226 and JVM Clojure 1.12.5: **631 tests / 12,873 assertions** each, zero
+failures/errors. No live GitHub/provider call. The new helpers are synchronous
+and do not add a timeout, output-size bound or process-tree supervision contract.
+See [AGENT-TOOLS.md](AGENT-TOOLS.md). This does not expand prior native-provider
+validation or establish testing on other OSes/Babashka versions.
+
+The reconciled app-free candidate 0a312ab passed **639 tests / 12,915 assertions**
+on both runtimes. Its subsequent review fixes passed **641 tests / 12,927 assertions**
+on BB 1.13.226 and JVM Clojure 1.12.5, zero failures/errors. Fresh sequential
+receipts include child runtime/command identity and independent timestamps;
+original equal-duration receipts are retained without performance claims.
+Git 2.54.0 (Apple Git-157) and gh 2.102.0 were observed. Git 2.39.0 upstream source
+already supports rev-parse --end-of-options; no older Git binary was executed.
+Pagination needs gh 2.48.0+ for --slurp. JSON check state comes from buckets even
+when native exit is zero. UTF-8 byte-path and inherited Git environment limits
+are explicit in AGENT-TOOLS.md. Hosted checks were absent; independent acceptance
+review 008 approved that repaired candidate. Its low-note follow-ups have their
+own verification at committed 11dfedc: **644 tests / 12,939 assertions** pass on
+each runtime, with exact commit-blob correspondence and matching remote head.
+Final acceptance and integration are separate; see dogfood/attempts/003/.
+
 ## One-shot tasks and persistent REPLs
 
 The [Babashka task runner](https://book.babashka.org/#task-runner) provides

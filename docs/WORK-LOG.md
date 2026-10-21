@@ -3904,6 +3904,53 @@ outcomes and the next item, and refresh the user-facing source bundle/reference
 when it changes. Do not repeat passing broad tests without a new change or
 unresolved concern. Keep original source/reference repositories read-only.
 
+## Toolkit extraction checkpoint — October 20, 2026
+
+Independent `agent-work-toolkit` worktree based on main `e9ea524`. User direction:
+make Clajent the general-purpose library home for Babagent tools, keeping BBA CLI,
+configuration layers and task dispatch in Babagent. This is an additive library
+slice; no primary checkout, running dashboard, existing wrapper or Babagent/vendor
+change. Preserve the separately active library/dashboard worktrees and their next
+checkpoints above. No merge/restart is part of this change.
+
+Done: adapted Babagent `45adae3` Git/GitHub implementations and behavior tests into
+`clajent.git`, `clajent.gh`, and a small shared stdlib command boundary. Explicit
+absolute cwd; optional gh binary/environment; native auth/config retained. NUL
+Git framing fixes display-quoted/tab/newline/Unicode path handling, including
+renames and binary numstats. History is eager and NUL-framed. GitHub JSON preserves
+string keys, pagination is an explicit projection, check summaries preserve
+native arrays/exit/stderr, unknown buckets stay unknown, auth/API errors throw.
+No BBA error flags, hidden storage, task context, new dependency or model call.
+
+Verification: initial focused BB 14 tests/75 assertions passed; added explicit
+environment validation, native exit retention and multi-commit history checks.
+Final full `bb test` and `clojure -Srepro -M:test` each passed 631 tests/12873
+assertions, zero failures/errors. New tests contribute 14/79. Actual temporary
+Git repositories and synthetic Python gh fixture only; no live agent/GitHub call.
+Babashka 1.13.226/JVM Clojure 1.12.5. Local diff/contract review; no independent
+model review or A/B trial because the user requested skipping Due for this chat.
+No empirical Due findings to report. README/product/toolkit/portability references
+updated; no tracked source-bundle generator exists in this checkout.
+
+Decisions: reusable library behavior first; ordinary Clojure remains the workflow
+language. Original four uncommitted run/task prototype files moved intact into
+ignored `work/agent-work-prototype/`, outside the source API. New helpers collect
+stdout/stderr synchronously without a new timeout/output bound; launch exceptions
+remain host I/O errors. These limits are documented, not process-service claims.
+
+Next: extract atomic run records with explicit storage location, then scoped
+context/briefs, process ownership and native recall with their tests. Port named
+agent/fan-out helpers only with deliberate policy/result boundaries. Consumer
+migration, task recovery, scheduling and persistent services remain separate.
+Blockers: no implementation blocker; independent model review remains unperformed.
+
+Representative library use:
+
+```clojure
+(require '[clajent.git :as git] '[clajent.gh :as gh])
+(git/status "/absolute/repository")
+(gh/pr-checks 42 {:cwd "/absolute/repository" :repo "owner/repository"})
+```
 
 ## Library-first cadence and parked apps — October 20, 2026
 
@@ -3955,3 +4002,118 @@ checkout-neutral. No library/runtime behavior changed after the passing suites.
 Next: merge app isolation after artifact checks, then start PR #3 on the next interval. Reconcile each PR with current app-free main,
 retain independent review/check evidence and merge commits; never blindly merge
 old app trees or restart the primary app. No automatic replay or force push.
+
+## PR #3 reconciliation and review gate — October 20, 2026
+
+Reconciled clean remote main12936c4 (app parking #16 complete) with the existing
+Git/GitHub PR headbde6405. The saved Clajent run/task/Git attempt001 retained the
+native merge conflict as needs-resolution, not acceptance. Caller resolved only
+PRODUCT.md and WORK-LOG.md conflicts, retained useful toolkit docs and current
+library-first direction, and committed the no-ff reconciliation as0a312ab with
+parents [bde6405,12936c4]. No apps/dashboard aliases were restored; retained-turn-
+events #1 remains. Old app checkouts/runtime and malformed refs are untouched.
+
+Attempt002 ran both complete target suites through Clajent task/map!: each passed
+639tests/12915assertions, zero failures/errors. Tracked src/test/examples/dependency/
+task files were unchanged across checks. The pinned external driver30903a2 is
+explicit, since run/task/history have not landed on main. The workflow also used
+gh/pr-view, gh/pr-checks and explicit GET gh/api: remote head0a312ab matched, PR was
+mergeable, native checks reported none and check-runs was empty. No hosted CI pass
+is claimed. The terminal root was published/read back through Clajent history.
+
+Prepared a read-only tools-disabled Claude review with Git skillv3 and explicitly
+selected prior lessons (015/005,015/008,003/001,003/002). Automatic approval review
+rejected the outer command before launch: the 169141-character private source/
+test/workflow/lesson bundle needs explicit payload/destination authorization.
+Question pending in this chat. Attempt003 records the denial with exact proposed
+inputs local/ignored; no provider result, verdict or journal exists. No alternate
+route or automatic retry occurred. PR #3 stays draft and is not merged.
+
+Git skillv3 remains unchanged; new gh skillv1 records the observed native key/
+exit/no-checks contracts with exact source and receipt provenance. Original app
+and issue5 attempts are untouched. Local raw inputs/results stay ignored. Manual
+file/manifest preparation and Git push remain explicit bootstrap gaps. Due policy
+read; no Due worker, provider launch, A/B trial or empirical Due finding here.
+
+Latest nREPL discussion supports a possible optional live workspace over ordinary
+library functions. No nREPL server, daemon, frontend or new backlog item was built.
+Next interval: continue PR #3's independent review gate once explicit review
+authorization is available, using a fresh attempt/current source context; then
+address findings and merge only after checks/review. PR #4 remains next in order.
+
+## PR #3 authorized review and verified fixes — October 21, 2026
+
+Human explicitly approved sending the private PR #3 review bundle to Claude.
+Fresh attempt004 ran through the saved Clajent run/task/agent workflow with Git
+skillv3 and selected prior lessons. Tools were disabled; native initialization
+reported claude-opus-5-5[1m], no model/effort override. The completed root/history
+and 114 observer events are retained. Reviewer requested changes, not approval.
+
+Caller checked all twelve findings. Git2.39 source already supports rev-parse
+--end-of-options, so keep the revision safeguard; actual hostGit2.54.0/gh2.102.0
+recorded. Reproduced optional index refresh writes, config-hidden status data and
+missing canonical cwd/parsed body on the check-error path. Attempt005 retained
+the original implementation failing five assertions in16tests/91assertions.
+
+Repaired higher-level readers to disable optional locks and force normal status
+untracked/rename behavior; raw Git escape hatch unchanged. Check errors now keep
+cwd/body. Added exit0 pending/fail cases, documented skipping-only non-failure,
+UTF-8-only byte paths, native Git environment selection, comma-label semantics,
+and gh2.48+ pagination. Confirmed native JSON exporter returns before table-mode
+exit calculation; synthetic exits1/8 are defensive fixtures. Confirmed the old
+agent runner is tracked on main. No wrapper, app or existing runtime changed.
+
+Attempt006 ran fresh sequential full suites: BB1.13.226 and JVM Clojure1.12.5 each
+passed641tests/12927assertions, zero failures/errors. Child runtime/command IDs
+and distinct UTC timestamps/durations are retained. Original002 raw journal has
+separate task IDs/argv and close but distinct timestamps consistent with equal
+rounded durations; precise cause unknown, no relabeling/performance comparison.
+Candidate source/test/dependency/task hashes are unchanged after the new checks.
+
+Prepared acceptance review007 with repaired source and all findings/receipts.
+Automatic approval review rejected it before launch: the revised199346-character
+private bundle was outside its interpretation of the earlier snapshot approval.
+New human authorization question covers that bundle and optionally the bounded
+existing PR stack's read-only Claude review revisions. No alternate route or
+retry. 007 is a local denial record with no provider result/verdict/journal.
+PR #3 remains draft/unmerged; queued PR #4 still follows after this gate.
+
+All seven PR3 attempts and previous app/history evidence are retained. Original
+denials/failures/reviews remain intact; selected manifests distinguish caller
+disposition from provider completion and integration. Gitv3/ghv1 remain unchanged.
+Due policy read; explicit Clajent product flow only, no Due worker/A-B trial or
+empirical Due finding. Next: after revised-payload approval, use a fresh attempt
+and the prepared bundle, complete acceptance, address any findings, then merge.
+
+## PR #3 final acceptance — October 21, 2026
+
+Josh explicitly authorized all Claude sends for this session; DEVELOPMENT.md
+records the quote and current chat identity for subsequent heartbeat runs.
+Fresh acceptance 008 approved b9c6055 with seven low notes. Caller retained the
+review and source/receipt correspondence, then made bounded configuration/output
+follow-ups: root-relative rename-aware diff, UTF-8 log output, and explicit
+post-launch pagination output errors with actual command facts. Raw -F typing,
+placeholder and file-read semantics are documented; the example now uses exit 0.
+
+Attempt 009 retained 19 tests / 103 assertions with ten failures before those
+fixes. Commit 11dfedc was pushed before final verification 010: both BB 1.13.226
+and JVM Clojure 1.12.5 passed 644 tests / 12,939 assertions, zero failures/errors.
+Each child has independent runtime/command/timing evidence. The same exact remote
+head was mergeable with no reported checks; no hosted test pass is claimed.
+All 155 tested blobs match 11dfedc, and code fingerprints remain unchanged.
+
+Final review 011 approved the source. Its six low notes are explicitly handled:
+three remaining GitHub output-normalization limits documented/backlogged for the
+adapter follow-up to #7; fresh final-head path-set/content/tree binding without
+overwriting earlier evidence; exact preparation wrapper/builder retained with
+source/check/driver guards for future use; and future verifier metadata separates
+verification from pending caller acceptance. Existing manifests/skills unchanged
+except explicit model-review acceptance curation with original backups retained.
+No library source/test/dependency change follows final checks or approval.
+
+All eleven PR3 attempts, including two host denials and both regression failures,
+remain linked with exact workflows and local ignored raw evidence. No Due worker,
+A/B comparison, unrelated delegation, application restart or old-ref repair.
+Ready to merge PR #3 only after fresh final-head/base/check observations and exact
+source binding. Then resolve fresh queue state and take PR #4 next interval; the
+queue's historical first entry is not a reason to replay an already merged PR.

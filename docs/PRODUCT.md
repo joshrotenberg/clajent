@@ -12,6 +12,12 @@ This keeps the prior dashboard experiments available without requiring a fronten
 or daemon to use the toolkit. Babagent remains a separate consumer; ciurma and
 the Fennel exploration remain independent.
 
+Extract reusable tools and their behavior tests from Babagent, starting with Git
+and GitHub data APIs. Keep BBA commands, configuration layers and task dispatch
+in Babagent. Preserve Babashka compatibility alongside JVM Clojure, with explicit
+execution inputs rather than inherited BBA state. See [AGENT-TOOLS.md](AGENT-TOOLS.md)
+for the implemented slice and remaining extraction work.
+
 Review and merge the existing toolkit stack before expanding it. Work one bounded
 issue per 45-minute interval, with meaningful caller checks and independent review.
 The queue lives in [ISSUE-CADENCE.edn](ISSUE-CADENCE.edn).
