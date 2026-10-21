@@ -4807,3 +4807,17 @@ zero failures/errors, both examples, unchanged protected source, untruncated EOF
 completed cleanup, runtime/command IDs and exact terminal history. Recallv5/
 procv4/contextv2 and038/039 lessons are selected. Independent042 now reviews this
 actual tree; no protected changes may follow these gates without new evidence.
+
+042 independently approved041's actual source. Caller accepted181 protected files
+and explicit actual-test4682a64 path/blob/mode binding; no protected changes followed
+041. Two lows are accepted/documented limits: markers on any Claude record type
+can refine before supported root content, and a dash-leading basename passed as
+an absolute path proves basename/space handling plus exact argv, not the separator's
+protective necessity. RECALL.md clarifies the former per the review; neither is
+claimed a fixed native-format defect. All46attempts and raw local material remain.
+Fresh remote/main/head/threads/check gates and merge remain pending. Skillv5 and
+selected earlier versions are unchanged, no old approval admits altered source.
+
+Both-runtime evidence validation passes136attempt pins/23skill definitions/136
+contiguous journals. All46issue8attempts are settled and retained; raw files stay
+local/ignored. The accepted181-path protected tree still equals actual4682a64.

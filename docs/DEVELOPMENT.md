@@ -80,12 +80,15 @@ Issue #7 merged as `4e3d896` through PR #18 after independent review, fresh
 process-owned checks and exact source/whole-tree gates. Its sixteen attempts,
 including failed drafts/regressions and raw local evidence, remain retained.
 Main advanced to that verified merge and initially seeded native-session-recall
-with its post-merge queue/witness checkpoint. The first plain-JSONL #8 slice then
-merged through PR #19 as d9c5190. #8 stays open for bounded optional decompression
-and the three retained low findings in its integration witness/RECALL.md. The native-recall-followups branch now implements optional explicit zstd through
-clajent.proc and the three retained lows. Focused021/022 preserve regressions and
-both-runtime repairs; actual codec/native proof, full suites and independent
-review precede admission. Keep the finite queue #8, #11, #9 on its target cadence.
+with its post-merge queue/witness checkpoint. The first plain-JSONL #8 slice
+merged through PR #19 as d9c5190. Completion PR#20
+adds optional explicit zstd through clajent.proc and repairs the three retained
+findings. Actual039/040 codec/native proofs, full041 (800tests/14094assertions each
+BB/JVM, both examples) and independent042 approval bind all181 protected paths to
+tested4682a64. Accepted classification/encoding/native-resource limits remain in
+RECALL.md; no universal native-layout or resumability guarantee is made. Fresh
+remote admission/merge gates and the latest WORK-LOG checkpoint determine actual
+integration status. The remaining finite queue after #8 is #11 then #9.
 
 Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or

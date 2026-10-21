@@ -52,6 +52,8 @@ inline child marker cannot rewrite that root identity or hide it. Such records
 are skipped with incomplete `:mixed-sidechain-records` diagnostics. This does
 not split a mixed archive into independently resumable conversations.
 Classification follows the first child marker seen before supported root content.
+Markers on any Claude record type participate, including metadata records that
+project no items; a leading marker there has the same classification limit.
 An earlier unknown-only root message does not confirm root classification; later
 unmarked records in an already refined child remain attributed to that file's
 child. Absence of a marker is not proof of a separate root. These ordering limits
