@@ -8,7 +8,7 @@ import time
 
 args = sys.argv[1:]
 if (len(args) != 6 or args[:3] != ["-d", "-c", "-q"]
-        or not args[3].startswith("-M") or args[4] != "--"
+        or args[3] != "-M64MiB" or args[4] != "--"
         or not pathlib.Path(args[5]).is_absolute()):
     sys.exit(91)
 if os.read(0, 1) != b"":

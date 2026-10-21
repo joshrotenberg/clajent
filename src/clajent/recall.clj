@@ -261,7 +261,7 @@
             ;; cannot free that reservation or permit unbounded subsequent calls.
             _ (swap! state #(-> % (update :bytes + input) (update :compressed-bytes-admitted + input)
                                 (update :expanded-bytes + limit) (update :decompressions inc)))
-            result (try (proc/run! {:argv [(:binary tool) "-d" "-c" "-q" (str "-M" (:memory-mib tool))
+            result (try (proc/run! {:argv [(:binary tool) "-d" "-c" "-q" (str "-M" (:memory-mib tool) "MiB")
                                           "--" (str path)]
                                    :cwd (str (.getParent path)) :deadline-ms (:deadline-ms tool)
                                    :stdout-limit-bytes limit :stderr-limit-bytes 8192

@@ -146,7 +146,7 @@ probe occurs. Binary existence/permissions are observed by the actual execution.
 Omission or nil keeps compressed coverage disabled (`:compressed-unsupported`).
 The tool map accepts only binary, deadline-ms (default 5,000; supported 1..60,000)
 and memory-mib (default 64; supported 1..4,096). Each native command uses literal
-argv `binary -d -c -q -M<memory-mib> -- archive-path`, with the archive's parent as
+argv `binary -d -c -q -M<memory-mib>MiB -- archive-path`, with the archive's parent as
 cwd, closed stdin, stdout-prefix retention and at most 8,192 stderr bytes. There
 is no shell, output file, archive rewrite/removal, temporary file or cache write.
 No rg installation is needed. The caller must trust the selected executable.
@@ -188,4 +188,3 @@ Run the invented search-to-reference example with:
 bb -m clajent.recall-example /absolute/clajent-checkout
 clojure -Srepro -M:repl -m clajent.recall-example /absolute/clajent-checkout
 ```
-
