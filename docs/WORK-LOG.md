@@ -4801,3 +4801,9 @@ must bind this changed source before merging PR20. No earlier green admits it.
 1024MiB with original-record/candidate/archive/history invariants. Full041 and
 independent042 are the next required gates for this final diagnostic-only change. Recallv5 stays
 unchanged; final lessons are explicitly selected, never silently edited guidance.
+
+Admission041 on committed4682a64 passes800tests/14094assertions each in BB/JVM,
+zero failures/errors, both examples, unchanged protected source, untruncated EOF/
+completed cleanup, runtime/command IDs and exact terminal history. Recallv5/
+procv4/contextv2 and038/039 lessons are selected. Independent042 now reviews this
+actual tree; no protected changes may follow these gates without new evidence.
