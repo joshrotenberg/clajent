@@ -4919,3 +4919,23 @@ contiguous journals. Caller accepted184protected paths with an explicit actual-t
 ef53360 path/blob/mode binding. Review approval, caller acceptance, fresh remote
 admission and integration remain separate receipts. PR21 is pending final remote/
 head/thread/check gates and merge; next bounded item is #9 after admission.
+
+
+PR21 merged as15881a9873bd94302a638297678f2d6c2aae0337 at17:31:06Z;
+#11 is verifiedCLOSED at17:31:07Z. Fresh fetch confirms parentsc1259d3/c1e6d13,
+the entire merge tree equals admittedc1e6d13, and all184 protected paths/blobs/modes
+equal actualtested ef53360. No apps returned; all three parked snapshot refs are
+unchanged. Final admission, actual verification binding, caller acceptance,
+independent review and postmerge witness are retained separately.
+
+All13issue11attempts and149cumulative attempt pins/journals remain, including the
+pre-API failure and disproved parser suspicion; raw prompts/results/native state
+stay local/ignored. Full checks passed814tests/14184assertions each BB/JVM, both
+examples/seed helpers; supplemental boundary/helper checks passed both runtimes.
+Actual009/010 runtime reuse and012 runtime-guided Claude review remain pinned.
+
+Main advanced to verified15881a9, then seeded recovery-reconciliation with only
+this docs/receipt checkpoint. #9 passive restore/reconciliation is the sole remaining
+finite-queue item; its implementation has not started. #10 stays the retention
+method. The heartbeat remains active. Original apps/runtime, malformed shared refs,
+paused/exhausted trial and unrelated automations remain untouched.

@@ -22,8 +22,8 @@ and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
 The continuous-stack override is fulfilled. Issues #6/#7 merged through PRs #17/#18;
-the remaining library issues are #11
-and #9 after #8 completion through PR #20 on the 45-minute checkpoint cadence, honoring dependencies. The user
+the remaining library issue is #9
+after #8/#11 completion through PRs #20/#21 on the 45-minute checkpoint cadence, honoring dependencies. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
 
@@ -91,8 +91,7 @@ merged as c1259d3 after exact-head admission; #8 is closed. Fresh postmerge gate
 confirmed expected parents, whole-tree identity and unchanged parked app refs.
 The integration-followup.edn witness records this separately from the first plain
 slice. Main advanced to that verified merge and seeded namespace-skills-runtime
-with only this docs/receipt checkpoint. The remaining finite queue is #11 then #9;
-neither implementation has started.
+with only this docs/receipt checkpoint. The later #11 integration is recorded below; #9 is the remaining bounded issue.
 
 Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or
@@ -104,7 +103,15 @@ BB/JVM, seed checks and examples. Actual009/010 runtime-guidance reuse proofs ag
 on3238characters/hash; independent012's real Claude review consumed skillsv1 via
 public read/select/render at3324characters. It approved the source with four lows,
 closed by supplemental013 helper/boundary checks and documentation. Caller accepted
-all184 protected paths; fresh exact-head admission/merge remain pending. All13
+all184 protected paths. PR21 merged as15881a9, #11 is closed, and fresh postmerge
+checks confirm expected parents, whole admitted tree and exact actual-tested
+protected tree. All13
 attempts/lessons and raw local evidence are retained, including the pre-API failure;
 canonical guidance binding is separate from raw-byte/rendered hashes. Existing
 selected versions and original app/runtime/document-trial evidence remain intact.
+
+Main advanced to verified15881a9, then seeded recovery-reconciliation with only
+postmerge docs/receipts. No #9 implementation has started. The heartbeat remains
+active for that final finite-queue item; #10 continues as the retention method.
+The integration witness is dogfood/attempts/011/integration.edn; all three parked
+app refs remain unchanged, and original checkouts/runtime/trials stay preserved.
