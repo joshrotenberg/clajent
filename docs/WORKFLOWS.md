@@ -173,8 +173,9 @@ after closure. A successful launch clears a prior launch :error; installing a
 new timer clears :timer-error.
 
 These are process-local interval/one-shot schedules. Calendar/cron/time-zone
-expressions, durable scheduler restoration, distributed leases, checkpoint
-re-execution and a persistent service are not implemented. The dashboard's live
+expressions, distributed leases, checkpoint re-execution and a persistent service
+are not implemented. Explicit passive checkpoint restoration is documented in
+[RECOVERY.md](RECOVERY.md); it starts no work and does not resume a VM. The dashboard's live
 scheduler/state is not migrated or restarted by this addition.
 
 ## Runnable example
