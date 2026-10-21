@@ -7,8 +7,8 @@ Work in separate worktrees while the primary checkout runs `main`.
 
 Portable libraries for agent work on JVM Clojure and Babashka. One package exposes
 Claude/Codex execution, provider-native calls, optional work contracts,
-Git/GitHub data helpers, task execution and scheduling. It delegates reasoning
-and agent tools to the installed CLIs.
+Git/GitHub data helpers, terminal run history, task execution and scheduling.
+It delegates reasoning and agent tools to the installed CLIs.
 The library APIs can be used independently of the dashboard or any task runner.
 
 The implementation specification is [docs/SPEC.md](docs/SPEC.md). Validation
@@ -39,6 +39,27 @@ GitHub JSON objects retain string keys; check summaries use local keyword keys.
 These are synchronous CLI calls. See [the contracts and examples](docs/AGENT-TOOLS.md)
 for command errors, pagination and execution limits. Tests use temporary Git
 repositories and a synthetic `gh`; no GitHub account or network is needed.
+
+## Terminal run history
+
+Save an already collected agent or workflow result explicitly. Stores have a
+caller-selected absolute root; publication never overwrites an existing ID.
+
+```clojure
+(require '[clajent.history :as history])
+(def store (history/store {:root "/absolute/project-history"}))
+;; result is an existing terminal clajent.core result:
+(def record (history/agent-record result))
+(history/publish! store record)
+(history/read-record store (:id record))
+;; Use history/run-record for a collected clajent.run result.
+```
+
+Reads are bounded and validate exact identity and terminal status. Results retain
+their native data; saving does not establish acceptance or restart execution.
+See [HISTORY.md](docs/HISTORY.md). Try `bb -m clajent.history-example` for a
+synthetic local round trip. The [dogfooding attempts](dogfood/attempts/005/README.md)
+record how this slice was built using Clajent itself.
 
 ## Tasks and scheduling as libraries
 

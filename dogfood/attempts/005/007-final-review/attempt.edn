@@ -1,0 +1,100 @@
+{:executions
+ [{:cost-usd 0.2546196M,
+   :task-path ["005-007-final-review"],
+   :duration-ms 84616,
+   :usage
+   {:input-tokens 2,
+    :output-tokens 8255,
+    :cache-read-input-tokens 2278,
+    :cache-creation-input-tokens 11132},
+   :status :completed,
+   :kind :agent,
+   :observed
+   {:model "claude-opus-5-5[1m]",
+    :effort nil,
+    :model-source :native-system-init},
+   :result-ref "raw/provider.edn",
+   :binary-identity
+   {:command "claude",
+    :version-exit 0,
+    :version "2.1.305 (Claude Code)"},
+   :requested-options
+   {:tools [],
+    :permission-mode "dontAsk",
+    :max-turns 3,
+    :strict-mcp-config true,
+    :mcp-config ["{\"mcpServers\":{}}"]},
+   :requested {},
+   :provider :claude,
+   :run-id "a8c381e0-a9ac-4c4b-bed5-95e4a983154c",
+   :session
+   {:provider :claude, :id "e50dade4-8ac4-4ff4-a9cb-e02883a01173"}}],
+ :format :clajent.attempt/v1,
+ :issue 5,
+ :started-at "2026-10-21T03:59:27.582077Z",
+ :history
+ {:id "1aef2469-6ba7-4247-a1a0-468e3abe0afe",
+  :round-trip? true,
+  :record-sha256
+  "6bf10f7427b75d839421bc7123ca9824f904a3a0506a759512487f639605d9ab"},
+ :phase :settled,
+ :outcome
+ {:host :completed,
+  :provider :completed,
+  :acceptance :review-accepted,
+  :integration :not-merged},
+ :checks [],
+ :bootstrap-gaps
+ [:manual-edn-recording
+  :manual-skill-selection-rendering
+  :host-file-and-command-operations],
+ :library
+ {:revision "a3ca6253b22b57af2fea08bde3380b8db58597f3",
+  :dirty? true,
+  :patch-sha256
+  "8194495138535db75a9dbd29ed14833d9ed264932c52707bea9702d8e177d163"},
+ :skills
+ [{:id :clajent.history/terminal-records,
+   :version 1,
+   :sha256
+   "378866c89a709b26720a46450890fc7e42d00fcd4765ed47c5a1158c6f99d46f",
+   :content-ref "raw/skill.edn",
+   :rendered-sha256
+   "597d55c6d90b058b90b219caefe6b3422c0680b0e1e1a089dab809c255a276be",
+   :rendered-ref "raw/skill-context.txt"}],
+ :id "005-007-final-review",
+ :runtime {:kind :bb, :version "1.13.226", :platform "Mac OS X"},
+ :intent
+ {:goal
+  "Independently verify the round-trip repair and learned history skill.",
+  :scope
+  "Read-only re-review of the changed admission boundary and existing publish/read guarantees.",
+  :workflow-path "workflow.clj",
+  :workflow-sha256
+  "eca115b3d0bf3c6db060eadccd73876a75280f7e3f0bba22f913c41795657160",
+  :inputs-path "raw/inputs.edn",
+  :inputs-sha256
+  "6ee8eff904c05fb461dacd480dd8bb20c8734ad6e04e4e8cd902114c8a2b2730"},
+ :lessons ["lessons.md"],
+ :target
+ {:revision "a3ca6253b22b57af2fea08bde3380b8db58597f3",
+  :dirty? true,
+  :patch-sha256
+  "8194495138535db75a9dbd29ed14833d9ed264932c52707bea9702d8e177d163"},
+ :finished-at "2026-10-21T04:00:52.391107Z",
+ :candidate-files [],
+ :previous-attempts
+ ["005/003-review"
+  "005/004-roundtrip-reproduction"
+  "005/004b-jvm-roundtrip"
+  "005/005-repair-roundtrip"
+  "005/006-roundtrip-validation"],
+ :artifacts
+ {:raw "raw/",
+  :root "raw/root.edn",
+  :results "raw/provider.edn",
+  :journal
+  "raw/events/1aef2469-6ba7-4247-a1a0-468e3abe0afe/events.edn",
+  :candidate-files "raw/candidate-files.edn",
+  :observer-events "raw/observer-events.edn",
+  :observer-count 69}}

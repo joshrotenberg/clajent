@@ -6,8 +6,10 @@ what happened, test a hypothesis, and improve it. Track this work in
 [issue #10](https://github.com/joshrotenberg/clajent/issues/10); the first product
 attempt will be a bounded slice of [run history #5](https://github.com/joshrotenberg/clajent/issues/5).
 
-This directory currently contains a plan, templates and proposed skill data.
-It records no real agent attempt yet and starts no provider or scheduler.
+The [first product attempts](attempts/005/README.md) build terminal run history:
+Clajent drives implementation, caller integration/checks and independent review.
+Loading a workflow file starts nothing; invoking its entrypoint may launch work
+as described there. Templates and skills remain explicitly selected inputs.
 
 ## Layout
 
@@ -79,7 +81,8 @@ new candidate and inputs; passing checks on another revision are historical fact
 The user requested Clajent product workflows for this dogfooding. Keep worker
 scope explicit; workers return observations rather than recursively delegating,
 publishing reports or independently merging candidates. The outer caller owns
-validation and integration. This planning change launches no model work.
+validation and integration. Real model attempts and their limits are identified
+in their manifests; a plan or synthetic check is not a paid product attempt.
 
 ## Preserve evidence, choose what goes into Git
 
