@@ -1,0 +1,1 @@
+{:key :jvm-suite, :argv ["clojure" "-Srepro" "-J-Dclajent.test.command-id=003-006-jvm" "-M:test"], :exit 0, :started-at "2026-10-21T10:35:54.557837Z", :finished-at "2026-10-21T10:37:08.873464Z", :duration-ms 74315, :reported-runtime {:test-runtime :jvm, :runtime-version "1.12.5", :java-version "21", :command-id "003-006-jvm"}, :passed? true}

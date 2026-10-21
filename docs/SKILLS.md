@@ -1,9 +1,11 @@
 # Namespace-aligned skills
 
 Design proposal for [issue #11](https://github.com/joshrotenberg/clajent/issues/11).
-`clajent.skills` is planned, not implemented by this document. The initial
-[task skill](../dogfood/skills/clajent/task.edn) is proposed EDN that can be read
-explicitly with ordinary EDN tools today. It is not automatically loaded.
+`clajent.skills` is planned, not implemented by this document. The current
+[task skill](../dogfood/skills/clajent/task.edn) is versioned EDN guidance that can be read
+explicitly with ordinary EDN tools today. Version 3 distinguishes observed API usage
+from verification of guidance; versions 1 and 2 are archived unchanged. It is not
+automatically loaded.
 
 ## Shape and alignment
 
@@ -87,5 +89,14 @@ revising a skill never rewrites a past attempt's inputs. Unknown or stale findin
 stay visible rather than silently becoming authoritative instructions.
 
 Skills can be useful before the full skills namespace exists: explicitly read
-and select the proposed EDN in the first run-history attempt, record that manual
+and select a versioned definition by path/content hash in each current attempt, record that manual
 rendering is a bootstrap gap, then repeat with `clajent.skills` once implemented.
+
+Provenance currently uses :proposed for guidance design and :observed for guidance
+grounded in actual API usage. :library-revision identifies the API source being
+described. :observed-usage-attempts identifies API use, without claiming that those
+turns selected or verified this guidance text; consult each attempt's :library for
+the actual execution checkout/revision. In task v3, the API is main 74ad17f while
+the observed workflow driver is clajent-agent-work 30903a2. :verified-attempts is
+reserved for selection and testing of the rendered guidance. These are proposed
+schema semantics for #11; no implemented validator or new status is implied.

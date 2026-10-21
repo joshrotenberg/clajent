@@ -47,7 +47,7 @@
     (mapv #(dissoc % :content) files)))
 
 (defn -main [input-file]
-  (let [{:keys [id attempt-dir target library-root provider provider-options
+  (let [{:keys [issue id attempt-dir target library-root provider provider-options
                 prompt goal scope previous-attempts skill-path allowed-writes
                 history-root]} (read! input-file)
         directory (io/file attempt-dir)
@@ -70,7 +70,7 @@
         started (now)
         target-before (snapshot-source! target raw "target-before")
         library-before (snapshot-source! library-root raw "library-before")
-        manifest (atom {:format :clajent.attempt/v1 :id id :issue 5
+        manifest (atom {:format :clajent.attempt/v1 :id id :issue (or issue 5)
                         :previous-attempts (vec previous-attempts)
                         :phase :prepared :started-at started :finished-at nil
                         :intent {:goal goal :scope scope :workflow-path "workflow.clj"

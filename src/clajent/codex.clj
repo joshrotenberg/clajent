@@ -36,7 +36,8 @@
   protocol errors when identity is missing/mismatched. Results preserve the
   observed ID, never substitute the requested ID.
   This verifies completion, not cancellation before native effects. Host options:
-  :binary and :on-event (receives native JSON maps with string keys).
+  :binary, :on-event (receives native JSON maps with string keys) and
+  :retain-events N (keep the first N item.completed/error events under :events).
   Returns native :terminal/:last-message/:thread-id plus exit metadata and lifecycle."
   ([options] (exec! options {}))
   ([options execution-options] (native/run! :codex options execution-options)))

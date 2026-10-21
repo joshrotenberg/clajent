@@ -3,13 +3,15 @@
 Use ordinary Clojure/Babashka workflows and the public Clajent APIs to build the
 toolkit. Keep the workflow source and every attempt so a later run can inspect
 what happened, test a hypothesis, and improve it. Track this work in
-[issue #10](https://github.com/joshrotenberg/clajent/issues/10); the first product
-attempt will be a bounded slice of [run history #5](https://github.com/joshrotenberg/clajent/issues/5).
+[issue #10](https://github.com/joshrotenberg/clajent/issues/10); the first retained product
+attempt targeted [run history #5](https://github.com/joshrotenberg/clajent/issues/5).
 
-The [first product attempts](attempts/005/README.md) build terminal run history:
-Clajent drives implementation, caller integration/checks and independent review.
-Loading a workflow file starts nothing; invoking its entrypoint may launch work
-as described there. Templates and skills remain explicitly selected inputs.
+This directory contains plans, versioned skill data and actual saved integration
+attempts under 015, 003, 004, 012 and 013. The [first eight history attempts](attempts/005/README.md)
+are integrated with their original evidence preserved in its original checkout
+and copied into this checkout as ignored raw data for validation. Loading
+these definitions starts no provider or scheduler. The skills runtime remains
+planned under #11; current selection/rendering are explicit bootstrap operations.
 
 ## Layout
 
@@ -17,6 +19,8 @@ as described there. Templates and skills remain explicitly selected inputs.
 dogfood/
   templates/attempt.edn
   skills/clajent/task.edn
+  skills/versions/<ns-path>/<version>.edn # immutable earlier guidance
+  workflows/                  # reusable ordinary Clojure entrypoints
   attempts/
     <issue>/<unique-attempt-id>/
       workflow.clj             # exact ordinary Clojure used by this attempt

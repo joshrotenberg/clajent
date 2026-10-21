@@ -1,0 +1,1 @@
+{:goal "Independent review of PR #12", :scope "documentation/data consistency, proposed namespace skills design, safe passive definitions and accurate provenance; no production behavior changed", :provider :claude, :allowed-writes []}

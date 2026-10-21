@@ -1,0 +1,1 @@
+{:goal "Independent review of PR #4", :scope "portable run/task/scheduler correctness, lifecycle/concurrency and combined-candidate validation", :provider :claude, :allowed-writes []}

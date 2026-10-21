@@ -456,3 +456,82 @@
       (is (= :unknown (:type (evidence/event :claude native))))
       (is (= native (:native (evidence/event :claude native)))))
     (is (not (contains? (:native result) :events)))))
+
+(defn- retained [provider n events]
+  (-> (reduce #(evidence/observe provider %1 (evidence/parse-line provider (json/write-str %2)))
+              (evidence/initial {:retain-events n}) events)
+      (#(evidence/project provider % {:request {:provider provider} :exit-code 0 :stderr ""
+                                       :last-message "The final answer"}))
+      :native))
+
+(def codex-spawn {"type" "item.completed"
+                  "item" {"id" "i2" "type" "collab_tool_call" "tool" "spawn_agent"
+                          "status" "completed" "prompt" "probe"}})
+(def codex-command {"type" "item.completed"
+                    "item" {"id" "i3" "type" "command_execution" "command" "ls"
+                            "aggregated_output" "a\nb" "exit_code" 0 "status" "completed"}})
+(def claude-tool-use {"type" "assistant" "session_id" "claude-session"
+                      "message" {"content" [{"type" "tool_use" "id" "t1" "name" "Task"
+                                             "input" {"subagent_type" "probe"}}]}})
+(def claude-subagent {"type" "assistant" "parent_tool_use_id" "t1"
+                   "message" {"content" [{"type" "text" "text" "child work"}]}})
+(def claude-tool-result {"type" "user" "session_id" "claude-session"
+                         "message" {"content" [{"type" "tool_result" "tool_use_id" "t1"
+                                                "content" "done"}]}})
+
+(deftest retained-events-are-absent-unless-requested
+  (doseq [[provider events] [[:claude [claude-init claude-tool-use claude-success]]
+                             [:codex [codex-init codex-spawn codex-success]]]]
+    (let [native (:native (project provider events {:last-message "The final answer"}))]
+      (is (not (contains? native :events)))
+      (is (not (contains? native :event-retention))))
+    (is (= {} (evidence/initial {})))))
+
+(deftest codex-retains-completed-items-and-errors
+  (let [error-event {"type" "error" "message" "transient"}
+        native (retained :codex 10 [codex-init
+                                    {"type" "turn.started"}
+                                    {"type" "item.started" "item" {"id" "i2" "type" "collab_tool_call"}}
+                                    codex-narration codex-spawn codex-command error-event
+                                    codex-success])]
+    (is (= [codex-narration codex-spawn codex-command error-event] (:events native)))
+    (is (= {:limit 10 :retained 4 :dropped 0 :truncated 0 :string-limit 4096}
+           (:event-retention native)))
+    (is (= 8 (:event-count native)))
+    (is (= native (edn/read-string (pr-str native))))))
+
+(deftest claude-retains-assistant-and-user-records-including-children
+  (let [native (retained :claude 10 [claude-init claude-tool-use claude-subagent
+                                     claude-tool-result claude-narration claude-success])]
+    (is (= [claude-tool-use claude-subagent claude-tool-result claude-narration] (:events native)))
+    (is (= 4 (get-in native [:event-retention :retained])))))
+
+(deftest retention-keeps-the-first-events-and-counts-the-rest
+  (let [items (for [i (range 5)]
+                {"type" "item.completed" "item" {"id" (str "i" i) "type" "reasoning" "text" "r"}})
+        native (retained :codex 2 (concat [codex-init] items [codex-success]))]
+    (is (= (take 2 items) (:events native)))
+    (is (= {:limit 2 :retained 2 :dropped 3 :truncated 0 :string-limit 4096}
+           (:event-retention native)))))
+
+(deftest retained-strings-are-bounded-without-splitting-surrogates
+  (let [limit evidence/retained-string-limit
+        long (apply str (repeat (+ limit 10) "x"))
+        ;; A crab is two UTF-16 units; one starting at limit-1 must not be split.
+        crab (str (apply str (repeat (dec limit) "y")) "\uD83E\uDD80" "tail")
+        native (retained :codex 5 [codex-init
+                                   {"type" "item.completed"
+                                    "item" {"id" "big" "type" "command_execution"
+                                            "aggregated_output" long "command" crab}}
+                                   codex-narration codex-success])
+        item (get-in native [:events 0 "item"])]
+    (is (= limit (count (get item "aggregated_output"))))
+    (is (= (dec limit) (count (get item "command"))))
+    (is (not (Character/isHighSurrogate (last (get item "command")))))
+    (is (= codex-narration (get-in native [:events 1])))
+    (is (= 1 (get-in native [:event-retention :truncated])))))
+
+(deftest retention-survives-provider-failure
+  (let [native (retained :codex 5 [codex-init codex-spawn
+                                   {"type" "turn.failed" "error" {"message" "boom"}}])]
+    (is (= [codex-spawn] (:events native)))))

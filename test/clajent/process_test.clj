@@ -770,6 +770,37 @@
       (is (= "Terminal answer" (:last-message result)))
       (is (= codex-session-id (:thread-id result))))))
 
+(deftest retained-events-reach-common-and-native-results
+  (let [codex-item {"type" "item.completed"
+                    "item" {"id" "i9" "type" "collab_tool_call" "tool" "spawn_agent" "status" "completed"}}
+        claude-item {"type" "assistant"
+                     "message" {"content" [{"type" "tool_use" "id" "t9" "name" "Task" "input" {}}]}}]
+    (doseq [[provider item narration]
+            [[:codex codex-item {"type" "item.completed"
+                                 "item" {"type" "agent_message" "text" "Narration, not the final answer"}}]
+             [:claude claude-item {"type" "assistant"
+                                   "message" {"content" [{"type" "text"
+                                                          "text" "Narration, not the final answer"}]}}]]]
+      (with-fixture [cwd {"extra_events" [item]}]
+        (let [without (execute provider cwd)
+              with (execute provider cwd {:retain-events 1})
+              stable #(-> % (dissoc :run-id :duration-ms)
+                          (update :native dissoc :events :event-retention)
+                          (update-in [:native :process] dissoc :pid))]
+          (is (= (stable without) (stable with)))
+          (is (not (contains? (:native without) :events)))
+          (is (= [narration] (get-in with [:native :events])))
+          (is (= {:limit 1 :retained 1 :dropped 1 :truncated 0 :string-limit 4096}
+                 (get-in with [:native :event-retention])))
+          (is (= [narration item]
+                 (get-in (execute provider cwd {:retain-events 5}) [:native :events])))))))
+  (with-fixture [cwd {}]
+    (is (= 1 (count (:events (claude/query! {:cwd cwd :prompt "hi"}
+                                            {:binary fixture-binary :retain-events 3})))))
+    (is (= 1 (get-in (codex/exec! {:cwd cwd :prompt "hi"}
+                                  {:binary fixture-binary :retain-events 3})
+                     [:event-retention :retained])))))
+
 (deftest native-failure-retains-raw-error
   (with-fixture [cwd {"mode" "standalone-error"}]
     (let [result (codex/exec! {:cwd cwd :prompt "hi"} {:binary fixture-binary})]
