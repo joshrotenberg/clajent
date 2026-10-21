@@ -4695,3 +4695,20 @@ open and its next slice retains all three plus optional bounded decompression.
 No assertion that these were repaired/tested is made. All20attempts remain, and
 both-runtime evidence checks pass110attempt pins/21skill definitions/110journals.
 Next fresh remote/head/review/check/source gates precede PR19 integration.
+
+PR19 merged as d9c5190cf64b9fc51ae84b317e458a6c552306b3 at15:34:43Z.
+Fresh fetch verified parents4e3d896/4ab459f and the entire merge tree equals the
+admitted head. All179protected paths/blobs/modes match actual tested69c240e;
+no hosted checks were reported. All three parked app refs remain unchanged, and
+#8 is confirmed open. Retained20attempts, original raw evidence and recallv1/v2
+archives remain intact; both-runtime evidence checks passed110pins/21skills/
+110journals. Provider approval, caller acceptance and integration have separate
+receipts. Native proofs matched the original selected record without modification.
+
+Main advanced to that verified merge and seeded native-recall-followups with only
+this post-merge witness/queue checkpoint. The next bounded item is still #8:
+optional bounded decompression and the retained layout/projection/coverage lows,
+explicitly selecting020review/019verification lessons. No next-slice source was
+implemented here. Then #11 and #9, with #10 the ongoing retention method. No app,
+old checkout/runtime, malformed ref, exhausted trial or unrelated automation was
+modified, and no accepted/unknown attempt was replayed.

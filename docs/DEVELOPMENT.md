@@ -79,9 +79,12 @@ older driver revision. Preserve all original evidence/source identities.
 Issue #7 merged as `4e3d896` through PR #18 after independent review, fresh
 process-owned checks and exact source/whole-tree gates. Its sixteen attempts,
 including failed drafts/regressions and raw local evidence, remain retained.
-Current main advanced to that verified merge. The new native-session-recall
-branch contains only the post-merge queue/witness checkpoint; #8 implementation
-has not started. Keep the remaining finite queue #8, #11, #9 on its target cadence.
+Main advanced to that verified merge and initially seeded native-session-recall
+with its post-merge queue/witness checkpoint. The first plain-JSONL #8 slice then
+merged through PR #19 as d9c5190. #8 stays open for bounded optional decompression
+and the three retained low findings in its integration witness/RECALL.md. The new
+native-recall-followups branch contains only post-merge docs/receipts; that next
+slice has not started. Keep the finite queue #8, #11, #9 on its target cadence.
 
 Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or
