@@ -4977,3 +4977,18 @@ Schedulev1 is derived from this repeated observed API use and sourcee5dd122; it
 does not claim those earlier attempts selected a guide published later. Final
 review will explicitly consume that guide through public skills APIs. Full010
 and independent011 review are next before caller acceptance/admission.
+
+010 full passes826tests/14291assertions each BB/JVM and both examples on e59fe18,
+but is not accepted: caller independently proved two missed contract cases.
+011regressions reproduce2failures/178assertions each: pure reconcile indirectly
+read the wall clock, and checkpoint sort keys depended on print-readably. Caller
+removed envelope construction from validation and uses structural identity keys.
+012focused passes27tests/178assertions each on fixed75edf87. schedulev1 is archived
+unchanged; v2 records verified lessons without retroactive selection claims.
+
+Final013BB/014JVM on8b5e92e repeat controlled actual owner exit and explicit history
+selection using repaired source. All before/after/unknown/no-launch/source/history
+checks pass. They explicitly consume schedulev2 with17434characters/hashc54619e5...
+and exact raw/canonical/operation pins; older guide versions/attempts remain.
+Current full015 and independent016 review must pass before acceptance; no old
+010/earlier green result admits these changed source paths.
