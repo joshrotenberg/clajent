@@ -324,6 +324,46 @@
                   (is (false? (get-in result [:process :alive?]))))
                 (finally (deliver release true) (tidy! handle cwd))))))))))
 
+(deftest cleanup-thread-creation-error-settles-instead-of-hanging
+  (with-directory
+    (fn [cwd]
+      (let [daemon (ns-resolve 'clajent.internal.process 'daemon!) original @daemon]
+        (with-redefs-fn {daemon (fn [name f]
+                                 (if (= name "clajent-proc-close")
+                                   (throw (AssertionError. "synthetic close-thread linkage failure"))
+                                   (original name f)))}
+          (fn []
+            (let [handle (proc/start! (request cwd "echo")) result (deref handle 5000 {:status :pending})]
+              (is (= :failed (:status result)))
+              (is (= :failed (get-in result [:cleanup :status])))
+              (is (= "synthetic close-thread linkage failure" (get-in result [:cleanup :errors 0 :message])))
+              (is (string? (get-in result [:stdout :text]))))))))))
+
+(deftest reader-throwables-preserve-stream-attribution
+  (with-directory
+    (fn [cwd]
+      (with-redefs-fn {(ns-resolve 'clajent.proc 'read-stream!)
+                      (fn [_ _] (throw (AssertionError. "synthetic stream linkage failure")))}
+        (fn []
+          (let [result (proc/run! (request cwd "echo"))]
+            (is (= :failed (:status result)))
+            (is (= :stream-error (get-in result [:error :kind])))
+            (is (= :stream-error (get-in result [:execution-error :kind])))
+            (is (= "synthetic stream linkage failure" (get-in result [:execution-error :message])))))))))
+
+(deftest settlement-rendering-failure-is-explicit-not-empty-output
+  (with-directory
+    (fn [cwd]
+      (with-redefs-fn {(ns-resolve 'clajent.proc 'view)
+                      (fn [_] (throw (AssertionError. "synthetic rendering failure")))}
+        (fn []
+          (let [result (proc/run! (request cwd "echo"))]
+            (is (= :failed (:status result)))
+            (is (= 0 (get-in result [:process :exit-code])))
+            (is (nil? (get-in result [:stdout :text])))
+            (is (= "synthetic rendering failure" (get-in result [:stdout :capture-error])))
+            (is (true? (get-in result [:cleanup :settlement-failed?])))))))))
+
 (defn -main [& _]
   (prn {:test-runtime (if (System/getProperty "babashka.version") :bb :jvm)
         :runtime-version (or (System/getProperty "babashka.version") (clojure-version))

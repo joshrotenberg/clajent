@@ -74,7 +74,8 @@ byte-exact copy. Re-encoding `:text` may exceed the retained source-byte limit.
 This API captures text diagnostics, not a lossless binary artifact. Truncation
 alone leaves command status unchanged. `:capture-complete?` means EOF was observed
 on both streams without a drain timeout, even when only prefixes were retained;
-no-child outcomes require no stream capture. Callers choose whether truncated
+no-child outcomes require no stream capture. A settlement fallback reports false
+instead of asserting capture completeness. Callers choose whether truncated
 output satisfies their assignment. Reader errors are failures with partial data.
 
 ## Termination, pipes and cleanup
@@ -98,6 +99,14 @@ or transport errors remain separate from cleanup failures and actual exit codes.
 `:execution-error` preserves any supervisor/stream failure even when the primary
 `:error` is cancellation or deadline. Non-Exception supervisor throwables also
 produce failed results; a failed launch cannot become a no-child success.
+
+If cleanup collection itself throws, a fallback starts no additional threads and
+repeats no native mutations. It seals capture and delivers a failed cleanup
+record with `:settlement-failed? true`; unknown pending/observation facts remain
+nil. Stop intent, execution-error, native observations and renderable output are
+retained. A rendering failure uses nil `:text` with `:capture-error`, not invented
+empty output. As with ordinary JVM host code, fatal resource exhaustion can
+prevent even fallback recording when the host cannot execute/allocate further.
 
 Deadline/cleanup budgets bound library waits; native launch, signal/close calls,
 scheduling and filesystem operations are not hard real-time guarantees. Direct

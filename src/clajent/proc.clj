@@ -128,6 +128,42 @@
               (diagnostic! {:stage :force-wait :message "Direct child remains alive after forced wait"}))
             {:termination (if (.isAlive child) :still-alive :forced) :force-requested? true})))))
 
+(defn- safe-view [capture]
+  (try (view capture)
+       (catch Throwable error
+         {:text nil :capture-error (message error) :eof? (:eof? @(:state capture))
+          :bytes-seen (:bytes-seen @(:state capture)) :limit-bytes (:limit capture)
+          :bytes-retained nil :truncated? nil :decode-loss? nil})))
+
+(defn- settle-cleanup-failure!
+  "Fallback starts no threads and repeats no native mutation. Unknown cleanup
+  facts stay unknown; retain stop intent and the first execution error."
+  [{::keys [lock control state child stdout stderr begun]} completion primary diagnostics failure]
+  (doseq [capture [stdout stderr]] (try (seal! capture) (catch Throwable _ nil)))
+  (locking lock
+    (when-not (:finished? @control)
+      (let [process @child
+            facts (try (let [alive? (boolean (and process (.isAlive ^Process process)))]
+                         {:alive? alive? :exit-code (when (and process (not alive?)) (.exitValue ^Process process))
+                          :phase (if alive? :stop-failed (if process :exited :not-started))})
+                       (catch Throwable error {:alive? nil :exit-code nil :phase :unknown
+                                               :observation-error (message error)}))
+            stop (:stop @control) duration (elapsed begun)
+            error (or (case stop :cancelled {:kind :cancelled} :deadline {:kind :deadline} nil)
+                      primary {:kind :cleanup})
+            result (-> @state
+                       (assoc :status (case stop :cancelled :cancelled :deadline :timed-out :failed)
+                              :error error :execution-error primary
+                              :stdout (safe-view stdout) :stderr (safe-view stderr) :capture-complete? false
+                              :duration-ms duration :elapsed-ms duration :finished-at (t/now)
+                              :cleanup {:status :failed :settlement-failed? true
+                                        :errors (conj diagnostics {:stage :settlement :message (message failure)})
+                                        :pending-readers nil :pending-closes nil :drain-timed-out? nil})
+                       (update :process merge facts))]
+        (reset! state result)
+        (swap! control assoc :finished? true)
+        (deliver completion result)))))
+
 (defn start!
   "Start exactly one owned direct child asynchronously; return a derefable handle.
   Invalid intent throws before launch; launch/runtime/nonzero failures are data.
@@ -148,6 +184,7 @@
     (worker/daemon!
       (str "clajent-proc-" (:id @state))
       (fn []
+       (try
         (try
           (when (locking lock
                   (when (and (:deadline-ms request) (>= (elapsed begun) (:deadline-ms request)))
@@ -159,16 +196,18 @@
             (let [^Process process (launch! request)]
               (reset! child process)
               (let [instant (.orElse (.startInstant (.info (.toHandle process))) nil)]
-                (swap! state update :process merge
-                       {:pid (.pid process) :start-instant (some-> instant str) :phase :running :alive? (.isAlive process)}))
-              (locking lock (when-not (:stop @control) (swap! state assoc :status :running)))
+                (locking lock
+                  (swap! state update :process merge
+                         {:pid (.pid process) :start-instant (some-> instant str)
+                          :phase (if (:stop @control) :stopping :running) :alive? (.isAlive process)})
+                  (when-not (:stop @control) (swap! state assoc :status :running))))
               (reset! streams [(.getInputStream process) (.getErrorStream process) (.getOutputStream process)])
               (reset! readers
                       (mapv (fn [label stream capture]
                               (worker/daemon! (str "clajent-proc-" (name label) "-" (:id @state))
                                 (fn []
                                   (try (read-stream! stream capture)
-                                       (catch Exception error
+                                       (catch Throwable error
                                          (when-not (:sealed? @(:state capture))
                                            (locking (:lock capture)
                                              (swap! (:state capture) assoc :read-error (message error)))
@@ -242,7 +281,9 @@
                                                            :alive? alive? :exit-code exit}))]
                     (swap! control assoc :finished? true)
                     (reset! state result)
-                    (deliver completion result)))))))))
+                    (deliver completion result)))))))
+        (catch Throwable error
+          (settle-cleanup-failure! owner completion @primary @diagnostics error)))))
     handle))
 
 (defn run! "Start and collect one child. A nonzero exit remains a structured result."

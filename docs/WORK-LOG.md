@@ -4542,3 +4542,14 @@ plus both examples, through task/process! with untruncated EOF and completed
 cleanup. Source fingerprints and terminal history roundtrip remain verified.
 Process skillv1 is archived unchanged; v2 captures verified repairs. Taskv4 stays
 unchanged. Final independent review007 is next; no acceptance/integration claim.
+
+Review007 approved those repairs with low findings. Caller deferred acceptance
+because a cleanup Throwable could bypass settlement and reader Throwables lost
+attribution. Both-runtime008 retained seven failures across17tests/136assertions.
+Added an outer no-thread/no-native-retry settlement fallback that seals capture,
+preserves primary intent/error/output/native observations and leaves unknown facts
+nil. Unrenderable text is explicit capture-error/nil, not fabricated empty output.
+Reader workers catch Throwable and post-launch status/phase share the stop lock.
+Fresh009 passed18tests/141assertions in BB/JVM. New full010 and review011 follow;
+the same bounded issue continues past its target checkpoint without another item,
+worker deadline, automatic retry or claim that provider approval was acceptance.
