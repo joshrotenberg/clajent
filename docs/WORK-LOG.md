@@ -4796,3 +4796,8 @@ first-marker-before-supported-root and later-unmarked-child attribution limits;
 no claim that all mixed layouts are split/recognized. Skillv5 is unchanged and
 selected with036/033 lessons. Final039/040 codec proofs, full041 and independent042
 must bind this changed source before merging PR20. No earlier green admits it.
+
+039BB/040JVM on0d0823f repeat actualzstd/native evidence successfully at64/1/128/
+1024MiB with original-record/candidate/archive/history invariants. Full041 and
+independent042 are the next required gates for this final diagnostic-only change. Recallv5 stays
+unchanged; final lessons are explicitly selected, never silently edited guidance.
