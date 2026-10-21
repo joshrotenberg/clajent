@@ -126,7 +126,7 @@
         lock (Object.)
         turn (with-meta completion {::marker handle-marker ::state state
                                     ::control control ::lock lock ::begun begun})
-        collected (atom {})
+        collected (atom (evidence/initial options))
         diagnostic (atom [])
         failure (atom nil)
         stderr (atom "")
@@ -354,7 +354,9 @@
                              :usage nil :cost-usd nil
                              :schema-validation (if (contains? request :output-schema) :not-performed :not-requested)
                              :error {:kind :protocol :message (message t)}
-                             :native {:terminal (:terminal @collected) :exit-code @exit-code :stderr @stderr}}))]
+                             :native (merge {:terminal (:terminal @collected) :exit-code @exit-code
+                                             :stderr @stderr}
+                                            (evidence/retention @collected))}))]
          (locking lock
            (deadline!)
            (when-let [^Process child @process]

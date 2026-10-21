@@ -1,0 +1,1 @@
+{:tested-attempt "003/006-fixed-verification", :revision "b9c6055093dd49c09ebe69616d670f691acb845e", :comparison :sha256-of-utf8-git-blobs, :files 155, :matches? true, :scope "Bind 006 to b9c6055; subsequent source changes need fresh verification."}

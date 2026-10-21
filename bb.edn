@@ -1,13 +1,7 @@
 {:min-bb-version "1.13.225"
  :paths ["src" "examples" "test"]
  :tasks
- {dashboard:test {:doc "Dashboard deterministic tests; no live providers."
-                  :task (shell {:dir "apps/dashboard"} "clojure -Srepro -M:test")}
-  dashboard:build {:doc "Build a paired Electric client/server from this checkout."
-                   :task (shell {:dir "apps/dashboard"} "clojure -Srepro -X:build:prod build-client")}
-  dashboard:serve {:doc "Serve the built dashboard on loopback (default port 4313)."
-                   :task (shell {:dir "apps/dashboard"} "clojure -Srepro -M:prod -m prod")}
-  test:live:common:controls {:doc "Opt-in public native interrupt: select exactly one provider, two starts/one interrupt."
+ {test:live:common:controls {:doc "Opt-in public native interrupt: select exactly one provider, two starts/one interrupt."
                              :task (apply (requiring-resolve 'clajent.common-control-live-test-runner/-main) *command-line-args*)}
   test:live:common {:doc "Opt-in common interface smoke: one fresh turn per provider, no retry."
                      :task (apply (requiring-resolve 'clajent.common-live-test-runner/-main) *command-line-args*)}

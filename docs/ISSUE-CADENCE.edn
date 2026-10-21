@@ -1,0 +1,62 @@
+{:integration-checkout
+ "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-mainline",
+ :format :clajent.issue-cadence/v1,
+ :initial-driver
+ {:checkout
+  "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work",
+  :revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"},
+ :queue
+ [{:kind :pull-request, :number 14, :scope "Bounded history queries"}
+  {:kind :issue, :number 6, :scope "Context records and briefs"}
+  {:kind :issue, :number 7, :scope "Bounded process tools"}
+  {:kind :issue, :number 8, :scope "Native recall/search"}
+  {:kind :issue,
+   :number 11,
+   :scope "Explicit namespace skills runtime"}
+  {:kind :issue, :number 9, :scope "Recovery/reconciliation"}],
+ :completed
+ [{:kind :pull-request,
+   :number 3,
+   :merge "5a583371ca6bb208b30e46cbf4609fd835aace5e"}
+  {:kind :issue,
+   :number 15,
+   :pull-request 16,
+   :merge "12936c4385a103c8d2c4ef68f099fde1ce475ddc"}
+  {:kind :pull-request,
+   :number 4,
+   :merge "74ad17f6d343447ddc9e323cd3851f200fade542"}
+  {:kind :pull-request,
+   :number 12,
+   :merge "8e9c47aabc2379e4f07d62d5dfc10674ede8671c"}
+  {:kind :pull-request,
+   :number 13,
+   :merge "1b726950979376e834308e4aaa4e24774e8e1992"}],
+ :automation-id "clajent-45-minute-issue-cadence",
+ :policy
+ {:status-source :fresh-github-and-git-observations,
+  :no-overlapping-mutations true,
+  :existing-pr-stack-override
+  :continue-sequentially-without-interval-delay,
+  :merge-authorized-after-review-and-checks true,
+  :existing-app-runtime-untouched true,
+  :one-bounded-item-per-interval true,
+  :no-force-push-or-history-rewrite true,
+  :merge-method :merge-commit,
+  :apps-out-of-main true,
+  :carry-unfinished-forward true},
+ :latest-review
+ {:pull-request 13,
+  :verification "013/002-verification",
+  :acceptance "013/003-review",
+  :next-after-merge 14},
+ :minutes 45,
+ :thread-id "01a15a0c-7cb2-7650-9a7c-25ab18707dfa",
+ :dogfooding
+ {:workflows :ordinary-clojure,
+  :preserve-all-attempts true,
+  :raw-evidence :local-ignored,
+  :pin-source-skills-rendered-context true,
+  :lessons-from-verified-usage true,
+  :provider-success-is-not-acceptance true},
+ :completion
+ "Pause this heartbeat after the finite queue is complete; report the verified result."}

@@ -184,3 +184,51 @@
       (is (zero? @calls))
       (is (= {} (:schedules (schedule/snapshot scheduler))))
       (finally (schedule/close! scheduler)))))
+
+(deftest close-attempts-every-cancellation-and-retains-failures
+  (let [release (promise) calls (atom 0) original run/cancel!
+        scheduler (schedule/create {:clock (constantly 0)
+                                    :handlers {:work (fn [_ _] @release)}})]
+    (try
+      (doseq [id [:a :b]] (schedule/add! scheduler {:id id :task :work :at-ms 0}))
+      (schedule/tick! scheduler)
+      (with-redefs [run/cancel! (fn [handle]
+                                 (if (= 1 (swap! calls inc))
+                                   (throw (ex-info "one cancellation failed" {:fixture true}))
+                                   (original handle)))]
+        (is (= true (try (schedule/close! scheduler {:cancel? true})
+                        (catch Exception _ :threw)))))
+      (is (= 2 @calls))
+      (is (= 1 (count (:cancel-errors (schedule/snapshot scheduler)))))
+      (is (= "one cancellation failed"
+             (get-in (schedule/snapshot scheduler) [:cancel-errors 0 :error :message])))
+      (finally
+        (deliver release :done)
+        (doseq [id [:a :b]]
+          (when-let [handle (schedule/run-handle scheduler id)]
+            (original handle) (collect handle)))
+        (schedule/close! scheduler)))))
+
+(deftest successful-launch-and-timer-restart-clear-stale-errors
+  (with-directory
+    (fn [directory]
+      (let [path (str directory "/journal") _ (spit path "fixture")
+            clock (atom 0)
+            scheduler (schedule/create {:clock #(deref clock) :journal-dir path
+                                        :handlers {:work (fn [_ _] :done)}})]
+        (try
+          (schedule/add! scheduler {:id :work :task :work :at-ms 0 :every-ms 10})
+          (is (= [:launch-failed] (mapv :action (schedule/tick! scheduler))))
+          (is (.delete (io/file path)))
+          (schedule/resume! scheduler :work)
+          (is (= [:started] (mapv :action (schedule/tick! scheduler))))
+          (collect (schedule/run-handle scheduler :work))
+          (is (not (contains? (get-in (schedule/snapshot scheduler) [:schedules :work]) :error)))
+          (reset! clock -1)
+          (schedule/start! scheduler {:poll-ms 1})
+          (wait-for #(:timer-error (schedule/snapshot scheduler)))
+          (wait-for #(not (:timer-enabled? (schedule/snapshot scheduler))))
+          (reset! clock 0)
+          (schedule/start! scheduler {:poll-ms 1})
+          (is (not (contains? (schedule/snapshot scheduler) :timer-error)))
+          (finally (schedule/close! scheduler {:cancel? true})))))))
