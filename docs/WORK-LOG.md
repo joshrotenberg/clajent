@@ -4468,3 +4468,126 @@ The subsequent real acceptance binds169files to887a8bc and approved009.
 All ten attempts, skillv1 archive/currentv2, explicit brief/context and original
 failures remain. Next: exact final-head/tree/current remote gates, merge17 and
 verify its actual tree/parents before advancing the finite queue to issue7.
+
+PR #17 merged as `44c86d1274423ffdf6f8c5ff7d8a25600bdc9342` at 12:57:15Z;
+issue #6 closed. Fresh remote observations verify parents `7799fea`/`ec3aff8` and
+the entire merged tree equals admitted `ec3aff8`, with 169 tested source/test/
+example/config paths, blobs and modes bound to `887a8bc`. No hosted checks were
+reported. Current main
+advanced by fast-forward to that verified merge. All three parked-app snapshot
+refs remain unchanged, and no old checkout/runtime/trial/ref was modified.
+
+The post-merge queue/witness checkpoint is committed separately on the new
+bounded-process-tools branch for the next bounded issue; it changes only docs
+and selected integration receipts, not library code. Issue #7 is queued, not yet
+implemented. Remaining finite queue: #7, #8, #11, #9; #10 remains the method.
+Both-runtime evidence validation passed 74 attempt pins, 14 skill definitions and
+74 journals before
+the witness; original failed/denied/partial attempts and local raw state remain.
+
+## Issue #7 bounded direct-child processes — October 21, 2026
+
+Fresh remote main remains `44c86d1`, #6 closed and no open PRs at task start.
+The clean owned bounded-process-tools branch starts from its prior checkpoint.
+Latest human direction treats a work program as an implementation that can mix
+computation, tools and child work. This slice supplies ordinary process/task
+operations; no recursive worker delegation or new orchestration mechanism.
+
+Caller implements `clajent.proc` and explicit `task/process!`, reusing the audited
+daemon helper while leaving provider handles and descendant termination policies
+unchanged. Passive plan, literal argv/cwd/environment overlay, async ownership,
+byte-prefix capture with continued draining, snapshots, bounded waits, first-stop
+deadlines/cancel, one direct-child termination sequence and cleanup facts are
+covered. Babagent proc was inspected; its app registry/defaults/PID reattachment
+are outside this slice. Git/GitHub migration remains a separate follow-up.
+
+Saved process_checks now runs its own checks through public task/process! rather
+than synchronous host shell/sh; file recording, skill rendering and unbounded
+Git/GitHub adapters remain explicit gaps. First001 retained BB/JVM exit1 and
+partial output, two wrong cancellation assertions and a fixture arity error.
+Existing task cancellation preserves results under error body-value; caller
+corrected expectations without changing that contract. Fresh002 passed12tests/
+112assertions on both runtimes. Output floods, Unicode cuts, ignored graceful
+termination, pipe-holding descendants, cleanup failure, hook removal, prelaunch
+stops and no automatic second kill sequence are verified. The fixture caller
+explicitly cleans its own synthetic descendant/native handle. No provider ran.
+
+Taskv3/contextv2 and selected006 lessons are pinned in both attempts. New process
+guidance will follow verified usage. Final candidate adds a synthetic ordinary
+prepare/execute/accept example, docs, fixture release acknowledgment, frozen
+duration/elapsed equality and full-suite discovery. Next: fresh committed full
+verification through this boundary, independent authorized Claude review, exact
+acceptance/remote gates. Original malformed refs, app checkouts/runtime and old
+exhausted/paused trial remain untouched; no denied implementation worker replay.
+
+Draft PR #18 is open/attached. Fresh003 on committed `9d229ef` passed742tests/
+13809assertions on BB1.13.226 and JVM Clojure1.12.5, zero failures/errors, plus
+both synthetic examples. All four checks ran via task/process! with exit0,
+untruncated EOF capture and completed cleanup; source fingerprints unchanged.
+The workflow's terminal history round-tripped. Process skillv1/taskv4 capture
+observed bounded-check/cancellation patterns with exact source hashes; archived
+taskv3 bytes remain unchanged. Evidence checker passes77attempts/15skill files/
+77journals. Independent tools-disabled Claude review004 is the next gate, using
+these source/receipts and explicit prior lessons. No A/B or Due runtime claim;
+the denied implementation route stays untouched and direct caller work continues.
+
+Independent004 requested changes. Both-runtime005 reproduced six failing
+assertions for lost concurrent execution errors, non-Exception false success and
+missing launch admission. Caller retained execution-error independently of stop
+intent, caught supervisor Throwable, and atomically recorded launch admission
+without blocking stop requests on native launch. Docs describe admitted-launch
+races without claiming native effects were prevented. Fresh006 on committed
+`7a2ae9c` passed745tests/13825assertions in each runtime, zero failures/errors,
+plus both examples, through task/process! with untruncated EOF and completed
+cleanup. Source fingerprints and terminal history roundtrip remain verified.
+Process skillv1 is archived unchanged; v2 captures verified repairs. Taskv4 stays
+unchanged. Final independent review007 is next; no acceptance/integration claim.
+
+Review007 approved those repairs with low findings. Caller deferred acceptance
+because a cleanup Throwable could bypass settlement and reader Throwables lost
+attribution. Both-runtime008 retained seven failures across17tests/136assertions.
+Added an outer no-thread/no-native-retry settlement fallback that seals capture,
+preserves primary intent/error/output/native observations and leaves unknown facts
+nil. Unrenderable text is explicit capture-error/nil, not fabricated empty output.
+Reader workers catch Throwable and post-launch status/phase share the stop lock.
+Fresh009 passed18tests/141assertions in BB/JVM. New full010 and review011 follow;
+the same bounded issue continues past its target checkpoint without another item,
+worker deadline, automatic retry or claim that provider approval was acceptance.
+
+Fresh010 on committed `723bbff` passed748tests/13838assertions in both runtimes,
+zero failures/errors, plus both examples, through bounded task/process! checks
+with complete untruncated capture and cleanup. Exact fingerprints and terminal
+history roundtrip are retained. Processv2 archive preserves earlier selected
+guidance; v3 promotes verified settlement/attribution patterns. Taskv4 unchanged.
+Independent011 reviews this source; do not integrate based on older007 approval.
+
+Review011 approved guarded source with bounded low findings. Caller adds cheap
+await identity polling, Throwable-consistent signals, guarded message conversion,
+atomic collection admission and reader error/seal ordering. Fallback reads the
+first execution error only after both captures seal. The added live-child test
+covers stop intent, retained execution error, live/stop-failed facts and unknown
+pending counts. Two test drafts012/013 failed before executing; parinfer guessed
+invalid map boundaries and was rejected/restored from the caller's saved draft.
+Valid014 reproduced seven failures/one error across22tests/161assertions per
+runtime. Those are distinct from the load failures, all retained. A JVM-only
+native Throwable proxy probe tests a getMessage failure without launching a child.
+Next: committed full015 plus that probe, then final review016/current gates.
+
+Fresh015 on committed `a02561c` passed752tests/13858assertions in BB1.13.226
+and JVM Clojure1.12.5, zero failures/errors, both examples and the native JVM
+throwable formatting probe. All five commands used task/process!, preserving
+bounded untruncated capture, exit0 and completed cleanup; source hashes unchanged
+and terminal history round-tripped. Process skillv3 is archived unchanged and v4
+captures verified collection/signal/await/seal patterns. Final016 reviews this
+source. Do not use older approval or green tests to admit a different candidate.
+
+Final016 approved. Caller accepted173source/test/example/config files after
+comparing the actual tested a02561c path/blob/mode tree with the current commit
+and verifying source hashes/clean protected paths. The additional binding receipt
+retains the actual verification commit alongside the acceptance commit. Two low
+latency/exceptional-close refinements use the reviewer's documentation alternatives;
+PROCESSES.md makes snapshot lock cost and skipped closing explicit. No library,
+test, example or dependency source changed after015. Both-runtime evidence checks
+pass90attempt pins/18skill definitions/90journals; all16issue7 attempts remain.
+Next: fresh remote main/head/reviews/checks/full-source gates, merge18, verify
+actual parents/whole tree and #7 closure, then queue #8 without starting it here.
