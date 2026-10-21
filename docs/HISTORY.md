@@ -272,3 +272,9 @@ permissions. The retained macOS probe observed owner read/write only (0600);
 permissions are not a portable sharing contract. Callers own filesystem access policy. Deeply nested values can
 be expensive to validate and may raise StackOverflowError; record byte limits do
 not establish a nesting-depth or validation-time bound.
+
+October 21 full-stack candidate: BB/JVM each passed **711 tests / 13,534
+assertions**, zero failures/errors, and both history examples passed. New actual
+query reuse imported 28 saved records over ten pages and passed fresh-process
+cursor, exact-budget, nonmatching-corruption and newer-publication checks.
+See dogfood/attempts/014/002-verification and 014/004-real-history-reuse.

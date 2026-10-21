@@ -142,7 +142,7 @@ evidence, separate from the older wrapper POC evidence above. There was no
 provider/model A/B comparison. See [attempts](../dogfood/attempts/005/README.md)
 and [HISTORY.md](HISTORY.md).
 
-Earlier query checks passed 688 tests / 13,400 assertions, then independent
+Historical pre-integration query checks passed 688 tests / 13,400 assertions, then independent
 review found additional edge cases. The repaired bounded-query completion adds
 17 tests / 228 assertions over the first history slice; final full BB/JVM
 suites each passed **692 tests / 13,437 assertions**, zero failures/errors. Both
@@ -170,3 +170,8 @@ Receipts: `dogfood/attempts/004/006-fixed-verification/`. No hosted checks repor
 October 21 combined-main verification: BB 1.13.226 and JVM Clojure 1.12.5 each
 passed **694 tests / 13,306 assertions**, zero failures/errors. Both history
 examples passed. Receipts: dogfood/attempts/013/002-verification. No hosted checks.
+
+October 21 full-stack combined candidate: BB 1.13.226 and JVM Clojure 1.12.5 each
+passed 711 tests / 13,534 assertions, zero failures/errors; both examples passed.
+Current-source real-record reuse and BB/JVM cursor readers passed under 014/004.
+No hosted checks reported.

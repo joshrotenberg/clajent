@@ -4376,3 +4376,20 @@ Actual macOS probe published/read a synthetic run and observed owner read/write
 only; exact probe and receipt retained. Both-runtime evidence checks validate the
 original raw copies, 44 cumulative attempt pins, skill archives and journals.
 Ready for exact final-head/remote gates and merge; immediately continue #14.
+
+## PR #14 full-stack candidate — October 21, 2026
+
+PR #13 merged1b72695 with exact accepted tree/parents verified. Reconciled query
+completion against this main, preserving all prior repairs, parked apps and native
+retained events. All22 original005 records are unchanged from30903a2; all raw
+evidence is preserved here and in the original checkout, with eight existing
+copies verified and fourteen new raw directories copied without overwriting.
+New002 passed both full target suites711/13534 and both examples. Caller retained
+a prelaunch bootstrap-copy compile error in003, then004 reused actual current
+target history/run/task APIs:28 records/ten pages, fresh BB/JVM cursor readers,
+exact byte/entry budgets, nonmatching corruption and publication-ahead behavior.
+Its own completed root/history also round-tripped. Namespace history skillv4 and
+selected prior lessons/context are pinned; no provider was invoked for reuse.
+Final independent review is next. After merge, verify GitHub closure/tree/queue
+before #6; choose the integrated driver explicitly rather than silently changing
+older bootstrap source identities. Original apps/runtime/refs/trials untouched.
