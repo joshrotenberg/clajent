@@ -4572,3 +4572,11 @@ Valid014 reproduced seven failures/one error across22tests/161assertions per
 runtime. Those are distinct from the load failures, all retained. A JVM-only
 native Throwable proxy probe tests a getMessage failure without launching a child.
 Next: committed full015 plus that probe, then final review016/current gates.
+
+Fresh015 on committed `a02561c` passed752tests/13858assertions in BB1.13.226
+and JVM Clojure1.12.5, zero failures/errors, both examples and the native JVM
+throwable formatting probe. All five commands used task/process!, preserving
+bounded untruncated capture, exit0 and completed cleanup; source hashes unchanged
+and terminal history round-tripped. Process skillv3 is archived unchanged and v4
+captures verified collection/signal/await/seal patterns. Final016 reviews this
+source. Do not use older approval or green tests to admit a different candidate.

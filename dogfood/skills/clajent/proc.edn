@@ -1,4 +1,4 @@
-{:format :clajent.skill/v1 :id :clajent.proc/owned-checks :namespace clajent.proc :version 3
+{:format :clajent.skill/v1 :id :clajent.proc/owned-checks :namespace clajent.proc :version 4
  :summary "Run explicit direct-child checks with bounded capture, separate wait/deadline/cancel semantics and inspected cleanup facts."
  :when ["A work program needs tests, builds or external tools with owned lifetime."
         "Retain output and process facts even when a command fails."]
@@ -28,11 +28,15 @@
    :invariants ["Wait expiry neither cancels nor changes the execution deadline."]}
   :clajent.proc/cancel!
   {:purpose "Request stopping once, without waiting for cleanup."
-   :arguments ["handle"] :returns "True if accepted; false for prior stop/settlement/observed native exit."
+   :arguments ["handle"] :returns "True if accepted; false for prior stop/collection/settlement/observed native exit."
    :invariants ["The first accepted stop reason wins."
                 "Inspect actual exit/liveness/cleanup; a cancellation request is not termination proof."
                 "A failed termination sequence is reported, never silently repeated."]}}
- :pitfalls ["Cleanup collection can fail after normal child exit; a no-thread/no-native-retry fallback must settle honestly."
+ :pitfalls ["Collection rejects late cancellation after a known failure. Await identity polling must not materialize capture."
+            "Signal Throwables still complete the same grace/force sequence; guard diagnostic message conversion."
+            "Record reader errors and primary CAS under the capture lock; read primary after sealing in fallback."
+            "Live-child fallback must retain stop intent, execution error and unknown pending facts."
+            "Cleanup collection can fail after normal child exit; a no-thread/no-native-retry fallback must settle honestly."
             "Unavailable rendered capture uses nil text/capture-error and unknown counts, never fabricated empty output."
             "Reader Throwables need stream attribution. Post-launch phase and status use the same stop lock."
             "Keep stop intent and execution-error separately; cancellation/deadline must not erase a concurrent transport failure."
@@ -48,8 +52,8 @@
  :examples [{:path "examples/clajent/process_example.clj" :var clajent.process-example/demo}
             {:path "dogfood/workflows/process_checks.clj" :var dogfood.process-checks/-main
              :requires-local-retained-evidence true}]
- :provenance {:status :caller-reviewed :library-revision "723bbffb73d11f7cb15f472b04e0cefbb2f21ebb"
-              :source-sha256 {"src/clajent/proc.clj" "6b7f7b08854a416e49c98232c2fd67c531e14e44186305a31d5c6ec8a85b4e31"}
-              :observed-usage-attempts ["007/002-focused" "007/003-verification" "007/005-regressions" "007/006-verification" "007/008-regressions" "007/009-focused" "007/010-verification"]
+ :provenance {:status :caller-reviewed :library-revision "a02561ccd52d71947469504b42a42dcaa567e315"
+              :source-sha256 {"src/clajent/proc.clj" "c230f78e0b2c56b30ef1c226b5ba95c4707e09e416c46a2d1e43a51cc76955b6"}
+              :observed-usage-attempts ["007/002-focused" "007/003-verification" "007/005-regressions" "007/006-verification" "007/008-regressions" "007/009-focused" "007/010-verification" "007/014-regressions" "007/015-verification"]
               :guidance-verification :caller-crosschecked-against-observed-source-and-receipts
               :sources ["docs/PROCESSES.md" "dogfood/attempts/007/002-focused/lessons.md"]}}

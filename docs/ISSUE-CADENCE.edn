@@ -72,7 +72,7 @@
   :lessons-from-verified-usage true,
   :provider-success-is-not-acceptance true},
  :active-item {:issue 7 :pull-request 18 :branch "bounded-process-tools"
-               :phase :verification :verification "007/015-verification"
+               :phase :independent-review :verification "007/015-verification"
                :review "007/016-review"},
  :next-item {:issue 8 :phase :queued},
  :completion
