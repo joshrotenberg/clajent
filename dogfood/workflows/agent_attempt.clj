@@ -46,6 +46,13 @@
     (spit (io/file raw "candidate-files.edn") text :encoding "UTF-8")
     (mapv #(dissoc % :content) files)))
 
+(defn guidance-pin [skill skill-text context runtime-guidance]
+  (cond-> {:id (:id skill) :version (:version skill)
+           :sha256 (sha skill-text) :content-ref "raw/skill.edn"
+           :rendered-sha256 (sha context) :rendered-ref "raw/skill-context.txt"}
+    runtime-guidance (assoc :definition-sha256 (get-in runtime-guidance [:selection :pins 0 :sha256])
+                            :operations (get-in runtime-guidance [:selection :pins 0 :operations]))))
+
 (defn -main [input-file]
   (let [{:keys [issue id attempt-dir target library-root provider provider-options
                 prompt goal scope previous-attempts skill-path allowed-writes
@@ -100,10 +107,7 @@
                                       :requested-options provider-options
                                       :observed {:model nil :effort nil}
                                       :status :not-started :result-ref "raw/provider.edn"}]
-                        :skills [{:id (:id skill) :version (:version skill)
-                                  :sha256 (sha skill-text) :content-ref "raw/skill.edn"
-                                  :rendered-sha256 (sha context)
-                                  :rendered-ref "raw/skill-context.txt"}]
+                        :skills [(guidance-pin skill skill-text context runtime-guidance)]
                         :outcome {:host :not-started :provider :not-started
                                   :acceptance :not-evaluated :integration :not-integrated}
                         :checks [] :artifacts {:raw "raw/"}

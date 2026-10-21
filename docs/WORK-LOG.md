@@ -4897,3 +4897,25 @@ cleanup, unchanged protected source and exact terminal history. Taskv5/contextv2
 procv4 and008/009 lessons are pinned;009/010 reuse proofs correspond to this tree.
 Independent012 explicitly runtime-renders skillsv1 for its own input. New PR stays
 draft until that independent result, caller acceptance and fresh source/remote gates.
+
+Independent012 approved the supplied actual tree, with four lows and no high/medium
+findings. Its real Claude request used public skills read/select/render with
+skillsv1, 3324 characters and SHAafbed4c2..., not manually rendered guidance. Caller
+verified the retained context/selection and committed a separate guidance-binding
+for canonical hash/operations without changing the originally executed workflow.
+Future agent manifests now include canonical pins as well as raw/rendered hashes.
+
+Supplemental013 closes the four lows through process-owned BB/JVM checks: exact/
+one-over10000nodes/262144characters/128collection/4096index bounds, conservative
+reader-token behavior, exact archivedGitv3 bytes/currentGit+skills seed validation,
+and actual012 guidance pin fields. All four commands pass, EOF/cleanup complete,
+protected source unchanged and terminal history exact. Docs clarify conservative
+preflight (including the permitted #{/#: syntax). No library source changed after
+full011; no additional model call or broad-test replay was needed for these
+metadata/helper refinements. All13issue11attempts and raw local inputs remain.
+
+Both-runtime evidence validation passes149attempt pins/27skill definitions/149
+contiguous journals. Caller accepted184protected paths with an explicit actual-test
+ef53360 path/blob/mode binding. Review approval, caller acceptance, fresh remote
+admission and integration remain separate receipts. PR21 is pending final remote/
+head/thread/check gates and merge; next bounded item is #9 after admission.

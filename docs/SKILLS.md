@@ -174,6 +174,11 @@ Files use strict UTF8 and at most max-bytes+1 raw bytes (default65536, max104857
 A lexical depth/reader-macro check precedes EDN parsing: comments, ordinary EDN and
 namespaced maps are allowed; executable/custom/built-in tags, discard/conditional
 macros, metadata and character literals are unsupported by this skill schema.
+The preflight is intentionally conservative: `^` and backslash are rejected
+anywhere outside strings/comments, including inside symbol or keyword tokens.
+Outside strings/comments, `#` is accepted only immediately before `{` or `:`
+for EDN set/namespaced-map syntax. The same rule applies to pure validation's
+canonical roundtrip.
 Exactly one form is required; trailing forms and unsupported versions fail.
 Read paths must be normalized absolute spellings. Symlink entries/ancestors are
 rejected and final opens use NOFOLLOW, with before/after stamp checks. Trusted

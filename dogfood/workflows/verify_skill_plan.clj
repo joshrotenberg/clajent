@@ -42,6 +42,9 @@
                       "c09d2cc:dogfood/skills/clajent/task.edn")))
   (check! (= (slurp "dogfood/skills/versions/clajent/task/4.edn")
              (git/git (.getCanonicalPath (io/file ".")) "show" "c1259d374de91abb3688c615a8eaec6c2a034574:dogfood/skills/clajent/task.edn")))
+  (check! (= (slurp "dogfood/skills/versions/clajent/git/3.edn")
+             (git/git (.getCanonicalPath (io/file ".")) "show"
+                      "c1259d374de91abb3688c615a8eaec6c2a034574:dogfood/skills/clajent/git.edn")))
   (doseq [path ["dogfood/workflows/integrate_pr.clj" "dogfood/workflows/agent_attempt.clj"]]
     (git/git (.getCanonicalPath (io/file ".")) "cat-file" "-e"
              (str "74ad17f6d343447ddc9e323cd3851f200fade542:" path)))
@@ -49,7 +52,7 @@
                              "There are no real product attempts here yet")))
   (check! (.isFile (io/file "src/clajent/skills.clj")))
   (require (quote clajent.skills))
-  (doseq [target (quote [clajent.run clajent.task])]
+  (doseq [target (quote [clajent.run clajent.task clajent.git clajent.skills])]
     ((requiring-resolve (quote clajent.skills/read-catalog))
      (.getCanonicalPath (io/file "dogfood/skills")) target {}))
   (prn {:runtime (if (System/getProperty "babashka.version") :bb :jvm)

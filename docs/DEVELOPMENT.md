@@ -98,3 +98,13 @@ Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or
 reset/replay of the original exhausted document trial. Host permissions still
 apply. Keep raw prompts, state and native transcripts local and ignored.
+
+Issue #11 is in PR #21 with full011 on ef53360 passing814tests/14184assertions each
+BB/JVM, seed checks and examples. Actual009/010 runtime-guidance reuse proofs agree
+on3238characters/hash; independent012's real Claude review consumed skillsv1 via
+public read/select/render at3324characters. It approved the source with four lows,
+closed by supplemental013 helper/boundary checks and documentation. Caller accepted
+all184 protected paths; fresh exact-head admission/merge remain pending. All13
+attempts/lessons and raw local evidence are retained, including the pre-API failure;
+canonical guidance binding is separate from raw-byte/rendered hashes. Existing
+selected versions and original app/runtime/document-trial evidence remain intact.
