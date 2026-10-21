@@ -3,6 +3,7 @@
   a fresh attempt ID, and caller-selected :key/:path provide stable identity."
   (:refer-clojure :exclude [run! map!])
   (:require [clajent.core :as core]
+            [clajent.proc :as proc]
             [clajent.internal.runner :as runner]))
 
 (defn run!
@@ -32,3 +33,18 @@
                (catch Throwable error
                  (core/cancel! turn)
                  (throw error))))))))
+
+(defn process!
+  "Run a bounded subprocess as a named task. Explicitly forward cancellation,
+  always remove its hook, and return the subprocess result unchanged."
+  [ctx task-options request]
+  (run! ctx task-options
+    (fn [child]
+      (let [handle (proc/start! request)]
+        (try
+          (let [remove-hook (runner/on-cancel! child #(proc/cancel! handle))]
+            (try @handle (finally (remove-hook))))
+          (catch Throwable error
+            (proc/cancel! handle)
+            @handle
+            (throw error)))))))

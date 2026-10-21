@@ -70,8 +70,9 @@ until library APIs replace them.
 
 Issue #6 merged as `44c86d1` after exact source/tree gates. Its ten retained attempts
 and integration witness are under dogfood/attempts/006. The clean integration
-checkout advanced main to that merge, then created bounded-process-tools with
-only this post-merge checkpoint; #7 implementation has not started. Select and
+checkout advanced main to that merge, then seeded bounded-process-tools with
+the post-merge checkpoint. Issue #7 now has caller implementation and saved
+process-owned focused checks; see the latest WORK-LOG checkpoint. Select and
 pin current integrated source for new attempts instead of silently reusing an
 older driver revision. Preserve all original evidence/source identities.
 

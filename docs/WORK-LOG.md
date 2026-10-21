@@ -4484,3 +4484,38 @@ implemented. Remaining finite queue: #7, #8, #11, #9; #10 remains the method.
 Both-runtime evidence validation passed 74 attempt pins, 14 skill definitions and
 74 journals before
 the witness; original failed/denied/partial attempts and local raw state remain.
+
+## Issue #7 bounded direct-child processes — October 21, 2026
+
+Fresh remote main remains `44c86d1`, #6 closed and no open PRs at task start.
+The clean owned bounded-process-tools branch starts from its prior checkpoint.
+Latest human direction treats a work program as an implementation that can mix
+computation, tools and child work. This slice supplies ordinary process/task
+operations; no recursive worker delegation or new orchestration mechanism.
+
+Caller implements `clajent.proc` and explicit `task/process!`, reusing the audited
+daemon helper while leaving provider handles and descendant termination policies
+unchanged. Passive plan, literal argv/cwd/environment overlay, async ownership,
+byte-prefix capture with continued draining, snapshots, bounded waits, first-stop
+deadlines/cancel, one direct-child termination sequence and cleanup facts are
+covered. Babagent proc was inspected; its app registry/defaults/PID reattachment
+are outside this slice. Git/GitHub migration remains a separate follow-up.
+
+Saved process_checks now runs its own checks through public task/process! rather
+than synchronous host shell/sh; file recording, skill rendering and unbounded
+Git/GitHub adapters remain explicit gaps. First001 retained BB/JVM exit1 and
+partial output, two wrong cancellation assertions and a fixture arity error.
+Existing task cancellation preserves results under error body-value; caller
+corrected expectations without changing that contract. Fresh002 passed12tests/
+112assertions on both runtimes. Output floods, Unicode cuts, ignored graceful
+termination, pipe-holding descendants, cleanup failure, hook removal, prelaunch
+stops and no automatic second kill sequence are verified. The fixture caller
+explicitly cleans its own synthetic descendant/native handle. No provider ran.
+
+Taskv3/contextv2 and selected006 lessons are pinned in both attempts. New process
+guidance will follow verified usage. Final candidate adds a synthetic ordinary
+prepare/execute/accept example, docs, fixture release acknowledgment, frozen
+duration/elapsed equality and full-suite discovery. Next: fresh committed full
+verification through this boundary, independent authorized Claude review, exact
+acceptance/remote gates. Original malformed refs, app checkouts/runtime and old
+exhausted/paused trial remain untouched; no denied implementation worker replay.
