@@ -53,11 +53,11 @@
   :apps-out-of-main true,
   :carry-unfinished-forward true},
  :latest-review
- {:pull-request 14,
-  :tested-commit "cec1aa2c01b47743166cd249b14d0fa6e42e61df",
-  :verification "014/002-verification",
-  :acceptance "014/005-review",
-  :next-after-merge {:issue 6}},
+ {:pull-request 17,
+  :tested-commit "887a8bc16316d24b1732d5191e0586eada2d2ab2",
+  :verification "006/010-verification",
+  :acceptance "006/009-review",
+  :next-after-merge {:issue 7}},
  :minutes 45,
  :thread-id "01a15a0c-7cb2-7650-9a7c-25ab18707dfa",
  :dogfooding
@@ -69,7 +69,8 @@
   :provider-success-is-not-acceptance true},
  :active-item
  {:issue 6,
+  :pull-request 17,
   :branch "context-records-briefs",
-  :phase :caller-implementation},
+  :phase :final-admission},
  :completion
  "Pause this heartbeat after the finite queue is complete; report the verified result."}

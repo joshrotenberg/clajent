@@ -4454,3 +4454,17 @@ skillv1 is archived byte-for-byte; v2 captures the verified repairs and explicit
 marks the local-evidence workflow's raw-input requirement. Final Claude review
 is pending. Sanitized outer-host policy friction, with no Due execution/A-B
 claim, is recorded at due#11 comment6316037034; no private source/logs uploaded.
+
+Final009 approved the library. Caller addressed its low notes: precise brief
+corruption kinds, UTF-8 final-gate reads, clean untracked-source/path-set guards
+and prose wrapping. The review's suggestion that fingerprints might include
+untracked files was not supported by the actual git-ls-files implementation;
+the guard still prevents uncommitted inputs from affecting execution. No library
+source changed after approval. Fresh010 on committed887a8bc passed730/13697 in
+each runtime and both examples, with outer exit0 and unchanged fingerprints.
+Actual accept! rejected a controlled untracked source file without creating a
+binding or changing the review manifest, then the caller removed that exact file.
+The subsequent real acceptance binds169files to887a8bc and approved009.
+All ten attempts, skillv1 archive/currentv2, explicit brief/context and original
+failures remain. Next: exact final-head/tree/current remote gates, merge17 and
+verify its actual tree/parents before advancing the finite queue to issue7.
