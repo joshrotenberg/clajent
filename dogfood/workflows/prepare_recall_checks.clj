@@ -16,9 +16,9 @@
         input {:issue 8 :id id :attempt-dir (str target "/dogfood/attempts/" attempt)
                :goal "Finish issue8 compressed recall and retained review findings through Clajent"
                :base (git/resolve-commit target "origin/main")
-               :previous-attempts ["008/028-review" "008/027-verification" "008/025-compressed-bb" "008/026-compressed-jvm"]
+               :previous-attempts ["008/028-review" "008/030b-focused" "008/033-compressed-bb" "008/034-compressed-jvm"]
                :skill-paths ["dogfood/skills/clajent/proc.edn" "dogfood/skills/clajent/context.edn" "dogfood/skills/clajent/recall.edn"]
-               :lessons ["dogfood/attempts/008/028-review/lessons.md" "dogfood/attempts/008/025-compressed-bb/lessons.md"]
+               :lessons ["dogfood/attempts/008/030b-focused/lessons.md" "dogfood/attempts/008/033-compressed-bb/lessons.md"]
                :commands (case kind "focused" focused "full" full)}]
     (assert (not (.exists (io/file output))))
     (dogfood.integrate-pr/save! output input)

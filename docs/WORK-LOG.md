@@ -4772,3 +4772,11 @@ caught an introduced empty-array regression:030a had47tests/219assertions, two
 failures/zero errors each.030b passes47/219each after making supported empty vectors
 explicit omissions with no error. This final source needs fresh033/034 native
 proofs/full035/independent036; no older receipt admits changed source.
+
+033BB/034JVM on finalbdde60d again prove realzstd1/128/1024/default64MiB, exact
+native ID/line6/item0/original/query/excerpt hashes and both providers' projection,
+expanded-prefix and actual corrupt-frame diagnostics, unchanged original/full
+trial archives/candidate and exact terminal history. Recallv4 remains archived;
+v5 records verified mixed-root, practical memory, omission and loss-limit patterns.
+Fresh full035 then independent036 are next, with no protected changes permitted
+between verification and admission. #8/PR20 remain open/draft pending those gates.
