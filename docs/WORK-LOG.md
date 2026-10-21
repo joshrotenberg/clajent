@@ -5016,3 +5016,11 @@ retains10001 exception data entries, while restored checkpoint/evidence safely
 summarizes them; paused/unknown/no-start/source/history/EOF/cleanup facts pass.
 These trials explicitly consume v3. Current full021 and revised independent022
 must pass before caller acceptance and fresh remote admission.
+
+Current021 on81bfa90 passes833tests/14316assertions each BB/JVM, zero failures/
+errors, plus both examples, runtime/command identities, untruncated EOF/completed
+cleanup, unchanged protected source and exact terminal history. Final019/020
+owner-exit proofs bind this source and full/bounded failure history. Revised022
+will consume schedulev3 through the actual skills runtime; all prior selected
+versions, rejected review and failures remain. No earlier approval accepts this
+changed tree; PR22 stays draft pending revised review/admission.
