@@ -116,6 +116,15 @@ crash can leave temporary names; ordinary API completion cleans them up.
 Aggregation, retention, replay, scheduler restoration and execution recovery are
 outside this slice.
 
+A temporary-file cleanup failure may occur after the final hard link has already
+been published, or may mask an earlier publication error. On any such I/O error,
+inspect the exact ID with read-record before deciding on a new attempt; never
+infer absence or blindly replay. Temporary files use JDK defaults and the final hard link inherits their
+permissions. The retained macOS probe observed owner read/write only (0600);
+permissions are not a portable sharing contract. Callers own filesystem access policy. Deeply nested values can
+be expensive to validate and may raise StackOverflowError; record byte limits do
+not establish a nesting-depth or validation-time bound.
+
 ## Bounded queries
 
 `query` returns an eager plain map with summaries, a continuation cursor or nil,
@@ -259,22 +268,3 @@ Focused checks can be run without changing or invoking the broad test runner:
 bb -e '(require (quote clajent.history-test)) (let [r (clojure.test/run-tests (quote clajent.history-test))] (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))'
 clojure -Srepro -Sdeps '{:paths ["src" "test" "examples"]}' -M -e '(require (quote clajent.history-test)) (let [r (clojure.test/run-tests (quote clajent.history-test))] (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))'
 ```
-
-October 21 combined-main verification: BB 1.13.226 and JVM Clojure 1.12.5 each
-passed **694 tests / 13,306 assertions**, zero failures/errors. Both history
-examples passed. Receipts: dogfood/attempts/013/002-verification. No hosted checks.
-
-A temporary-file cleanup failure may occur after the final hard link has already
-been published, or may mask an earlier publication error. On any such I/O error,
-inspect the exact ID with read-record before deciding on a new attempt; never
-infer absence or blindly replay. Temporary files use JDK defaults and the final hard link inherits their
-permissions. The retained macOS probe observed owner read/write only (0600);
-permissions are not a portable sharing contract. Callers own filesystem access policy. Deeply nested values can
-be expensive to validate and may raise StackOverflowError; record byte limits do
-not establish a nesting-depth or validation-time bound.
-
-October 21 full-stack candidate: BB/JVM each passed **711 tests / 13,534
-assertions**, zero failures/errors, and both history examples passed. New actual
-query reuse imported 28 saved records over ten pages and passed fresh-process
-cursor, exact-budget, nonmatching-corruption and newer-publication checks.
-See dogfood/attempts/014/002-verification and 014/004-real-history-reuse.

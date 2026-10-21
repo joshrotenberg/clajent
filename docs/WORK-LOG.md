@@ -4393,3 +4393,15 @@ selected prior lessons/context are pinned; no provider was invoked for reuse.
 Final independent review is next. After merge, verify GitHub closure/tree/queue
 before #6; choose the integrated driver explicitly rather than silently changing
 older bootstrap source identities. Original apps/runtime/refs/trials untouched.
+
+Final combined review014/005 approved the query library. Caller corrected the
+reuse helper's silent missing-envelope fallback and charset handling;006 again
+queried28 real records/ten pages on current source, with15 original envelopes and
+five newly constructed envelopes only for manifests with no declared history ID.
+A synthetic missing declared ID failed explicitly without creating storage.
+No library/test/example/dependency change follows the711/13534 passing suites.
+All six integration attempts and22 original005 attempts remain. Final source/tree/
+remote gates precede merge; upon confirmed #14 merge the existing PR stack is
+complete and #5 closes. The next bounded library issue is #6, then #7/#8/#11/#9
+with actual dependencies. Reconcile the explicit #14 merge witness from GitHub
+before starting that queue; no new app/service/frontend or original trial replay.

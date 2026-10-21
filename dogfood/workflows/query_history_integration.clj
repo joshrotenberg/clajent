@@ -31,6 +31,11 @@
 (defn read! [file] (edn/read-string {:readers {}} (slurp file :encoding "UTF-8")))
 (defn ensure! [condition message]
   (when-not condition (throw (ex-info message {}))))
+(defn declared-record! [config id]
+  (when id
+    (or (history/read-record config id)
+        (throw (ex-info "Declared history evidence is missing"
+                        {:kind :missing-history-evidence :id id})))))
 (defn all-pages [query config options]
   (loop [cursor nil items [] pages 0]
     (ensure! (< pages 100) "Pagination failed to terminate")
@@ -57,8 +62,8 @@
         _ (spit (io/file raw "skill-context.txt") rendered :encoding "UTF-8")
         selected-lessons ["dogfood/attempts/005/015-final-query-review/lessons.md"
                           "dogfood/attempts/014/001-reconcile/lessons.md"]
-        lesson-facts (mapv (fn [path] {:path path :sha256 (sha (slurp path))
-                                     :content (slurp path)}) selected-lessons)
+        lesson-facts (mapv (fn [path] {:path path :sha256 (sha (slurp path :encoding "UTF-8"))
+                                     :content (slurp path :encoding "UTF-8")}) selected-lessons)
         _ (save! (io/file raw "selected-lessons.edn") lesson-facts)
         config (history/store {:root (.getAbsolutePath (io/file raw "reused-history"))
                                :max-record-bytes 16777216})
@@ -69,12 +74,25 @@
         revision (git/resolve-commit (.getCanonicalPath (io/file ".")) "HEAD")
         source-hash (sha (slurp "src/clajent/history.clj" :encoding "UTF-8"))
         started (str (Instant/now))
+        source-modes (atom {})
         root
         (run/run!
          {:name (str "014-" (.getName directory)) :input input
           :journal-dir (.getAbsolutePath (io/file raw "events"))}
          (fn [ctx]
-           (let [records
+           (let [missing-evidence
+                 (task/run! ctx {:key :missing-declared-envelope}
+                   (fn [_]
+                     (let [id "ffffffff-ffff-ffff-ffff-ffffffffffff"
+                           missing (history/store {:root (.getAbsolutePath (io/file raw "absent-original"))})
+                           error (try (declared-record! missing id) nil
+                                      (catch Exception error error))]
+                       (ensure! (= :missing-history-evidence (:kind (ex-data error)))
+                                "A declared missing envelope must fail, never regenerate")
+                       (ensure! (not (.exists (io/file (:root missing))))
+                                "Missing-envelope validation created storage")
+                       {:missing-declared-history-rejected? true :zero-creation? true})))
+                 records
                  (task/run!
                   ctx {:key :import-prior-results}
                   (fn [_]
@@ -85,7 +103,7 @@
                               manifest (read! (io/file prior "attempt.edn"))
                               result (read! (io/file prior "raw/root.edn"))
                               original (when-let [id (get-in manifest [:history :id])]
-                                         (history/read-record
+                                         (declared-record!
                                           (history/store (cond-> {:root (.getAbsolutePath (io/file prior "raw/history"))}
                                                            (get-in manifest [:history :max-record-bytes])
                                                            (assoc :max-record-bytes (get-in manifest [:history :max-record-bytes])))) id))
@@ -93,6 +111,12 @@
                                           (and (= :completed (get-in manifest [:outcome :provider]))
                                                (.isFile (io/file prior "raw/provider.edn")))
                                           (conj (history/agent-record (read! (io/file prior "raw/provider.edn")))))]
+                          (let [mode (if original :original-envelope :new-envelope-from-root)]
+                            (swap! source-modes update mode (fnil inc 0))
+                            (save! (io/file raw "imports" (str attempt ".edn"))
+                                   {:attempt attempt :workflow-mode mode
+                                    :id (:id (first envelopes))
+                                    :recorded-at (:recorded-at (first envelopes))}))
                           (doseq [record envelopes]
                             (history/publish! config record)
                             (ensure! (= record (history/read-record config (:id record)))
@@ -187,6 +211,7 @@
                       {:ahead-excluded-from-continuation? true :fresh-query-sees-new-record? true})))]
              {:imported {:workflows (count (filter #(= :workflow (:kind %)) records))
                          :agents (count (filter #(= :agent (:kind %)) records))}
+              :workflow-envelope-sources @source-modes :missing-evidence missing-evidence
               :baseline (dissoc baseline :cursor) :bounds bounds :processes processes :concurrent concurrent})))
         _ (save! (io/file raw "root.edn") root)
         _ (when (= :completed (:status root))
