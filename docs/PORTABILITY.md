@@ -126,3 +126,23 @@ caller checks, rejected candidates and lessons. This is new scoped product
 evidence, separate from the older wrapper POC evidence above. There was no
 provider/model A/B comparison. See [attempts](../dogfood/attempts/005/README.md)
 and [HISTORY.md](HISTORY.md).
+
+Earlier query checks passed 688 tests / 13,400 assertions, then independent
+review found additional edge cases. The repaired bounded-query completion adds
+17 tests / 228 assertions over the first history slice; final full BB/JVM
+suites each passed **692 tests / 13,437 assertions**, zero failures/errors. Both
+examples and the independent publisher-process check passed. Caller-owned Clajent
+acceptance queried 28 actual saved agent/workflow records over ten pages and
+resumed an identical cursor page in fresh BB and JVM processes. Actual source-byte
+boundaries, all-entry bounds, nonmatching corruption and concurrent pagination
+were checked. Every page is a bounded full scan, without snapshot isolation.
+
+Three additional Codex implementation/repair turns and two read-only Claude reviews
+used the public task adapter. BB/JVM probes independently exposed and verified
+a correction to the caller's root-normalization requirement: exact path identity
+preserves symlink/`..` semantics shared with publication and lookup. Fourteen further
+attempts retain failed contracts/candidates, reviews, reproductions, repairs and
+validation. Additional findings covered nested EDN diagnostics, dangling roots
+and case-variant names; probes preserve their BB/JVM/filesystem distinctions.
+History skill v4 incorporates verified lessons while v1/v2/v3 remain unchanged. No new dependency,
+other-platform evidence, provider A/B ranking or main/runtime integration is claimed.

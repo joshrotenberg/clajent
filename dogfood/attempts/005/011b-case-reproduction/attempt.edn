@@ -1,0 +1,98 @@
+{:format :clajent.attempt/v1,
+ :issue 5,
+ :started-at "2026-10-21T04:42:23.938896Z",
+ :history
+ {:id "9e94a801-cdb9-4247-a30f-b6f2e159d569", :round-trip? true},
+ :curation
+ {:source-ref "raw/curation.clj",
+  :source-sha256
+  "69e7e6c256d57ddf9f2b203c060d6c3ec96ff1ff5cf551aac84fac344248c9e0"},
+ :phase :settled,
+ :outcome
+ {:host :completed,
+  :provider :not-invoked,
+  :acceptance :findings-confirmed,
+  :integration :not-merged},
+ :checks
+ [{:host :completed,
+   :unchanged? true,
+   :source-sha256
+   "8a198d05be12de2e21c697d12c70375d57131f76d55ba59334bcc20d9d24ccfb",
+   :checks
+   [{:runtime "bb",
+     :exit 0,
+     :observations
+     {:nested
+      {:error-class "clojure.lang.ExceptionInfo",
+       :data
+       {:allowed #{:format :recorded-at :status :result :id :kind},
+        :kind :invalid-input,
+        :id "abcdefab-cdef-abcd-efab-cdefabcdefab",
+        :cause-class "clojure.lang.ExceptionInfo"},
+       :cause-class "clojure.lang.ExceptionInfo"},
+      :dangling
+      [{:query
+        {:error-class "java.nio.file.NoSuchFileException",
+         :data nil,
+         :cause-class nil},
+        :exact {:value nil}}
+       {:query
+        {:value
+         {:items [],
+          :next-cursor nil,
+          :scanned {:records 0, :bytes 0, :entries 0}}},
+        :exact {:value nil}}],
+      :case-variant
+      {:names ["ABCDEFAB-CDEF-ABCD-EFAB-CDEFABCDEFAB.edn"],
+       :exact-equal? true,
+       :query
+       {:value
+        {:items [],
+         :next-cursor nil,
+         :scanned {:records 0, :bytes 0, :entries 1}}}}},
+     :process-ref "raw/bb-process.edn"}
+    {:runtime "clojure",
+     :exit 0,
+     :observations
+     {:nested
+      {:error-class "java.lang.StackOverflowError",
+       :data nil,
+       :cause-class nil},
+      :dangling
+      [{:query
+        {:error-class "java.nio.file.NoSuchFileException",
+         :data nil,
+         :cause-class nil},
+        :exact {:value nil}}
+       {:query
+        {:value
+         {:items [],
+          :next-cursor nil,
+          :scanned {:records 0, :bytes 0, :entries 0}}},
+        :exact {:value nil}}],
+      :case-variant
+      {:names ["ABCDEFAB-CDEF-ABCD-EFAB-CDEFABCDEFAB.edn"],
+       :exact-equal? true,
+       :query
+       {:value
+        {:items [],
+         :next-cursor nil,
+         :scanned {:records 0, :bytes 0, :entries 1}}}}},
+     :process-ref "raw/clojure-process.edn"}]}],
+ :skills
+ [{:id :clajent.history/terminal-records,
+   :version 3,
+   :sha256
+   "a3de120c0d466bee4e0955da15f0253e1b2004ffb183e1a042c25dee69bbd042",
+   :content-ref "raw/skill.edn",
+   :selection :caller-read-guidance}],
+ :id "011b-case-reproduction",
+ :intent
+ {:goal "Reproduce the independent query review on both runtimes",
+  :workflow-path "workflow.clj",
+  :workflow-sha256
+  "7402b992c5ebf01856a5f18000f46e71455fb8cd993761c922bcd6b1660d433e"},
+ :lessons ["lessons.md"],
+ :finished-at "2026-10-21T04:42:24.891682Z",
+ :previous-attempts ["005/010-query-review"],
+ :artifacts {:raw "raw/", :root "raw/root.edn"}}

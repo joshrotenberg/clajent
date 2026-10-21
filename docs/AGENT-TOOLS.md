@@ -119,9 +119,10 @@ EDN skills are planned in [SKILLS.md](SKILLS.md); implementation is tracked in
 Bring behavior and tests across in bounded changes, keeping application defaults
 at the call site:
 
-1. Immutable terminal agent/workflow records and exact lookup now live in
-   [HISTORY.md](HISTORY.md), with an explicit store. Bounded history queries remain
-   a follow-up slice of issue #5.
+1. Immutable terminal agent/workflow records, exact lookup and bounded summary
+   queries now live in [HISTORY.md](HISTORY.md), with an explicit store. Queries
+   provide deterministic ordering, filters and portable keyset cursors; every
+   page scans within entry/byte budgets and fails explicitly on corruption.
 2. Scoped context records and briefs, with explicit provenance and storage.
 3. Process ownership/logs/status, including honest cleanup and reattachment facts.
 4. Native session recall/search, with explicit archive roots.

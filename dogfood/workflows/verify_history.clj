@@ -20,7 +20,10 @@
 (defn file-hashes []
   (into {} (for [path ["src/clajent/history.clj" "test/clajent/history_test.clj"
                        "test/clajent/test_runner.clj" "docs/HISTORY.md"
-                       "examples/clajent/history_example.clj" "dogfood/workflows/cross_process_history.clj"]]
+                       "examples/clajent/history_example.clj" "dogfood/workflows/cross_process_history.clj"
+                       "dogfood/workflows/query_saved_history.clj" "dogfood/workflows/probe_history_root.clj"
+                       "dogfood/workflows/probe_history_review.clj"
+                       "dogfood/workflows/check_evidence.clj" "dogfood/skills/clajent/history.edn"]]
              [path (sha (slurp path :encoding "UTF-8"))])))
 
 (defn -main [attempt-dir]

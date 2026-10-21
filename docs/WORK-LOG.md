@@ -4056,3 +4056,80 @@ manifest/file/command helpers through the future history/process/skills APIs as
 they land; requiring a workflow file stays passive. The raw callback log is a
 bounded-observer view, not a claimed complete token transcript. No implementation
 blocker remains for this slice; combined remote-main integration is still separate.
+
+## Bounded history queries — October 20, 2026
+
+On `agent-work-history-queries` from history commit `a4f80db`, stacked on PR #13.
+User requested finishing #5 through Clajent while reusing the history skill and
+prior lessons and preserving workflows/attempts. No primary checkout, dashboard,
+Babagent, merge or runtime restart is part of this work.
+
+Done: `history/query` returns eager summaries, deterministic recorded-instant
+descending/UUID ascending ordering, AND filters (kind/status/provider/native
+session/inclusive time), EDN keyset cursors and actual scan counts. A complete
+direct-directory scan is bounded by entry and aggregate source-byte budgets;
+every canonical candidate is validated even outside filters. Budget exhaustion,
+invalid names and corrupt/unsupported/missing candidates fail explicitly without
+partial pages. Exact lookup still supplies full original results. All options
+are validated before filesystem access; absent/unresolvable roots stay passive.
+
+Dogfooding: saved public run/task workflows drove three real Codex implementation/
+repair turns and two independent read-only Claude reviews. Fourteen new attempts
+retain exact scripts, selected inputs and namespace skills, caller checks,
+rejected candidates, reproductions and lessons; all raw native/failed evidence
+remains local and ignored. This brings issue #5 to 22 preserved attempts. Skill
+v2 plus prior round-trip lessons guided the first query work; v3 guided review/
+repair and v4 captures subsequent verified lessons. Original v1/v2/v3 definitions
+remain unchanged. File/command/manifest operations and explicit skill selection/
+rendering remain documented bootstrap gaps, not a new orchestration runtime.
+
+Findings: the caller's initial lexical-root-normalization requirement changed
+symlink/`..` filesystem meaning; independent BB/JVM probes demonstrated exact-read
+success with an empty query. A bounded repair binds the exact root string instead.
+The first caller broad checks passed 688/13400, then independent review found a
+JVM StackOverflowError identity gap, dangling-root inconsistency and case-variant
+filename omission. Isolated BB/JVM processes reproduced them. A direct case-only
+Files.move was a no-op on this filesystem; a corrected two-step rename confirmed
+the actual directory spelling and query omission. Another repair now wraps that
+specific error, aligns unresolved roots with exact-read absence, and rejects
+UUID-shaped case variants deterministically before reads. Original probes stay
+available; BB's nested-EDN behavior differs from JVM and is recorded separately.
+
+Final caller checks: `bb test` and `clojure -Srepro -M:test` each **692 tests /
+13437 assertions**, zero failures/errors. Focused history: 33/412. Both example
+commands and the two-process collision/publication check passed. Source, tests,
+docs, example, skill and verification-workflow hashes stayed unchanged through
+those checks. Expanded actual-history acceptance imported 20 workflows/eight
+agent results, preserved 28 records unchanged, traversed ten pages (824531 source
+bytes), verified filters/byte boundaries/all-entry bounds/nonmatching corruption,
+resumed the same cursor in fresh BB/JVM processes and checked publication ahead
+of a cursor. Acceptance workflows also archived their own terminal results.
+
+Decisions: each page intentionally performs a bounded full scan with no index or
+snapshot; newly published records ahead of a cursor require a fresh query. Cursors
+bind exact root/per-record limit/canonical filters; page size and budgets may change.
+No new dependency, hidden state location, automatic recording, retention, replay,
+live-process attachment or scheduler restoration. Native calls were explicitly
+requested Clajent product work, not a Due/A-B trial; no Due findings are implied.
+
+Final independent re-review approved with two low follow-ups: clarified that
+exact lookup follows filesystem case rules while query rejects noncanonical
+entry spelling; kept the actual deep-nesting test portable instead of pinning a
+JVM-stack-dependent parser outcome. Injected overflow coverage and isolated BB/JVM
+receipts already establish the specific wrapping and observed runtime difference.
+Only documentation changed afterward; tested runtime/test/example/guidance/workflow
+files remain unchanged.
+
+This candidate completes #5 for review; combined-main integration remains
+separate. Next: scoped context/briefs (#6), bounded
+process helpers (#7), native recall (#8), recovery (#9) and skills runtime (#11)
+remain later slices. Provider/host completion, local acceptance and integration
+remain distinct outcomes.
+
+```clojure
+(def filters {:provider :codex :limit 10 :max-entries 1000
+              :max-scan-bytes 16777216})
+(def page (history/query store filters))
+(when-let [cursor (:next-cursor page)]
+  (history/query store (assoc filters :cursor cursor)))
+```

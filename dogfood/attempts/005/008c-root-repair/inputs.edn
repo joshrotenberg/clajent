@@ -1,0 +1,1 @@
+{:goal "Correct caller-supplied root normalization contract", :scope "Preserve exact store path and cursor identity; symlink-parent regression", :provider :codex, :allowed-writes ["src/clajent/history.clj" "test/clajent/history_test.clj" "docs/HISTORY.md" "examples/clajent/history_example.clj"]}
