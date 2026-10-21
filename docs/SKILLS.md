@@ -3,8 +3,8 @@
 Design proposal for [issue #11](https://github.com/joshrotenberg/clajent/issues/11).
 `clajent.skills` is planned, not implemented by this document. The current
 [task skill](../dogfood/skills/clajent/task.edn) is versioned EDN guidance that can be read
-explicitly with ordinary EDN tools today. Version 2 records actual integration
-workflow observations; proposed version 1 is archived unchanged. It is not
+explicitly with ordinary EDN tools today. Version 3 distinguishes observed API usage
+from verification of guidance; versions 1 and 2 are archived unchanged. It is not
 automatically loaded.
 
 ## Shape and alignment
@@ -89,5 +89,5 @@ revising a skill never rewrites a past attempt's inputs. Unknown or stale findin
 stay visible rather than silently becoming authoritative instructions.
 
 Skills can be useful before the full skills namespace exists: explicitly read
-and select the proposed EDN in the first run-history attempt, record that manual
+and select a versioned definition by path/content hash in each current attempt, record that manual
 rendering is a bootstrap gap, then repeat with `clajent.skills` once implemented.

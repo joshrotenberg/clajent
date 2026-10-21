@@ -18,6 +18,8 @@ planned under #11; current selection/rendering are explicit bootstrap operations
 dogfood/
   templates/attempt.edn
   skills/clajent/task.edn
+  skills/versions/<ns-path>/<version>.edn # immutable earlier guidance
+  workflows/                  # reusable ordinary Clojure entrypoints
   attempts/
     <issue>/<unique-attempt-id>/
       workflow.clj             # exact ordinary Clojure used by this attempt
