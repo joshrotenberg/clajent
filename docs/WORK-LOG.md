@@ -4939,3 +4939,19 @@ this docs/receipt checkpoint. #9 passive restore/reconciliation is the sole rema
 finite-queue item; its implementation has not started. #10 stays the retention
 method. The heartbeat remains active. Original apps/runtime, malformed shared refs,
 paused/exhausted trial and unrelated automations remain untouched.
+
+## October21 issue9 passive recovery started
+
+Fresh main15881a9 and no open PR/in-flight attempt; owned recovery-reconciliation
+contains only the previous postmerge checkpoint. Issue9 is the final finite queue
+item. Pinned RECOVERY.md specifies bounded immutable checkpoint storage, pure
+explicit-result reconciliation and all-paused restore; explicit missed policy/
+unknown acknowledgement gates future admission. Existing single-owner scheduler
+semantics remain. No app/runtime restart or original trial replay is in scope.
+Caller implements directly, dogfooding through saved public run/task/process APIs
+and runtime-selected namespace guidance, followed by independent Claude review.
+No native worker or delegated implementation retry. A/B considered/deferred for
+this deterministic controlled restart contract and explicit Clajent product scope;
+no comparison or model ranking is claimed. No nREPL server was available; no
+existing runtime is restarted to provide one. Actual cross-process fixtures and
+source/dirty/skill/lesson pins are required before acceptance.
