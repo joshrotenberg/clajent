@@ -127,7 +127,7 @@ fixtures. See CLAUDE-OPTIONS.md for native parameter and transport boundaries.
 ## Immutable history and product dogfooding — October 20, 2026
 
 The explicit terminal-history store uses the same source on Babashka 1.13.226 and
-JVM Clojure 1.12.5. Final full suites each passed **675 tests / 13,209 assertions**;
+JVM Clojure 1.12.5. Historical pre-integration full suites each passed **675 tests / 13,209 assertions**;
 history contributes 16 tests / 184 assertions. Both local examples passed and
 independent publisher processes verified one winner, one collision and a fresh
 reader. Hard-link publication was exercised on this local macOS filesystem;
@@ -146,3 +146,7 @@ October 21 combined-candidate verification: Babashka 1.13.226 and JVM Clojure
 1.12.5 each passed 678 tests / 13,122 assertions, zero failures/errors, after
 review-driven journal/cancellation repairs. Both workflow examples passed.
 Receipts: `dogfood/attempts/004/006-fixed-verification/`. No hosted checks reported.
+
+October 21 combined-main verification: BB 1.13.226 and JVM Clojure 1.12.5 each
+passed **694 tests / 13,306 assertions**, zero failures/errors. Both history
+examples passed. Receipts: dogfood/attempts/013/002-verification. No hosted checks.

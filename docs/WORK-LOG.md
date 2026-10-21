@@ -4280,3 +4280,15 @@ passed both runtimes on committed425bcdb, including current/archived byte identi
 and tracked workflow sources. Evidence checker is run only after attempts settle.
 All seven attempts retained; final merge gates bind source to current accepted
 main and reviewed docs to the pushed head. Continue #13 immediately after merge.
+
+## PR #13 combined-main verification — October 21, 2026
+
+PR #12 merged8e9c47a with exact tree/parents verified. Reconciled immutable history
+against this main without reverting Git/GH fixes, cancellation repairs, app parking
+or retained native events. Eight original005 attempt records remain unchanged;
+1,929,330 bytes of ignored raw evidence copied into this clean checkout for local
+validation, originals untouched. New001 retained conflicts;002 selected history
+skillv2 and original lessons. Both full suites passed694tests/13306assertions,
+zero failures/errors; both history examples passed on target source.
+External driver30903a2 remains explicit. Current source/skill archives are pinned;
+independent combined-candidate review is next, then merge and immediately #14.

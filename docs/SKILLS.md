@@ -100,3 +100,10 @@ the actual execution checkout/revision. In task v3, the API is main 74ad17f whil
 the observed workflow driver is clajent-agent-work 30903a2. :verified-attempts is
 reserved for selection and testing of the rendered guidance. These are proposed
 schema semantics for #11; no implemented validator or new status is implied.
+
+Earlier history skill versions retain their original provenance vocabulary:
+:reviewed refers to reviewed API behavior/lessons, and :verified-attempts includes
+API checks as well as guidance selection. Consult each attempt's pinned skill
+list before claiming that a version was sent to a provider. Those immutable
+versions are not silently rewritten to the newer task-v3 distinction; #11 must
+make any accepted schema/compatibility interpretation explicit.

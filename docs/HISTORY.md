@@ -132,3 +132,7 @@ Focused checks can be run without changing or invoking the broad test runner:
 bb -e '(require (quote clajent.history-test)) (let [r (clojure.test/run-tests (quote clajent.history-test))] (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))'
 clojure -Srepro -Sdeps '{:paths ["src" "test" "examples"]}' -M -e '(require (quote clajent.history-test)) (let [r (clojure.test/run-tests (quote clajent.history-test))] (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))'
 ```
+
+October 21 combined-main verification: BB 1.13.226 and JVM Clojure 1.12.5 each
+passed **694 tests / 13,306 assertions**, zero failures/errors. Both history
+examples passed. Receipts: dogfood/attempts/013/002-verification. No hosted checks.
