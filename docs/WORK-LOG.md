@@ -4889,3 +4889,11 @@ coverage and unchanged source/history. This repeated verified use grounds skills
 its source/usage provenance does not claim these prior attempts consumed that later
 guide. Independent review explicitly selects/runtime-renders it, replacing the
 manual-guidance bootstrap for that new attempt. Full011/independent012 are next.
+
+Full011 on committedef53360 passes814tests/14184assertions each in BB/JVM,
+zero failures/errors, plus both seed-reference/archived-byte helpers and both
+skills examples, through task/process! with runtime IDs, untruncated EOF/completed
+cleanup, unchanged protected source and exact terminal history. Taskv5/contextv2/
+procv4 and008/009 lessons are pinned;009/010 reuse proofs correspond to this tree.
+Independent012 explicitly runtime-renders skillsv1 for its own input. New PR stays
+draft until that independent result, caller acceptance and fresh source/remote gates.

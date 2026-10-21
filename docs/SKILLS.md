@@ -99,8 +99,9 @@ described. :observed-usage-attempts identifies API use, without claiming that th
 turns selected or verified this guidance text; consult each attempt's :library for
 the actual execution checkout/revision. In task v3, the API is main 74ad17f while
 the observed workflow driver is clajent-agent-work 30903a2. :verified-attempts is
-reserved for selection and testing of the rendered guidance. These are proposed
-schema semantics for #11; no implemented validator or new status is implied.
+reserved for selection and testing of the rendered guidance. Those were pre-runtime
+proposal semantics; the pinned runtime contract below now defines validation and
+its explicit compatibility rules without rewriting earlier selected records.
 
 Earlier history skill versions retain their original provenance vocabulary:
 :reviewed refers to reviewed API behavior/lessons, and :verified-attempts includes
