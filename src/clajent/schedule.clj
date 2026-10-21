@@ -4,7 +4,6 @@
   (:require [clajent.internal.process :as process]
             [clajent.internal.toolkit :as t]
             [clajent.internal.schedule-store :as store]
-            [clajent.history :as history]
             [clajent.run :as run]
             [clojure.java.io :as io]))
 
@@ -264,7 +263,8 @@
     (store/checkpoint!
      {:format :clajent.schedule/v1
       :schedules (mapv #(assoc (select-keys % store/fields) :input (:input %))
-                       (sort-by (comp pr-str :id) (vals (:schedules s))))})))
+                       (sort-by (fn [{:keys [id]}] (if (keyword? id) [0 (namespace id) (name id)] [1 id]))
+                                (vals (:schedules s))))})))
 
 (defn save!
   "Publish one immutable checkpoint at an absolute normalized path. Parent must
@@ -294,7 +294,8 @@
        (fn [s]
          (let [result (get results (:id s))
                _ (when (contains? results (:id s))
-                   (history/run-record result)
+                   (when-not (= :clajent/run-v1 (:format result))
+                     (t/invalid! "Expected a terminal workflow result" {}))
                    (store/summary! (select-keys result [:id :status :finished-at :error :journal :journal-error]))
                    (when-not (and (= (:last-run-id s) (:id result))
                                   (= (str (:id s)) (:name result)) (= (:input s) (:input result)))

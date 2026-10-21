@@ -1,6 +1,6 @@
 (ns clajent.schedule-recovery-test
   (:require [clajent.schedule :as schedule] [clajent.run :as run]
-            [clajent.internal.schedule-store :as store] [clajent.internal.process :as process]
+            [clajent.internal.toolkit :as t] [clajent.internal.schedule-store :as store] [clajent.internal.process :as process]
             [clajent.run-test :refer [collect wait-for]]
             [clajent.tools-test-support :refer [with-directory error-data]]
             [clojure.java.io :as io] [clojure.test :refer [deftest is]])
@@ -208,3 +208,17 @@
   (is (= :never-started (:state (fact (doc (assoc (entry) :input (vec (repeat 10000 nil))))))))
   (is (= :never-started (:state (fact (doc (assoc (entry) :input (nth (iterate vector nil) 28)))))))
   (is (= :depth-limit (:reason (error-data #(schedule/reconcile (doc (assoc (entry) :input (nth (iterate vector nil) 29)))))))))
+
+(deftest reconciliation-does-not-read-the-wall-clock
+  (let [calls (atom 0)]
+    (with-redefs [t/now (fn [] (swap! calls inc) "2026-10-21T00:00:00Z")]
+      (is (= :terminal (:state (fact (doc (active)) {:results {:job (terminal)}})))))
+    (is (zero? @calls))))
+
+(deftest checkpoint-order-is-independent-of-caller-printer-bindings
+  (let [s (schedule/create {:handlers {:work (fn [_ _] nil)}})]
+    (try
+      (schedule/add! s {:id :x :task :work :at-ms 0})
+      (schedule/add! s {:id ":x" :task :work :at-ms 0})
+      (is (= (schedule/checkpoint s) (binding [*print-readably* false] (schedule/checkpoint s))))
+      (finally (schedule/close! s)))))
