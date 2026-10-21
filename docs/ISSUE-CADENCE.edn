@@ -72,8 +72,8 @@
   :lessons-from-verified-usage true,
   :provider-success-is-not-acceptance true},
  :active-item {:issue 7 :pull-request 18 :branch "bounded-process-tools"
-               :phase :independent-review :verification "007/003-verification"
-               :review "007/004-review"},
+               :phase :independent-review :verification "007/006-verification"
+               :review "007/007-review"},
  :next-item {:issue 8 :phase :queued},
  :completion
  "Pause this heartbeat after the finite queue is complete; report the verified result."}

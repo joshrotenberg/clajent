@@ -4530,3 +4530,15 @@ taskv3 bytes remain unchanged. Evidence checker passes77attempts/15skill files/
 77journals. Independent tools-disabled Claude review004 is the next gate, using
 these source/receipts and explicit prior lessons. No A/B or Due runtime claim;
 the denied implementation route stays untouched and direct caller work continues.
+
+Independent004 requested changes. Both-runtime005 reproduced six failing
+assertions for lost concurrent execution errors, non-Exception false success and
+missing launch admission. Caller retained execution-error independently of stop
+intent, caught supervisor Throwable, and atomically recorded launch admission
+without blocking stop requests on native launch. Docs describe admitted-launch
+races without claiming native effects were prevented. Fresh006 on committed
+`7a2ae9c` passed745tests/13825assertions in each runtime, zero failures/errors,
+plus both examples, through task/process! with untruncated EOF and completed
+cleanup. Source fingerprints and terminal history roundtrip remain verified.
+Process skillv1 is archived unchanged; v2 captures verified repairs. Taskv4 stays
+unchanged. Final independent review007 is next; no acceptance/integration claim.
