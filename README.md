@@ -46,6 +46,14 @@ bounded stdout/stderr byte prefixes, deadlines, cancellation and cleanup facts.
 Use `task/process!` for explicit workflow cancellation wiring. No implicit shell
 or process-tree containment is provided. See [PROCESSES.md](docs/PROCESSES.md).
 
+## Native session recall
+
+`clajent.recall` reads explicit Claude/Codex archive roots with bounded listing,
+exact identity lookup, transcript windows and literal text search. Hits preserve
+historical source references; no provider or index is started. This first slice
+supports plain JSONL and diagnoses compressed archives explicitly.
+See [RECALL.md](docs/RECALL.md) and the `clajent.recall-example` workflow.
+
 ## Scoped context and briefs
 
 `clajent.context` stores explicitly selected observations and immutable brief
