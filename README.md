@@ -50,8 +50,8 @@ or process-tree containment is provided. See [PROCESSES.md](docs/PROCESSES.md).
 
 `clajent.recall` reads explicit Claude/Codex archive roots with bounded listing,
 exact identity lookup, transcript windows and literal text search. Hits preserve
-historical source references; no provider or index is started. This first slice
-supports plain JSONL and diagnoses compressed archives explicitly.
+historical source references; no provider or index is started. It
+supports plain JSONL and opt-in zstd archives through the bounded process driver.
 See [RECALL.md](docs/RECALL.md) and the `clajent.recall-example` workflow.
 
 ## Scoped context and briefs

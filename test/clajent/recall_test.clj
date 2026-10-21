@@ -265,7 +265,7 @@
       (let [options {:roots [{:provider :codex :path root} {:provider :codex :path (str root "/sessions")}]}]
         (is (= :invalid-input (:kind (error-data #(recall/archive options)))))))))
 
-(deftest search-excerpts-map-lowercase-indices-back-to-original-unicode
+(deftest search-excerpts-keep-original-coordinates-after-simple-unicode-fold
   (with-directory
     (fn [root]
       (put! root "a.jsonl" [(claude "a" (str (apply str (repeat 200 "İ")) " needle finish"))])

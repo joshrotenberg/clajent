@@ -4712,3 +4712,25 @@ explicitly selecting020review/019verification lessons. No next-slice source was
 implemented here. Then #11 and #9, with #10 the ongoing retention method. No app,
 old checkout/runtime, malformed ref, exhausted trial or unrelated automation was
 modified, and no accepted/unknown attempt was replayed.
+
+
+## October21 issue8 completion slice in progress
+
+021 reproduced the remaining classification/nested findings and proposed :zstd
+API rejection on both runtimes (35tests/138assertions, six failures/six errors).
+Caller implemented opt-in fixed-argv zstd through clajent.proc, admitted compressed
+source-size accounting, reserved/refunded retained expanded-prefix budgets,
+command/deadline/memory caps and typed failure/encoding/cleanup diagnostics.
+Expanded bytes observed may exceed retained bytes; trusted path races/native I/O
+are not a hard bound. No archive/cache mutation occurs in the recall API.
+
+Claude child markers now refine identity relative to the chosen root or native
+agentId/isSidechain metadata; nested nontext parts contribute unknown counts.
+Per-code-point width guarding replaces the unexercised coordinate fallback,
+with expansion/contraction forced in tests.022 passes39tests/188assertions on each
+runtime with unchanged protected source, untruncated EOF/completed cleanup and
+exact terminal history. The Python decoder is explicitly synthetic. Next actual
+zstd proofs reuse one explicitly selected prior native Claude archive and an
+invented Codex record before full checks and authorized independent review.
+No delegated implementation retry, recursive worker, app or original archive
+mutation; existing selected skills/lessons and failed attempts remain intact.

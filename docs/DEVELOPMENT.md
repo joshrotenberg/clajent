@@ -82,9 +82,10 @@ including failed drafts/regressions and raw local evidence, remain retained.
 Main advanced to that verified merge and initially seeded native-session-recall
 with its post-merge queue/witness checkpoint. The first plain-JSONL #8 slice then
 merged through PR #19 as d9c5190. #8 stays open for bounded optional decompression
-and the three retained low findings in its integration witness/RECALL.md. The new
-native-recall-followups branch contains only post-merge docs/receipts; that next
-slice has not started. Keep the finite queue #8, #11, #9 on its target cadence.
+and the three retained low findings in its integration witness/RECALL.md. The native-recall-followups branch now implements optional explicit zstd through
+clajent.proc and the three retained lows. Focused021/022 preserve regressions and
+both-runtime repairs; actual codec/native proof, full suites and independent
+review precede admission. Keep the finite queue #8, #11, #9 on its target cadence.
 
 Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or
