@@ -16,9 +16,9 @@
         input {:issue 8 :id id :attempt-dir (str target "/dogfood/attempts/" attempt)
                :goal "Verify bounded plain native recall through owned Clajent process/task checks"
                :base (git/resolve-commit target "origin/main")
-               :previous-attempts ["008/001-preflight" "007/015-verification" "007/016-review"]
-               :skill-paths ["dogfood/skills/clajent/proc.edn" "dogfood/skills/clajent/context.edn"]
-               :lessons ["dogfood/attempts/007/014-regressions/lessons.md" "dogfood/attempts/007/015-verification/lessons.md"]
+               :previous-attempts ["008/001-preflight" "008/002-regressions" "008/003-focused" "007/015-verification"]
+               :skill-paths ["dogfood/skills/clajent/proc.edn" "dogfood/skills/clajent/context.edn" "dogfood/skills/clajent/recall.edn"]
+               :lessons ["dogfood/attempts/008/003-focused/lessons.md" "dogfood/attempts/007/015-verification/lessons.md"]
                :commands (case kind "focused" focused "full" full)}]
     (assert (not (.exists (io/file output))))
     (dogfood.integrate-pr/save! output input)

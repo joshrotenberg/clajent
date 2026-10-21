@@ -4605,3 +4605,25 @@ native-session-recall branch with only post-merge docs/receipts. #8 is queued,
 not implemented here. Remaining finite queue: #8, #11, #9; #10 remains the method.
 New attempts explicitly select current integrated driver/source and prior lessons;
 do not replay accepted process attempts or reopen the parked application scope.
+
+#8 began from verified main4e3d896 on native-session-recall. Caller implemented
+plain JSONL recall directly, adapting Babagent's provider projections while
+removing implicit homes, cache writes and rg/zstd launch. The bounded first slice
+adds passive explicit directory/file roots, native metadata/lineage, exact lookup,
+item-based transcript windows and literal search with source coordinates. Partial
+scan/error/change diagnostics stay visible; compressed files are unsupported with
+an explicit diagnostic. #8 stays open for optional bounded decompression later.
+
+001 retained both-runtime test-draft load failures before assertions. 002 ran
+14tests/85assertions each with six failures; repaired parent symlink reads,
+identity/conflict/content diagnostics, unobserved identity absence and Unicode
+clipping. Added byte-after-I/O-failure accounting and changing-file probes. 003
+passed16tests/96assertions on both runtimes, no failures/errors. Existing process
+and context guidance/prior lessons were explicitly pinned. New recall skillv1
+records verified focused patterns without changing earlier selected versions.
+
+Source committede55c558; new bounded_checks workflow supplies issue/goal as data
+and uses ordinary run/task/process/history. Full actual-source verification, a
+saved real selected-native recall proof and independent Claude review precede
+acceptance/integration. No provider implementation retry, Due/native collaboration
+worker, recursive delegation, archive write or old app/runtime change occurred.
