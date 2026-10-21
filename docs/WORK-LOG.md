@@ -4405,3 +4405,66 @@ remote gates precede merge; upon confirmed #14 merge the existing PR stack is
 complete and #5 closes. The next bounded library issue is #6, then #7/#8/#11/#9
 with actual dependencies. Reconcile the explicit #14 merge witness from GitHub
 before starting that queue; no new app/service/frontend or original trial replay.
+
+## Issue #6 scoped context and immutable briefs — October 21, 2026
+
+The existing stack is merged through7799fea; #5 is closed. Draft PR #17 adds
+caller-owned exact-scope observations, bounded word/phrase queries and explicitly
+versioned immutable briefs. No wrapper/history source or app runtime changes.
+The proposed Codex implementation worker was denied before launch by automatic
+host review (Due-exclusive delegation/provider-specific authorization). Retained
+001 records that denial; caller implemented directly without another worker.
+
+002 preserves the first test draft's syntax failure. Fresh003 on committed
+d7a4287 passed BB1.13.226 and JVM Clojure1.12.5:726tests/13660assertions each,
+zero failures/errors, plus both context examples. Exact target fingerprints and
+separate command/runtime/timing receipts are retained. 004 then used ordinary
+Clajent run/task/context/history to preserve a selected prior lesson, publish
+brief1 and brief2, and reopen exact1 in fresh BB/JVM processes. Original input
+text/hash correspondence and the workflow's terminal history roundtrip passed.
+
+Context namespace skillv1 captures those observed patterns; historyv4 and all
+earlier guidance/evidence remain unchanged. The review preparer now explicitly
+selects the integrated driver revision and a pinned exact brief, validating both
+file hash and stored scope/version before supplying historical source data.
+Independent tools-disabled Claude review remains pending under Josh's explicit
+all-sends authorization. Provider completion will not establish acceptance.
+Original old checkouts/runtime, malformed refs and exhausted trial are untouched.
+
+Independent005 requested changes; its medium scope-layout collision matched the
+caller probe. 006 retained11 failing assertions before repair. Kind directories
+now use @records/@briefs outside the scope alphabet, so either publication order
+preserves exact scope isolation. Phrases stay within fields and quotes delimit
+beside words; brief corruption/nonregular/size and primary/cleanup-error tests
+now cover the shared read/publication branches. Docs, UTF-8 evidence reads and
+the version2 journal task were corrected; original attempt copies remain intact.
+
+Fresh007 passed730tests/13697assertions on both runtimes and both examples. It
+truthfully records dirty source at ab1a470: a preceding README formatting gate
+prevented the intended commit. An extra trailing delimiter in the one-off caller
+launcher then produced outer exit1 after the workflow had completed; actual
+root/check/history effects were inspected and never replayed. Commit bd11708
+contains the unchanged tested source. Acceptance now requires a clean source
+diff, identical actual hashes and a separately named tested-candidate commit;
+final admission still compares full source path/blob/mode sets.
+
+Fresh008 used repaired source to preserve original lesson provenance and reopen
+exact brief1 after journaled publication of2 in fresh BB/JVM processes. Context
+skillv1 is archived byte-for-byte; v2 captures the verified repairs and explicitly
+marks the local-evidence workflow's raw-input requirement. Final Claude review
+is pending. Sanitized outer-host policy friction, with no Due execution/A-B
+claim, is recorded at due#11 comment6316037034; no private source/logs uploaded.
+
+Final009 approved the library. Caller addressed its low notes: precise brief
+corruption kinds, UTF-8 final-gate reads, clean untracked-source/path-set guards
+and prose wrapping. The review's suggestion that fingerprints might include
+untracked files was not supported by the actual git-ls-files implementation;
+the guard still prevents uncommitted inputs from affecting execution. No library
+source changed after approval. Fresh010 on committed887a8bc passed730/13697 in
+each runtime and both examples, with outer exit0 and unchanged fingerprints.
+Actual accept! rejected a controlled untracked source file without creating a
+binding or changing the review manifest, then the caller removed that exact file.
+The subsequent real acceptance binds169files to887a8bc and approved009.
+All ten attempts, skillv1 archive/currentv2, explicit brief/context and original
+failures remain. Next: exact final-head/tree/current remote gates, merge17 and
+verify its actual tree/parents before advancing the finite queue to issue7.
