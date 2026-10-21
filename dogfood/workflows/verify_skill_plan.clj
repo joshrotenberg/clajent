@@ -1,5 +1,5 @@
 (ns dogfood.verify-skill-plan
-  "Explicit data/reference checks; loading launches no work."
+  "Current seed/reference and archived-byte checks; passive on load."
   (:require [clajent.internal.toolkit :as t] [clajent.git :as git] [clojure.java.io :as io]
             [clojure.string :as str]))
 (defn check!
@@ -9,7 +9,8 @@
   (doseq [path ["dogfood/templates/attempt.edn" "dogfood/skills/clajent/task.edn"
                "dogfood/skills/versions/clajent/task/1.edn"
                "dogfood/skills/versions/clajent/task/2.edn"
-               "dogfood/skills/versions/clajent/task/3.edn"]]
+               "dogfood/skills/versions/clajent/task/3.edn"
+               "dogfood/skills/versions/clajent/task/4.edn" "dogfood/skills/clajent/run.edn"]]
     (check! (= 1 (count (t/read-values path)))))
   (doseq [skill-path ["dogfood/skills/clajent/task.edn"
                        "dogfood/skills/versions/clajent/task/3.edn"]
@@ -39,13 +40,20 @@
   (check! (= (slurp "dogfood/skills/versions/clajent/task/2.edn")
              (git/git (.getCanonicalPath (io/file ".")) "show"
                       "c09d2cc:dogfood/skills/clajent/task.edn")))
-  (check! (= (slurp "dogfood/skills/clajent/task.edn")
-             (slurp "dogfood/skills/versions/clajent/task/3.edn")))
+  (check! (= (slurp "dogfood/skills/versions/clajent/task/4.edn")
+             (git/git (.getCanonicalPath (io/file ".")) "show" "c1259d374de91abb3688c615a8eaec6c2a034574:dogfood/skills/clajent/task.edn")))
+  (check! (= (slurp "dogfood/skills/versions/clajent/git/3.edn")
+             (git/git (.getCanonicalPath (io/file ".")) "show"
+                      "c1259d374de91abb3688c615a8eaec6c2a034574:dogfood/skills/clajent/git.edn")))
   (doseq [path ["dogfood/workflows/integrate_pr.clj" "dogfood/workflows/agent_attempt.clj"]]
     (git/git (.getCanonicalPath (io/file ".")) "cat-file" "-e"
              (str "74ad17f6d343447ddc9e323cd3851f200fade542:" path)))
   (check! (not (str/includes? (slurp "dogfood/attempts/README.md")
                              "There are no real product attempts here yet")))
-  (check! (not (.exists (io/file "src/clajent/skills.clj"))))
+  (check! (.isFile (io/file "src/clajent/skills.clj")))
+  (require (quote clajent.skills))
+  (doseq [target (quote [clajent.run clajent.task clajent.git clajent.skills])]
+    ((requiring-resolve (quote clajent.skills/read-catalog))
+     (.getCanonicalPath (io/file "dogfood/skills")) target {}))
   (prn {:runtime (if (System/getProperty "babashka.version") :bb :jvm)
-        :task-skill-and-references :passed :skills-runtime :not-implemented}))
+        :task-skill-and-references :passed :skills-runtime :explicitly-validated}))

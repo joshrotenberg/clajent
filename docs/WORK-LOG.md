@@ -4821,3 +4821,101 @@ selected earlier versions are unchanged, no old approval admits altered source.
 Both-runtime evidence validation passes136attempt pins/23skill definitions/136
 contiguous journals. All46issue8attempts are settled and retained; raw files stay
 local/ignored. The accepted181-path protected tree still equals actual4682a64.
+
+
+PR20 merged as c1259d374de91abb3688c615a8eaec6c2a034574 at16:41:41Z;
+issue8 is verified CLOSED at16:41:42Z. Fresh fetch verifies parentsd9c5190/acaaba2
+and the entire merge tree equals that admitted head. All181 protected paths/blobs/
+modes equal actual tested4682a64; original apps remain absent and all three parked
+snapshot refs are unchanged. Independent042 approval, caller acceptance, final
+head admission and postmerge integration have separate retained receipts.
+
+All46issue8attempts remain, including failures/drafts/changes-requested reviews;
+raw prompts/results/native frames/transcripts stay local/ignored. Both-runtime
+checks passed800tests/14094assertions each, both examples; evidence validation
+passes136pins/23skills/136journals. Real039/040 proofs match the original selected
+native archive/record at1/64/128/1024MiB and diagnose prefix/corrupt-frame limits.
+Recallv5 and selected earlier v1–v4 remain unchanged. No hosted checks were reported.
+
+Main advanced to verifiedc1259d3, then seeded namespace-skills-runtime with only
+this postmerge witness/queue checkpoint. Next is #11, then #9; neither implementation
+started here. #10 remains the retention method. Heartbeat stays active for that
+finite queue; no extra work/service/frontend/framework was added. Original app/
+primary checkouts/runtime, malformed refs, paused/exhausted trial and unrelated
+older automations remain untouched. No accepted/unknown attempt was replayed.
+
+## October21 issue11 runtime started
+
+Fresh remote main remains c1259d3; clean owned namespace-skills-runtime contains
+only the prior postmerge checkpoint and no in-flight command/worker/candidate.
+Issue11 acceptance and prior042/041/038 lessons are selected. Pin the first
+runtime contract in SKILLS.md before implementation: standalone bounded strict
+read/validate, explicit catalog/ns/op selection and whole-skill budgeted rendering.
+The design/catalog mismatch is observed: saved operation keys are keywords, though
+the proposal says symbols. Preserve old versions and expose explicit warning-bearing
+legacy conversion; new run/task seeds use canonical symbols. No implicit loading,
+permission grants, var invocation, latest selection or provider-native adapter.
+Caller implements directly, retaining saved Clajent attempts and independent
+Claude review; no denied implementation replay/native workers/recursive work.
+
+Issue11 focused001 records the absent proposed API;002 passes8tests/70assertions,
+003passes11/81,004passes12/84 (a suspected parser portability gap was disproved),
+005passes13/87 each on BB/JVM. Strict scalar roundtrip/caller-print bindings,
+unknown nil revisions, source changes/ancestor links and budget/pin tests pass.
+Actual catalog exploration distinguishes keyword-keyed guides from already-symbol
+namespaced task keys. Taskv4/Gitv3 bytes are archived unchanged; taskv5 updates
+source/usage provenance, Gitv4 supplies missing empty invariant vectors, runv1
+records observed APIs. All eight current entries load with explicit legacy flags;
+older incomplete Git archives remain invalid under the strict schema, not edited.
+
+New saved consumer workflow uses public read/select/render with exact raw/canonical
+hashes and rendered-context pinning. An opt-in existing agent workflow now uses
+that runtime for future explicit review guidance; old manual workflows/copies
+remain unchanged. Next committed-source006BB/007JVM reuse proofs, full008 and
+independent009 precede admission. No worker/Due/provider has run in this slice yet.
+
+006BB/007JVM on1d12169 replace manual guidance operations with public skills
+read/select/render. Both agree on the entire sanitized receipt, selected runv1/
+taskv5 identity/canonical hashes and3238-character context SHA33638762..., exact/
+one-character-short whole-block budgets, eight explicit catalog entries and
+unchanged source/history. Caller tightens select to require prior canonicalization
+through read/validate, where legacy warnings are visible; no silent warning loss.
+008passes14tests/90assertions each. Fresh009/010 on committed final source precede
+full011/independent012. No model or Due work has run in issue11 yet.
+
+009BB/010JVM on finala5ec91b again agree on all runtime reuse receipt fields and
+3238-character context SHA33638762..., exact/short budgets, explicit catalog
+coverage and unchanged source/history. This repeated verified use grounds skillsv1;
+its source/usage provenance does not claim these prior attempts consumed that later
+guide. Independent review explicitly selects/runtime-renders it, replacing the
+manual-guidance bootstrap for that new attempt. Full011/independent012 are next.
+
+Full011 on committedef53360 passes814tests/14184assertions each in BB/JVM,
+zero failures/errors, plus both seed-reference/archived-byte helpers and both
+skills examples, through task/process! with runtime IDs, untruncated EOF/completed
+cleanup, unchanged protected source and exact terminal history. Taskv5/contextv2/
+procv4 and008/009 lessons are pinned;009/010 reuse proofs correspond to this tree.
+Independent012 explicitly runtime-renders skillsv1 for its own input. New PR stays
+draft until that independent result, caller acceptance and fresh source/remote gates.
+
+Independent012 approved the supplied actual tree, with four lows and no high/medium
+findings. Its real Claude request used public skills read/select/render with
+skillsv1, 3324 characters and SHAafbed4c2..., not manually rendered guidance. Caller
+verified the retained context/selection and committed a separate guidance-binding
+for canonical hash/operations without changing the originally executed workflow.
+Future agent manifests now include canonical pins as well as raw/rendered hashes.
+
+Supplemental013 closes the four lows through process-owned BB/JVM checks: exact/
+one-over10000nodes/262144characters/128collection/4096index bounds, conservative
+reader-token behavior, exact archivedGitv3 bytes/currentGit+skills seed validation,
+and actual012 guidance pin fields. All four commands pass, EOF/cleanup complete,
+protected source unchanged and terminal history exact. Docs clarify conservative
+preflight (including the permitted #{/#: syntax). No library source changed after
+full011; no additional model call or broad-test replay was needed for these
+metadata/helper refinements. All13issue11attempts and raw local inputs remain.
+
+Both-runtime evidence validation passes149attempt pins/27skill definitions/149
+contiguous journals. Caller accepted184protected paths with an explicit actual-test
+ef53360 path/blob/mode binding. Review approval, caller acceptance, fresh remote
+admission and integration remain separate receipts. PR21 is pending final remote/
+head/thread/check gates and merge; next bounded item is #9 after admission.

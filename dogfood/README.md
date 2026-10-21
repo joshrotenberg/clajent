@@ -10,8 +10,9 @@ This directory contains plans, versioned skill data and actual saved integration
 attempts under 015, 003, 004, 012 and 013. The [first eight history attempts](attempts/005/README.md)
 are integrated with their original evidence preserved in its original checkout
 and copied into this checkout as ignored raw data for validation. Loading
-these definitions starts no provider or scheduler. The skills runtime remains
-planned under #11; current selection/rendering are explicit bootstrap operations.
+these definitions starts no provider or scheduler. The explicit skills runtime is implemented under #11. New reuse attempts and
+opt-in model-review workflows use read/select/render receipts; older manual
+selection/rendering attempts remain unchanged as bootstrap evidence.
 
 ## Layout
 

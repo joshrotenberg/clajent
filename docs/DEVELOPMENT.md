@@ -22,8 +22,8 @@ and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
 The continuous-stack override is fulfilled. Issues #6/#7 merged through PRs #17/#18;
-the remaining library issues are #8, #11
-and #9 on the 45-minute checkpoint cadence, honoring dependencies. The user
+the remaining library issues are #11
+and #9 after #8 completion through PR #20 on the 45-minute checkpoint cadence, honoring dependencies. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
 
@@ -86,11 +86,25 @@ adds optional explicit zstd through clajent.proc and repairs the three retained
 findings. Actual039/040 codec/native proofs, full041 (800tests/14094assertions each
 BB/JVM, both examples) and independent042 approval bind all181 protected paths to
 tested4682a64. Accepted classification/encoding/native-resource limits remain in
-RECALL.md; no universal native-layout or resumability guarantee is made. Fresh
-remote admission/merge gates and the latest WORK-LOG checkpoint determine actual
-integration status. The remaining finite queue after #8 is #11 then #9.
+RECALL.md; no universal native-layout or resumability guarantee is made. PR#20
+merged as c1259d3 after exact-head admission; #8 is closed. Fresh postmerge gates
+confirmed expected parents, whole-tree identity and unchanged parked app refs.
+The integration-followup.edn witness records this separately from the first plain
+slice. Main advanced to that verified merge and seeded namespace-skills-runtime
+with only this docs/receipt checkpoint. The remaining finite queue is #11 then #9;
+neither implementation has started.
 
 Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or
 reset/replay of the original exhausted document trial. Host permissions still
 apply. Keep raw prompts, state and native transcripts local and ignored.
+
+Issue #11 is in PR #21 with full011 on ef53360 passing814tests/14184assertions each
+BB/JVM, seed checks and examples. Actual009/010 runtime-guidance reuse proofs agree
+on3238characters/hash; independent012's real Claude review consumed skillsv1 via
+public read/select/render at3324characters. It approved the source with four lows,
+closed by supplemental013 helper/boundary checks and documentation. Caller accepted
+all184 protected paths; fresh exact-head admission/merge remain pending. All13
+attempts/lessons and raw local evidence are retained, including the pre-API failure;
+canonical guidance binding is separate from raw-byte/rendered hashes. Existing
+selected versions and original app/runtime/document-trial evidence remain intact.

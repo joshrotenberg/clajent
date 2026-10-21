@@ -75,6 +75,7 @@
                :scope scope :previous-attempts (:previous-attempts config)
                :skill-path (or skill-path "dogfood/skills/clajent/git.edn") :allowed-writes []
                :history-root (str directory "/raw/history")}
+        input (merge input (select-keys config [:guidance-renderer :guidance-max-chars]))
         input (cond-> input selection (assoc :brief-selection selection))]
     (assert (not (.exists (io/file output))))
     (dogfood.integrate-pr/save! output input)
