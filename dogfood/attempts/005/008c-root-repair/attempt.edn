@@ -1,0 +1,129 @@
+{:executions
+ [{:cost-usd nil,
+   :task-path ["005-008c-root-repair"],
+   :duration-ms 148005,
+   :usage
+   {:input-tokens 656570,
+    :output-tokens 6292,
+    :cached-input-tokens 605312,
+    :cache-write-input-tokens 0,
+    :reasoning-output-tokens 1747},
+   :status :completed,
+   :kind :agent,
+   :observed {:model nil, :effort nil},
+   :result-ref "raw/provider.edn",
+   :binary-identity
+   {:command "codex", :version-exit 0, :version "codex-cli 0.163.0"},
+   :requested-options
+   {:sandbox "workspace-write",
+    :approval-policy "never",
+    :disabled-features ["multi_agent"]},
+   :requested {},
+   :provider :codex,
+   :run-id "55f44d39-dea3-48e9-9f49-3d0d638ed1f7",
+   :session
+   {:provider :codex, :id "01a15cbc-ffe9-7a20-87f1-a7660f212c6f"}}],
+ :format :clajent.attempt/v1,
+ :issue 5,
+ :started-at "2026-10-21T04:34:12.387838Z",
+ :history
+ {:id "20cb28a2-f4a6-4b1b-bb59-e6cd92b960db",
+  :round-trip? true,
+  :record-sha256
+  "ba30b02b2a5f69f2088bef0200412b6267aaaf56da04a31963d1166348a44733"},
+ :curation
+ {:source-ref "raw/curation.clj",
+  :source-sha256
+  "69e7e6c256d57ddf9f2b203c060d6c3ec96ff1ff5cf551aac84fac344248c9e0"},
+ :phase :settled,
+ :outcome
+ {:host :completed,
+  :provider :completed,
+  :acceptance :superseded-by-review-repair,
+  :integration :not-merged},
+ :checks
+ [{:id "outer-d569b976-2a7b-484e-83c7-28cb92471558",
+   :revision "a4f80db2ed0decc847dd31f92504319a12a62eb6",
+   :candidate-files
+   {"dogfood/workflows/cross_process_history.clj"
+    "adf41aed04454b8c582dc7880f257d377173263b67f6c1620acbe714e72e1600",
+    "docs/HISTORY.md"
+    "7207addfb48cfedbf653f3b0bde6b38885b31f2a36f3195247809ea42011386e",
+    "examples/clajent/history_example.clj"
+    "2aa3b55e9e94ba28472087fb58969d5c14c2324ceeedabc34afa979b0c765dde",
+    "src/clajent/history.clj"
+    "8a198d05be12de2e21c697d12c70375d57131f76d55ba59334bcc20d9d24ccfb",
+    "dogfood/skills/clajent/history.edn"
+    "a3de120c0d466bee4e0955da15f0253e1b2004ffb183e1a042c25dee69bbd042",
+    "test/clajent/history_test.clj"
+    "c5fcb52cb60bd317e4cc5cf9293e02093f0026fd64bf7f480204f7fb9050e146",
+    "dogfood/workflows/query_saved_history.clj"
+    "4e1bbe0147a72c82fd537a0aba1a9fb8479c84f6a2bfe4819222051038344bf3",
+    "test/clajent/test_runner.clj"
+    "a794610f953b0f7cd6997e201601b15a0e1b7263f76507da18a67f0c31ef1d94",
+    "dogfood/workflows/probe_history_root.clj"
+    "693d6e3b82519b6d135b24fe84d13f478ca62d94bcf1b956c09e3f5e7079345e",
+    "dogfood/workflows/check_evidence.clj"
+    "8bb46968c3dcd988c9730c66ce7077725274e1951c21d1153362e09b6b1dd7d7"},
+   :unchanged? true,
+   :passed? true}],
+ :bootstrap-gaps
+ [:manual-edn-recording
+  :manual-skill-selection-rendering
+  :host-file-and-command-operations],
+ :library
+ {:revision "a4f80db2ed0decc847dd31f92504319a12a62eb6",
+  :dirty? true,
+  :patch-sha256
+  "5975440356db0b3f65a8920ddf716aaae601baf74a5a5a203e42391544cba145"},
+ :skills
+ [{:id :clajent.history/terminal-records,
+   :version 2,
+   :sha256
+   "b5b88d1b25ed05e0102e442fd2cb553b9c7814ac061262458be01a5fbda7a8c2",
+   :content-ref "raw/skill.edn",
+   :rendered-sha256
+   "7b92ee5cca2074eb0b74ae677e8bdbbfa5f0ec406fbb645c94a14579e952c4d2",
+   :rendered-ref "raw/skill-context.txt"}],
+ :id "005-008c-root-repair",
+ :runtime {:kind :bb, :version "1.13.226", :platform "Mac OS X"},
+ :intent
+ {:goal "Correct caller-supplied root normalization contract",
+  :scope
+  "Preserve exact store path and cursor identity; symlink-parent regression",
+  :workflow-path "workflow.clj",
+  :workflow-sha256
+  "eca115b3d0bf3c6db060eadccd73876a75280f7e3f0bba22f913c41795657160",
+  :inputs-path "raw/inputs.edn",
+  :inputs-sha256
+  "5ef04b110fadc7b47d1a7d39590b094a6e510e5fe4e235421025f5323fa68209"},
+ :lessons ["lessons.md"],
+ :target
+ {:revision "a4f80db2ed0decc847dd31f92504319a12a62eb6",
+  :dirty? true,
+  :patch-sha256
+  "5975440356db0b3f65a8920ddf716aaae601baf74a5a5a203e42391544cba145"},
+ :finished-at "2026-10-21T04:36:40.545225Z",
+ :candidate-files
+ [{:path "src/clajent/history.clj",
+   :sha256
+   "8a198d05be12de2e21c697d12c70375d57131f76d55ba59334bcc20d9d24ccfb"}
+  {:path "test/clajent/history_test.clj",
+   :sha256
+   "c5fcb52cb60bd317e4cc5cf9293e02093f0026fd64bf7f480204f7fb9050e146"}
+  {:path "docs/HISTORY.md",
+   :sha256
+   "7207addfb48cfedbf653f3b0bde6b38885b31f2a36f3195247809ea42011386e"}
+  {:path "examples/clajent/history_example.clj",
+   :sha256
+   "2aa3b55e9e94ba28472087fb58969d5c14c2324ceeedabc34afa979b0c765dde"}],
+ :previous-attempts ["005/008-query-implement" "005/008b-root-probe"],
+ :artifacts
+ {:raw "raw/",
+  :root "raw/root.edn",
+  :results "raw/provider.edn",
+  :journal
+  "raw/events/20cb28a2-f4a6-4b1b-bb59-e6cd92b960db/events.edn",
+  :candidate-files "raw/candidate-files.edn",
+  :observer-events "raw/observer-events.edn",
+  :observer-count 58}}

@@ -1,0 +1,41 @@
+{:format :clajent.attempt/v1,
+ :issue 5,
+ :started-at "2026-10-21T04:29:19.883818Z",
+ :history
+ {:id "76b3aee7-aed3-4a6d-a032-caae48c42c24", :round-trip? true},
+ :curation
+ {:source-ref "raw/curation.clj",
+  :source-sha256
+  "69e7e6c256d57ddf9f2b203c060d6c3ec96ff1ff5cf551aac84fac344248c9e0"},
+ :phase :settled,
+ :outcome
+ {:host :completed,
+  :provider :not-invoked,
+  :integration :not-merged,
+  :acceptance :finding-confirmed},
+ :checks
+ [{:host :completed,
+   :unchanged? true,
+   :observations
+   {:exact-read-equal? true,
+    :query-same-record? false,
+    :query-records 0},
+   :source-sha256
+   "1e2115f1deebcca910c7b965b459c247f3eaa947e480d6b20fc76f63644b87f4"}],
+ :skills
+ [{:id :clajent.history/terminal-records,
+   :version 2,
+   :sha256
+   "b5b88d1b25ed05e0102e442fd2cb553b9c7814ac061262458be01a5fbda7a8c2",
+   :content-ref "raw/skill.edn",
+   :selection :caller-read-guidance}],
+ :id "008b-root-probe",
+ :intent
+ {:goal "Verify that exact reads and queries address the same store",
+  :workflow-path "workflow.clj",
+  :workflow-sha256
+  "693d6e3b82519b6d135b24fe84d13f478ca62d94bcf1b956c09e3f5e7079345e"},
+ :lessons ["lessons.md"],
+ :finished-at "2026-10-21T04:29:19.916955Z",
+ :previous-attempts ["005/008-query-implement"],
+ :artifacts {:raw "raw/", :root "raw/root.edn"}}

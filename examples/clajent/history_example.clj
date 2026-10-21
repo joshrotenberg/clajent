@@ -3,14 +3,15 @@
   (:require [clajent.history :as history]
             [clajent.run :as run]
             [clajent.task :as task]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.pprint :as pprint])
   (:import [java.nio.file Files]
            [java.nio.file.attribute FileAttribute]))
 
 (defn demo
-  "Save/reread a synthetic agent result and an actual completed local workflow.
-  Returns their envelopes after removing this example's temporary store."
+  "Save/reread and page through synthetic agent and completed local workflow records.
+  Returns their envelopes and query pages after removing the temporary store."
   []
   (let [directory (.toFile (Files/createTempDirectory "clajent-history-example-"
                                                      (make-array FileAttribute 0)))
@@ -37,15 +38,31 @@
         (history/publish! store run-record)
         (let [reopened (history/store {:root root})
               saved-agent (history/read-record reopened (:id agent-record))
-              saved-run (history/read-record reopened (:id run-record))]
+              saved-run (history/read-record reopened (:id run-record))
+              first-page (history/query reopened {:limit 1})
+              cursor (edn/read-string (pr-str (:next-cursor first-page)))
+              ;; Reopen with the exact root string and byte limit bound by the cursor.
+              ;; An alias requires a fresh query; normalizing symlink/.. can change its location.
+              second-page (history/query (history/store reopened) {:limit 1 :cursor cursor})
+              agent-page (history/query reopened {:kind :agent :provider :codex
+                                                   :session (:session agent)})]
           (when-not (and (= agent-record saved-agent) (= run-record saved-run))
             (throw (ex-info "History round trip changed the fixture" {})))
-          {:agent saved-agent :workflow saved-run}))
+          (when-not (and cursor (= reopened (:store cursor)) (nil? (:next-cursor second-page))
+                         (= #{(:id saved-agent) (:id saved-run)}
+                            (set (map :id (concat (:items first-page) (:items second-page)))))
+                         (= [(:id saved-agent)] (mapv :id (:items agent-page))))
+            (throw (ex-info "History pagination changed the fixture" {})))
+          {:agent saved-agent :workflow saved-run :pages [first-page second-page]
+           :agent-query agent-page}))
       (finally
         (doseq [file (reverse (file-seq directory))] (Files/delete (.toPath file)))))))
 
 (defn -main [& _]
-  (let [{:keys [agent workflow]} (demo)]
+  (let [{:keys [agent workflow pages agent-query]} (demo)]
     (pprint/pprint {:agent (select-keys agent [:id :kind :status])
                     :workflow (select-keys workflow [:id :kind :status])
+                    :query-pages (mapv :items pages)
+                    :query-scanned (mapv :scanned pages)
+                    :filtered-agent-count (count (:items agent-query))
                     :results-preserved? true :temporary-store-removed? true})))

@@ -1,0 +1,1 @@
+{:goal "Finish #5 with bounded deterministic terminal history queries", :scope "Query API, temporary-directory regressions, contract and synthetic example", :provider :codex, :allowed-writes ["src/clajent/history.clj" "test/clajent/history_test.clj" "docs/HISTORY.md" "examples/clajent/history_example.clj"]}

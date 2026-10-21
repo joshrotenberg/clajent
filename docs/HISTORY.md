@@ -98,7 +98,10 @@ UUID and instant data remain supported. Reads revalidate the format, source,
 terminal status, envelope consistency and filename identity.
 
 `read-record` returns nil only when the exact path is missing (including a missing
-root). Non-regular final paths and symlinks, including dangling symlinks, fail
+root). Exact lookup follows the filesystem's own case rules, so a lowercase
+ID may resolve a differently cased entry on a case-insensitive filesystem;
+`query` detects and rejects noncanonical directory-entry spellings.
+Non-regular final paths and symlinks, including dangling symlinks, fail
 with `:kind :invalid-record-path`. Oversized reads/writes fail with
 `:kind :record-too-large`; unsupported history/workflow versions fail with
 `:kind :unsupported-format`. Invalid inputs/schema raise validation errors;
@@ -110,14 +113,147 @@ fsync/power-loss durability, hostile multi-user filesystem protection, or a
 transaction across several records. External edits/removals remain possible;
 an I/O failure requires inspection rather than an automatic retry. A process
 crash can leave temporary names; ordinary API completion cleans them up.
-History listing, filtering, aggregation, retention, replay, scheduler restoration
-and execution recovery are outside this slice.
+Aggregation, retention, replay, scheduler restoration and execution recovery are
+outside this slice.
+
+A temporary-file cleanup failure may occur after the final hard link has already
+been published, or may mask an earlier publication error. On any such I/O error,
+inspect the exact ID with read-record before deciding on a new attempt; never
+infer absence or blindly replay. Temporary files use JDK defaults and the final hard link inherits their
+permissions. The retained macOS probe observed owner read/write only (0600);
+permissions are not a portable sharing contract. Callers own filesystem access policy. Deeply nested values can
+be expensive to validate and may raise StackOverflowError; record byte limits do
+not establish a nesting-depth or validation-time bound.
+
+## Bounded queries
+
+`query` returns an eager plain map with summaries, a continuation cursor or nil,
+and actual scan counts. Full payloads remain available through `read-record`.
+
+```clojure
+(history/query store) ; defaults, no filters
+(def options {:kind :agent :provider :codex :status :completed
+              :session {:provider :codex :id "native-session-id"}
+              :since "2026-10-20T00:00:00Z" :until "2026-10-21T00:00:00Z"
+              :limit 10 :max-entries 1000 :max-scan-bytes 16777216})
+(def page (history/query store options))
+;; {:items [{:id "..." :kind :agent :status :completed :recorded-at "..."
+;;           :provider :codex :session {:provider :codex :id "native-session-id"}}]
+;;  :next-cursor cursor-or-nil
+;;  :scanned {:entries 42 :records 40 :bytes 120000}}
+(when-let [cursor (:next-cursor page)]
+  (history/query store (assoc options :cursor cursor :limit 20)))
+```
+
+Workflow summaries have exactly `:id`, `:kind`, `:status`, `:recorded-at`.
+Agent summaries additionally have `:provider` and `:session`; session is nil when
+absent, otherwise exactly `{:provider p :id native-id}`. Result bodies and other
+session fields are excluded. Stored `:recorded-at` spelling is preserved.
+
+Options are closed; unknown keys, supplied nils, runtime objects and executable
+metadata are invalid. All options and cursor fields are validated before any
+filesystem access. The only supported options are:
+
+| Option | Default | Valid values |
+| --- | --- | --- |
+| `:limit` | 20 | Integer 1..100 |
+| `:max-entries` | 1,000 | Integer 1..10,000 |
+| `:max-scan-bytes` | 16,777,216 | Integer 1..67,108,864 |
+| `:kind` | No condition | `:agent`, `:workflow` |
+| `:status` | No condition | `:completed`, `:failed`, `:cancelled`, `:timed-out` |
+| `:provider` | No condition | `:claude`, `:codex` |
+| `:session` | No condition | Exact map `{:provider :claude\|:codex :id nonblank-string}` |
+| `:since`, `:until` | No condition | Inclusive UTC instant strings ending in `Z` |
+| `:cursor` | Start of results | Cursor returned by `query` |
+
+Filters AND together. Provider/session filters match agent records only, with
+exact provider/native ID equality. Contradictory valid filters yield no matches.
+When both times are supplied, `:since` must be no later than `:until`.
+
+Ordering is recorded-at **instant descending**, then canonical UUID **ascending**,
+including ID ties between different fractional spellings of the same instant.
+Each cursor is plain EDN and may be EDN-roundtripped:
+
+```clojure
+{:format :clajent.history.cursor/v1
+ :store {:root "/absolute/caller-owned/link/../history" :max-record-bytes 1048576}
+ :filters {:kind :agent :since "2026-10-20T00:00:00Z"}
+ :after {:recorded-at "2026-10-20T17:00:00Z"
+         :id "12345678-1234-1234-1234-123456789abc"}}
+```
+
+Cursor fields are closed and required. Cursor times and time filters must use
+canonical `java.time.Instant` UTC spelling; request time filters are canonicalized
+automatically. Store identity is the exact validated configuration: the original
+`:root` string and the configured `:max-record-bytes`. Query enumerates using that
+same root as publication and `read-record`. A different root string requires a
+fresh query, even if it is an alias for the same directory. No implicit lexical
+normalization, canonicalization or realpath resolution occurs: `symlink/../history`
+can address a different directory from its lexically normalized path. Input and
+cursor validation neither read the filesystem nor create directories.
+The cursor must match the store configuration and the request's filters. Limit
+and scan budgets may change between pages. Invalid or mismatched cursors raise
+`:invalid-input`; unsupported cursor
+formats raise `:unsupported-format`. Cursors have no checksum or security claim.
+
+A next cursor exists **only when another matching item exists**, and continues
+strictly after the timestamp-descending/ID-ascending anchor. Every page performs
+a fresh full scan. New records ahead of the anchor are excluded from later pages;
+records published behind it may appear. External edits and removals can change
+later pages. There is no snapshot isolation or cross-page transaction.
+
+Queries use a closable DirectoryStream over direct root entries, never recurse,
+and count every name, including unrelated files, directories and temporary names.
+At most `max-entries + 1` entries are observed to detect overflow. Only after
+enumeration finishes within budget, full UUID filenames are checked
+case-insensitively, including extension case. Any spelling other than exact
+lowercase `<UUID>.edn` throws `ExceptionInfo` with `:kind :invalid-record-name`,
+`:id` containing the lowercase UUID and `:name` containing the actual enumerated
+filename. Name checks precede all record reads and use lowercase UUID order,
+then actual filename order to break ties. This makes error selection deterministic
+even with several invalid names. Entry-budget overflow takes precedence over
+name errors; name errors take precedence over record-read and byte-budget errors.
+No names are renamed or deduplicated. Unrelated names are ignored after being
+counted. Canonical candidates are read in UUID order, so directory iteration
+order cannot change byte-budget or record-error order. Each is read and strictly
+validated even when filters or the cursor would exclude it. A complete scan is
+required even with `:limit 1` or no matches; there is no partial-scan cursor.
+
+Aggregate actual UTF-8 source bytes are bounded by `:max-scan-bytes`, with at most
+one lookahead byte. Allowed trailing whitespace/comments count toward that limit;
+reserialized size is irrelevant. Reads also retain `:max-record-bytes` checks and
+stay bounded if a file grows after stat. Entry/aggregate-byte overflow throws
+`:kind :query-budget-exceeded` with `:budget :entries` or `:bytes`, never a partial
+page. Per-record overflow remains `:record-too-large` (including when both byte
+limits coincide). Any corrupt, unsupported, symlink or nonregular canonical path
+fails explicitly with its `:id`, retaining the underlying cause and classification
+(`:cause-class` identifies its underlying class). This wrapping also covers
+`StackOverflowError`, including failures from deeply nested EDN; it does not
+catch other JVM errors such as `OutOfMemoryError` or `ThreadDeath`. Publication
+and exact-read error handling are unchanged. A candidate disappearing after
+enumeration also fails explicitly; it is not silently omitted.
+
+A root whose directory cannot be opened because of `NoSuchFileException` returns
+`{:items [] :next-cursor nil :scanned {:entries 0 :records 0 :bytes 0}}` without
+creating it. This includes absent roots, absent ancestors and dangling symlinks
+in either the final root component or an ancestor, consistent with `read-record`
+returning nil through these roots. No extra normalization or path resolution is
+performed. Not-directory, access and other I/O failures remain errors.
+Successful counts report all observed direct entries, successfully
+read canonical records, and their actual source bytes.
+
+This small implementation trades repeated bounded full scans and in-memory
+summary sorting for having no index, daemon or newest-first filesystem assumption.
+Budgets bound library enumeration, consumed bytes and retained data, not wall-clock
+filesystem latency. Large stores require explicit budgets within the caps or a
+separate future storage design.
 
 ## Runnable local example
 
 The example uses a synthetic agent result, an actual completed workflow with
 named tasks, and a temporary explicit store. It saves and rereads both results,
-reopens the store independently, and removes its temporary directory afterward.
+reopens the store independently, queries filtered summaries and two cursor pages,
+and removes its temporary directory afterward.
 No provider or network call occurs. Its namespace is `clajent.history-example`,
 with a distinct source path so it cannot shadow the library on either classpath.
 
@@ -132,16 +268,3 @@ Focused checks can be run without changing or invoking the broad test runner:
 bb -e '(require (quote clajent.history-test)) (let [r (clojure.test/run-tests (quote clajent.history-test))] (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))'
 clojure -Srepro -Sdeps '{:paths ["src" "test" "examples"]}' -M -e '(require (quote clajent.history-test)) (let [r (clojure.test/run-tests (quote clajent.history-test))] (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))'
 ```
-
-October 21 combined-main verification: BB 1.13.226 and JVM Clojure 1.12.5 each
-passed **694 tests / 13,306 assertions**, zero failures/errors. Both history
-examples passed. Receipts: dogfood/attempts/013/002-verification. No hosted checks.
-
-A temporary-file cleanup failure may occur after the final hard link has already
-been published, or may mask an earlier publication error. On any such I/O error,
-inspect the exact ID with read-record before deciding on a new attempt; never
-infer absence or blindly replay. Temporary files use JDK defaults and the final hard link inherits their
-permissions. The retained macOS probe observed owner read/write only (0600);
-permissions are not a portable sharing contract. Callers own filesystem access policy. Deeply nested values can
-be expensive to validate and may raise StackOverflowError; record byte limits do
-not establish a nesting-depth or validation-time bound.

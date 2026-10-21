@@ -1,16 +1,19 @@
 {:integration-checkout
  "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-mainline",
+ :existing-stack-pacing
+ :continuous-integration-request-fulfilled-after-pr14-merge,
  :format :clajent.issue-cadence/v1,
  :initial-driver
  {:checkout
   "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work",
   :revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"},
+ :integration-gate
+ {:pull-request 14,
+  :state :accepted-pending-merge,
+  :required-witness :fresh-github-merged-state,
+  :before-issue 6},
  :queue
- [{:kind :pull-request,
-   :number 13,
-   :scope "Immutable terminal history"}
-  {:kind :pull-request, :number 14, :scope "Bounded history queries"}
-  {:kind :issue, :number 6, :scope "Context records and briefs"}
+ [{:kind :issue, :number 6, :scope "Context records and briefs"}
   {:kind :issue, :number 7, :scope "Bounded process tools"}
   {:kind :issue, :number 8, :scope "Native recall/search"}
   {:kind :issue,
@@ -30,7 +33,10 @@
    :merge "74ad17f6d343447ddc9e323cd3851f200fade542"}
   {:kind :pull-request,
    :number 12,
-   :merge "8e9c47aabc2379e4f07d62d5dfc10674ede8671c"}],
+   :merge "8e9c47aabc2379e4f07d62d5dfc10674ede8671c"}
+  {:kind :pull-request,
+   :number 13,
+   :merge "1b726950979376e834308e4aaa4e24774e8e1992"}],
  :automation-id "clajent-45-minute-issue-cadence",
  :policy
  {:status-source :fresh-github-and-git-observations,
@@ -45,10 +51,11 @@
   :apps-out-of-main true,
   :carry-unfinished-forward true},
  :latest-review
- {:pull-request 12,
-  :verification "012/007-final-checks",
-  :acceptance "012/006-final-review",
-  :next-after-merge 13},
+ {:pull-request 14,
+  :tested-commit "cec1aa2c01b47743166cd249b14d0fa6e42e61df",
+  :verification "014/002-verification",
+  :acceptance "014/005-review",
+  :next-after-merge {:issue 6}},
  :minutes 45,
  :thread-id "01a15a0c-7cb2-7650-9a7c-25ab18707dfa",
  :dogfooding

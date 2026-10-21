@@ -142,6 +142,26 @@ evidence, separate from the older wrapper POC evidence above. There was no
 provider/model A/B comparison. See [attempts](../dogfood/attempts/005/README.md)
 and [HISTORY.md](HISTORY.md).
 
+Historical pre-integration query checks passed 688 tests / 13,400 assertions, then independent
+review found additional edge cases. The repaired bounded-query completion adds
+17 tests / 228 assertions over the first history slice; final full BB/JVM
+suites each passed **692 tests / 13,437 assertions**, zero failures/errors. Both
+examples and the independent publisher-process check passed. Caller-owned Clajent
+acceptance queried 28 actual saved agent/workflow records over ten pages and
+resumed an identical cursor page in fresh BB and JVM processes. Actual source-byte
+boundaries, all-entry bounds, nonmatching corruption and concurrent pagination
+were checked. Every page is a bounded full scan, without snapshot isolation.
+
+Three additional Codex implementation/repair turns and two read-only Claude reviews
+used the public task adapter. BB/JVM probes independently exposed and verified
+a correction to the caller's root-normalization requirement: exact path identity
+preserves symlink/`..` semantics shared with publication and lookup. Fourteen further
+attempts retain failed contracts/candidates, reviews, reproductions, repairs and
+validation. Additional findings covered nested EDN diagnostics, dangling roots
+and case-variant names; probes preserve their BB/JVM/filesystem distinctions.
+History skill v4 incorporates verified lessons while v1/v2/v3 remain unchanged. No new dependency,
+other-platform evidence, provider A/B ranking or main/runtime integration is claimed.
+
 Pre-history workflow-slice evidence, October 21: Babashka 1.13.226 and JVM Clojure
 1.12.5 each passed 678 tests / 13,122 assertions, zero failures/errors, after
 review-driven journal/cancellation repairs. Both workflow examples passed.
@@ -150,3 +170,8 @@ Receipts: `dogfood/attempts/004/006-fixed-verification/`. No hosted checks repor
 October 21 combined-main verification: BB 1.13.226 and JVM Clojure 1.12.5 each
 passed **694 tests / 13,306 assertions**, zero failures/errors. Both history
 examples passed. Receipts: dogfood/attempts/013/002-verification. No hosted checks.
+
+October 21 full-stack combined candidate: BB 1.13.226 and JVM Clojure 1.12.5 each
+passed 711 tests / 13,534 assertions, zero failures/errors; both examples passed.
+Current-source real-record reuse and BB/JVM cursor readers passed under 014/004.
+No hosted checks reported.

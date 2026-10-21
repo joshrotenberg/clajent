@@ -51,10 +51,17 @@ caller-selected absolute root; publication never overwrites an existing ID.
 (history/publish! store record)
 (history/read-record store (:id record))
 ;; Use history/run-record for a collected clajent.run result.
+(def page (history/query store {:provider :codex :limit 10}))
+(:items page) ; summaries, newest recording first
+(when-let [cursor (:next-cursor page)]
+  (history/query store {:provider :codex :limit 10 :cursor cursor}))
 ```
 
 Reads are bounded and validate exact identity and terminal status. Results retain
 their native data; saving does not establish acceptance or restart execution.
+Queries support kind, status, provider, native session and inclusive recording-time
+filters. Each page performs a full scan within explicit entry and aggregate byte
+budgets; exceeding a budget or encountering a malformed candidate fails the query.
 See [HISTORY.md](docs/HISTORY.md). Try `bb -m clajent.history-example` for a
 synthetic local round trip. The [dogfooding attempts](dogfood/attempts/005/README.md)
 record how this slice was built using Clajent itself.

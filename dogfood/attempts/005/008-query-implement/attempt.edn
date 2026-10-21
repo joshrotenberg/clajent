@@ -1,0 +1,106 @@
+{:executions
+ [{:cost-usd nil,
+   :task-path ["005-008-query-implement"],
+   :duration-ms 498182,
+   :usage
+   {:input-tokens 1488929,
+    :output-tokens 22361,
+    :cached-input-tokens 1438080,
+    :cache-write-input-tokens 0,
+    :reasoning-output-tokens 6434},
+   :status :completed,
+   :kind :agent,
+   :observed {:model nil, :effort nil},
+   :result-ref "raw/provider.edn",
+   :binary-identity
+   {:command "codex", :version-exit 0, :version "codex-cli 0.163.0"},
+   :requested-options
+   {:sandbox "workspace-write",
+    :approval-policy "never",
+    :disabled-features ["multi_agent"]},
+   :requested {},
+   :provider :codex,
+   :run-id "2fdb8ef5-6fe3-4fd9-98b6-cec3b3517cfd",
+   :session
+   {:provider :codex, :id "01a15cb5-2a76-7da2-ba2c-a5fa62a17d97"}}],
+ :format :clajent.attempt/v1,
+ :issue 5,
+ :started-at "2026-10-21T04:25:38.634315Z",
+ :history
+ {:id "3131d022-f709-43f6-b88b-89faf97f2a00",
+  :round-trip? true,
+  :record-sha256
+  "29d4c2943a85421c73c1f7d5cc62e77a53cf45468b7bad7bfc35fda077aab3d8"},
+ :curation
+ {:source-ref "raw/curation.clj",
+  :source-sha256
+  "69e7e6c256d57ddf9f2b203c060d6c3ec96ff1ff5cf551aac84fac344248c9e0"},
+ :phase :settled,
+ :outcome
+ {:host :completed,
+  :provider :completed,
+  :acceptance :superseded-by-contract-repair,
+  :integration :not-merged},
+ :checks [],
+ :bootstrap-gaps
+ [:manual-edn-recording
+  :manual-skill-selection-rendering
+  :host-file-and-command-operations],
+ :library
+ {:revision "a4f80db2ed0decc847dd31f92504319a12a62eb6",
+  :dirty? false,
+  :patch-sha256
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+ :skills
+ [{:id :clajent.history/terminal-records,
+   :version 2,
+   :sha256
+   "b5b88d1b25ed05e0102e442fd2cb553b9c7814ac061262458be01a5fbda7a8c2",
+   :content-ref "raw/skill.edn",
+   :rendered-sha256
+   "7b92ee5cca2074eb0b74ae677e8bdbbfa5f0ec406fbb645c94a14579e952c4d2",
+   :rendered-ref "raw/skill-context.txt"}],
+ :id "005-008-query-implement",
+ :runtime {:kind :bb, :version "1.13.226", :platform "Mac OS X"},
+ :intent
+ {:goal
+  "Finish #5 with bounded deterministic terminal history queries",
+  :scope
+  "Query API, temporary-directory regressions, contract and synthetic example",
+  :workflow-path "workflow.clj",
+  :workflow-sha256
+  "eca115b3d0bf3c6db060eadccd73876a75280f7e3f0bba22f913c41795657160",
+  :inputs-path "raw/inputs.edn",
+  :inputs-sha256
+  "95308615a68921a844dcfa8f6950a805c5947a2afaef92814225f318e86a4fa8"},
+ :lessons ["lessons.md"],
+ :target
+ {:revision "a4f80db2ed0decc847dd31f92504319a12a62eb6",
+  :dirty? false,
+  :patch-sha256
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+ :finished-at "2026-10-21T04:33:56.968686Z",
+ :candidate-files
+ [{:path "src/clajent/history.clj",
+   :sha256
+   "076713fe35f34d4b43898ca8034aa62459db557cb04f0eed03337e0c29a95aee"}
+  {:path "test/clajent/history_test.clj",
+   :sha256
+   "067444c4e8c720c386df6f5855394c294b5d4fabc835e477ba8a82d35e5d240e"}
+  {:path "docs/HISTORY.md",
+   :sha256
+   "fd5ef9fc21c90fcc781eb2a1e8f8f5bf745ec0350fbac71b050b2800861cace3"}
+  {:path "examples/clajent/history_example.clj",
+   :sha256
+   "d2ad53ca0109aebba1ff46c05d50a634e0e919b660be680d61b58311108332f2"}],
+ :previous-attempts
+ ["005/005-repair-roundtrip" "005/007-final-review"],
+ :artifacts
+ {:raw "raw/",
+  :root "raw/root.edn",
+  :results "raw/provider.edn",
+  :journal
+  "raw/events/3131d022-f709-43f6-b88b-89faf97f2a00/events.edn",
+  :candidate-files "raw/candidate-files.edn",
+  :observer-events "raw/observer-events.edn",
+  :observer-count 86}}
