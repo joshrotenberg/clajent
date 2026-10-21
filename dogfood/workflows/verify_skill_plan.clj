@@ -7,11 +7,12 @@
   ([value message] (when-not value (throw (ex-info message {})))))
 (defn -main []
   (doseq [path ["dogfood/templates/attempt.edn" "dogfood/skills/clajent/task.edn"
-               "dogfood/skills/versions/clajent/task/1.edn"]]
+               "dogfood/skills/versions/clajent/task/1.edn"
+               "dogfood/skills/versions/clajent/task/2.edn"
+               "dogfood/skills/versions/clajent/task/3.edn"]]
     (check! (= 1 (count (t/read-values path)))))
   (doseq [skill-path ["dogfood/skills/clajent/task.edn"
-                       "dogfood/skills/versions/clajent/task/1.edn"
-                       "dogfood/skills/versions/clajent/task/2.edn"]
+                       "dogfood/skills/versions/clajent/task/3.edn"]
           :let [skill (first (t/read-values skill-path))]]
     (require (:namespace skill))
     (doseq [[operation facts] (:operations skill)]
@@ -35,6 +36,14 @@
   (check! (= (slurp "dogfood/skills/versions/clajent/task/1.edn")
              (git/git (.getCanonicalPath (io/file ".")) "show"
                       "a3ca6253b22b57af2fea08bde3380b8db58597f3:dogfood/skills/clajent/task.edn")))
+  (check! (= (slurp "dogfood/skills/versions/clajent/task/2.edn")
+             (git/git (.getCanonicalPath (io/file ".")) "show"
+                      "c09d2cc:dogfood/skills/clajent/task.edn")))
+  (check! (= (slurp "dogfood/skills/clajent/task.edn")
+             (slurp "dogfood/skills/versions/clajent/task/3.edn")))
+  (doseq [path ["dogfood/workflows/integrate_pr.clj" "dogfood/workflows/agent_attempt.clj"]]
+    (git/git (.getCanonicalPath (io/file ".")) "cat-file" "-e"
+             (str "74ad17f6d343447ddc9e323cd3851f200fade542:" path)))
   (check! (not (str/includes? (slurp "dogfood/attempts/README.md")
                              "There are no real product attempts here yet")))
   (check! (not (.exists (io/file "src/clajent/skills.clj"))))

@@ -91,3 +91,12 @@ stay visible rather than silently becoming authoritative instructions.
 Skills can be useful before the full skills namespace exists: explicitly read
 and select a versioned definition by path/content hash in each current attempt, record that manual
 rendering is a bootstrap gap, then repeat with `clajent.skills` once implemented.
+
+Provenance currently uses :proposed for guidance design and :observed for guidance
+grounded in actual API usage. :library-revision identifies the API source being
+described. :observed-usage-attempts identifies API use, without claiming that those
+turns selected or verified this guidance text; consult each attempt's :library for
+the actual execution checkout/revision. In task v3, the API is main 74ad17f while
+the observed workflow driver is clajent-agent-work 30903a2. :verified-attempts is
+reserved for selection and testing of the rendered guidance. These are proposed
+schema semantics for #11; no implemented validator or new status is implied.
