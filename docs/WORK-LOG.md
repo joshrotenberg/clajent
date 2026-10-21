@@ -4999,3 +4999,20 @@ APIs. Actual runtime/command IDs, untruncated EOF/completed cleanup, unchanged
 protected tree and exact terminal history are retained. Final013/014 restart
 proofs use this same source. Independent016 selects schedulev2 through the actual
 skills runtime; draft PR remains unaccepted until review and current remote gates.
+
+Independent016 requested changes: one medium availability finding plus eight lows.
+017reproduces1failure/3errors across31tests/186assertions each. Captured diagnostic
+data could block a whole checkpoint; checkpoint-only class/message summaries now
+bound text and explicitly omit data/mark loss, preserving full original results.
+Evidence projects consumed fields; new owned launch supersedes live recovery;
+tick shares structural order; pending nodes count before push. Input compatibility,
+latest-run-only lineage, native recurrence and unmeasured complexity claims are
+honestly bounded in docs and the per-finding disposition. No rejected review is
+accepted retroactively.018focused passes31tests/195assertions each.
+
+Schedulev3 preserves selectedv1/v2 unchanged.019BB/020JVM on22f4553 repeat actual
+owner exit with both completed and failed immutable history. Full failed history
+retains10001 exception data entries, while restored checkpoint/evidence safely
+summarizes them; paused/unknown/no-start/source/history/EOF/cleanup facts pass.
+These trials explicitly consume v3. Current full021 and revised independent022
+must pass before caller acceptance and fresh remote admission.
