@@ -1,54 +1,65 @@
-# One Clajent project
+# Library development and integration
 
-The primary checkout is the running `main` revision. The library session owns
-its library worktree; the dashboard session owns its dashboard worktree. Use
-explicit working directories because a Codex chat's displayed cwd may still
-point at the primary checkout. Existing ignored evidence stays where it was.
+Main is the portable library. Apps are preserved on `apps-paused` and excluded
+from main; [PARKED-APPS.md](PARKED-APPS.md) records the return path. Existing app
+checkouts, ignored evidence and any running server remain untouched by library
+integration. Do not interpret a remote main update as an app deployment.
 
-## Provider-call authorization
+Use the clean owned checkout
+`/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-mainline`.
+The old shared repository under Documents contains malformed duplicate refs that
+prevent fetching. It and the history trial checkout remain evidence; repairing
+or deleting their refs is not a prerequisite for this work.
 
-On October 14, 2026, Josh authorized all Claude and Codex calls for this work.
-This includes task-related development/review and Clajent product trials. Do not
-ask again solely for provider-call authorization. Keep each task bounded, use
-Due for delegated development and public Clajent APIs for product execution,
-and retain failed or unknown effects before deciding follow-up work. Host
-permissions still apply. This does not reset the original exhausted document
-trial, accept a candidate, or authorize unrelated publication or deployment.
+## Cadence and queue
+
+The `clajent-45-minute-issue-cadence` heartbeat recorded in ISSUE-CADENCE.edn
+runs every 45 minutes. Treat that as a target
+work/checkpoint window, not a deadline. Reconcile in-flight work before starting
+another mutation; continue an oversized issue in another interval. The durable
+queue is [ISSUE-CADENCE.edn](ISSUE-CADENCE.edn); resolve current state from GitHub
+and actual refs rather than replaying a cached plan.
+
+First park apps through issue #15. Then review/reconcile/verify/merge existing
+PRs in order **#3, #4, #12, #13, #14**. Later library issues are #6, #7, #8, #11
+and #9, honoring dependencies. The user authorized merging owned PRs after review
+and checks; routine milestones do not require asking again.
+
+For each PR, fetch current main, inspect the exact diff/review findings, reconcile
+conflicts, run meaningful checks for the combined candidate, and bind acceptance
+to actual source hashes. Retarget stacked PRs only after dependencies land. Merge
+with a merge commit, never force-push/rewrite history, and ensure older branches
+do not restore apps, dashboard aliases or outdated current-direction guidance.
 
 ## Checks
 
-From a worktree root:
-
 ```sh
-bb test                       # portable library, Babashka
-clojure -Srepro -M:test        # portable library, JVM
-bb dashboard:test             # app deterministic fixtures
-bb dashboard:build            # paired Electric client/server build
-CLAJENT_PORT=4315 bb dashboard:serve  # optional isolated smoke server
+bb test
+clojure -Srepro -M:test
 ```
 
-Use isolated local state for a candidate server. A copied persisted schedule can
-start work when the server starts; check that it is paused before serving.
-The current migrated document trial is paused, exhausted, and retained as evidence.
-Build/test namespaces do not start providers. Root library tests use synthetic CLIs.
+Root tests use synthetic native CLIs; they do not launch real providers. Run
+relevant examples and narrower checks when their contracts change. Tests from
+an earlier revision do not verify a changed candidate. Repeat broad suites only
+for new changes, failures or unresolved combined-code concerns.
 
-## Integrate and restart
+## Product dogfooding and provider calls
 
-1. Finish a bounded change in the assigned worktree. Inspect actual changed paths,
-   run relevant checks, obtain independent review through Due, and commit the
-   reviewed candidate. Push to the private branch at verified checkpoints.
-2. Coordinate with the primary owner. Ensure the target is clean, inspect the
-   candidate/base revisions, and merge the completed milestone with `--no-ff`.
-   If another milestone advanced main, verify the combined result before serving.
-3. At an idle boundary, preserve state/evidence and stop the owned server. Build
-   on main, then `bb dashboard:serve`. Observe the page and retained state before
-   declaring the new revision running. Keep the previous revision available for
-   recovery. Do not reload lifecycle namespaces under active provider handles.
+Josh's October 14 authorization covers task-related Claude/Codex calls and
+reviews; October 20 direction explicitly requests saved Clajent workflows to
+build the toolkit. Do not ask again solely for provider-call authorization.
+Use ordinary public run/task/agent functions for these product trials, select
+prior evidence and namespace skills explicitly, and keep every failed/partial
+attempt. Obtain an independent other-provider review when available. The caller
+checks actual effects; provider success does not establish acceptance.
 
-No automated self-upgrade or restart service is needed initially. The first live
-`#/code` task produced a four-file duration-display candidate: Codex wrote it,
-caller-run tests/build passed, and Claude reviewed the exact candidate. Main was
-returned to disabled mode with the ready result retained. Explicit candidate
-acceptance and later integration are still pending. See
-`apps/dashboard/CODE-WORK.md` and `apps/dashboard/plans/self-development.edn`.
-The main runtime may lag the development branch until its next coordinated merge.
+Until the toolkit stack lands, a workflow may explicitly load the verified
+library at `clajent-agent-work` commit `30903a2` while operating on the clean
+target checkout. Record that source root/revision instead of implying the new
+APIs already exist on main. File/command/manifest helpers and skill rendering
+remain explicit bootstrap gaps until library APIs replace them.
+
+Follow the Due caller policy for delegated work outside the explicit product
+scope. No recursive workers, credential repair, automatic mutation retry or
+reset/replay of the original exhausted document trial. Host permissions still
+apply. Keep raw prompts, state and native transcripts local and ignored.

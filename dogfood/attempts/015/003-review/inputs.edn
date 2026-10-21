@@ -1,0 +1,1 @@
+{:goal "Independently review app preservation, removal and the issue cadence", :scope "Read-only supplied-source review; no executed checks", :provider :claude, :allowed-writes []}
