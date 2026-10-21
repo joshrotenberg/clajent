@@ -283,7 +283,8 @@
                           (false? (get-in result [:process :alive?])))
             _ (when-not cleanup? (swap! state assoc :decompression-blocked? true))
             success? (and cleanup? (= :completed (:status result)) (= 0 (get-in result [:process :exit-code]))
-                          (true? (:eof? out)) (nil? (:read-error out)))
+                          (true? (:eof? out)) (nil? (:read-error out))
+                          (string? (:text out)) (boolean? (:decode-loss? out)))
             _ (swap! session assoc :decompression
                      (assoc (select-keys result [:status :error :execution-error :process :cleanup :duration-ms])
                             :input-bytes-admitted input :stdout (dissoc out :text) :stderr (:stderr result)))
@@ -295,10 +296,11 @@
                 (note! state (if (< expanded (:max-expanded-file-bytes opts)) :expanded-scan-byte-budget :expanded-file-byte-budget) source true))
             _ (when (get-in result [:stderr :truncated?]) (note! state :decompression-stderr-truncated source false))
             encoding? (and (string? (:text out)) (false? (:decode-loss? out)))
-            _ (when-not encoding? (note! state :decompression-encoding-error source true))
+            _ (when (and (string? (:text out)) (true? (:decode-loss? out)))
+                (note! state :decompression-encoding-error source true))
             bytes (when encoding? (.getBytes ^String (:text out) StandardCharsets/UTF_8))
             capture? (and bytes retained-known? (= (alength ^bytes bytes) retained))
-            _ (when (and encoding? (not capture?)) (note! state :decompression-capture-error source true))]
+            _ (when (and encoding? retained-known? (not capture?)) (note! state :decompression-capture-error source true))]
         {:bytes (if capture? bytes (byte-array 0))
          :clipped? (or (not success?) (not seen-known?) (true? (:truncated? out)) (not capture?))}))))
 (defn- observe-record! [source location m state session items root-content?]

@@ -4786,3 +4786,13 @@ zero failures/errors, plus both examples through saved task/process! commands,
 with unchanged protected tree, untruncated EOF/completed cleanup, runtime IDs and
 exact terminal history. Recallv5/procv4/contextv2 and030b/033 lessons are pinned.
 Independent036 on this actual tree is next; no earlier green/review admits it.
+
+036 independently approved035 and left four lows. Caller bounded final polish:
+037 reproduced only two diagnostic-set failures in48tests/236assertions each;
+noisy stderr, dash-leading filename and classification-order probes already passed.
+038 passes48/236each after separating absent capture from observed encoding/length
+errors and preventing absent capture native success. RECALL.md explicitly records
+first-marker-before-supported-root and later-unmarked-child attribution limits;
+no claim that all mixed layouts are split/recognized. Skillv5 is unchanged and
+selected with036/033 lessons. Final039/040 codec proofs, full041 and independent042
+must bind this changed source before merging PR20. No earlier green admits it.

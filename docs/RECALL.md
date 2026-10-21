@@ -51,6 +51,11 @@ non-sidechain user/assistant record has yielded supported root content, a later
 inline child marker cannot rewrite that root identity or hide it. Such records
 are skipped with incomplete `:mixed-sidechain-records` diagnostics. This does
 not split a mixed archive into independently resumable conversations.
+Classification follows the first child marker seen before supported root content.
+An earlier unknown-only root message does not confirm root classification; later
+unmarked records in an already refined child remain attributed to that file's
+child. Absence of a marker is not proof of a separate root. These ordering limits
+are tested and do not identify every mixed native layout.
 Codex session metadata can report `source.subagent.thread_spawn.parent_thread_id`.
 Observed relationships and timestamps remain data with their source basis; absent
 ones stay absent. A changing observed parent produces `:lineage-conflict` and
@@ -179,6 +184,8 @@ stop (100ms), force wait (500ms) and drain/close wait (500ms) are separate budge
 Session observations include bounded `:decompression` process, cleanup, stdout
 facts and stderr. Missing/unlaunchable tools produce `:decompressor-unavailable`;
 deadlines, nonzero exits and uncertain cleanup produce incomplete diagnostics.
+Absent stdout capture does not imply observed encoding loss or a byte-length
+mismatch: failure/unknown-accounting evidence remains distinct from those errors.
 Any uncertain cleanup/liveness blocks further decompression in that operation
 (`:decompression-blocked?`); there is no automatic retry or PID-based repair.
 A failed decoder may leave usable complete JSONL lines, which remain partial

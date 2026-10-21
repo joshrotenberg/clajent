@@ -59,7 +59,7 @@
       (fn [root]
         (let [tool (decoder! root)
               records (if (= provider :claude) [(fixture/claude "a" "parser λ 🦀 tests")] (fixture/codex "a"))
-              file (compressed! root "archive with space.jsonl.zst" {:text (fixture/jsonl records)})
+              file (compressed! root "-archive with space.jsonl.zst" {:text (fixture/jsonl records)})
               original (slurp file)
               config (archive provider file)
               found (recall/find-session config {:provider provider :id "a"} (opts tool))
@@ -124,13 +124,16 @@
             bad (compressed! root "bad.jsonl.zst" {:text good :exit 3 :stderr_repeat 2000})
             sleepy (compressed! root "sleep.jsonl.zst" {:text good :sleep 5})
             failed (recall/search (archive :claude bad) "known" (opts tool))
+            failed-sessions (recall/sessions (archive :claude bad) (opts tool))
             timed (recall/sessions (archive :claude sleepy) (opts (assoc tool :deadline-ms 50)))]
         (is (= 1 (count (:items failed))))
         (is (false? (:complete? failed)))
         (is (= 1 (get-in failed [:diagnostic-counts :decompression-failed])))
         (is (false? (:complete? timed)))
         (is (= 1 (get-in timed [:diagnostic-counts :decompression-deadline])))
-        (is (<= (count (get-in timed [:items 0 :decompression :stderr :text])) 8192))))))
+        (is (= 8192 (get-in failed-sessions [:items 0 :decompression :stderr :bytes-retained])))
+        (is (true? (get-in failed-sessions [:items 0 :decompression :stderr :truncated?])))
+        (is (= 1 (get-in failed [:diagnostic-counts :decompression-stderr-truncated])))))))
 
 (deftest invalid-decoder-utf8-is-visible-and-never-reencoded-as-original-data
   (with-directory
@@ -255,7 +258,7 @@
         (is (= 1 @calls))
         (is (= 100 (get-in result [:scanned :expanded-bytes])))
         (is (get-in result [:scanned :expanded-accounting-unknown?]))
-        (is (= 1 (get-in result [:diagnostic-counts :decompression-accounting-unknown])))
+        (is (= {:decompression-accounting-unknown 1 :expanded-scan-byte-budget 1} (:diagnostic-counts result)))
         (is (false? (:complete? result)))))))
 
 (deftest thrown-process-call-blocks-later-decompression-and-keeps-reservation
@@ -271,6 +274,8 @@
         (is (= 100 (get-in result [:scanned :expanded-bytes])))
         (is (get-in result [:scanned :decompression-blocked?]))
         (is (= 1 (get-in result [:diagnostic-counts :decompression-cleanup-blocked])))
+        (is (= {:decompression-accounting-unknown 1 :decompression-failed 1
+                :decompression-cleanup-blocked 1} (:diagnostic-counts result)))
         (is (false? (:complete? result)))))))
 
 (deftest memory-limits-use-explicit-nondefault-units-and-reject-unsupported-maximum
@@ -307,3 +312,22 @@
         (is (empty? (:items result)))
         (is (empty? (:diagnostic-counts result)))
         (is (:complete? result))))))
+
+(deftest native-marker-refinement-order-is-an-explicit-file-classification-limit
+  (doseq [prefix [[{"type" "user" "sessionId" "parent" "message" {"content" [{"type" "image"}]}}] []]]
+    (with-directory
+      (fn [root]
+        (let [file (fixture/put! root "ordered.jsonl"
+                     (concat prefix [(assoc (fixture/claude "parent" "child work") "agentId" "child" "isSidechain" true)
+                                     (fixture/claude "parent" "later unmarked work")]))
+              config (archive :claude file) listed (recall/sessions config)
+              included (recall/sessions config {:include-subagents true})
+              child (first (:items included))
+              window (recall/transcript config (recall/session-ref child))]
+          (is (empty? (:items listed)))
+          (is (= "child" (:id child)))
+          (is (= {:id "parent" :basis :native-session-id} (:parent child)))
+          (is (= ["child work" "later unmarked work"] (mapv :text (:items window))))
+          (is (nil? (get-in included [:diagnostic-counts :mixed-sidechain-records])))
+          (is (= (when (seq prefix) 1) (get-in included [:diagnostic-counts :unknown-record])))
+          (is (:complete? included)))))))
