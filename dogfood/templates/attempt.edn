@@ -1,0 +1,24 @@
+{:format :clajent.attempt/v1
+ :id nil
+ :issue nil
+ :previous-attempts []
+ :phase :prepared
+ :started-at nil
+ :finished-at nil
+ :intent {:goal nil
+          :workflow-path "workflow.clj"
+          :workflow-sha256 nil
+          :inputs-path "raw/inputs.edn"
+          :inputs-sha256 nil}
+ :target {:repository nil :base-commit nil :candidate-commit nil
+          :dirty? nil :patch-sha256 nil}
+ :library {:revision nil :dirty? nil :patch-sha256 nil}
+ :runtime {:kind nil :version nil :platform nil}
+ :executions []
+ :skills []
+ :outcome {:host :not-started :provider :not-started
+           :acceptance :not-evaluated :integration :not-integrated}
+ :checks []
+ :artifacts {:raw "raw/" :journal nil :results nil :candidate-patch nil}
+ :bootstrap-gaps []
+ :lessons []}

@@ -3986,3 +3986,30 @@ independent model review remains unperformed.
 (run/await (schedule/run-handle scheduler :hourly) 1000)
 (schedule/close! scheduler {:cancel? true})
 ```
+
+## Dogfooding/skills plan — October 20, 2026
+
+User direction: build toolkit pieces with Clajent as much as possible, preserve
+all attempts as code/evidence/learning material, and plan namespace-aligned EDN
+skills. Created issues #10/#11 and extended roadmap #2 and follow-up acceptance
+criteria. Separate planning branch stacked on the task/scheduler candidate;
+existing implementation branches, primary checkout and runtime remain unchanged.
+
+Done: `dogfood/` working loop, empty attempts directory with retention guidance,
+unfilled EDN manifest, proposed `clajent.task` skill data and `docs/SKILLS.md`.
+Keep exact scripts, inputs/skill hashes, requested/observed settings and distinct
+host/provider/acceptance/integration outcomes. Retain raw local evidence in an
+ignored per-attempt directory; commit selected scripts and sanitized findings.
+Reviewed findings may improve versioned skills, with provenance to prior attempts.
+
+Verification: BB and JVM Clojure each read both EDN templates as single plain-data
+values and verified the task operation exports, example vars/files and provenance
+source references. Markdown references, raw-directory ignore behavior and whitespace
+were checked. No runtime source changed, so the broad suites were not repeated.
+No actual product attempt, new provider call, skills runtime or recovery feature
+is claimed. No delegated review was run in this planning slice.
+
+Next: integrate/validate foundation PRs #3/#4, then save the first bounded #5
+workflow and attempt before execution. Bootstrap with existing APIs, record gaps,
+and repeat with new history/skills/process capabilities as they land. Skills
+implementation is a separate PR and does not block the initial attempt.
