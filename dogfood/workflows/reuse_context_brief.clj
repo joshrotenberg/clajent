@@ -7,8 +7,9 @@
 (load-file "dogfood/workflows/agent_attempt.clj")
 (def source-path *file*)
 (defn check! [ok message] (when-not ok (throw (ex-info message {}))))
-(defn -main [attempt-dir]
+(defn -main [attempt-dir & [selected-skill-path]]
   (let [directory (io/file attempt-dir) _ (io/make-parents directory)
+        attempt-id (str (.getName (.getParentFile directory)) "-" (.getName directory))
         _ (java.nio.file.Files/createDirectory (.toPath directory)
                                                (make-array java.nio.file.attribute.FileAttribute 0))
         raw (io/file directory "raw") _ (.mkdirs raw)
@@ -25,18 +26,21 @@
         original (first (filter #(= lesson-path (:path %)) old-context))
         _ (check! (= lesson (:text original)) "Selected lesson differs from prior explicit input")
         _ (check! (= (sha lesson) (:sha256 original)) "Prior source hash mismatch")
-        skill-text (slurp "dogfood/skills/clajent/history.edn" :encoding "UTF-8")
+        skill-path (or selected-skill-path "dogfood/skills/clajent/history.edn")
+        skill-text (slurp skill-path :encoding "UTF-8")
         skill (edn/read-string skill-text)
         rendered (str (:summary skill) "\n" (pr-str (select-keys skill [:operations :pitfalls])))
         _ (spit (io/file raw "skill.edn") skill-text :encoding "UTF-8")
         _ (spit (io/file raw "skill-context.txt") rendered :encoding "UTF-8")
         input {:selected-lesson {:path lesson-path :sha256 (sha lesson)
                                 :source-revision "7799fea10cd715f117351c783b8c185a471e10aa"}
-               :scope "clajent/context-work" :selected-version 1 :publish-later-version 2}
+               :scope "clajent/context-work" :selected-version 1 :publish-later-version 2
+               :skill-selection {:path skill-path :id (:id skill) :version (:version skill)
+                                 :rationale "Explicit caller selection; context skillv1 was promoted after original004 usage."}}
         _ (save! (io/file directory "inputs.edn") input)
         cfg (context/store {:root (.getAbsolutePath (io/file raw "context"))})
         started (str (java.time.Instant/now))
-        root (run/run! {:name "006-004-context-reuse" :input input
+        root (run/run! {:name attempt-id :input input
                         :journal-dir (.getAbsolutePath (io/file raw "events"))}
                (fn [ctx]
                  (let [observation
@@ -53,8 +57,10 @@
                                               :text "Keep declared identities exact; missing saved evidence must fail instead of regenerating it."
                                               :record-ids [(:id observation)]
                                               :provenance {:selected-by :caller :source (:selected-lesson input)}}))))
-                       _ (context/publish-brief! cfg
-                           (context/brief {:scope (:scope input) :version 2 :text "An explicitly later version, not selected for review."}))
+                       _ (task/run! ctx {:key :publish-unselected-later-version}
+                           (fn [_]
+                             (context/publish-brief! cfg
+                               (context/brief {:scope (:scope input) :version 2 :text "An explicitly later version, not selected for review."}))))
                        results
                        (task/run! ctx {:key :reopen-and-verify-exact-version}
                          (fn [_]
@@ -84,13 +90,13 @@
         store (history/store {:root (.getAbsolutePath (io/file raw "history"))})
         wrapped (history/run-record root) _ (history/publish! store wrapped)
         _ (check! (= wrapped (history/read-record store (:id wrapped))) "Workflow history changed")
-        manifest {:format :clajent.attempt/v1 :id "006-004-context-reuse" :issue 6 :phase :settled
+        manifest {:format :clajent.attempt/v1 :id attempt-id :issue 6 :phase :settled
                   :started-at started :finished-at (str (java.time.Instant/now))
                   :target before :library before
                   :previous-attempts ["006/001-implement" "014/006-strict-evidence-reuse"]
                   :intent {:goal "Preserve selected lesson and exact brief supplied to next review"
                            :workflow-path "workflow.clj" :workflow-sha256 (sha source)
-                           :inputs-path "inputs.edn" :inputs-sha256 (sha (slurp (io/file directory "inputs.edn")))}
+                           :inputs-path "inputs.edn" :inputs-sha256 (sha (slurp (io/file directory "inputs.edn") :encoding "UTF-8"))}
                   :skills [{:id (:id skill) :version (:version skill) :sha256 (sha skill-text)
                             :content-ref "raw/skill.edn" :rendered-ref "raw/skill-context.txt"
                             :rendered-sha256 (sha rendered)}]

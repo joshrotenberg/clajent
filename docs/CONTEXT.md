@@ -65,8 +65,10 @@ there is no inferred next version, current pointer or latest-version selection.
 
 The store has `:root` and `:max-record-bytes`, default 1,048,576 with supported
 positive bounds through 16,777,216. Records live at
-`<root>/scopes/<scope>/records/<UUID>.edn`; briefs at
-`<root>/scopes/<scope>/briefs/<version>.edn`.
+`<root>/scopes/<scope>/@records/<UUID>.edn`; briefs at
+`<root>/scopes/<scope>/@briefs/<version>.edn`. The `@` prefix cannot appear in a
+scope segment, so valid nested scopes cannot occupy another scope's kind or
+entry paths, including scopes containing `records`, `briefs` or EDN-like names.
 
 Publication validates the envelope, strict Unicode encoding, byte limit and EDN
 equality before creating directories or temporary files. It writes and closes a
@@ -107,13 +109,14 @@ storage location, payload selection and retention remain caller choices.
 | `:max-entries` | 1000 | 1..10,000 observed direct names |
 | `:max-scan-bytes` | 16 MiB | 1..64 MiB actual candidate bytes |
 
-Text, source and tags are searched together using locale-independent lowercase
-matching. Quotes delimit phrases; there is no quote-escape language, and unclosed
-quotes fail. Empty queries list newest records. Ordering compares recording
+Each term can match text, source or any single tag using locale-independent
+lowercase matching. A quoted phrase must fit inside one field; different terms
+may match different fields. Quotes delimit phrases even beside a word; there is
+no quote-escape language, and unclosed quotes fail. Empty queries list newest records. Ordering compares recording
 instants descending, then UUID strings ascending, including equal instants with
 different fractional precision. Brief files and other scopes are not scanned.
 
-Every page is a full scan of that scope's direct record directory. All names
+Every query is a full scan of that scope's direct record directory. All names
 count toward the entry budget, including ignored/temporary names. Canonical UUID
 `.edn` candidates are validated even when they do not match the query. Case-variant
 candidate names fail as `:invalid-record-name`. Results contain eager `:items`

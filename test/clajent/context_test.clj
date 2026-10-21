@@ -6,12 +6,44 @@
   (:import [java.nio.file Files] [java.nio.file.attribute FileAttribute]
            [java.util Locale]))
 
-(defn record-file [root scope id] (io/file root "scopes" scope "records" (str id ".edn")))
+(defn record-file [root scope id] (io/file root "scopes" scope "@records" (str id ".edn")))
 (defn put-raw! [root scope id text]
   (let [file (record-file root scope id)]
     (io/make-parents file) (spit file text :encoding "UTF-8") file))
 (defn observation [& [options]] (context/record (merge {:scope "project/a" :text "source λ 🦀"} options)))
 (defn failed? [f] (try (f) false (catch Exception _ true)))
+(defn value-or-error [f] (try (f) (catch Exception e {:error (ex-data e)})))
+
+(deftest nested-scope-names-cannot-occupy-another-scopes-storage
+  (doseq [nested-first? [true false]]
+    (with-directory
+      (fn [root]
+        (let [cfg (context/store {:root root}) parent (observation)
+              b (context/brief {:scope "project/a" :version 1 :text "parent brief"})
+              children [(observation {:scope (str "project/a/records/" (:id parent) ".edn")})
+                        (observation {:scope "project/a/briefs/1.edn"})
+                        (observation {:scope "project/a/records"})]
+              parent! #(do (context/publish! cfg parent) (context/publish-brief! cfg b) :published)
+              children! #(do (doseq [r children] (context/publish! cfg r)) :published)]
+          (doseq [publish (if nested-first? [children! parent!] [parent! children!])]
+            (is (= :published (value-or-error publish))))
+          (is (= parent (value-or-error #(context/read-record cfg "project/a" (:id parent)))))
+          (is (= b (value-or-error #(context/read-brief cfg "project/a" 1))))
+          (is (= [parent] (value-or-error #(:items (context/query cfg {:scope "project/a"})))))
+          (is (= 1 (value-or-error #(get-in (context/query cfg {:scope "project/a"}) [:scanned :entries]))))
+          (doseq [child children]
+            (is (= child (value-or-error #(context/read-record cfg (:scope child) (:id child)))))))))))
+
+(deftest phrase-delimiters-and-field-boundaries
+  (with-directory
+    (fn [root]
+      (let [cfg (context/store {:root root})
+            a (observation {:text "parser tests are slow"})
+            b (observation {:text "parser" :source "tests are slow"})]
+        (doseq [r [a b]] (context/publish! cfg r))
+        (is (= #{a b} (set (:items (context/query cfg {:scope "project/a" :query "parser\"tests are\""})))))
+        (is (= [a] (:items (context/query cfg {:scope "project/a" :query "\"parser tests\""}))))
+        (is (= #{a b} (set (:items (context/query cfg {:scope "project/a" :query "parser slow"})))))))))
 
 (deftest explicit-passive-store-and-constructors
   (with-directory
@@ -249,3 +281,48 @@
         (is (= "synthetic link failure" (.getMessage error)))
         (is (nil? (context/read-record cfg "project/a" (:id r))))
         (is (empty? (seq (.listFiles (.getParentFile (record-file root "project/a" (:id r)))))))))))
+
+(deftest brief-corruption-identity-size-and-nonregular-paths
+  (with-directory
+    (fn [root]
+      (let [cfg (context/store {:root root})
+            b (context/brief {:scope "project/a" :version 1 :text "brief λ"})
+            file (io/file root "scopes" "project/a" "@briefs" "1.edn") calls (atom 0)]
+        (io/make-parents file)
+        (doseq [text ["{" (t/encode (assoc b :scope "project/b"))
+                      (t/encode (assoc b :version 2)) (t/encode (assoc b :format :unknown))
+                      (str (t/encode b) " {}") "#danger {:run true}"]]
+          (spit file text :encoding "UTF-8")
+          (binding [*data-readers* {'danger (fn [_] (swap! calls inc))}]
+            (is (failed? #(context/read-brief cfg "project/a" 1)))))
+        (is (zero? @calls))
+        (spit file (t/encode b) :encoding "UTF-8")
+        (is (= :record-too-large
+               (:kind (error-data #(context/read-brief (assoc cfg :max-record-bytes 1) "project/a" 1)))))
+        (.delete file) (.mkdir file)
+        (is (= :invalid-record-path (:kind (error-data #(context/read-brief cfg "project/a" 1)))))
+        (.delete file)
+        (Files/createSymbolicLink (.toPath file) (.toPath (io/file root "absent")) (make-array FileAttribute 0))
+        (is (= :invalid-record-path (:kind (error-data #(context/read-brief cfg "project/a" 1)))))))))
+
+(deftest cleanup-failure-retains-primary-and-reports-published-identity
+  (with-directory
+    (fn [root]
+      (let [cfg (context/store {:root root})
+            delete-var (ns-resolve 'clajent.context 'delete-temporary!)
+            link-var (ns-resolve 'clajent.context 'link!)
+            cleanup #(throw (java.io.IOException. "synthetic cleanup failure"))
+            b (context/brief {:scope "project/a" :version 1 :text "published"})
+            error (with-redefs-fn {delete-var (fn [_] (cleanup))}
+                    #(try (context/publish-brief! cfg b) nil (catch Exception e e)))]
+        (is (= {:kind :publication-cleanup-failed :published? true :scope "project/a" :identity 1}
+               (ex-data error)))
+        (is (= b (context/read-brief cfg "project/a" 1)))
+        (is (= :brief-exists (:kind (error-data #(context/publish-brief! cfg b)))))
+        (let [r (observation)
+              primary (with-redefs-fn {delete-var (fn [_] (cleanup))
+                                      link-var (fn [_ _] (throw (java.io.IOException. "primary link failure")))}
+                        #(try (context/publish! cfg r) nil (catch Exception e e)))]
+          (is (= "primary link failure" (.getMessage primary)))
+          (is (= ["synthetic cleanup failure"] (mapv #(.getMessage %) (.getSuppressed primary))))
+          (is (nil? (context/read-record cfg "project/a" (:id r)))))))))

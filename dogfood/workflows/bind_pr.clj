@@ -11,7 +11,7 @@
         input (edn/read-string (slurp (str verification "/inputs.edn")))
         review (edn/read-string (slurp (str review-directory "/attempt.edn")))
         binding (edn/read-string (slurp (str review-directory "/source-binding.edn")))
-        tested (get-in m [:target :revision])
+        tested (or (:tested-candidate-commit binding) (get-in m [:target :revision]))
         head (git/resolve-commit target "HEAD")
         base (git/resolve-commit target "origin/main")
         tree #(git/git target "ls-tree" "-r" % "--" "src" "test" "examples" "deps.edn" "bb.edn")
@@ -24,6 +24,7 @@
     (assert (= :completed (:status root)))
     (assert (= :checks-passed (get-in root [:value :state])))
     (assert (= :review-accepted (get-in review [:outcome :acceptance])))
+    (assert (= verification (:verification binding)))
     (assert (= (:accepted-source binding) (get-in root [:value :candidate-files])
                (dogfood.integrate-pr/fingerprints target)))
     (assert (= (tree tested) (tree head)) "Tested blob/path/mode set changed")
@@ -43,7 +44,7 @@
     (io/make-parents output)
     (Files/createFile (.toPath (io/file output)) (make-array FileAttribute 0))
     (dogfood.integrate-pr/save! output
-      {:pull-request pr :head head :base base :tested tested
+      {:pull-request pr :head head :base base :tested tested :verification-snapshot (:target m)
        :source-file-count (count (:accepted-source binding)) :tree-identical? true
        :remote remote :checks checks :check-runs (get runs "check_runs")})
     (prn {:merge-admitted pr :head head :base base})))

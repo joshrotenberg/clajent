@@ -5,7 +5,7 @@ Main focuses on composable library APIs. Application work is preserved on
 `apps-paused`; see [parked apps](docs/PARKED-APPS.md) for revisions and resumption.
 
 The package exposes Claude/Codex execution, provider-native calls, optional work
-contracts, Git/GitHub data helpers, immutable terminal history, task execution
+contracts, Git/GitHub data helpers, immutable terminal history, scoped context and briefs, task execution
 and scheduling. It delegates reasoning and agent tools to
 the installed CLIs. Library APIs work independently of a frontend or task runner.
 
@@ -37,6 +37,14 @@ GitHub JSON objects retain string keys; check summaries use local keyword keys.
 These are synchronous CLI calls. See [the contracts and examples](docs/AGENT-TOOLS.md)
 for command errors, pagination and execution limits. Tests use temporary Git
 repositories and a synthetic `gh`; no GitHub account or network is needed.
+
+## Scoped context and briefs
+
+`clajent.context` stores explicitly selected observations and immutable brief
+versions at a caller-owned root. Exact scope/ID/version reads and bounded
+word/phrase queries preserve caller-supplied provenance. No prompt injection or
+automatic summarization occurs. See [CONTEXT.md](docs/CONTEXT.md) and run
+`bb -m clajent.context-example` for a synthetic multi-phase example.
 
 ## Terminal run history
 
@@ -771,11 +779,3 @@ resolution or inferred tier/cost effects are introduced.
 Turn approval policy and reviewer overrides reuse thread policy validation, retaining
 nullable turn intent and exact granular flags. These settings do not send approval
 responses; pending requests still require explicit scoped decisions and expire normally.
-
-### Scoped context and briefs
-
-`clajent.context` stores explicitly selected observations and immutable brief
-versions at a caller-owned root. Exact scope/ID/version reads and bounded
-word/phrase queries preserve caller-supplied provenance. No prompt injection or
-automatic summarization occurs. See [CONTEXT.md](docs/CONTEXT.md) and run
-`bb -m clajent.context-example` for a synthetic multi-phase example.

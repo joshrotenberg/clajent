@@ -100,7 +100,8 @@
                         :record-ids [] :provenance nil} options)))
 
 (defn- directory [config scope kind]
-  (.toPath (io/file (:root config) "scopes" scope (if (= kind :record) "records" "briefs"))))
+  ;; @ cannot occur in a scope segment, so kind directories cannot alias scopes.
+  (.toPath (io/file (:root config) "scopes" scope (if (= kind :record) "@records" "@briefs"))))
 (defn- path [config scope kind key]
   (.resolve (directory config scope kind) (str key ".edn")))
 (defn- attributes [path]
@@ -136,6 +137,7 @@
                   {:kind (if (= kind :record) :record-exists :brief-exists)
                    :scope scope :identity key} cause)))
 (defn- link! [target temporary] (Files/createLink target temporary))
+(defn- delete-temporary! [temporary] (Files/deleteIfExists temporary))
 
 (defn- publish-entry! [config kind entry]
   (let [{:keys [max-record-bytes] :as config} (store config)
@@ -164,7 +166,7 @@
         entry
         (catch Throwable error (vreset! primary error) (throw error))
         (finally
-          (try (Files/deleteIfExists temporary)
+          (try (delete-temporary! temporary)
                (catch Exception cleanup
                  (if-let [error @primary]
                    (.addSuppressed ^Throwable error cleanup)
@@ -246,7 +248,7 @@
   (when-not (string? query) (t/invalid! "query must be a string" {}))
   (when (odd? (count (filter #{\"} query)))
     (t/invalid! "Query phrases must have closing quotes" {}))
-  (->> (re-seq #"\"([^\"]*)\"|(\S+)" query)
+  (->> (re-seq #"\"([^\"]*)\"|([^\s\"]+)" query)
        (map (fn [[_ phrase word]] (or phrase word)))
        (remove str/blank?) (mapv lower)))
 
@@ -273,9 +275,11 @@
                                                                   (- max-scan-bytes (:bytes scan)))
                                                          (throw (ex-info "Context candidate disappeared"
                                                                          {:kind :missing-record})))
-                               hay (lower (str/join " " (concat [(:text entry) (:source entry)] (:tags entry))))]
+                               fields (mapv lower (remove nil? (concat [(:text entry) (:source entry)]
+                                                                        (:tags entry))))]
                            (cond-> (-> scan (update :records inc) (update :bytes + bytes))
-                             (every? #(str/includes? hay %) terms) (update :items conj entry)))
+                             (every? (fn [term] (some #(str/includes? % term) fields)) terms)
+                             (update :items conj entry)))
                          (catch Exception error
                            (throw (ex-info "Cannot read context query candidate"
                                            (assoc (ex-data error) :id id :scope scope

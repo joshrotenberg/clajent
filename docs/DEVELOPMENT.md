@@ -56,9 +56,9 @@ prior evidence and namespace skills explicitly, and keep every failed/partial
 attempt. Obtain an independent other-provider review when available. The caller
 checks actual effects; provider success does not establish acceptance.
 
-Earlier stack workflows explicitly loaded `clajent-agent-work` commit30903a2;
+Earlier stack workflows explicitly loaded `clajent-agent-work` commit 30903a2;
 those original trials and source identities remain untouched. New issue6 work
-selects integrated mainline source, initially7799fea, with exact revision/dirty
+selects integrated mainline source, initially 7799fea, with exact revision/dirty
 snapshots. The implementation worker was rejected before launch by host review;
 caller implements directly and retains that denial. Authorized read-only Claude
 review and ordinary Clajent verification/product workflows remain the selected
