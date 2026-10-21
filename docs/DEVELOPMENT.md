@@ -21,7 +21,8 @@ queue is [ISSUE-CADENCE.edn](ISSUE-CADENCE.edn); resolve current state from GitH
 and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
-The continuous-stack override is fulfilled; library issues are #6, #7, #8, #11
+The continuous-stack override is fulfilled. Issue #6 merged through PR #17;
+the remaining library issues are #7, #8, #11
 and #9 on the 45-minute checkpoint cadence, honoring dependencies. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
@@ -66,6 +67,13 @@ review and ordinary Clajent verification/product workflows remain the selected
 path. No direct Codex worker retry or alternate implementation delegation.
 File/command/manifest helpers and skill rendering remain explicit bootstrap gaps
 until library APIs replace them.
+
+Issue #6 merged as `44c86d1` after exact source/tree gates. Its ten retained attempts
+and integration witness are under dogfood/attempts/006. The clean integration
+checkout advanced main to that merge, then created bounded-process-tools with
+only this post-merge checkpoint; #7 implementation has not started. Select and
+pin current integrated source for new attempts instead of silently reusing an
+older driver revision. Preserve all original evidence/source identities.
 
 Follow the Due caller policy for delegated work outside the explicit product
 scope. No recursive workers, credential repair, automatic mutation retry or

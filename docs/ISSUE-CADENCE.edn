@@ -7,8 +7,7 @@
   "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work",
   :revision "30903a2b08279474d3eee58a1a44a7285ea5df7a"},
  :queue
- [{:kind :issue, :number 6, :scope "Context records and briefs"}
-  {:kind :issue, :number 7, :scope "Bounded process tools"}
+ [{:kind :issue, :number 7, :scope "Bounded process tools"}
   {:kind :issue, :number 8, :scope "Native recall/search"}
   {:kind :issue,
    :number 11,
@@ -33,7 +32,12 @@
    :merge "1b726950979376e834308e4aaa4e24774e8e1992"}
   {:kind :pull-request,
    :number 14,
-   :merge "7799fea10cd715f117351c783b8c185a471e10aa"}],
+   :merge "7799fea10cd715f117351c783b8c185a471e10aa"}
+  {:kind :issue,
+   :number 6,
+   :pull-request 17,
+   :merge "44c86d1274423ffdf6f8c5ff7d8a25600bdc9342",
+   :evidence "dogfood/attempts/006/integration.edn"}],
  :automation-id "clajent-45-minute-issue-cadence",
  :active-driver
  {:checkout
@@ -67,10 +71,7 @@
   :pin-source-skills-rendered-context true,
   :lessons-from-verified-usage true,
   :provider-success-is-not-acceptance true},
- :active-item
- {:issue 6,
-  :pull-request 17,
-  :branch "context-records-briefs",
-  :phase :final-admission},
+ :active-item nil,
+ :next-item {:issue 7 :branch "bounded-process-tools" :phase :queued},
  :completion
  "Pause this heartbeat after the finite queue is complete; report the verified result."}

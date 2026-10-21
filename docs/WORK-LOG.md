@@ -4468,3 +4468,19 @@ The subsequent real acceptance binds169files to887a8bc and approved009.
 All ten attempts, skillv1 archive/currentv2, explicit brief/context and original
 failures remain. Next: exact final-head/tree/current remote gates, merge17 and
 verify its actual tree/parents before advancing the finite queue to issue7.
+
+PR #17 merged as `44c86d1274423ffdf6f8c5ff7d8a25600bdc9342` at 12:57:15Z;
+issue #6 closed. Fresh remote observations verify parents `7799fea`/`ec3aff8` and
+the entire merged tree equals admitted `ec3aff8`, with 169 tested source/test/
+example/config paths, blobs and modes bound to `887a8bc`. No hosted checks were
+reported. Current main
+advanced by fast-forward to that verified merge. All three parked-app snapshot
+refs remain unchanged, and no old checkout/runtime/trial/ref was modified.
+
+The post-merge queue/witness checkpoint is committed separately on the new
+bounded-process-tools branch for the next bounded issue; it changes only docs
+and selected integration receipts, not library code. Issue #7 is queued, not yet
+implemented. Remaining finite queue: #7, #8, #11, #9; #10 remains the method.
+Both-runtime evidence validation passed 74 attempt pins, 14 skill definitions and
+74 journals before
+the witness; original failed/denied/partial attempts and local raw state remain.
