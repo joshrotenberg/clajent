@@ -1,15 +1,12 @@
 # Clajent
 
-Clajent now includes the frontend and backend in one project. The portable library
-lives at the repository root; the Electric dashboard is in [apps/dashboard](apps/dashboard).
-Use `bb dashboard:test`, `bb dashboard:build`, and `bb dashboard:serve` from here.
-Work in separate worktrees while the primary checkout runs `main`.
+Clajent is a portable Clojure/Babashka library for Claude and Codex agent work.
+Main focuses on composable library APIs. Application work is preserved on
+`apps-paused`; see [parked apps](docs/PARKED-APPS.md) for revisions and resumption.
 
-Portable libraries for agent work on JVM Clojure and Babashka. One package exposes
-Claude/Codex execution, provider-native calls, optional work contracts,
-Git/GitHub data helpers, task execution and scheduling. It delegates reasoning
-and agent tools to the installed CLIs.
-The library APIs can be used independently of the dashboard or any task runner.
+The package exposes Claude/Codex execution, provider-native calls, optional work
+contracts, Git/GitHub data helpers, task execution and scheduling. It delegates reasoning and agent tools to
+the installed CLIs. Library APIs work independently of a frontend or task runner.
 
 The implementation specification is [docs/SPEC.md](docs/SPEC.md). Validation
 evidence and limits are in [docs/VALIDATION.md](docs/VALIDATION.md).
@@ -82,7 +79,7 @@ configuration is changed by Clajent. Provider CLIs retain their own normal
 configuration and session storage behavior.
 
 ```sh
-cd /Users/joshrotenberg/Documents/Codex/2026-10-11/clajent
+# From the repository root:
 clojure -Srepro -M:test
 clojure -Srepro -M:repl
 # Or the same library and behavior tests under Babashka:
@@ -269,7 +266,7 @@ data map never sent to the CLI. JSON schemas use string object keys and
 JSON-compatible values.
 
 The optional second argument to `plan`, `start!`, and `run!` accepts only
-`:binary` and `:on-event`. Binary overrides make deployment and deterministic
+`:binary`, `:on-event`, and `:retain-events`. Binary overrides make deployment and deterministic
 testing possible. No shell is used; even a Unicode, multiline prompt beginning
 with `--` is stdin data. Unknown, conflicting, cross-provider, or wrongly typed
 settings throw `ex-info` before launch. Plans include argv, cwd, stdin and named
@@ -629,6 +626,29 @@ after closure. Queue capacity counts events, not heap bytes; stdout frames also
 have the wire-byte limit below. Parsed values can use more memory than raw bytes.
 An indefinitely blocked callback can leave its daemon observer alive after the
 handle resolves. Clajent cannot revoke it or undo its external effects.
+
+`:retain-events N` (a positive integer up to 10,000) keeps a bounded copy of the
+turn's item events in the terminal result, independent of any callback. Codex
+retains `item.completed` and `error` events: agent messages, reasoning, command
+executions, file changes, MCP and other tool calls, as the CLI reports them.
+Claude retains `assistant` and `user` records, which carry `tool_use` and
+`tool_result` content, including subagent records tagged `parent_tool_use_id`.
+Session start, streaming deltas, and the terminal event are not retained; the
+terminal is already under `:native :terminal`. Retained events are the original
+string-keyed maps with every string longer than 4096 characters cut to its first
+4096. Retention keeps the first N qualifying events and counts the rest:
+
+```clojure
+(:native result)
+;; => {... :events [{"type" "item.completed" "item" {...}} ...]
+;;     :event-retention {:limit 200 :retained 12 :dropped 0
+;;                       :truncated 1 :string-limit 4096}}
+```
+
+`:truncated` counts retained events with at least one cut string. Without
+`:retain-events`, results have neither key. Native facades expose both keys at
+the top level. This covers the CLI runners (`core`, `claude`, `codex`), not
+owned app-server or duplex sessions.
 
 Stdout frames are limited to 1 MiB (1,048,576 raw payload bytes), excluding LF,
 CR or CRLF delimiters. The reader checks before growing beyond that limit, so it

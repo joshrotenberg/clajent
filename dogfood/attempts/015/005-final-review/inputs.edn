@@ -1,0 +1,1 @@
+{:goal "Independently review staged app isolation and verified preservation refs", :scope "Read-only supplied-source review; no executed checks", :provider :claude, :allowed-writes []}

@@ -11,6 +11,9 @@
   [cwd & args]
   (:out (tools/run "git" (into ["--no-pager" "-c" "core.quotepath=false"] args) {:cwd cwd})))
 
+(defn- read-git [cwd & args]
+  (apply git cwd "--no-optional-locks" args))
+
 (def ^:private codes
   {\. :unmodified \M :modified \T :type-changed \A :added \D :deleted
    \R :renamed \C :copied \U :unmerged})
@@ -35,7 +38,8 @@
 
 (defn parse-status
   "Parse `git status --porcelain=v2 --branch -z`. Paths are literal strings,
-  including spaces, tabs, newlines and Unicode; renames include :from."
+  including spaces, tabs, newlines and UTF-8 Unicode; renames include :from.
+  Byte paths that are not UTF-8 cannot round-trip through this text API."
   [text]
   (loop [entries (seq (records text)) result {:branch {} :changes [] :untracked []}]
     (if-let [entry (first entries)]
@@ -76,8 +80,12 @@
         :else (malformed! :status))
       result)))
 
-(defn status "Return branch, ahead/behind, changes and untracked paths in cwd."
-  [cwd] (parse-status (git cwd "status" "--porcelain=v2" "--branch" "-z")))
+(defn status
+  "Return branch, ahead/behind, changes and untracked paths without optional
+  index refresh writes. Rename detection and normal untracked listing override
+  display configuration; native Git environment/repository selection is retained."
+  [cwd] (parse-status (read-git cwd "status" "--porcelain=v2" "--branch" "-z"
+                              "--renames" "--untracked-files=normal")))
 
 (defn log
   "Return the last :n commits (default 10, maximum 10000) as an eager vector."
@@ -86,7 +94,8 @@
    (tools/options! options #{:n})
    (let [n (get options :n 10)]
      (tools/integer! n 1 10000 :n)
-     (let [fields (records (git cwd "log" (str "--max-count=" n) "--no-show-signature" "--no-notes"
+     (let [fields (records (read-git cwd "log" (str "--max-count=" n) "--no-show-signature" "--no-notes"
+                                "--encoding=UTF-8"
                                 "--format=%H%x00%h%x00%an%x00%ae%x00%aI%x00%s" "-z"))]
        (when-not (zero? (mod (count fields) 6)) (malformed! :log))
        (mapv #(zipmap [:sha :short :author :email :date :subject] %) (partition 6 fields))))))
@@ -96,11 +105,11 @@
   such as HEAD~1. rev-parse's end-of-options keeps refs separate from flags."
   [cwd revision]
   (tools/text! revision :revision)
-  (str/trim (git cwd "rev-parse" "--verify" "--end-of-options" (str revision "^{commit}"))))
+  (str/trim (read-git cwd "rev-parse" "--verify" "--end-of-options" (str revision "^{commit}"))))
 
 (defn parse-diff-stat
   "Parse `git diff --numstat -z`. Binary line counts are nil. Renames retain
-  the new :path and old :from without Git's display quoting."
+  the new :path and old :from without Git's display quoting. Paths must be UTF-8."
   [text]
   (loop [entries (seq (records text)) result []]
     (if-let [entry (first entries)]
@@ -118,11 +127,12 @@
       result)))
 
 (defn diff-stat
-  "Return per-file working-tree line counts against the index, or against an
-  explicit resolved commit. Untracked files are not included."
+  "Return root-relative working-tree line counts against the index, or against
+  an explicit resolved commit. Enable rename detection; exclude untracked files."
   ([cwd] (diff-stat cwd nil))
   ([cwd revision]
    (parse-diff-stat
-    (apply git cwd (cond-> ["diff" "--no-ext-diff" "--no-textconv" "--numstat" "-z"]
+    (apply read-git cwd (cond-> ["diff" "--no-ext-diff" "--no-textconv" "--no-relative"
+                               "--find-renames" "--numstat" "-z"]
                     (some? revision) (conj (resolve-commit cwd revision))
                     true (conj "--"))))))
