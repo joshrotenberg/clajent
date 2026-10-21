@@ -4405,3 +4405,28 @@ remote gates precede merge; upon confirmed #14 merge the existing PR stack is
 complete and #5 closes. The next bounded library issue is #6, then #7/#8/#11/#9
 with actual dependencies. Reconcile the explicit #14 merge witness from GitHub
 before starting that queue; no new app/service/frontend or original trial replay.
+
+## Issue #6 scoped context and immutable briefs — October 21, 2026
+
+The existing stack is merged through7799fea; #5 is closed. Draft PR #17 adds
+caller-owned exact-scope observations, bounded word/phrase queries and explicitly
+versioned immutable briefs. No wrapper/history source or app runtime changes.
+The proposed Codex implementation worker was denied before launch by automatic
+host review (Due-exclusive delegation/provider-specific authorization). Retained
+001 records that denial; caller implemented directly without another worker.
+
+002 preserves the first test draft's syntax failure. Fresh003 on committed
+d7a4287 passed BB1.13.226 and JVM Clojure1.12.5:726tests/13660assertions each,
+zero failures/errors, plus both context examples. Exact target fingerprints and
+separate command/runtime/timing receipts are retained. 004 then used ordinary
+Clajent run/task/context/history to preserve a selected prior lesson, publish
+brief1 and brief2, and reopen exact1 in fresh BB/JVM processes. Original input
+text/hash correspondence and the workflow's terminal history roundtrip passed.
+
+Context namespace skillv1 captures those observed patterns; historyv4 and all
+earlier guidance/evidence remain unchanged. The review preparer now explicitly
+selects the integrated driver revision and a pinned exact brief, validating both
+file hash and stored scope/version before supplying historical source data.
+Independent tools-disabled Claude review remains pending under Josh's explicit
+all-sends authorization. Provider completion will not establish acceptance.
+Original old checkouts/runtime, malformed refs and exhausted trial are untouched.
