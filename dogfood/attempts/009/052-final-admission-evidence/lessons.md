@@ -1,0 +1,1 @@
+Failed witness draft shadows the binding macro with a local map; guard test did not set *assert* false and hit zero-argument admission arity before any GitHub admission action. No model/source change or admission. Original draft/errors retained.
