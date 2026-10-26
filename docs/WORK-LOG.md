@@ -5077,3 +5077,29 @@ Preparation friction retained here: two patch applications failed atomically on
 unmatched context before the successful edit; no repository mutation or provider
 call occurred in either failed application. The new agent runner now accepts
 explicit optional model/host deadline, retaining requested versus observed values.
+
+First executable parent023 stopped before its successful boundary: procedure
+agent024 requested changes (5medium/6low), actualSonnet5.5,149336ms and reported
+$0.3833689. Its eleven per-finding caller dispositions separate actual input,
+reconciliation and measurement gaps from overstated CI/permission requirements.
+No source/evidence reviewer launched and no product acceptance occurred. Native
+controllerPID45045 exited1; original program, inputs, guard fixtures and failure
+remain. Parent status lag was noticed by caller before the review arrived.
+
+Revision2 records all supplied inputs/HEAD, explicit caller authorization
+provenance, findings dispositions, active phase and reference-only reuse. Read-only
+inspection classifies incomplete stages; explicit adoption binds an already
+completed matching child without relaunch. Fresh-controller proof uses actual
+public process receipts after both invocations. Manual delivery obligations have
+an explicit caller ledger, including mark-ready. Final admission compares live
+remote main, inspects paginated check runs and distinguishes acknowledged absent
+CI from green CI. Actual tested-tree comparison now lives in accept! itself.
+An initial pagination adaptation incorrectly assumed gh/api returned pages; source
+inspection caught its existing combined-map return before execution and corrected
+it. This caller error is retained as harness-authoring friction, not a product bug.
+
+Allocate fresh027 parent and028procedure/029source/030evidence agents; never replay
+023/024. Product source still matches021; revised helper checks and independent
+review must cover the new program before proceeding. This is already unfavorable
+evidence about the cost/completeness of a larger caller-authored harness, alongside
+a useful early audit stop. No causal superiority claim follows.

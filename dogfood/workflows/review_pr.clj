@@ -14,6 +14,11 @@
 (defn prepare! [config-path output]
   (let [{:keys [issue pull-request attempt verification paths lessons scope skill-path]
          :as config} (edn/read-string (slurp config-path :encoding "UTF-8"))
+        authorization (:authorization config)
+        _ (assert (and (= :human-current-chat (:source authorization))
+                       (= "01a15a0c-7cb2-7650-9a7c-25ab18707dfa" (:session authorization))
+                       (true? (:claude-reviews-authorized? authorization)))
+                  "New review inputs require explicit caller-declared authorization provenance")
         target (.getCanonicalPath (io/file "."))
         directory (str target "/dogfood/attempts/" attempt)
         verified (edn/read-string (slurp (str verification "/raw/root.edn") :encoding "UTF-8"))
@@ -74,7 +79,7 @@
                :prompt prompt :goal (str "Independent review of PR #" pull-request)
                :scope scope :previous-attempts (:previous-attempts config)
                :skill-path (or skill-path "dogfood/skills/clajent/git.edn") :allowed-writes []
-               :history-root (str directory "/raw/history")}
+               :history-root (str directory "/raw/history") :authorization authorization}
         input (merge input (select-keys config [:guidance-renderer :guidance-max-chars]))
         input (cond-> input selection (assoc :brief-selection selection))]
     (assert (not (.exists (io/file output))))
@@ -101,8 +106,7 @@
     (dogfood.integrate-pr/save! (io/file directory "review.edn") review)
     (dogfood.integrate-pr/save! file
       (-> original
-          (assoc :authorization {:source :human-current-chat
-                                 :text "Approve all sends to claude for the session"}
+          (assoc :authorization (:authorization (edn/read-string (slurp (io/file directory "raw/inputs.edn") :encoding "UTF-8")))
                  :review-verdict (get review "verdict") :lessons ["lessons.md"])
           (assoc-in [:executions 0 :observed]
                     {:model model :model-source :native-system-init :effort nil})))
@@ -113,7 +117,15 @@
         review (edn/read-string (slurp (io/file directory "review.edn") :encoding "UTF-8"))
         checked (edn/read-string (slurp (str verification "/raw/root.edn") :encoding "UTF-8"))
         target (.getCanonicalPath (io/file "."))
-        current (dogfood.integrate-pr/fingerprints target)]
+        current (dogfood.integrate-pr/fingerprints target)
+        tested (get-in (edn/read-string (slurp (str verification "/attempt.edn"))) [:target :revision])
+        tree #(git/git target "ls-tree" "-r" % "--" "src" "test" "examples" "deps.edn" "bb.edn")]
+    (assert (= (tree tested) (tree "HEAD")) "Actual verified commit tree differs")
+    (when (seq (get review "findings"))
+      (let [d (edn/read-string (slurp (io/file directory "disposition.edn")))]
+        (assert (and (:accepted? d) (= (dogfood.integrate-pr/sha (slurp (io/file directory "review.edn"))) (:review-sha256 d))
+                     (= (count (get review "findings")) (count (:findings d))))
+                "Every finding needs an explicit hash-bound caller disposition")))
     (assert (= "approve" (get review "verdict")))
     (assert (= :completed (:status checked)))
     (assert (= :checks-passed (get-in checked [:value :state])))
@@ -131,7 +143,7 @@
             "The commit must contain exactly the fingerprinted path set")
     (dogfood.integrate-pr/save! (io/file directory "source-binding.edn")
       {:verification verification :accepted-source current
-       :tested-candidate-commit (git/resolve-commit target "HEAD")
+       :tested-candidate-commit tested
        :head-at-acceptance (git/resolve-commit target "HEAD")
        :base (git/resolve-commit target "origin/main")})
     (dogfood.integrate-pr/save! file (assoc-in m [:outcome :acceptance] :review-accepted))

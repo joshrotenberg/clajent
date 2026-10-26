@@ -1,4 +1,6 @@
 {:format :clajent.dogfood.executable-work/v1
+ :revision 2
+ :prior-runs ["009/023-executable-run"]
  :goal "Evaluate caller-authored executable work on actual Clajent delivery, retaining unfavorable evidence."
  :requested-by :human-2026-10-26
  :planner {:role :outer-calling-agent :delegates-procedure-execution true
@@ -15,16 +17,26 @@
  :rounds
  [{:id 1 :status :planned :issue 9 :pull-request 22
    :deliverable "Reviewed, verified recovery/reconciliation integration, or an explicit retained stop."
-   :run "009/023-executable-run"
+   :run "009/027-executable-run"
    :stages [:reconcile-source-and-remote :pin-plan-source-guidance-and-lessons
             :procedure-audit-agent :record-boundary-stop :continue-in-fresh-controller
             :independent-source-review-agent :evidence-audit-agent
             :caller-dispose-findings :bind-actual-verification-and-reviewed-source
-            :fresh-remote-admission :merge-commit :verify-integration :record-retrospective]
-   :workers [{:attempt "009/024-procedure-audit" :role :procedure-auditor}
-             {:attempt "009/025-review" :role :independent-source-reviewer}
-             {:attempt "009/026-evidence-audit" :role :evidence-critic}]
+            :fresh-remote-admission :mark-ready :merge-commit :verify-integration :record-retrospective]
+   :workers [{:attempt "009/028-procedure-audit" :role :procedure-auditor}
+             {:attempt "009/029-review" :role :independent-source-reviewer}
+             {:attempt "009/030-evidence-audit" :role :evidence-critic}]
    :existing-evidence "009/021-verification"
+   :caller-stage-ledger "caller-stages.edn in the parent run; record stage/time/evidence hash as each actual action occurs"
+   :execution-boundary {:program [:pin-plan-source-guidance-and-lessons :procedure-audit-agent
+                                  :record-boundary-stop :independent-source-review-agent :evidence-audit-agent]
+                        :caller [:reconcile-source-and-remote :continue-in-fresh-controller
+                                 :caller-dispose-findings :bind-actual-verification-and-reviewed-source
+                                 :fresh-remote-admission :mark-ready :merge-commit :verify-integration
+                                 :record-retrospective]}
+   :fresh-controller-proof "After both invocations, compare public proc controller PID/start receipts and bind the successful boundary-stop record; UUID alone is insufficient."
+   :intervention-policy "Nonempty findings require explicit hash-bound disposition. A changed program/source requires a revised run; completed children may be adopted only through explicit matching-evidence reconciliation."
+   :unknown-policy "inspect classifies markers/receipts/prepare-only states without launches; adopt may bind an already completed matching child, never retry an unknown one."
    :continuation "Stop only after a completed agent receipt; use a fresh controller invocation. Never rerun an unresolved model attempt."
    :gates "Candidate bytes/modes, plan and workflow pins must match; a failed or unknown stage stops admission. Review success is not caller acceptance."
    :limits ["Boundary-stop continuation is not arbitrary crash recovery."
