@@ -5136,3 +5136,18 @@ launched. Earlier021/019/020 no longer admit changed source. New035/036 actual
 restart proofs,037full and039source/040evidence review on038 script chain are next.
 No earlier review is retroactively accepted. Round2 now has a concrete analogous
 skills-reader boundary to investigate, not a speculative feature.
+
+035BB/036JVM actual updated owner-exit proofs pass on21ea345, with the start
+interceptor enclosing the entire restore/resume/skip window and exact fixture
+copies retained.037 full on that committed source passes836tests/14340assertions
+BB and836/14342JVM plus both examples; all process IDs, runtime/command IDs,
+untruncated EOF/completed cleanup, unchanged protected source and exact terminal
+history are verified. Only the artificial stack-error constructor injection is
+JVM-only; real depth/reader-admission cases run on both runtimes.
+
+Caller preparation/summary expressions had two late delimiter errors; prepared
+inputs were inspected rather than replayed, and pure summary had no effects.
+Saved passive preparation/summary files replace these inline forms. Retain these
+as authoring friction.038 caller-steered delivery selects037 and035/036 explicitly,
+then039 source and040 evidence roles.031 remains completed/source-changes-requested,
+030 was never launched, and no prior review is accepted retroactively.

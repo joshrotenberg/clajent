@@ -30,7 +30,11 @@
                   (assert (= :completed (:status r)))
                   (assert (= current-tree (source-tree rev)))
                   (assert (get-in r [:value :candidate-unchanged?]))
+                  (assert (= (get-in m [:intent :fixture-sha256])
+                             (sha (str d "/fixture.clj"))
+                             (sha "dogfood/workflows/schedule_restart_fixture.clj")))
                   {:attempt attempt :source-commit rev :exact-protected-tree? true
+                   :fixture-sha256 (get-in m [:intent :fixture-sha256])
                    :tree-sha256 (dogfood.agent-attempt/sha (source-tree rev))}))
               (or (:restart-attempts config) ["019-reviewed-restart-bb" "020-reviewed-restart-jvm"]))
         _ (assert (= current-tree (source-tree tested)))
@@ -39,7 +43,7 @@
                :prior-failed-programs ["009/023-executable-run" "009/027-executable-run"]
                :prior-source-review "009/029-review"
                :completed-advice ["009/024-procedure-audit" "009/028-procedure-audit"]
-               :never-launched ["009/025-review" "009/026-evidence-audit"]
+               :never-launched ["009/025-review" "009/026-evidence-audit" "009/030-evidence-audit"]
                :source-attempt (or (:source-attempt config) "009/029-review")
                :evidence-attempt (or (:evidence-attempt config) "009/030-evidence-audit")
                :phases [:source-review :caller-disposition :evidence-review :caller-disposition
@@ -89,6 +93,10 @@
         config (assoc old :attempt attempt :authorization (:authorization input)
                       :library-revision (git/resolve-commit target "HEAD")
                       :lessons (vec (distinct (concat (:lessons old) (:selected-lessons input))))
+                      :previous-attempts (vec (distinct (concat (:previous-attempts old)
+                                                               ["009/029-review" "009/034-focused-fixed"
+                                                                "009/035-restart-bb" "009/036-restart-jvm"
+                                                                "009/037-verification"])))
                       :paths (vec (distinct (concat (:paths old) extra)))
                       :scope (str (if source? "Review actual product recovery source correctness and release helpers."
                                       "Independently audit evidence sufficiency for product acceptance and this actual delivery record.")
