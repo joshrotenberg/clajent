@@ -4,7 +4,7 @@
             [clojure.edn :as edn] [clojure.java.io :as io])
   (:import [java.nio.file Files] [java.nio.file.attribute FileAttribute]))
 (load-file "dogfood/workflows/integrate_pr.clj")
-(defn -main [pr verification review-directory output]
+(defn -main [pr verification review-directory output & [phase]]
   (let [target (.getCanonicalPath (io/file "."))
         m (edn/read-string (slurp (str verification "/attempt.edn") :encoding "UTF-8"))
         root (edn/read-string (slurp (str verification "/raw/root.edn") :encoding "UTF-8"))
@@ -36,7 +36,8 @@
     (assert (= head (get remote "headRefOid")))
     (assert (= "main" (get remote "baseRefName")))
     (assert (= "OPEN" (get remote "state")))
-    (assert (false? (get remote "isDraft")))
+    (assert (contains? #{nil "pre-ready"} phase) "Unknown admission phase")
+    (when-not (= phase "pre-ready") (assert (false? (get remote "isDraft"))))
     (assert (= "MERGEABLE" (get remote "mergeable")))
     (assert (= "CLEAN" (get remote "mergeStateStatus")))
     (assert (or (= :pass (:state checks))
@@ -53,7 +54,7 @@
     (io/make-parents output)
     (Files/createFile (.toPath (io/file output)) (make-array FileAttribute 0))
     (dogfood.integrate-pr/save! output
-      {:pull-request pr :head head :base base :tested tested :verification-snapshot (:target m)
+      {:pull-request pr :phase (if (= phase "pre-ready") :pre-ready :merge) :head head :base base :tested tested :verification-snapshot (:target m)
        :source-file-count (count (:accepted-source binding)) :tree-identical? true
        :remote remote :remote-main remote-main :checks checks :check-runs runs :no-ci-acknowledgement no-ci})
     (prn {:merge-admitted pr :head head :base base})))

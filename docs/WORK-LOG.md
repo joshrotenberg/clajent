@@ -5103,3 +5103,19 @@ Allocate fresh027 parent and028procedure/029source/030evidence agents; never rep
 review must cover the new program before proceeding. This is already unfavorable
 evidence about the cost/completeness of a larger caller-authored harness, alongside
 a useful early audit stop. No causal superiority claim follows.
+
+Second procedure agent028 also requested changes (7medium/5low). It found a real
+mark-ready/admission ordering contradiction and the prototype's misclassification
+of awaiting caller judgment as host failure. Caller rejected a conditional claim
+about missing RECOVERY.md pinning (the actual022 config already includes it) and
+accounted for025/026 as never launched. The disposition preserves each assessment.
+Both023/027 remain failed; no source/evidence reviewer or product merge occurred.
+
+Actual steering: stop growing the failed prototype into a recovery framework.
+Use a smaller saved caller_delivery script chain031 for actual source029 and
+independent evidence030, with caller decisions between scripts. Bind019/020 and
+021 to the exact187-path/mode tree before reuse. Explicit pre-ready and final
+admission gates repair ordering. Record actual caller stages and controller
+receipts; never relabel old failures as successful continuation. A first caller-
+script draft had an extra closing delimiter, caught on both runtimes before any
+provider launch; keep that draft locally and count its repair as authoring cost.

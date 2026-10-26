@@ -124,7 +124,10 @@
     (when (seq (get review "findings"))
       (let [d (edn/read-string (slurp (io/file directory "disposition.edn")))]
         (assert (and (:accepted? d) (= (dogfood.integrate-pr/sha (slurp (io/file directory "review.edn"))) (:review-sha256 d))
-                     (= (count (get review "findings")) (count (:findings d))))
+                     (= (count (get review "findings")) (count (:findings d)))
+                     (= (set (range 1 (inc (count (:findings d))))) (set (map :number (:findings d))))
+                     (every? #(and (contains? #{:fixed :not-a-defect :accepted-limit} (:disposition %))
+                                   (string? (:reason %)) (not (str/blank? (:reason %)))) (:findings d)))
                 "Every finding needs an explicit hash-bound caller disposition")))
     (assert (= "approve" (get review "verdict")))
     (assert (= :completed (:status checked)))
