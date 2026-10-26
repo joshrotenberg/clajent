@@ -1,0 +1,11 @@
+{:format :clajent.review-disposition/v1
+ :review "009/016-review" :verdict :changes-requested :acceptance :not-accepted
+ :findings [{:number 1 :severity :medium :disposition :fixed :evidence ["009/017-review-regressions" "009/018-focused" "009/019-reviewed-restart-bb" "009/020-reviewed-restart-jvm"] :change "Checkpoint-only bounded diagnostic text/omission/loss summaries preserve original full run errors/history."}
+            {:number 2 :severity :low :disposition :documented-compatibility-boundary :change "Native add! keeps broader local data compatibility. Persisted work should register paused and checkpoint/save before enabling; strict input limits are explicit."}
+            {:number 3 :severity :low :disposition :fixed :change "tick! and checkpoint share structural identity ordering; printer-binding regression covers receipts."}
+            {:number 4 :severity :low :disposition :fixed-with-documented-limit :change "A newer owned launch supersedes live recovery flags. Latest-run checkpoints do not claim an acknowledgement ledger; keep older immutable unknown evidence."}
+            {:number 5 :severity :low :disposition :fixed :change "Only consumed result summary fields are bounded/validated, with diagnostics summarized; unrelated values/tasks are ignored explicitly."}
+            {:number 6 :severity :low :disposition :hardened-estimate-not-reproduced :change "Pending children count against node budget before pushing. Reviewer billion-push estimate was not measured and omits existing DFS/depth constraints; no hard CPU/RSS claim."}
+            {:number 7 :severity :low :disposition :fixed :change "DEVELOPMENT records current PR/review work instead of claiming implementation has not started."}
+            {:number 8 :severity :low :disposition :documented-existing-limit :change "Reconciliation reports journal-error as incomplete/attention. Native recurrence following host status remains intentionally unchanged; no automatic repair/replay is promised."}
+            {:number 9 :severity :low :disposition :editorial-fixed :change "Recovery title uses a colon."}]}

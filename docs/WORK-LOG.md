@@ -4919,3 +4919,243 @@ contiguous journals. Caller accepted184protected paths with an explicit actual-t
 ef53360 path/blob/mode binding. Review approval, caller acceptance, fresh remote
 admission and integration remain separate receipts. PR21 is pending final remote/
 head/thread/check gates and merge; next bounded item is #9 after admission.
+
+
+PR21 merged as15881a9873bd94302a638297678f2d6c2aae0337 at17:31:06Z;
+#11 is verifiedCLOSED at17:31:07Z. Fresh fetch confirms parentsc1259d3/c1e6d13,
+the entire merge tree equals admittedc1e6d13, and all184 protected paths/blobs/modes
+equal actualtested ef53360. No apps returned; all three parked snapshot refs are
+unchanged. Final admission, actual verification binding, caller acceptance,
+independent review and postmerge witness are retained separately.
+
+All13issue11attempts and149cumulative attempt pins/journals remain, including the
+pre-API failure and disproved parser suspicion; raw prompts/results/native state
+stay local/ignored. Full checks passed814tests/14184assertions each BB/JVM, both
+examples/seed helpers; supplemental boundary/helper checks passed both runtimes.
+Actual009/010 runtime reuse and012 runtime-guided Claude review remain pinned.
+
+Main advanced to verified15881a9, then seeded recovery-reconciliation with only
+this docs/receipt checkpoint. #9 passive restore/reconciliation is the sole remaining
+finite-queue item; its implementation has not started. #10 stays the retention
+method. The heartbeat remains active. Original apps/runtime, malformed shared refs,
+paused/exhausted trial and unrelated automations remain untouched.
+
+## October21 issue9 passive recovery started
+
+Fresh main15881a9 and no open PR/in-flight attempt; owned recovery-reconciliation
+contains only the previous postmerge checkpoint. Issue9 is the final finite queue
+item. Pinned RECOVERY.md specifies bounded immutable checkpoint storage, pure
+explicit-result reconciliation and all-paused restore; explicit missed policy/
+unknown acknowledgement gates future admission. Existing single-owner scheduler
+semantics remain. No app/runtime restart or original trial replay is in scope.
+Caller implements directly, dogfooding through saved public run/task/process APIs
+and runtime-selected namespace guidance, followed by independent Claude review.
+No native worker or delegated implementation retry. A/B considered/deferred for
+this deterministic controlled restart contract and explicit Clajent product scope;
+no comparison or model ranking is claimed. No nREPL server was available; no
+existing runtime is restarted to provide one. Actual cross-process fixtures and
+source/dirty/skill/lesson pins are required before acceptance.
+
+Issue9 focused001 retained a noncompiling caller test draft;002 ran22tests/140
+assertions each with1failure/3errors from a source-metadata list fixture and
+cascading absent file checks. Plain list construction fixed the fixture without
+weakening metadata rejection. Caller separately preserved a prior same-run
+journal-error when supplied terminal evidence lacks it. Focused003passes24/168;
+005passes25/175 each including exact/one-over data/definition/depth bounds.
+
+004's child fixture failed before scheduler effects because self-PID lookup was
+unavailable in BB; it remains a failed attempt. Native process receipts provide
+portable PID/exit evidence. Real006BB/007JVM then verified old-owner exit, paused
+fresh-owner restore and unknown preservation with zero restored launches.008BB/
+009JVM extend that proof with actually published/read immutable terminal history,
+selected by exact latest UUID and validated name/input. All child EOF/cleanup and
+root history checks pass; original apps/providers remain untouched.
+
+All four restart proofs consume public runtime-selected guidance with11284
+characters/hash a06a462a...; raw/canonical/operation pins are matched by namespace.
+Schedulev1 is derived from this repeated observed API use and sourcee5dd122; it
+does not claim those earlier attempts selected a guide published later. Final
+review will explicitly consume that guide through public skills APIs. Full010
+and independent011 review are next before caller acceptance/admission.
+
+010 full passes826tests/14291assertions each BB/JVM and both examples on e59fe18,
+but is not accepted: caller independently proved two missed contract cases.
+011regressions reproduce2failures/178assertions each: pure reconcile indirectly
+read the wall clock, and checkpoint sort keys depended on print-readably. Caller
+removed envelope construction from validation and uses structural identity keys.
+012focused passes27tests/178assertions each on fixed75edf87. schedulev1 is archived
+unchanged; v2 records verified lessons without retroactive selection claims.
+
+Final013BB/014JVM on8b5e92e repeat controlled actual owner exit and explicit history
+selection using repaired source. All before/after/unknown/no-launch/source/history
+checks pass. They explicitly consume schedulev2 with17434characters/hashc54619e5...
+and exact raw/canonical/operation pins; older guide versions/attempts remain.
+Current full015 and independent016 review must pass before acceptance; no old
+010/earlier green result admits these changed source paths.
+
+Final015 on committed6c4cc8c passes828tests/14294assertions each BB/JVM, zero
+failures/errors, and both recovery examples through current public process/task
+APIs. Actual runtime/command IDs, untruncated EOF/completed cleanup, unchanged
+protected tree and exact terminal history are retained. Final013/014 restart
+proofs use this same source. Independent016 selects schedulev2 through the actual
+skills runtime; draft PR remains unaccepted until review and current remote gates.
+
+Independent016 requested changes: one medium availability finding plus eight lows.
+017reproduces1failure/3errors across31tests/186assertions each. Captured diagnostic
+data could block a whole checkpoint; checkpoint-only class/message summaries now
+bound text and explicitly omit data/mark loss, preserving full original results.
+Evidence projects consumed fields; new owned launch supersedes live recovery;
+tick shares structural order; pending nodes count before push. Input compatibility,
+latest-run-only lineage, native recurrence and unmeasured complexity claims are
+honestly bounded in docs and the per-finding disposition. No rejected review is
+accepted retroactively.018focused passes31tests/195assertions each.
+
+Schedulev3 preserves selectedv1/v2 unchanged.019BB/020JVM on22f4553 repeat actual
+owner exit with both completed and failed immutable history. Full failed history
+retains10001 exception data entries, while restored checkpoint/evidence safely
+summarizes them; paused/unknown/no-start/source/history/EOF/cleanup facts pass.
+These trials explicitly consume v3. Current full021 and revised independent022
+must pass before caller acceptance and fresh remote admission.
+
+Current021 on81bfa90 passes833tests/14316assertions each BB/JVM, zero failures/
+errors, plus both examples, runtime/command identities, untruncated EOF/completed
+cleanup, unchanged protected source and exact terminal history. Final019/020
+owner-exit proofs bind this source and full/bounded failure history. Revised022
+will consume schedulev3 through the actual skills runtime; all prior selected
+versions, rejected review and failures remain. No earlier approval accepts this
+changed tree; PR22 stays draft pending revised review/admission.
+
+Revised022 could not obtain a review: native Claude weekly/seven_day limit returned
+429 usage_limit_reached, overage org-disabled. Clajent correctly reports provider
+failed despite native result subtype success/is_error=true; host completion and
+exact terminal history do not turn that into provider success or approval. Native
+reports zero usage/cost; no verdict exists. Configured init modelopus5.5[1m] is
+known, review effort unknown. Real guidancev3 was read/selected/rendered at6865
+characters with all hashes pinned. Raw native messages and full input stay local.
+
+Native reset1792638000 is October21 8pm America/Los_Angeles /2026-10-22T03:00:00Z.
+No further provider attempt before that timestamp, no account/overage/permission
+change or alternate delegation mechanism. After reset reconcile current main/head/
+protected source and allocate fresh023; never replay022. This is native capacity,
+not automatic approval review rejection, a Due defect or permission needed from
+Josh. His session-wide Claude authorization persists.
+
+Current021 remains green at833tests/14316assertions each BB/JVM, both examples.
+All187 protected paths/blobs/modes still equal actualtested81bfa90. Separate pending
+candidate-tree-binding records that equality WITHOUT accepting review/admitting a
+merge. Both-runtime evidence checks pass171attempt pins/30skill definitions/171
+contiguous journals. All22issue9attempts, failures/rejections and selectedv1/v2/v3
+skills remain. Fresh remote main15881a9 and all three parked app refs are unchanged.
+
+PR22 stays draft, #9 stays open, finite queue remains[#9], heartbeat stays active.
+Until the reported reset there is no new provider work to dispatch; stay quiet on
+unchanged checkpoints. Reconcile this same item later without parallel mutations
+or inventing more scope. Original apps/runtime, malformed shared refs, historical
+raw evidence, paused/exhausted trial and unrelated automations remain untouched.
+
+
+## October 26: first planned executable delivery round
+
+Human resumed the cadence and requested longer programs, several sequential
+agents per run, and explicit evidence for coverage/order, completion, restart
+friction, quality and steering. Current clean source/remote main15881a9 and
+PR22head9ae2f87 were reconciled; all parked app refs remain unchanged. No pending
+worker is being replayed. Due is disabled by newer human instructions; current
+AGENTS/development guidance now reflects that. Original historical trials remain.
+
+Caller authored a finite three-round plan before model execution. First ordinary
+program uses three distinct Claude/Sonnet roles via saved Clajent workflows,
+explicit tools-disabled permissions, source/program/guidance pins and immutable
+per-stage receipts. It stops after the procedure audit and resumes in another
+controller process; unknown attempts block replay. The source reviewer and
+evidence critic follow, then caller disposition/admission/merge remain explicit.
+No review or acceptance has yet occurred in this round. Existing021 only applies
+while actual protected source remains identical; both BB/JVM passive-load checks
+passed for the new program. clj-kondo was not installed and was not run.
+
+Preparation friction retained here: two patch applications failed atomically on
+unmatched context before the successful edit; no repository mutation or provider
+call occurred in either failed application. The new agent runner now accepts
+explicit optional model/host deadline, retaining requested versus observed values.
+
+First executable parent023 stopped before its successful boundary: procedure
+agent024 requested changes (5medium/6low), actualSonnet5.5,149336ms and reported
+$0.3833689. Its eleven per-finding caller dispositions separate actual input,
+reconciliation and measurement gaps from overstated CI/permission requirements.
+No source/evidence reviewer launched and no product acceptance occurred. Native
+controllerPID45045 exited1; original program, inputs, guard fixtures and failure
+remain. Parent status lag was noticed by caller before the review arrived.
+
+Revision2 records all supplied inputs/HEAD, explicit caller authorization
+provenance, findings dispositions, active phase and reference-only reuse. Read-only
+inspection classifies incomplete stages; explicit adoption binds an already
+completed matching child without relaunch. Fresh-controller proof uses actual
+public process receipts after both invocations. Manual delivery obligations have
+an explicit caller ledger, including mark-ready. Final admission compares live
+remote main, inspects paginated check runs and distinguishes acknowledged absent
+CI from green CI. Actual tested-tree comparison now lives in accept! itself.
+An initial pagination adaptation incorrectly assumed gh/api returned pages; source
+inspection caught its existing combined-map return before execution and corrected
+it. This caller error is retained as harness-authoring friction, not a product bug.
+
+Allocate fresh027 parent and028procedure/029source/030evidence agents; never replay
+023/024. Product source still matches021; revised helper checks and independent
+review must cover the new program before proceeding. This is already unfavorable
+evidence about the cost/completeness of a larger caller-authored harness, alongside
+a useful early audit stop. No causal superiority claim follows.
+
+Second procedure agent028 also requested changes (7medium/5low). It found a real
+mark-ready/admission ordering contradiction and the prototype's misclassification
+of awaiting caller judgment as host failure. Caller rejected a conditional claim
+about missing RECOVERY.md pinning (the actual022 config already includes it) and
+accounted for025/026 as never launched. The disposition preserves each assessment.
+Both023/027 remain failed; no source/evidence reviewer or product merge occurred.
+
+Actual steering: stop growing the failed prototype into a recovery framework.
+Use a smaller saved caller_delivery script chain031 for actual source029 and
+independent evidence030, with caller decisions between scripts. Bind019/020 and
+021 to the exact187-path/mode tree before reuse. Explicit pre-ready and final
+admission gates repair ordering. Record actual caller stages and controller
+receipts; never relabel old failures as successful continuation. A first caller-
+script draft had an extra closing delimiter, caught on both runtimes before any
+provider launch; keep that draft locally and count its repair as authoring cost.
+
+Source029 completed normally and requested changes (1medium/4low).032 reproduces
+7failures/226assertions on both runtimes before repair. Confirmed CR comment
+terminator mismatch violates pre-parse depth admission; marker-only diagnostics
+invent omitted data and non-text fields lose information silently. Caller fixes
+these, translates reader stack exhaustion, removes dead private enable code and
+extends the actual restart fixture's interception through resume/skip/final tick.
+
+033 passes JVM35/226 but BB has2fault-injection failures: its native image cannot
+reflectively construct StackOverflowError. Retain this fixture failure.034 passes
+35tests/224assertions BB and35/226JVM, with real5000-depth LF/CR/CRLF rejection
+before any EDN-reader admission on both. Only the artificial constructor injection
+is JVM-only. Exact031/029 source result, dispositions and costs remain;030 never
+launched. Earlier021/019/020 no longer admit changed source. New035/036 actual
+restart proofs,037full and039source/040evidence review on038 script chain are next.
+No earlier review is retroactively accepted. Round2 now has a concrete analogous
+skills-reader boundary to investigate, not a speculative feature.
+
+035BB/036JVM actual updated owner-exit proofs pass on21ea345, with the start
+interceptor enclosing the entire restore/resume/skip window and exact fixture
+copies retained.037 full on that committed source passes836tests/14340assertions
+BB and836/14342JVM plus both examples; all process IDs, runtime/command IDs,
+untruncated EOF/completed cleanup, unchanged protected source and exact terminal
+history are verified. Only the artificial stack-error constructor injection is
+JVM-only; real depth/reader-admission cases run on both runtimes.
+
+Caller preparation/summary expressions had two late delimiter errors; prepared
+inputs were inspected rather than replayed, and pure summary had no effects.
+Saved passive preparation/summary files replace these inline forms. Retain these
+as authoring friction.038 caller-steered delivery selects037 and035/036 explicitly,
+then039 source and040 evidence roles.031 remains completed/source-changes-requested,
+030 was never launched, and no prior review is accepted retroactively.
+
+Source039 returned changes-requested (1medium/4low), completed Sonnet5.5,277977ms,reported$0.8966618;040 never launched.041 reproduces11failures each BB37/252,JVM37/254. Repair narrows the private codec's reader syntax before EDN admission: reject recursive metadata/discard/custom tags; direct UUID/date strings, numeric literals and namespace headers; correct character/token/comment termination and matched bracket stack. Nil diagnostics no longer invent loss.042 passes37/252BB,37/254JVM. Prior037/035/036 no longer admit this changed source.
+
+Review preparation now persists exact verification/tested-commit/tree/fingerprint and supplied-file bindings through the agent manifest to acceptance/admission. Release helper checks typed complete Checks/legacy-status responses and keeps head-bound no-CI acknowledgement ignored. Both-runtime helper shape fixtures pass13malformed/pending rejections and2valid empty responses; binding-tamper checks require the fresh full verification. Two patch applications failed atomically on mismatched context before successful edit, retained as caller authoring friction. Original039 remains rejected, not retroactively approved.
+
+043BB/044JVM controlled owner-exit proofs and045full pass on actualc4d989f. Full838tests14368assertionsBB and838/14370JVM, both examples, completed cleanup/untruncated EOF, runtime/command identities and unchanged187 protected paths verified. Supplemental actual binding/CI-response fixtures pass in both runtimes (6tamper/13shape rejections). A passive summary draft had an extra delimiter and failed before invocation; original retained locally, corrected summary ran once. Review bundle selects a bounded exact latest WORK-LOG excerpt rather than its368k-character historical body; full current-file hash remains pinned. Source047 and evidence048 are planned, not launched at this checkpoint.
+
+047 source review failed before inference because the caller launched Claude inside the sandbox (native keychain unavailable). Read-only auth status confirms loggedIn=false there and true with existing claude.ai host login. No settings/credentials changed; zero tokens/reportedcost0, no verdict.046 native controllerPID35592/start23:22:24.681Z/exit1 is reconciled to child failure,048 never launched. Fresh049 parent with050source/051evidence will use normal host execution permissions. Protected source/045/043/044 still match exactly. This is an actual caller intervention and continuation cost; no source approval claimed.

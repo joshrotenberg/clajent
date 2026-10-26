@@ -1,0 +1,1 @@
+Pre-repair focused verification: BB37tests252assertions and JVM37/254, each11failures0errors. Recursive prefixes and adjacent character sequences entered edn/read; nil diagnostics invented omission markers. Inputs/commands/failing output and unchanged candidate retained. No provider launched.

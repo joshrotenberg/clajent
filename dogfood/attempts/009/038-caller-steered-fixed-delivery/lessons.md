@@ -1,0 +1,1 @@
+Source039 returned changes-requested as completed data, not host failure. Caller retained the result, repaired source and invalidated dependent evidence.040 never launched. Existing037/035/036 are historical after protected changes. Smaller scripts preserved the source phase and its cost, but continuation still required caller judgment, repairs and fresh proofs.

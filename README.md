@@ -306,7 +306,8 @@ remain in the process that created them. A persistent Babashka REPL or nREPL can
 retain bindings and handles between manager calls. Do not start a turn in a
 one-shot task and expect that handle to survive process exit. The toolbox adds no
 MCP server, tool registry or automatic self-modification subsystem. Scheduling is
-available separately through `clajent.schedule`.
+available separately through `clajent.schedule`. Passive checkpoints and explicit restart reconciliation
+are described in [RECOVERY.md](docs/RECOVERY.md).
 
 The implementation is shared across runtimes, including parser and process code.
 [docs/PORTABILITY.md](docs/PORTABILITY.md) records the tested versions, the handle

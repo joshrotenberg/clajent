@@ -22,8 +22,8 @@ and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
 The continuous-stack override is fulfilled. Issues #6/#7 merged through PRs #17/#18;
-the remaining library issues are #11
-and #9 after #8 completion through PR #20 on the 45-minute checkpoint cadence, honoring dependencies. The user
+the remaining library issue is #9
+after #8/#11 completion through PRs #20/#21 on the 45-minute checkpoint cadence, honoring dependencies. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
 
@@ -91,20 +91,73 @@ merged as c1259d3 after exact-head admission; #8 is closed. Fresh postmerge gate
 confirmed expected parents, whole-tree identity and unchanged parked app refs.
 The integration-followup.edn witness records this separately from the first plain
 slice. Main advanced to that verified merge and seeded namespace-skills-runtime
-with only this docs/receipt checkpoint. The remaining finite queue is #11 then #9;
-neither implementation has started.
+with only this docs/receipt checkpoint. The later #11 integration is recorded below; #9 is the remaining bounded issue.
 
-Follow the Due caller policy for delegated work outside the explicit product
-scope. No recursive workers, credential repair, automatic mutation retry or
-reset/replay of the original exhausted document trial. Host permissions still
-apply. Keep raw prompts, state and native transcripts local and ignored.
+The Due source trial is disabled by the latest human instructions. Do not use
+Due or its policy/reporting/comparison workflow unless explicitly requested again.
+Use the authorized saved public Clajent product workflows. No recursive workers,
+credential repair, automatic mutation retry or reset/replay of the original
+exhausted document trial. Host permissions still apply. Keep raw prompts, state
+and native transcripts local and ignored.
 
 Issue #11 is in PR #21 with full011 on ef53360 passing814tests/14184assertions each
 BB/JVM, seed checks and examples. Actual009/010 runtime-guidance reuse proofs agree
 on3238characters/hash; independent012's real Claude review consumed skillsv1 via
 public read/select/render at3324characters. It approved the source with four lows,
 closed by supplemental013 helper/boundary checks and documentation. Caller accepted
-all184 protected paths; fresh exact-head admission/merge remain pending. All13
+all184 protected paths. PR21 merged as15881a9, #11 is closed, and fresh postmerge
+checks confirm expected parents, whole admitted tree and exact actual-tested
+protected tree. All13
 attempts/lessons and raw local evidence are retained, including the pre-API failure;
 canonical guidance binding is separate from raw-byte/rendered hashes. Existing
 selected versions and original app/runtime/document-trial evidence remain intact.
+
+Main advanced to verified15881a9, then seeded recovery-reconciliation with only
+postmerge docs/receipts. PR #22 now implements the first bounded #9 slice; current checks/review gates are recorded below. The heartbeat remains
+active for that final finite-queue item; #10 continues as the retention method.
+The integration witness is dogfood/attempts/011/integration.edn; all three parked
+app refs remain unchanged, and original checkouts/runtime/trials stay preserved.
+
+
+Issue #9 PR #22 retains all attempts, including noncompiling/metadata fixtures,
+provider-requested changes and failing regressions. Review016 found captured error
+data could block checkpoints; focused018 verifies bounded diagnostic summaries,
+structural tick order, superseded recovery flags and evidence projection. New
+restart/full/review receipts must bind this repaired candidate before admission.
+No prior green check or rejected review admits later protected changes.
+
+Historical021 on81bfa90 and019/020 are retained; they no longer admit the
+changed protected source. Review022 stopped at native quota without a verdict;
+its reported reset is past. Fresh authorized029 and039 completed with changes
+requested. They are not approvals. Source039 found recursive reader-prefix and
+character-token admission gaps after the earlier CR repair;041 reproduces these
+and nil-diagnostic false markers (11failures each BB/JVM). Repairs require fresh
+verification, restart proofs and independent review before acceptance. Current
+attempts and exact bindings live in ISSUE-CADENCE.edn and WORK-LOG.md. Never replay
+022, a started/unknown child or the two failed procedure prototypes023/027.
+
+
+## October 26 executable-work experiment
+
+The user resumed the cadence and then requested a finite few rounds of longer,
+up-front executable plans with several agents per run. The explicit plan is
+`dogfood/plans/executable-work.edn`: three rounds, initially sequential. Round1
+finishes PR22 using procedure/source/evidence reviewers and a deliberate stop at
+a completed boundary followed by a fresh controller invocation. Caller judgment
+still owns findings, acceptance and integration. Never replay an unknown worker.
+
+Record step coverage/order, completion/failure causes, preserved progress and
+continuation effort, final quality and actual versus hypothetical steering. The
+plan is case evidence, not a causal comparison or proof of cheaper-worker parity.
+No general workflow engine, service, frontend or recursive delegation is added.
+The prior finite-queue completion rule is superseded by these three bounded
+experiment rounds; pause after their completion. Choose and pin actual work for
+rounds2/3 before execution; do not create speculative library features.
+
+Round1 uses caller-steered script phases after the two failed procedure audits.
+Reuse a verification or restart receipt only under exact protected-tree equality;
+fixture bytes must also match for restart evidence. Each new review carries its
+pre-launch verification/source/supplied-file binding into its manifest and caller
+acceptance. No prior approval admits later source. Read-only reviewers request
+Sonnet/high through public agent APIs; observed identity/accounting stay separate.
+clj-kondo is absent; BB/JVM checks do not imply lint coverage.

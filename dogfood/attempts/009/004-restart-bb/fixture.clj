@@ -1,0 +1,57 @@
+(ns dogfood.schedule-restart-fixture
+  "Synthetic child process for the controlled owner-exit proof; passive load."
+  (:require [clajent.schedule :as schedule] [clajent.run :as run]
+            [clojure.java.io :as io] [clojure.edn :as edn]))
+(defn save [path value] (spit path (pr-str value) :encoding "UTF-8"))
+(defn -main [phase root]
+  (let [checkpoint (str root "/checkpoint.edn") runtime (if (System/getProperty "babashka.version") :bb :jvm)]
+    (case phase
+      "write"
+      (let [entered (promise) blocked (promise)
+            s (schedule/create {:clock (constantly 0)
+                                :handlers {:active (fn [_ _] (deliver entered true) @blocked)
+                                           :finished (fn [_ input] input)
+                                           :waiting (fn [_ _] :not-due)}})]
+        (schedule/add! s {:id :active :task :active :input {:fixture :only} :at-ms 0 :every-ms 10})
+        (schedule/add! s {:id :finished :task :finished :input {:value 7} :at-ms 0})
+        (schedule/add! s {:id :waiting :task :waiting :input nil :at-ms 1000})
+        (schedule/tick! s)
+        (assert (= true (deref entered 5000 :missing)))
+        (assert (= :completed (:status (run/await (schedule/run-handle s :finished) 5000))))
+        (let [d (schedule/checkpoint s)]
+          (schedule/save! d checkpoint)
+          (save (str root "/before.edn") {:phase :old-owner :snapshot (schedule/snapshot s) :checkpoint d})
+          (assert (= #{:unknown :terminal :never-started} (set (map :state (:schedules (schedule/reconcile d)))))))
+        ;; This child owns only the blocked synthetic daemon. Exit its process
+        ;; without settling it: no live original app/provider/controller is touched.
+        (prn {:phase :write :runtime runtime :pid (.pid (ProcessHandle/current)) :active-at-exit? true}))
+      "read"
+      (let [calls (atom 0) starts (atom 0) d (schedule/read-file checkpoint)
+            before (edn/read-string (slurp (str root "/before.edn")))
+            _ (assert (= d (:checkpoint before)))
+            report (schedule/reconcile d)
+            handlers (zipmap [:active :finished :waiting] (repeat (fn [_ _] (swap! calls inc) :unexpected)))
+            s (with-redefs [run/start! (fn [& _] (swap! starts inc) (throw (ex-info "Unexpected restored launch" {})))]
+                (let [s (schedule/restore d {:handlers handlers :clock (constantly 100)})]
+                  (assert (= [] (schedule/tick! s)))
+                  s))]
+        (try
+          (assert (every? #(and (false? (:enabled? %)) (false? (:active? %))) (vals (:schedules (schedule/snapshot s)))))
+          (assert (false? (:timer-enabled? (schedule/snapshot s))))
+          (assert (= :unknown (get-in (schedule/snapshot s) [:schedules :active :recovery :state])))
+          (try (schedule/resume! s :active {:missed :coalesce})
+               (assert false "Unknown outcome admitted without acknowledgement")
+               (catch clojure.lang.ExceptionInfo e (assert (= :invalid-input (:kind (ex-data e))))))
+          (schedule/resume! s :active {:missed :skip :acknowledge-unknown? true})
+          (assert (= 110 (get-in (schedule/snapshot s) [:schedules :active :next-at-ms])))
+          (assert (= [] (schedule/tick! s)))
+          (assert (zero? @calls)) (assert (zero? @starts))
+          (schedule/save! (schedule/checkpoint s) (str root "/after.edn"))
+          (assert (= :unknown (-> (schedule/read-file (str root "/after.edn")) schedule/reconcile :schedules first :state)))
+          (save (str root "/after-manifest.edn") {:phase :new-owner :snapshot (schedule/snapshot s) :report report
+                                                   :handler-calls @calls :run-starts @starts})
+          (prn {:phase :read :runtime runtime :pid (.pid (ProcessHandle/current))
+                :passive? true :handler-calls @calls :run-starts @starts :unknown-preserved? true})
+          (finally (schedule/close! s))))
+      (throw (ex-info "Unknown fixture phase" {})))
+    (shutdown-agents)))

@@ -3,6 +3,7 @@
   starts nothing. Tick explicitly or start the optional process-local timer."
   (:require [clajent.internal.process :as process]
             [clajent.internal.toolkit :as t]
+            [clajent.internal.schedule-store :as store]
             [clajent.run :as run]
             [clojure.java.io :as io]))
 
@@ -21,6 +22,43 @@
   (when-not (or (keyword? id) (string? id))
     (t/invalid! "Schedule and task identities must be keywords or strings" {}))
   (when (string? id) (t/text! id :id)))
+
+(defn- identity-key [id] (if (keyword? id) [0 (namespace id) (name id)] [1 id]))
+
+(defn- diagnostic [error]
+  ;; Original results keep full errors. Checkpoints carry only bounded diagnostic
+  ;; text and explicit omission/loss markers, never arbitrary exception data.
+  (when-not (and (map? error) (not (record? error)))
+    (t/invalid! "Expected diagnostic map" {}))
+  (reduce
+   (fn [out field]
+     (if-let [text (when (string? (get error field)) (get error field))]
+       (let [end (min 1024 (count text))
+             end (if (and (< end (count text)) (pos? end)
+                          (Character/isHighSurrogate (.charAt ^String text (dec end)))) (dec end) end)
+             prefix (subs text 0 end)
+             clean (String. (.getBytes ^String prefix "UTF-8") "UTF-8")]
+         (cond-> (assoc out field clean)
+           (or (< end (count text)) (get error (keyword (str (name field) "-truncated?"))))
+           (assoc (keyword (str (name field) "-truncated?")) true)
+           (or (not= prefix clean) (get error (keyword (str (name field) "-encoding-loss?"))))
+           (assoc (keyword (str (name field) "-encoding-loss?")) true))) out))
+   (cond-> {}
+     (or (contains? error :data-omitted)
+         (some (comp some? val) (dissoc error :class :message :class-truncated? :message-truncated?
+                                     :class-encoding-loss? :message-encoding-loss? :data-omitted))
+         (some #(and (some? (get error %)) (not (string? (get error %)))) [:class :message]))
+     (assoc :data-omitted :checkpoint-summary))
+   [:class :message]))
+
+(defn- diagnostic-summary [record]
+  (reduce (fn [r k] (if (contains? r k) (update r k diagnostic) r)) record [:error :journal-error]))
+
+(defn- evidence-summary [result]
+  (when-not (and (map? result) (not (record? result)))
+    (t/invalid! "Expected a supplied workflow result or summary map" {}))
+  (diagnostic-summary
+   (select-keys result [:format :id :name :input :status :finished-at :error :journal :journal-error])))
 
 (defn create
   "Create a scheduler with explicit :handlers {task-id (fn [ctx input] ...)}.
@@ -133,7 +171,7 @@
                        (swap! state assoc-in [:schedules id]
                               (-> advanced (assoc :active? true :attention? false
                                                   :last-run-id (:id (run/snapshot handle)))
-                                  (dissoc :error)
+                                  (dissoc :error :recovery)
                                   (update :launch-count inc)
                                   (update :skipped-count + (dec count))))
                        (conj receipts {:id id :action :started :scheduled-at-ms at
@@ -142,24 +180,49 @@
                        (swap! state assoc-in [:schedules id]
                               (assoc schedule :enabled? false :attention? true :error (t/error-data error)))
                        (conj receipts {:id id :action :launch-failed :error (t/error-data error)}))))))))
-         [] (sort-by pr-str (keys (:schedules @state))))))))
+         [] (sort-by identity-key (keys (:schedules @state))))))))
 
-(defn- enable! [scheduler id enabled?]
+(defn- disable! [scheduler id]
   (let [{:keys [lock state] :as rt} (runtime! scheduler)]
     (locking lock
       (open! rt)
       (collect! rt)
       (when-not (contains? (:schedules @state) id) (t/invalid! "Unknown schedule" {:id id}))
-      (when (and enabled? (nil? (get-in @state [:schedules id :next-at-ms])))
-        (t/invalid! "Schedule has no remaining occurrence; add a new schedule to run again" {:id id}))
-      (swap! state update-in [:schedules id]
-             #(cond-> (assoc % :enabled? enabled?) enabled? (assoc :attention? false)))
+      (swap! state assoc-in [:schedules id :enabled?] false)
       (get-in @state [:schedules id]))))
 
 (defn pause! "Disable future occurrences; leave the active run under its owner."
-  [scheduler id] (enable! scheduler id false))
-(defn resume! "Explicitly re-enable a schedule. A late next occurrence coalesces on tick."
-  [scheduler id] (enable! scheduler id true))
+  [scheduler id] (disable! scheduler id))
+(defn resume!
+  "Enable a remaining occurrence. Restored schedules require :missed :coalesce
+  or :skip; unknown outcomes also require :acknowledge-unknown? true."
+  ([scheduler id] (resume! scheduler id {}))
+  ([scheduler id options]
+   (t/options! options #{:missed :acknowledge-unknown?})
+   (when (and (contains? options :missed) (not (#{:coalesce :skip} (:missed options))))
+     (t/invalid! "Expected missed policy :coalesce or :skip" {}))
+   (when (and (contains? options :acknowledge-unknown?) (not (boolean? (:acknowledge-unknown? options))))
+     (t/invalid! "acknowledge-unknown? must be boolean" {}))
+   (let [{:keys [lock state clock] :as rt} (runtime! scheduler)]
+     (locking lock
+       (open! rt) (collect! rt)
+       (let [s (get-in @state [:schedules id]) recovery (:recovery s)]
+         (when (and recovery (not (contains? options :missed)))
+           (t/invalid! "Restored schedules require an explicit missed-occurrence policy" {:id id}))
+         (when (and (= :unknown (:state recovery)) (not (:acknowledge-unknown? options)))
+           (t/invalid! "Unknown previous outcome requires explicit acknowledgement" {:id id}))
+         ;; Validate first, then advance without launching. Hold the same admission
+         ;; lock as tick! so skip/resume cannot admit the same occurrence twice.
+         (when-not (and s (:next-at-ms s))
+           (t/invalid! "Schedule has no remaining occurrence" {:id id}))
+         (let [now (when (= :skip (:missed options)) (clock))
+               _ (when (= :skip (:missed options)) (t/integer! now 0 Long/MAX_VALUE :clock))
+               skipped (when (and now (<= (:next-at-ms s) now)) (advance s now))
+               updated (cond-> (assoc s :enabled? true :attention? false)
+                         skipped (assoc :next-at-ms (:next skipped) :enabled? (some? (:next skipped)))
+                         skipped (update :skipped-count + (:count skipped)))]
+           (swap! state assoc-in [:schedules id] updated)
+           updated))))))
 
 (defn stop!
   "Stop the optional timer. Manual ticking and existing runs remain available."
@@ -225,3 +288,95 @@
                   (swap! state update :cancel-errors (fnil conj [])
                          {:run-id (:id (run/snapshot handle)) :error (t/error-data error)}))))))
      (some? owned))))
+
+(defn checkpoint
+  "Collect observations and return versioned plain definitions/cursors. No handles,
+  functions or timer state are persisted; this is not atomic with external effects."
+  [scheduler]
+  (let [s (snapshot scheduler)]
+    (store/checkpoint!
+     {:format :clajent.schedule/v1
+      :schedules (mapv (fn [record]
+                         (cond-> (diagnostic-summary (assoc (select-keys record store/fields) :input (:input record)))
+                           (:last-run record) (update :last-run diagnostic-summary)))
+                       (sort-by (comp identity-key :id) (vals (:schedules s))))})))
+
+(defn save!
+  "Publish one immutable checkpoint at an absolute normalized path. Parent must
+  exist. Optional :max-bytes defaults to 1MiB, maximum16MiB. Never replaces."
+  ([checkpoint path] (save! checkpoint path {}))
+  ([checkpoint path options] (store/save! checkpoint path options)))
+
+(defn read-file
+  "Read one bounded, strict UTF8/EDN checkpoint, without restoring or starting it."
+  ([path] (read-file path {}))
+  ([path options] (store/read-file path options)))
+
+(defn reconcile
+  "Pure evidence report. Optional :results maps exact schedule IDs to explicitly
+  selected terminal workflow records. No journal/history lookup or execution."
+  ([checkpoint] (reconcile checkpoint {}))
+  ([checkpoint options]
+   (store/checkpoint! checkpoint)
+   (t/options! options #{:results})
+   (let [results (get options :results {}) ids (set (map :id (:schedules checkpoint)))]
+     (when-not (and (map? results) (every? ids (keys results)))
+       (t/invalid! "Results must name exact checkpoint schedules" {}))
+     (let [results (into {} (map (fn [[id result]] [id (evidence-summary result)])) results)]
+       (store/plain! results)
+     {:format :clajent.schedule.reconciliation/v1
+      :schedules
+      (mapv
+       (fn [s]
+         (let [result (get results (:id s))
+               _ (when (contains? results (:id s))
+                   (when-not (= :clajent/run-v1 (:format result))
+                     (t/invalid! "Expected a terminal workflow result" {}))
+                   (store/summary! (select-keys result [:id :status :finished-at :error :journal :journal-error]))
+                   (when-not (and (= (:last-run-id s) (:id result))
+                                  (= (str (:id s)) (:name result)) (= (:input s) (:input result)))
+                     (t/invalid! "Terminal evidence identity/name/input does not match latest scheduled run" {:id (:id s)})))
+               retained (when (= (:last-run-id s) (get-in s [:last-run :id])) (:last-run s))
+               _ (when (and result retained
+                            (not= (select-keys result [:id :status :finished-at])
+                                  (select-keys retained [:id :status :finished-at])))
+                   (t/invalid! "Conflicting terminal evidence" {:id (:id s)}))
+               terminal (or result retained)
+               state (cond (:error s) :unknown terminal :terminal
+                           (zero? (:launch-count s)) :never-started :else :unknown)
+               persistence-error (or (:journal-error retained) (:journal-error result))]
+           (cond-> {:id (:id s) :state state :run-id (:last-run-id s)
+                    :reason (cond (:error s) :launch-failed terminal :terminal-evidence
+                                  (zero? (:launch-count s)) :no-observed-launch :else :missing-terminal-evidence)
+                    :attention? (boolean (or (= :unknown state) persistence-error
+                                             (and terminal (not= :completed (:status terminal)))))
+                    :persistence (if persistence-error :incomplete :not-established)}
+             terminal (assoc :status (:status terminal)))))
+       (:schedules checkpoint))}))))
+
+(defn restore
+  "Restore with explicit fresh handlers/clock/journal-dir and optional :results.
+  Validate everything first; return all schedules paused, no handles or timer.
+  Caller must establish single ownership before explicit resume."
+  [checkpoint options]
+  (t/options! options #{:handlers :clock :journal-dir :results})
+  (let [report (reconcile checkpoint (select-keys options [:results]))
+        scheduler (create (dissoc options :results))
+        rt (runtime! scheduler)]
+    (doseq [s (:schedules checkpoint)]
+      (when-not (contains? (:handlers options) (:task s))
+        (t/invalid! "Missing restored task handler" {:task (:task s)})))
+    (let [facts (into {} (map (juxt :id identity) (:schedules report)))
+          results (:results options)]
+      (reset! (:state rt)
+        {:closed? false :reconciliation report
+         :schedules (into {}
+                      (map (fn [s]
+                             (let [fact (get facts (:id s)) result (when (contains? results (:id s)) (evidence-summary (get results (:id s))))]
+                               [(:id s) (cond-> (assoc s :enabled? false :active? false
+                                                        :attention? (:attention? fact) :recovery fact)
+                                          result (assoc :last-run
+                                                        (merge (when (= (:id result) (get-in s [:last-run :id])) (:last-run s))
+                                                               (select-keys result [:id :status :finished-at :error :journal :journal-error]))))]))
+                           (:schedules checkpoint)))}))
+    scheduler))
