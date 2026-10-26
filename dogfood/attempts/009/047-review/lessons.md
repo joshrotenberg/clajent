@@ -1,0 +1,1 @@
+Native Claude failed before inference with Not logged in in the sandbox. Read-only host auth confirms existing login, sandbox auth does not. No verdict/approval,0inference tokens,reported$0,3269ms. Retain original raw result, bindings and history; do not replay. A genuine new review must use the normal host permissions already authorized for this session.
