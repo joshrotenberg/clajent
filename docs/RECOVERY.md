@@ -12,8 +12,9 @@ counts and available latest-run identity/terminal summary/attention diagnostics.
 Handler functions, clocks, timers, handles and journal-directory configuration
 stay outside the checkpoint. Captured :error/:journal-error diagnostics are
 checkpoint summaries: class/message text is capped at1024 UTF16 units per field,
-with truncation/encoding-loss markers; arbitrary exception data is omitted with
-:data-omitted :checkpoint-summary. Full errors remain in original run results/
+with truncation/encoding-loss markers; arbitrary exception data or non-text class/message fields are omitted with
+:data-omitted :checkpoint-summary. Existing loss/truncation markers do not invent
+a new omission on repeated checkpoint/restore cycles. Full errors remain in original run results/
 caller-retained history. Diagnostic summarization never changes host status.
 Zero launches is never-started only in the absence
 of a retained launch error. A saved cursor is an observation, not a transaction
@@ -24,7 +25,8 @@ with handler effects.
 allow only :max-bytes (default1MiB, maximum16MiB). Reads admit at most limit+1 bytes,
 strict UTF8 and exactly one EDN form with no evaluation/custom readers. Ordinary
 EDN UUID/instant/character values are data. Before parsing, a lexical nesting
-check caps depth32. In-memory validation caps100000 data nodes, collection sizes
+check caps depth32 and recognizes both LF and CR comment terminators. Reader
+stack exhaustion is translated into an invalid-checkpoint encoding error. In-memory validation caps100000 data nodes, collection sizes
 10000 and schedules1024; rejects runtime objects/metadata and invalid schema,
 format/identities/counters/cursors. Native add! intentionally accepts broader
 plain data for local work. Inputs with metadata or beyond checkpoint limits can

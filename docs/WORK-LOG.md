@@ -5119,3 +5119,20 @@ admission gates repair ordering. Record actual caller stages and controller
 receipts; never relabel old failures as successful continuation. A first caller-
 script draft had an extra closing delimiter, caught on both runtimes before any
 provider launch; keep that draft locally and count its repair as authoring cost.
+
+Source029 completed normally and requested changes (1medium/4low).032 reproduces
+7failures/226assertions on both runtimes before repair. Confirmed CR comment
+terminator mismatch violates pre-parse depth admission; marker-only diagnostics
+invent omitted data and non-text fields lose information silently. Caller fixes
+these, translates reader stack exhaustion, removes dead private enable code and
+extends the actual restart fixture's interception through resume/skip/final tick.
+
+033 passes JVM35/226 but BB has2fault-injection failures: its native image cannot
+reflectively construct StackOverflowError. Retain this fixture failure.034 passes
+35tests/224assertions BB and35/226JVM, with real5000-depth LF/CR/CRLF rejection
+before any EDN-reader admission on both. Only the artificial constructor injection
+is JVM-only. Exact031/029 source result, dispositions and costs remain;030 never
+launched. Earlier021/019/020 no longer admit changed source. New035/036 actual
+restart proofs,037full and039source/040evidence review on038 script chain are next.
+No earlier review is retroactively accepted. Round2 now has a concrete analogous
+skills-reader boundary to investigate, not a speculative feature.

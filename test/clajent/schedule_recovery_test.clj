@@ -274,3 +274,61 @@
         (with-directory (fn [dir] (let [path (str dir "/diagnostic.edn")]
                                    (schedule/save! d path) (is (= d (schedule/read-file path)))))))
       (finally (schedule/close! s)))))
+
+(deftest carriage-return-comments-cannot-hide-depth-from-preflight
+  (with-directory
+    (fn [dir]
+      (let [path (str dir "/comment-depth.edn") original clojure.edn/read]
+        (doseq [ending ["\n" "\r" "\r\n"]]
+          (spit path (str "; comment" ending (apply str (repeat 5000 "[")) (apply str (repeat 5000 "]"))))
+          (let [reads (atom 0)
+                result (with-redefs [clojure.edn/read (fn [& args] (swap! reads inc) (apply original args))]
+                         (try (schedule/read-file path)
+                              (catch Throwable e (merge {:class (.getName (class e))} (ex-data e)))))]
+            (is (= :depth-limit (:reason result)))
+            (is (zero? @reads) "Reject excessive nesting before invoking the EDN reader"))
+          (spit path (str "; valid comment" ending (pr-str (doc (entry)))))
+          (is (= (doc (entry)) (schedule/read-file path))))
+        (spit path (pr-str (doc (entry))))
+        ;; Babashka's native image cannot construct StackOverflowError through
+        ;; reflection. Real preflight rejection above runs on both runtimes;
+        ;; this independent reader-failure injection is JVM-only.
+        (when-not (System/getProperty "babashka.version")
+          (let [result (with-redefs [clojure.edn/read (fn [& _] (throw (StackOverflowError. "reader fixture")))]
+                         (try (schedule/read-file path)
+                              (catch Throwable e (merge {:class (.getName (class e))} (ex-data e)))))]
+            (is (= :invalid-checkpoint-encoding (:kind result)))
+            (is (= :reader-stack-limit (:reason result)))))))))
+
+(defn checkpoint-diagnostic [error-key error]
+  (let [record (assoc (dissoc (terminal) :format :name :input) error-key error)
+        s (schedule/restore (doc (assoc (active) :active? false :last-run record))
+                            {:handlers {:work (fn [_ _] :unexpected)}})]
+    (try (get-in (schedule/checkpoint s) [:schedules 0 :last-run error-key])
+         (finally (schedule/close! s)))))
+
+(deftest summarized-diagnostic-markers-do-not-invent-omitted-data
+  (let [first (checkpoint-diagnostic :error {:class "Failure" :message (apply str (repeat 1200 "x"))})
+        second (checkpoint-diagnostic :error first)]
+    (is (:message-truncated? first))
+    (is (not (contains? first :data-omitted)))
+    (is (= first second)))
+  (let [first (checkpoint-diagnostic :error {:message "failure" :data {:original true}})]
+    (is (= :checkpoint-summary (:data-omitted first)))
+    (is (= first (checkpoint-diagnostic :error first)))))
+
+(deftest diagnostic-field-loss-and-journal-error-bounds-are-explicit
+  (let [lone (String. (char-array [(char 0xD800)]))
+        error (checkpoint-diagnostic :error {:class (apply str (repeat 1200 "C")) :message lone})
+        journal (checkpoint-diagnostic :journal-error {:message (apply str (repeat 1200 "j"))})
+        nontext (checkpoint-diagnostic :error {:class 42 :message {:not :text}})]
+    (is (= 1024 (count (:class error))))
+    (is (:class-truncated? error))
+    (is (:message-encoding-loss? error))
+    (is (not= lone (:message error)))
+    (is (= error (checkpoint-diagnostic :error error)))
+    (is (= 1024 (count (:message journal))))
+    (is (:message-truncated? journal))
+    (is (= journal (checkpoint-diagnostic :journal-error journal)))
+    (is (= :checkpoint-summary (:data-omitted nontext)))
+    (is (not-any? #(contains? nontext %) [:class :message]))))

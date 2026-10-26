@@ -45,11 +45,10 @@
             _ (assert (= 10001 (count (get-in failed-envelope [:result :error :data :payload]))))
             results {:finished (:result envelope) :failed (:result failed-envelope)}
             report (schedule/reconcile d {:results results})
-            handlers (zipmap [:active :finished :failed :waiting] (repeat (fn [_ _] (swap! calls inc) :unexpected)))
-            s (with-redefs [run/start! (fn [& _] (swap! starts inc) (throw (ex-info "Unexpected restored launch" {})))]
-                (let [s (schedule/restore d {:handlers handlers :clock (constantly 100) :results results})]
-                  (assert (= [] (schedule/tick! s)))
-                  s))]
+            handlers (zipmap [:active :finished :failed :waiting] (repeat (fn [_ _] (swap! calls inc) :unexpected)))]
+        (with-redefs [run/start! (fn [& _] (swap! starts inc) (throw (ex-info "Unexpected restored launch" {})))]
+          (let [s (schedule/restore d {:handlers handlers :clock (constantly 100) :results results})]
+            (assert (= [] (schedule/tick! s)))
         (try
           (assert (every? #(and (false? (:enabled? %)) (false? (:active? %))) (vals (:schedules (schedule/snapshot s)))))
           (assert (false? (:timer-enabled? (schedule/snapshot s))))
@@ -68,6 +67,6 @@
                                                    :handler-calls @calls :run-starts @starts})
           (prn {:phase :read :runtime runtime
                 :passive? true :handler-calls @calls :run-starts @starts :unknown-preserved? true :selected-terminal-history-match? true :bounded-diagnostic-history-match? true})
-          (finally (schedule/close! s))))
+          (finally (schedule/close! s))))))
       (throw (ex-info "Unknown fixture phase" {})))
     (shutdown-agents)))

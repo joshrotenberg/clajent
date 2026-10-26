@@ -43,7 +43,12 @@
            (assoc (keyword (str (name field) "-truncated?")) true)
            (or (not= prefix clean) (get error (keyword (str (name field) "-encoding-loss?"))))
            (assoc (keyword (str (name field) "-encoding-loss?")) true))) out))
-   (cond-> {} (seq (dissoc error :class :message)) (assoc :data-omitted :checkpoint-summary))
+   (cond-> {}
+     (or (contains? error :data-omitted)
+         (seq (dissoc error :class :message :class-truncated? :message-truncated?
+                     :class-encoding-loss? :message-encoding-loss? :data-omitted))
+         (some #(and (contains? error %) (not (string? (get error %)))) [:class :message]))
+     (assoc :data-omitted :checkpoint-summary))
    [:class :message]))
 
 (defn- diagnostic-summary [record]
@@ -177,20 +182,17 @@
                        (conj receipts {:id id :action :launch-failed :error (t/error-data error)}))))))))
          [] (sort-by identity-key (keys (:schedules @state))))))))
 
-(defn- enable! [scheduler id enabled?]
+(defn- disable! [scheduler id]
   (let [{:keys [lock state] :as rt} (runtime! scheduler)]
     (locking lock
       (open! rt)
       (collect! rt)
       (when-not (contains? (:schedules @state) id) (t/invalid! "Unknown schedule" {:id id}))
-      (when (and enabled? (nil? (get-in @state [:schedules id :next-at-ms])))
-        (t/invalid! "Schedule has no remaining occurrence; add a new schedule to run again" {:id id}))
-      (swap! state update-in [:schedules id]
-             #(cond-> (assoc % :enabled? enabled?) enabled? (assoc :attention? false)))
+      (swap! state assoc-in [:schedules id :enabled?] false)
       (get-in @state [:schedules id]))))
 
 (defn pause! "Disable future occurrences; leave the active run under its owner."
-  [scheduler id] (enable! scheduler id false))
+  [scheduler id] (disable! scheduler id))
 (defn resume!
   "Enable a remaining occurrence. Restored schedules require :missed :coalesce
   or :skip; unknown outcomes also require :acknowledge-unknown? true."

@@ -81,7 +81,7 @@
     (when (< i (count text))
       (let [c (.charAt text i)]
         (cond
-          comment? (recur (inc i) depth false false (not= c \newline))
+          comment? (recur (inc i) depth false false (not (#{\newline \return} c)))
           escaped? (recur (inc i) depth true false false)
           quoted? (recur (inc i) depth (not= c \") (= c \\) false)
           (= c \;) (recur (inc i) depth false false true)
@@ -110,6 +110,9 @@
               (invalid! :one-form-required))
             (checkpoint! value)))))
     (catch clojure.lang.ExceptionInfo e (throw e))
+    (catch StackOverflowError e
+      (throw (ex-info "Checkpoint reader nesting exceeded" {:kind :invalid-checkpoint-encoding
+                                                            :reason :reader-stack-limit} e)))
     (catch Exception e (throw (ex-info "Invalid checkpoint UTF8/EDN" {:kind :invalid-checkpoint-encoding} e)))))
 (defn- limit! [options]
   (t/options! options #{:max-bytes})
