@@ -5052,3 +5052,28 @@ Until the reported reset there is no new provider work to dispatch; stay quiet o
 unchanged checkpoints. Reconcile this same item later without parallel mutations
 or inventing more scope. Original apps/runtime, malformed shared refs, historical
 raw evidence, paused/exhausted trial and unrelated automations remain untouched.
+
+
+## October 26: first planned executable delivery round
+
+Human resumed the cadence and requested longer programs, several sequential
+agents per run, and explicit evidence for coverage/order, completion, restart
+friction, quality and steering. Current clean source/remote main15881a9 and
+PR22head9ae2f87 were reconciled; all parked app refs remain unchanged. No pending
+worker is being replayed. Due is disabled by newer human instructions; current
+AGENTS/development guidance now reflects that. Original historical trials remain.
+
+Caller authored a finite three-round plan before model execution. First ordinary
+program uses three distinct Claude/Sonnet roles via saved Clajent workflows,
+explicit tools-disabled permissions, source/program/guidance pins and immutable
+per-stage receipts. It stops after the procedure audit and resumes in another
+controller process; unknown attempts block replay. The source reviewer and
+evidence critic follow, then caller disposition/admission/merge remain explicit.
+No review or acceptance has yet occurred in this round. Existing021 only applies
+while actual protected source remains identical; both BB/JVM passive-load checks
+passed for the new program. clj-kondo was not installed and was not run.
+
+Preparation friction retained here: two patch applications failed atomically on
+unmatched context before the successful edit; no repository mutation or provider
+call occurred in either failed application. The new agent runner now accepts
+explicit optional model/host deadline, retaining requested versus observed values.

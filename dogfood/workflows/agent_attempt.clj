@@ -56,7 +56,7 @@
 (defn -main [input-file]
   (let [{:keys [issue id attempt-dir target library-root provider provider-options
                 prompt goal scope previous-attempts skill-path allowed-writes
-                history-root guidance-renderer guidance-max-chars]} (read! input-file)
+                history-root guidance-renderer guidance-max-chars model timeout-ms]} (read! input-file)
         directory (io/file attempt-dir)
         _ (io/make-parents directory)
         _ (Files/createDirectory (.toPath directory) (make-array FileAttribute 0))
@@ -79,9 +79,11 @@
             {:selection selected :rendered rendered}))
         context (if runtime-guidance (get-in runtime-guidance [:rendered :text])
                   (str (:summary skill) "\n" (encode (select-keys skill [:operations :pitfalls])) "\n"))
-        request {:provider provider :cwd target
+        request (cond-> {:provider provider :cwd target
                  :prompt (str prompt "\n\nExplicitly selected library guidance:\n" context)
                  :provider-options provider-options}
+                  model (assoc :model model)
+                  timeout-ms (assoc :timeout-ms timeout-ms))
         manifest-file (io/file directory "attempt.edn")
         executable (name provider)
         version (shell/sh executable "--version")

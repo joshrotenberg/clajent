@@ -93,10 +93,12 @@ The integration-followup.edn witness records this separately from the first plai
 slice. Main advanced to that verified merge and seeded namespace-skills-runtime
 with only this docs/receipt checkpoint. The later #11 integration is recorded below; #9 is the remaining bounded issue.
 
-Follow the Due caller policy for delegated work outside the explicit product
-scope. No recursive workers, credential repair, automatic mutation retry or
-reset/replay of the original exhausted document trial. Host permissions still
-apply. Keep raw prompts, state and native transcripts local and ignored.
+The Due source trial is disabled by the latest human instructions. Do not use
+Due or its policy/reporting/comparison workflow unless explicitly requested again.
+Use the authorized saved public Clajent product workflows. No recursive workers,
+credential repair, automatic mutation retry or reset/replay of the original
+exhausted document trial. Host permissions still apply. Keep raw prompts, state
+and native transcripts local and ignored.
 
 Issue #11 is in PR #21 with full011 on ef53360 passing814tests/14184assertions each
 BB/JVM, seed checks and examples. Actual009/010 runtime-guidance reuse proofs agree
@@ -137,3 +139,26 @@ all original paused trials. After that time reconcile current source/main/head
 and allocate fresh023; do not replay022 or treat provider-unavailable as approval.
 The finite queue is still #9, so the existing heartbeat remains active and stays
 quiet while this checkpoint is unchanged. Pause it only after reviewed integration.
+
+
+## October 26 executable-work experiment
+
+The user resumed the cadence and then requested a finite few rounds of longer,
+up-front executable plans with several agents per run. The explicit plan is
+`dogfood/plans/executable-work.edn`: three rounds, initially sequential. Round1
+finishes PR22 using procedure/source/evidence reviewers and a deliberate stop at
+a completed boundary followed by a fresh controller invocation. Caller judgment
+still owns findings, acceptance and integration. Never replay an unknown worker.
+
+Record step coverage/order, completion/failure causes, preserved progress and
+continuation effort, final quality and actual versus hypothetical steering. The
+plan is case evidence, not a causal comparison or proof of cheaper-worker parity.
+No general workflow engine, service, frontend or recursive delegation is added.
+The prior finite-queue completion rule is superseded by these three bounded
+experiment rounds; pause after their completion. Choose and pin actual work for
+rounds2/3 before execution; do not create speculative library features.
+
+Current round1 reuses021 only while the exact187 protected paths/blobs/modes
+match. Read-only reviewers request Sonnet/high through the ordinary public agent
+interface; observed identity/accounting remain separate. clj-kondo is absent;
+BB/JVM passive-load checks cover new workflow syntax without claiming lint.

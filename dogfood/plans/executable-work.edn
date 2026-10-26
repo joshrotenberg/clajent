@@ -1,0 +1,48 @@
+{:format :clajent.dogfood.executable-work/v1
+ :goal "Evaluate caller-authored executable work on actual Clajent delivery, retaining unfavorable evidence."
+ :requested-by :human-2026-10-26
+ :planner {:role :outer-calling-agent :delegates-procedure-execution true
+           :model-identity :not-observed-by-this-program}
+ :workers {:interface :clajent.task/agent! :requested-model "sonnet"
+           :requested-effort "high" :tools [] :execution :sequential
+           :recursive-delegation false :publishing false}
+ :questions [:steps-covered-and-ordered :steps-completed-and-failure-causes
+             :continuation-cost-and-reused-work :independently-checked-final-quality
+             :actual-steering-and-hypothetical-improvements]
+ :measurements [:planned-versus-actual-stages :missing-obligations :provider-start-count
+                :reused-receipts :unknown-attempts :caller-interventions
+                :elapsed-ms :reported-token-usage :reported-cost-usd :quality-findings]
+ :rounds
+ [{:id 1 :status :planned :issue 9 :pull-request 22
+   :deliverable "Reviewed, verified recovery/reconciliation integration, or an explicit retained stop."
+   :run "009/023-executable-run"
+   :stages [:reconcile-source-and-remote :pin-plan-source-guidance-and-lessons
+            :procedure-audit-agent :record-boundary-stop :continue-in-fresh-controller
+            :independent-source-review-agent :evidence-audit-agent
+            :caller-dispose-findings :bind-actual-verification-and-reviewed-source
+            :fresh-remote-admission :merge-commit :verify-integration :record-retrospective]
+   :workers [{:attempt "009/024-procedure-audit" :role :procedure-auditor}
+             {:attempt "009/025-review" :role :independent-source-reviewer}
+             {:attempt "009/026-evidence-audit" :role :evidence-critic}]
+   :existing-evidence "009/021-verification"
+   :continuation "Stop only after a completed agent receipt; use a fresh controller invocation. Never rerun an unresolved model attempt."
+   :gates "Candidate bytes/modes, plan and workflow pins must match; a failed or unknown stage stops admission. Review success is not caller acceptance."
+   :limits ["Boundary-stop continuation is not arbitrary crash recovery."
+            "No uncontrolled external effect is injected."
+            "Three roles from one provider are not three independent provider populations."
+            "Source correctness and procedure adherence are separate assessments."
+            "clj-kondo is not installed; do not claim lint coverage."]}
+  {:id 2 :status :pending :depends-on [1]
+   :deliverable "A consumer program composing existing Git, run/task, process, history and skills APIs for a bounded repository assignment."
+   :selection "Choose and pin a real bounded Clajent maintenance/docs/verification assignment before execution; do not invent library features."
+   :roles [:requirements-auditor :bounded-worker :independent-result-reviewer]
+   :execution :sequential :acceptance :explicit-before-launch}
+  {:id 3 :status :pending :depends-on [2]
+   :deliverable "Repeat the consumer procedure on another pinned assignment and assess transfer and continuation friction."
+   :roles [:procedure-auditor :bounded-worker :independent-result-reviewer]
+   :execution :sequential
+   :parallelism "Consider only read-only independent branches after reviewing serial evidence; do not overlap candidate mutations."}]
+ :interpretation {:causal-baseline :not-yet-run
+                  :claims "Case evidence for feasibility/friction, not proof that code beats context or cheaper workers match stronger workers."
+                  :steering "Record what was known when intervening; hypothetical benefits are hypotheses, not counterfactual measurements."}
+ :completion "Stop after these three bounded rounds, report the evidence and pause the cadence. No endless queue."}

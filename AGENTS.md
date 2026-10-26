@@ -18,15 +18,22 @@ work. Read `docs/DEVELOPMENT.md`, the latest `docs/WORK-LOG.md` checkpoint and
 confirm fresh refs before new work. Later issues retain the 45-minute checkpoint
 cadence, with unfinished work carried forward and no overlapping mutations.
 
-Read `/Users/joshrotenberg/Code/github.com/due/docs/caller-policy.md` at each task
-start. Direct caller work is allowed. Delegated work uses Due under that policy;
-the explicitly authorized Clajent product dogfooding uses saved public Clajent
-run/task/agent workflows and retains its own scope and evidence. Workers do not
-recursively delegate, publish or initiate comparison trials. Preserve the original
-document trial's paused/exhausted accounting; never replay unknown effects.
+The Due source trial is disabled by the latest human instructions. Do not use
+Due or its caller-policy/reporting/A-B workflow unless explicitly requested again.
+Read `/Users/joshrotenberg/.codex/RTK.md`. Use saved public Clajent run/task/agent
+workflows for the authorized product dogfooding. Workers do not recursively
+delegate or publish. Preserve the original document trial's paused/exhausted
+accounting; never replay unknown effects.
 
 Retain exact workflows and all attempts, including failures, under `dogfood/`.
 Pin selected namespace skill versions/context and explicitly chosen prior lessons.
 Promote verified usage patterns into versioned EDN guidance. Provider completion,
 caller acceptance and integration are separate. Raw prompts/results/state stay
 local and ignored; commit selected scripts, manifests, checks and lessons.
+
+The October 26 experiment uses longer caller-authored executable plans and several
+sequential worker roles per run. Evaluate step coverage/order, completion,
+continuation effort, final quality and actual/hypothetical steering separately.
+The finite three-round plan is `dogfood/plans/executable-work.edn`; keep unrun
+rounds pending. Parallel model execution is deferred until the serial evidence
+justifies it. This is ordinary dogfooding code, not a new orchestration framework.
