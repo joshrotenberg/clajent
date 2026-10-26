@@ -22,7 +22,7 @@ and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
 The continuous-stack override is fulfilled. Issues #6/#7 merged through PRs #17/#18;
-issues #8/#11/#9 are integrated through PRs #20/#21/#22. The remaining finite work is executable-work experiment rounds2/3, on the 45-minute checkpoint cadence. The user
+issues #8/#11/#9 are integrated through PRs #20/#21/#22. The remaining finite work is executable-work experiment rounds 2/3, on the 45-minute checkpoint cadence. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
 
@@ -170,17 +170,18 @@ Both real final-head admission gates eventually passed after a rejected first pr
 admitted tree, protected tested tree and parked app refs were verified. Earlier
 current-state paragraphs are historical checkpoints, not instructions to replay.
 
-Round1 completed through caller-steered scripts; failed prototypes 023/027 remain
+Round 1 completed through caller-steered scripts; failed prototypes 023/027 remain
 failed. Native 047 and witness 052/053 failures, rejected reviews, stale ledger
-timestamps and a premature final-gate invocation remain retained. Seven Claude
-calls report about $4.52; caller time/cost and a comparative baseline are absent.
+timestamps and a premature final-gate invocation remain retained. The seven round-execution Claude calls report about $4.52. This excludes the
+separate checkpoint-publication reviews 055 and 056, whose accounting is in their
+attempts. Caller time/cost and a comparative baseline are absent.
 The result demonstrates selective continuation and safe gate rejection, not
 causal superiority or cheaper implementation-worker parity.
 
 The heartbeat remains active for rounds 2/3 in executable-work.edn. Next use a
 smaller explicit bundle and pin native permissions, absolute cwd, assertion and
-artifact-path conventions before calls. Current schedule skill v3 is immutable
-historical guidance predating reader-subset repairs; create/archive a new version
-with actual043/044/045/054 provenance before future selection. Restored recovery
-policy/unknown acknowledgement persist through pause/re-resume until the next
-owned launch. No current app/runtime restarts or Due workflow are authorized.
+artifact-path conventions before calls. The current schedule alias selects v3,
+which predates reader-subset repairs. Archive its exact bytes before publishing
+v4 with provenance from attempts 043/044/045/054. Source inspection indicates that restored recovery policy/unknown acknowledgement
+persist through pause/re-resume until the next owned launch. Re-verify that interim
+behavior with a focused fixture before including it in future v4 guidance. No current app/runtime restarts or Due workflow are authorized.
