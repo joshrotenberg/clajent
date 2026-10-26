@@ -19,6 +19,7 @@
                           "src/clajent/gh.clj" "docs/WORK-LOG.md"
                           "dogfood/workflows/recovery_admission_checks.clj"]))))
 (defn pins [] (into {} (map (fn [p] [p (sha p)]) (supplied-paths))))
+(defn current-pins [paths] (into {} (map (fn [p] [p (sha p)]) paths)))
 
 (defn init! [directory config]
   (let [verification (or (:verification config) verification)
@@ -42,6 +43,7 @@
         _ (assert (= current-tree (source-tree tested)))
         input {:scope :caller-steered-product-delivery :issue 9 :pr 22
                :verification verification :delivery-scope (:scope config) :selected-lessons (:lessons config)
+               :selected-evidence-paths (vec (:evidence-paths config))
                :prior-failed-programs ["009/023-executable-run" "009/027-executable-run"]
                :prior-source-review "009/029-review"
                :completed-advice ["009/024-procedure-audit" "009/028-procedure-audit"]
@@ -65,7 +67,8 @@
             :exact-protected-tree? true :restart-proofs restart-proofs})
     (save! (str directory "/attempt.edn")
            {:format :clajent.attempt/v1 :id (str "009-" (.getName (io/file directory))) :issue 9 :phase :settled
-            :target {:revision (git/resolve-commit target "HEAD")} :pins (pins)
+            :target {:revision (git/resolve-commit target "HEAD")}
+            :pins (merge (pins) (current-pins (:evidence-paths config)))
             :intent {:workflow-path "workflow.clj" :workflow-sha256 (sha source-path)
                      :inputs-path "inputs.edn" :inputs-sha256 (sha (str directory "/inputs.edn"))}
             :stages [] :outcome {:acceptance :pending :integration :not-integrated} :lessons ["lessons.md"]})
@@ -73,7 +76,7 @@
 
 (defn phase! [directory phase]
   (let [m (read! (str directory "/attempt.edn")) input (read! (str directory "/inputs.edn"))
-        _ (assert (= (:pins m) (pins)) "Supplied source or procedure changed; reconcile before launch")
+        _ (assert (= (:pins m) (current-pins (keys (:pins m)))) "Supplied source or procedure changed; reconcile before launch")
         _ (assert (= (source-tree "HEAD") (source-tree (:actual-tested-commit (read! (str directory "/checks.edn"))))))
         verification (or (:verification input) verification)
         source-child (str "dogfood/attempts/" (:source-attempt input))
@@ -84,7 +87,7 @@
         child (str "dogfood/attempts/" attempt)
         _ (assert (not (.exists (io/file child))) "Existing/unknown child is never relaunched")
         extra (if source? ["dogfood/workflows/review_pr.clj" "dogfood/workflows/bind_pr.clj"
-                          "src/clajent/gh.clj" "docs/WORK-LOG.md"
+                          "src/clajent/gh.clj"
                           "dogfood/workflows/recovery_admission_checks.clj"]
                   [source-path (str directory "/attempt.edn") (str directory "/inputs.edn") (str directory "/checks.edn")
                    (str directory "/caller-stages.edn") (str directory "/raw/controller-source.edn")
@@ -101,7 +104,7 @@
                                                                ["009/029-review" "009/034-focused-fixed"
                                                                 "009/035-restart-bb" "009/036-restart-jvm"
                                                                 "009/037-verification"])))
-                      :paths (vec (distinct (concat (:paths old) extra)))
+                      :paths (vec (distinct (concat (:paths old) extra (:selected-evidence-paths input))))
                       :scope (str (if source? "Review actual product recovery source correctness and release helpers."
                                       "Independently audit evidence sufficiency for product acceptance and this actual delivery record.")
                                   " Experimental023/027 programs failed and remain unaccepted. Do not demand a general recovery framework or treat their success as product acceptance. Current caller-steered continuation records manual obligations explicitly. No CI is configured; its absence is acknowledged rather than labeled green. Existing human authorization covers reviews/owned integration. " (or (:delivery-scope input) (:scope old))))
@@ -117,7 +120,7 @@
     (save! (str directory "/attempt.edn") (assoc m :phase :running :active-child attempt))
     (dogfood.agent-attempt/-main request-path)
     (dogfood.review-pr/retain-review! child)
-    (assert (= (:pins m) (pins)))
+    (assert (= (:pins m) (current-pins (keys (:pins m)))))
     (let [review (read! (str child "/review.edn")) r {:phase phase :attempt attempt :host :completed
                                                      :provider :completed :verdict (get review "verdict")
                                                      :state :awaiting-caller-disposition}]
