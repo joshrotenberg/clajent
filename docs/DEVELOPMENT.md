@@ -22,8 +22,7 @@ and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
 The continuous-stack override is fulfilled. Issues #6/#7 merged through PRs #17/#18;
-the remaining library issue is #9
-after #8/#11 completion through PRs #20/#21 on the 45-minute checkpoint cadence, honoring dependencies. The user
+issues #8/#11/#9 are integrated through PRs #20/#21/#22. The remaining finite work is executable-work experiment rounds2/3, on the 45-minute checkpoint cadence. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
 
@@ -161,3 +160,27 @@ pre-launch verification/source/supplied-file binding into its manifest and calle
 acceptance. No prior approval admits later source. Read-only reviewers request
 Sonnet/high through public agent APIs; observed identity/accounting stay separate.
 clj-kondo is absent; BB/JVM checks do not imply lint coverage.
+
+## Current result after PR22 integration
+
+Issue9 closed through merge b60c049 after actual045 verification on c4d989f,
+043/044 owner-exit proofs, source050/evidence051 approval and per-finding caller
+disposition.054 binds helper/guard checks to source050's reviewed helper bytes.
+Both real final-head admission gates passed; expected merge parents, whole
+admitted tree, protected tested tree and parked app refs were verified. Earlier
+current-state paragraphs are historical checkpoints, not instructions to replay.
+
+Round1 completed through caller-steered scripts; failed prototypes023/027 remain
+failed. Native047 and witness052/053 failures, rejected reviews, stale ledger
+timestamps and a premature final-gate invocation remain retained. Seven Claude
+calls report about$4.52; caller time/cost and a comparative baseline are absent.
+The result demonstrates selective continuation and safe gate rejection, not
+causal superiority or cheaper implementation-worker parity.
+
+The heartbeat remains active for rounds2/3 in executable-work.edn. Next use a
+smaller explicit bundle and pin native permissions, absolute cwd, assertion and
+artifact-path conventions before calls. Current schedule skill v3 is immutable
+historical guidance predating reader-subset repairs; create/archive a new version
+with actual043/044/045/054 provenance before future selection. Restored recovery
+policy/unknown acknowledgement persist through pause/re-resume until the next
+owned launch. No current app/runtime restarts or Due workflow are authorized.
