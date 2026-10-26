@@ -332,3 +332,50 @@
     (is (= journal (checkpoint-diagnostic :journal-error journal)))
     (is (= :checkpoint-summary (:data-omitted nontext)))
     (is (not-any? #(contains? nontext %) [:class :message]))))
+
+(deftest recursive-reader-prefixes-and-adjacent-characters-are-preflighted
+  (with-directory
+    (fn [dir]
+      (let [path (str dir "/reader-prefix.edn") original clojure.edn/read
+            deep (str (apply str (repeat 5000 "[")) (apply str (repeat 5000 "]")))
+            cases [(str (apply str (repeat 5000 "^:x ")) "[]")
+                   (str (apply str (repeat 5000 "#^:x ")) "[]")
+                   (str (apply str (repeat 5000 "#tag ")) "0")
+                   (str (apply str (repeat 5000 "#_ ")) "0")
+                   (str (apply str (repeat 5000 "#uuid ")) "\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"")
+                   (str (apply str (repeat 5000 "#inst ")) "\"2026-10-21T00:00:00Z\"")
+                   (str (apply str (repeat 5000 "## ")) "Inf")
+                   (str (apply str (repeat 5000 "#: ")) "scope {}")
+                   (str "[\\a\\\"" deep "]")
+                   (str "[" (apply str (repeat 64 "\\a\\]")) deep "]")
+                   (str "[1#_" deep "]")]]
+        (doseq [text cases]
+          (spit path text)
+          (let [reads (atom 0)
+                result (with-redefs [clojure.edn/read (fn [& args] (swap! reads inc) (apply original args))]
+                         (try (schedule/read-file path)
+                              (catch Throwable e {:kind (:kind (ex-data e)) :reason (:reason (ex-data e))})))]
+            (is (some? result))
+            (is (zero? @reads) "No recursive reader admission for unsupported prefixes or hidden depth")))))))
+
+(deftest supported-edn-spellings-and-nil-diagnostics-keep-their-meaning
+  (with-directory
+    (fn [dir]
+      (let [path (str dir "/literal.edn")
+            d (doc (assoc (entry) :input [(symbol "a#_b") (symbol "ns/x#y") \^ \\ \#
+                                         Double/POSITIVE_INFINITY Double/NEGATIVE_INFINITY]))]
+        (is (= d (schedule/save! d path)))
+        (is (= d (schedule/read-file path))))
+      (let [path (str dir "/namespaced.edn")
+            text (clojure.string/replace (pr-str (doc (assoc (entry) :input nil)))
+                                        ":input nil" ":input #:scope{:key 1}")]
+        (spit path text)
+        (is (= (doc (assoc (entry) :input {:scope/key 1})) (schedule/read-file path))))
+      (let [path (str dir "/tagged.edn")
+            text (clojure.string/replace (pr-str (doc (assoc (entry) :input nil))) ":input nil"
+                                        ":input [#uuid ; tag comment\r\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\" #inst \"2026-10-21T00:00:00.000Z\"]")]
+        (spit path text)
+        (is (= (doc (assoc (entry) :input [#uuid "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" #inst "2026-10-21T00:00:00.000Z"]))
+               (schedule/read-file path))))))
+  (is (not (contains? (checkpoint-diagnostic :error {:class "Failure" :message "plain" :data nil}) :data-omitted)))
+  (is (not (contains? (checkpoint-diagnostic :error {:class "Failure" :message nil :data nil}) :data-omitted))))

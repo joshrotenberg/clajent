@@ -56,7 +56,7 @@
 (defn -main [input-file]
   (let [{:keys [issue id attempt-dir target library-root provider provider-options
                 prompt goal scope previous-attempts skill-path allowed-writes
-                history-root guidance-renderer guidance-max-chars model timeout-ms]} (read! input-file)
+                history-root guidance-renderer guidance-max-chars model timeout-ms] :as input} (read! input-file)
         directory (io/file attempt-dir)
         _ (io/make-parents directory)
         _ (Files/createDirectory (.toPath directory) (make-array FileAttribute 0))
@@ -97,6 +97,7 @@
                                  :workflow-sha256 (sha source)
                                  :inputs-path "raw/inputs.edn" :inputs-sha256 (sha input-text)}
                         :target target-before :library library-before
+                        :review-binding (:review-binding input)
                         :runtime {:kind (if (System/getProperty "babashka.version") :bb :jvm)
                                   :version (or (System/getProperty "babashka.version")
                                                (clojure-version))

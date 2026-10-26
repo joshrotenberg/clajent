@@ -5151,3 +5151,7 @@ Saved passive preparation/summary files replace these inline forms. Retain these
 as authoring friction.038 caller-steered delivery selects037 and035/036 explicitly,
 then039 source and040 evidence roles.031 remains completed/source-changes-requested,
 030 was never launched, and no prior review is accepted retroactively.
+
+Source039 returned changes-requested (1medium/4low), completed Sonnet5.5,277977ms,reported$0.8966618;040 never launched.041 reproduces11failures each BB37/252,JVM37/254. Repair narrows the private codec's reader syntax before EDN admission: reject recursive metadata/discard/custom tags; direct UUID/date strings, numeric literals and namespace headers; correct character/token/comment termination and matched bracket stack. Nil diagnostics no longer invent loss.042 passes37/252BB,37/254JVM. Prior037/035/036 no longer admit this changed source.
+
+Review preparation now persists exact verification/tested-commit/tree/fingerprint and supplied-file bindings through the agent manifest to acceptance/admission. Release helper checks typed complete Checks/legacy-status responses and keeps head-bound no-CI acknowledgement ignored. Both-runtime helper shape fixtures pass13malformed/pending rejections and2valid empty responses; binding-tamper checks require the fresh full verification. Two patch applications failed atomically on mismatched context before successful edit, retained as caller authoring friction. Original039 remains rejected, not retroactively approved.

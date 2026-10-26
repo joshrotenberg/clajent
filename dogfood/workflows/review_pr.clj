@@ -27,6 +27,14 @@
         _ (assert (= (get-in verified [:value :candidate-files])
                      (dogfood.integrate-pr/fingerprints target))
                   "Candidate changed after verification")
+        tested (get-in (edn/read-string (slurp (str verification "/attempt.edn"))) [:target :revision])
+        protected-tree (git/git target "ls-tree" "-r" tested "--" "src" "test" "examples" "deps.edn" "bb.edn")
+        _ (assert (= protected-tree (git/git target "ls-tree" "-r" "HEAD" "--" "src" "test" "examples" "deps.edn" "bb.edn")))
+        review-binding {:verification verification :tested-candidate-commit tested
+                        :candidate-files (get-in verified [:value :candidate-files])
+                        :protected-tree-sha256 (dogfood.integrate-pr/sha protected-tree)
+                        :reviewed-head (git/resolve-commit target "HEAD")
+                        :supplied-file-hashes (into {} (map (fn [p] [p (dogfood.integrate-pr/sha (slurp p :encoding "UTF-8"))]) paths))}
         driver (or (:library-root config)
                    "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-agent-work")
         driver-revision (or (:library-revision config)
@@ -79,7 +87,8 @@
                :prompt prompt :goal (str "Independent review of PR #" pull-request)
                :scope scope :previous-attempts (:previous-attempts config)
                :skill-path (or skill-path "dogfood/skills/clajent/git.edn") :allowed-writes []
-               :history-root (str directory "/raw/history") :authorization authorization}
+               :history-root (str directory "/raw/history") :authorization authorization
+               :review-binding review-binding}
         input (merge input (select-keys config [:guidance-renderer :guidance-max-chars]))
         input (cond-> input selection (assoc :brief-selection selection))]
     (assert (not (.exists (io/file output))))
@@ -112,6 +121,25 @@
                     {:model model :model-source :native-system-init :effort nil})))
     (prn review)))
 
+(defn assert-binding! [binding verification checked target]
+  (let [tested (get-in (edn/read-string (slurp (str verification "/attempt.edn"))) [:target :revision])
+        tree #(git/git target "ls-tree" "-r" % "--" "src" "test" "examples" "deps.edn" "bb.edn")]
+    (assert (map? binding) "Review lacks a pre-launch source binding")
+    (assert (= verification (:verification binding)) "Review used another verification")
+    (assert (= tested (:tested-candidate-commit binding)))
+    (assert (= (:candidate-files binding) (get-in checked [:value :candidate-files])
+               (dogfood.integrate-pr/fingerprints target)) "Reviewed source differs")
+    (assert (= (:protected-tree-sha256 binding) (dogfood.integrate-pr/sha (tree tested))
+               (dogfood.integrate-pr/sha (tree (:reviewed-head binding)))
+               (dogfood.integrate-pr/sha (tree "HEAD"))))
+    ;; Attempt records advance during execution; their supplied hashes are a
+    ;; historical snapshot. Supplied source/docs/helpers must still be identical.
+    (doseq [[p hash] (:supplied-file-hashes binding)
+            :when (not (str/starts-with? p "dogfood/attempts/"))]
+      (assert (= hash (dogfood.integrate-pr/sha (slurp p :encoding "UTF-8")))
+              (str "Reviewed supplied file changed: " p)))
+    binding))
+
 (defn accept! [directory verification]
   (let [file (io/file directory "attempt.edn") m (edn/read-string (slurp file :encoding "UTF-8"))
         review (edn/read-string (slurp (io/file directory "review.edn") :encoding "UTF-8"))
@@ -120,6 +148,9 @@
         current (dogfood.integrate-pr/fingerprints target)
         tested (get-in (edn/read-string (slurp (str verification "/attempt.edn"))) [:target :revision])
         tree #(git/git target "ls-tree" "-r" % "--" "src" "test" "examples" "deps.edn" "bb.edn")]
+    (assert (= (:review-binding m)
+               (:review-binding (edn/read-string (slurp (io/file directory "raw/inputs.edn"))))))
+    (assert-binding! (:review-binding m) verification checked target)
     (assert (= (tree tested) (tree "HEAD")) "Actual verified commit tree differs")
     (when (seq (get review "findings"))
       (let [d (edn/read-string (slurp (io/file directory "disposition.edn")))]
@@ -147,6 +178,7 @@
     (dogfood.integrate-pr/save! (io/file directory "source-binding.edn")
       {:verification verification :accepted-source current
        :tested-candidate-commit tested
+       :review-binding (:review-binding m)
        :head-at-acceptance (git/resolve-commit target "HEAD")
        :base (git/resolve-commit target "origin/main")})
     (dogfood.integrate-pr/save! file (assoc-in m [:outcome :acceptance] :review-accepted))

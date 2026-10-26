@@ -15,7 +15,9 @@
 (defn supplied-paths []
   (vec (distinct (concat (:paths (read! "dogfood/attempts/009/022-review/config.edn"))
                          [source-path "dogfood/workflows/review_pr.clj" "dogfood/workflows/agent_attempt.clj"
-                          "dogfood/workflows/bind_pr.clj" "dogfood/plans/executable-work.edn"]))))
+                          "dogfood/workflows/bind_pr.clj" "dogfood/plans/executable-work.edn"
+                          "src/clajent/gh.clj" "docs/WORK-LOG.md"
+                          "dogfood/workflows/recovery_admission_checks.clj"]))))
 (defn pins [] (into {} (map (fn [p] [p (sha p)]) (supplied-paths))))
 
 (defn init! [directory config]
@@ -81,7 +83,9 @@
         attempt (if source? (:source-attempt input) (:evidence-attempt input))
         child (str "dogfood/attempts/" attempt)
         _ (assert (not (.exists (io/file child))) "Existing/unknown child is never relaunched")
-        extra (if source? ["dogfood/workflows/review_pr.clj" "dogfood/workflows/bind_pr.clj"]
+        extra (if source? ["dogfood/workflows/review_pr.clj" "dogfood/workflows/bind_pr.clj"
+                          "src/clajent/gh.clj" "docs/WORK-LOG.md"
+                          "dogfood/workflows/recovery_admission_checks.clj"]
                   [source-path (str directory "/attempt.edn") (str directory "/inputs.edn") (str directory "/checks.edn")
                    (str directory "/caller-stages.edn") (str directory "/raw/controller-source.edn")
                    (str source-child "/review.edn")

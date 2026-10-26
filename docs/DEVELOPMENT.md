@@ -126,19 +126,15 @@ structural tick order, superseded recovery flags and evidence projection. New
 restart/full/review receipts must bind this repaired candidate before admission.
 No prior green check or rejected review admits later protected changes.
 
-Current recovery021 on81bfa90 passes833tests/14316assertions each BB/JVM and both
-examples.019/020 controlled owner-exit trials verify full failure history and
-bounded diagnostic restoration on that tree. Revised independent022 encountered
-the native Claude weekly quota before a verdict. PR22 remains draft/unaccepted;
-all187 protected paths still match actual verification, with a pending-only tree
-binding. All22attempts remain; evidence checks pass171pins/30skills/171journals.
-
-Do not launch a review again before2026-10-22T03:00:00Z (October21 8pm America/
-Los_Angeles), the native-reported reset. Preserve permissions/account/overage and
-all original paused trials. After that time reconcile current source/main/head
-and allocate fresh023; do not replay022 or treat provider-unavailable as approval.
-The finite queue is still #9, so the existing heartbeat remains active and stays
-quiet while this checkpoint is unchanged. Pause it only after reviewed integration.
+Historical021 on81bfa90 and019/020 are retained; they no longer admit the
+changed protected source. Review022 stopped at native quota without a verdict;
+its reported reset is past. Fresh authorized029 and039 completed with changes
+requested. They are not approvals. Source039 found recursive reader-prefix and
+character-token admission gaps after the earlier CR repair;041 reproduces these
+and nil-diagnostic false markers (11failures each BB/JVM). Repairs require fresh
+verification, restart proofs and independent review before acceptance. Current
+attempts and exact bindings live in ISSUE-CADENCE.edn and WORK-LOG.md. Never replay
+022, a started/unknown child or the two failed procedure prototypes023/027.
 
 
 ## October 26 executable-work experiment
@@ -158,7 +154,10 @@ The prior finite-queue completion rule is superseded by these three bounded
 experiment rounds; pause after their completion. Choose and pin actual work for
 rounds2/3 before execution; do not create speculative library features.
 
-Current round1 reuses021 only while the exact187 protected paths/blobs/modes
-match. Read-only reviewers request Sonnet/high through the ordinary public agent
-interface; observed identity/accounting remain separate. clj-kondo is absent;
-BB/JVM passive-load checks cover new workflow syntax without claiming lint.
+Round1 uses caller-steered script phases after the two failed procedure audits.
+Reuse a verification or restart receipt only under exact protected-tree equality;
+fixture bytes must also match for restart evidence. Each new review carries its
+pre-launch verification/source/supplied-file binding into its manifest and caller
+acceptance. No prior approval admits later source. Read-only reviewers request
+Sonnet/high through public agent APIs; observed identity/accounting stay separate.
+clj-kondo is absent; BB/JVM checks do not imply lint coverage.

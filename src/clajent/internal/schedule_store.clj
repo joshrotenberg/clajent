@@ -74,28 +74,77 @@
   (when-not (= (count (:schedules d)) (count (set (map :id (:schedules d))))) (invalid! :duplicate-id))
   d)
 
-(defn- depth! [^String text]
-  ;; Bound reader stack before EDN parsing. A character literal consumes its first
-  ;; character even when that character is a delimiter or quote.
-  (loop [i 0 depth 0 quoted? false escaped? false comment? false]
-    (when (< i (count text))
+(defn- space? [c] (or (= c \,) (Character/isWhitespace ^char c)))
+(defn- terminating? [c] (contains? #{\" \; \^ \( \) \[ \] \{ \} \\} c))
+(defn- token-end [^String text start numeric?]
+  ;; readToken consumes its first character even when it is a macro (characters
+  ;; use this too). Unlike symbols, readNumber also terminates on '#'.
+  (loop [i (min (count text) (inc start))]
+    (if (and (< i (count text))
+             (let [c (.charAt text i)]
+               (not (or (space? c) (terminating? c) (and numeric? (= c \#))))))
+      (recur (inc i)) i)))
+(defn- trivia-end [^String text start]
+  (loop [i start comment? false]
+    (if (< i (count text))
       (let [c (.charAt text i)]
-        (cond
-          comment? (recur (inc i) depth false false (not (#{\newline \return} c)))
-          escaped? (recur (inc i) depth true false false)
-          quoted? (recur (inc i) depth (not= c \") (= c \\) false)
-          (= c \;) (recur (inc i) depth false false true)
-          (= c \") (recur (inc i) depth true false false)
-          (= c \\) (let [end (loop [j (min (count text) (+ i 2))]
-                               (if (and (< j (count text))
-                                        (not (or (Character/isWhitespace (.charAt text j))
-                                                 (#{\, \[ \] \{ \} \( \) \" \;} (.charAt text j)))))
-                                 (recur (inc j)) j))]
-                      (recur end depth false false false))
-          (#{\[ \{ \(} c) (do (when (>= depth 32) (invalid! :depth-limit))
-                                 (recur (inc i) (inc depth) false false false))
-          (#{\] \} \)} c) (recur (inc i) (dec depth) false false false)
-          :else (recur (inc i) depth false false false))))))
+        (cond comment? (recur (inc i) (not (#{\newline \return} c)))
+              (space? c) (recur (inc i) false)
+              (= c \;) (recur (inc i) true)
+              :else i)) i)))
+(defn- depth! [^String text]
+  ;; Conservative EDN subset: no metadata, discard or arbitrary tagged values.
+  ;; Standard tags must have direct string payloads, namespace maps direct atom
+  ;; headers and symbolic numbers direct literals, so prefixes cannot recurse.
+  ;; This is admission before edn/read, not a second EDN value parser.
+  (let [n (count text)]
+    (loop [i 0 stack [] quoted? false escaped? false]
+      (if (< i n)
+        (let [c (.charAt text i)]
+          (cond
+            escaped? (recur (inc i) stack true false)
+            quoted? (recur (inc i) stack (not= c \") (= c \\))
+            (or (space? c) (= c \;)) (recur (trivia-end text i) stack false false)
+            (= c \") (recur (inc i) stack true false)
+            (= c \\) (do (when (= (inc i) n) (invalid! :character-literal))
+                           (recur (token-end text (inc i) false) stack false false))
+            (= c \^) (invalid! :unsupported-reader-prefix)
+            (#{\[ \{ \(} c)
+            (do (when (>= (count stack) 32) (invalid! :depth-limit))
+                (recur (inc i) (conj stack c) false false))
+            (#{\] \} \)} c)
+            (do (when-not (= (get {\] \[ \} \{ \) \(} c) (peek stack))
+                  (invalid! :unbalanced-delimiter))
+                (recur (inc i) (pop stack) false false))
+            (= c \#)
+            (let [j (inc i) next-char (when (< j n) (.charAt text j))]
+              (cond
+                (= next-char \{) (recur j stack false false)
+                (= next-char \#)
+                (let [start (trivia-end text (inc j)) end (token-end text start false)]
+                  (when-not (contains? #{"Inf" "-Inf" "NaN"} (subs text start end))
+                    (invalid! :symbolic-number))
+                  (recur end stack false false))
+                (= next-char \:)
+                (let [start (trivia-end text (inc j)) end (token-end text start false)
+                      brace (trivia-end text end)]
+                  (when-not (and (re-matches #"[A-Za-z_][A-Za-z0-9_.-]*" (subs text start end))
+                                 (< brace n) (= \{ (.charAt text brace)))
+                    (invalid! :namespace-map-header))
+                  (recur brace stack false false))
+                :else
+                (let [end (token-end text j false) tag (subs text j end)
+                      payload (trivia-end text end)]
+                  (when-not (and (contains? #{"uuid" "inst"} tag)
+                                 (< payload n) (= \" (.charAt text payload)))
+                    (invalid! :unsupported-reader-prefix))
+                  (recur payload stack false false))))
+            :else
+            (let [numeric? (or (Character/isDigit c)
+                               (and (#{\+ \-} c) (< (inc i) n)
+                                    (Character/isDigit (.charAt text (inc i)))))]
+              (recur (token-end text i numeric?) stack false false))))
+        (when (or quoted? (seq stack)) (invalid! :unbalanced-delimiter))))))
 (defn- decode [bytes]
   (try
     (let [text (str (.decode (doto (.newDecoder StandardCharsets/UTF_8)

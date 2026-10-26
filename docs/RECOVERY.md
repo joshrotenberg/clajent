@@ -1,6 +1,7 @@
 # Passive scheduler restoration: issue #9 contract
 
-This contract is pinned before implementation. The first slice adds ordinary
+The initial contract was pinned before implementation; the amended contract below
+includes findings from actual review and verification. This slice adds ordinary
 functions to clajent.schedule, with the existing process-local scheduler as the
 only execution owner. It does not restore a VM, provider session or active handle.
 
@@ -25,7 +26,13 @@ with handler effects.
 allow only :max-bytes (default1MiB, maximum16MiB). Reads admit at most limit+1 bytes,
 strict UTF8 and exactly one EDN form with no evaluation/custom readers. Ordinary
 EDN UUID/instant/character values are data. Before parsing, a lexical nesting
-check caps depth32 and recognizes both LF and CR comment terminators. Reader
+check caps matched bracket depth32 and recognizes LF/CR comments, string escapes
+and EDN character-token terminators. The supported reader subset rejects metadata,
+discard and custom tags before parsing. UUID/instant tags require a direct string
+payload; symbolic numbers require a direct Inf/-Inf/NaN literal. Namespace maps
+require a direct ASCII header matching [A-Za-z_][A-Za-z0-9_.-]* and a map. Symbols
+may contain embedded #, as EDN permits. These restrictions prevent recursive
+prefix chains; arbitrary EDN reader syntax is not supported. Reader
 stack exhaustion is translated into an invalid-checkpoint encoding error. In-memory validation caps100000 data nodes, collection sizes
 10000 and schedules1024; rejects runtime objects/metadata and invalid schema,
 format/identities/counters/cursors. Native add! intentionally accepts broader

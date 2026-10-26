@@ -45,9 +45,9 @@
            (assoc (keyword (str (name field) "-encoding-loss?")) true))) out))
    (cond-> {}
      (or (contains? error :data-omitted)
-         (seq (dissoc error :class :message :class-truncated? :message-truncated?
-                     :class-encoding-loss? :message-encoding-loss? :data-omitted))
-         (some #(and (contains? error %) (not (string? (get error %)))) [:class :message]))
+         (some (comp some? val) (dissoc error :class :message :class-truncated? :message-truncated?
+                                     :class-encoding-loss? :message-encoding-loss? :data-omitted))
+         (some #(and (some? (get error %)) (not (string? (get error %)))) [:class :message]))
      (assoc :data-omitted :checkpoint-summary))
    [:class :message]))
 
