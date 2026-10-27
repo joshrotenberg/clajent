@@ -25,11 +25,17 @@
     (assert (= (:review-sha256 d) (sha (str directory "/" attempt "/review.edn"))))
     (assert (= (:accepted-source d) (fingerprints)))))
 (defn predecessor! [role]
+  (doseq [{:keys [path sha256]} (:evidence (read! (str directory "/baseline-summary.edn")))]
+    (assert (= sha256 (sha path)) "Baseline summary evidence changed"))
   (case role
     :requirements (doseq [a ["001-baseline" "007-selection-baseline"]]
                     (assert (= :failed-as-expected (:status (read! (str directory "/" a "/summary.edn"))))))
     :proposal (disposition! "002-requirements")
-    :review (let [r (read! (str directory "/005-verification/raw/root.edn"))]
+    :review (let [r (read! (str directory "/005-verification/raw/root.edn"))
+                  focused (read! (str directory "/004-focused/raw/root.edn"))]
+              (disposition! "003-proposal")
+              (assert (= :completed (:status focused)))
+              (assert (= (fingerprints) (get-in focused [:value :candidate-files])))
               (assert (= :completed (:status r)))
               (assert (= :checks-passed (get-in r [:value :state])))
               (assert (= (fingerprints) (get-in r [:value :candidate-files]))))))
@@ -51,7 +57,7 @@
                            (when (= role :review) [(str directory "/005-verification/summary.edn")
                                                   (str directory "/004-focused/summary.edn")
                                                   (str directory "/002-requirements/acceptance.edn")
-                                                  (str directory "/003-proposal/disposition.edn")]) lessons))
+                                                  (str directory "/003-proposal/application-summary.edn")]) lessons))
         contract (if (= role :proposal)
                    "Return exactly JSON with quoted keys: {verdict:approve|changes-requested,findings:[],executed_checks:false,edits:[{file,before,after,purpose}],rationale}. Propose minimal exact-before/exact-after edits ONLY for test/clajent/skills_test.clj. Preserve all existing assertion bodies/coverage except proven mistakes; test declaration parenthesis changes and an effective future regression guard are expected. approve means proposed edits, not product completion."
                    "Return exactly JSON with quoted keys: {verdict:approve|changes-requested,findings:[{severity:high|medium|low,file,line,problem,recommendation}],executed_checks:false,rationale}. Requirements audits procedure/order/acceptance, review audits actual candidate/evidence.")
