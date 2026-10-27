@@ -18,7 +18,7 @@
     (save! path (update prior :events conj (assoc event :recorded-at (str (java.time.Instant/now)))))))
 (def roles {:requirements "004-requirements" :proposal "005-proposal" :review "009-review"})
 (def lessons ["dogfood/attempts/009/039-review/lessons.md"
-              "dogfood/attempts/009/049-caller-steered-host-delivery/lessons.md"
+              "dogfood/attempts/009/051-evidence-audit/lessons.md"
               "dogfood/attempts/executable-work/002/001-baseline/lessons.md"
               "dogfood/attempts/executable-work/002/002-schedule-proof/lessons.md"])
 (defn pins [paths] (into {} (map (fn [p] [p (sha p)]) paths)))
@@ -42,7 +42,14 @@
               (assert (= :completed (:status r)))
               (assert (= :checks-passed (get-in r [:value :state])))
               (assert (= (fingerprints) (get-in r [:value :candidate-files]))))))
-(defn numbered [p] (dogfood.review-pr/numbered p))
+(defn numbered [role p]
+  (let [lines (str/split-lines (slurp p))
+        start (if (= p "docs/SKILLS.md")
+                (or (first (keep-indexed #(when (str/starts-with? %2 "## Pinned") %1) lines)) 0) 0)
+        end (if (and (= role :requirements) (= p "test/clajent/skills_test.clj"))
+              (or (first (keep-indexed #(when (str/starts-with? %2 "(deftest explicit-catalog") %1) lines)) (count lines)) (count lines))]
+    (str "\nFILE " p " [supplied lines " (inc start) "-" end "; full-file SHA256 " (sha p) "]\n"
+         (str/join "\n" (map-indexed #(str (+ start %1 1) ": " %2) (subvec (vec lines) start end))) "\n")))
 (defn prepare! [role]
   (assert (contains? roles role))
   (predecessor! role)
@@ -64,7 +71,7 @@
                     "HEAD " (git/resolve-commit target "HEAD") " BASE " (git/resolve-commit target "origin/main")
                     "\nBASELINE FACTS\n" (slurp (str directory "/003-pinned-baseline/raw/bb-facts.edn"))
                     (slurp (str directory "/003-pinned-baseline/raw/jvm-facts.edn"))
-                    "\nCURRENT FILES/PLAN/SELECTED LESSONS\n" (apply str (map numbered paths)))
+                    "\nCURRENT FILES/PLAN/SELECTED LESSONS (explicit slices labelled)\n" (apply str (map #(numbered role %) paths)))
         loaded (skills/read-file (.getCanonicalPath (io/file "dogfood/skills/clajent/skills.edn")))
         rendered (skills/render (skills/select [(:definition loaded)] {:namespaces ['clajent.skills]}) {:max-chars 12000})
         _ (assert (:complete? rendered))
@@ -84,6 +91,8 @@
                :skill-path "dogfood/skills/clajent/skills.edn" :guidance-renderer :clajent.skills :guidance-max-chars 12000
                :history-root (str target "/" child "/raw/history")
                :role-binding {:role role :input-files pinned :candidate-files (fingerprints)
+                              :material-scope {:skills-doc :pinned-contract-to-eof
+                                               :tests (if (= role :requirements) :reader-section-only :full-file)}
                               :head (git/resolve-commit target "HEAD") :prompt-sha256 (dogfood.agent-attempt/sha prompt)}
                :authorization {:source :human-current-chat :session "01a15a0c-7cb2-7650-9a7c-25ab18707dfa"
                                :claude-reviews-authorized? true :provenance :caller-declared}}
@@ -94,7 +103,8 @@
                   (assert (= (tree tested) (tree "HEAD")))
                   (assoc input :review-binding {:verification verification :tested-candidate-commit tested
                                                :candidate-files (fingerprints) :protected-tree-sha256 (dogfood.agent-attempt/sha (tree tested))
-                                               :reviewed-head (git/resolve-commit target "HEAD") :supplied-file-hashes (pins paths)})) input)]
+                                               :reviewed-head (git/resolve-commit target "HEAD") :supplied-file-hashes (pins paths)
+                                               :material-scope {:skills-doc :pinned-contract-to-eof :tests :full-file}})) input)]
     (save! input-path input)
     (event! {:role role :stage :prepared :attempt child :input input-path :prompt-chars (count prompt) :pins pinned})
     input-path))
