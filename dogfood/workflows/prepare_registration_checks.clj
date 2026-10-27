@@ -5,6 +5,21 @@
 (def lessons ["dogfood/attempts/executable-work/002/lessons.md"
               "dogfood/attempts/executable-work/002/007-focused/lessons.md"
               "dogfood/attempts/009/049-caller-steered-host-delivery/lessons.md"])
+(defn witness-commands [attempt kinds]
+  (let [directory (str (.getCanonicalPath (io/file ".")) "/dogfood/attempts/" attempt)
+        helpers {"selection" ["dogfood/workflows/registration_selection_probe.clj" "dogfood.registration-selection-probe"]
+                 "guard" ["dogfood/workflows/registration_guard_probe.clj" "dogfood.registration-guard-probe"]
+                 "scope" ["dogfood/workflows/registration_scope_probe.clj" "dogfood.registration-scope-probe"]}
+        pins (into {} (map (fn [p] [p (dogfood.agent-attempt/sha (slurp p))])
+                           (concat ["dogfood/workflows/test_registration_probe.clj" "dogfood/workflows/agent_attempt.clj"] (map first (vals helpers)))))]
+    (vec (for [runtime [:bb :jvm] kind kinds]
+           (let [[file ns] (helpers kind) id (str attempt "-" (name runtime) "-" kind)
+                 expr (str "(do (prn {:test-runtime " (pr-str runtime) " :command-id " (pr-str id) "}) "
+                           "(load-file \"dogfood/workflows/agent_attempt.clj\") "
+                           "(doseq [[p h] " (pr-str pins) "] (assert (= h (dogfood.agent-attempt/sha (slurp p))))) "
+                           "(load-file " (pr-str file) ") (" ns "/-main " (pr-str (str directory "/raw/" (name runtime) "-" kind "-facts.edn")) ") (shutdown-agents))")]
+             {:key (keyword (str (name runtime) "-" kind)) :command-id id :expect-runtime runtime
+              :argv (if (= runtime :bb) ["bb" "-e" expr] ["clojure" "-Srepro" "-Sdeps" "{:paths [\"src\" \"test\" \"examples\"]}" "-M" "-e" expr])})))))
 (defn prepare! [attempt kind output]
   (let [target (.getCanonicalPath (io/file ".")) directory (str target "/dogfood/attempts/" attempt)
         selection? (= kind "selection")
@@ -33,6 +48,8 @@
                :fixture-pin {:path fixture :sha256 sha}
                :previous-attempts ["executable-work/002/008-verification" "executable-work/002/009-review"]
                :skill-paths ["dogfood/skills/clajent/task.edn" "dogfood/skills/clajent/proc.edn" "dogfood/skills/clajent/skills.edn"]
-               :lessons lessons :commands (into commands full)}]
+               :lessons lessons :commands (vec (concat commands full
+                                                       (case kind "focused" (witness-commands attempt ["selection" "guard" "scope"])
+                                                                  "full" (witness-commands attempt ["scope"]) [])))}]
     (when-not (= kind "full") (assert (not (.exists (io/file output)))))
     (dogfood.agent-attempt/save! output input)))

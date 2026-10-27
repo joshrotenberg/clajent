@@ -1,0 +1,1 @@
+{:status :applied-awaiting-verification, :proposed-edits 3, :caller-adjustments :none, :target "test/clajent/skills_test.clj", :before-sha256 "65814cf8c6bcad62e5e8826ab268d7df41bc7a0456825a40cb274deca79b0514", :after-sha256 "f86801acefd8940f990a11e2991bbef432c1156191c1a45c0ef0dbb1c533b371", :scope "Two parens moved plus one structural guard; original assertions preserved."}

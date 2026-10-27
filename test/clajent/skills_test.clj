@@ -25,7 +25,7 @@
     (is (not (:valid? (skills/validate legacy))))
     (is (= d (:definition (skills/validate legacy {:legacy-operations? true}))))
     (is (contains? (kinds (skills/validate legacy {:legacy-operations? true})) :legacy-operation-keywords))
-    (is (not (:valid? (skills/validate (assoc-in legacy [:operations op] (get-in d [:operations op])) {:legacy-operations? true})))))
+    (is (not (:valid? (skills/validate (assoc-in legacy [:operations op] (get-in d [:operations op])) {:legacy-operations? true}))))))
 
 (deftest schema-errors-are-visible-without-loading-or-invoking-apis
   (let [d (definition) calls (atom 0)]
@@ -97,7 +97,7 @@
     (doseq [query [{:namespaces '[missing]} {:namespaces '[invented.work] :operations '[invented.work/missing]}
                    {:namespaces '[invented.work invented.z] :operations '[invented.work/work!]}]]
       (is (= :selection-missing (:kind (error-data #(skills/select [a b] query))))))
-    (is (= :invalid-input (:kind (error-data #(skills/select [a] {:namespaces '[invented.work invented.work]}))))))))
+    (is (= :invalid-input (:kind (error-data #(skills/select [a] {:namespaces '[invented.work invented.work]})))))))
 
 (deftest render-admits-whole-skill-blocks-with-exact-budget-and-hashes
   (let [d (definition) selection (selected d) full (skills/render selection {:max-chars 10000}) n (:chars full)
@@ -174,6 +174,19 @@
     (is (= :invalid-skill (:kind (error-data #(selected legacy)))))
     (is (= :invalid-input (:kind (error-data #(skills/select [legacy] {:namespaces '[invented.work] :legacy-operations? true})))))))
 
+
+(deftest deftests-are-top-level-so-they-register-at-load
+  (let [resource (io/resource "clajent/skills_test.clj")
+        forms (when resource
+                (with-open [r (java.io.PushbackReader. (io/reader resource))]
+                  (binding [*read-eval* false]
+                    (doall (take-while #(not= ::eof %) (repeatedly #(read {:eof ::eof} r)))))))
+        declared (fn [xs] (vec (keep #(when (and (seq? %) (= 'deftest (first %))) (second %)) xs)))
+        top-level (declared forms)
+        anywhere (declared (mapcat #(tree-seq coll? seq %) forms))]
+    (is (some? resource))
+    (is (= (count top-level) (count (set top-level))))
+    (is (= (sort top-level) (sort anywhere)) (pr-str {:nested (vec (remove (set top-level) anywhere))}))))
 
 (defn- admission [root text]
   (let [admissions (atom 0) file (write! root "admission.edn" text)

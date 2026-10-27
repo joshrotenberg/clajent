@@ -1,0 +1,1 @@
+{:goal "Round3 proposal", :scope :skills-test-registration, :provider :claude, :allowed-writes []}
