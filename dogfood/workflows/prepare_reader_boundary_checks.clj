@@ -82,7 +82,10 @@
                                            (git/git target "ls-tree" "-r" (get-in m [:target :revision]) "--" "src" "test" "examples" "deps.edn" "bb.edn"))
                    :root-sha256 (dogfood.integrate-pr/sha (slurp (str d "/raw/root.edn")))
                    :checks (mapv (fn [c]
-                                   (assoc (select-keys c [:key :passed? :reported-runtime :process :cleanup :stdout :stderr])
+                                   (assoc (select-keys c [:key :passed? :reported-runtime :process])
+                                          :cleanup (get-in c [:cleanup :status])
+                                          :stdout (select-keys (:stdout c) [:eof? :truncated?])
+                                          :stderr (select-keys (:stderr c) [:eof? :truncated?])
                                           :suite-counts (last (re-seq #"Ran (\d+) tests containing (\d+) assertions" (slurp (str d "/raw/" (name (:key c)) ".stdout"))))))
                                  (get-in root [:value :checks]))}]
       (dogfood.agent-attempt/save! (str d "/summary.edn") summary)
