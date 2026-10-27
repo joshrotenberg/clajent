@@ -37,7 +37,7 @@
           (let [rows (:rows (read! (str directory "/003-pinned-baseline/raw/" runtime "-facts.edn")))]
             (assert (= #{:cr-depth :cr-metadata :namespace-prefix-chain}
                        (set (map :case (filter #(pos? (:reader-admissions %)) rows))))))))
-    :proposal (disposition! "004-requirements")
+    :proposal (do (disposition! "004-requirements") (assert (= :completed (:status (facts "010-catalog-baseline")))))
     :review (let [r (facts "008-verification")]
               (assert (= :completed (:status r)))
               (assert (= :checks-passed (get-in r [:value :state])))
@@ -45,7 +45,7 @@
 (defn numbered [role p]
   (let [lines (str/split-lines (slurp p))
         start (if (= p "docs/SKILLS.md")
-                (or (first (keep-indexed #(when (str/starts-with? %2 "## Pinned") %1) lines)) 0) 0)
+                (or (first (keep-indexed #(when (str/starts-with? %2 "## Issue11 first runtime contract") %1) lines)) 0) 0)
         end (if (and (= role :requirements) (= p "test/clajent/skills_test.clj"))
               (or (first (keep-indexed #(when (str/starts-with? %2 "(deftest explicit-catalog") %1) lines)) (count lines)) (count lines))]
     (str "\nFILE " p " [supplied lines " (inc start) "-" end "; full-file SHA256 " (sha p) "]\n"
@@ -58,7 +58,10 @@
         _ (assert (not (.exists (io/file input-path))) "Prepared input already exists; reconcile it")
         paths (vec (concat ["src/clajent/skills.clj" "test/clajent/skills_test.clj" "docs/SKILLS.md" plan-path]
                            (when (= role :requirements) ["dogfood/workflows/reader_boundary_round.clj"])
+                           (when (= role :proposal) [(str directory "/004-requirements/acceptance.edn")
+                                                     (str directory "/010-catalog-baseline/summary.edn")])
                            (when (= role :review) [(str directory "/008-verification/summary.edn")
+                                                   (str directory "/004-requirements/acceptance.edn")
                                                    (str directory "/005-proposal/disposition.edn")
                                                    (str directory "/007-focused/lessons.md")])
                            lessons))

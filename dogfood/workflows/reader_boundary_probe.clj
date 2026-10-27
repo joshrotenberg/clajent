@@ -77,5 +77,23 @@
     (fail! (= "cb5cced324582fcaa4be302f738ce7039fffed70b9d1926b3a13eb627c49b2d9" (:sha256 old)) "Prior v3 changed")
     (fail! (:complete? rendered) "Guidance was clipped")
     (spit output (str (pr-str result) "\n")) (prn result)))
+(defn catalog! [output]
+  (let [plan (edn/read-string (slurp "dogfood/plans/reader-boundary.edn"))
+        rows (mapv (fn [path]
+                     (let [bytes (java.nio.file.Files/readAllBytes (.toPath (io/file path)))
+                           digest (.digest (java.security.MessageDigest/getInstance "SHA-256") bytes)
+                           hash (apply str (map #(format "%02x" (bit-and 255 %)) digest))]
+                       (merge {:path path :raw-sha256 hash :bytes (alength bytes)}
+                              (try
+                                (let [read (skills/read-file (.getCanonicalPath (io/file path)) {:legacy-operations? true})
+                                      selected (skills/select [(:definition read)] {:namespaces [(get-in read [:definition :namespace])]})]
+                                  {:accepted? true :definition (:definition read) :pins (:pins selected)})
+                                (catch clojure.lang.ExceptionInfo e {:accepted? false :error (ex-data e)})))))
+                   (:catalog-paths plan))
+        result {:runtime (if (System/getProperty "babashka.version") :bb :jvm) :rows rows}]
+    (fail! (seq rows) "Explicit catalog list is empty")
+    (spit output (str (pr-str result) "\n"))
+    (prn {:catalog-files (count rows) :accepted (count (filter :accepted? rows))
+          :rejected (count (remove :accepted? rows))})))
 (defn -main [mode output]
-  (case mode "reader" (reader! output) "schedule" (schedule! output) "guidance" (guidance! output)))
+  (case mode "reader" (reader! output) "schedule" (schedule! output) "guidance" (guidance! output) "catalog" (catalog! output)))
