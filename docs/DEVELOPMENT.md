@@ -22,7 +22,7 @@ and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
 The continuous-stack override is fulfilled. Issues #6/#7 merged through PRs #17/#18;
-issues #8/#11/#9 are integrated through PRs #20/#21/#22. The remaining finite work is executable-work experiment rounds 2/3, on the 45-minute checkpoint cadence. The user
+issues #8/#11/#9 are integrated through PRs #20/#21/#22. The remaining finite work is executable-work experiment round 3 (#25), on the 45-minute checkpoint cadence; round 2 merged through #24. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
 
