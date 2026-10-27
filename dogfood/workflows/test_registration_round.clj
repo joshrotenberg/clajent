@@ -42,7 +42,7 @@
         _ (assert (not (.exists (io/file child))) "Never replay started/unknown child")
         _ (assert (not (.exists (io/file input-path))) "Reconcile prepared input")
         paths (vec (concat ["test/clajent/skills_test.clj" "test/clajent/tools_test_support.clj"
-                            "test/clajent/test_runner.clj" plan
+                            plan
                             "dogfood/workflows/test_registration_probe.clj"
                             "dogfood/workflows/registration_selection_probe.clj"
                             (str directory "/baseline-summary.edn")]
@@ -63,7 +63,7 @@
         loaded (skills/read-file (.getCanonicalPath (io/file guide)))
         rendered (skills/render (skills/select [(:definition loaded)] {:namespaces ['clajent.skills]}) {:max-chars 12000})
         _ (assert (:complete? rendered))
-        _ (assert (<= (+ (count prompt) (:chars rendered) 64) 60000))
+        _ (assert (<= (+ (count prompt) (:chars rendered) 64) 60000) (str "Combined chars: " (+ (count prompt) (:chars rendered) 64)))
         pinned (pins (vec (distinct (concat paths [guide "dogfood/workflows/test_registration_round.clj" "dogfood/workflows/agent_attempt.clj"]))))
         input {:issue 25 :id (str "round3-" (roles role)) :attempt-dir (str target "/" child) :target target :library-root target
                :provider :claude :model "sonnet" :timeout-ms 600000
