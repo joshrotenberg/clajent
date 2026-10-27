@@ -1,0 +1,1 @@
+Both runtime supplemental witnesses pass exact blobs/delta and7negative probes. This first helper invocation did not assert its own file hash before load; fresh013 adds that binding.012 remains completed with that narrower evidence limit, not relabeled failed.
