@@ -1,0 +1,1 @@
+Requirements audit requested changes. Caller specified a classpath structural guard, precise targeted counts, base identity/commit gates and honest same-process repeatability. Default runs already execute all17/277. Shared helper internals were not supplied to this role; draft-first was advice, not a verified standing rule. All9 findings explicitly dispositioned before proposal.

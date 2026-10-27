@@ -22,7 +22,7 @@ and actual refs rather than replaying a cached plan.
 
 App parking (#15/#16) and the entire PR stack #3/#4/#12/#13/#14 are complete.
 The continuous-stack override is fulfilled. Issues #6/#7 merged through PRs #17/#18;
-issues #8/#11/#9 are integrated through PRs #20/#21/#22. The remaining finite work is executable-work experiment rounds 2/3, on the 45-minute checkpoint cadence. The user
+issues #8/#11/#9 are integrated through PRs #20/#21/#22. The remaining finite work is executable-work experiment round 3 (#25), on the 45-minute checkpoint cadence; round 2 merged through #24. The user
 authorized merging owned PRs after review and checks; routine milestones do not
 require asking again.
 
@@ -185,3 +185,21 @@ which predates reader-subset repairs. Archive its exact bytes before publishing
 v4 with provenance from attempts 043/044/045/054. Source inspection indicates that restored recovery policy/unknown acknowledgement
 persist through pause/re-resume until the next owned launch. Re-verify that interim
 behavior with a focused fixture before including it in future v4 guidance. No current app/runtime restarts or Due workflow are authorized.
+
+
+## Final experiment round reviewed-ready
+
+Round2 merged through PR24 as5219264. Final round3/#25 is in draftPR26, with
+requirements002 changes-requested and all9 findings dispositioned before proposal.
+Proposal003's3 exact edits applied unchanged. Actual005 on58f48dc passes842tests
+14558assertionsBB and842/14560JVM, plus seeds/examples and scope proofs.006 approves;
+010 closes evidence binding/name-set findings without changed protected source.
+The normal namespace guard is local to unqualified deftest syntax; no macro
+analysis framework is implied. Earlier rounds2/3-next paragraphs are historical.
+
+This is a reviewed premerge checkpoint. Only after live PR26 admission, merge and
+postmerge verification does round3 complete and the finite heartbeat pause. Final
+publication is recorded in the PR26 conversation; do not create another checkpoint
+PR. All failed/partial attempts, two cap rejections and caller aggregation draft
+failure remain retained. No comparative baseline or total caller-cost measurement
+exists; conclusions are bounded case evidence, not causal superiority.

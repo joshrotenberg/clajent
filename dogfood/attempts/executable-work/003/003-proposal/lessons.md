@@ -1,0 +1,1 @@
+Tools-disabled proposal returned3 exact edits: move one closer and add a classpath structural guard with3 assertions. Caller applied all3 without adjustments; no provider mutation/executed-check claim. Seven findings entries are explanatory observations, not severity-tagged review findings. Verification and independent acceptance remain pending.

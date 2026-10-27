@@ -1,0 +1,1 @@
+{:status :rejected-before-provider, :reason :combined-context-exceeds-60000, :provider-starts 0, :source "84dc101", :raw-stderr "raw/stderr", :disposition "Use smaller explicitly summarized baseline facts with pinned originals, retain complete tests/procedure/workflows.", :recorded-at "2026-10-27T01:24:09.101002Z"}

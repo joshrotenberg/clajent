@@ -1,0 +1,1 @@
+Expected-red registration gate: both fresh runtimes declare17tests but register12 before execution. Default namespace first/repeat runs nevertheless execute17tests277assertions each. This disproves a default coverage-loss claim for the observed environment; the gate rejects load-time structure rather than passing test counts. Original helper pre-load SHA is in the inputs.

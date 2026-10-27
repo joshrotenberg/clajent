@@ -5189,3 +5189,42 @@ Round2 is reviewed-ready for PR24, not yet integrated at this checkpoint. Actual
 Three actual sequential Claude roles and their costs are in round2 accounting.edn; caller cost and a matched baseline are absent. Plans/gates helped, but caller corrections preserved prior whitespace compatibility and exposed a partial red run/new-test registration problem. Existing old nested-deftest declarations are a real bounded round3 assignment. This is not autonomous implementation-worker parity or causal superiority.
 
 Next verify live PR24 head/base/CI/threads, mark ready after pre-ready gate, then final gate/merge/postmerge. Keep this premerge checkpoint honest. Publish actual merge receipt in PR24 comments and raw local evidence; advance durable round3 state in its next reviewed PR, avoiding a self-referential checkpoint PR chain. Automation stays active.
+
+
+## Round 3 reviewed-ready: registration and targeted selection
+
+Round2 PR24 merge5219264 and its publication receipt reconciled the committed
+premerge counters before new work. Branch skills-test-registration/draftPR26
+addresses real issue25. Fresh001 finds17 source tests but12 load-time registered
+on BB/JVM; default namespace runs still execute17/277. Fresh007 independently
+shows the missing five targeted vars execute0, and registry snapshot12/227. Do not
+claim earlier default suites skipped those assertions. Both negative roots remain
+failed as expected; raw facts/fixtures and selected prior lessons are retained.
+
+Local bundle preparations008/009 rejected the60000char cap before any provider.
+Requirements002 requests changes;9 findings are explicitly dispositioned with
+normal classpath structural guard, precise counts, commit/base identity gates and
+honest same-process repeatability. Reviewer draft-first wording was advice, not a
+verified standing instruction. Proposal003 returns3 exact edits and caller applies
+unchanged: relocate one closer, add guard.004 passes8 native checks:18 registered,
+namespace18/280, targeted5/50, guard mutation rejections and immutable scope proof.
+Candidate58f48dc is committed before full005.
+
+Actual005 passes842tests14558assertionsBB and842/14560JVM plus seeds/examples,
+registration and scope checks:10 commands, complete EOF/cleanup/history. Only target
+test differs among187 protected paths; library/examples/deps/skills unchanged.
+Prior117b9d4 tree equals base5219264 for count comparison, while changed candidate
+has fresh full verification. Delta+1test/+3assertions is exactly guard.006 approves
+with1medium/5low evidence/limit findings;010 binds exact tested/reviewed/working
+bytes, actual name sets/hashes and observed fresh cwd/assertions. Historical native
+assertion-flag observation gap and local guard syntax limits remain explicit.
+A caller measurement draft failed parsing before writing;011 retains it, corrected
+aggregation reused24 existing command receipts without rerunning checks.
+
+Three sequential native Claude roles report about$0.733 and341184ms; caller time
+and cost absent. There is no matched baseline, causal superiority or worker-parity
+claim. Code gates aid explicit ordering and reuse, but planning/evidence still need
+review and caller judgment. Source review accepted all187 paths. Live PR26 gates,
+merge and postmerge verification remain pending at this checkpoint; then close25
+and pause THIS finite heartbeat. Final publication receipt goes in PR26 comments
+and ignored raw; no recursive checkpoint PR. No additional work queue is created.
