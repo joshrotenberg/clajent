@@ -164,19 +164,44 @@
           (cond (neg? n) (.toByteArray out)
                 (> (+ total n) limit) (fail! :skill-too-large "Skill exceeds byte limit" {:max-bytes limit :bytes-seen (inc limit)})
                 :else (do (.write out buffer 0 n) (recur (+ total n)))))))))
+(def ^:private namespace-map-chars
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
+(defn- namespace-map-brace [^String text start]
+  (let [n (count text)
+        start (loop [i start comment? false]
+                (if (< i n)
+                  (let [c (.charAt text i)]
+                    (cond comment? (recur (inc i) (not (#{\newline \return} c)))
+                          (or (= c \,) (Character/isWhitespace c)) (recur (inc i) false)
+                          (= c \;) (recur (inc i) true)
+                          :else i)) i))
+        token-end (loop [i start]
+                    (if (and (< i n) (<= (- i start) 256) (str/index-of namespace-map-chars (.charAt text i)))
+                      (recur (inc i)) i))
+        brace (loop [i token-end]
+                (if (and (< i n) (or (= \, (.charAt text i)) (Character/isWhitespace (.charAt text i)))) (recur (inc i)) i))]
+    (when (and (namespace-symbol? (symbol (subs text start token-end)))
+               (< brace n) (= \{ (.charAt text brace)))
+      brace)))
 (defn- preflight! [^String text]
   (loop [offset 0 stack [] string? false escape? false comment? false]
     (if (= offset (count text))
       (when (or string? (seq stack)) (fail! :invalid-skill-edn "Unterminated skill EDN" {}))
-      (let [c (.charAt text offset)]
+      (let [c (.charAt text offset)
+            nxt (when (< (inc offset) (count text)) (.charAt text (inc offset)))]
         (cond
-          comment? (recur (inc offset) stack false false (not= c \newline))
+          comment? (recur (inc offset) stack false false (not (or (= c \newline) (= c \return))))
           escape? (recur (inc offset) stack true false false)
           string? (recur (inc offset) stack (not= c \") (= c \\) false)
           (= c \;) (recur (inc offset) stack false false true)
           (= c \") (recur (inc offset) stack true false false)
-          (or (= c \^) (= c \\) (and (= c \#) (not (#{\{ \:} (when (< (inc offset) (count text)) (.charAt text (inc offset)))))))
+          (or (= c \^) (= c \\) (and (= c \#) (not (#{\{ \:} nxt))))
           (fail! :unsupported-skill-edn "Unsupported skill EDN reader syntax" {})
+          (and (= c \#) (= nxt \:))
+          (if-let [brace (namespace-map-brace text (+ offset 2))]
+            (do (when (>= (count stack) 32) (fail! :skill-depth-limit "Skill EDN nesting limit" {}))
+                (recur (inc brace) (conj stack \{) false false false))
+            (fail! :unsupported-skill-edn "Unsupported skill EDN reader syntax" {}))
           (#{\[ \{ \(} c)
           (do (when (>= (count stack) 32) (fail! :skill-depth-limit "Skill EDN nesting limit" {}))
               (recur (inc offset) (conj stack c) false false false))

@@ -176,9 +176,13 @@ namespaced maps are allowed; executable/custom/built-in tags, discard/conditiona
 macros, metadata and character literals are unsupported by this skill schema.
 The preflight is intentionally conservative: `^` and backslash are rejected
 anywhere outside strings/comments, including inside symbol or keyword tokens.
-Outside strings/comments, `#` is accepted only immediately before `{` or `:`
-for EDN set/namespaced-map syntax. The same rule applies to pure validation's
-canonical roundtrip.
+A comment ends at LF or CR, as in the EDN reader. Outside strings/comments, `#` is
+accepted only immediately before `{` for EDN sets, or as a direct namespaced-map
+header: `#:`, optional EDN whitespace/comma/comments, one ASCII namespace token of at most 256 characters (letters, digits,
+`_`, `-`, `.`, shaped like a target namespace), optional EDN whitespace or comma, then `{`. Prefix comments end only at LF or CR;
+comments between the namespace token and `{` are unsupported, matching the reader. The header counts as one nesting level. Repeated, recursive or
+otherwise malformed `#:` headers are unsupported before the EDN reader runs. The
+same rule applies to pure validation's canonical roundtrip.
 Exactly one form is required; trailing forms and unsupported versions fail.
 Read paths must be normalized absolute spellings. Symlink entries/ancestors are
 rejected and final opens use NOFOLLOW, with before/after stamp checks. Trusted
