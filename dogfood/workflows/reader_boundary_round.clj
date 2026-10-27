@@ -25,6 +25,7 @@
 (defn disposition! [name]
   (let [d (read! (str directory "/" name "/disposition.edn"))]
     (assert (:accepted? d) "Caller disposition is required")
+    (assert (= (:review-sha256 d) (sha (str directory "/" name "/review.edn"))))
     (assert (= (:accepted-source d) (fingerprints)) "Source changed since caller disposition")))
 (defn predecessor! [role]
   (case role
@@ -32,6 +33,7 @@
     (do (assert (= :completed (:status (facts "002-schedule-proof"))))
         (assert (= :failed (:status (facts "003-pinned-baseline"))))
         (doseq [runtime ["bb" "jvm"]]
+          (assert (:passed? (read! (str directory "/003-pinned-baseline/" runtime "-probe-guide.edn"))))
           (let [rows (:rows (read! (str directory "/003-pinned-baseline/raw/" runtime "-facts.edn")))]
             (assert (= #{:cr-depth :cr-metadata :namespace-prefix-chain}
                        (set (map :case (filter #(pos? (:reader-admissions %)) rows))))))))
@@ -75,13 +77,24 @@
                :provider-options {:tools [] :permission-mode "dontAsk" :max-turns 3 :effort "high" :max-budget-usd 4
                                   :strict-mcp-config true :mcp-config ["{\"mcpServers\":{}}"]}
                :goal (str "Round2 " (name role)) :scope :skills-reader-boundary :prompt prompt :allowed-writes []
-               :previous-attempts ["executable-work/002/001-baseline" "executable-work/002/002-schedule-proof" "executable-work/002/003-pinned-baseline"]
+               :previous-attempts (mapv #(str "executable-work/002/" %)
+                                       (filter #(.exists (io/file directory %))
+                                               ["001-baseline" "002-schedule-proof" "003-pinned-baseline" "004-requirements"
+                                                "005-proposal" "006-red-regressions" "007-focused" "008-verification"]))
                :skill-path "dogfood/skills/clajent/skills.edn" :guidance-renderer :clajent.skills :guidance-max-chars 12000
                :history-root (str target "/" child "/raw/history")
                :role-binding {:role role :input-files pinned :candidate-files (fingerprints)
                               :head (git/resolve-commit target "HEAD") :prompt-sha256 (dogfood.agent-attempt/sha prompt)}
                :authorization {:source :human-current-chat :session "01a15a0c-7cb2-7650-9a7c-25ab18707dfa"
-                               :claude-reviews-authorized? true :provenance :caller-declared}}]
+                               :claude-reviews-authorized? true :provenance :caller-declared}}
+        input (if (= role :review)
+                (let [verification (str directory "/008-verification")
+                      tested (get-in (read! (str verification "/attempt.edn")) [:target :revision])
+                      tree #(git/git target "ls-tree" "-r" % "--" "src" "test" "examples" "deps.edn" "bb.edn")]
+                  (assert (= (tree tested) (tree "HEAD")))
+                  (assoc input :review-binding {:verification verification :tested-candidate-commit tested
+                                               :candidate-files (fingerprints) :protected-tree-sha256 (dogfood.agent-attempt/sha (tree tested))
+                                               :reviewed-head (git/resolve-commit target "HEAD") :supplied-file-hashes (pins paths)})) input)]
     (save! input-path input)
     (event! {:role role :stage :prepared :attempt child :input input-path :prompt-chars (count prompt) :pins pinned})
     input-path))
