@@ -1,0 +1,1 @@
+Actual registered red proof:17tests277assertions,27failures0errors in each runtime, with library source still unchanged. All3new test vars have test metadata before the run. Failures are CR/prefix admissions plus genuine CR-positive bugs; no unrelated exception. Existing old nested-test declarations remain a real round3 candidate.

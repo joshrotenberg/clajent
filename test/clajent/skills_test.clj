@@ -173,3 +173,69 @@
     (is (= (selected d) (selected (:definition report))))
     (is (= :invalid-skill (:kind (error-data #(selected legacy)))))
     (is (= :invalid-input (:kind (error-data #(skills/select [legacy] {:namespaces '[invented.work] :legacy-operations? true})))))))
+
+
+(defn- admission [root text]
+  (let [admissions (atom 0) file (write! root "admission.edn" text)
+        data (with-redefs [edn/read (fn [& _] (swap! admissions inc)
+                                      (throw (ex-info "reader admitted" {:kind :reader-admitted})))]
+               (error-data #(skills/read-file file)))]
+    (is (= text (slurp file)))
+    [(:kind data) @admissions]))
+
+(deftest reader-preflight-ends-comments-at-lf-or-cr
+  (with-directory
+    (fn [root]
+      (let [deep (str (apply str (repeat 33 "[")) "0" (apply str (repeat 33 "]")))]
+        (doseq [[label eol] [[:lf "\n"] [:cr "\r"] [:crlf "\r\n"]]
+                [build expected] [[#(str "; hidden" % deep) :skill-depth-limit]
+                                  [#(str "; hidden" % "^:x {}") :unsupported-skill-edn]
+                                  [#(str "; hidden" % "\\a") :unsupported-skill-edn]
+                                  [#(str "{:a 1 ; hidden" % "^:x :b 2}") :unsupported-skill-edn]
+                                  [#(str "[0 ; hidden" % "\\a]") :unsupported-skill-edn]]]
+          (let [text (build eol)]
+            (when (= :cr label) (is (and (str/includes? text "\r") (not (str/includes? text "\n")))))
+            (is (= [expected 0] (admission root text)) (pr-str [label expected]))))
+        (doseq [eol ["\n" "\r" "\r\n"]]
+          (is (= [:reader-admitted 1] (admission root (str "; ^:x \\a #_ [[[[" eol "{}")))))))))
+
+(deftest reader-preflight-admits-only-direct-bounded-namespace-map-headers
+  (with-directory
+    (fn [root]
+      (let [token (fn [n] (apply str (repeat n "a")))
+            nest (fn [open close n body] (str (apply str (repeat n open)) body (apply str (repeat n close))))
+            check (fn [expected texts]
+                    (doseq [text texts]
+                      (is (= expected (admission root text)) (subs text 0 (min 24 (count text))))))]
+        (check [:unsupported-skill-edn 0]
+               [(str (apply str (repeat 5000 "#:a")) "{}") (str (apply str (repeat 5000 "#:a ")) "{}")
+                "#:{}" "#:" "#:#:a{}" "#:a" "#:a/b{}" "#::a{}" "#:a.{}" "#:a #:b{}" "#:a#_{}" "#:a x{}"
+                "#:a ;c\n{}" "#:\u00e9{}" "[#:a #:b{}]" (str "#:" (token 257) "{}")])
+        (check [:skill-depth-limit 0] [(nest "[" "]" 32 "#:a{}") (nest "#:a{" "}" 33 "")])
+        (check [:reader-admitted 1]
+               ["#{1 2}" "#:a{}" "#: a{}" "#:\t\f\u2003a{}" "#: ; before\na{}" "#: ; before\ra{}" "#:a {:b 1}" "#:a,\t\r\n{:b 1}" (str "#:" (token 256) "{}")
+                (nest "[" "]" 32 "0") (nest "[" "]" 31 "#:a{}") (nest "#:a{" "}" 32 "")
+                (pr-str "#:a#:a#:a ^ \\ ;") "; #:a#:b\r{}"])))))
+
+(deftest valid-definitions-survive-comment-terminators-and-namespaced-maps
+  (with-directory
+    (fn [root]
+      (let [d (definition) text (pr-str d)
+            read-def (fn [s] (try (:definition (skills/read-file (write! root "valid.edn" s)))
+                                 (catch clojure.lang.ExceptionInfo e {:read-error (:kind (ex-data e))})))]
+        (doseq [eol ["\n" "\r" "\r\n"]
+                form [(str "; lead ^:x \\a" eol text) (str text eol "; tail") (str "; a" eol text eol "; z" eol)
+                      (str/replace-first text " " (str " ; mid ^ \\" eol)) (str text " ; eof")]]
+          (is (= d (read-def form))))
+        (let [quoted (assoc d :summary "Line ; one\r^:x \\a #_{} two")]
+          (is (= quoted (read-def (str/replace (pr-str quoted) "\\r" "\r")))))
+        (let [body (str/join ", " (for [[k v] (:operations d)] (str (name k) " " (pr-str v))))
+              shell (pr-str (assoc d :operations :ns-map-ops))]
+          (doseq [before ["" " " "\t" "\r\n" "," "\f" "\u2003" "; before\n" "; before\r"]
+                  gap ["" " " "," ", " "\r\n\t" "\f" "\u2003"]]
+            (is (= d (read-def (str/replace shell ":ns-map-ops" (str "#:" before "invented.work" gap "{" body "}")))))))
+        (let [empty-map (assoc-in d [:provenance :source-sha256] {})
+              shell (pr-str empty-map)]
+          (doseq [header ["#:a{}" "#:a {}" "#:a,{}"]]
+            (is (= empty-map (read-def (str/replace shell ":source-sha256 {}" (str ":source-sha256 " header)))))))))))
+

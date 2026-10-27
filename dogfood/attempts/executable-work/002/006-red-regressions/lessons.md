@@ -1,0 +1,1 @@
+Partial red run:17? No: actual16tests195assertions,20failures0errors each runtime. New tests were inserted into an existing nested test form, so not all registered before execution. This is not complete red proof. Original source snapshot retained. Fresh011 moves only new helper/tests top-level and checks registration before running.
