@@ -1,0 +1,1 @@
+Second local cap rejection, zero provider starts. Exclude the unrelated full repository runner listing while retaining complete target tests, concrete procedure/probes and pinned compact baseline facts. No claim this role reviewed shared helper internals. No stage duration was captured.

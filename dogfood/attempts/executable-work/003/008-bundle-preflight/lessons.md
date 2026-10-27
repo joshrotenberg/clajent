@@ -1,0 +1,1 @@
+Local combined context cap rejected preparation before any child or provider start. No prepared input was saved. Preserve stderr and source84dc101; summarize baseline facts explicitly rather than relaxing the cap. Initial trim remained insufficient, recorded separately009. No stage duration was captured.
