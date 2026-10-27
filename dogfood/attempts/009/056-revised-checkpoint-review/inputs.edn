@@ -1,0 +1,1 @@
+{:goal "Independent review of the post-integration checkpoint PR23", :scope :documentation-and-evidence-publication, :provider :claude, :allowed-writes []}
