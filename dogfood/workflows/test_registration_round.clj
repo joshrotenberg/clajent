@@ -45,7 +45,7 @@
                             "test/clajent/test_runner.clj" plan
                             "dogfood/workflows/test_registration_probe.clj"
                             "dogfood/workflows/registration_selection_probe.clj"
-                            (str directory "/001-baseline/summary.edn") (str directory "/007-selection-baseline/summary.edn")]
+                            (str directory "/baseline-summary.edn")]
                            (when (= role :requirements) ["dogfood/workflows/test_registration_round.clj" "dogfood/workflows/prepare_registration_checks.clj"])
                            (when (= role :proposal) [(str directory "/002-requirements/acceptance.edn")])
                            (when (= role :review) [(str directory "/005-verification/summary.edn")
