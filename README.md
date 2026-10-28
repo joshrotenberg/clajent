@@ -35,6 +35,7 @@ From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI; never overwrites |
 | `cj doctor` | Check tools on PATH, plugin state, config layers, and the source roots |
+| `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0 |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
 A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
@@ -86,6 +87,31 @@ recipe declares as `:cj/tier`, then `:default`. Recipes call
 
 The plugin carries one skill that points agents at `cj skills` and `cj run`, so
 new entries appear without reinstalling it. Re-run `cj init` after updating clajent.
+
+The plugin also registers `cj hook` (through `bin/cj-hook`, which finds `cj` in
+`CJ_BIN`, `~/.local/bin/cj`, then PATH) for three events. At `SessionStart` and
+`SubagentStart` it adds a brief of at most 1,500 characters: that `cj` is
+available, the project and user recipes and skills, and `cj doctor` warnings. It
+is silent outside a project when there are no warnings. At `Stop` it runs a check
+recipe when the project's `.cj/cj.edn` asks for one:
+
+```clojure
+{:stop {:recipe check :args ["--skip-jvm"] :when :dirty}}
+```
+
+The recipe runs in process unless `stop_hook_active` is set, and with
+`:when :dirty` only when `git status --porcelain` prints something. A result with
+`:ok? false` blocks the stop with its `:failed` steps and an excerpt of each; any
+other result or error is reported as a message and does not block. Output the
+recipe prints goes to stderr, so it cannot corrupt the hook's JSON. The gate reads
+only the project's `.cj/cj.edn`. The plugin is installed once per user, so its
+Stop hook timeout is one value for every project: 600 seconds unless
+`cj init --stop-timeout-s N` sets another. A gate recipe that runs longer is cut
+off by the host and does not block. More handlers go in
+`:hooks`, keyed by kebab-case event, for example
+`{:hooks {:stop [project.hooks/my-check]}}`; a handler takes the event map
+(kebab-case keys) and returns nil or a map of `:context`, `:block`, `:message`
+or `:continue`. Codex runs plugin hooks only after they are approved in `/hooks`.
 
 ## The library
 

@@ -4,6 +4,7 @@
   "description": "Run clajent skills and Clojure over git, GitHub and agent runs through the cj CLI.",
   "author": {"name": "Josh Rotenberg"},
   "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
   "interface": {
     "displayName": "cj",
     "shortDescription": "clajent skills and Clojure over git, GitHub and agents",
