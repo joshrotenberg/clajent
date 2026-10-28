@@ -94,6 +94,35 @@
       (is (= :failed (:status result)))
       (is (= :protocol (get-in result [:error :kind]))))))
 
+(deftest claude-continuation-keeps-earlier-results-and-the-last-is-terminal
+  (let [first-result (assoc claude-success "result" "Waiting" "result_index" 0
+                            "usage" {"input_tokens" 10 "output_tokens" 20} "total_cost_usd" 0.5M)
+        notification {"type" "system" "subtype" "task_notification" "session_id" "claude-session"}
+        last-result (assoc claude-success "result_index" 1
+                           "usage" {"input_tokens" 1 "output_tokens" 2 "cache_read_input_tokens" 3}
+                           "total_cost_usd" 0.75M)
+        result (project :claude [claude-init first-result notification claude-init last-result])]
+    (is (= :completed (:status result)) (pr-str (:error result)))
+    (is (= "The final answer" (:text result)))
+    (is (= {:input-tokens 11 :output-tokens 22 :cache-read-input-tokens 3} (:usage result)))
+    (is (== 0.75M (:cost-usd result)))
+    (is (= last-result (get-in result [:native :terminal])))
+    (is (= [first-result] (get-in result [:native :intermediate-results])))
+    (testing "adjacent results without a continuation remain a protocol error"
+      (let [result (project :claude [claude-init first-result last-result])]
+        (is (= :protocol (get-in result [:error :kind])))
+        (is (= "Multiple terminal events for one invocation" (get-in result [:error :message])))))
+    (testing "the last result decides the status"
+      (let [failure {"type" "result" "subtype" "error_max_turns" "is_error" true "result" "Out of turns"}
+            result (project :claude [first-result notification failure])]
+        (is (= :failed (:status result)))
+        (is (= "Out of turns" (get-in result [:error :message])))))
+    (testing "earlier results must still have valid accounting"
+      (let [result (project :claude [(assoc first-result "total_cost_usd" -1) notification last-result])]
+        (is (= :protocol (get-in result [:error :kind])))))
+    (testing "without a continuation no intermediate results are reported"
+      (is (not (contains? (:native (project :claude [claude-init last-result])) :intermediate-results))))))
+
 (deftest unknown-events-remain-observable-without-history
   (let [unknown {"type" "future.event" "payload" {"custom" [1 nil]}}
         accumulated (collect :codex [codex-init unknown codex-success])

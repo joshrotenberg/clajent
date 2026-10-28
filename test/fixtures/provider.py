@@ -90,6 +90,18 @@ if claude:
     if mode == "native-failure":
         terminal.update(subtype="error_during_execution", is_error=True,
                         result=config.get("error", "native failed"))
+    if mode == "continued":
+        # A background task notification continues the invocation after a
+        # first result. Usage is per segment; total_cost_usd is cumulative.
+        emit({"type": "result", "subtype": "success", "is_error": False, "result_index": 0,
+              "result": "Waiting for the background task", "session_id": sid,
+              "usage": {"input_tokens": 10, "output_tokens": 20}, "total_cost_usd": 0.5})
+        emit({"type": "system", "subtype": "task_notification", "status": "completed",
+              "session_id": sid})
+        emit({"type": "system", "subtype": "init", "session_id": sid})
+        terminal.update(result_index=1, usage={"input_tokens": 1, "output_tokens": 2},
+                        total_cost_usd=0.75,
+                        origin={"kind": "task-notification"})
     if mode != "missing-terminal":
         emit(terminal)
 else:

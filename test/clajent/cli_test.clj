@@ -355,6 +355,18 @@
         (is (not (str/includes? text "START")))
         (is (< (clojure.core/count text) 300))))))
 
+(deftest work-issue-disables-claude-background-tasks
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [turn-options (ns-resolve 'cj.recipes.work-issue 'turn-options)
+        env {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"}]
+    (is (= {"env" env} (:settings (turn-options :claude {:effort "high"}))))
+    (is (= "high" (:effort (turn-options :claude {:effort "high"}))))
+    (is (= {"permissions" {"deny" ["Bash(rm *)"]} "env" (assoc env "KEEP" "x")}
+           (:settings (turn-options :claude {:settings {"permissions" {"deny" ["Bash(rm *)"]}
+                                                        "env" {"KEEP" "x"}}}))))
+    (is (= "settings.json" (:settings (turn-options :claude {:settings "settings.json"}))))
+    (is (not (contains? (turn-options :codex {}) :settings)))))
+
 (deftest work-issue-main-reads-comments
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
   (with-directory
@@ -377,10 +389,13 @@
                                         "comments" [{"author" {"login" "ann"} "createdAt" "2026-01-01T00:00:00Z"
                                                      "body" "Only the CLI part."}]})
                                      clajent.core/run!
-                                     (fn [request] (swap! seen assoc :prompt (:prompt request))
+                                     (fn [request] (swap! seen assoc :prompt (:prompt request)
+                                                          :provider-options (:provider-options request))
                                        {:status :completed :text "done"})]
                          (main {:issue 7 :provider :claude}))]
             (is (some #{"comments"} (:fields @seen)))
+            (is (str/includes? (:prompt @seen) "Run the checks in the foreground"))
+            (is (= "1" (get-in @seen [:provider-options :settings "env" "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"])))
             (is (str/includes? (:prompt @seen) "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part."))
             (is (= {:count 1 :truncated? false} (:comments result)))
             (is (= "issue-7-fix-it" (:branch result))))

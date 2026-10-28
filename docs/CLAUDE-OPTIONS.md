@@ -33,6 +33,36 @@ For example, current native permission mode `manual` is accepted and the older
 wrapper spelling `default` is rejected. Clajent keeps strict unknown-key/type/
 conflict errors, text stdin, nullable accounting, and explicit JSON null handling.
 
+## Continuation after background tasks
+
+When a turn starts a background Bash task (`run_in_background`) and ends before
+it finishes, print mode emits a root `result`, then keeps the same invocation
+open. When the task finishes it emits `system` `task_notification` and a new
+`system` `init`, runs more turns, and emits another root `result`. A capture
+from Claude Code 2.1.312 showed:
+
+- `result_index` counts the results (0, 1, ...) and the later result has
+  `origin` `{"kind": "task-notification" ...}`.
+- `usage`, `num_turns`, `duration_ms`, and `model_usage_since_last_result`
+  cover only that result's segment.
+- `total_cost_usd`, `modelUsage`, and `duration_api_ms` are cumulative for the
+  invocation.
+
+Clajent accepts a later root `result` only when at least one other root event
+came after the previous one. The last result is terminal: it gives `:text`,
+`:status`, structured output, and `:cost-usd`. Common `:usage` is the sum of
+every root result's `usage`. Earlier results stay, unchanged, in
+`:native :intermediate-results`, and each one must have valid accounting. Two
+root results with no event between them are still a `:protocol` error.
+
+Background tasks can be turned off for a run with
+`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`. With it set, Bash has no
+`run_in_background` parameter and the invocation emits one result. Clajent has
+no `:env` option, but the variable takes effect through settings:
+`:settings {"env" {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"}}`. Both the
+environment variable and the settings route were checked live with 2.1.312. The
+`work-issue` recipe passes it this way.
+
 ## Native and common calls
 
 Native calls use a flat map. These forms launch a real turn when evaluated:
