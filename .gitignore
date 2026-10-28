@@ -1,4 +1,5 @@
 /.cpcache/
+/work/
 /outputs/
 /.clj-kondo/.cache/
 /.clj-kondo/imports/
