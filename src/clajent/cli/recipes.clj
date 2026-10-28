@@ -1,0 +1,151 @@
+(ns clajent.cli.recipes
+  "Running and documenting cj recipes. A recipe's ns metadata may declare
+  :cj/args (a vector of argument maps) and :cj/examples (command strings). With
+  :cj/args, arguments are parsed and checked before the recipe is loaded and
+  -main receives one keyword map; without it, -main receives the raw strings."
+  (:require [clajent.cli.skills :as skills]
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
+
+(def types #{:string :int :keyword :boolean})
+
+(defn- invalid! [message data]
+  (throw (ex-info message (merge {:kind :invalid-input} data))))
+
+(defn check-spec!
+  "Throw :invalid-recipe unless specs is a vector of argument maps with a keyword
+  :name and a known :type."
+  [specs path]
+  (when-not (and (vector? specs)
+                 (every? #(and (map? %) (keyword? (:name %)) (types (:type % :string))) specs))
+    (throw (ex-info ":cj/args must be a vector of maps with a keyword :name and :type in :string :int :keyword :boolean"
+                    {:kind :invalid-recipe :path path})))
+  specs)
+
+(defn- flag [spec] (str "--" (name (:name spec))))
+
+(defn- label
+  "How an argument is named in messages: NAME for positionals, --name otherwise."
+  [spec]
+  (if (:positional spec) (str/upper-case (name (:name spec))) (flag spec)))
+
+(defn- coerce [spec value]
+  (case (:type spec :string)
+    :string value
+    :int (or (parse-long value)
+             (invalid! (str (label spec) " must be an integer, got " (pr-str value))
+                       {:argument (:name spec) :value value}))
+    :keyword (if (str/blank? value)
+               (invalid! (str (label spec) " must not be blank") {:argument (:name spec)})
+               (keyword (str/replace value #"^:" "")))
+    :boolean (case value
+               "true" true
+               "false" false
+               (invalid! (str (label spec) " must be true or false, got " (pr-str value))
+                         {:argument (:name spec) :value value}))))
+
+(defn parse-args
+  "Parse argument strings against :cj/args specs into a keyword map. Positional
+  arguments fill in spec order; any argument may also be given as --name VALUE or
+  --name=VALUE. :boolean arguments are flags. Defaults are applied after parsing.
+  Giving an argument twice is an error. Errors are :invalid-input naming the argument."
+  [specs args]
+  (let [by-flag (into {} (map (juxt flag identity)) specs)
+        once (fn [opts spec]
+               (when (contains? opts (:name spec))
+                 (invalid! (str (label spec) " given more than once") {:argument (:name spec)}))
+               opts)]
+    (loop [[a & more] args positionals (filter :positional specs) opts {}]
+      (cond
+        (nil? a)
+        (let [opts (reduce (fn [m {n :name :as s}]
+                             (if (and (not (contains? m n)) (contains? s :default))
+                               (assoc m n (:default s)) m))
+                           opts specs)]
+          (doseq [s specs :when (and (:required s) (not (contains? opts (:name s))))]
+            (invalid! (str "Missing required argument " (label s))
+                      {:argument (:name s)}))
+          opts)
+
+        (str/starts-with? a "--")
+        (let [[f inline] (str/split a #"=" 2)
+              spec (or (by-flag f) (invalid! (str "Unknown option " f) {:argument f}))
+              opts (once opts spec)]
+          (cond
+            (and (= :boolean (:type spec)) (nil? inline))
+            (recur more positionals (assoc opts (:name spec) true))
+            inline
+            (recur more positionals (assoc opts (:name spec) (coerce spec inline)))
+            (nil? (first more))
+            (invalid! (str f " needs a value") {:argument (:name spec)})
+            :else
+            (recur (rest more) positionals (assoc opts (:name spec) (coerce spec (first more))))))
+
+        :else
+        (let [[spec & rest-positionals] (drop-while #(contains? opts (:name %)) positionals)]
+          (when-not spec
+            (invalid! (str "Unexpected argument " (pr-str a)) {:argument a}))
+          (recur more rest-positionals (assoc opts (:name spec) (coerce spec a))))))))
+
+(defn- recipe-ns [entry]
+  (let [form (skills/ns-form (io/file (:path entry)))]
+    (when-not form
+      (throw (ex-info "A recipe must start with an ns form" {:kind :invalid-recipe :path (:path entry)})))
+    form))
+
+(defn run-recipe
+  "Run a recipe entry with argument strings. With :cj/args, parse them first, then
+  load the file and call (-main opts); otherwise load it and call (apply -main args)."
+  [entry args]
+  (let [form (recipe-ns entry)
+        specs (some-> (:cj/args (skills/ns-attrs form)) (check-spec! (:path entry)))
+        opts (when specs
+               (try (parse-args specs args)
+                    (catch clojure.lang.ExceptionInfo e
+                      (throw (ex-info (ex-message e) (assoc (ex-data e) :hint (str "cj doc " (:name entry))))))))]
+    (load-file (:path entry))
+    (if-let [main (ns-resolve (the-ns (second form)) '-main)]
+      (if specs (main opts) (apply main args))
+      (throw (ex-info "The recipe defines no -main" {:kind :invalid-recipe :path (:path entry)})))))
+
+(defn- table [rows]
+  (let [widths (apply map (fn [& cells] (apply max (map count cells))) rows)]
+    (map (fn [row]
+           (str/trimr (str/join "  " (map #(str %2 (apply str (repeat (- %1 (count %2)) " "))) widths row))))
+         rows)))
+
+(defn- arg-label [spec]
+  (cond-> (label spec)
+    (not (or (:positional spec) (= :boolean (:type spec))))
+    (str " " (str/upper-case (name (:type spec :string))))))
+
+(defn- usage-line [entry specs]
+  (str/join " " (concat ["cj run" (:name entry)]
+                        (for [s specs]
+                          (if (and (:positional s) (:required s)) (arg-label s) (str "[" (arg-label s) "]"))))))
+
+(defn recipe-doc
+  "Text documentation for a recipe: name, layer and path, usage, docstring,
+  argument table and examples. Reads the file without evaluating it."
+  [entry]
+  (let [form (recipe-ns entry)
+        attrs (skills/ns-attrs form)
+        specs (some-> (:cj/args attrs) (check-spec! (:path entry)))
+        examples (:cj/examples attrs)]
+    (str/join "\n\n"
+              (remove str/blank?
+                      [(str (:name entry) " (" (name (:layer entry)) ": " (:path entry) ")")
+                       (if specs (str "Usage: " (usage-line entry specs)) (str "Usage: cj run " (:name entry) " [ARGS...]"))
+                       (some-> (skills/ns-doc form) skills/dedent)
+                       (when (seq specs)
+                         (str "Arguments:\n"
+                              (str/join "\n" (map #(str "  " %)
+                                                  (table (for [s specs]
+                                                           [(arg-label s)
+                                                            (name (:type s :string))
+                                                            (cond (:required s) "required"
+                                                                  (contains? s :default) (str "default " (pr-str (:default s)))
+                                                                  :else "")
+                                                            (or (:doc s) "")]))))))
+                       (when (seq examples)
+                         (str "Examples:\n" (str/join "\n" (map #(str "  " %) examples))))]))))
