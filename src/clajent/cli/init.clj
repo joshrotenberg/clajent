@@ -46,11 +46,10 @@
       (io/copy source target)
       (when (.canExecute source) (.setExecutable target true)))))
 
-(defn configured-stop-timeout
-  "The Stop hook timeout: :stop :timeout-s in the merged config, else 600."
-  [config]
-  (let [t (get-in config [:stop :timeout-s])]
-    (if (pos-int? t) t 600)))
+(def default-stop-timeout-s
+  "The plugin's Stop hook timeout unless cj init --stop-timeout-s sets another.
+  The plugin is installed once per user, so this is one value for every project."
+  600)
 
 (defn- set-stop-timeout!
   "Rewrite the copied hooks.json so its Stop hooks use timeout-s."
@@ -59,7 +58,8 @@
     (when (.isFile f)
       (let [hooks (data.json/read-str (slurp f))
             set-timeout (fn [groups] (mapv (fn [g] (update g "hooks" (fn [hs] (mapv #(assoc % "timeout" timeout-s) hs)))) groups))]
-        (spit f (str (data.json/write-str (update-in hooks ["hooks" "Stop"] set-timeout) :escape-slash false) "\n"))))))
+        (when (get-in hooks ["hooks" "Stop"])
+          (spit f (str (data.json/write-str (update-in hooks ["hooks" "Stop"] set-timeout) :escape-slash false) "\n")))))))
 
 (defn- delete-tree!
   "Delete f and, for a real directory, its contents. Symlinks are removed, not followed."
@@ -117,7 +117,7 @@
 (defn init!
   "Install or refresh the plugin. Options: :dir (managed directory), :hosts (set of
   :claude/:codex; default those on PATH), :binaries ({host path}), :dry-run?,
-  :stop-timeout-s (default from the config visible from the current directory).
+  :stop-timeout-s (default default-stop-timeout-s).
   Returns an EDN report; host failures are reported per host, not thrown."
   [{:keys [dir hosts binaries dry-run? stop-timeout-s]}]
   (let [root (skills/source-root)
@@ -143,9 +143,7 @@
         (do
           (delete-tree! dir)
           (copy-tree! source dir)
-          (set-stop-timeout! dir (or stop-timeout-s
-                                     (configured-stop-timeout (try (config/load-config (System/getProperty "user.dir"))
-                                                                   (catch Exception _ {})))))
+          (set-stop-timeout! dir (or stop-timeout-s default-stop-timeout-s))
           (spit (io/file dir marker) (pr-str {:managed-by "cj" :source (str source)}))
           (assoc report :results
                  (into (sorted-map)

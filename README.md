@@ -96,14 +96,18 @@ is silent outside a project when there are no warnings. At `Stop` it runs a chec
 recipe when the project's `.cj/cj.edn` asks for one:
 
 ```clojure
-{:stop {:recipe check :args ["--skip-jvm"] :when :dirty :timeout-s 600}}
+{:stop {:recipe check :args ["--skip-jvm"] :when :dirty}}
 ```
 
 The recipe runs in process unless `stop_hook_active` is set, and with
 `:when :dirty` only when `git status --porcelain` prints something. A result with
 `:ok? false` blocks the stop with its `:failed` steps and an excerpt of each; any
-other result or error is reported as a message and does not block. `cj init` sets
-the Stop hook timeout from `:stop :timeout-s` (default 600). More handlers go in
+other result or error is reported as a message and does not block. Output the
+recipe prints goes to stderr, so it cannot corrupt the hook's JSON. The gate reads
+only the project's `.cj/cj.edn`. The plugin is installed once per user, so its
+Stop hook timeout is one value for every project: 600 seconds unless
+`cj init --stop-timeout-s N` sets another. A gate recipe that runs longer is cut
+off by the host and does not block. More handlers go in
 `:hooks`, keyed by kebab-case event, for example
 `{:hooks {:stop [project.hooks/my-check]}}`; a handler takes the event map
 (kebab-case keys) and returns nil or a map of `:context`, `:block`, `:message`

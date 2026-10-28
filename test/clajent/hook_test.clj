@@ -182,6 +182,30 @@
               (let [root (gate-project! dir "missing" {:recipe 'no-such} "nil")]
                 (is (str/includes? (:message (stop root)) "no recipe named no-such"))))))))))
 
+(deftest stop-gate-edge-cases
+  (with-directory
+    (fn [dir]
+      (with-user-config dir false
+        (fn []
+          (testing "recipe output goes to stderr; stdout holds only the hook's JSON"
+            (let [root (gate-project! dir "noisy" {:recipe 'gate}
+                                      "(do (println \"progress line\") (prn {:debug 1}) {:ok? false :failed [:lint] :steps {:lint {:out \"bad\"}}})")
+                  stdout (with-out-str
+                           (binding [*err* (java.io.StringWriter.)]
+                             (print (hook/run (json/write-str {"hook_event_name" "Stop" "cwd" root})))))]
+              (is (= "block" (get (parse stdout) "decision")))
+              (is (not (str/includes? stdout "progress line")))))
+          (testing ":ok? false without :failed still says what came back"
+            (let [root (gate-project! dir "bare" {:recipe 'gate} "{:ok? false :why \"tests failed\"}")
+                  {:keys [block]} (hook/stop-gate {:hook-event-name "Stop" :cwd root})]
+              (is (str/includes? block "returned :ok? false"))
+              (is (str/includes? block "tests failed"))))
+          (testing ":args as one string is one argument; anything else is a message"
+            (let [root (gate-project! dir "string-args" {:recipe 'gate :args "--skip-jvm"} "{:ok? false :failed [:x] :args (vec args)}")]
+              (is (str/includes? (:block (hook/stop-gate {:hook-event-name "Stop" :cwd root})) "`cj run gate --skip-jvm`")))
+            (let [root (gate-project! dir "bad-args" {:recipe 'gate :args 42} "{:ok? false :failed [:x]}")]
+              (is (str/includes? (:message (hook/stop-gate {:hook-event-name "Stop" :cwd root})) ":args must be a vector")))))))))
+
 (deftest the-shim
   (with-directory
     (fn [dir]
@@ -212,8 +236,7 @@
     (is (.canExecute (io/file "plugin/cj/bin/cj-hook")))
     (is (not (.exists (io/file "plugin/cj/plugin.json"))) "no root plugin.json")
     (is (= "./hooks/hooks.json" (get (json/read-str (slurp "plugin/cj/.codex-plugin/plugin.json")) "hooks")))
-    (is (= 600 (init/configured-stop-timeout {})))
-    (is (= 900 (init/configured-stop-timeout {:stop {:timeout-s 900}})))))
+    (is (= 600 init/default-stop-timeout-s))))
 
 (deftest init-copies-hooks-with-the-stop-timeout
   (with-directory

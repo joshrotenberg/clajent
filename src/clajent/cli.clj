@@ -24,7 +24,7 @@ Usage:
   cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
   cj doctor                 check tools on PATH, plugin state and config
   cj hook                   handle one Claude Code or Codex hook event (JSON on stdin)
-  cj init [--dry-run] [--host claude|codex] [--dir DIR]
+  cj init [--dry-run] [--host claude|codex] [--dir DIR] [--stop-timeout-s N]
 
 Each layer holds skills/NAME/SKILL.md and recipes/NAME.clj: the clajent
 installation (built-in), ~/.config/cj (user) and .cj (project). Project beats
@@ -57,6 +57,10 @@ Agents: start with `cj skills cj`.")
                      (throw (ex-info (str "Unknown host: " (name h)) {:kind :invalid-input :supported [:claude :codex]})))
                    (recur (rest more) (update opts :hosts (fnil conj #{}) h)))
         "--dir" (recur (rest more) (assoc opts :dir (value! a more)))
+        "--stop-timeout-s" (let [n (parse-long (value! a more))]
+                             (when-not (and n (pos? n))
+                               (throw (ex-info "--stop-timeout-s needs a positive integer" {:kind :invalid-input})))
+                             (recur (rest more) (assoc opts :stop-timeout-s n)))
         (throw (ex-info (str "Unknown init option: " a) {:kind :invalid-input})))
       opts)))
 

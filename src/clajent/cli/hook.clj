@@ -110,11 +110,14 @@
 (defn gate-reason
   "The block reason for a failed gate result."
   [command result]
-  (str/join "\n\n"
-            (cons (str "cj stop gate: `" command "` failed: " (str/join ", " (map pr-str (:failed result)))
-                       ". Fix these before stopping.")
-                  (for [k (:failed result)]
-                    (str (pr-str k) ":\n" (excerpt (get-in result [:steps k])))))))
+  (if (seq (:failed result))
+    (str/join "\n\n"
+              (cons (str "cj stop gate: `" command "` failed: " (str/join ", " (map pr-str (:failed result)))
+                         ". Fix these before stopping.")
+                    (for [k (:failed result)]
+                      (str (pr-str k) ":\n" (excerpt (get-in result [:steps k]))))))
+    (str "cj stop gate: `" command "` returned :ok? false. Fix this before stopping.\n\n"
+         (excerpt result))))
 
 (defn- run-in! [cwd f]
   ;; Recipes read user.dir for their working directory, as under cj run.
@@ -129,22 +132,25 @@
   [{:keys [cwd stop-hook-active]}]
   (let [{:keys [recipe args] :as stop} (:stop (config/read-file (io/file cwd ".cj" config/file-name)))
         recipe (some-> recipe name)
-        command (str/join " " (concat ["cj run" recipe] args))]
+        args (cond (nil? args) [] (string? args) [args] (sequential? args) (mapv str args) :else ::invalid)
+        command (str/join " " (concat ["cj run" recipe] (when (vector? args) args)))]
     (when (and recipe (not stop-hook-active)
                (or (not= :dirty (:when stop)) (dirty? cwd)))
+      (if (= ::invalid args)
+        {:message (str "cj stop gate: :stop :args must be a vector of strings, got " (pr-str (:args stop)) "; not blocking.")}
       (try
         (let [run-recipe (requiring-resolve 'clajent.cli.recipes/run-recipe)
               entry (skills/find-entry (skills/discover cwd :recipes) recipe)
               _ (when-not entry
                   (throw (ex-info (str "no recipe named " recipe) {:kind :not-found})))
               result (run-in! cwd #(do (src/add-to-classpath! (src/roots cwd))
-                                       (run-recipe entry (mapv str args))))]
+                                       (run-recipe entry args)))]
           (cond
             (and (map? result) (false? (:ok? result))) {:block (gate-reason command result)}
             (and (map? result) (true? (:ok? result))) nil
             :else {:message (str "cj stop gate: `" command "` returned no :ok?; not blocking.")}))
         (catch Throwable e
-          {:message (str "cj stop gate: `" command "` failed to run: " (error-text e) "; not blocking.")})))))
+          {:message (str "cj stop gate: `" command "` failed to run: " (error-text e) "; not blocking.")}))))))
 
 ;; Dispatch
 
@@ -165,7 +171,9 @@
     (let [f (if (symbol? handler)
               (or (requiring-resolve handler) (throw (ex-info "not found" {})))
               handler)
-          decision (f event)]
+          ;; The host reads stdout as one JSON object, so anything a handler or
+          ;; a recipe it runs prints goes to stderr instead.
+          decision (binding [*out* *err*] (f event))]
       (when-not (or (nil? decision) (map? decision))
         (throw (ex-info (str "returned " (pr-str decision) ", not a map or nil") {})))
       decision)
