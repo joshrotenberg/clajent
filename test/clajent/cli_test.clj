@@ -319,4 +319,36 @@
         (is (= max-diff (count (:text result))))
         (is (str/starts-with? (:text result) "deleted: old/b.md (3 lines)\n"))
         (is (str/includes? (prompt {} result nil) "Diff (truncated):\n"))
-        (is (str/includes? (prompt {} (prepare-diff modified) nil) "Diff:\n"))))))
+        (is (str/includes? (prompt {} (prepare-diff modified) nil) "Diff:\n"))))
+    (testing "binary, empty, spaced, and quoted deletions"
+      (let [summary #(:text (prepare-diff %))]
+        (is (= "deleted: img/logo.png (binary)\n"
+               (summary (str "diff --git a/img/logo.png b/img/logo.png\n"
+                             "deleted file mode 100644\n"
+                             "index 1234567..0000000\n"
+                             "Binary files a/img/logo.png and /dev/null differ\n"))))
+        (is (= "deleted: empty.txt (0 lines)\n"
+               (summary (str "diff --git a/empty.txt b/empty.txt\n"
+                             "deleted file mode 100644\n"
+                             "index e69de29..0000000\n"))))
+        (is (= "deleted: docs/foo bar.md (1 lines)\n"
+               (summary (str "diff --git a/docs/foo bar.md b/docs/foo bar.md\n"
+                             "deleted file mode 100644\n"
+                             "index 1234567..0000000\n"
+                             "--- a/docs/foo bar.md\t\n"
+                             "+++ /dev/null\n"
+                             "@@ -1 +0,0 @@\n"
+                             "-x\n"))))
+        (is (= "deleted: caf\\303\\251.md (1 lines)\n"
+               (summary (str "diff --git \"a/caf\\303\\251.md\" \"b/caf\\303\\251.md\"\n"
+                             "deleted file mode 100644\n"
+                             "index 1234567..0000000\n"
+                             "--- \"a/caf\\303\\251.md\"\n"
+                             "+++ /dev/null\n"
+                             "@@ -1 +0,0 @@\n"
+                             "-x\n"))))
+        (is (= "deleted: caf\\303\\251.md (binary)\n"
+               (summary (str "diff --git \"a/caf\\303\\251.md\" \"b/caf\\303\\251.md\"\n"
+                             "deleted file mode 100644\n"
+                             "Binary files \"a/caf\\303\\251.md\" and /dev/null differ\n")))
+            "the quoted diff --git fallback")))))

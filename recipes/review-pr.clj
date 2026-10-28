@@ -63,17 +63,29 @@
     (throw (ex-info (str "PR " pr " has an empty diff; if it was just pushed, wait and re-run")
                     {:kind :empty-diff :pr pr}))))
 
+(defn- old-path
+  "The a/ path from a --- line or the diff --git line. Git appends a tab to paths
+  with spaces and quotes paths with special characters (keeping C escapes); the tab
+  and quotes are removed, escapes are kept."
+  [header]
+  (let [unquote #(if (and (str/starts-with? % "\"") (str/ends-with? % "\"")) (subs % 1 (dec (count %))) %)
+        strip-a #(str/replace-first % #"^a/" "")]
+    (or (some #(when (str/starts-with? % "--- ") (-> (subs % 4) (str/replace #"\t$" "") unquote strip-a)) header)
+        (let [line (first header)]
+          (or (some-> (re-find #"^diff --git (\"a/(?:[^\"\\]|\\.)*\") " line) second unquote strip-a)
+              (second (re-find #"^diff --git a/(.+) b/\1$" line))
+              (subs line (count "diff --git ")))))))
+
 (defn- deleted-file-summary
   "One line for a file section deleted in full, or nil for any other section."
   [section]
   (let [lines (str/split-lines section)
         [header body] (split-with #(not (str/starts-with? % "+++ ")) lines)]
     (when (some #(str/starts-with? % "deleted file mode") header)
-      (let [path (or (some #(when (str/starts-with? % "--- a/") (subs % 6)) header)
-                     (second (re-find #"^diff --git a/(.+) b/\1$" (first lines)))
-                     (subs (first lines) (count "diff --git ")))
-            n (count (filter #(str/starts-with? % "-") (rest body)))]
-        (str "deleted: " path " (" n " lines)\n")))))
+      (let [size (if (some #(str/starts-with? % "Binary files ") header)
+                   "binary"
+                   (str (count (filter #(str/starts-with? % "-") (rest body))) " lines"))]
+        (str "deleted: " (old-path header) " (" size ")\n")))))
 
 (defn prepare-diff
   "Replace each fully deleted file with one summary line, then truncate at
