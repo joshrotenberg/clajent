@@ -33,7 +33,9 @@
 
 (defn add-to-classpath!
   "Add each root directory that exists to the classpath, once per process.
-  Returns the canonical paths of the roots present."
+  Returns the canonical paths of the roots present. On the JVM the root goes on
+  the calling thread's context class loader; this is meant for the cj command,
+  not for library use across threads."
   [layer-roots]
   (vec (for [[_ ^java.io.File root] layer-roots
              :when (.isDirectory root)
@@ -63,9 +65,15 @@
   (set (mapcat #(when (and (seq? %) (#{:require :use} (first %))) (lib-names (rest %)))
                form)))
 
-(defn- files [^java.io.File dir]
+(defn- files
+  "Regular files under dir, skipping hidden names and not following symlinked
+  directories (so a link loop or a link to a large tree is not walked)."
+  [^java.io.File dir]
   (when (.isDirectory dir)
-    (->> (file-seq dir)
+    (->> (tree-seq #(and (.isDirectory ^java.io.File %)
+                         (not (java.nio.file.Files/isSymbolicLink (.toPath ^java.io.File %))))
+                   #(.listFiles ^java.io.File %)
+                   dir)
          (filter #(and (.isFile ^java.io.File %) (not (str/starts-with? (.getName ^java.io.File %) ".")))))))
 
 (defn- relative [^java.io.File root ^java.io.File f]

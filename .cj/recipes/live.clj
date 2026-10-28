@@ -32,10 +32,15 @@
         known (groups (slurp (io/file root "docs" "LIVE-TESTS.md")))]
     (if-not group
       known
-      (let [{:keys [task] :as g} (or (some #(when (= group (:group %)) %) known)
+      (let [_ (when (and provider (not (#{"claude" "codex"} provider)))
+                (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :argument :provider})))
+            {:keys [task] :as g} (or (some #(when (= group (:group %)) %) known)
                                      (throw (ex-info (str "No live test group named " group)
                                                      {:kind :invalid-input :argument :group
                                                       :groups (mapv :group known)})))
             r (checks/command root (cond-> ["bb" task] provider (conj provider))
                               {:env {"CLAJENT_LIVE_TESTS" "1"}})]
-        (merge (select-keys g [:group :task :provider :turns]) r)))))
+        (when (and provider (#{"Claude" "Codex"} (:provider g))
+                   (not= provider (str/lower-case (:provider g))))
+          (throw (ex-info (str group " runs " (:provider g) " only") {:kind :invalid-input :argument :provider})))
+        (merge {:group group :task task :providers (:provider g) :provider provider :turns (:turns g)} r)))))

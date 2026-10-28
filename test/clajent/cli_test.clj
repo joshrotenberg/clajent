@@ -425,3 +425,32 @@
     (is (= {:skip-jvm true}
            (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file root ".cj" "recipes" "check.clj"))))
                                ["--skip-jvm"])))))
+
+(deftest project-checks-against-a-fixture-repository
+  (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])
+  (require 'project.checks)
+  (let [stale (ns-resolve 'project.checks 'stale-references)
+        links (ns-resolve 'project.checks 'broken-links)
+        command (ns-resolve 'project.checks 'command)]
+    (with-directory
+      (fn [dir]
+        (command dir ["git" "init" "-q"])
+        ;; Split so this file does not match the retired-name check itself.
+        (write! dir "a.md" (str "Uses guid" "ance/old and clajent.sk" "ills here.\n"
+                                "Not myguid" "ance/ or clajent.sk" "illsx.\n"))
+        (write! dir "docs/café notes.md" "x")
+        (write! dir "b.md" (str "[ok](a.md) [encoded](docs/caf%C3%A9%20notes.md) [web](https://x.y) [anchor](#top)\n"
+                                "[missing](nope.md)\n"
+                                "`[in code](nope1.md)` ``[double](nope2.md)``\n"
+                                "~~~\n[fenced](nope3.md)\n~~~\n"
+                                "```\n[fenced](nope4.md)\n```\n"))
+        (command dir ["git" "add" "-A"])
+        (testing "retired-name patterns match on this platform's git grep"
+          (let [r (stale dir)]
+            (is (false? (:ok? r)))
+            (is (= 1 (count (:matches r))))
+            (is (str/starts-with? (first (:matches r)) "a.md:1:"))))
+        (testing "links: encoded paths resolve; code, fences, URLs and anchors are skipped"
+          (is (= {:ok? false :checked 3 :broken [{:file "b.md" :link "nope.md"}]} (links dir))))
+        (testing "command reports truncation"
+          (is (false? (:truncated? (command dir ["git" "status"])))))))))
