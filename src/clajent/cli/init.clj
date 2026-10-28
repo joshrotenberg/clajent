@@ -141,6 +141,5 @@
      :tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
      :plugin {:dir (str dir) :copied? (.isFile (io/file dir marker))
               :hint "cj init registers it; claude plugin list and codex plugin list show host state"}
-     :skills (mapv :name (skills/skills (skills/discover cwd)))
-     :recipes (mapv :name (skills/recipes (skills/discover cwd)))
-     :mismatched (vec (keep #(when (:mismatch? %) (:name %)) (skills/recipes (skills/discover cwd))))}))
+     :skills (mapv :name (skills/discover cwd :skills))
+     :recipes (mapv :name (skills/discover cwd :recipes))}))

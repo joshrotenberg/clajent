@@ -29,23 +29,24 @@ From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
 | `cj skills [--all] [NAME]` | List skills as EDN, or print one skill's SKILL.md |
 | `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
 | `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs |
+| `cj doc NAME` | Print a recipe's docs, or a library namespace's or var's (`cj doc clajent.gh/pr-view`) |
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased |
 | `cj doctor` | Check tools on PATH and plugin state |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
-A skill is guidance for an agent: a `SKILL.md` with frontmatter `name` and
-`description`. A recipe is something to run: a `main.clj` whose namespace defines
-`-main`. Both live in an entry directory that can hold either or both, read from
-`skills/` in this repository, `~/.config/cj/skills/`, and `.cj/skills/` in the
-current directory. A later layer wins (project, then user, then built-in), for
-skills and recipes separately; when a name's active SKILL.md and main.clj come
-from different directories, listings mark `:mismatch? true`. `cj run --all` and
-`cj skills --all` list every layer's entries with their paths and what shadows
-them. Built-ins:
+A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
+and `description`. A recipe is something to run: `recipes/NAME.clj`, one file
+whose `ns` docstring documents it and whose `:cj/args` metadata declares typed
+arguments that cj parses before calling `-main`. Each layer root holds `skills/`
+and `recipes/`: this repository (built-in), `~/.config/cj` (user), and `.cj/` in
+the current directory (project). For skills and recipes separately, project
+beats user beats built-in. `cj run --all` and `cj skills --all` list every
+layer's entries with their paths and what shadows them. Built-ins:
 
-- `cj` (skill): the full guide, including how to write a recipe
-- `review-pr` (skill and recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
-- `work-issue` (skill and recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
+- skills: `cj` (commands, layers, conventions), `run` (writing recipes),
+  `examples` (example recipes for common patterns)
+- `review-pr` (recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
+- `work-issue` (recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
 
 The plugin carries one skill that points agents at `cj skills` and `cj run`, so
 new entries appear without reinstalling it. Re-run `cj init` after updating clajent.

@@ -8,8 +8,9 @@ and process lifecycle stay explicit.
 
 `cj` is the command-line entry point. It installs with `bbin`, registers a
 Claude Code and Codex plugin with `cj init`, lists skills (SKILL.md guidance
-for agents), and runs recipes (`main.clj` programs over the library). Skills and
-recipes come from built-in, user, and project layers.
+for agents), runs recipes (single-file Clojure programs over the library), and
+documents recipes and library vars with `cj doc`. Skills and recipes come from
+built-in, user, and project layers.
 
 Add to the library when a recipe needs something it cannot do with what exists.
 Recovery, persistent services, and frontends come only through their own

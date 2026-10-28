@@ -1,7 +1,9 @@
 (ns clajent.cli
-  "The cj command. Dispatches built-in commands, then skills by name.
-  Prints EDN; skill docs print as their SKILL.md text."
-  (:require [clajent.cli.init :as init]
+  "The cj command. Listings and results print as EDN; skills print as their
+  SKILL.md text and cj doc prints text."
+  (:require [clajent.cli.doc :as doc]
+            [clajent.cli.init :as init]
+            [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clojure.pprint :as pprint]
             [clojure.string :as str]))
@@ -12,13 +14,15 @@
 Usage:
   cj skills [--all] [NAME]  list skills, or print one skill's SKILL.md
   cj run [--all]            list recipes
-  cj run NAME [ARGS...]     run a recipe (a main.clj); --help prints its docs
+  cj run NAME [ARGS...]     run a recipe; --help prints its docs
+  cj doc NAME               document a recipe, a namespace, or ns/var
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
   cj doctor                 check tools on PATH and plugin state
   cj init [--dry-run] [--host claude|codex] [--dir DIR]
 
-Skills and recipes live in skills/ (built-in), ~/.config/cj/skills (user) and
-.cj/skills (project). Project beats user beats built-in for the same name;
+Each layer holds skills/NAME/SKILL.md and recipes/NAME.clj: the clajent
+installation (built-in), ~/.config/cj (user) and .cj (project). Project beats
+user beats built-in for the same name, for skills and recipes separately;
 --all lists every layer's entries with their paths, shadowed ones included.
 Agents: start with `cj skills cj`.")
 
@@ -63,7 +67,7 @@ Agents: start with `cj skills cj`.")
           (if (= ::eof form) value (recur (eval form))))))))
 
 (defn- listing [entries]
-  (mapv #(select-keys % [:name :description :layer :recipe-layer :doc-layer :mismatch?]) entries))
+  (mapv #(select-keys % [:name :description :layer]) entries))
 
 (defn- all-listing [entries]
   (mapv #(select-keys % [:name :layer :active? :shadowed-by :path]) entries))
@@ -72,35 +76,43 @@ Agents: start with `cj skills cj`.")
   (throw (ex-info (str "No " (name kind) " named " (pr-str entry-name))
                   {:kind :not-found :hint (if (= kind :skill) "cj skills" "cj run")})))
 
+(defn doc-text
+  "cj doc output for a recipe name, a namespace, or ns/var."
+  [cwd target]
+  (if-let [recipe (and (not (str/includes? target "/"))
+                       (skills/find-entry (skills/discover cwd :recipes) target))]
+    (recipes/recipe-doc recipe)
+    (doc/library-doc target)))
+
 (defn dispatch [[command & args]]
-  (if (and (#{"skills" "skill" "run"} command) (#{"--help" "-h"} (first args)))
+  (if (and (#{"skills" "skill" "run" "doc"} command) (#{"--help" "-h"} (first args)))
     (println usage)
-  (let [entries #(skills/discover (cwd))
-        everything #(skills/discover-all (cwd) %)]
     (case command
       (nil "help" "-h" "--help") (println usage)
       "init" (out! (init/init! (parse-init-args args)))
       "doctor" (out! (init/doctor (cwd)))
-      ("skills" "skill") (let [found (skills/skills (entries))]
-                           (if (= ["--all"] args)
-                             (out! (all-listing (everything :skill?)))
-                           (if-let [n (first args)]
-                             (print (skills/doc-text (or (skills/find-entry found n) (unknown! :skill n))))
-                             (out! (listing found)))))
-      "run" (let [found (skills/recipes (entries))]
-              (if (= ["--all"] args)
-                (out! (all-listing (everything :recipe?)))
-              (if-let [n (first args)]
-                (let [recipe (or (skills/find-entry found n) (unknown! :recipe n))]
-                  (if (#{["--help"] ["-h"]} (vec (rest args)))
-                    (println (skills/recipe-help recipe))
-                    (out! (skills/run-recipe recipe (rest args)))))
-                (out! (listing found)))))
+      ("skills" "skill") (cond
+                           (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :skills)))
+                           (first args) (let [n (first args)]
+                                          (print (skills/doc-text (or (skills/find-entry (skills/discover (cwd) :skills) n)
+                                                                      (unknown! :skill n)))))
+                           :else (out! (listing (skills/discover (cwd) :skills))))
+      "run" (cond
+              (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :recipes)))
+              (first args) (let [n (first args)
+                                 recipe (or (skills/find-entry (skills/discover (cwd) :recipes) n) (unknown! :recipe n))]
+                             (if (#{["--help"] ["-h"]} (vec (rest args)))
+                               (println (recipes/recipe-doc recipe))
+                               (out! (recipes/run-recipe recipe (rest args)))))
+              :else (out! (listing (skills/discover (cwd) :recipes))))
+      "doc" (if-let [target (first args)]
+              (println (doc-text (cwd) target))
+              (throw (ex-info "cj doc needs a recipe, namespace, or ns/var" {:kind :invalid-input :hint "cj doc review-pr"})))
       "eval" (out! (eval-forms (str/join " " args)))
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}
-                        (skills/find-entry (skills/recipes (entries)) command)
-                        (assoc :hint (str "cj run " command)))))))))
+                        (skills/find-entry (skills/discover (cwd) :recipes) command)
+                        (assoc :hint (str "cj run " command))))))))
 
 (defn -main [& args]
   (try

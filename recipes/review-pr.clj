@@ -1,5 +1,32 @@
 (ns cj.recipes.review-pr
-  "Review one PR with one read-only provider turn; return findings as data."
+  "Review one GitHub PR with one read-only provider turn; print findings as EDN.
+
+  Run from a checkout of the repository. The recipe:
+
+  1. Reads the PR (title, body, branches) and its checks with gh.
+  2. Reads the diff with gh pr diff (truncated at 200,000 characters).
+  3. Runs one turn in the current directory with read-only tools: Claude gets
+     Read, Grep and Glob with dontAsk; Codex gets the read-only sandbox with
+     never approval.
+  4. Asks for structured output and returns:
+
+     {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
+      :status :completed            ; provider status, not a judgment of the review
+      :review {\"verdict\" \"approve|comment|request-changes\"
+               \"summary\" \"...\"
+               \"findings\" [{\"severity\" \"high|medium|low\" \"file\" \"...\" \"line\" 10 \"summary\" \"...\"}]}
+      :usage {...} :cost-usd 0.12}
+
+  The review is provider output. Check findings against the code before acting
+  on them. Nothing is posted to GitHub; to comment, use gh pr review yourself."
+  {:cj/args [{:name :pr :type :int :positional true :required true :doc "PR number"}
+             {:name :provider :type :keyword :default :claude :doc "claude or codex"}
+             {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
+             {:name :focus :type :string :doc "What the review should focus on"}
+             {:name :model :type :string :doc "Provider model name"}]
+   :cj/examples ["cj run review-pr 42"
+                 "cj run review-pr 42 --provider codex"
+                 "cj run review-pr 42 --repo owner/name --focus \"error handling\""]}
   (:require [clajent.core :as agent]
             [clajent.gh :as gh]))
 
@@ -23,20 +50,6 @@
 
 (def max-diff 200000)
 
-(defn- value! [flag more]
-  (or (first more) (throw (ex-info (str flag " needs a value") {:kind :invalid-input}))))
-
-(defn parse-args [args]
-  (loop [[a & more :as args] args opts {:provider :claude}]
-    (cond
-      (empty? args) opts
-      (= "--provider" a) (recur (rest more) (assoc opts :provider (keyword (value! a more))))
-      (= "--repo" a) (recur (rest more) (assoc opts :repo (value! a more)))
-      (= "--focus" a) (recur (rest more) (assoc opts :focus (value! a more)))
-      (= "--model" a) (recur (rest more) (assoc opts :model (value! a more)))
-      (re-matches #"\d+" a) (recur more (assoc opts :pr (parse-long a)))
-      :else (throw (ex-info (str "Unexpected argument: " a) {:kind :invalid-input})))))
-
 (defn- check-provider! [provider]
   (when-not (provider-options provider)
     (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider}))))
@@ -52,11 +65,9 @@
        "Diff" (when (> (count diff) max-diff) " (truncated)") ":\n"
        (subs diff 0 (min (count diff) max-diff))))
 
-(defn -main [& args]
-  (let [{:keys [pr repo provider focus model]} (parse-args args)
-        cwd (System/getProperty "user.dir")
+(defn -main [{:keys [pr repo provider focus model]}]
+  (let [cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))]
-    (when-not pr (throw (ex-info "Usage: cj run review-pr NUMBER [--provider claude|codex]" {:kind :invalid-input})))
     (check-provider! provider)
     (let [view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))

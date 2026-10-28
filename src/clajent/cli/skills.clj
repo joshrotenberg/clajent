@@ -1,14 +1,15 @@
 (ns clajent.cli.skills
-  "Skill and recipe discovery for cj. Each layer directory holds entry directories.
-  An entry with SKILL.md (frontmatter name and description, then guidance) is a
-  skill; one with main.clj (an ns with -main) is a recipe; it can be both. Layers
-  are searched in order; a later layer replaces an earlier entry of the same name."
+  "Skill and recipe discovery for cj. Each layer root holds skills/ and recipes/.
+  A skill is skills/NAME/SKILL.md (frontmatter name and description, then
+  guidance). A recipe is recipes/NAME.clj whose first form is an ns with a
+  docstring. Layers are searched in order; for each kind separately, a later
+  layer replaces an earlier entry of the same name."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]))
 
 (defn source-root
-  "The directory holding this library's skills/ and plugin/: CJ_HOME when set,
-  otherwise three levels above clajent/cli/skills.clj on the classpath."
+  "The directory holding this library's skills/, recipes/ and plugin/: CJ_HOME when
+  set, otherwise three levels above clajent/cli/skills.clj on the classpath."
   []
   (if-let [home (System/getenv "CJ_HOME")]
     (.getCanonicalFile (io/file home))
@@ -24,11 +25,12 @@
            "cj"))
 
 (defn layers
-  "Ordered [layer-keyword directory] pairs for a working directory."
+  "Ordered [layer-keyword root] pairs for a working directory. Each root holds
+  skills/ and recipes/."
   [cwd]
-  [[:built-in (some-> (source-root) (io/file "skills"))]
-   [:user (io/file (config-dir) "skills")]
-   [:project (io/file cwd ".cj" "skills")]])
+  [[:built-in (source-root)]
+   [:user (config-dir)]
+   [:project (io/file cwd ".cj")]])
 
 (defn parse-frontmatter
   "Read the leading --- block of SKILL.md text as a map of keyword to string.
@@ -42,7 +44,7 @@
            (into {} (map (fn [[_ k v]] [(keyword k) (str/replace v #"^\"|\"$" "")]))))
       {})))
 
-(defn- ns-form
+(defn ns-form
   "The first form of a Clojure file when it is an ns form, else nil. Nothing is evaluated."
   [file]
   (try
@@ -51,66 +53,67 @@
         (when (and (seq? form) (= 'ns (first form)) (symbol? (second form))) form)))
     (catch Exception _ nil)))
 
-(defn- ns-doc [form]
+(defn ns-doc
+  "The docstring of an ns form, or nil."
+  [form]
   (let [doc (nth form 2 nil)] (when (string? doc) doc)))
 
-(defn- first-line [text]
+(defn ns-attrs
+  "The attribute map of an ns form (after the optional docstring), or {}."
+  [form]
+  (let [more (drop (if (ns-doc form) 3 2) form)]
+    (if (map? (first more)) (first more) {})))
+
+(defn first-line [text]
   (some-> text str/split-lines first str/trim))
 
-(defn read-entry
-  "Read one entry directory, or nil when it has neither SKILL.md nor main.clj."
-  [layer ^java.io.File dir]
-  (let [doc (io/file dir "SKILL.md") main (io/file dir "main.clj")
-        skill? (.isFile doc) recipe? (.isFile main)]
-    (when (or skill? recipe?)
+(defn dedent
+  "Trim text and remove the indentation shared by its lines after the first, as
+  in a docstring."
+  [text]
+  (let [[head & more] (str/split-lines (str/trim text))
+        indent (->> more (remove str/blank?) (map #(count (re-find #"^ *" %))) (apply min Integer/MAX_VALUE))]
+    (str/join "\n" (cons head (map #(if (str/blank? %) "" (subs % (min indent (count %)))) more)))))
+
+(defn- read-skill [layer ^java.io.File dir]
+  (let [doc (io/file dir "SKILL.md")]
+    (when (.isFile doc)
       {:name (.getName dir)
-       :description (or (when skill? (:description (parse-frontmatter (slurp doc))))
-                        (when recipe? (first-line (some-> (ns-form main) ns-doc))))
+       :description (:description (parse-frontmatter (slurp doc)))
        :layer layer
-       :skill? skill?
-       :recipe? recipe?
        :path (.getCanonicalPath dir)})))
 
-(defn all-entries
-  "Every entry in ordered [layer directory] pairs, in layer order, including
-  ones a later layer shadows."
-  [layer-dirs]
-  (vec (mapcat (fn [[layer dir]]
-                 (when (and dir (.isDirectory ^java.io.File dir))
-                   (->> (.listFiles ^java.io.File dir)
-                        (filter #(.isDirectory ^java.io.File %))
-                        (sort-by #(.getName ^java.io.File %))
-                        (keep #(read-entry layer %)))))
-               layer-dirs)))
+(defn- read-recipe [layer ^java.io.File file]
+  (let [n (.getName file)]
+    (when (and (.isFile file) (str/ends-with? n ".clj"))
+      {:name (subs n 0 (- (count n) 4))
+       :description (first-line (some-> (ns-form file) ns-doc))
+       :layer layer
+       :path (.getCanonicalPath file)})))
 
-(defn- winners
-  "The last entry per name (the highest layer), sorted by name."
-  [entries]
-  (->> entries (reduce #(assoc %1 (:name %2) %2) {}) vals (sort-by :name) vec))
+(def ^:private kinds
+  {:skills ["skills" read-skill]
+   :recipes ["recipes" read-recipe]})
+
+(defn all-entries
+  "Every entry of kind (:skills or :recipes) under ordered [layer root] pairs, in
+  layer order, including ones a later layer shadows."
+  [kind layer-roots]
+  (let [[sub read-entry] (kinds kind)]
+    (vec (mapcat (fn [[layer root]]
+                   (let [dir (some-> root (io/file sub))]
+                     (when (and dir (.isDirectory ^java.io.File dir))
+                       (->> (.listFiles ^java.io.File dir)
+                            (sort-by #(.getName ^java.io.File %))
+                            (keep #(read-entry layer %))))))
+                 layer-roots))))
 
 (defn- by-name [entries] (into {} (map (juxt :name identity)) entries))
 
-(defn resolve-entries
-  "Choose the winning skill and the winning recipe for each name separately.
-  When both exist and come from different directories, mark :mismatch? and name
-  the other half's layer (:recipe-layer on a skill, :doc-layer on a recipe)."
+(defn winners
+  "The last entry per name (the highest layer), sorted by name."
   [entries]
-  (let [skills (winners (filter :skill? entries))
-        recipes (winners (filter :recipe? entries))
-        skill-of (by-name skills) recipe-of (by-name recipes)
-        pair (fn [e other k]
-               (cond-> e
-                 other (assoc k (:layer other))
-                 (and other (not= (:path other) (:path e))) (assoc :mismatch? true)))]
-    {:skills (mapv #(pair % (recipe-of (:name %)) :recipe-layer) skills)
-     :recipes (mapv #(cond-> (pair % (skill-of (:name %)) :doc-layer)
-                       (skill-of (:name %)) (assoc :doc-path (:path (skill-of (:name %)))))
-                    recipes)}))
-
-(defn discover-layers
-  "Resolved {:skills :recipes} from ordered [layer directory] pairs. Project beats
-  user beats built-in, for skills and recipes independently."
-  [layer-dirs] (resolve-entries (all-entries layer-dirs)))
+  (->> entries by-name vals (sort-by :name) vec))
 
 (defn with-shadowing
   "Entries of one kind, sorted by name then layer order, each marked :active? and,
@@ -127,42 +130,15 @@
          (mapv #(dissoc % ::order)))))
 
 (defn discover
-  "Resolved {:skills :recipes} visible from cwd."
-  [cwd] (discover-layers (layers cwd)))
+  "Active entries of kind (:skills or :recipes) visible from cwd. Project beats
+  user beats built-in."
+  [cwd kind] (winners (all-entries kind (layers cwd))))
 
 (defn discover-all
-  "Every entry of one kind (:skill? or :recipe?) visible from cwd, shadowed ones included."
-  [cwd kind] (with-shadowing (filterv kind (all-entries (layers cwd)))))
-
-(defn skills "Active skills from a resolved map." [resolved] (:skills resolved))
-(defn recipes "Active recipes from a resolved map." [resolved] (:recipes resolved))
+  "Every entry of kind visible from cwd, shadowed ones included."
+  [cwd kind] (with-shadowing (all-entries kind (layers cwd))))
 
 (defn find-entry [entries entry-name]
   (some #(when (= entry-name (:name %)) %) entries))
 
-(defn doc-text [entry] (slurp (io/file (:path entry) "SKILL.md")))
-
-(defn recipe-help
-  "Help text for a recipe: its ns docstring, then the active SKILL.md of the same
-  name, with a note when that doc comes from a different layer than the recipe."
-  [entry]
-  (str/join "\n\n" (remove str/blank?
-                            [(str "cj run " (:name entry) " (" (name (:layer entry)) ": " (:path entry) ")")
-                             (some-> (ns-form (io/file (:path entry) "main.clj")) ns-doc str/trim)
-                             (when (:mismatch? entry)
-                               (str "Note: this SKILL.md is from the " (name (:doc-layer entry))
-                                    " layer and may describe a different recipe than the "
-                                    (name (:layer entry)) " one that runs."))
-                             (when (:doc-path entry) (slurp (io/file (:doc-path entry) "SKILL.md")))])))
-
-(defn run-recipe
-  "Load the recipe's main.clj and apply its ns's -main to args."
-  [entry args]
-  (let [file (io/file (:path entry) "main.clj")
-        ns-sym (second (ns-form file))]
-    (when-not ns-sym
-      (throw (ex-info "main.clj must start with an ns form" {:kind :invalid-recipe :path (str file)})))
-    (load-file (str file))
-    (if-let [main (ns-resolve (the-ns ns-sym) '-main)]
-      (apply main args)
-      (throw (ex-info "main.clj defines no -main" {:kind :invalid-recipe :path (str file)})))))
+(defn doc-text "A skill's SKILL.md text." [entry] (slurp (io/file (:path entry) "SKILL.md")))

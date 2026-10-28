@@ -1,0 +1,92 @@
+---
+name: examples
+description: Short example recipes for common patterns. gh and git as data, one agent turn with structured output, and fan-out with task/map!.
+---
+
+# Example recipes
+
+Each example is a complete `recipes/NAME.clj`. Copy one into `.cj/recipes/`
+and change it. `cj skills run` describes the format and `:cj/args`.
+
+## gh and git as data
+
+```clojure
+(ns branch-report
+  "The current branch, its last commits, and the open PR for it, if any. Read-only."
+  {:cj/args [{:name :n :type :int :default 5 :doc "Commits to show"}]}
+  (:require [clajent.gh :as gh]
+            [clajent.git :as git]))
+
+(defn -main [{:keys [n]}]
+  (let [cwd (System/getProperty "user.dir")
+        status (git/status cwd)]
+    {:branch (:branch status)
+     :changes (count (:changes status))
+     :commits (mapv #(select-keys % [:short :subject]) (git/log cwd {:n n}))
+     :pr (first (filter #(= (get-in status [:branch :head]) (get % "headRefName"))
+                        (gh/pr-list {:cwd cwd :fields ["number" "title" "headRefName"]})))}))
+```
+
+## One agent turn with structured output
+
+```clojure
+(ns summarize-issue
+  "Summarize one GitHub issue with one read-only provider turn; print the summary as EDN."
+  {:cj/args [{:name :issue :type :int :positional true :required true :doc "Issue number"}
+             {:name :provider :type :keyword :default :claude :doc "claude or codex"}]
+   :cj/examples ["cj run summarize-issue 12"]}
+  (:require [clajent.core :as agent]
+            [clajent.gh :as gh]))
+
+(def schema
+  {"type" "object"
+   "required" ["summary" "next-step"]
+   "properties" {"summary" {"type" "string"} "next-step" {"type" "string"}}})
+
+(defn -main [{:keys [issue provider]}]
+  (let [cwd (System/getProperty "user.dir")
+        view (gh/issue-view issue {:cwd cwd})
+        result (agent/run! {:provider provider :cwd cwd
+                            :prompt (str "Summarize this issue and name the next step.\n\n"
+                                         (get view "title") "\n\n" (get view "body"))
+                            :output-schema schema
+                            :provider-options (case provider
+                                                :claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 10}
+                                                :codex {:sandbox "read-only" :approval-policy "never"})})]
+    (cond-> {:issue issue :status (:status result) :cost-usd (:cost-usd result)}
+      (:data result) (assoc :summary (:data result))
+      (:error result) (assoc :error (:error result)))))
+```
+
+`:status :completed` means the provider finished the turn; check `:data`
+before using it.
+
+## Fan-out with task/map!
+
+```clojure
+(ns issue-titles
+  "Fetch several issues concurrently as named tasks; print number and title. Read-only."
+  {:cj/args [{:name :concurrency :type :int :default 3 :doc "Issues fetched at once"}]
+   :cj/examples ["cj run issue-titles"]}
+  (:require [clajent.gh :as gh]
+            [clajent.run :as run]
+            [clajent.task :as task]))
+
+(defn -main [{:keys [concurrency]}]
+  (let [cwd (System/getProperty "user.dir")
+        numbers (mapv #(get % "number") (gh/issue-list {:cwd cwd :limit 10 :fields ["number"]}))
+        result (run/run! {:name "issue-titles"}
+                         (fn [ctx]
+                           (task/map! ctx {:concurrency concurrency}
+                                      (fn [ctx n]
+                                        (task/run! ctx {:key [:issue n]}
+                                                   (fn [_] (select-keys (gh/issue-view n {:cwd cwd :fields ["number" "title"]})
+                                                                        ["number" "title"]))))
+                                      numbers)))]
+    (if (= :completed (:status result))
+      (:value result)
+      (select-keys result [:status :error]))))
+```
+
+Replace the `gh/issue-view` call with `task/agent!` to run one provider turn
+per item; `:concurrency` bounds how many run at once.
