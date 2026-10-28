@@ -2,7 +2,8 @@
   "cj init and cj doctor. init copies the plugin marketplace from this library's
   plugin/ directory to a managed data directory, then registers and installs it
   through each host's own plugin CLI. Starts no model work and changes no auth."
-  (:require [clajent.cli.skills :as skills]
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
             [clajent.internal.strict-json :as json]
             [clajent.internal.tools :as tools]
@@ -134,7 +135,8 @@
                  :next "Reload plugins or start a new host session."))))))
 
 (defn doctor
-  "Report prerequisites, installation state, source roots and their warnings as EDN."
+  "Report prerequisites, installation state, config layers, source roots and
+  their warnings as EDN."
   [cwd]
   (let [dir (data-dir)]
     (merge
@@ -144,5 +146,6 @@
       :plugin {:dir (str dir) :copied? (.isFile (io/file dir marker))
                :hint "cj init registers it; claude plugin list and codex plugin list show host state"}
       :skills (mapv :name (skills/discover cwd :skills))
-      :recipes (mapv :name (skills/discover cwd :recipes))}
+      :recipes (mapv :name (skills/discover cwd :recipes))
+      :config (config/doctor cwd)}
      (src/report cwd))))

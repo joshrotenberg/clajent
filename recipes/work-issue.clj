@@ -8,9 +8,11 @@
      newest comment over that alone keeps its end and is marked as cut.
   2. Creates and switches to a branch (default issue-NUMBER-title-slug) from the
      current HEAD. It refuses to start on a dirty worktree.
-  3. Runs one turn in the checkout that may edit files and run commands. Claude
-     gets acceptEdits with Bash allowed, so it can run builds and tests without
-     prompts. Codex gets the workspace-write sandbox with never approval.
+  3. Runs one turn in the checkout with the provider and model of the recipe's
+     tier (:default unless configured; see cj config). The turn may edit files
+     and run commands. Claude gets acceptEdits with Bash allowed, so it can run
+     builds and tests without prompts. Codex gets the workspace-write sandbox
+     with never approval.
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"
@@ -27,13 +29,15 @@
   Review the diff and run the checks yourself before committing. Everything is
   left uncommitted on the branch so you decide what to keep."
   {:cj/args [{:name :issue :type :int :positional true :required true :doc "Issue number"}
-             {:name :provider :type :keyword :default :claude :doc "claude or codex"}
+             {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :branch :type :string :doc "Branch name (default issue-NUMBER-title-slug)"}
-             {:name :model :type :string :doc "Provider model name"}]
+             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}]
+   :cj/tier :default
    :cj/examples ["cj run work-issue 17"
                  "cj run work-issue 17 --provider codex --branch fix-17"]}
-  (:require [clajent.core :as agent]
+  (:require [clajent.cli.config :as config]
+            [clajent.core :as agent]
             [clajent.gh :as gh]
             [clajent.git :as git]
             [clojure.string :as str]))
@@ -106,8 +110,10 @@
          (get issue "body")
          (when text (str "\n\n" text)))))
 
-(defn -main [{:keys [issue repo provider branch model]}]
-  (let [cwd (System/getProperty "user.dir")]
+(defn -main [{:keys [issue repo provider branch model tier]}]
+  (let [cwd (System/getProperty "user.dir")
+        fragment (config/tier tier {:provider provider :model model})
+        provider (:provider fragment)]
     (when-not (provider-options provider)
       (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider})))
     (when-not (str/blank? (git/git cwd "status" "--porcelain"))
@@ -118,15 +124,15 @@
           branch (or branch (str "issue-" issue "-" (slug (get view "title"))))
           base (str/trim (git/git cwd "rev-parse" "HEAD"))
           _ (git/git cwd "switch" "-c" branch)
-          result (agent/run! (cond-> {:provider provider :cwd cwd :prompt (prompt view)
-                                      :timeout-ms 3600000
-                                      :provider-options (provider-options provider)}
-                               model (assoc :model model)))]
+          result (agent/run! (merge fragment
+                                    {:cwd cwd :prompt (prompt view)
+                                     :timeout-ms 3600000
+                                     :provider-options (merge (:provider-options fragment) (provider-options provider))}))]
       (when (= :completed (:status result))
         (git/git cwd "add" "--intent-to-add" "."))
       (cond-> {:issue issue :title (get view "title") :branch branch :base base
                :comments comments
-               :status (:status result) :provider provider :summary (:text result)
+               :status (:status result) :provider provider :tier tier :summary (:text result)
                :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
                :usage (:usage result) :cost-usd (:cost-usd result)}
         (:error result) (assoc :error (:error result))))))

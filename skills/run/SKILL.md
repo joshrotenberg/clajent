@@ -54,7 +54,16 @@ required arguments, extra positionals and values that do not parse fail with
 `:kind :invalid-input` naming the argument. `-main` is called with one keyword
 map, defaults applied.
 
-Without `:cj/args`, cj calls `(apply -main args)` with the raw strings.
+Without `:cj/args` or `:cj/tier`, cj calls `(apply -main args)` with the raw
+strings.
+
+A recipe that runs an agent should ask for a model tier rather than a provider:
+declare `:cj/tier :default` (or `:fast`, `:strong`, any name) in the attribute
+map. cj then accepts `--tier` without it being in `:cj/args` and passes `:tier`
+in the map, already resolved from `--tier`, the config's `:recipes NAME :tier`,
+and `:cj/tier`. In `-main`, `(clajent.cli.config/tier tier {:provider provider
+:model model})` returns `{:provider ... :model ...}` to merge into the
+`agent/run!` request; `cj skills cj` covers tiers and `cj.edn`.
 
 `:cj/examples` is a vector of command lines. `cj doc NAME` and
 `cj run NAME --help` print the docstring, a usage line, the argument table and
@@ -70,6 +79,12 @@ the examples.
 
 Project beats user beats built-in for the same name. `cj run --all` lists every
 layer's recipes with paths and what shadows them.
+
+A project's `.cj/` is code and config you run, like its `bb.edn` tasks or a
+Makefile: `cj run NAME` in a checkout runs that checkout's recipe if it has one,
+and its `cj.edn` can change tiers. Check `cj run --all` and `cj config --origin`
+in a repository you do not trust. Tiers cannot loosen a recipe's tools or
+sandbox; they may only set model tuning options.
 
 A recipe usually starts in a project's `.cj/recipes/`. When it is useful across
 repositories, copy the file to `~/.config/cj/recipes/`; nothing in it should

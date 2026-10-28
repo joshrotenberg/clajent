@@ -1,0 +1,221 @@
+(ns clajent.config-test
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.recipes :as recipes]
+            [clajent.cli.skills :as skills]
+            [clajent.core]
+            [clajent.gh]
+            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- executable! [dir command]
+  (doto (io/file (write! dir command "#!/bin/sh\n")) (.setExecutable true)))
+
+(defn- layers [dir]
+  [[:built-in (io/file dir "built-in/cj.edn")]
+   [:user (io/file dir "user/cj.edn")]
+   [:project (io/file dir "project/.cj/cj.edn")]])
+
+(deftest merges-three-layers
+  (with-directory
+    (fn [dir]
+      (write! dir "built-in/cj.edn" "{:tiers {:default {:provider :auto} :fast {:provider :claude :model \"a\"}} :x [1 2] :y {:z 1}}")
+      (write! dir "user/cj.edn" ";; comment\n{:tiers {:default {:provider :codex} :fast {:model \"b\"}} :x [3]}")
+      (write! dir "project/.cj/cj.edn" "{:tiers {:strong {:provider :claude}} :y 2}")
+      (let [ls (config/read-layers (layers dir))]
+        (testing "maps merge deeply; other values replace"
+          (is (= {:tiers {:default {:provider :codex}
+                          :fast {:provider :claude :model "b"}
+                          :strong {:provider :claude}}
+                  :x [3]
+                  :y 2}
+                 (config/merged ls))))
+        (testing "origin names the layer of each leaf"
+          (is (= {[:tiers :default :provider] :user
+                  [:tiers :fast :provider] :built-in
+                  [:tiers :fast :model] :user
+                  [:tiers :strong :provider] :project
+                  [:x] :user
+                  [:y] :project}
+                 (into {} (config/origins ls)))))))))
+
+(deftest missing-and-invalid-files
+  (with-directory
+    (fn [dir]
+      (testing "missing and empty files are empty maps"
+        (is (= {} (config/merged (config/read-layers (layers dir)))))
+        (write! dir "user/cj.edn" "")
+        (is (= {} (config/read-file (io/file dir "user/cj.edn")))))
+      (testing "a file that is not EDN, or not a map, fails with its path"
+        (doseq [text ["{:tiers" "[1 2]"]]
+          (write! dir "user/cj.edn" text)
+          (is (= {:kind :invalid-config :path (str (io/file dir "user/cj.edn"))}
+                 (error-data #(config/read-layers (layers dir))))
+              text))))))
+
+(deftest auto-resolves-from-path
+  (with-directory
+    (fn [dir]
+      (doseq [d ["claude-only" "codex-only" "both-a" "both-b"]] (.mkdirs (io/file dir d)))
+      (executable! (str dir "/claude-only") "claude")
+      (executable! (str dir "/codex-only") "codex")
+      (executable! (str dir "/both-a") "codex")
+      (executable! (str dir "/both-b") "claude")
+      (write! (str dir "/empty") "claude" "not executable")
+      (let [path #(str/join java.io.File/pathSeparator (map (fn [d] (str dir "/" d)) %&))
+            auto #(config/resolve-provider {:provider :auto :model "m"} %)]
+        (is (= {:provider :claude :model "m"} (auto (path "claude-only"))))
+        (is (= {:provider :codex :model "m"} (auto (path "codex-only"))))
+        (is (= :claude (:provider (auto (path "both-a" "both-b")))) "claude is tried first, wherever it is on PATH")
+        (is (= {:kind :no-provider :hint "cj doctor"} (error-data #(auto (path "empty")))))
+        (is (= {:kind :no-provider :hint "cj doctor"} (error-data #(auto ""))))
+        (is (= {:provider :codex} (config/resolve-provider {:provider :codex} "")) "a named provider is not looked up")))))
+
+(deftest tiers-fall-back-and-overrides-win
+  (let [cfg {:tiers {:default {:provider :codex :model "d"}
+                     :strong {:provider :claude :model "s" :provider-options {:effort "high"}}}}
+        tier #(config/resolve-tier cfg %1 %2 "")]
+    (testing "an unconfigured tier falls back to :default"
+      (is (= {:provider :codex :model "d"} (tier :fast {})))
+      (is (= {:provider :codex :model "d"} (tier nil {}))))
+    (testing "with no :default at all, :auto is used"
+      (is (= :no-provider (:kind (error-data #(config/resolve-tier {} :fast {} ""))))))
+    (testing "explicit :model replaces the tier's; nil overrides are ignored"
+      (is (= {:provider :claude :model "x" :provider-options {:effort "high"}}
+             (tier :strong {:model "x" :provider nil}))))
+    (testing "an explicit other provider drops the tier's model and options"
+      (is (= {:provider :codex} (tier :strong {:provider :codex})))
+      (is (= {:provider :claude :model "s" :provider-options {:effort "high"}} (tier :strong {:provider :claude}))))))
+
+(deftest recipe-tier-precedence
+  (let [cfg {:recipes {'review-pr {:tier :strong} "other" {:tier :fast}}}]
+    (is (= :cheap (config/recipe-tier cfg "review-pr" :cheap :declared)) "--tier first")
+    (is (= :strong (config/recipe-tier cfg "review-pr" nil :declared)) "then :recipes NAME in config")
+    (is (= :fast (config/recipe-tier cfg "other" nil :declared)) "string recipe keys work too")
+    (is (= :declared (config/recipe-tier cfg "work-issue" nil :declared)) "then the recipe's :cj/tier")
+    (is (= :default (config/recipe-tier cfg "work-issue" nil nil)) "then :default")))
+
+(deftest recipes-with-a-tier-accept-tier
+  (with-directory
+    (fn [dir]
+      (write! dir "recipes/tiered.clj"
+              "(ns t.tiered \"Tiered.\" {:cj/args [{:name :n :type :int}] :cj/tier :strong})\n(defn -main [opts] opts)")
+      (write! dir "recipes/bare-tier.clj" "(ns t.bare-tier \"Tier only.\" {:cj/tier :fast})\n(defn -main [opts] opts)")
+      (write! dir "recipes/untiered.clj" "(ns t.untiered \"No tier.\" {:cj/args [{:name :n :type :int}]})\n(defn -main [opts] opts)")
+      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))]
+        (let [entry #(skills/find-entry (skills/winners (skills/all-entries :recipes [[:project (io/file dir)]])) %)
+              user-dir (System/getProperty "user.dir")]
+          (try
+            (System/setProperty "user.dir" (str dir))
+            (is (= {:n 1 :tier :fast} (recipes/run-recipe (entry "tiered") ["--n" "1" "--tier" "fast"])))
+            (is (= {:tier :strong} (recipes/run-recipe (entry "tiered") [])))
+            (is (= {:tier :fast} (recipes/run-recipe (entry "bare-tier") [])))
+            (testing "project config's :recipes NAME beats :cj/tier; --tier beats both"
+              (write! dir ".cj/cj.edn" "{:recipes {tiered {:tier :cheap}}}")
+              (is (= {:tier :cheap} (recipes/run-recipe (entry "tiered") [])))
+              (is (= {:tier :fast} (recipes/run-recipe (entry "tiered") ["--tier=fast"]))))
+            (is (= "--tier" (:argument (error-data #(recipes/run-recipe (entry "untiered") ["--tier" "fast"])))))
+            (is (str/includes? (recipes/recipe-doc (entry "tiered")) "[--tier KEYWORD]"))
+            (is (str/includes? (recipes/recipe-doc (entry "tiered")) "Tier: :strong"))
+            (finally (System/setProperty "user.dir" user-dir))))))))
+
+(deftest init-writes-once
+  (with-directory
+    (fn [dir]
+      (.mkdirs (io/file dir "bin"))
+      (executable! (str dir "/bin") "codex")
+      (let [file (io/file dir "config/cj/cj.edn")
+            opts {:file file :path (str dir "/bin")}]
+        (testing "dry run reports and writes nothing"
+          (let [r (config/init! (assoc opts :dry-run? true))]
+            (is (= [:codex] (:detected r)))
+            (is (false? (:written? r)))
+            (is (not (.exists file)))))
+        (testing "writes a :default tier for the detected CLI, with commented :fast and :strong"
+          (let [r (config/init! opts)
+                text (slurp file)]
+            (is (:written? r))
+            (is (= {:tiers {:default {:provider :codex}}} (edn/read-string text)))
+            (is (str/includes? text ";; :fast {:provider :codex"))
+            (is (str/includes? text ";; :strong {:provider :codex"))))
+        (testing "refuses to overwrite"
+          (spit file "{:mine true}")
+          (is (= {:kind :config-exists :path (str file)} (error-data #(config/init! opts))))
+          (is (= "{:mine true}" (slurp file))))
+        (testing "with no CLI found, :default stays :auto"
+          (is (= {:tiers {:default {:provider :auto}}}
+                 (edn/read-string (:text (config/init! {:file (io/file dir "other.edn") :path "" :dry-run? true}))))))))))
+
+(deftest built-in-config
+  (let [cfg (config/read-file (io/file (skills/source-root) "cj.edn"))
+        attrs #(skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" (str % ".clj"))))]
+    (is (= {:tiers {:default {:provider :auto}}} cfg)
+        "the built-in config names no provider or model, and leaves recipe tiers to :cj/tier")
+    (is (= :strong (:cj/tier (attrs "review-pr"))))
+    (is (= :default (:cj/tier (attrs "work-issue"))))))
+
+(deftest tier-fragments-keep-only-request-keys
+  (is (= {:provider :codex :model "m"}
+         (config/tier-fragment {:tiers {:default {:provider :codex :model "m" :budget-usd 3 :note "x"}}} :default))))
+
+(deftest tiers-inherit-provider-and-keep-safe-options
+  (with-directory
+    (fn [dir]
+      (executable! dir "claude")
+      (let [path (str dir)]
+        (testing "a tier without :provider takes :default's"
+          (is (= {:provider :claude :model "x"}
+                 (config/resolve-tier {:tiers {:default {:provider :auto} :strong {:model "x"}}} :strong {} path))))
+        (testing ":auto is resolved before comparing with an override provider"
+          (is (= {:provider :claude :model "m"}
+                 (config/resolve-tier {:tiers {:default {:provider :auto :model "m"}}} nil {:provider :claude} path))))
+        (testing "tiers may set model tuning options"
+          (is (= {:provider :claude :provider-options {:effort "high"}}
+                 (config/resolve-tier {:tiers {:strong {:provider :claude :provider-options {:effort "high"}}}} :strong {} path))))
+        (testing "tiers may not set tools, permissions, settings, MCP, or sandbox options"
+          (doseq [opts [{:settings {}} {:allowed-tools ["Bash"]} {:mcp-config {}} {:permission-mode "bypassPermissions"}]]
+            (let [data (error-data #(config/resolve-tier {:tiers {:strong {:provider :claude :provider-options opts}}} :strong {} path))]
+              (is (= :invalid-config (:kind data)))
+              (is (= (vec (keys opts)) (:keys data)))))
+          (is (= :invalid-config
+                 (:kind (error-data #(config/resolve-tier {:tiers {:strong {:provider :codex :provider-options
+                                                                              {:dangerously-bypass-approvals-and-sandbox true}}}}
+                                                         :strong {} path))))))))))
+
+(deftest explicit-tier-names-are-checked
+  (is (= :strong (config/check-tier-name! {} :strong)))
+  (is (= :cheap (config/check-tier-name! {:tiers {:cheap {:provider :codex}}} :cheap)))
+  (is (nil? (config/check-tier-name! {} nil)))
+  (let [data (error-data #(config/check-tier-name! {:tiers {:cheap {}}} :strnog))]
+    (is (= :invalid-input (:kind data)))
+    (is (= [:cheap :default :fast :strong] (:tiers data)))))
+
+(deftest review-pr-builds-its-request-from-the-tier
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (with-directory
+    (fn [dir]
+      (executable! dir "bin/claude")
+      (write! dir ".cj/cj.edn" "{:tiers {:strong {:provider :claude :model \"big\" :provider-options {:effort \"high\"}}}}")
+      (let [seen (atom nil)
+            main (ns-resolve 'cj.recipes.review-pr '-main)
+            user-dir (System/getProperty "user.dir")]
+        (try
+          (System/setProperty "user.dir" (str dir))
+          (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                        config/path-env (constantly (str dir "/bin"))
+                        clajent.gh/pr-view (fn [_ _] {"title" "T" "headRefName" "h" "baseRefName" "main" "body" ""})
+                        clajent.gh/run (fn [_ _] {:out "diff --git a/x b/x\n+y\n"})
+                        clajent.gh/pr-checks (fn [_ _] {:state :none :counts {}})
+                        clajent.core/run! (fn [request] (reset! seen request) {:status :completed :data {}})]
+            (let [result (main {:pr 1 :tier :strong})
+                  request @seen]
+              (is (= :claude (:provider request)))
+              (is (= "big" (:model request)))
+              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
+                     (:provider-options request))
+                  "tier tuning plus the recipe's own read-only options")
+              (is (= :strong (:tier result)))
+              (is (= :claude (:provider result)))))
+          (finally (System/setProperty "user.dir" user-dir)))))))

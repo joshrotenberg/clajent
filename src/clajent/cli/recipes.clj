@@ -2,8 +2,12 @@
   "Running and documenting cj recipes. A recipe's ns metadata may declare
   :cj/args (a vector of argument maps) and :cj/examples (command strings). With
   :cj/args, arguments are parsed and checked before the recipe is loaded and
-  -main receives one keyword map; without it, -main receives the raw strings."
-  (:require [clajent.cli.skills :as skills]
+  -main receives one keyword map; without it, -main receives the raw strings.
+  :cj/tier names the model tier the recipe wants; such a recipe also accepts
+  --tier, and -main receives :tier resolved from --tier, the config's
+  :recipes NAME :tier, then :cj/tier."
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.skills :as skills]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -93,16 +97,37 @@
       (throw (ex-info "A recipe must start with an ns form" {:kind :invalid-recipe :path (:path entry)})))
     form))
 
+(def tier-spec {:name :tier :type :keyword :doc "Model tier from cj.edn (cj config)"})
+
+(defn arg-specs
+  "A recipe's argument specs from its ns attributes: :cj/args, plus --tier when it
+  declares :cj/tier. nil when it declares neither."
+  [attrs path]
+  (let [specs (some-> (:cj/args attrs) (check-spec! path))]
+    (if (and (:cj/tier attrs) (not-any? #(= :tier (:name %)) specs))
+      (conj (vec specs) tier-spec)
+      specs)))
+
 (defn run-recipe
-  "Run a recipe entry with argument strings. With :cj/args, parse them first, then
-  load the file and call (-main opts); otherwise load it and call (apply -main args)."
+  "Run a recipe entry with argument strings. With :cj/args or :cj/tier, parse them
+  first, then load the file and call (-main opts); otherwise load it and call
+  (apply -main args). With :cj/tier, opts :tier is config/recipe-tier's result."
   [entry args]
   (let [form (recipe-ns entry)
-        specs (some-> (:cj/args (skills/ns-attrs form)) (check-spec! (:path entry)))
+        attrs (skills/ns-attrs form)
+        specs (arg-specs attrs (:path entry))
         opts (when specs
                (try (parse-args specs args)
                     (catch clojure.lang.ExceptionInfo e
-                      (throw (ex-info (ex-message e) (assoc (ex-data e) :hint (str "cj doc " (:name entry))))))))]
+                      (throw (ex-info (ex-message e) (assoc (ex-data e) :hint (str "cj doc " (:name entry))))))))
+        opts (if (:cj/tier attrs)
+               (let [cfg (config/load-config (System/getProperty "user.dir"))
+                     ;; Only a --tier on the command line is explicit; a default from
+                     ;; the recipe's own :tier spec must not outrank config.
+                     given? (some #(or (= "--tier" %) (str/starts-with? % "--tier=")) args)
+                     explicit (when given? (config/check-tier-name! cfg (:tier opts)))]
+                 (assoc opts :tier (config/recipe-tier cfg (:name entry) explicit (:cj/tier attrs))))
+               opts)]
     (load-file (:path entry))
     (if-let [main (ns-resolve (the-ns (second form)) '-main)]
       (if specs (main opts) (apply main args))
@@ -130,12 +155,14 @@
   [entry]
   (let [form (recipe-ns entry)
         attrs (skills/ns-attrs form)
-        specs (some-> (:cj/args attrs) (check-spec! (:path entry)))
+        specs (arg-specs attrs (:path entry))
         examples (:cj/examples attrs)]
     (str/join "\n\n"
               (remove str/blank?
                       [(str (:name entry) " (" (name (:layer entry)) ": " (:path entry) ")")
                        (if specs (str "Usage: " (usage-line entry specs)) (str "Usage: cj run " (:name entry) " [ARGS...]"))
+                       (when-let [t (:cj/tier attrs)]
+                         (str "Tier: " t " (--tier or :recipes " (:name entry) " :tier in cj.edn overrides it)"))
                        (some-> (skills/ns-doc form) skills/dedent)
                        (when (seq specs)
                          (str "Arguments:\n"

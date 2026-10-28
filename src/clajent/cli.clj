@@ -1,7 +1,8 @@
 (ns clajent.cli
   "The cj command. Listings and results print as EDN; skills print as their
   SKILL.md text and cj doc prints text."
-  (:require [clajent.cli.doc :as doc]
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.doc :as doc]
             [clajent.cli.init :as init]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
@@ -18,13 +19,17 @@ Usage:
   cj run NAME [ARGS...]     run a recipe; --help prints its docs
   cj doc NAME               document a recipe, a namespace, or ns/var
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
-  cj doctor                 check tools on PATH and plugin state
+  cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
+  cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
+  cj doctor                 check tools on PATH, plugin state and config
   cj init [--dry-run] [--host claude|codex] [--dir DIR]
 
 Each layer holds skills/NAME/SKILL.md and recipes/NAME.clj: the clajent
 installation (built-in), ~/.config/cj (user) and .cj (project). Project beats
 user beats built-in for the same name, for skills and recipes separately;
 --all lists every layer's entries with their paths, shadowed ones included.
+Each layer may also hold cj.edn; they merge built-in, user, then project.
+Recipes ask for a model tier from its :tiers; --tier overrides it.
 run, eval and doc add ~/.config/cj/src (user.* namespaces) and .cj/src
 (project.* namespaces) to the classpath when they exist.
 Agents: start with `cj skills cj`.")
@@ -52,6 +57,15 @@ Agents: start with `cj skills cj`.")
         "--dir" (recur (rest more) (assoc opts :dir (value! a more)))
         (throw (ex-info (str "Unknown init option: " a) {:kind :invalid-input})))
       opts)))
+
+(defn config-command [cwd args]
+  (case (vec args)
+    [] (config/report cwd false)
+    ["--origin"] (config/report cwd true)
+    ["init"] (config/init! {})
+    ["init" "--dry-run"] (config/init! {:dry-run? true})
+    (throw (ex-info (str "Unknown config arguments: " (str/join " " args))
+                    {:kind :invalid-input :hint "cj config [--origin] | cj config init [--dry-run]"}))))
 
 (def eval-preamble
   '(require '[clajent.git :as git] '[clajent.gh :as gh] '[clajent.core :as agent]
@@ -90,12 +104,13 @@ Agents: start with `cj skills cj`.")
 (defn dispatch [[command & args]]
   (when (#{"run" "eval" "doc"} command)
     (src/add-to-classpath! (src/roots (cwd))))
-  (if (and (#{"skills" "skill" "run" "doc"} command) (#{"--help" "-h"} (first args)))
+  (if (and (#{"skills" "skill" "run" "doc" "config"} command) (#{"--help" "-h"} (first args)))
     (println usage)
     (case command
       (nil "help" "-h" "--help") (println usage)
       "init" (out! (init/init! (parse-init-args args)))
       "doctor" (out! (init/doctor (cwd)))
+      "config" (out! (config-command (cwd) args))
       ("skills" "skill") (cond
                            (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :skills)))
                            (first args) (let [n (first args)]

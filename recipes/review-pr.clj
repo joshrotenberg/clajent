@@ -7,9 +7,10 @@
   2. Reads the diff with gh pr diff. Stops with :kind :empty-diff when it is
      blank. Replaces each fully deleted file with `deleted: PATH (N lines)`,
      then truncates at 200,000 characters.
-  3. Runs one turn in the current directory with read-only tools: Claude gets
-     Read, Grep and Glob with dontAsk; Codex gets the read-only sandbox with
-     never approval.
+  3. Runs one turn in the current directory with the provider and model of the
+     recipe's tier (:strong unless configured; see cj config), with read-only
+     tools: Claude gets Read, Grep and Glob with dontAsk; Codex gets the
+     read-only sandbox with never approval.
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
@@ -23,14 +24,17 @@
   The review is provider output. Check findings against the code before acting
   on them. Nothing is posted to GitHub; to comment, use gh pr review yourself."
   {:cj/args [{:name :pr :type :int :positional true :required true :doc "PR number"}
-             {:name :provider :type :keyword :default :claude :doc "claude or codex"}
+             {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :focus :type :string :doc "What the review should focus on"}
-             {:name :model :type :string :doc "Provider model name"}]
+             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}]
+   :cj/tier :strong
    :cj/examples ["cj run review-pr 42"
                  "cj run review-pr 42 --provider codex"
+                 "cj run review-pr 42 --tier fast"
                  "cj run review-pr 42 --repo owner/name --focus \"error handling\""]}
-  (:require [clajent.core :as agent]
+  (:require [clajent.cli.config :as config]
+            [clajent.core :as agent]
             [clajent.gh :as gh]
             [clojure.string :as str]))
 
@@ -110,24 +114,26 @@
        "Diff" (when truncated? " (truncated)") ":\n"
        text))
 
-(defn -main [{:keys [pr repo provider focus model]}]
+(defn -main [{:keys [pr repo provider focus model tier]}]
   (let [cwd (System/getProperty "user.dir")
-        ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))]
+        ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
+        fragment (config/tier tier {:provider provider :model model})
+        provider (:provider fragment)]
     (check-provider! provider)
     (let [view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))
           _ (check-diff! pr diff)
           diff (prepare-diff diff)
           checks (gh/pr-checks pr ghopts)
-          result (agent/run! (cond-> {:provider provider :cwd cwd
-                                      :prompt (prompt view diff focus)
-                                      :output-schema schema
-                                      :timeout-ms 900000
-                                      :provider-options (provider-options provider)}
-                               model (assoc :model model)))]
+          result (agent/run! (merge fragment
+                                    {:cwd cwd
+                                     :prompt (prompt view diff focus)
+                                     :output-schema schema
+                                     :timeout-ms 900000
+                                     :provider-options (merge (:provider-options fragment) (provider-options provider))}))]
       (cond-> {:pr pr :title (get view "title") :checks (select-keys checks [:state :counts])
                :diff (dissoc diff :text)
-               :status (:status result) :provider provider
+               :status (:status result) :provider provider :tier tier
                :usage (:usage result) :cost-usd (:cost-usd result)}
         (contains? result :data) (assoc :review (:data result))
         (not (contains? result :data)) (assoc :text (:text result))
