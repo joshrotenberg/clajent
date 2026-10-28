@@ -37,7 +37,9 @@
 
 (defn process!
   "Run a bounded subprocess as a named task. Explicitly forward cancellation,
-  always remove its hook, and return the subprocess result unchanged."
+  always remove its hook, and return the subprocess result unchanged. A nonzero
+  exit is data, not an error. After workflow cancellation the collected result is
+  kept in the error's :body-value."
   [ctx task-options request]
   (run! ctx task-options
     (fn [child]

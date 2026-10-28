@@ -178,7 +178,9 @@
   "Publish one immutable context record; duplicate IDs fail. After an unknown
   failure, inspect the exact ID with read-record before deciding to retry."
   [config entry] (publish-entry! config :record entry))
-(defn publish-brief! "Publish one exact immutable scope/version; never allocate or overwrite."
+(defn publish-brief!
+  "Publish one exact immutable scope/version; never allocate or overwrite. After an
+  unknown failure, inspect the exact scope/version with read-brief before retrying."
   [config entry] (publish-entry! config :brief entry))
 
 (defn- bounded-bytes [target maximum overflow!]
