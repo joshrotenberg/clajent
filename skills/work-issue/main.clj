@@ -23,9 +23,15 @@
       (re-matches #"\d+" a) (recur more (assoc opts :issue (parse-long a)))
       :else (throw (ex-info (str "Unexpected argument: " a) {:kind :invalid-input})))))
 
-(defn slug [title]
-  (let [s (-> (str/lower-case title) (str/replace #"[^a-z0-9]+" "-") (str/replace #"^-|-$" ""))
-        s (str/replace (subs s 0 (min 40 (count s))) #"-$" "")]
+(defn slug
+  "Lowercase words of title joined by -, keeping whole words up to 40 characters."
+  [title]
+  (let [words (remove str/blank? (str/split (str/lower-case title) #"[^a-z0-9]+"))
+        kept (reduce (fn [acc w]
+                       (let [joined (if (empty? acc) w (str acc "-" w))]
+                         (if (<= (count joined) 40) joined (reduced acc))))
+                     "" words)
+        s (if (and (empty? kept) (seq words)) (subs (first words) 0 (min 40 (count (first words)))) kept)]
     (if (str/blank? s) "work" s)))
 
 (defn prompt [issue]

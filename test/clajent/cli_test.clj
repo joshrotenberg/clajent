@@ -158,4 +158,6 @@
     (is (= {:provider :claude :issue 7 :branch "b"} (work-args ["7" "--branch" "b"])))
     (is (= "fix-the-thing" (slug "Fix: the thing!")))
     (is (= "work" (slug "???")))
+    (is (= "feat-add-a-cj-project-skill-that-lists" (slug "feat: add a cj project skill that lists bb tasks as EDN")))
+    (is (= (apply str (repeat 40 "a")) (slug (apply str (repeat 50 "a")))))
     (is (not (str/ends-with? (slug (apply str (repeat 10 "abcd "))) "-")))))
