@@ -4,7 +4,7 @@ This reference covers **31 provider options** for fresh `codex exec`,
 UUID-targeted `codex exec resume` and explicit `codex exec fork`, with restrictions for settings that
 only apply to a new thread, plus the existing common request fields and
 continuation identity checks. It is a bounded expansion, not the full Codex
-CLI or wrapper surface. Remaining options are listed under the backlog below.
+CLI or wrapper surface. Remaining options are listed under "Not yet supported" below.
 
 Clajent keeps one process per turn, a text prompt on stdin, JSONL events on stdout,
 and a library-owned final-message file. Both stdout frames and final-message
@@ -48,11 +48,11 @@ and color is handled by the
 [exec implementation](https://raw.githubusercontent.com/openai/codex/rust-v0.162.0/codex-rs/exec/src/lib.rs).
 
 Request/planning tests and synthetic CLI fixtures verify validation, argv/stdin,
-and fresh/resume transport parity. **No live provider call was made for this
-expansion.** Native help/source establishes available syntax; fixture success
+and fresh/resume transport parity. These options have
+not been exercised with live provider calls. Native help/source establishes available syntax; fixture success
 does not establish feature behavior, account access, local file availability,
-model support, worktree creation, or successful continuation. Earlier live
-evidence is recorded separately in [VALIDATION.md](VALIDATION.md).
+model support, worktree creation, or successful continuation. Opt-in live checks
+are described in [LIVE-TESTS.md](LIVE-TESTS.md).
 
 ## Inspecting a request
 
@@ -486,8 +486,7 @@ unsupported enum values, and incompatible transport assertions fail with
   Explicit `"danger-full-access"` and `"never"` are compatible with that flag.
 - `:json false` and `:prompt-via-stdin false` are unsupported; neither selects an
   alternate transport.
-- Old approval spellings `"untrusted"` and `"on-failure"` are unsupported in this
-  interval. Clajent does not translate them to a different approval policy.
+- Old approval spellings `"untrusted"` and `"on-failure"` are unsupported. Clajent does not translate them to a different approval policy.
 - `:effort` and `:search` are unsupported aliases. Use `:reasoning-effort` and
   `:web-search`; put them under `:provider-options` in a common request.
 
@@ -495,7 +494,7 @@ Planning checks cwd existence, but does not read images, create a worktree,
 load or validate native configuration files, or discover session state. Native
 errors can still occur when an otherwise valid request is executed.
 
-## Backlog for later intervals
+## Not yet supported
 
 The remaining exec and wrapper surface requires separately verified mappings,
 conflict rules, and tests. It is **not currently accepted** merely because a
@@ -509,5 +508,5 @@ wrapper or native CLI supports it:
 - Any additional host configuration or alternate transports.
 
 The common cwd/model/schema/session fields above already cover their existing
-runner responsibilities. This interval does not add duplicate native controls
+runner responsibilities. Clajent does not add duplicate native controls
 for those fields or expose app-server/service commands.

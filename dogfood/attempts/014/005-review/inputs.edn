@@ -1,1 +1,0 @@
-{:goal "Independent review of PR #14", :scope "bounded deterministic history queries, filters, keyset pagination, explicit scan/error contracts, and current combined-candidate checks; exact caller-owned store path semantics and no snapshot isolation are documented limits", :provider :claude, :allowed-writes []}

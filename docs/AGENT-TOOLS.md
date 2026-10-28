@@ -5,10 +5,9 @@ Claude/Codex execution APIs. Babagent supplies the `bba` CLI, CLI task dispatch,
 configuration layers and plugin packaging. A script, REPL or dashboard can call
 the library directly, using ordinary Clojure functions and explicit inputs.
 
-The first extraction adapts `babagent.git`, `babagent.gh` and their behavior tests
-from Babagent revision `45adae3`. It uses Clajent's existing dependencies and the
-same source on JVM Clojure and Babashka. Babagent itself and its vendored Clajent
-have not changed; moving its callers onto these APIs is a later consumer change.
+`clajent.git` and `clajent.gh` are adapted from `babagent.git`, `babagent.gh` and
+their behavior tests. They use Clajent's existing dependencies and the same source
+on JVM Clojure and Babashka.
 
 ## Boundary
 
@@ -129,67 +128,37 @@ after launch, retaining argv/cwd/exit/stdout/stderr. It is not an input rejectio
 and does not imply that no request was sent.
 Other strict JSON decode failures currently propagate decoder data without command
 evidence; malformed pr-checks output is `:command-failed` even with exit 0. Blank
-failed-command stdout currently gives a present `:body nil`. These normalization
-limits are retained for the focused Git/GitHub adapter follow-up to issue #7.
+failed-command stdout currently gives a present `:body nil`.
 Malformed Git records use `:invalid-command-output`; malformed JSON fails strict
 single-document decoding. Process launch failures, such as a missing executable,
 remain host I/O exceptions. Exceptions are caller-visible and are not converted
 into an agent result or local acceptance report.
 
-Commands collect UTF-8 stdout/stderr synchronously in memory. This first
-extraction adds no timeout, cancellation handle, streaming API or output-size
+Commands collect UTF-8 stdout/stderr synchronously in memory. These helpers
+add no timeout, cancellation handle, streaming API or output-size
 bound. Use these helpers for bounded queries; process supervision is a separate
 library boundary. A native command may have its own retries/configuration;
 Clajent adds no retry loop.
 
-## Further extraction
+## Related libraries
 
-Use the public library to develop these pieces wherever practical. Preserve the
-actual workflow, inputs, checks and lessons for every attempt under
-[`dogfood/`](../dogfood/README.md), including unsuccessful attempts. Namespace-aligned
-EDN skills are planned in [SKILLS.md](SKILLS.md); implementation is tracked in
-[issue #11](https://github.com/joshrotenberg/clajent/issues/11).
+Other agent-work libraries follow the same pattern: explicit inputs, explicit
+storage, and application defaults kept at the call site.
 
-Bring behavior and tests across in bounded changes, keeping application defaults
-at the call site:
-
-1. Immutable terminal agent/workflow records, exact lookup and bounded summary
-   queries now live in [HISTORY.md](HISTORY.md), with an explicit store. Queries
-   provide deterministic ordering, filters and portable keyset cursors; every
-   page scans within entry/byte budgets and fails explicitly on corruption.
-2. Scoped context records and briefs, with explicit provenance and storage.
-3. Process ownership/logs/status, including honest cleanup and reattachment facts.
-4. Native session recall/search, with explicit archive roots.
-5. Named agent specifications and bounded fan-out where they compose with the
-   existing session/work contracts without rewriting native results.
-
-Reusable task/run execution and process-local scheduling now live in Clajent;
-see [WORKFLOWS.md](WORKFLOWS.md). BBA's CLI task dispatcher remains a consumer
-concern. Calendar schedules, workflow recovery and persistent runner services
-remain later work. Storage and process helpers can compose with these execution
-contexts while retaining standalone library calls.
+- Immutable terminal agent/workflow records, exact lookup and bounded summary
+  queries: [HISTORY.md](HISTORY.md).
+- Scoped context records and briefs: [CONTEXT.md](CONTEXT.md).
+- Process ownership, logs and status: [PROCESSES.md](PROCESSES.md).
+- Native session recall and search: [RECALL.md](RECALL.md).
+- Namespace-aligned EDN guidance: [SKILLS.md](SKILLS.md), with the catalog under
+  [`guidance/`](../guidance/).
+- Reusable task/run execution and process-local scheduling:
+  [WORKFLOWS.md](WORKFLOWS.md), with scheduler checkpoint/restore in
+  [RECOVERY.md](RECOVERY.md).
 
 ## Verification
 
-The new behavior tests run from both `bb test` and `clojure -Srepro -M:test`.
+The behavior tests run from both `bb test` and `clojure -Srepro -M:test`.
 They use local temporary Git repositories and `test/fixtures/gh.py`, which records
-synthetic argv/environment and emits canned JSON without reaching GitHub.
-
-October 20, 2026: both complete library suites passed **631 tests / 12,873
-assertions**, zero failures/errors, on Babashka 1.13.226 and JVM Clojure 1.12.5.
-The new extraction contributes 14 tests / 79 assertions. No live provider calls
-or GitHub requests were made.
-
-October 20 integration candidate `0a312ab` reconciles this slice with app-free
-main `12936c4`, including retained-turn-events #1. Both complete suites passed
-**639 tests / 12,915 assertions**, zero failures/errors. The saved Clajent workflow
-also exercised the real read-only GitHub helpers: the exact remote head matched,
-native checks were absent, and check-runs was empty. The first Claude review
-proposal was blocked before launch. After explicit human authorization, review
-identified index-refresh/config and error-data gaps. The repairs pass both full
-suites: **641 tests / 12,927 assertions**, zero failures/errors, with fresh
-sequential runtime/timing receipts. Acceptance review 008 approved that candidate;
-its small configuration/encoding/pagination follow-ups at committed 11dfedc pass
-**644 tests / 12,939 assertions** on both runtimes. The exact checked Git blobs,
-remote head and independent final acceptance are recorded separately. See
-[the retained integration attempts](../dogfood/attempts/003/README.md).
+synthetic argv/environment and emits canned JSON without reaching GitHub. No live
+provider calls or GitHub requests are made.

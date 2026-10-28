@@ -175,8 +175,7 @@ new timer clears :timer-error.
 These are process-local interval/one-shot schedules. Calendar/cron/time-zone
 expressions, distributed leases, checkpoint re-execution and a persistent service
 are not implemented. Explicit passive checkpoint restoration is documented in
-[RECOVERY.md](RECOVERY.md); it starts no work and does not resume a VM. The dashboard's live
-scheduler/state is not migrated or restarted by this addition.
+[RECOVERY.md](RECOVERY.md); it starts no work and does not resume a VM.
 
 ## Runnable example
 
@@ -192,20 +191,11 @@ the synthetic operations with explicit agent/check/Git calls in your own functio
 
 ## Verification
 
-Historical pre-reconciliation branch evidence, October 20, 2026: `bb test` and `clojure -Srepro -M:test` each passed **659 tests /
-13,025 assertions**, zero failures/errors, on Babashka 1.13.226 and JVM Clojure
-1.12.5. The new run/scheduling cases contribute 28 tests / 152 assertions.
-Coverage includes concurrency barriers, joined failures, cancellation races,
-one response per gate, journal failure settlement, stale scopes, preserved
-provider failures, synthetic-turn cancellation, interval coalescing, concurrent
-ticks, explicit resume, timer failures and close semantics. Both example entry
-points completed with three results and twelve tasks. No live provider or GitHub
-request was made; no dashboard runtime or native session was restarted.
-
-October 21 combined-candidate verification: Babashka 1.13.226 and JVM Clojure
-1.12.5 each passed 678 tests / 13,122 assertions, zero failures/errors, after
-review-driven journal/cancellation repairs. Both workflow examples passed.
-Receipts: `dogfood/attempts/004/006-fixed-verification/`. No hosted checks reported.
+`bb test` and `clojure -Srepro -M:test` cover concurrency barriers, joined
+failures, cancellation races, one response per gate, journal failure settlement,
+stale scopes, preserved provider failures, synthetic-turn cancellation, interval
+coalescing, concurrent ticks, explicit resume, timer failures and close semantics.
+No live provider or GitHub request is made.
 
 Known diagnostic limits after a transient journal error: the collected snapshot
 retains :journal-error, but a later successful terminal append does not include
@@ -213,12 +203,11 @@ that earlier diagnostic. A journal alone therefore cannot establish complete
 transition persistence. Host status can be :completed and scheduler recurrence
 currently follows that status despite a retained journal error. Retain and inspect
 the collected result when persistence matters. Cancellation-hook failure events
-are best effort if the journal is broken or the run has already finished. Passive recovery now reports a retained :journal-error as :incomplete with
-attention (RECOVERY.md); native recurrence following host :completed remains an
-intentional existing limitation, not a replay/recovery guarantee. There is no
-active automatic-repair item for that diagnostic. Keep collected results and
+are best effort if the journal is broken or the run has already finished.
+Passive recovery reports a retained :journal-error as :incomplete with
+attention (RECOVERY.md); recurrence following host :completed is an intentional
+limitation, not a replay/recovery guarantee. Keep collected results and
 original checkpoint/history evidence; no automatic replay is safe.
-
 
 For persisted scheduling, register paused and checkpoint/save before enabling:
 add! retains the broader local-work plain-data input contract, while checkpoints

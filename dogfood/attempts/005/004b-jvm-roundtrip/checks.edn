@@ -1,1 +1,0 @@
-[{:case :instant, :published? true, :read-error "Unsupported history EDN tag"} {:case :keyword-space, :published? true, :read-error "Map literal must contain an even number of forms"} {:case :float, :published? true, :equal? false} {:case :date, :published? true, :equal? true}]

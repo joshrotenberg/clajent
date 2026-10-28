@@ -1,1 +1,0 @@
-{:goal "Round2 requirements", :scope :skills-reader-boundary, :provider :claude, :allowed-writes []}

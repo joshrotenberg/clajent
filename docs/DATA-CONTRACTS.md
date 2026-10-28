@@ -57,11 +57,11 @@ clojure -Srepro -M:contracts
 bb contracts:test
 ```
 
-Both runtimes passed two tests / 21 assertions for valid input/output, generated
-required/closed properties, missing/nil/unknown-key rejection, plain explanations
-and skipped checking of failed execution. Existing Spec tests continue in the default
-suite. Optional tests are separate and must not be counted as core suite assertions.
-The pin is a verified pilot version, not a claim about the latest release.
+The example tests cover valid input/output, generated required/closed properties,
+missing/nil/unknown-key rejection, plain explanations and skipped checking of failed
+execution on both runtimes. Existing Spec tests continue in the default suite; the
+optional tests are not part of it. The pin is a tested pilot version, not a claim
+about the latest release.
 
 ## Adoption gate
 
@@ -72,16 +72,14 @@ boundary at a time and avoid maintaining two authoritative validators for the sa
 shape. Keep compatibility tests and explicit semantic/state validation. Generative
 boundary testing is a later candidate, not evidence supplied by this pilot.
 
+## Managed session shapes
 
-## First managed envelope slice
-
-Internal `session-request/envelope-schema` now supplies optional Malli shape data from
+Internal `session-request/envelope-schema` supplies optional Malli shape data from
 the opening-envelope descriptors/shared predicates. Default pure validation and compiled
 Malli validator/explainer agree on required keys, closed maps, plain-map records, nil,
 provider and lexical cwd domains. Existing native authorities validate option semantics;
-the optional schema is not a second native validator. Core dependencies/public one-shot
-API unchanged. Optional suite now5tests/300assertions on JVM/BB; default counts separate.
-This is not portable JSON Schema export for arbitrary predicates. See
+the optional schema is not a second native validator. Core dependencies and the one-shot
+API do not depend on it. This is not portable JSON Schema export for arbitrary predicates. See
 [managed contract scope](UNIFIED-SESSIONS.md) before implementing a common opener.
 
 The initialization intent uses the same nested closed shape descriptors on both runtimes.
@@ -97,10 +95,8 @@ rejects it; open-plan rejects incomplete Codex setup without changing partial pl
 
 The internal session opener returns an opaque resource handle alongside plain opening
 facts; the handle is not a serialized reference or JSON Schema payload. Current setup
-failure and cleanup summaries omit raw native exceptions/resources/requests. Shared snapshot/identity/opening/cleanup shapes now exist internally; text-turn/result
-contracts remain separate before public API promotion. Optional shape counts are
-5tests/300assertions; native state validation is
-explicit and is not replaced by the pilot schema.
+failure and cleanup summaries omit raw native exceptions/resources/requests. Shared snapshot/identity/opening/cleanup shapes exist internally. Native state
+validation is explicit and is not replaced by the pilot schema.
 
 `internal.session-data` is one descriptor/predicate authority for closed plain shared
 facts, a Spec-compatible nil-pass bounded checker and optional Malli shape data. Runtime
@@ -115,107 +111,83 @@ options shape from shared descriptors. Optional shape acceptance does not valida
 24-field semantics or provider-specific ownership: a shape-valid Claude option container
 still rejects at planning. Current availability/experimental/thread/raw-write authorities
 are shared with native transport admission; planning does not reserve or mutate resources.
-Optional suite5tests/300assertions remains separate from default tests and adds no core
-Malli dependency or duplicate native parameter validator.
+The optional suite adds no core Malli dependency or duplicate native parameter validator.
 
 The internal native turn adapter returns an opaque operation and an explicitly native
 view of original promises. Those resources/raw native outcomes are not plain shared fact
 schemas or serialized references. Common normalized terminal result/event/control contracts
 remain separate; context/start acknowledgment must never satisfy a terminal checker.
-Optional shape suite remains5tests/300assertions, separate from adapter/native behavior tests.
 
-
-`internal.session-data/turn-result` now describes plain terminal/pending outcomes from the
+`internal.session-data/turn-result` describes plain terminal/pending outcomes from the
 same predicates used at runtime. Completed answer/error domains differ from noncompleted
 partial/error output; pending wait expiry contains no fabricated result/identity. Observed
 session/thread and native-turn-ID versus local index stay explicit/bounded. Raw metadata
 stays in native signal views outside this shape; native correlation authority is unchanged.
-Six new behavior tests plus16 shape cases check this boundary; optional Malli suite now
-5tests/364assertions on each runtime, separate from559tests/11312default assertions. No new
+Behavior tests and shape cases check this boundary. There is no
 production dependency, native semantic validator, resource serialization or portable JSON
 schema claim. Existing Spec-compatible nil-pass work checkers remain unchanged.
-
 
 The common interrupt adapter retains original native control promises under an explicit
 native view; opaque controls/raw receipts are not plain fact schema data. Admission and
 correlation remain native; receipt acknowledgment is distinct from terminal settlement.
-The shared diagnostic authority now permits turn-not-active/wrong-connection/local-close
+The shared diagnostic authority permits turn-not-active/wrong-connection/local-close
 reasons and interrupt-stage failure classification without messages/payloads/resources.
-Optional Malli counts remain5tests/364assertions, separate from566tests/11463default assertions.
-A bounded plain receipt projection/checker follows separately, without duplicating native
-correlation semantics or serializing resources.
-
+The plain receipt projection/checker below does not duplicate native correlation
+semantics or serialize resources.
 
 `session-data/control-receipt` supplies the plain acknowledged/failed/closed/pending receipt
 shape and Spec-compatible checker plus optional Malli schema. Request observations retain
 string/integer domains, bounded identity withholding and historical provider scope; receipt
-is not root completion/causality proof. Optional suite now5tests/410assertions each runtime,
-separate from573tests/11622default assertions. Native semantic/state authorities are unchanged.
+is not root completion/causality proof. Native semantic/state authorities own those facts.
 Raw promises/handles/provider metadata remain outside shared shape serialization.
-
 
 `session-data/side-observation` closes the common observed/empty wrapper and explicit native
 container, while leaving raw frame fields open under reused ordinary EDN-data/resource guards.
 No universal event type/native meaning validator is added. Source managed-side and local
 owner connection are distinct from each raw frame's native scope; empty is not terminal proof.
-Fourteen new cases prove compiled Malli/checker parity, including future fields and nested
-resource/record rejection. Optional suite now5tests/472assertions each runtime, separate from
-579tests/11797default assertions; no production Malli dependency or duplicate protocol schema.
+Tests cover compiled Malli/checker parity, including future fields and nested
+resource/record rejection. There is no production Malli dependency or duplicate protocol schema.
 
-
-The common smoke harness consumes the existing side-observation envelope without new shape
-validators/native event normalization. Headers and raw frames stay separate in ignored diagnostics;
-failure summaries preserve root availability explicitly. Optional Malli remains5tests/472assertions;
-default synthetic suite now583tests/11847assertions each runtime. No production API/shape changes.
-
+The common live smoke harness consumes the existing side-observation envelope without new shape
+validators/native event normalization. Headers and raw frames stay separate in local diagnostics;
+failure summaries preserve root availability explicitly.
 
 `session-data/turn-snapshot` defines bounded read-only local phase/preview/counters/identity/
 callback statistics, current process facts and independent result realization. Phase and
-realization are not collapsed into completion proof. Twenty shape cases support optional
-Malli/checker parity without revalidating provider causality/admission. Optional suite now
-5tests/550assertions each runtime, separate from589tests/12037default assertions. No production
+realization are not collapsed into completion proof. Shape cases cover optional
+Malli/checker parity without revalidating provider causality/admission. There is no production
 Malli dependency/resource serialization or normalized cross-provider accounting contract.
-
 
 The capability descriptor uses `session-data/literal-contract`: recursively closed plain maps
 and exact literal leaves produce the Spec-compatible bounded checker and optional Malli schema
 from one static authority. Provider variants reject transport/status/opt-in/version substitution
-and extra keys, with no raw offending value in diagnostics. Fifteen cases prove compiled shape/
-explainer parity, not negotiated server support. Optional suite6tests/595assertions; default
-592tests/12090assertions per runtime. No production dependency or new native validation layer.
-
+and extra keys, with no raw offending value in diagnostics. Tests cover compiled shape/
+explainer parity, not negotiated server support. There is no production dependency or separate
+native validation layer.
 
 Public `clajent.session` adds no shape validator or dependency: it delegates to the same pure
-opening/native authorities and common projections. Static descriptor surface changes deliberately
-from internal to public and includes pure plan; same optional6tests/595assertions check the
-updated exact schemas. Default596tests/12244assertions per runtime. Public opaque handles/raw
+opening/native authorities and common projections. The static capability descriptor is public
+and includes pure plan; the optional Malli tests check its exact schemas. Public opaque handles/raw
 native promise views remain outside plain shared schemas and serialization claims.
 
-
-Public control harness adds no production shape/validator/dependency; native/common authorities
-still own correlation and plain projections. Synthetic six-test169assertion group brings defaults
-to602tests12413assertions; optional Malli remains6tests595assertions. Receipt and actual native
-terminal/reuse are independently checked by the harness, not equated by shape acceptance.
-
+The public control live harness adds no production shape/validator/dependency; native/common
+authorities own correlation and plain projections. Receipt and actual native terminal/reuse are
+independently checked by the harness, not equated by shape acceptance.
 
 The Claude control harness enriches diagnostic reports only, reusing actual native/common identity
 without new production validation. Requested and exposed init facts remain separate; terminal
 metadata is raw per-provider/per-result with absence/null/zero preserved, no cross-turn sums or
-accounting schema. Default604tests12429assertions each runtime; optional Malli6tests595assertions
-unchanged. Public shared shapes/native admission/correlation authorities unchanged.
-
+accounting schema.
 
 `work/check-session` reuses the existing session-data/turn-result descriptor and nil-pass
 work checker engine, adding no shape validator or production Malli dependency. Native result
 and separate local acceptance report remain distinct. Exact answer/original result identity
 is retained; malformed/receipt/resource shapes reject before checkers and structured decoding
-is intentionally unsupported here. A new Spec-alpha checker fixture verifies compatibility.
-Existing optional Malli6tests595assertions still pass; default610tests12563assertions each runtime.
-
+is intentionally unsupported here. A Spec-alpha checker fixture verifies compatibility.
 
 Managed text preparation reuses turn-request field descriptors through validate-options!
 (closed optional container) and validate-envelope! (rendered request), plus existing work
 input/render helpers. No parallel native option validator or new fact shape/dependency:
 provider option semantics remain in the session/native authority. Local work provenance
 is outside the request. Schema presence explicitly rejects before host callbacks, which
-are ordinary code rather than a purity/security contract. Legacy preparation is unchanged.
+are ordinary code rather than a purity/security contract. One-shot `work/prepare` is separate.

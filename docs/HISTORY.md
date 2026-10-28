@@ -113,8 +113,8 @@ fsync/power-loss durability, hostile multi-user filesystem protection, or a
 transaction across several records. External edits/removals remain possible;
 an I/O failure requires inspection rather than an automatic retry. A process
 crash can leave temporary names; ordinary API completion cleans them up.
-Aggregation, retention, replay, scheduler restoration and execution recovery are
-outside this slice.
+Aggregation, retention, replay and execution recovery are not provided.
+Scheduler restoration is separate; see [RECOVERY.md](RECOVERY.md).
 
 A temporary-file cleanup failure may occur after the final hard link has already
 been published, or may mask an earlier publication error. On any such I/O error,

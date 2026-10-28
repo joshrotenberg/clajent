@@ -1,11 +1,14 @@
 # Namespace-aligned skills
 
-Design proposal for [issue #11](https://github.com/joshrotenberg/clajent/issues/11).
-`clajent.skills` now implements explicit validation, file/catalog reading,
-namespace/operation selection and bounded deterministic rendering. The pinned
-first-runtime contract below fixes the API and compatibility interpretation.
-Current runv1/taskv5 seeds and Gitv4 use complete canonical records; earlier
-selected definitions remain unchanged. Loading the namespace starts no work.
+`clajent.skills` implements explicit validation, file/catalog reading,
+namespace/operation selection and bounded deterministic rendering of EDN
+guidance about Clajent namespaces. The runtime contract below fixes the API and
+compatibility interpretation. Loading the namespace starts no work.
+
+The repository's catalog lives under [`guidance/`](../guidance/):
+`guidance/clajent/<ns>.edn` holds the current definition for each namespace and
+`guidance/versions/clajent/<ns>/<n>.edn` keeps earlier versions unchanged.
+`examples/clajent/skills_example.clj` reads, selects and renders from it.
 
 ## Shape and alignment
 
@@ -46,71 +49,46 @@ Start with one skill per namespace. Add focused recipes only when actual attempt
 show a need; keep their target namespace and identity explicit. Provider-native
 skill/plugin adapters are separate consumers of this data.
 
-## Proposed library surface
-
-The initial sketch below is retained for context; the pinned runtime contract
-below defines the implemented receipts and required options:
-
-```clojure
-(skills/validate definition)                  ; pure structured report
-(skills/read-file path {:max-bytes 65536})    ; one EDN value, explicit file
-(skills/select definitions
-  {:namespaces '[clajent.task]
-   :operations '[clajent.task/map!]})          ; deterministic data selection
-(skills/render selected {:max-chars 12000})   ; text plus size/omission facts
-```
+## Library surface
 
 No hidden catalog or home-directory discovery. A caller explicitly supplies
 definitions/files, requested namespaces/operations and size limits. Incompatible,
 duplicate or ambiguous identities must be reported, not silently replaced.
-The public namespace should work without a task context or provider connection.
+The public namespace works without a task context or provider connection.
 
-The reader must reject trailing forms, executable/custom tags and unsupported
-versions, and enforce the byte limit before unbounded decoding. Selection and
-rendering must be deterministic. Rendering returns a structured receipt with
-the exact text, selected IDs/versions, counts and omission diagnostics; it must
-not silently clip an invariant mid-sentence. Exact schema and budget behavior
-will be fixed by implementation tests on both JVM Clojure and Babashka.
+The reader rejects trailing forms, executable/custom tags and unsupported
+versions, and enforces the byte limit before unbounded decoding. Selection and
+rendering are deterministic. Rendering returns a structured receipt with
+the exact text, selected IDs/versions, counts and omission diagnostics; it does
+not clip an invariant mid-sentence.
 
 Optional API checks use an explicit caller-provided API index. Report stale or
 missing operation/example references without implicitly requiring namespaces or
 loading example source. Skills cannot grant permissions, budgets or capability.
 
-## Learning from attempts
+## Versions and provenance
 
-Every [dogfooding attempt](../dogfood/README.md) records the exact selected skill
-IDs, versions and content hashes, plus the rendered-context hash. Keep copies
-under its ignored `raw/` directory when needed to reconstruct the actual input.
-Mutable catalog paths alone cannot establish what an earlier model received.
+Record the exact selected skill IDs, versions and content hashes, plus the
+rendered-context hash, with any agent run that used them. Mutable catalog paths
+alone cannot establish what an earlier model received.
 
 A lesson should identify its claim, status, evidence references and applicability
 to an API/library revision. Review the evidence before promoting an observation
 into a skill invariant. Preserve superseded versions and their provenance;
-revising a skill never rewrites a past attempt's inputs. Unknown or stale findings
+revising a skill never rewrites a past run's inputs. Unknown or stale findings
 stay visible rather than silently becoming authoritative instructions.
 
-Skills can be useful before the full skills namespace exists: explicitly read
-and select a versioned definition by path/content hash in each current attempt, record that manual
-rendering is a bootstrap gap, then repeat with `clajent.skills` once implemented.
+Provenance uses :proposed for guidance design and :observed for guidance grounded
+in actual API usage. :library-revision identifies the API source being described.
+:observed-usage-attempts identifies API use, without claiming that those turns
+selected or verified this guidance text. :verified-attempts is reserved for
+selection and testing of the rendered guidance. Earlier history skill versions
+retain their original provenance vocabulary: :reviewed refers to reviewed API
+behavior/lessons, and :verified-attempts includes API checks as well as guidance
+selection. Those versions are not rewritten; the runtime contract below states
+how validation interprets them.
 
-Provenance currently uses :proposed for guidance design and :observed for guidance
-grounded in actual API usage. :library-revision identifies the API source being
-described. :observed-usage-attempts identifies API use, without claiming that those
-turns selected or verified this guidance text; consult each attempt's :library for
-the actual execution checkout/revision. In task v3, the API is main 74ad17f while
-the observed workflow driver is clajent-agent-work 30903a2. :verified-attempts is
-reserved for selection and testing of the rendered guidance. Those were pre-runtime
-proposal semantics; the pinned runtime contract below now defines validation and
-its explicit compatibility rules without rewriting earlier selected records.
-
-Earlier history skill versions retain their original provenance vocabulary:
-:reviewed refers to reviewed API behavior/lessons, and :verified-attempts includes
-API checks as well as guidance selection. Consult each attempt's pinned skill
-list before claiming that a version was sent to a provider. Those immutable
-versions are not silently rewritten to the newer task-v3 distinction; #11 must
-make any accepted schema/compatibility interpretation explicit.
-
-## Issue11 first runtime contract (pinned before implementation)
+## Runtime contract
 
 The v1 runtime uses these ordinary standalone calls. No call requires a task,
 provider, namespace load or hook. Definitions are guidance data, not authority.
@@ -132,13 +110,13 @@ provider, namespace load or hook. Definitions are guidance data, not authority.
 ;;  :included [pins] :omitted [pins] :diagnostics [...] :counts {...}}
 ```
 
-Canonical operation keys are qualified **symbols**, matching the original design.
-Several pre-runtime catalog definitions use qualified keyword keys; the original
+Canonical operation keys are qualified **symbols**.
+Several older catalog definitions use qualified keyword keys; the original
 task definition already uses symbols (including its namespaced map syntax).
 They remain immutable. An explicit `:legacy-operations? true` option to validation
 or reading accepts and converts those keys, with a compatibility
 warning. Symbol/keyword aliases of the same operation are rejected as ambiguous.
-New run/task seeds use symbols; no older selected version is silently rewritten.
+Current definitions use symbols; no older version is silently rewritten.
 Legacy conversion does not fill missing schema fields: incomplete old Git skill
 versions stay rejected, while an explicit new version fills empty invariant lists.
 Selection accepts canonical definitions, not a legacy-conversion flag; explicitly

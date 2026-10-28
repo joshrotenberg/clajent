@@ -1,1 +1,0 @@
-Both BB/JVM pass byte-bound helper witnesses:13shape and6binding tamper rejections, valid actual045 binding, assertion-disabled preload rejection. Exact bind_pr/review_pr/admission-checks/gh helper hashes equal source050's reviewed bytes. Native runtime/command IDs, completed cleanup and EOF pass. Failed052/053 remain failed; no full suite repetition for unchanged product source.

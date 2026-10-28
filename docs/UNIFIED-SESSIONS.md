@@ -88,7 +88,7 @@ thread creation result, separately from `:initialization :timeout-ms`. Existing 
 thread/start still returns distinct write/reply/result promises and has no added wait or
 retry. A timeout is not evidence of remote cancellation or absence of thread effects.
 
-`open-plan` checks complete setup intent before opening: Codex requires both explicit
+`clajent.internal.session-request/open-plan` checks complete setup intent before opening: Codex requires both explicit
 initialization and a thread wait. It returns the same planned description, without a
 ready/executable-availability fact. `plan` keeps partial inspection compatible when
 setup fields are absent. Claude needs no Codex setup intent and rejects supplied Codex
@@ -96,7 +96,8 @@ waits/initialization. Filesystem admission, encoding/server acceptance, bounded 
 and process ownership belong to execution; this check performs none of them.
 
 ```clojure
-(session/open-plan
+(require '[clajent.internal.session-request :as session-request])
+(session-request/open-plan
  {:provider :codex :cwd "/tmp" :binary "./codex-wrapper"
   :initialization {:params {"clientInfo" {"name" "clajent" "version" "0.0"}}
                    :timeout-ms 2000}
@@ -217,20 +218,19 @@ Typed mapping occurs outside the connection lock. Under that lock, planning chec
 current owned thread, shared message availability, existing read-only Claude control/
 raw-write handover guards, or Codex source-aligned experimental opt-in. Experimental
 null/omission stays stable; present empty/false granular data uses native feature markers.
-Native guards now reuse extracted pure authorities with unchanged accepted domains/errors.
+Native guards reuse extracted pure authorities with unchanged accepted domains/errors.
 
 Planning performs no stream claim, RPC registration, input/write, worker, queue/steer
 fallback, counter increment or session-init adoption. It observes current availability,
 not a reservation or a complete future write-admission guarantee. Native execution must
-recheck ownership/state/admission before writing; they can change after planning. The internal native turn adapter below now executes this intent; normalized result/
-event/control facades remain separate. Shape validation
+recheck ownership/state/admission before writing; they can change after planning. The native turn adapter below executes this intent. Shape validation
 and optional Malli schema come from common descriptors; native option semantics remain
 in their typed authority. Native input/state error paths are bounded/prefixed by
 `:provider-options` or `:session`; opaque/oversized keys become `:unknown-key`, raw values/
 exception payloads are omitted and feature markers are bounded. Wrong handles reject before
 native reads or request validation. Existing public one-shot/native APIs retain behavior.
 
-`session/start-turn!` now starts once through the native starter after `turn-plan`
+`session/start-turn!` starts once through the native starter after `turn-plan`
 preflight and returns an opaque internal `OwnedTurn`. Claude uses its native two-argument
 starter. Codex preserves legacy three-argument calls when provider-options are absent and
 uses four arguments only when that container is explicitly present. Actual starters still
@@ -257,8 +257,8 @@ receipts. Claude context is not a native turn-start acknowledgment. Codex acknow
 observed start is not terminal completion. Waiting with a timeout leaves the operation
 running; it neither cancels nor retries. Native root statuses/errors/evidence remain unchanged
 under this explicit native view, including partial text on failed/interrupted roots.
-Plain terminal results are now available below; event streams/control methods and serialized
-public operation references remain later contracts. Do not serialize handles or native promise/resource objects.
+Plain terminal results, side observations and controls are described below; serialized public
+operation references are not provided. Do not serialize handles or native promise/resource objects.
 
 Preflight invalid/busy/closed input throws bounded existing diagnostics before native start.
 Known synchronous native input/admission failures are also bounded/prefixed; native oversized
@@ -286,8 +286,8 @@ Source reference: clean Due commit `76d33d410319d860425a2dd3609863a4ba5ca565`,
 boundaries are a closed request shape, omission/null distinctions, shape validation
 separate from merged semantic validation, and offline contract inspection. Due's partial
 profile/CLI overlays, nullable defaults, relative cwd, effort enum and native-args surface
-are not copied into this managed-session contract. This was read-only source inspection;
-no Due execution, worker review, A/B trial or runtime interoperability is claimed.
+are not copied into this managed-session contract. No runtime interoperability with Due
+is claimed.
 
 
 `session/await-turn` waits only on the operation's original native result promise. The explicit
@@ -352,8 +352,7 @@ before native calls; shared diagnostics omit payloads and prefix known errors wi
 Unexpected synchronous failure retains sanitized stage/classification/native-effects unknown,
 with caller still owning the session. No automatic close/retry or inferred absent effects.
 
-Control handles/promises/raw native receipts remain outside plain fact serialization. The bounded common receipt/wait contract is described below; event/capability/public
-promotion work remains separate.
+Control handles/promises/raw native receipts remain outside plain fact serialization. The bounded common receipt/wait contract is described below.
 
 
 `session/await-control` waits on the original native projected control receipt with an
@@ -420,8 +419,8 @@ provider protocol meaning or export portable JSON. Malformed polled data produce
 contract errors without automatic replay. Unexpected native poll errors are sanitized with
 observation-effects unknown. Interrupted local polling restores the calling thread's flag and
 reports observation-interrupted; it does not cancel the provider turn. Shared native root error
-summaries now retain explicit side/pre-ack overflow reasons. Public capability/reference/API
-promotion remains separate; common smoke diagnostics now use this observation API.
+summaries retain explicit side/pre-ack overflow reasons. The common smoke diagnostics use
+this observation API.
 
 
 The smoke recorder separates observation headers from raw native frames, bounds each drain
@@ -430,8 +429,6 @@ cap fails explicitly; bounded failure/available-root-or-pending summaries can ad
 No claim that stopped-child cleanup means the managed result promise settled immediately.
 Failure reports retain common sanitized root errors, including queue overflow. Synthetic
 checks verify native starters remain unwrapped and no replacement starts/retries occur.
-The13:54Z BB native batch predates this diagnostic migration; new common observation-path
-native evidence, current turn snapshots and public capability/reference work remain separate.
 
 
 `session/turn-snapshot` reads the original owned operation's native state under its connection
@@ -454,12 +451,10 @@ preview/state domains throw bounded shape errors, with no new native semantic/ad
 Snapshots do not consume queues/promises, launch workers, write or respond to callbacks. Signals
 can settle independently; this is local visibility, not an atomic provider-state transaction.
 
-The new snapshot and common observation diagnostic path have one bounded JVM live pair, passed
-14:38Z with native completed roots and stopped children. Prior BB13:54Z remains a separate old
-observation-harness scope. Claude cleanup exit137 follows a successful root; the common view
-proves child stopped, without retained graceful/forced termination-stage evidence. Common native
-interrupt receipt delivery, universal capability/permission/descendant claims and public API
-promotion remain separate.
+The snapshot and common observation path are exercised live by the opt-in common smoke group
+(see [LIVE-TESTS.md](LIVE-TESTS.md)). A Claude cleanup exit 137 can follow a successful root; the
+common view proves the child stopped, without retained graceful/forced termination-stage evidence.
+Universal capability/permission/descendant claims are not made.
 
 
 ## Implemented client capabilities
@@ -467,7 +462,7 @@ promotion remain separate.
 `session/capabilities` returns a static closed descriptor from the opaque handle's immutable
 provider. It works after closure and does not read native connection state, inspect an executable,
 configuration or credentials, consume messages, negotiate features or change experimental opt-in.
-Its source is `:implemented-client-contract` and surface remains `:internal`. An implemented
+Its source is `:implemented-client-contract` and surface is `:public`. An implemented
 operation still requires its ordinary native ownership/state/admission checks when invoked.
 
 ```clojure
@@ -485,7 +480,7 @@ Claude's tool-permission replies are native-only; its text API has no per-turn o
 The unsupported table describes this client's missing native interfaces, not universal provider
 inability. Root streaming, serialized references, automatic turn adoption and alternate toolOutput
 remain unexposed. This descriptor proves no provider entitlement, model support, current readiness,
-permission/delegation grant, completion or billing fact. Public facade promotion remains separate.
+permission/delegation grant, completion or billing fact.
 
 
 ## Public facade signatures
@@ -508,8 +503,8 @@ permission/delegation grant, completion or billing fact. Public facade promotion
 (managed/close! handle)                         ; stored explicit cleanup budget
 ```
 
-Public capability descriptors now intentionally mark `:surface :public` and include pure
-`:plan`; all prior native-only/unexposed/unsupported tables and experimental boundaries remain.
+Public capability descriptors mark `:surface :public` and include pure
+`:plan`, alongside the native-only/unexposed/unsupported tables and experimental boundaries.
 The namespace exports exactly these fourteen functions. It introduces no serialized references,
 new defaults/model settings, silent option translation, automatic retries, worker/projection
 promises, queue/steer fallbacks or timeout cancellation. Caller owns the handle after start/wait
@@ -523,39 +518,19 @@ infer effective generation identity from requested settings. Opaque resource val
 not serializable authorization tokens. Native-only controls and permission replies retain their
 existing internal/native entrypoints and admission; this public facade does not expose them.
 
-The gated common smoke harness now imports this public namespace. Prior14:38Z JVM native
-success is the underlying internal path, not a new public-facade native batch. Synthetic peers
-exercise the full public lifecycle/interrupt/receipt/root separation/reuse/close for both
-transports. New public-path paid probes remain separately gated and bounded.
+The gated common smoke harness uses this public namespace. Synthetic peers exercise the full
+public lifecycle/interrupt/receipt/root separation/reuse/close for both transports.
 
-
-The separately gated public control harness now has one BB Codex native batch15:30Z: correlated
-request receipt, matching interrupted root, distinct marker reuse and stopped child. Public
-receipt remains separate from root proof; native configured user sessionStart hook execution was
-also observed. Action detection covers tool/request evidence, not hook suppression/global activity.
-Claude public common receipt/JVM counterpart remain separate; see LIVE-TESTS/NATIVE-COVERAGE.
-
-
-Both providers now have separately bounded BB public control batches: Codex15:30Z interrupted
-native root and Claude15:40Z scoped root error, each followed by same-connection marker reuse.
-Receipt remains independent from actual terminal proof. Claude curated init/terminal accounting
-is raw reported evidence with unknown normalized fields, no summing/free-interruption claim.
-Native public-control JVM counterparts remain separate from direct-native JVM baseline. Core
-public/session contracts unchanged; the coherent bounded BB control milestone is ready to merge.
-
-
-JVM Codex public control counterpart15:53Z passed1test16assertions, exact written/correlated
-receipt/matching interrupted native root/distinct same-thread marker reuse/stopped child.
-Codex public scoped control now has JVM and BB evidence; Claude JVM remains separate. No new
-public API or defaults. Native configured hook/MCP activity and raw usage remain separate from
-tool/request acceptance and normalized accounting. See LIVE-TESTS for exact source/runtime scope.
-
-
-JVM Claude public control counterpart16:08Z passed1test16assertions, matching receipt/native root
-error and same-session next-index marker reuse. Public control/runtime baseline now has both
-providers/JVM/BB scopes. Direct child stopped exit137 after completed reuse, no retained termination
-stage/graceful claim. Raw accounting remains per terminal/unknown normalized fields. Work-check
-integration/full parameter effects/approvals/descendants/structured-JVM/toolOutput remain separate.
+The separately gated public control group (see [LIVE-TESTS.md](LIVE-TESTS.md)) checks, on both
+JVM and Babashka for each provider, a correlated interrupt receipt, the matching native root
+(Codex interrupted, Claude scoped error_during_execution), distinct same-connection marker reuse
+and a stopped child. The receipt remains separate from root proof. Action detection covers
+tool/request evidence, not hook suppression or global activity; native configured hooks and MCP
+servers may still run. Claude init/terminal accounting is raw reported evidence with unknown
+normalized fields, with no summing or free-interruption claim. A Claude direct child can stop with
+exit 137 after a completed reuse; no graceful-termination claim is made. Full parameter effects,
+approvals, descendants, structured output on JVM and alternate toolOutput are not covered. See
+[NATIVE-COVERAGE.md](NATIVE-COVERAGE.md).
 
 
 ## Local text work checking
@@ -576,7 +551,7 @@ completed results without checks return no-checks. Prompt/input preparation is n
 
 On completed results, presence of `:output/:json-schema`, including nil/false, rejects with
 `:structured-session-output-unsupported` before invoking a checker. Structured extraction and
-native schema stage ownership remain separate work. Noncompleted results still skip evaluation
+native schema stage ownership are not supported. Noncompleted results still skip evaluation
 regardless of schema intent. JSON-looking answer strings remain strings. Checkers are ordinary
 caller host code and may intentionally perform verification I/O; no purity/sandbox/authorization
 is implied. The adapter itself does not wait/poll/launch/write/create worker/control a provider.
@@ -621,4 +596,4 @@ Synthetic composition covers both transports with actual scoped roots: output re
 acceptance rejection leave native completion intact, accepted exact text preserves input/result/
 historical identity, failed roots skip checks, and pending waits can be explicitly awaited again
 without cancellation or extra inputs. Stopped direct children are checked separately from roots.
-This closes the text work milestone; structured staging/extraction remains separately unsupported.
+Structured staging/extraction is not supported.

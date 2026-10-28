@@ -1,0 +1,323 @@
+# API reference
+
+Contracts for the common turn API (`clajent.core`), its results and events, and lifecycle limits. The README has the overview and examples.
+
+## Supported API and validation
+
+Common requests accept only `:provider`, `:prompt`, `:cwd`, `:model`, `:session`,
+`:output-schema`, `:timeout-ms`, `:provider-options`, and `:metadata`. Optional
+keys must be omitted instead of set to nil. `:session` contains exactly
+`:provider` and `:id`, with the same provider as the request. Codex IDs must be
+36-character hyphenated UUID strings, such as
+`"019b1e96-6935-7a02-a61e-325504b0b832"` (illustrative). Uppercase hex is accepted;
+names, compact/URN/braced UUIDs, whitespace, and nonstrings are rejected without
+trimming or coercion. Claude's ID validation is unchanged. Metadata is an EDN
+data map never sent to the CLI. JSON schemas use string object keys and
+JSON-compatible values.
+
+The optional second argument to `plan`, `start!`, and `run!` accepts only
+`:binary`, `:on-event`, and `:retain-events`. Binary overrides make deployment and deterministic
+testing possible. No shell is used; even a Unicode, multiline prompt beginning
+with `--` is stdin data. Unknown, conflicting, cross-provider, or wrongly typed
+settings throw `ex-info` before launch. Plans include argv, cwd, stdin and named
+temporary artifact placeholders; they do not prove authentication or capability.
+
+Native options use native **string** enum values. Claude exposes its expanded
+print-runner settings; Codex adds typed exec settings in verified checkpoints:
+
+| Provider | Supported options |
+| --- | --- |
+| Claude | System/subagent prompts and files, effort/budgets, tools and permission patterns, MCP/settings/agents/plugins, explicit session selection/forking, worktrees, event/debug controls, and fixed-transport assertions; [full types and mappings](CLAUDE-OPTIONS.md) |
+| Codex | Sandbox/approval policies, automatic review, full-auto compatibility, rollout budgets, ordered config overrides, reasoning effort/summary, verbosity, web search, profiles, OSS/local providers, added directories, color, images, feature flags, configuration loading, ephemeral turns, worktree/thread settings, and transport assertions; [types, resume restrictions, and remaining scope](CODEX-OPTIONS.md) |
+
+The library exposes these controls without choosing a permission policy for
+the caller. Codex sandbox and approval settings use `-c` configuration arguments
+on both fresh and resumed turns. Schema and model settings also survive resume.
+Codex `:reasoning-effort`, `:reasoning-summary`, `:verbosity`, and `:web-search`
+also use typed string `-c` settings on both paths. Effort accepts native custom
+strings; the model determines which it supports. Omitting `:web-search` keeps
+native configuration, while `"disabled"` explicitly requests disabled search.
+Native full-access permissions can promote `"cached"` search to `"live"`; these
+settings do not guarantee cache-only networking or exact values sent to a model.
+There are no boolean search aliases or shared top-level reasoning settings.
+Codex profiles, OSS/local-provider selection, added directories, and color use
+parent exec flags before `resume`, so they also work on continuation. A local
+provider requires `:oss true`; a profile conflicts with `:ignore-user-config true`.
+Added directories do not make a read-only sandbox writable. Planning does not
+read profile files or inspect the added directories.
+
+Codex `:approve-for-me true` requests native automatic approval review with
+on-request approvals and workspace-write sandboxing on both fresh and resumed
+turns. `:full-auto true` is a sandbox-only compatibility option; it emits
+workspace-write once without changing approval policy. Contradictory explicit
+sandbox/approval settings and bypass mode fail before launch.
+Claude controls stay in `:provider-options` on common requests; there are no
+shared top-level effort/system-prompt/permission fields. For example:
+
+```clojure
+(agent/plan
+ (assoc request :provider-options
+        {:tools [] :permission-mode "dontAsk" :max-turns 3
+         :effort "low" :append-system-prompt "Answer concisely."
+         :prompt-suggestions false}))
+```
+
+Plans and synthetic fixtures verify the new parameter mappings; the expanded
+surface has not been individually live-tested. Native settings can change tools,
+auth behavior, integrations, and filesystem use. See the option reference for
+dependencies, conflicts, and current Claude 2.1.296 limitations.
+
+Native entry points use flat maps:
+
+```clojure
+(require '[clajent.claude :as claude] '[clajent.codex :as codex])
+;; These forms launch new real turns when evaluated.
+(claude/query! {:prompt "..." :cwd "/absolute/project"
+                :tools [] :permission-mode "dontAsk"})
+(codex/exec! {:prompt "..." :cwd "/absolute/project"
+              :sandbox "read-only" :approval-policy "never"})
+```
+
+Both accept `:prompt`, `:cwd`, optional `:model`, `:resume` (Codex requires the
+same hyphenated UUID string as common `:session`),
+`:timeout-ms`, `:metadata`, and their listed native controls. Claude's schema
+key is `:json-schema`; Codex's is `:output-schema`. The second map accepts the
+same host settings; native callbacks receive raw string-keyed JSON events.
+Claude additionally supports explicit `:continue-session true`. It conflicts
+with exact resume and is never selected implicitly. `:from-pr` is rejected because
+the current CLI only performs PR-linked session lookup in its interactive path.
+Native `:session-id` requires a UUID; combining it with a selected
+conversation requires `:fork-session true`. Observing a session ID when
+`:no-session-persistence` is enabled does not promise future resumability.
+Native results include `:terminal`, `:exit-code`, `:stderr`, `:diagnostics`, and
+lifecycle fields. Claude also exposes `:session-id` and its raw terminal as `:result`; Codex
+exposes `:thread-id` and `:last-message`. The evidence/parser is shared with the
+common API. Neither native API promises full CLI coverage.
+
+Codex also accepts a typed `:rollout-budget` map with a required positive
+`:limit-tokens`, optional reminder thresholds and optional nonnegative weights.
+It emits the same native config on fresh and resumed turns and rejects feature
+toggles that would replace the map. Native accounting units and response-boundary
+overshoot make this distinct from a hard token or cost ceiling; see the parameter
+reference for fields and defaults.
+
+Codex `:config-overrides` accepts ordered raw `key=value` strings with bare dotted
+keys. Native parses the values; Clajent preserves entries and rejects duplicates,
+parent/child overlaps and overlap with common or selected typed settings. It
+provides no arbitrary argv or config-map serializer. See the parameter reference
+for key syntax and ownership rules.
+
+Codex `:fork-from` selects an explicit source UUID through `exec fork` and conflicts
+with native resume/common session. Put it in the native flat map or common
+provider options. Completion requires a valid distinct observed child UUID,
+which is returned as the session/thread ID and can be resumed. JSONL omits fork
+ancestry, so this validates child identity without claiming copied-history proof.
+
+## Results, events, and errors
+
+Common result fields include `:run-id`, `:provider`, `:status`, `:text`,
+`:session`, `:usage`, `:cost-usd`, `:duration-ms`, `:schema-validation`, `:error`,
+and `:native`. Runtime failures resolve terminal maps with partial evidence.
+Statuses are `:completed`, `:failed`, `:cancelled`, and `:timed-out`.
+
+`:completed` means the provider completed a turn. It does not prove the task
+was performed correctly. Claude's terminal result overrides narration; Codex's
+isolated last-message file overrides progress messages. Exit zero alone cannot
+produce success. Malformed event JSON, invalid/missing terminal evidence, and
+missing/invalid requested structured output are explicit failures. Unknown
+valid events remain observable. Unknown usage/cost is nil; no estimated prices
+or universal token totals are invented.
+
+Codex continuation additionally requires `thread.started` to report the requested
+UUID, compared case-insensitively. Missing or mismatched identity makes an
+otherwise successful turn fail with `:protocol`; raw evidence and any observed
+UUID remain available, and the requested ID is never substituted for observation.
+This avoids treating native name lookup's fresh-thread fallback as successful
+continuation. It verifies completion, not policy enforcement or cancellation
+before effects. The version-matched source and fixture-only verification limits
+are in [CODEX-OPTIONS.md](CODEX-OPTIONS.md).
+
+`:data` is present only when structured output was obtained or decoded. A
+present `:data nil` means JSON null; absent `:data` means unavailable. Use
+`contains?`. Provider JSON keys and generated object keys remain strings;
+Clajent's own keys are keywords. Requests, results, and reports round-trip as EDN.
+
+`:schema-validation` is `:not-requested` or `:not-performed`. Provider schema
+submission and JSON decoding are **not** independent JSON Schema validation.
+
+Public error kinds include `:invalid-input` and `:unsupported-configuration`
+(thrown before launch), and `:executable`, `:transport`, `:provider`, `:protocol`,
+`:decode`, `:output-limit`, `:timeout`, `:cancelled` in runtime results. Native failure details
+remain in `:native`; arbitrary prose is not classified into authentication codes.
+
+Common callbacks receive `{:run-id ... :provider ... :type ... :data ...
+:native ...}`. Types are `:run-state`, `:message`, `:tool`, and `:unknown`; this
+is intentionally loose correspondence between native event systems. Provider
+terminal events can precede process exit: the handle's result is authoritative
+for the library outcome. No unbounded event history is retained. Callers can
+collect their own events in an atom or file.
+
+Malli is an optional dependency for data boundaries; Spec-compatible work
+checkers are supported. See [data contract direction](DATA-CONTRACTS.md) and
+run `clojure -Srepro -M:contracts` or `bb contracts:test` for the optional example.
+
+Live integration tests are opt-in: `CLAJENT_LIVE_TESTS=1 bb test:live` or
+`CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live` makes two fresh paid provider turns.
+Managed duplex and app-server controls beyond basic turns are covered by fixtures;
+see [live tests](LIVE-TESTS.md) and [native coverage](NATIVE-COVERAGE.md).
+
+## Lifecycle limits
+
+One worker owns each invocation; stream draining and stdin writing use separate
+daemon threads. Per-invocation files are deleted on completion, and cleanup
+failures become diagnostics. There is no global run registry. Snapshots retain
+compact progress; partial text is capped at 8 KiB, stderr at 16 KiB, and callback
+diagnostics at the last 16 entries. Stdout frames and Codex final-message files
+have separate raw-byte caps as described below.
+
+Handles use built-in promises in both runtimes. Their metadata and delivery are
+private implementation details: use only deref, timed deref, `realized?`,
+`snapshot`, and `cancel!`. Use `snapshot` for a bounded printable view; printing a
+realized promise directly can print its full result.
+
+Callbacks run on one separate daemon observer thread per invocation, in admitted
+FIFO order. A fixed queue holds at most 64 events; overflow drops the new callback
+event while authoritative parsing continues. Keep callbacks quick when complete
+observation matters. After execution/stream draining, quick callbacks get at most
+100 ms of delivery grace (shortened by the invocation deadline); the queue then
+closes and discards remaining unstarted events. Cancellation or failure skips this
+extra grace. Backlog alone never fails or times out completed execution.
+
+With a callback, snapshots expose `:observer` and terminal results retain the same
+facts under `:native :observer` (native facades expose `:observer` directly):
+`:capacity`, `:enqueued-count`, `:started-count`, `:completed-count`,
+`:overflow-count`, `:discarded-count`, `:in-flight?` and `:closed?`. Started means
+admitted under the closure gate; an admitted callback can enter or return after
+closure. Final in-flight means unresolved at closure, not a later liveness probe.
+Completed includes callbacks that threw; exceptions observed before closure add
+bounded diagnostics and progress error counts. Later callback returns/errors
+cannot mutate final results, diagnostics or snapshots. No new admission occurs
+after closure. Queue capacity counts events, not heap bytes; stdout frames also
+have the wire-byte limit below. Parsed values can use more memory than raw bytes.
+An indefinitely blocked callback can leave its daemon observer alive after the
+handle resolves. Clajent cannot revoke it or undo its external effects.
+
+`:retain-events N` (a positive integer up to 10,000) keeps a bounded copy of the
+turn's item events in the terminal result, independent of any callback. Codex
+retains `item.completed` and `error` events: agent messages, reasoning, command
+executions, file changes, MCP and other tool calls, as the CLI reports them.
+Claude retains `assistant` and `user` records, which carry `tool_use` and
+`tool_result` content, including subagent records tagged `parent_tool_use_id`.
+Session start, streaming deltas, and the terminal event are not retained; the
+terminal is already under `:native :terminal`. Retained events are the original
+string-keyed maps with every string longer than 4096 characters cut to its first
+4096. Retention keeps the first N qualifying events and counts the rest:
+
+```clojure
+(:native result)
+;; => {... :events [{"type" "item.completed" "item" {...}} ...]
+;;     :event-retention {:limit 200 :retained 12 :dropped 0
+;;                       :truncated 1 :string-limit 4096}}
+```
+
+`:truncated` counts retained events with at least one cut string. Without
+`:retain-events`, results have neither key. Native facades expose both keys at
+the top level. This covers the CLI runners (`core`, `claude`, `codex`), not
+owned app-server or duplex sessions.
+
+Stdout frames are limited to 1 MiB (1,048,576 raw payload bytes), excluding LF,
+CR or CRLF delimiters. The reader checks before growing beyond that limit, so it
+can reject an oversized unterminated frame without waiting for EOF or a newline.
+Frames exactly at the limit remain valid; UTF-8 multibyte characters count by
+encoded bytes. Empty frames and final unterminated frames retain the earlier
+line-reader behavior and still go through strict JSON parsing.
+
+An excess frame fails with `:kind :output-limit`, `:reason :frame-too-large`,
+`:stream :stdout`, `:limit-bytes` and `:observed-bytes` (the first excess byte,
+not a claimed total frame size). Oversized payloads are not copied into error data
+or silently truncated into success. Previously accepted session/progress evidence
+is preserved and the existing stop policy reaps the owned direct child. This is a
+fixed host policy, not a native provider option. The fixed input buffer can read
+ahead by up to 8 KiB; the cap bounds raw frame accumulation, not total JSON parser
+heap, aggregate event volume or final-message artifact size. UTF-8 decoding behavior
+is unchanged; JSON syntax/envelope validation follows bounded framing.
+
+Codex final-message files also have a fixed 1 MiB raw-byte limit, applied during
+reading before answer decoding. Unlike frame delimiters, every file byte counts.
+A growing file cannot bypass the cap through a stale size check. The first excess
+byte fails with `:kind :output-limit`, `:reason :artifact-too-large`,
+`:artifact :last-message`, `:limit-bytes` and `:observed-bytes`; no oversized or
+truncated answer becomes `:text`, `:data` or native `:last-message`. Native terminal,
+observed session and earlier partial output remain available, and owned artifacts
+are still cleaned. Plain and structured files exactly at the limit are accepted.
+
+Only regular, non-symlink answer artifacts are read; the open also uses
+`NOFOLLOW_LINKS`. Missing files, directories and preexisting symlinks supply no
+answer and fail the existing completion contract. An I/O error while opening or
+reading is a transport failure marked `:artifact :last-message`. Cleanup deletes
+owned paths without following links. This is a read cap, not an atomic content
+snapshot or a total parser-heap/aggregate-output bound. UTF-8 decoding stays as
+before; structured JSON must still pass its separate decoding contract.
+
+Fatal parsing, protocol-evidence or stream I/O failures signal the supervisor
+immediately, stop the owned child and wait for its exit. The first failure
+is retained under `:native :process-error`; earlier cancellation/deadline requests
+keep their primary status. Accepted stdout evidence stops changing after the
+failure. In-flight callbacks and descendant containment retain the limits above.
+
+Deadlines cover the invocation, including draining, with small termination/drain
+grace rather than hard real-time guarantees. Cancellation requests resolve once
+and request normal host termination of the process and currently visible
+descendants. The direct child gets 500 ms to exit, followed by forced termination
+and at most a further 1,000 ms wait. Descendants observed at stop time are handled
+best effort; this is not process-group containment, recovery, or durable supervision.
+`Process.destroy` is host termination, not native SIGINT or a protocol interrupt.
+The grace is a fixed library policy, not a provider parameter. Detached descendants and abrupt runtime process loss are outside the guarantee.
+
+Snapshots expose live `:elapsed-ms`, transient `:stopping` status, and a compact
+`:process` map: PID, lifecycle phase, last observed liveness, stop reason and exit
+code where available. Terminal results retain the same process facts under
+`:native :process` (native facades expose `:process` directly); final snapshots
+freeze elapsed time to result duration. Stop outcomes are `:already-exited`,
+`:exited-after-terminate`, `:forced` (force was requested), or `:still-alive`.
+The latter also produces a cleanup diagnostic and `:stop-failed` phase. An exit
+following normal termination does not prove provider-tool cleanup. Descendant
+counts describe one enumeration, with nil for unavailable and zero for an empty
+observed set. PID and liveness are facts, not evidence that a turn is busy or stuck.
+Normal exit has no termination outcome; failed launch has a nil PID and
+`:not-started` phase. Host termination may close stdio before cleanup output drains.
+
+No library retry, automatic model/provider fallback, output coercion or repair
+occurs. An explicit Claude `:fallback-model` delegates fallback to the native CLI.
+
+Smallest next experiment: use this REPL against another fixed diff and add one
+caller-owned acceptance check against observable evidence. Keep execution status,
+local contract outcome, and human review quality as separate observations.
+
+Live queue checks verify final answer markers, matching terminals and fresh empty
+queue pages separately from receipts. Per-runtime coverage is in
+[native coverage](NATIVE-COVERAGE.md).
+
+Managed internal Codex turns also accept optional model, effort and summary overrides.
+Omission and explicit null remain distinct on the wire; retained start parameters are
+requested intent. See [managed parameter contracts](CODEX-APP-SERVER.md) for domains
+and limits.
+
+Managed Codex turns accept `:output-schema` as literal JSON data, preserving null and
+boolean schema values. It uses the existing frame limits and retains requested intent;
+local final-answer validation remains a separate caller step.
+
+Managed turn cwd and sticky/per-turn service tiers have separate nullable mappings.
+Requested native cwd remains separate from the connection's process cwd; no local path
+resolution or inferred tier/cost effects are introduced.
+
+Turn approval policy and reviewer overrides reuse thread policy validation, retaining
+nullable turn intent and exact granular flags. These settings do not send approval
+responses; pending requests still require explicit scoped decisions and expire normally.
+
+## Managed connections
+
+The Codex app-server and Claude stream-json duplex connections behind
+`clajent.session` are documented in [CODEX-APP-SERVER.md](CODEX-APP-SERVER.md)
+and [CLAUDE-DUPLEX.md](CLAUDE-DUPLEX.md): framing, request routing, owned stdio,
+thread and turn parameters, interrupts, approvals, queues, and their limits.

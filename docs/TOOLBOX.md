@@ -1,6 +1,7 @@
 # A small Babashka workbench
 
-`bb tasks` discovers four ordinary review tasks plus the test task. The functions
+`bb tasks` lists four ordinary review tasks alongside the test, contract and
+opt-in live-test tasks. The functions
 are in `examples/clajent/toolbox.clj`; the reusable work definition and fixed diff
 remain in `examples/clajent/repl.clj`. These are examples you can call, compose,
 and change directly. There is no task registry inside Clajent or workflow engine.
@@ -16,8 +17,8 @@ Run from the Clajent repository:
 
 ```sh
 bb tasks
-bb review:fixture work/toolbox-demo
-bb review:collect work/toolbox-demo/results.edn work/toolbox-demo/collected.edn
+bb review:fixture /tmp/clajent-toolbox-demo
+bb review:collect /tmp/clajent-toolbox-demo/results.edn /tmp/clajent-toolbox-demo/collected.edn
 ```
 
 `review:fixture` exercises both common provider adapters using the existing
@@ -53,9 +54,9 @@ Use an explicit absolute repository path, base, revision, and focus:
 
 ```sh
 bb review:context /absolute/path/to/repo HEAD~1 HEAD \
-  'Check the percentage arithmetic' work/review/context.edn
-bb review:plans work/review/context.edn /absolute/existing/provider-cwd \
-  work/review/plans.edn
+  'Check the percentage arithmetic' /tmp/clajent-review/context.edn
+bb review:plans /tmp/clajent-review/context.edn /absolute/existing/provider-cwd \
+  /tmp/clajent-review/plans.edn
 ```
 
 `review:context` resolves the two refs to full commit IDs first. It then gathers
@@ -98,7 +99,7 @@ MCP server. An existing manager can evaluate these forms successively:
          '[clajent.repl :as demo]
          '[clajent.core :as core])
 
-(def context (toolbox/read-edn "work/review/context.edn"))
+(def context (toolbox/read-edn "/tmp/clajent-review/context.edn"))
 (def prepared (toolbox/prepare context "/absolute/existing/provider-cwd"))
 (:requests prepared)
 (:plans prepared)
@@ -117,7 +118,7 @@ ready. They are ordinary API composition, not an automatic `bb` task:
 (:reports experiment)                            ; separate from provider results
 
 ;; Saving rejects still-running values. Keep only EDN terminal evidence on disk.
-(toolbox/write-edn! "work/review/results.edn"
+(toolbox/write-edn! "/tmp/clajent-review/results.edn"
                     (toolbox/results-artifact experiment))
 
 ;; Cancellation is explicit; timed deref never requests it.

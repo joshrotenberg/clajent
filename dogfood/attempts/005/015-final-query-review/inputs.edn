@@ -1,1 +1,0 @@
-{:goal "Independently verify repaired query diagnostics, filesystem edges and prior contracts", :scope "Read-only final review with pinned v4 guidance and caller evidence", :provider :claude, :allowed-writes []}

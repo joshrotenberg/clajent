@@ -23,8 +23,8 @@ wrapper references:
 
 The new parameters are checked with request/planning tests and synthetic CLI
 fixtures on JVM Clojure and Babashka. They have **not** each been exercised with
-live provider calls. Earlier bounded live evidence is recorded separately in
-[VALIDATION.md](VALIDATION.md). A valid plan does not establish account access,
+live provider calls; the opt-in live checks are described in
+[LIVE-TESTS.md](LIVE-TESTS.md). A valid plan does not establish account access,
 model support, file existence, plugin behavior, permission outcomes, or successful
 execution of a native feature.
 
@@ -187,7 +187,7 @@ protocol that this runner does not implement.
 Chrome, MCP, plugin, worktree, and file-resource settings can cause native
 connections, processes, downloads, or filesystem changes when an invocation
 actually runs. Planning only exposes the requested invocation; it does not
-initialize those integrations. Their behavior was not live-tested in this expansion.
+initialize those integrations. Their behavior has not been live-tested.
 
 ## Settings, agents, resources, and presets
 
@@ -288,7 +288,7 @@ responses, stdio permission handlers, terminal sessions, background/cloud/
 desktop/Remote Control/teleport modes, interactive pickers, service commands,
 arbitrary argv, environment management, and host retry policies are outside this
 runner. Hidden thinking-mode/display, task-budget, and plan-workflow options are
-not exposed by this expansion. Unknown keys fail rather than being forwarded or
+not exposed. Unknown keys fail rather than being forwarded or
 silently ignored.
 
 Forwarded child events retain their parent tool reference in common event data

@@ -1,1 +1,0 @@
-[{:case :instant, :published? false, :error "History record must round-trip unchanged"} {:case :keyword-space, :published? false, :error "History record must round-trip unchanged"} {:case :float, :published? false, :error "History record must round-trip unchanged"} {:case :date, :published? true, :equal? true}]

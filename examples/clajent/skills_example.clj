@@ -20,7 +20,7 @@
         {:loaded (mapv #(dissoc % :definition) loaded) :selected (:pins selected)
          :context rendered :provider-started? false}))))
 (defn -main [checkout]
-  (let [result (demo (.getCanonicalPath (io/file checkout "dogfood/skills")))
+  (let [result (demo (.getCanonicalPath (io/file checkout "guidance")))
         receipt (get-in result [:value :context])]
     (assert (= :completed (:status result)))
     (assert (:complete? receipt))

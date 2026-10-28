@@ -1,1 +1,0 @@
-{:key :jvm-example, :argv ["clojure" "-Srepro" "-M:repl" "-m" "clajent.context-example"], :exit 0, :started-at "2026-10-21T12:45:34.339231Z", :finished-at "2026-10-21T12:45:35.234973Z", :duration-ms 895, :reported-runtime nil, :passed? true}

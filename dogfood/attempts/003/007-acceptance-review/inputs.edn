@@ -1,1 +1,0 @@
-{:goal "Independent review of combined Git/GitHub library slice", :scope "Supplied-source read-only review; no executed checks", :provider :claude, :previous-attempts ["015/005-final-review" "015/008-acceptance-review" "003/001-reconcile" "003/002-verification" "003/004-authorized-review" "003/005-regressions" "003/006-fixed-verification"], :allowed-writes []}

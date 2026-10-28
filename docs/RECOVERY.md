@@ -1,9 +1,7 @@
-# Passive scheduler restoration: issue #9 contract
+# Passive scheduler restoration
 
-The initial contract was pinned before implementation; the amended contract below
-includes findings from actual review and verification. This slice adds ordinary
-functions to clajent.schedule, with the existing process-local scheduler as the
-only execution owner. It does not restore a VM, provider session or active handle.
+These are ordinary functions in clajent.schedule, with the existing process-local
+scheduler as the only execution owner. It does not restore a VM, provider session or active handle.
 
 `checkpoint scheduler` collects terminal observations and returns
 `{:format :clajent.schedule/v1 :schedules [...]}`. The vector is deterministically
@@ -93,9 +91,7 @@ automatic retry/reconnection, arbitrary journal replay or exactly-once guarantee
 Incomplete/crashed checkpoint publication and transitions after a captured cursor
 remain outside the evidence. Keep original collected results/history when needed.
 
-Acceptance uses injected-clock fixtures for passive restore, latest identity
-matching, unknown/persistence diagnostics, explicit resume policies and overlap;
-strict malformed/oversize storage on BB/JVM; plus an actual controlled two-process
-restart through saved Clajent task/process workflows. Retain before/after manifests,
-all attempts and selected skill/lesson hashes. An independent runtime-guided Claude
-review, caller checks and exact source admission precede merge.
+Tests use injected-clock fixtures for passive restore, latest identity
+matching, unknown/persistence diagnostics, explicit resume policies and overlap,
+plus strict malformed/oversize storage on Babashka and the JVM. A runnable example
+is `examples/clajent/recovery_example.clj`.

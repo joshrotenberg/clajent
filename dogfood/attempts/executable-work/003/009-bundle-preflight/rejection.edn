@@ -1,1 +1,0 @@
-{:status :rejected-before-provider :reason :combined-context-exceeds-60000 :provider-starts 0 :source "872e488" :raw-stderr "raw/stderr" :disposition "Remove full repository test-runner listing from bundle; full actual target test source/procedure/probes retained, default behavior measured by receipts."}

@@ -1,1 +1,0 @@
-{:key :focused-regressions, :argv ["bb" "-cp" "src:test" "-e" "(require '[clojure.test :as t] 'clajent.git-test 'clajent.gh-test) (let [r (t/run-tests 'clajent.git-test 'clajent.gh-test)] (when (pos? (+ (:fail r) (:error r))) (System/exit 1)))"], :exit 1, :started-at "2026-10-21T10:31:12.048489Z", :finished-at "2026-10-21T10:31:13.186064Z", :duration-ms 1136, :passed? false}

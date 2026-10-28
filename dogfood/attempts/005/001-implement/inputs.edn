@@ -1,1 +1,0 @@
-{:goal "Implement immutable terminal run-history publication and exact lookup.", :scope "Issue #5 slice one: store, source adapters, atomic immutable publication, strict bounded exact reads.", :provider :codex, :allowed-writes ["src/clajent/history.clj" "test/clajent/history_test.clj" "docs/HISTORY.md" "examples/clajent/history.clj"]}

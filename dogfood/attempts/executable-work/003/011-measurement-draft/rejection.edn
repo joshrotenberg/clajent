@@ -1,1 +1,0 @@
-{:status :caller-draft-parse-failed :provider-starts 0 :raw-draft "raw/rejected.clj" :diagnostic "Unmatched delimiter at line7; original stderr only in chat tool output, not locally captured." :effects "No measurement output written; no worker or verification replay." :disposition "Remove one extra closer and rerun only receipt aggregation."}

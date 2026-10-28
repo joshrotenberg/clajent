@@ -1,1 +1,0 @@
-BB witness passes; JVM wraps the expected load-file guard exception in CompilerException, which the draft catch did not unwrap. Fixture failure retained with original source/report. No product defect or admission action.

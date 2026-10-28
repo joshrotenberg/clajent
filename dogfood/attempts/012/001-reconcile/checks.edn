@@ -1,1 +1,0 @@
-{:host :completed, :value {:state :needs-resolution, :unmerged ["docs/WORK-LOG.md"]}, :error nil, :target-after {:root "/Users/joshrotenberg/Code/github.com/joshrotenberg/clajent-mainline", :revision "a3ca6253b22b57af2fea08bde3380b8db58597f3", :dirty? true, :patch-sha256 "553c01d5d33444e5968b26111316589518ee59c234214ba9b97f1aa596d8ad74", :untracked ["dogfood/attempts/012/"]}}
