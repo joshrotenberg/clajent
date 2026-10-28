@@ -4,13 +4,16 @@
   Run from a checkout of the repository. The recipe:
 
   1. Reads the PR (title, body, branches) and its checks with gh.
-  2. Reads the diff with gh pr diff (truncated at 200,000 characters).
+  2. Reads the diff with gh pr diff. Stops with :kind :empty-diff when it is
+     blank. Replaces each fully deleted file with `deleted: PATH (N lines)`,
+     then truncates at 200,000 characters.
   3. Runs one turn in the current directory with read-only tools: Claude gets
      Read, Grep and Glob with dontAsk; Codex gets the read-only sandbox with
      never approval.
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
+      :diff {:chars 1234 :deleted-files 0 :truncated? false}
       :status :completed            ; provider status, not a judgment of the review
       :review {\"verdict\" \"approve|comment|request-changes\"
                \"summary\" \"...\"
@@ -28,7 +31,8 @@
                  "cj run review-pr 42 --provider codex"
                  "cj run review-pr 42 --repo owner/name --focus \"error handling\""]}
   (:require [clajent.core :as agent]
-            [clajent.gh :as gh]))
+            [clajent.gh :as gh]
+            [clojure.string :as str]))
 
 (def schema
   {"type" "object"
@@ -54,7 +58,48 @@
   (when-not (provider-options provider)
     (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider}))))
 
-(defn prompt [pr diff focus]
+(defn check-diff! [pr diff]
+  (when (str/blank? diff)
+    (throw (ex-info (str "PR " pr " has an empty diff; if it was just pushed, wait and re-run")
+                    {:kind :empty-diff :pr pr}))))
+
+(defn- old-path
+  "The a/ path from a --- line or the diff --git line. Git appends a tab to paths
+  with spaces and quotes paths with special characters (keeping C escapes); the tab
+  and quotes are removed, escapes are kept."
+  [header]
+  (let [unquote #(if (and (str/starts-with? % "\"") (str/ends-with? % "\"")) (subs % 1 (dec (count %))) %)
+        strip-a #(str/replace-first % #"^a/" "")]
+    (or (some #(when (str/starts-with? % "--- ") (-> (subs % 4) (str/replace #"\t$" "") unquote strip-a)) header)
+        (let [line (first header)]
+          (or (some-> (re-find #"^diff --git (\"a/(?:[^\"\\]|\\.)*\") " line) second unquote strip-a)
+              (second (re-find #"^diff --git a/(.+) b/\1$" line))
+              (subs line (count "diff --git ")))))))
+
+(defn- deleted-file-summary
+  "One line for a file section deleted in full, or nil for any other section."
+  [section]
+  (let [lines (str/split-lines section)
+        [header body] (split-with #(not (str/starts-with? % "+++ ")) lines)]
+    (when (some #(str/starts-with? % "deleted file mode") header)
+      (let [size (if (some #(str/starts-with? % "Binary files ") header)
+                   "binary"
+                   (str (count (filter #(str/starts-with? % "-") (rest body))) " lines"))]
+        (str "deleted: " (old-path header) " (" size ")\n")))))
+
+(defn prepare-diff
+  "Replace each fully deleted file with one summary line, then truncate at
+  max-diff. :chars is the length after summarizing and before truncation."
+  [diff]
+  (let [sections (str/split diff #"(?m)^(?=diff --git )")
+        summaries (map deleted-file-summary sections)
+        text (apply str (map #(or %2 %1) sections summaries))]
+    {:text (subs text 0 (min (count text) max-diff))
+     :chars (count text)
+     :deleted-files (count (remove nil? summaries))
+     :truncated? (> (count text) max-diff)}))
+
+(defn prompt [pr {:keys [text truncated?]} focus]
   (str "Review this pull request for correctness bugs, regressions and missing tests. "
        "Report only issues you can point to in the code; read surrounding files when the diff is not enough. "
        "Do not modify anything.\n\n"
@@ -62,8 +107,8 @@
        "Title: " (get pr "title") "\n"
        "Branch: " (get pr "headRefName") " -> " (get pr "baseRefName") "\n\n"
        "Description:\n" (get pr "body") "\n\n"
-       "Diff" (when (> (count diff) max-diff) " (truncated)") ":\n"
-       (subs diff 0 (min (count diff) max-diff))))
+       "Diff" (when truncated? " (truncated)") ":\n"
+       text))
 
 (defn -main [{:keys [pr repo provider focus model]}]
   (let [cwd (System/getProperty "user.dir")
@@ -71,6 +116,8 @@
     (check-provider! provider)
     (let [view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))
+          _ (check-diff! pr diff)
+          diff (prepare-diff diff)
           checks (gh/pr-checks pr ghopts)
           result (agent/run! (cond-> {:provider provider :cwd cwd
                                       :prompt (prompt view diff focus)
@@ -79,6 +126,7 @@
                                       :provider-options (provider-options provider)}
                                model (assoc :model model)))]
       (cond-> {:pr pr :title (get view "title") :checks (select-keys checks [:state :counts])
+               :diff (dissoc diff :text)
                :status (:status result) :provider provider
                :usage (:usage result) :cost-usd (:cost-usd result)}
         (contains? result :data) (assoc :review (:data result))
