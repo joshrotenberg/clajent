@@ -4,7 +4,8 @@
   Run from a clean checkout of the repository. The recipe:
 
   1. Reads the issue and its comments with gh. Comments follow the body in the
-     prompt, oldest first, capped at 50,000 characters keeping the newest.
+     prompt, oldest first, keeping the newest 50,000 characters of comments. A
+     newest comment over that alone keeps its end and is marked as cut.
   2. Creates and switches to a branch (default issue-NUMBER-title-slug) from the
      current HEAD. It refuses to start on a dirty worktree.
   3. Runs one turn in the checkout that may edit files and run commands. Claude
@@ -53,12 +54,24 @@
     (if (str/blank? s) "work" s)))
 
 (def max-comments
-  "Character cap on the Comments: section; the newest comments are kept."
+  "Character cap on the comments kept in the Comments: section, newest first. The
+  section's header line and omitted-count line are not counted."
   50000)
 
+(defn- comment-header [c]
+  (str "--- " (or (get-in c ["author" "login"]) "unknown") " at " (get c "createdAt") "\n"))
+
 (defn- format-comment [c]
-  (str "--- " (or (get-in c ["author" "login"]) "unknown") " at " (get c "createdAt") "\n"
-       (get c "body")))
+  (str (comment-header c) (get c "body")))
+
+(defn- cut-comment
+  "The newest comment when it alone is over limit: its header, a marker, and the
+  end of its body, which is where the latest instruction usually is."
+  [c limit]
+  (let [head (str (comment-header c) "[beginning of this comment omitted]\n")
+        body (str (get c "body"))
+        n (max 0 (- limit (count head)))]
+    (str head (subs body (max 0 (- (count body) n))))))
 
 (defn comments-section
   "Format issue comments oldest first, keeping the newest that fit in limit
@@ -72,7 +85,7 @@
                          (let [text (format-comment c)
                                size (+ size (count text) 2)]
                            (cond (<= size limit) (recur (conj kept text) size more)
-                                 (empty? kept) [(list (subs text 0 (min limit (count text)))) true]
+                                 (empty? kept) [(list (cut-comment c limit)) true]
                                  :else [kept false]))))
          omitted (- (count all) (count kept))]
      {:count (count all)
