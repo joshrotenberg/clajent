@@ -4,6 +4,9 @@
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
+            [clajent.core]
+            [clajent.gh]
+            [clajent.git]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -281,6 +284,79 @@
     (is (= "feat-add-a-cj-project-skill-that-lists" (slug "feat: add a cj project skill that lists bb tasks as EDN")))
     (is (= (apply str (repeat 40 "a")) (slug (apply str (repeat 50 "a")))))
     (is (not (str/ends-with? (slug (apply str (repeat 10 "abcd "))) "-")))))
+
+(deftest work-issue-prompt-comments
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [prompt (ns-resolve 'cj.recipes.work-issue 'prompt)
+        section (ns-resolve 'cj.recipes.work-issue 'comments-section)
+        issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
+        comment (fn [login at body] {"author" {"login" login} "createdAt" at "body" body})]
+    (testing "no comments leaves the body last"
+      (doseq [cs [nil []]]
+        (let [p (prompt (assoc issue "comments" cs))]
+          (is (str/ends-with? p "Issue #7: Fix it\n\nDo the thing."))
+          (is (not (str/includes? p "Comments")))
+          (is (= {:count 0 :truncated? false :text nil} (section cs))))))
+    (testing "several comments appear oldest first with author and date"
+      (let [cs [(comment "bob" "2026-02-02T00:00:00Z" "Also update docs.")
+                (comment "ann" "2026-01-01T00:00:00Z" "Only the CLI part.")]
+            p (prompt (assoc issue "comments" cs))
+            ann (str/index-of p "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part.")
+            bob (str/index-of p "--- bob at 2026-02-02T00:00:00Z\nAlso update docs.")]
+        (is (str/includes? p "Do the thing.\n\nComments ("))
+        (is (str/includes? p "later comments can change or narrow the issue body"))
+        (is (and ann bob (< ann bob)))
+        (is (= {:count 2 :truncated? false} (select-keys (section cs) [:count :truncated?])))))
+    (testing "the cap keeps the newest comments"
+      (let [cs (mapv #(comment "u" (format "2026-01-%02dT00:00:00Z" %) (str "body-" % (apply str (repeat 40 "x"))))
+                     (range 1 11))
+            {:keys [text count truncated?]} (section cs 250)]
+        (is (= 10 count))
+        (is truncated?)
+        (is (= ["8" "9" "10"] (mapv second (re-seq #"body-(\d+)" text))))
+        (is (str/includes? text "[7 older comments omitted]"))
+        (is (= 50000 @(ns-resolve 'cj.recipes.work-issue 'max-comments)))))
+    (testing "a single comment over the cap keeps its end and says so"
+      (let [{:keys [text count truncated?]}
+            (section [(comment "u" "2026-01-01T00:00:00Z" (str "START" (apply str (repeat 500 "y")) "END"))] 100)]
+        (is (= 1 count))
+        (is truncated?)
+        (is (str/includes? text "--- u at"))
+        (is (str/includes? text "[beginning of this comment omitted]"))
+        (is (str/ends-with? text "END"))
+        (is (not (str/includes? text "START")))
+        (is (< (clojure.core/count text) 300))))))
+
+(deftest work-issue-main-reads-comments
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (let [g #(apply clajent.git/git dir "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                      "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
+            seen (atom {})
+            main (ns-resolve 'cj.recipes.work-issue '-main)
+            user-dir (System/getProperty "user.dir")]
+        (g "init" "-q" "--initial-branch=main")
+        (write! dir "a.txt" "a")
+        (g "add" "a.txt")
+        (g "commit" "-q" "-m" "init")
+        (try
+          (System/setProperty "user.dir" dir)
+          (let [result (with-redefs [clajent.gh/issue-view
+                                     (fn [n opts]
+                                       (swap! seen assoc :fields (:fields opts))
+                                       {"number" n "title" "Fix it" "body" "Body."
+                                        "comments" [{"author" {"login" "ann"} "createdAt" "2026-01-01T00:00:00Z"
+                                                     "body" "Only the CLI part."}]})
+                                     clajent.core/run!
+                                     (fn [request] (swap! seen assoc :prompt (:prompt request))
+                                       {:status :completed :text "done"})]
+                         (main {:issue 7 :provider :claude}))]
+            (is (some #{"comments"} (:fields @seen)))
+            (is (str/includes? (:prompt @seen) "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part."))
+            (is (= {:count 1 :truncated? false} (:comments result)))
+            (is (= "issue-7-fix-it" (:branch result))))
+          (finally (System/setProperty "user.dir" user-dir)))))))
 
 (deftest review-pr-diff-preparation
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
