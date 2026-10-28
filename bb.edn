@@ -1,4 +1,5 @@
 {:min-bb-version "1.13.225"
+ :bbin/bin {cj {:main-opts ["-m" "clajent.cli"]}}
  :paths ["src" "examples" "test"]
  :tasks
  {test:live:common:controls {:doc "Opt-in public native interrupt: select exactly one provider, two starts/one interrupt."

@@ -1,0 +1,15 @@
+{
+  "name": "cj",
+  "version": "0.1.0",
+  "description": "Run clajent skills and Clojure over git, GitHub and agent runs through the cj CLI.",
+  "author": {"name": "Josh Rotenberg"},
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "cj",
+    "shortDescription": "clajent skills and Clojure over git, GitHub and agents",
+    "longDescription": "List and run clajent skills, read their guidance, and evaluate Clojure over git, GitHub and Claude or Codex runs through the locally installed cj CLI.",
+    "developerName": "Josh Rotenberg",
+    "category": "Developer Tools",
+    "defaultPrompt": "Use cj to list skills and run the one that fits this task."
+  }
+}
