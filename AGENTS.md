@@ -1,7 +1,8 @@
 # Working on Clajent
 
-Main contains the portable Clojure/Babashka library. Application work is parked
-on `apps-paused`; do not reintroduce apps or their dependencies through older PR
+Main contains the portable Clojure/Babashka library and the `cj` CLI
+(`src/clajent/cli*`, `skills/`, `plugin/`). Application work is parked on
+`apps-paused`; do not reintroduce apps or their dependencies through older PR
 branches. See `docs/PARKED-APPS.md` and `docs/PRODUCT.md`.
 
 Use an owned branch/checkout and inspect status before changes. The clean

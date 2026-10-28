@@ -19,6 +19,46 @@ The current checkpoint and upcoming work are in [docs/WORK-LOG.md](docs/WORK-LOG
 The toolkit boundary, extracted Babagent APIs and remaining extraction work are in
 [docs/AGENT-TOOLS.md](docs/AGENT-TOOLS.md).
 
+## cj
+
+`cj` is the command-line entry point. It needs Babashka; `bbin` installs it from
+this repository.
+
+```sh
+brew install borkdude/brew/babashka babashka/brew/bbin
+bbin install io.github.joshrotenberg/clajent --as cj
+cj init        # register the cj plugin with Claude Code and Codex
+cj doctor      # check tools on PATH and plugin state
+```
+
+From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
+
+| Command | Does |
+|---|---|
+| `cj skills [--all] [NAME]` | List skills as EDN, or print one skill's SKILL.md |
+| `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
+| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs |
+| `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased |
+| `cj doctor` | Check tools on PATH and plugin state |
+| `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
+
+A skill is guidance for an agent: a `SKILL.md` with frontmatter `name` and
+`description`. A recipe is something to run: a `main.clj` whose namespace defines
+`-main`. Both live in an entry directory that can hold either or both, read from
+`skills/` in this repository, `~/.config/cj/skills/`, and `.cj/skills/` in the
+current directory. A later layer wins (project, then user, then built-in), for
+skills and recipes separately; when a name's active SKILL.md and main.clj come
+from different directories, listings mark `:mismatch? true`. `cj run --all` and
+`cj skills --all` list every layer's entries with their paths and what shadows
+them. Built-ins:
+
+- `cj` (skill): the full guide, including how to write a recipe
+- `review-pr` (skill and recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
+- `work-issue` (skill and recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
+
+The plugin carries one skill that points agents at `cj skills` and `cj run`, so
+new entries appear without reinstalling it. Re-run `cj init` after updating clajent.
+
 ## Git and GitHub as data
 
 These library namespaces need no BBA command, task context or configuration layer.

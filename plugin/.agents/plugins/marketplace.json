@@ -1,0 +1,12 @@
+{
+  "name": "cj-local",
+  "interface": {"displayName": "cj local"},
+  "plugins": [
+    {
+      "name": "cj",
+      "category": "Developer Tools",
+      "policy": {"authentication": "ON_INSTALL", "installation": "AVAILABLE"},
+      "source": {"source": "local", "path": "./cj"}
+    }
+  ]
+}

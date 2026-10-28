@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Run cj from this checkout, from any directory.
+root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+exec bb --config "$root/bb.edn" -m clajent.cli "$@"
