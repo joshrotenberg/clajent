@@ -282,6 +282,45 @@
     (is (= (apply str (repeat 40 "a")) (slug (apply str (repeat 50 "a")))))
     (is (not (str/ends-with? (slug (apply str (repeat 10 "abcd "))) "-")))))
 
+(deftest work-issue-prompt-comments
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [prompt (ns-resolve 'cj.recipes.work-issue 'prompt)
+        section (ns-resolve 'cj.recipes.work-issue 'comments-section)
+        issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
+        comment (fn [login at body] {"author" {"login" login} "createdAt" at "body" body})]
+    (testing "no comments leaves the body last"
+      (doseq [cs [nil []]]
+        (let [p (prompt (assoc issue "comments" cs))]
+          (is (str/ends-with? p "Issue #7: Fix it\n\nDo the thing."))
+          (is (not (str/includes? p "Comments")))
+          (is (= {:count 0 :truncated? false :text nil} (section cs))))))
+    (testing "several comments appear oldest first with author and date"
+      (let [cs [(comment "bob" "2026-02-02T00:00:00Z" "Also update docs.")
+                (comment "ann" "2026-01-01T00:00:00Z" "Only the CLI part.")]
+            p (prompt (assoc issue "comments" cs))
+            ann (str/index-of p "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part.")
+            bob (str/index-of p "--- bob at 2026-02-02T00:00:00Z\nAlso update docs.")]
+        (is (str/includes? p "Do the thing.\n\nComments ("))
+        (is (str/includes? p "later comments can change or narrow the issue body"))
+        (is (and ann bob (< ann bob)))
+        (is (= {:count 2 :truncated? false} (select-keys (section cs) [:count :truncated?])))))
+    (testing "the cap keeps the newest comments"
+      (let [cs (mapv #(comment "u" (format "2026-01-%02dT00:00:00Z" %) (str "body-" % (apply str (repeat 40 "x"))))
+                     (range 1 11))
+            {:keys [text count truncated?]} (section cs 250)]
+        (is (= 10 count))
+        (is truncated?)
+        (is (str/includes? text "body-10"))
+        (is (not (str/includes? text "body-1x")))
+        (is (re-find #"\[\d+ older comments omitted\]" text))
+        (is (= 50000 @(ns-resolve 'cj.recipes.work-issue 'max-comments)))))
+    (testing "a single comment over the cap is cut"
+      (let [{:keys [text count truncated?]} (section [(comment "u" "2026-01-01T00:00:00Z" (apply str (repeat 500 "y")))] 100)]
+        (is (= 1 count))
+        (is truncated?)
+        (is (str/includes? text "--- u at"))
+        (is (< (clojure.core/count text) 300))))))
+
 (deftest review-pr-diff-preparation
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
   (let [check-diff! (ns-resolve 'cj.recipes.review-pr 'check-diff!)

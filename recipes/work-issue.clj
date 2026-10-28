@@ -3,7 +3,8 @@
 
   Run from a clean checkout of the repository. The recipe:
 
-  1. Reads the issue with gh.
+  1. Reads the issue and its comments with gh. Comments follow the body in the
+     prompt, oldest first, capped at 50,000 characters keeping the newest.
   2. Creates and switches to a branch (default issue-NUMBER-title-slug) from the
      current HEAD. It refuses to start on a dirty worktree.
   3. Runs one turn in the checkout that may edit files and run commands. Claude
@@ -12,6 +13,7 @@
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"
+      :comments {:count 2 :truncated? false}
       :status :completed             ; provider status, not acceptance
       :summary \"provider's final message\"
       :changes {...}                 ; clajent.git/status of the worktree
@@ -50,13 +52,46 @@
         s (if (and (empty? kept) (seq words)) (subs (first words) 0 (min 40 (count (first words)))) kept)]
     (if (str/blank? s) "work" s)))
 
+(def max-comments
+  "Character cap on the Comments: section; the newest comments are kept."
+  50000)
+
+(defn- format-comment [c]
+  (str "--- " (or (get-in c ["author" "login"]) "unknown") " at " (get c "createdAt") "\n"
+       (get c "body")))
+
+(defn comments-section
+  "Format issue comments oldest first, keeping the newest that fit in limit
+  characters. Returns {:text :count :truncated?}; :text is nil without comments."
+  ([comments] (comments-section comments max-comments))
+  ([comments limit]
+   (let [all (vec (sort-by #(str (get % "createdAt")) comments))
+         [kept cut?] (loop [kept () size 0 [c & more] (rseq all)]
+                       (if-not c
+                         [kept false]
+                         (let [text (format-comment c)
+                               size (+ size (count text) 2)]
+                           (cond (<= size limit) (recur (conj kept text) size more)
+                                 (empty? kept) [(list (subs text 0 (min limit (count text)))) true]
+                                 :else [kept false]))))
+         omitted (- (count all) (count kept))]
+     {:count (count all)
+      :truncated? (or cut? (pos? omitted))
+      :text (when (seq all)
+              (str "Comments (oldest first; later comments can change or narrow the issue body, "
+                   "and the most recent instruction wins):\n\n"
+                   (when (pos? omitted) (str "[" omitted " older comments omitted]\n\n"))
+                   (str/join "\n\n" kept)))})))
+
 (defn prompt [issue]
-  (str "Resolve this GitHub issue in the current repository. Read the code first, make the "
-       "smallest complete change, add or update tests, and run the project's checks. "
-       "Do not commit, push, or open a pull request. End with a short summary of what "
-       "changed and the result of the checks.\n\n"
-       "Issue #" (get issue "number") ": " (get issue "title") "\n\n"
-       (get issue "body")))
+  (let [{:keys [text]} (comments-section (get issue "comments"))]
+    (str "Resolve this GitHub issue in the current repository. Read the code first, make the "
+         "smallest complete change, add or update tests, and run the project's checks. "
+         "Do not commit, push, or open a pull request. End with a short summary of what "
+         "changed and the result of the checks.\n\n"
+         "Issue #" (get issue "number") ": " (get issue "title") "\n\n"
+         (get issue "body")
+         (when text (str "\n\n" text)))))
 
 (defn -main [{:keys [issue repo provider branch model]}]
   (let [cwd (System/getProperty "user.dir")]
@@ -64,7 +99,9 @@
       (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider})))
     (when-not (str/blank? (git/git cwd "status" "--porcelain"))
       (throw (ex-info "Worktree has uncommitted changes" {:kind :dirty-worktree :cwd cwd})))
-    (let [view (gh/issue-view issue (cond-> {:cwd cwd} repo (assoc :repo repo)))
+    (let [view (gh/issue-view issue (cond-> {:cwd cwd :fields (conj gh/issue-view-fields "comments")}
+                                      repo (assoc :repo repo)))
+          comments (select-keys (comments-section (get view "comments")) [:count :truncated?])
           branch (or branch (str "issue-" issue "-" (slug (get view "title"))))
           base (str/trim (git/git cwd "rev-parse" "HEAD"))
           _ (git/git cwd "switch" "-c" branch)
@@ -75,6 +112,7 @@
       (when (= :completed (:status result))
         (git/git cwd "add" "--intent-to-add" "."))
       (cond-> {:issue issue :title (get view "title") :branch branch :base base
+               :comments comments
                :status (:status result) :provider provider :summary (:text result)
                :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
                :usage (:usage result) :cost-usd (:cost-usd result)}
