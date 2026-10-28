@@ -6,15 +6,18 @@ results, context and namespace skills should compose through ordinary functions,
 data and language control flow. Keep provider-native identity and permissions
 visible and make storage, effects and lifecycle ownership explicit.
 
-Main focuses on the library. Application frontends and application defaults are
+Main focuses on the library plus `cj`, a thin command-line entry point over it.
+`cj` installs with `bbin`, registers a Claude Code and Codex plugin with `cj init`,
+and runs skills: directories holding a SKILL.md and an optional `main.clj`, found
+in built-in, user and project layers. Skills are both the agent-facing docs and
+the runnable recipes. Application frontends and application defaults remain
 parked on `apps-paused`; [PARKED-APPS.md](PARKED-APPS.md) records preserved work.
-This keeps the prior dashboard experiments available without requiring a frontend
-or daemon to use the toolkit. Babagent remains a separate consumer; ciurma and
-the Fennel exploration remain independent.
+`cj` replaces Babagent's `bba` as the entry point; ciurma and the Fennel
+exploration remain independent.
 
 Extract reusable tools and their behavior tests from Babagent, starting with Git
-and GitHub data APIs. Keep BBA commands, configuration layers and task dispatch
-in Babagent. Preserve Babashka compatibility alongside JVM Clojure, with explicit
+and GitHub data APIs. Skill layers and dispatch live in `cj`; Babagent's own
+commands are not carried over unless a skill needs them. Preserve Babashka compatibility alongside JVM Clojure, with explicit
 execution inputs rather than inherited BBA state. See [AGENT-TOOLS.md](AGENT-TOOLS.md)
 for the implemented slice and remaining extraction work. Clajent owns reusable
 task execution and scheduling, with explicit execution/storage context.
@@ -33,3 +36,7 @@ Historical results are evidence, not current process liveness or interpreter
 recovery. A saved journal does not imply restart restoration. Add recovery,
 persistent services, frontend attach/detach and broader orchestration only through
 their own verified contracts after the underlying library pieces are useful.
+
+Output and configuration are EDN. JSON appears only where a host or tool
+defines it: provider streams, `gh --json`, JSON Schema for structured output,
+and plugin manifests.

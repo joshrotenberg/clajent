@@ -19,6 +19,41 @@ The current checkpoint and upcoming work are in [docs/WORK-LOG.md](docs/WORK-LOG
 The toolkit boundary, extracted Babagent APIs and remaining extraction work are in
 [docs/AGENT-TOOLS.md](docs/AGENT-TOOLS.md).
 
+## cj
+
+`cj` is the command-line entry point. It needs Babashka; `bbin` installs it from
+this repository.
+
+```sh
+brew install borkdude/brew/babashka babashka/brew/bbin
+bbin install io.github.joshrotenberg/clajent --as cj
+cj init        # register the cj plugin with Claude Code and Codex
+cj doctor      # check tools on PATH and plugin state
+```
+
+From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
+
+| Command | Does |
+|---|---|
+| `cj skills` | List skills as EDN |
+| `cj skills show NAME` | Print a skill's SKILL.md |
+| `cj NAME ARGS...` | Run a skill's `main.clj` and print its result as EDN |
+| `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased |
+| `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
+
+A skill is a directory with a `SKILL.md` (frontmatter `name` and `description`,
+then guidance) and an optional `main.clj` whose namespace defines `-main`. Skills
+are read from `skills/` in this repository, `~/.config/cj/skills/`, and
+`.cj/skills/` in the current directory; a later layer replaces a skill with the
+same name. Built-in skills:
+
+- `cj`: the full guide, including how to write a skill
+- `review-pr NUMBER`: one read-only review turn; prints findings as EDN, posts nothing
+- `work-issue NUMBER`: one implementation turn on a new local branch; commits nothing
+
+The plugin carries one skill that points agents at `cj skills`, so new skills
+appear without reinstalling it. Re-run `cj init` after updating clajent.
+
 ## Git and GitHub as data
 
 These library namespaces need no BBA command, task context or configuration layer.
