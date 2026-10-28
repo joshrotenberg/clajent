@@ -10,14 +10,17 @@
   "cj: Clojure agent toolkit
 
 Usage:
-  cj init [--dry-run] [--host claude|codex] [--dir DIR]
-  cj doctor
-  cj skills                 list skills (built-in, ~/.config/cj/skills, .cj/skills)
-  cj skills show NAME       print a skill's SKILL.md
+  cj skills [--all] [NAME]  list skills, or print one skill's SKILL.md
+  cj run [--all]            list recipes
+  cj run NAME [ARGS...]     run a recipe (a main.clj); --help prints its docs
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
-  cj NAME [ARGS...]         run a skill that has a main.clj
+  cj doctor                 check tools on PATH and plugin state
+  cj init [--dry-run] [--host claude|codex] [--dir DIR]
 
-Agents: start with `cj skills show cj`.")
+Skills and recipes live in skills/ (built-in), ~/.config/cj/skills (user) and
+.cj/skills (project). Project beats user beats built-in for the same name;
+--all lists every layer's entries with their paths, shadowed ones included.
+Agents: start with `cj skills cj`.")
 
 (defn- cwd [] (System/getProperty "user.dir"))
 
@@ -59,22 +62,43 @@ Agents: start with `cj skills show cj`.")
         (let [form (read {:eof ::eof} r)]
           (if (= ::eof form) value (recur (eval form))))))))
 
+(defn- listing [entries]
+  (mapv #(select-keys % [:name :description :layer :skill? :recipe?]) entries))
+
+(defn- all-listing [entries]
+  (mapv #(select-keys % [:name :layer :active? :shadowed-by :skill? :recipe? :path]) entries))
+
+(defn- unknown! [kind entry-name]
+  (throw (ex-info (str "No " (name kind) " named " (pr-str entry-name))
+                  {:kind :not-found :hint (if (= kind :skill) "cj skills" "cj run")})))
+
 (defn dispatch [[command & args]]
-  (case command
-    (nil "help" "-h" "--help") (println usage)
-    "init" (out! (init/init! (parse-init-args args)))
-    "doctor" (out! (init/doctor (cwd)))
-    "skills" (if (= "show" (first args))
-               (if-let [s (skills/find-skill (cwd) (second args))]
-                 (print (skills/doc-text s))
-                 (throw (ex-info (str "No skill named " (pr-str (second args))) {:kind :unknown-skill :hint "cj skills"})))
-               (out! (skills/discover (cwd))))
-    "eval" (out! (eval-forms (str/join " " args)))
-    (if-let [s (skills/find-skill (cwd) command)]
-      (if (:runnable? s)
-        (out! (skills/run-skill s args))
-        (print (skills/doc-text s)))
-      (throw (ex-info (str "Unknown command or skill: " command) {:kind :unknown-skill :hint "cj skills"})))))
+  (let [entries #(skills/discover (cwd))
+        everything #(skills/discover-all (cwd))]
+    (case command
+      (nil "help" "-h" "--help") (println usage)
+      "init" (out! (init/init! (parse-init-args args)))
+      "doctor" (out! (init/doctor (cwd)))
+      ("skills" "skill") (let [found (skills/skills (entries))]
+                           (if (= ["--all"] args)
+                             (out! (all-listing (skills/skills (everything))))
+                           (if-let [n (first args)]
+                             (print (skills/doc-text (or (skills/find-entry found n) (unknown! :skill n))))
+                             (out! (listing found)))))
+      "run" (let [found (skills/recipes (entries))]
+              (if (= ["--all"] args)
+                (out! (all-listing (skills/recipes (everything))))
+              (if-let [n (first args)]
+                (let [recipe (or (skills/find-entry found n) (unknown! :recipe n))]
+                  (if (#{["--help"] ["-h"]} (vec (rest args)))
+                    (println (skills/recipe-help recipe))
+                    (out! (skills/run-recipe recipe (rest args)))))
+                (out! (listing found)))))
+      "eval" (out! (eval-forms (str/join " " args)))
+      (throw (ex-info (str "Unknown command: " command)
+                      (cond-> {:kind :unknown-command :hint "cj help"}
+                        (skills/find-entry (skills/recipes (entries)) command)
+                        (assoc :hint (str "cj run " command))))))))
 
 (defn -main [& args]
   (try

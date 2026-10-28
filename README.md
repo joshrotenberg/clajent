@@ -35,24 +35,27 @@ From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
 
 | Command | Does |
 |---|---|
-| `cj skills` | List skills as EDN |
-| `cj skills show NAME` | Print a skill's SKILL.md |
-| `cj NAME ARGS...` | Run a skill's `main.clj` and print its result as EDN |
+| `cj skills [--all] [NAME]` | List skills as EDN, or print one skill's SKILL.md |
+| `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
+| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs |
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased |
+| `cj doctor` | Check tools on PATH and plugin state |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
-A skill is a directory with a `SKILL.md` (frontmatter `name` and `description`,
-then guidance) and an optional `main.clj` whose namespace defines `-main`. Skills
-are read from `skills/` in this repository, `~/.config/cj/skills/`, and
-`.cj/skills/` in the current directory; a later layer replaces a skill with the
-same name. Built-in skills:
+A skill is guidance for an agent: a `SKILL.md` with frontmatter `name` and
+`description`. A recipe is something to run: a `main.clj` whose namespace defines
+`-main`. Both live in an entry directory that can hold either or both, read from
+`skills/` in this repository, `~/.config/cj/skills/`, and `.cj/skills/` in the
+current directory. A later layer replaces the whole entry with the same name
+(project, then user, then built-in), and `cj run --all` or `cj skills --all` lists
+every layer's entries with their paths and what shadows them. Built-ins:
 
-- `cj`: the full guide, including how to write a skill
-- `review-pr NUMBER`: one read-only review turn; prints findings as EDN, posts nothing
-- `work-issue NUMBER`: one implementation turn on a new local branch; commits nothing
+- `cj` (skill): the full guide, including how to write a recipe
+- `review-pr` (skill and recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
+- `work-issue` (skill and recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
 
-The plugin carries one skill that points agents at `cj skills`, so new skills
-appear without reinstalling it. Re-run `cj init` after updating clajent.
+The plugin carries one skill that points agents at `cj skills` and `cj run`, so
+new entries appear without reinstalling it. Re-run `cj init` after updating clajent.
 
 ## Git and GitHub as data
 

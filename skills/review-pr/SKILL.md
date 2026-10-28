@@ -6,7 +6,7 @@ description: Review one GitHub pull request with Claude or Codex and print findi
 # review-pr
 
 ```sh
-cj review-pr NUMBER [--provider claude|codex] [--repo OWNER/REPO] [--focus TEXT] [--model MODEL]
+cj run review-pr NUMBER [--provider claude|codex] [--repo OWNER/REPO] [--focus TEXT] [--model MODEL]
 ```
 
 Run from a checkout of the repository. The skill:

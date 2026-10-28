@@ -1,4 +1,4 @@
-(ns cj.skills.work-issue
+(ns cj.recipes.work-issue
   "Work one issue on a new branch with one provider turn; return the changes as data."
   (:require [clajent.core :as agent]
             [clajent.gh :as gh]
@@ -45,7 +45,7 @@
 (defn -main [& args]
   (let [{:keys [issue repo provider branch model]} (parse-args args)
         cwd (System/getProperty "user.dir")]
-    (when-not issue (throw (ex-info "Usage: cj work-issue NUMBER [--provider claude|codex]" {:kind :invalid-input})))
+    (when-not issue (throw (ex-info "Usage: cj run work-issue NUMBER [--provider claude|codex]" {:kind :invalid-input})))
     (when-not (provider-options provider)
       (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider})))
     (when-not (str/blank? (git/git cwd "status" "--porcelain"))

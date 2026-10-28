@@ -1,57 +1,69 @@
 ---
 name: cj
-description: The cj guide. Commands, skill layers, output conventions, and how to write a new skill.
+description: The cj guide. Commands, skills and recipes, layers, output conventions, and how to write a recipe.
 ---
 
 # cj
 
 `cj` is the command-line entry point for the clajent library. It runs on
-Babashka and prints EDN.
-
-## Commands
+Babashka and pr## Commands
 
 | Command | Does |
 |---|---|
-| `cj skills` | List skills as EDN: `:name`, `:description`, `:layer`, `:runnable?`, `:path` |
-| `cj skills show NAME` | Print a skill's SKILL.md |
-| `cj NAME ARGS...` | Run a skill's `main.clj`; a skill without one prints its SKILL.md |
+| `cj skills` | List skills as EDN: `:name`, `:description`, `:layer`, `:skill?`, `:recipe?` |
+| `cj skills NAME` | Print a skill's SKILL.md (`cj skill NAME` also works) |
+| `cj run` | List recipes, in the same shape |
+| `cj skills --all`, `cj run --all` | Every entry in every layer with `:path`, `:active?`, and `:shadowed-by` for hidden ones |
+| `cj run NAME ARGS...` | Run a recipe and print its return value as EDN |
+| `cj run NAME --help` | Print a recipe's ns docstring and SKILL.md |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
-| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills |
+| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes |
 | `cj init [--dry-run] [--host claude\|codex]` | Install or refresh the Claude Code and Codex plugin |
 
-## Skills
+## Skills and recipes
 
-A skill is a directory:
+A **skill** is guidance for an agent: a `SKILL.md` with frontmatter `name` and
+`description`, in the same format Claude Code and Codex read. A **recipe** is
+something to run: a `main.clj` whose `ns` defines `-main`. Both live in an entry
+directory, which can hold either or both:
 
 ```
 NAME/
-  SKILL.md   # frontmatter with name and description, then the guidance
-  main.clj   # optional: (ns some.name ...) with a -main
+  SKILL.md   # makes NAME a skill
+  main.clj   # makes NAME a recipe
 ```
 
-Skills are read from three layers. A later layer replaces a skill of the same name:
+A recipe without a SKILL.md takes its description from the first line of its
+ns docstring. Entries are read from three layers. A later layer replaces the
+whole entry of the same name, so a project `review-pr` beats a user one, which
+beats the built-in. `--all` shows what is shadowed:
 
 1. built-in: `skills/` in the clajent installation
 2. user: `~/.config/cj/skills/` (or `$XDG_CONFIG_HOME/cj/skills/`)
 3. project: `.cj/skills/` in the current directory
 
-The names `init`, `doctor`, `skills`, `eval` and `help` are reserved.
-
-`-main` receives the command-line arguments as strings and returns data. `cj`
-prints the return value as EDN; return nil to print nothing. Throw `ex-info`
-with a message to fail with exit status 1. The process's working directory is
+`-main` receives the arguments after the recipe name as strings and returns
+data. `cj` prints the return value as EDN; return nil to print nothing. Throw
+`ex-info` with a message to fail with exit status 1. The working directory is
 the directory `cj` was run from.
 
-A minimal project skill:
+A minimal project recipe:
 
 ```clojure
 ;; .cj/skills/open-prs/main.clj
-(ns my.skills.open-prs
+(ns my.recipes.open-prs
+  "Open PRs in this repository as number and title."
   (:require [clajent.gh :as gh]))
 
 (defn -main [& _]
   (mapv #(select-keys % ["number" "title"])
         (gh/pr-list {:cwd (System/getProperty "user.dir")})))
+```
+
+`cj run open-prs` then prints the vector. Add a SKILL.md beside it when an
+agent needs to know when and how to use it.
+
+)})))
 ```
 
 ## eval
@@ -81,5 +93,5 @@ work is correct.
 - Output and configuration are EDN. JSON appears only where a host or tool
   defines it: provider streams, `gh --json` fields, JSON Schema for structured
   output, and plugin manifests.
-- Skills that change things (branches, files) say so in their description.
+- Recipes that change things (branches, files) say so in their description.
   Nothing built in pushes, posts or merges.

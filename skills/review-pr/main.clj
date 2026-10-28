@@ -1,4 +1,4 @@
-(ns cj.skills.review-pr
+(ns cj.recipes.review-pr
   "Review one PR with one read-only provider turn; return findings as data."
   (:require [clajent.core :as agent]
             [clajent.gh :as gh]))
@@ -56,7 +56,7 @@
   (let [{:keys [pr repo provider focus model]} (parse-args args)
         cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))]
-    (when-not pr (throw (ex-info "Usage: cj review-pr NUMBER [--provider claude|codex]" {:kind :invalid-input})))
+    (when-not pr (throw (ex-info "Usage: cj run review-pr NUMBER [--provider claude|codex]" {:kind :invalid-input})))
     (check-provider! provider)
     (let [view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))

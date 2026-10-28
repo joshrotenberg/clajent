@@ -7,10 +7,11 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
-(defn- skill! [root skill-name description main]
-  (write! root (str skill-name "/SKILL.md")
-          (str "---\nname: " skill-name "\ndescription: " description "\n---\n\n# " skill-name "\n"))
-  (when main (write! root (str skill-name "/main.clj") main)))
+(defn- entry! [root entry-name description main]
+  (when description
+    (write! root (str entry-name "/SKILL.md")
+            (str "---\nname: " entry-name "\ndescription: " description "\n---\n\n# " entry-name "\n")))
+  (when main (write! root (str entry-name "/main.clj") main)))
 
 (deftest parses-frontmatter
   (is (= {:name "x" :description "Does a thing: well"}
@@ -20,31 +21,39 @@
 (deftest later-layers-override-earlier-ones
   (with-directory
     (fn [dir]
-      (skill! (str dir "/a") "shared" "from a" nil)
-      (skill! (str dir "/a") "only-a" "a only" nil)
-      (skill! (str dir "/b") "shared" "from b" "(ns t.shared)\n(defn -main [& _] :b)")
-      (skill! (str dir "/b") "eval" "reserved" nil)
-      (.mkdirs (io/file dir "b" "no-doc"))
+      (entry! (str dir "/a") "shared" "from a" nil)
+      (entry! (str dir "/a") "only-a" "a only" nil)
+      (entry! (str dir "/b") "shared" "from b" "(ns t.shared)\n(defn -main [& _] :b)")
+      (entry! (str dir "/b") "eval" "an ordinary name now" nil)
+      (entry! (str dir "/b") "script" nil "(ns t.script \"Prints a thing.\\nMore detail.\")\n(defn -main [& _] 1)")
+      (.mkdirs (io/file dir "b" "empty"))
       (let [found (skills/discover-layers [[:built-in (io/file dir "a")]
                                            [:project (io/file dir "b")]
                                            [:user (io/file dir "missing")]])]
-        (is (= ["only-a" "shared"] (mapv :name found)))
-        (is (= {:description "from b" :layer :project :runnable? true}
-               (select-keys (second found) [:description :layer :runnable?])))))))
+        (is (= ["eval" "only-a" "script" "shared"] (mapv :name found)))
+        (is (= {:description "from b" :layer :project :skill? true :recipe? true}
+               (select-keys (last found) [:description :layer :skill? :recipe?])))
+        (testing "a recipe without SKILL.md takes the first line of its ns docstring"
+          (is (= {:description "Prints a thing." :skill? false :recipe? true}
+                 (select-keys (nth found 2) [:description :skill? :recipe?]))))
+        (is (= ["eval" "only-a" "shared"] (mapv :name (skills/skills found))))
+        (is (= ["script" "shared"] (mapv :name (skills/recipes found))))))))
 
-(deftest runs-a-skill-main
+(deftest runs-a-recipe
   (with-directory
     (fn [dir]
-      (skill! dir "echo" "echo" "(ns t.echo-skill)\n(defn -main [& args] {:args (vec args)})")
-      (skill! dir "bad" "bad" "(def x 1)")
+      (entry! dir "echo" "echo" "(ns t.echo-skill)\n(defn -main [& args] {:args (vec args)})")
+      (entry! dir "bad" "bad" "(def x 1)")
       (let [found (skills/discover-layers [[:project (io/file dir)]])
             by-name (into {} (map (juxt :name identity)) found)]
-        (is (= {:args ["1" "two"]} (skills/run-skill (by-name "echo") ["1" "two"])))
-        (is (= :invalid-skill (:kind (error-data #(skills/run-skill (by-name "bad") [])))))))))
+        (is (= {:args ["1" "two"]} (skills/run-recipe (by-name "echo") ["1" "two"])))
+        (is (= :invalid-recipe (:kind (error-data #(skills/run-recipe (by-name "bad") [])))))
+        (is (str/includes? (skills/recipe-help (by-name "echo")) "cj run echo"))))))
 
-(deftest built-in-skills-are-present
+(deftest built-ins-are-present
   (let [found (skills/discover-layers [[:built-in (io/file (skills/source-root) "skills")]])]
-    (is (= ["cj" "review-pr" "work-issue"] (mapv :name found)))
+    (is (= ["cj" "review-pr" "work-issue"] (mapv :name (skills/skills found))))
+    (is (= ["review-pr" "work-issue"] (mapv :name (skills/recipes found))))
     (is (every? :description found))))
 
 (deftest evaluates-forms-with-aliases
@@ -120,10 +129,16 @@
       (is (= :unmanaged-dir (:kind (error-data #(init/init! {:dir (str dir "/data") :hosts #{}})))))
       (is (.isFile (io/file dir "data/keep.txt"))))))
 
-(deftest dispatch-errors-are-data
-  (is (= :unknown-skill (:kind (error-data #(cli/dispatch ["no-such-skill"])))))
-  (is (= :unknown-skill (:kind (error-data #(cli/dispatch ["skills" "show" "no-such-skill"])))))
-  (is (str/includes? (with-out-str (cli/dispatch ["skills" "show" "cj"])) "# cj"))
+(deftest dispatch
+  (is (= :unknown-command (:kind (error-data #(cli/dispatch ["no-such-command"])))))
+  (is (= "cj run review-pr" (:hint (error-data #(cli/dispatch ["review-pr" "1"])))))
+  (is (= :not-found (:kind (error-data #(cli/dispatch ["skills" "no-such-skill"])))))
+  (is (= :not-found (:kind (error-data #(cli/dispatch ["run" "cj"]))))
+      "a skill without main.clj is not a recipe")
+  (is (str/includes? (with-out-str (cli/dispatch ["skills" "cj"])) "# cj"))
+  (is (str/includes? (with-out-str (cli/dispatch ["skill" "cj"])) "# cj"))
+  (is (str/includes? (with-out-str (cli/dispatch ["run" "review-pr" "--help"])) "cj run review-pr"))
+  (is (str/includes? (with-out-str (cli/dispatch ["run"])) "work-issue"))
   (is (str/includes? (with-out-str (cli/dispatch ["help"])) "Usage:")))
 
 (deftest init-args-are-checked
@@ -144,15 +159,16 @@
 
 (deftest doctor-reports-state
   (let [report (init/doctor (System/getProperty "user.dir"))]
-    (is (= #{:bb-version :source-root :tools :plugin :skills} (set (keys report))))
+    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes} (set (keys report))))
+    (is (some #{"review-pr"} (:recipes report)))
     (is (some #{"review-pr"} (:skills report)))))
 
-(deftest built-in-skill-helpers
+(deftest built-in-recipe-helpers
   (load-file (str (skills/source-root) "/skills/review-pr/main.clj"))
   (load-file (str (skills/source-root) "/skills/work-issue/main.clj"))
-  (let [review-args (ns-resolve 'cj.skills.review-pr 'parse-args)
-        work-args (ns-resolve 'cj.skills.work-issue 'parse-args)
-        slug (ns-resolve 'cj.skills.work-issue 'slug)]
+  (let [review-args (ns-resolve 'cj.recipes.review-pr 'parse-args)
+        work-args (ns-resolve 'cj.recipes.work-issue 'parse-args)
+        slug (ns-resolve 'cj.recipes.work-issue 'slug)]
     (is (= {:provider :codex :pr 42 :focus "tests"} (review-args ["42" "--provider" "codex" "--focus" "tests"])))
     (is (= :invalid-input (:kind (error-data #(review-args ["42" "--provider"])))))
     (is (= {:provider :claude :issue 7 :branch "b"} (work-args ["7" "--branch" "b"])))
@@ -161,3 +177,22 @@
     (is (= "feat-add-a-cj-project-skill-that-lists" (slug "feat: add a cj project skill that lists bb tasks as EDN")))
     (is (= (apply str (repeat 40 "a")) (slug (apply str (repeat 50 "a")))))
     (is (not (str/ends-with? (slug (apply str (repeat 10 "abcd "))) "-")))))
+
+(deftest all-entries-show-shadowing
+  (with-directory
+    (fn [dir]
+      (entry! (str dir "/built-in") "review-pr" "built-in" "(ns t.a)\n(defn -main [& _] :built-in)")
+      (entry! (str dir "/user") "review-pr" "user" "(ns t.b)\n(defn -main [& _] :user)")
+      (entry! (str dir "/project") "review-pr" "project" "(ns t.c)\n(defn -main [& _] :project)")
+      (entry! (str dir "/user") "mine" "user only" nil)
+      (let [layer-dirs [[:built-in (io/file dir "built-in")] [:user (io/file dir "user")]
+                        [:project (io/file dir "project")]]
+            active (skills/discover-layers layer-dirs)
+            all (skills/with-shadowing (skills/all-entries layer-dirs))]
+        (is (= :project (:layer (skills/find-entry active "review-pr"))))
+        (is (= :project (skills/run-recipe (skills/find-entry active "review-pr") [])))
+        (is (= [["mine" :user true nil]
+                ["review-pr" :built-in false :project]
+                ["review-pr" :user false :project]
+                ["review-pr" :project true nil]]
+               (mapv (juxt :name :layer :active? :shadowed-by) all)))))))

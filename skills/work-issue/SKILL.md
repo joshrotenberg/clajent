@@ -6,7 +6,7 @@ description: Work one GitHub issue with Claude or Codex on a new local branch, t
 # work-issue
 
 ```sh
-cj work-issue NUMBER [--provider claude|codex] [--repo OWNER/REPO] [--branch NAME] [--model MODEL]
+cj run work-issue NUMBER [--provider claude|codex] [--repo OWNER/REPO] [--branch NAME] [--model MODEL]
 ```
 
 Run from a clean checkout of the repository. The skill:

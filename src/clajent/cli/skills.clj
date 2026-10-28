@@ -1,11 +1,10 @@
 (ns clajent.cli.skills
-  "Skill discovery for cj. A skill is a directory holding SKILL.md (frontmatter
-  name and description, then guidance) and optionally main.clj (an ns with -main).
-  Layers are searched in order; a later layer replaces an earlier skill of the same name."
+  "Skill and recipe discovery for cj. Each layer directory holds entry directories.
+  An entry with SKILL.md (frontmatter name and description, then guidance) is a
+  skill; one with main.clj (an ns with -main) is a recipe; it can be both. Layers
+  are searched in order; a later layer replaces an earlier entry of the same name."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]))
-
-(def reserved #{"init" "doctor" "skills" "eval" "help"})
 
 (defn source-root
   "The directory holding this library's skills/ and plugin/: CJ_HOME when set,
@@ -43,59 +42,103 @@
            (into {} (map (fn [[_ k v]] [(keyword k) (str/replace v #"^\"|\"$" "")]))))
       {})))
 
-(defn read-skill
-  "Read one skill directory, or nil when it has no SKILL.md."
-  [layer ^java.io.File dir]
-  (let [doc (io/file dir "SKILL.md") main (io/file dir "main.clj")]
-    (when (.isFile doc)
-      (let [front (parse-frontmatter (slurp doc))]
-        {:name (.getName dir)
-         :description (:description front)
-         :layer layer
-         :runnable? (.isFile main)
-         :path (.getCanonicalPath dir)}))))
+(defn- ns-form
+  "The first form of a Clojure file when it is an ns form, else nil. Nothing is evaluated."
+  [file]
+  (try
+    (with-open [r (java.io.PushbackReader. (io/reader file))]
+      (let [form (binding [*read-eval* false] (read {:eof nil :read-cond :allow} r))]
+        (when (and (seq? form) (= 'ns (first form)) (symbol? (second form))) form)))
+    (catch Exception _ nil)))
 
-(defn discover-layers
-  "Return skills from ordered [layer directory] pairs, sorted by name, each layer
-  overriding the last."
+(defn- ns-doc [form]
+  (let [doc (nth form 2 nil)] (when (string? doc) doc)))
+
+(defn- first-line [text]
+  (some-> text str/split-lines first str/trim))
+
+(defn read-entry
+  "Read one entry directory, or nil when it has neither SKILL.md nor main.clj."
+  [layer ^java.io.File dir]
+  (let [doc (io/file dir "SKILL.md") main (io/file dir "main.clj")
+        skill? (.isFile doc) recipe? (.isFile main)]
+    (when (or skill? recipe?)
+      {:name (.getName dir)
+       :description (or (when skill? (:description (parse-frontmatter (slurp doc))))
+                        (when recipe? (first-line (some-> (ns-form main) ns-doc))))
+       :layer layer
+       :skill? skill?
+       :recipe? recipe?
+       :path (.getCanonicalPath dir)})))
+
+(defn all-entries
+  "Every entry in ordered [layer directory] pairs, in layer order, including
+  ones a later layer shadows."
   [layer-dirs]
-  (->> layer-dirs
-       (mapcat (fn [[layer dir]]
+  (vec (mapcat (fn [[layer dir]]
                  (when (and dir (.isDirectory ^java.io.File dir))
                    (->> (.listFiles ^java.io.File dir)
                         (filter #(.isDirectory ^java.io.File %))
-                        (keep #(read-skill layer %))))))
-       (remove #(reserved (:name %)))
+                        (sort-by #(.getName ^java.io.File %))
+                        (keep #(read-entry layer %)))))
+               layer-dirs)))
+
+(defn discover-layers
+  "Active entries from ordered [layer directory] pairs, sorted by name. A later
+  layer replaces an earlier entry of the same name, so project beats user beats built-in."
+  [layer-dirs]
+  (->> (all-entries layer-dirs)
        (reduce #(assoc %1 (:name %2) %2) {})
        vals
        (sort-by :name)
        vec))
 
+(defn with-shadowing
+  "All entries sorted by name then layer, each marked :active? and, when shadowed,
+  :shadowed-by with the winning layer."
+  [entries]
+  (let [winners (reduce #(assoc %1 (:name %2) %2) {} entries)
+        order (into {} (map-indexed (fn [i e] [e i]) entries))]
+    (->> entries
+         (map #(let [w (winners (:name %))]
+                 (if (identical? w %)
+                   (assoc % :active? true)
+                   (assoc % :active? false :shadowed-by (:layer w)))))
+         (sort-by (juxt :name #(order (dissoc % :active? :shadowed-by))))
+         vec)))
+
 (defn discover
-  "Return skills visible from cwd."
+  "Return every active entry visible from cwd."
   [cwd] (discover-layers (layers cwd)))
 
-(defn find-skill [cwd skill-name]
-  (some #(when (= skill-name (:name %)) %) (discover cwd)))
+(defn discover-all
+  "Return every entry visible from cwd, shadowed ones included, with :active?."
+  [cwd] (with-shadowing (all-entries (layers cwd))))
 
-(defn doc-text [skill] (slurp (io/file (:path skill) "SKILL.md")))
+(defn skills "Entries with a SKILL.md." [entries] (filterv :skill? entries))
+(defn recipes "Entries with a main.clj." [entries] (filterv :recipe? entries))
 
-(defn- main-ns
-  "The namespace symbol declared by the first form of main.clj."
-  [file]
-  (with-open [r (java.io.PushbackReader. (io/reader file))]
-    (let [form (read r)]
-      (when (and (seq? form) (= 'ns (first form)) (symbol? (second form)))
-        (second form)))))
+(defn find-entry [entries entry-name]
+  (some #(when (= entry-name (:name %)) %) entries))
 
-(defn run-skill
-  "Load the skill's main.clj and apply its ns's -main to args."
-  [skill args]
-  (let [file (io/file (:path skill) "main.clj")
-        ns-sym (main-ns file)]
+(defn doc-text [entry] (slurp (io/file (:path entry) "SKILL.md")))
+
+(defn recipe-help
+  "Help text for a recipe: its ns docstring, then its SKILL.md when it has one."
+  [entry]
+  (str/join "\n\n" (remove str/blank?
+                            [(str "cj run " (:name entry))
+                             (some-> (ns-form (io/file (:path entry) "main.clj")) ns-doc str/trim)
+                             (when (:skill? entry) (doc-text entry))])))
+
+(defn run-recipe
+  "Load the recipe's main.clj and apply its ns's -main to args."
+  [entry args]
+  (let [file (io/file (:path entry) "main.clj")
+        ns-sym (second (ns-form file))]
     (when-not ns-sym
-      (throw (ex-info "main.clj must start with an ns form" {:kind :invalid-skill :path (str file)})))
+      (throw (ex-info "main.clj must start with an ns form" {:kind :invalid-recipe :path (str file)})))
     (load-file (str file))
     (if-let [main (ns-resolve (the-ns ns-sym) '-main)]
       (apply main args)
-      (throw (ex-info "main.clj defines no -main" {:kind :invalid-skill :path (str file)})))))
+      (throw (ex-info "main.clj defines no -main" {:kind :invalid-recipe :path (str file)})))))

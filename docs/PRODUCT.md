@@ -8,9 +8,9 @@ visible and make storage, effects and lifecycle ownership explicit.
 
 Main focuses on the library plus `cj`, a thin command-line entry point over it.
 `cj` installs with `bbin`, registers a Claude Code and Codex plugin with `cj init`,
-and runs skills: directories holding a SKILL.md and an optional `main.clj`, found
-in built-in, user and project layers. Skills are both the agent-facing docs and
-the runnable recipes. Application frontends and application defaults remain
+and lists skills (SKILL.md guidance for agents) and runs recipes (`main.clj` with
+`-main`, through `cj run`). Both live in entry directories in built-in, user and
+project layers; one directory can hold both. Application frontends and application defaults remain
 parked on `apps-paused`; [PARKED-APPS.md](PARKED-APPS.md) records preserved work.
 `cj` replaces Babagent's `bba` as the entry point; ciurma and the Fennel
 exploration remain independent.
