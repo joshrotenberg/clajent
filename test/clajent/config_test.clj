@@ -2,6 +2,8 @@
   (:require [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
+            [clajent.core]
+            [clajent.gh]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -149,11 +151,71 @@
 (deftest built-in-config
   (let [cfg (config/read-file (io/file (skills/source-root) "cj.edn"))
         attrs #(skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" (str % ".clj"))))]
-    (is (= {:default {:provider :auto}} (:tiers cfg)) "the built-in config names no provider or model")
-    (is (= :strong (get-in cfg [:recipes 'review-pr :tier])))
+    (is (= {:tiers {:default {:provider :auto}}} cfg)
+        "the built-in config names no provider or model, and leaves recipe tiers to :cj/tier")
     (is (= :strong (:cj/tier (attrs "review-pr"))))
     (is (= :default (:cj/tier (attrs "work-issue"))))))
 
 (deftest tier-fragments-keep-only-request-keys
   (is (= {:provider :codex :model "m"}
          (config/tier-fragment {:tiers {:default {:provider :codex :model "m" :budget-usd 3 :note "x"}}} :default))))
+
+(deftest tiers-inherit-provider-and-keep-safe-options
+  (with-directory
+    (fn [dir]
+      (executable! dir "claude")
+      (let [path (str dir)]
+        (testing "a tier without :provider takes :default's"
+          (is (= {:provider :claude :model "x"}
+                 (config/resolve-tier {:tiers {:default {:provider :auto} :strong {:model "x"}}} :strong {} path))))
+        (testing ":auto is resolved before comparing with an override provider"
+          (is (= {:provider :claude :model "m"}
+                 (config/resolve-tier {:tiers {:default {:provider :auto :model "m"}}} nil {:provider :claude} path))))
+        (testing "tiers may set model tuning options"
+          (is (= {:provider :claude :provider-options {:effort "high"}}
+                 (config/resolve-tier {:tiers {:strong {:provider :claude :provider-options {:effort "high"}}}} :strong {} path))))
+        (testing "tiers may not set tools, permissions, settings, MCP, or sandbox options"
+          (doseq [opts [{:settings {}} {:allowed-tools ["Bash"]} {:mcp-config {}} {:permission-mode "bypassPermissions"}]]
+            (let [data (error-data #(config/resolve-tier {:tiers {:strong {:provider :claude :provider-options opts}}} :strong {} path))]
+              (is (= :invalid-config (:kind data)))
+              (is (= (vec (keys opts)) (:keys data)))))
+          (is (= :invalid-config
+                 (:kind (error-data #(config/resolve-tier {:tiers {:strong {:provider :codex :provider-options
+                                                                              {:dangerously-bypass-approvals-and-sandbox true}}}}
+                                                         :strong {} path))))))))))
+
+(deftest explicit-tier-names-are-checked
+  (is (= :strong (config/check-tier-name! {} :strong)))
+  (is (= :cheap (config/check-tier-name! {:tiers {:cheap {:provider :codex}}} :cheap)))
+  (is (nil? (config/check-tier-name! {} nil)))
+  (let [data (error-data #(config/check-tier-name! {:tiers {:cheap {}}} :strnog))]
+    (is (= :invalid-input (:kind data)))
+    (is (= [:cheap :default :fast :strong] (:tiers data)))))
+
+(deftest review-pr-builds-its-request-from-the-tier
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (with-directory
+    (fn [dir]
+      (executable! dir "bin/claude")
+      (write! dir ".cj/cj.edn" "{:tiers {:strong {:provider :claude :model \"big\" :provider-options {:effort \"high\"}}}}")
+      (let [seen (atom nil)
+            main (ns-resolve 'cj.recipes.review-pr '-main)
+            user-dir (System/getProperty "user.dir")]
+        (try
+          (System/setProperty "user.dir" (str dir))
+          (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                        config/path-env (constantly (str dir "/bin"))
+                        clajent.gh/pr-view (fn [_ _] {"title" "T" "headRefName" "h" "baseRefName" "main" "body" ""})
+                        clajent.gh/run (fn [_ _] {:out "diff --git a/x b/x\n+y\n"})
+                        clajent.gh/pr-checks (fn [_ _] {:state :none :counts {}})
+                        clajent.core/run! (fn [request] (reset! seen request) {:status :completed :data {}})]
+            (let [result (main {:pr 1 :tier :strong})
+                  request @seen]
+              (is (= :claude (:provider request)))
+              (is (= "big" (:model request)))
+              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
+                     (:provider-options request))
+                  "tier tuning plus the recipe's own read-only options")
+              (is (= :strong (:tier result)))
+              (is (= :claude (:provider result)))))
+          (finally (System/setProperty "user.dir" user-dir)))))))

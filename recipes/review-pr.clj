@@ -133,7 +133,7 @@
                                      :provider-options (merge (:provider-options fragment) (provider-options provider))}))]
       (cond-> {:pr pr :title (get view "title") :checks (select-keys checks [:state :counts])
                :diff (dissoc diff :text)
-               :status (:status result) :provider provider
+               :status (:status result) :provider provider :tier tier
                :usage (:usage result) :cost-usd (:cost-usd result)}
         (contains? result :data) (assoc :review (:data result))
         (not (contains? result :data)) (assoc :text (:text result))

@@ -71,8 +71,13 @@ fragments, so recipes ask for a tier rather than a provider or model:
 ```
 
 A tier has `:provider` (`:claude`, `:codex`, or `:auto` for the first of those
-on PATH), an optional `:model` and optional `:provider-options`. An unconfigured
-tier falls back to `:default`; the built-in file sets only
+on PATH; a tier without one takes `:default`'s), an optional `:model`, and
+optional `:provider-options` limited to model tuning (`:effort`,
+`:max-thinking-tokens`, `:fallback-model` for Claude; `:reasoning-effort`,
+`:reasoning-summary`, `:verbosity` for Codex). Tiers cannot change tools,
+permissions, sandboxing, settings, or MCP servers; recipes set those. An
+unconfigured `:fast`, `:default`, or `:strong` falls back to `:default`, and
+`--tier` with any other unconfigured name is an error; the built-in file sets only
 `:default {:provider :auto}` and names no models. For a run, `--tier`,
 `--provider` and `--model` win, then `:recipes NAME :tier`, then the tier the
 recipe declares as `:cj/tier`, then `:default`. Recipes call

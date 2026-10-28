@@ -132,7 +132,7 @@
         (git/git cwd "add" "--intent-to-add" "."))
       (cond-> {:issue issue :title (get view "title") :branch branch :base base
                :comments comments
-               :status (:status result) :provider provider :summary (:text result)
+               :status (:status result) :provider provider :tier tier :summary (:text result)
                :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
                :usage (:usage result) :cost-usd (:cost-usd result)}
         (:error result) (assoc :error (:error result))))))

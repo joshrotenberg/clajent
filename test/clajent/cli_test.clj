@@ -255,12 +255,11 @@
       (with-redefs [skills/config-dir (constantly (io/file dir "user/cj"))]
         (let [work (str dir "/work")]
           (is (= {:tiers {:default {:provider :auto} :fast {:provider :codex}}
-                  :recipes {'review-pr {:tier :fast} 'work-issue {:tier :default}}}
+                  :recipes {'review-pr {:tier :fast}}}
                  (cli/config-command work [])))
           (is (= {[:tiers :default :provider] :built-in
                   [:tiers :fast :provider] :user
-                  [:recipes 'review-pr :tier] :project
-                  [:recipes 'work-issue :tier] :built-in}
+                  [:recipes 'review-pr :tier] :project}
                  (into {} (:origin (cli/config-command work ["--origin"])))))
           (is (= {:path (str dir "/user/cj/cj.edn") :exists? true}
                  (get-in (init/doctor work) [:config :layers :user])))

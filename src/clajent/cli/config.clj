@@ -18,6 +18,17 @@
 
 (def providers "Providers :auto tries, in order." [:claude :codex])
 
+(def known-tiers
+  "Tier names recipes may ask for without any config; each falls back to :default."
+  #{:fast :default :strong})
+
+(def tier-option-keys
+  "The :provider-options a tier may set, per provider: model tuning only. Config
+  can come from a project checkout, so tiers cannot change tools, permissions,
+  sandboxing, settings, or MCP servers; recipes set those themselves."
+  {:claude #{:effort :max-thinking-tokens :fallback-model}
+   :codex #{:reasoning-effort :reasoning-summary :verbosity}})
+
 (defn layer-files
   "Ordered [layer file] pairs of cj.edn files for a working directory."
   [cwd]
@@ -84,7 +95,7 @@
             (when (and (.isFile f) (.canExecute f)) (.getCanonicalPath f))))
         (remove str/blank? (str/split (or path "") (re-pattern java.io.File/pathSeparator)))))
 
-(defn- path-env [] (System/getenv "PATH"))
+(defn path-env "The PATH that :auto searches." [] (System/getenv "PATH"))
 
 (defn detect
   "Providers whose CLI is on path, in :auto order."
@@ -105,12 +116,38 @@
 
 (defn tier-fragment
   "The unresolved fragment for a tier name in config: the tier, else :default,
-  else {:provider :auto}. Only :provider, :model and :provider-options are kept,
-  so other keys in a tier never reach the request."
+  else {:provider :auto}. A tier without :provider takes :default's. Only
+  :provider, :model and :provider-options are kept, so other keys in a tier never
+  reach the request."
   [config tier-name]
-  (let [tiers (:tiers config)]
-    (select-keys (or (get tiers (or tier-name :default)) (get tiers :default) {:provider :auto})
+  (let [tiers (:tiers config)
+        default (or (get tiers :default) {:provider :auto})
+        t (or (get tiers (or tier-name :default)) default)]
+    (select-keys (cond-> t (nil? (:provider t)) (assoc :provider (or (:provider default) :auto)))
                  [:provider :model :provider-options])))
+
+(defn check-tier-name!
+  "Throw :invalid-input for an explicit tier name that is neither configured nor
+  one of known-tiers, so a typo in --tier is not silently :default."
+  [config tier-name]
+  (when (and tier-name (not (known-tiers tier-name)) (not (contains? (:tiers config) tier-name)))
+    (throw (ex-info (str "Unknown tier " tier-name)
+                    {:kind :invalid-input :argument :tier
+                     :tiers (vec (sort (into known-tiers (keys (:tiers config)))))
+                     :hint "cj config"})))
+  tier-name)
+
+(defn- check-tier-options!
+  "Throw :invalid-config when a resolved fragment's :provider-options has a key
+  tiers may not set."
+  [fragment tier-name]
+  (let [allowed (get tier-option-keys (:provider fragment) #{})
+        bad (sort (remove allowed (keys (:provider-options fragment))))]
+    (when (seq bad)
+      (throw (ex-info (str "Tier " (or tier-name :default) " sets provider options it may not: "
+                           (str/join ", " bad) "; tiers may set only " (str/join ", " (sort allowed)))
+                      {:kind :invalid-config :tier (or tier-name :default) :keys (vec bad)})))
+    fragment))
 
 (defn resolve-tier
   "The request fragment for a tier name with overrides (:provider, :model,
@@ -118,11 +155,11 @@
   the tier's drops the tier's :model and :provider-options."
   [config tier-name overrides path]
   (let [overrides (into {} (remove (comp nil? val)) (select-keys overrides [:provider :model :provider-options]))
-        base (tier-fragment config tier-name)
+        base (check-tier-options! (resolve-provider (tier-fragment config tier-name) path) tier-name)
         base (if (and (:provider overrides) (not= (:provider overrides) (:provider base)))
                {}
                base)]
-    (resolve-provider (merge base overrides) path)))
+    (merge base overrides)))
 
 (defn tier
   "The agent/run! request fragment for a tier name (nil means :default), from the

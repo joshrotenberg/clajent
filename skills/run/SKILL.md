@@ -80,6 +80,12 @@ the examples.
 Project beats user beats built-in for the same name. `cj run --all` lists every
 layer's recipes with paths and what shadows them.
 
+A project's `.cj/` is code and config you run, like its `bb.edn` tasks or a
+Makefile: `cj run NAME` in a checkout runs that checkout's recipe if it has one,
+and its `cj.edn` can change tiers. Check `cj run --all` and `cj config --origin`
+in a repository you do not trust. Tiers cannot loosen a recipe's tools or
+sandbox; they may only set model tuning options.
+
 A recipe usually starts in a project's `.cj/recipes/`. When it is useful across
 repositories, copy the file to `~/.config/cj/recipes/`; nothing in it should
 depend on the project beyond the working directory, and `project.*` code it

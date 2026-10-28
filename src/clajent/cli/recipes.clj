@@ -121,8 +121,12 @@
                     (catch clojure.lang.ExceptionInfo e
                       (throw (ex-info (ex-message e) (assoc (ex-data e) :hint (str "cj doc " (:name entry))))))))
         opts (if (:cj/tier attrs)
-               (assoc opts :tier (config/recipe-tier (config/load-config (System/getProperty "user.dir"))
-                                                     (:name entry) (:tier opts) (:cj/tier attrs)))
+               (let [cfg (config/load-config (System/getProperty "user.dir"))
+                     ;; Only a --tier on the command line is explicit; a default from
+                     ;; the recipe's own :tier spec must not outrank config.
+                     given? (some #(or (= "--tier" %) (str/starts-with? % "--tier=")) args)
+                     explicit (when given? (config/check-tier-name! cfg (:tier opts)))]
+                 (assoc opts :tier (config/recipe-tier cfg (:name entry) explicit (:cj/tier attrs))))
                opts)]
     (load-file (:path entry))
     (if-let [main (ns-resolve (the-ns (second form)) '-main)]
