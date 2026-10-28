@@ -63,31 +63,33 @@ Agents: start with `cj skills cj`.")
           (if (= ::eof form) value (recur (eval form))))))))
 
 (defn- listing [entries]
-  (mapv #(select-keys % [:name :description :layer :skill? :recipe?]) entries))
+  (mapv #(select-keys % [:name :description :layer :recipe-layer :doc-layer :mismatch?]) entries))
 
 (defn- all-listing [entries]
-  (mapv #(select-keys % [:name :layer :active? :shadowed-by :skill? :recipe? :path]) entries))
+  (mapv #(select-keys % [:name :layer :active? :shadowed-by :path]) entries))
 
 (defn- unknown! [kind entry-name]
   (throw (ex-info (str "No " (name kind) " named " (pr-str entry-name))
                   {:kind :not-found :hint (if (= kind :skill) "cj skills" "cj run")})))
 
 (defn dispatch [[command & args]]
+  (if (and (#{"skills" "skill" "run"} command) (#{"--help" "-h"} (first args)))
+    (println usage)
   (let [entries #(skills/discover (cwd))
-        everything #(skills/discover-all (cwd))]
+        everything #(skills/discover-all (cwd) %)]
     (case command
       (nil "help" "-h" "--help") (println usage)
       "init" (out! (init/init! (parse-init-args args)))
       "doctor" (out! (init/doctor (cwd)))
       ("skills" "skill") (let [found (skills/skills (entries))]
                            (if (= ["--all"] args)
-                             (out! (all-listing (skills/skills (everything))))
+                             (out! (all-listing (everything :skill?)))
                            (if-let [n (first args)]
                              (print (skills/doc-text (or (skills/find-entry found n) (unknown! :skill n))))
                              (out! (listing found)))))
       "run" (let [found (skills/recipes (entries))]
               (if (= ["--all"] args)
-                (out! (all-listing (skills/recipes (everything))))
+                (out! (all-listing (everything :recipe?)))
               (if-let [n (first args)]
                 (let [recipe (or (skills/find-entry found n) (unknown! :recipe n))]
                   (if (#{["--help"] ["-h"]} (vec (rest args)))
@@ -98,7 +100,7 @@ Agents: start with `cj skills cj`.")
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}
                         (skills/find-entry (skills/recipes (entries)) command)
-                        (assoc :hint (str "cj run " command))))))))
+                        (assoc :hint (str "cj run " command)))))))))
 
 (defn -main [& args]
   (try

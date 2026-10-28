@@ -29,22 +29,20 @@
       (.mkdirs (io/file dir "b" "empty"))
       (let [found (skills/discover-layers [[:built-in (io/file dir "a")]
                                            [:project (io/file dir "b")]
-                                           [:user (io/file dir "missing")]])]
-        (is (= ["eval" "only-a" "script" "shared"] (mapv :name found)))
-        (is (= {:description "from b" :layer :project :skill? true :recipe? true}
-               (select-keys (last found) [:description :layer :skill? :recipe?])))
-        (testing "a recipe without SKILL.md takes the first line of its ns docstring"
-          (is (= {:description "Prints a thing." :skill? false :recipe? true}
-                 (select-keys (nth found 2) [:description :skill? :recipe?]))))
+                                           [:user (io/file dir "missing")]])
+            shared (skills/find-entry (skills/recipes found) "shared")]
         (is (= ["eval" "only-a" "shared"] (mapv :name (skills/skills found))))
-        (is (= ["script" "shared"] (mapv :name (skills/recipes found))))))))
+        (is (= ["script" "shared"] (mapv :name (skills/recipes found))))
+        (is (= {:description "from b" :layer :project :doc-layer :project} (select-keys shared [:description :layer :doc-layer :mismatch?])))
+        (testing "a recipe without SKILL.md takes the first line of its ns docstring"
+          (is (= "Prints a thing." (:description (skills/find-entry (skills/recipes found) "script")))))))))
 
 (deftest runs-a-recipe
   (with-directory
     (fn [dir]
       (entry! dir "echo" "echo" "(ns t.echo-skill)\n(defn -main [& args] {:args (vec args)})")
       (entry! dir "bad" "bad" "(def x 1)")
-      (let [found (skills/discover-layers [[:project (io/file dir)]])
+      (let [found (skills/recipes (skills/discover-layers [[:project (io/file dir)]]))
             by-name (into {} (map (juxt :name identity)) found)]
         (is (= {:args ["1" "two"]} (skills/run-recipe (by-name "echo") ["1" "two"])))
         (is (= :invalid-recipe (:kind (error-data #(skills/run-recipe (by-name "bad") [])))))
@@ -54,7 +52,7 @@
   (let [found (skills/discover-layers [[:built-in (io/file (skills/source-root) "skills")]])]
     (is (= ["cj" "review-pr" "work-issue"] (mapv :name (skills/skills found))))
     (is (= ["review-pr" "work-issue"] (mapv :name (skills/recipes found))))
-    (is (every? :description found))))
+    (is (every? :description (concat (skills/skills found) (skills/recipes found))))))
 
 (deftest evaluates-forms-with-aliases
   (is (= 3 (cli/eval-forms "(def x 1) (+ x 2)")))
@@ -139,7 +137,9 @@
   (is (str/includes? (with-out-str (cli/dispatch ["skill" "cj"])) "# cj"))
   (is (str/includes? (with-out-str (cli/dispatch ["run" "review-pr" "--help"])) "cj run review-pr"))
   (is (str/includes? (with-out-str (cli/dispatch ["run"])) "work-issue"))
-  (is (str/includes? (with-out-str (cli/dispatch ["help"])) "Usage:")))
+  (is (str/includes? (with-out-str (cli/dispatch ["help"])) "Usage:"))
+  (is (str/includes? (with-out-str (cli/dispatch ["run" "--help"])) "Usage:"))
+  (is (str/includes? (with-out-str (cli/dispatch ["skills" "-h"])) "Usage:")))
 
 (deftest init-args-are-checked
   (is (= :invalid-input (:kind (error-data #(cli/parse-init-args ["--host" "vim"])))))
@@ -159,7 +159,7 @@
 
 (deftest doctor-reports-state
   (let [report (init/doctor (System/getProperty "user.dir"))]
-    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes} (set (keys report))))
+    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :mismatched} (set (keys report))))
     (is (some #{"review-pr"} (:recipes report)))
     (is (some #{"review-pr"} (:skills report)))))
 
@@ -188,11 +188,38 @@
       (let [layer-dirs [[:built-in (io/file dir "built-in")] [:user (io/file dir "user")]
                         [:project (io/file dir "project")]]
             active (skills/discover-layers layer-dirs)
-            all (skills/with-shadowing (skills/all-entries layer-dirs))]
-        (is (= :project (:layer (skills/find-entry active "review-pr"))))
-        (is (= :project (skills/run-recipe (skills/find-entry active "review-pr") [])))
+            all (skills/with-shadowing (filterv :skill? (skills/all-entries layer-dirs)))]
+        (is (= :project (:layer (skills/find-entry (skills/recipes active) "review-pr"))))
+        (is (= :project (skills/run-recipe (skills/find-entry (skills/recipes active) "review-pr") [])))
         (is (= [["mine" :user true nil]
                 ["review-pr" :built-in false :project]
                 ["review-pr" :user false :project]
                 ["review-pr" :project true nil]]
                (mapv (juxt :name :layer :active? :shadowed-by) all)))))))
+
+(deftest skills-and-recipes-shadow-separately
+  (with-directory
+    (fn [dir]
+      (entry! (str dir "/built-in") "review-pr" "built-in doc" "(ns t.d)\n(defn -main [& _] :built-in)")
+      (entry! (str dir "/built-in") "work-issue" "built-in doc" "(ns t.e)\n(defn -main [& _] :built-in)")
+      (testing "example 1: a user recipe with no doc keeps the built-in doc, flagged"
+        (entry! (str dir "/user") "review-pr" nil "(ns t.f \"My review.\")\n(defn -main [& _] :user)"))
+      (testing "example 2: a project doc with no recipe keeps the built-in recipe, flagged"
+        (entry! (str dir "/project") "work-issue" "project doc" nil))
+      (let [found (skills/discover-layers [[:built-in (io/file dir "built-in")] [:user (io/file dir "user")]
+                                           [:project (io/file dir "project")]])
+            recipe #(skills/find-entry (skills/recipes found) %)
+            skill #(skills/find-entry (skills/skills found) %)]
+        (is (= {:layer :user :doc-layer :built-in :mismatch? true :description "My review."}
+               (select-keys (recipe "review-pr") [:layer :doc-layer :mismatch? :description])))
+        (is (= :user (skills/run-recipe (recipe "review-pr") [])))
+        (is (= {:layer :built-in :recipe-layer :user :mismatch? true}
+               (select-keys (skill "review-pr") [:layer :recipe-layer :mismatch?])))
+        (is (= {:layer :built-in :doc-layer :project :mismatch? true}
+               (select-keys (recipe "work-issue") [:layer :doc-layer :mismatch?])))
+        (is (= {:layer :project :description "project doc"}
+               (select-keys (skill "work-issue") [:layer :description])))
+        (let [help (skills/recipe-help (recipe "review-pr"))]
+          (is (str/includes? help "My review."))
+          (is (str/includes? help "from the built-in layer"))
+          (is (str/includes? help "built-in doc")))))))

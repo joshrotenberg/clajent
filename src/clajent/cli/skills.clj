@@ -83,40 +83,59 @@
                         (keep #(read-entry layer %)))))
                layer-dirs)))
 
+(defn- winners
+  "The last entry per name (the highest layer), sorted by name."
+  [entries]
+  (->> entries (reduce #(assoc %1 (:name %2) %2) {}) vals (sort-by :name) vec))
+
+(defn- by-name [entries] (into {} (map (juxt :name identity)) entries))
+
+(defn resolve-entries
+  "Choose the winning skill and the winning recipe for each name separately.
+  When both exist and come from different directories, mark :mismatch? and name
+  the other half's layer (:recipe-layer on a skill, :doc-layer on a recipe)."
+  [entries]
+  (let [skills (winners (filter :skill? entries))
+        recipes (winners (filter :recipe? entries))
+        skill-of (by-name skills) recipe-of (by-name recipes)
+        pair (fn [e other k]
+               (cond-> e
+                 other (assoc k (:layer other))
+                 (and other (not= (:path other) (:path e))) (assoc :mismatch? true)))]
+    {:skills (mapv #(pair % (recipe-of (:name %)) :recipe-layer) skills)
+     :recipes (mapv #(cond-> (pair % (skill-of (:name %)) :doc-layer)
+                       (skill-of (:name %)) (assoc :doc-path (:path (skill-of (:name %)))))
+                    recipes)}))
+
 (defn discover-layers
-  "Active entries from ordered [layer directory] pairs, sorted by name. A later
-  layer replaces an earlier entry of the same name, so project beats user beats built-in."
-  [layer-dirs]
-  (->> (all-entries layer-dirs)
-       (reduce #(assoc %1 (:name %2) %2) {})
-       vals
-       (sort-by :name)
-       vec))
+  "Resolved {:skills :recipes} from ordered [layer directory] pairs. Project beats
+  user beats built-in, for skills and recipes independently."
+  [layer-dirs] (resolve-entries (all-entries layer-dirs)))
 
 (defn with-shadowing
-  "All entries sorted by name then layer, each marked :active? and, when shadowed,
-  :shadowed-by with the winning layer."
+  "Entries of one kind, sorted by name then layer order, each marked :active? and,
+  when shadowed, :shadowed-by with the winning layer."
   [entries]
-  (let [winners (reduce #(assoc %1 (:name %2) %2) {} entries)
-        order (into {} (map-indexed (fn [i e] [e i]) entries))]
-    (->> entries
-         (map #(let [w (winners (:name %))]
-                 (if (identical? w %)
+  (let [indexed (map-indexed #(assoc %2 ::order %1) entries)
+        winner (by-name indexed)]
+    (->> indexed
+         (map #(let [w (winner (:name %))]
+                 (if (= (::order w) (::order %))
                    (assoc % :active? true)
                    (assoc % :active? false :shadowed-by (:layer w)))))
-         (sort-by (juxt :name #(order (dissoc % :active? :shadowed-by))))
-         vec)))
+         (sort-by (juxt :name ::order))
+         (mapv #(dissoc % ::order)))))
 
 (defn discover
-  "Return every active entry visible from cwd."
+  "Resolved {:skills :recipes} visible from cwd."
   [cwd] (discover-layers (layers cwd)))
 
 (defn discover-all
-  "Return every entry visible from cwd, shadowed ones included, with :active?."
-  [cwd] (with-shadowing (all-entries (layers cwd))))
+  "Every entry of one kind (:skill? or :recipe?) visible from cwd, shadowed ones included."
+  [cwd kind] (with-shadowing (filterv kind (all-entries (layers cwd)))))
 
-(defn skills "Entries with a SKILL.md." [entries] (filterv :skill? entries))
-(defn recipes "Entries with a main.clj." [entries] (filterv :recipe? entries))
+(defn skills "Active skills from a resolved map." [resolved] (:skills resolved))
+(defn recipes "Active recipes from a resolved map." [resolved] (:recipes resolved))
 
 (defn find-entry [entries entry-name]
   (some #(when (= entry-name (:name %)) %) entries))
@@ -124,12 +143,17 @@
 (defn doc-text [entry] (slurp (io/file (:path entry) "SKILL.md")))
 
 (defn recipe-help
-  "Help text for a recipe: its ns docstring, then its SKILL.md when it has one."
+  "Help text for a recipe: its ns docstring, then the active SKILL.md of the same
+  name, with a note when that doc comes from a different layer than the recipe."
   [entry]
   (str/join "\n\n" (remove str/blank?
-                            [(str "cj run " (:name entry))
+                            [(str "cj run " (:name entry) " (" (name (:layer entry)) ": " (:path entry) ")")
                              (some-> (ns-form (io/file (:path entry) "main.clj")) ns-doc str/trim)
-                             (when (:skill? entry) (doc-text entry))])))
+                             (when (:mismatch? entry)
+                               (str "Note: this SKILL.md is from the " (name (:doc-layer entry))
+                                    " layer and may describe a different recipe than the "
+                                    (name (:layer entry)) " one that runs."))
+                             (when (:doc-path entry) (slurp (io/file (:doc-path entry) "SKILL.md")))])))
 
 (defn run-recipe
   "Load the recipe's main.clj and apply its ns's -main to args."

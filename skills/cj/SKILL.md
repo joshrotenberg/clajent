@@ -34,9 +34,13 @@ NAME/
 ```
 
 A recipe without a SKILL.md takes its description from the first line of its
-ns docstring. Entries are read from three layers. A later layer replaces the
-whole entry of the same name, so a project `review-pr` beats a user one, which
-beats the built-in. `--all` shows what is shadowed:
+ns docstring. Entries are read from three layers, and a later layer wins:
+project beats user beats built-in. Skills and recipes are chosen separately, so
+a project `review-pr/SKILL.md` alone changes the guidance and keeps the built-in
+recipe, and a user `review-pr/main.clj` alone replaces the recipe and keeps the
+built-in guidance. When the active SKILL.md and main.clj for a name come from
+different directories, listings show `:mismatch? true` with the other half's
+layer, and `cj run NAME --help` says so. `--all` shows what is shadowed:
 
 1. built-in: `skills/` in the clajent installation
 2. user: `~/.config/cj/skills/` (or `$XDG_CONFIG_HOME/cj/skills/`)

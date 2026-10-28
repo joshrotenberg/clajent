@@ -46,9 +46,11 @@ A skill is guidance for an agent: a `SKILL.md` with frontmatter `name` and
 `description`. A recipe is something to run: a `main.clj` whose namespace defines
 `-main`. Both live in an entry directory that can hold either or both, read from
 `skills/` in this repository, `~/.config/cj/skills/`, and `.cj/skills/` in the
-current directory. A later layer replaces the whole entry with the same name
-(project, then user, then built-in), and `cj run --all` or `cj skills --all` lists
-every layer's entries with their paths and what shadows them. Built-ins:
+current directory. A later layer wins (project, then user, then built-in), for
+skills and recipes separately; when a name's active SKILL.md and main.clj come
+from different directories, listings mark `:mismatch? true`. `cj run --all` and
+`cj skills --all` list every layer's entries with their paths and what shadows
+them. Built-ins:
 
 - `cj` (skill): the full guide, including how to write a recipe
 - `review-pr` (skill and recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
