@@ -31,7 +31,7 @@ From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
 | `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs |
 | `cj doc NAME` | Print a recipe's docs, or a library namespace's or var's (`cj doc clajent.gh/pr-view`) |
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased |
-| `cj doctor` | Check tools on PATH and plugin state |
+| `cj doctor` | Check tools on PATH, plugin state, and the source roots |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
 A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
@@ -47,6 +47,14 @@ layer's entries with their paths and what shadows them. Built-ins:
   `examples` (example recipes for common patterns)
 - `review-pr` (recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
 - `work-issue` (recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
+
+Shared library code goes in two source roots that `cj run`, `cj eval` and
+`cj doc` add to the classpath when they exist: `~/.config/cj/src` holds `user.*`
+namespaces (files under `src/user/`) and `.cj/src` holds `project.*` namespaces
+(files under `src/project/`). A recipe can then
+`(:require [project.gh-helpers :as h] [user.prompts :as p])`. Project code that
+requires `user.*` will not run on another machine; `cj doctor` lists it under
+`:warnings`, with files outside their root's prefix directory.
 
 The plugin carries one skill that points agents at `cj skills` and `cj run`, so
 new entries appear without reinstalling it. Re-run `cj init` after updating clajent.

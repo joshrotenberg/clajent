@@ -3,6 +3,7 @@
   plugin/ directory to a managed data directory, then registers and installs it
   through each host's own plugin CLI. Starts no model work and changes no auth."
   (:require [clajent.cli.skills :as skills]
+            [clajent.cli.src :as src]
             [clajent.internal.strict-json :as json]
             [clajent.internal.tools :as tools]
             [clojure.java.io :as io]
@@ -133,13 +134,15 @@
                  :next "Reload plugins or start a new host session."))))))
 
 (defn doctor
-  "Report prerequisites and installation state as EDN."
+  "Report prerequisites, installation state, source roots and their warnings as EDN."
   [cwd]
   (let [dir (data-dir)]
-    {:bb-version (System/getProperty "babashka.version")
-     :source-root (some-> (skills/source-root) str)
-     :tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
-     :plugin {:dir (str dir) :copied? (.isFile (io/file dir marker))
-              :hint "cj init registers it; claude plugin list and codex plugin list show host state"}
-     :skills (mapv :name (skills/discover cwd :skills))
-     :recipes (mapv :name (skills/discover cwd :recipes))}))
+    (merge
+     {:bb-version (System/getProperty "babashka.version")
+      :source-root (some-> (skills/source-root) str)
+      :tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
+      :plugin {:dir (str dir) :copied? (.isFile (io/file dir marker))
+               :hint "cj init registers it; claude plugin list and codex plugin list show host state"}
+      :skills (mapv :name (skills/discover cwd :skills))
+      :recipes (mapv :name (skills/discover cwd :recipes))}
+     (src/report cwd))))

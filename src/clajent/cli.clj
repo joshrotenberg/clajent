@@ -5,6 +5,7 @@
             [clajent.cli.init :as init]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
+            [clajent.cli.src :as src]
             [clojure.pprint :as pprint]
             [clojure.string :as str]))
 
@@ -24,6 +25,8 @@ Each layer holds skills/NAME/SKILL.md and recipes/NAME.clj: the clajent
 installation (built-in), ~/.config/cj (user) and .cj (project). Project beats
 user beats built-in for the same name, for skills and recipes separately;
 --all lists every layer's entries with their paths, shadowed ones included.
+run, eval and doc add ~/.config/cj/src (user.* namespaces) and .cj/src
+(project.* namespaces) to the classpath when they exist.
 Agents: start with `cj skills cj`.")
 
 (defn- cwd [] (System/getProperty "user.dir"))
@@ -85,6 +88,8 @@ Agents: start with `cj skills cj`.")
     (doc/library-doc target)))
 
 (defn dispatch [[command & args]]
+  (when (#{"run" "eval" "doc"} command)
+    (src/add-to-classpath! (src/roots (cwd))))
   (if (and (#{"skills" "skill" "run" "doc"} command) (#{"--help" "-h"} (first args)))
     (println usage)
     (case command

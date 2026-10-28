@@ -1,0 +1,31 @@
+(ns cj.project.check
+  "Run the pre-push checks for clajent and return a pass/fail report. Changes nothing.
+
+  Steps, in order, from the repository root:
+
+  - :bb-test        bb test
+  - :jvm-test       clojure -Srepro -M:test (skipped with --skip-jvm)
+  - :links          relative links in tracked Markdown files resolve
+  - :stale-refs     no retired names (project.checks/retired) in tracked files
+
+  Every step runs even when an earlier one fails. Returns
+
+    {:ok? false
+     :steps {:bb-test {:ok? true ...} :jvm-test {:ok? false :out \"...tail...\"} ...}
+     :failed [:jvm-test]}
+
+  Test steps keep the tail of their output."
+  {:cj/args [{:name :skip-jvm :type :boolean :doc "Skip the JVM Clojure suite"}]
+   :cj/examples ["cj run check" "cj run check --skip-jvm"]}
+  (:require [project.checks :as checks]))
+
+(defn -main [{:keys [skip-jvm]}]
+  (let [root (checks/repo-root (System/getProperty "user.dir"))
+        steps (cond-> (array-map :bb-test #(checks/command root ["bb" "test"]))
+                (not skip-jvm) (assoc :jvm-test #(checks/command root ["clojure" "-Srepro" "-M:test"]))
+                true (assoc :links #(checks/broken-links root)
+                            :stale-refs #(checks/stale-references root)))
+        results (into (array-map) (for [[k f] steps] [k (f)]))
+        failed (vec (for [[k r] results :when (not (:ok? r))] k))]
+    (cond-> {:ok? (empty? failed) :root root :steps results :failed failed}
+      skip-jvm (assoc :skipped [:jvm-test]))))

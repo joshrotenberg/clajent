@@ -13,6 +13,7 @@
 | `examples/clajent/` | Runnable examples; each has a `-main` |
 | `test/` | Behavior tests and the Python CLI doubles in `test/fixtures/` |
 | `bin/cj` | Runs `cj` from a checkout |
+| `.cj/` | This repository's cj project layer: `recipes/`, `skills/`, and `project.*` code in `src/project/` |
 
 ## Workflow
 
@@ -29,6 +30,12 @@ Run both suites before pushing. There is no hosted CI.
 bb test
 clojure -Srepro -M:test
 ```
+
+`cj run check` (or `bin/cj run check`) runs both suites, a relative-link check
+over tracked Markdown and a search for retired names, and returns an EDN report
+with `:ok?` and a result per step. `--skip-jvm` skips the JVM suite.
+`cj run live` lists the opt-in live test groups and `cj run live --group NAME`
+runs one.
 
 New test namespaces must be added to `test/clajent/test_runner.clj` in both the
 `:require` list and the `run-tests` call.
@@ -48,6 +55,11 @@ A built-in recipe is `recipes/NAME.clj`. Declare its arguments in `:cj/args`
 and its usage in the ns docstring rather than parsing arguments by hand;
 `cj skills run` describes the format. Tests in `test/clajent/cli_test.clj`
 check built-in recipes' arguments and helpers without running them.
+
+`cj run`, `cj eval` and `cj doc` add the user source root
+(`~/.config/cj/src`, `user.*` namespaces) and the project source root
+(`.cj/src`, `project.*` namespaces) to the classpath; `src/clajent/cli/src.clj`
+holds the roots and the `cj doctor` checks over them.
 
 ## Portability
 
