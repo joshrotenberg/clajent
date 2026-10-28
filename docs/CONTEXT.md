@@ -122,7 +122,7 @@ count toward the entry budget, including ignored/temporary names. Canonical UUID
 `.edn` candidates are validated even when they do not match the query. Case-variant
 candidate names fail as `:invalid-record-name`. Results contain eager `:items`
 and `:scanned {:entries :records :bytes}`; no cursor or cross-scope discovery is
-provided in this slice. Limit truncates the results, never the validation scan.
+provided. Limit truncates the results, never the validation scan.
 
 Budget exhaustion raises `:query-budget-exceeded` with `:budget :entries` or
 `:bytes`; per-record size violation takes precedence when the limits coincide.

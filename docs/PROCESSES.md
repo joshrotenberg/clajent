@@ -155,7 +155,6 @@ bb -m clajent.process-example /absolute/checkout
 clojure -Srepro -M:repl -m clajent.process-example /absolute/checkout
 ```
 
-Tests use local Python fixtures and Unix signal/fork behavior, validated on the
-recorded host under BB/JVM. Platform behavior beyond that evidence is not claimed.
-Existing provider transports and Git/GitHub helpers are unchanged; migration to
-this boundary and compatibility defaults remain a separate focused follow-up.
+Tests use local Python fixtures and Unix signal/fork behavior under BB/JVM on
+macOS. Platform behavior beyond that is not claimed. Provider transports and the
+Git/GitHub helpers do not use this boundary; they manage their own processes.

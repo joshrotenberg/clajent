@@ -1,6 +1,6 @@
 # API reference
 
-Contracts for the common turn API (`clajent.core`), its results and events, lifecycle limits, and the Codex app-server foundation. The README has the overview and examples.
+Contracts for the common turn API (`clajent.core`), its results and events, and lifecycle limits. The README has the overview and examples.
 
 ## Supported API and validation
 
@@ -27,8 +27,8 @@ print-runner settings; Codex adds typed exec settings in verified checkpoints:
 
 | Provider | Supported options |
 | --- | --- |
-| Claude | System/subagent prompts and files, effort/budgets, tools and permission patterns, MCP/settings/agents/plugins, explicit session selection/forking, worktrees, event/debug controls, and fixed-transport assertions; [full types and mappings](docs/CLAUDE-OPTIONS.md) |
-| Codex | Sandbox/approval policies, automatic review, full-auto compatibility, rollout budgets, ordered config overrides, reasoning effort/summary, verbosity, web search, profiles, OSS/local providers, added directories, color, images, feature flags, configuration loading, ephemeral turns, worktree/thread settings, and transport assertions; [types, resume restrictions, and remaining scope](docs/CODEX-OPTIONS.md) |
+| Claude | System/subagent prompts and files, effort/budgets, tools and permission patterns, MCP/settings/agents/plugins, explicit session selection/forking, worktrees, event/debug controls, and fixed-transport assertions; [full types and mappings](CLAUDE-OPTIONS.md) |
+| Codex | Sandbox/approval policies, automatic review, full-auto compatibility, rollout budgets, ordered config overrides, reasoning effort/summary, verbosity, web search, profiles, OSS/local providers, added directories, color, images, feature flags, configuration loading, ephemeral turns, worktree/thread settings, and transport assertions; [types, resume restrictions, and remaining scope](CODEX-OPTIONS.md) |
 
 The library exposes these controls without choosing a permission policy for
 the caller. Codex sandbox and approval settings use `-c` configuration arguments
@@ -135,7 +135,7 @@ UUID remain available, and the requested ID is never substituted for observation
 This avoids treating native name lookup's fresh-thread fallback as successful
 continuation. It verifies completion, not policy enforcement or cancellation
 before effects. The version-matched source and fixture-only verification limits
-are in [CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md).
+are in [CODEX-OPTIONS.md](CODEX-OPTIONS.md).
 
 `:data` is present only when structured output was obtained or decoded. A
 present `:data nil` means JSON null; absent `:data` means unavailable. Use
@@ -157,16 +157,14 @@ terminal events can precede process exit: the handle's result is authoritative
 for the library outcome. No unbounded event history is retained. Callers can
 collect their own events in an atom or file.
 
-Malli is being piloted for future unified data boundaries; Spec-compatible work
-checkers remain supported. See [data contract direction](docs/DATA-CONTRACTS.md) and
+Malli is an optional dependency for data boundaries; Spec-compatible work
+checkers are supported. See [data contract direction](DATA-CONTRACTS.md) and
 run `clojure -Srepro -M:contracts` or `bb contracts:test` for the optional example.
 
-Basic JVM managed duplex/app-server turns, observed identities and stopped-child
-cleanup now have live evidence; broader native controls remain fixture-validated.
 Live integration tests are opt-in: `CLAJENT_LIVE_TESTS=1 bb test:live` or
 `CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live` makes two fresh paid provider turns.
-Local synthetic checks are the merge gate while Actions quota is exhausted. See
-[live tests and standing authorization](docs/LIVE-TESTS.md).
+Managed duplex and app-server controls beyond basic turns are covered by fixtures;
+see [live tests](LIVE-TESTS.md) and [native coverage](NATIVE-COVERAGE.md).
 
 ## Lifecycle limits
 
@@ -261,7 +259,7 @@ owned paths without following links. This is a read cap, not an atomic content
 snapshot or a total parser-heap/aggregate-output bound. UTF-8 decoding stays as
 before; structured JSON must still pass its separate decoding contract.
 
-Fatal parsing, protocol-evidence or stream I/O failures now signal the supervisor
+Fatal parsing, protocol-evidence or stream I/O failures signal the supervisor
 immediately, stop the owned child and wait for its exit. The first failure
 is retained under `:native :process-error`; earlier cancellation/deadline requests
 keep their primary status. Accepted stdout evidence stops changing after the
@@ -296,22 +294,20 @@ Smallest next experiment: use this REPL against another fixed diff and add one
 caller-owned acceptance check against observable evidence. Keep execution status,
 local contract outcome, and human review quality as separate observations.
 
-Native queue validation now covers BB automatic idle consumption and JVM sole-item
-mid-turn enqueue/interruption/explicit selected consumption. Final answer markers,
-matching terminals and fresh empty queue pages are checked separately from receipts.
-See [live test limits and evidence](docs/LIVE-TESTS.md); BB mutation effects now also pass; JVM mutation parity, BB non-head selection parity and remaining runtime coverage stay separate. JVM
-two-item non-head selection and automatic remaining marker now also pass.
+Live queue checks verify final answer markers, matching terminals and fresh empty
+queue pages separately from receipts. Per-runtime coverage is in
+[native coverage](NATIVE-COVERAGE.md).
 
 Managed internal Codex turns also accept optional model, effort and summary overrides.
 Omission and explicit null remain distinct on the wire; retained start parameters are
-requested intent. See [managed parameter contracts](docs/CODEX-APP-SERVER.md) for domains
-and limits. The existing three-argument call and public core API remain available.
+requested intent. See [managed parameter contracts](CODEX-APP-SERVER.md) for domains
+and limits.
 
 Managed Codex turns accept `:output-schema` as literal JSON data, preserving null and
 boolean schema values. It uses the existing frame limits and retains requested intent;
 local final-answer validation remains a separate caller step.
 
-Managed turn cwd and sticky/per-turn service tiers now have separate nullable mappings.
+Managed turn cwd and sticky/per-turn service tiers have separate nullable mappings.
 Requested native cwd remains separate from the connection's process cwd; no local path
 resolution or inferred tier/cost effects are introduced.
 
@@ -319,154 +315,9 @@ Turn approval policy and reviewer overrides reuse thread policy validation, reta
 nullable turn intent and exact granular flags. These settings do not send approval
 responses; pending requests still require explicit scoped decisions and expire normally.
 
-## App-server foundation
+## Managed connections
 
-Codex app-server support is being built separately from exec. The internal
-foundation now shares strict single-document JSON decoding with existing runners
-and classifies requests, notifications, successful replies and RPC errors. It
-preserves string-keyed native fields, signed-64-bit/string IDs, unknown methods,
-extra metadata and absent versus null fields. Ambiguous or malformed envelopes
-fail explicitly; this is Codex's version-field-free envelope shape, not a claim
-of complete generic JSON-RPC compliance.
-
-The internal router registers at most 64 pending requests with monotonic numeric
-IDs before a future writer sends them. Replies resolve matching waiters in any
-order. String IDs remain distinct from numeric IDs; incoming server requests are
-returned for explicit handling, never answered automatically. Unknown, duplicate
-or late replies are counted and returned without rebinding a waiter. Abandonment
-retires a waiter without retrying or asserting that a server operation was undone.
-First closure resolves every pending waiter and preserves its cause. No default
-event history or completed-response cache is retained.
-
-An internal owned stdio connection now accepts an explicit binary/argv/cwd,
-uses separate reader/writer/stderr/supervisor threads, and initializes through a
-valid reply followed by a flushed `initialized` notification. Ready records that
-local sequence, not a notification acknowledgment or account capability proof.
-It bounds writes and incoming messages to 64 queue entries and frames to 1 MiB.
-Incoming queue overflow closes the connection explicitly rather than silently
-losing authoritative messages. Raw server requests are exposed for caller handling.
-
-Requests return separate reply and local-write promises. A written result means
-local write/flush completed, not remote consumption or turn completion. If close
-races an attempted write, its effects remain unknown. Timed deref only limits
-waiting; explicit closure rejects new writes and resolves pending promises, with
-owned-child cleanup completing separately. Close uses the shared host termination
-policy, not native protocol interruption or verified stdin-EOF tool cleanup.
-Initialization has an explicit bounded local wait and no automatic retry.
-
-The connection remains internal, with no public native thread/turn, steering,
-queue or daemon-discovery API. Actual Python fixture processes now verify stdio
-and handshake/error/closure behavior on both runtimes; no native app-server was
-launched. Synthetic outbound tests now cover a paused reader, saturated queue,
-closure during an admitted write and during encoding, wait-only reply timeouts,
-and exact/oversized outbound frames. Connection snapshots summarize errors/stderr and
-omit promises; queued-message counts can change when callers consume messages.
-They also show pending/attempted write counts and queue capacities. A writer may
-hold one admitted write in addition to 64 queued writes (65 pending writes total).
-Attempted means admitted to attempt I/O, not proof that any bytes reached the peer.
-
-Caller-value encoding runs outside the closure lock; queue admission checks closure
-again afterward. Serialization/oversize/write-queue rejection sends no frame,
-retires a registered reply waiter and leaves the connection usable. IDs consumed
-by rejected requests are not reused. Outbound byte counts cover the encoded JSON
-payload before its newline; encoding itself is not a bounded-heap operation.
-Timed waits preserve the same promise and may resolve later without retry or
-implicit abandonment. Closing during a blocked write reports unknown remote effects,
-while queued, unadmitted writes are resolved as unattempted.
-
-Internal thread creation now maps all 15 stable `thread/start` request fields and
-returns separate write/reply/result promises. Only a matching RPC reply with a
-valid observed UUID can produce a created thread reference, tagged with the local
-connection identity. Interleaved `thread/started` notifications remain caller
-messages and never supply fallback IDs. Native metadata/settings remain intact;
-creation acknowledgment is separate from model turns, persistence and permission
-enforcement. RPC/identity failures leave a healthy connection reusable; EOF resolves
-the operation without a bound ID. See [the internal app-server reference](docs/CODEX-APP-SERVER.md)
-for mappings and limits. The JVM managed live smoke completed a native text turn;
-controls remain internal and their live behavior is separate validation.
-
-One internal managed text turn now consumes the owned app-server connection's
-message stream exclusively. Start acknowledgment and terminal result are separate;
-only matching observed thread/turn identities can complete it. Bounded early events
-and side messages preserve interleaved evidence, and streamed final answers survive
-empty terminal item arrays. Sequential turns, failure, EOF and local close pass
-synthetic checks on both runtimes. Internal `codex-turn/steer!` and `interrupt!`
-now send controls for the active observed turn through the same owned connection.
-Steer uses `expectedTurnId`; interrupt uses `turnId`. Control results are separate
-RPC acknowledgments, without implying model consumption or terminal interruption.
-Starting/settled/cross-connection targets fail before sending; a final admission
-check also rejects settlement during encoding. Native rejection or malformed control
-acknowledgment does not fail/restart the turn or invoke host termination. Late replies
-retain the original target identity even after a new turn begins. There is no queue
-fallback. A bounded Babashka Claude interrupt/settlement/reuse probe now passes;
-Bounded JVM Codex steer/reuse and Babashka Codex interrupt/settlement/reuse probes
-also pass. Approvals, queues, remaining runtime coverage and broader provider behavior
-remain separate validation.
-
-Explicit internal Codex command approval replies now accept four native decision
-strings for exact observed, active server RPC IDs. Numeric/string identities stay
-distinct; duplicate, stale and cross-connection replies fail. Bounded tracking
-expires on terminal/closure, with encoding and queue admission race checks. Reply
-results describe local flush, separately from native policy and turn completion.
-Policy amendments and other approval methods remain separate work.
-Internal queue-add now requires an explicit experimental initialization opt-in and
-uses the same owned endpoint plus its thread reference. Text submissions have
-separate write/queue receipt promises; no turn start or model delivery is inferred.
-Waits never retry, and foreign/closed endpoints and rejected outbound writes cannot
-send a submission. Internal one-page queue listing
-now preserves explicit cursors/defaults and raw ordered submission metadata, with
-selected response checks. Change hints remain caller/turn-side messages; pages do
-not become an automatic queue mirror. Explicit queue-delete now retains native
-deleted true/false separately from active-turn cancellation, with captured IDs,
-closure and backpressure checks. Explicit queued-turn start now shares the
-managed consumer, observed turn identity, controls/approvals and scoped terminal
-projection. Start intent, acknowledgment and completion remain distinct; no queued
-input consumption is inferred. Queued-text replacement now validates the
-exact selected submission in its receipt and preserves returned metadata separately
-from active steering or consumption. Explicit queue reordering now preserves the requested vector and object
-acknowledgment separately from later listed order. All six installed queue methods
-have internal mappings for the supported text-input subset; structured queue inputs
-and native provider validation remain separate work. See
-[the app-server reference](docs/CODEX-APP-SERVER.md) for the API and fixture limits.
-
-Claude now has an internal stream-json duplex connection foundation with pinned
-launch flags and open stdin. It shares owned process/queue machinery with Codex,
-while strictly decoding Claude's event/control envelopes. All incoming messages,
-including permission requests and orphan responses, remain in a bounded caller
-queue without an automatic reply. Local ready/write facts do not prove provider
-readiness, turn completion or permission delivery. One internal managed text turn
-now claims the consumer, binds observed root init/session evidence, ignores child/
-foreign completion and keeps final text separate from narration. Sequential sends
-release ownership before result publication. Pre-admission orphans and bounded
-known UUID replays remain side messages; the envelopes do not provide general
-expected-turn correlation for novel late same-session results. Raw writes are
-rejected during managed ownership. Correlated Claude interrupt now returns separate
-write/reply/result promises and blocks managed/raw handover until a pending control
-response settles. Unknown matching response subtypes leave reuse uncertain; native
-errors never trigger host-kill or retry fallback. Interrupt acknowledgment does not
-relabel the native terminal or prove tool termination. Typed deferred permission responses
-now validate exact observed IDs and allow/deny payloads, preserve original object
-input, and expire on terminal/closure. Responses report local flush only; there is
-no automatic policy or tool-execution claim. Duplex launch now accepts model,
-system/appended-system prompts, tools, permission patterns/mode and native budget
-limits, effort/fallback-model selection, additional directories, MCP configuration,
-settings/source selection, hermetic/exclusion presets, agent definitions and prompt
-files, appended-subagent prompts, snapshot/persistence settings, resource/plugin/beta
-options, debug settings, event flags and safety/skill booleans through shared
-print-option validation, with advisor/autocompact extensions based on installed CLI
-evidence. Session label/worktree forms reuse shared literal validation and remain
-separate from observed identity and initial process cwd. Explicit fresh session IDs
-now require a matching observed root identity, without substituting requested IDs.
-Exact duplex resume uses the same target/observation separation. A bounded Babashka
-live probe now verifies token recall after closing and resuming on a new process. Requested launch budgets stay separate from host timeout and observed accounting. Tool availability and stdio permission exposure
-remain separate from native enforcement. The pinned
-wrappers reject active user sends and expose no steer/queue contract, so managed
-append/raw steer remain busy; this is a reference/current-path boundary. Broader
-duplex settings remain next work. See
-[the duplex reference](docs/CLAUDE-DUPLEX.md) for fixture evidence and limits.
-
-The existing workspace JVM REPL can now load the internal duplex runner after a
-narrow helper refresh. A pre-refresh synthetic handle retained its marker and
-snapshot/cancel behavior; new duplex turns completed and closed their child. This
-is bounded compatibility evidence, without migrating older loaded common API formats
-or promising general process-namespace reload safety.
+The Codex app-server and Claude stream-json duplex connections behind
+`clajent.session` are documented in [CODEX-APP-SERVER.md](CODEX-APP-SERVER.md)
+and [CLAUDE-DUPLEX.md](CLAUDE-DUPLEX.md): framing, request routing, owned stdio,
+thread and turn parameters, interrupts, approvals, queues, and their limits.

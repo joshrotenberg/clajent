@@ -1,18 +1,12 @@
 # Codex app-server foundation
 
-This is an internal, fixture-validated transport under development, separate from
-`codex exec`. Common CLI requests/native facades remain unchanged. A JVM native
-smoke now passed initialize, thread creation, one managed text turn and stopped-child
-cleanup. A JVM native steer/reuse probe now also passes active partial input, matched
-acknowledgment, exact steered final marker and same-thread/new-turn reuse. A Babashka
-native interrupt probe now passes acknowledgment, matching interrupted terminal and
-new-turn reuse. Approval actions and queue completion remain unverified live. A JVM queue probe
-observed ephemeral-thread rejection, then a non-ephemeral receipt followed by an empty
-listing before explicit start. Version-aligned source explains automatic idle dispatch,
-and a separate BB observation probe now passes unsolicited start/scoped marker completion/
-post-terminal empty queue without start RPC. Prior selected-idle group remains failing;
-see LIVE-TESTS.md. Installed
-0.162.0 schemas and Rust wrapper guide broader mappings; see LIVE-TESTS.md.
+This is an internal, fixture-validated transport, separate from `codex exec`.
+Opt-in live groups cover initialize, thread creation, one managed text turn,
+steer/reuse, interrupt/settlement/reuse and several experimental queue sequences,
+each with stopped-child cleanup. Native queued submissions are rejected on ephemeral
+threads. Approval actions remain unverified live. Installed 0.162.0 schemas and the
+Rust wrapper guide broader mappings. See [LIVE-TESTS.md](LIVE-TESTS.md) and
+[NATIVE-COVERAGE.md](NATIVE-COVERAGE.md).
 
 ## Owned connection and request outcomes
 
@@ -26,9 +20,9 @@ waiters and performs shared normal/forced host cleanup, not native interruption.
 Server requests are exposed without automatic approval. See README.md for queue
 loss/failure, closure and snapshot details.
 
-The process/queue implementation now lives in `internal.owned-stdio`, shared with
+The process/queue implementation lives in `internal.owned-stdio`, shared with
 the Claude duplex foundation. Codex retains its own RPC router, initialization and
-turn/control semantics; the existing behavior passes both-runtime regression checks.
+turn/control semantics.
 
 ## Typed thread creation
 
@@ -74,12 +68,12 @@ A valid matching RPC reply resolves the result as created with a reference:
 
 Preserve the observed UUID spelling; require canonical hyphenated UUID syntax
 without trimming/coercion, not a fabricated fallback ID. The generated schema says
-new native IDs are UUIDv7; this stage checks syntax, not version/ancestry. The
+new native IDs are UUIDv7; the client checks syntax, not version/ancestry. The
 reference's connection identity is local, independent of native thread identity.
 Full native RPC response is retained, including reported settings and unknown
 metadata. Thread/start reply acknowledgment is not turn completion or proof of
 persistence/policy enforcement/model execution. Full Thread/ThreadStartResponse
-schema validation remains later contract work.
+schema validation is not implemented.
 
 Thread/started notifications have no client request correlation ID. They stay in
 the connection's caller message queue, including interleaved/unrelated identities;
@@ -126,9 +120,9 @@ without retry. Missing final-answer evidence fails a settled completed turn but
 leaves the connection reusable. EOF before start acknowledgment binds no turn ID;
 EOF afterward retains partial text. Local close is host cleanup, not native interrupt.
 
-This lifecycle has synthetic checks on both runtimes and scoped JVM native basic-turn
-and steer/reuse evidence. Scheduling/queue delivery, structured inputs and full response
-validation remain unverified or unimplemented; native coverage is limited to LIVE-TESTS.md.
+This lifecycle has synthetic checks on both runtimes and opt-in native basic-turn
+and steer/reuse checks. Structured inputs and full response validation remain
+unimplemented; native coverage is limited to the groups in LIVE-TESTS.md.
 
 ## Active-turn steer and interrupt
 
@@ -138,7 +132,7 @@ derive the thread and observed turn ID from the handle. Steer sends `threadId`,
 `expectedTurnId`, and a text `input` array; interrupt sends `threadId` and `turnId`.
 These mappings follow the installed 0.162.0 generated schemas and Rust wrapper
 `8af7cfbd54d87a5812f33196ece369160caee9d2` (`src/app_server.rs`). The optional steer
-`clientUserMessageId` and structured inputs are not mapped in this stage.
+`clientUserMessageId` and structured inputs are not mapped.
 
 ```clojure
 (def stop (codex-turn/interrupt! conn turn))
@@ -170,22 +164,21 @@ and the active turn. Repeated calls are explicit requests, not automatic retries
 No steer-to-new-turn/queue fallback is provided. These are internal maps/functions,
 not a public session API or a security boundary against caller mutation.
 
-Standing test authorization is available. A separately gated JVM text-steer/reuse
-probe now verifies captured active turn, matched acknowledgment, scoped completed
-terminal with a fresh marker supplied only in the steering input, then same-thread
-marker reuse with a new turn ID. Both child cleanup and empty cwd passed. See
-LIVE-TESTS.md for actual IDs/settings and limits. A separate Babashka probe now passes observed active partial, correlated interrupt
-acknowledgment, matching native/projected interrupted terminal and same-thread/new-turn
-marker reuse, followed by stopped-child/empty-cwd cleanup. Interrupt acknowledgment
-retains the captured target; the native response does not echo a turn ID. JVM native
-interrupt and BB steering coverage remain separate. Neither text probe proves tool
-termination or descendant containment. Synthetic events remain fixture evidence only.
+The opt-in `test:live:codex:steer` group checks a captured active turn, matched
+acknowledgment, a scoped completed terminal with a fresh marker supplied only in the
+steering input, then same-thread marker reuse with a new turn ID. The opt-in
+`test:live:codex:interrupt` group checks observed active partial, correlated interrupt
+acknowledgment, a matching native/projected interrupted terminal and same-thread/new-turn
+marker reuse. Both check stopped-child/empty-cwd cleanup; see LIVE-TESTS.md.
+Interrupt acknowledgment retains the captured target; the native response does not
+echo a turn ID. Neither text check proves tool termination or descendant containment.
+Synthetic events remain fixture evidence only.
 
 ## Explicit command approval responses
 
 `internal.codex-turn/respond-command-approval!` accepts the owned connection,
 managed running turn, exact observed server RPC request ID and one native decision
-string: `"accept"`, `"acceptForSession"`, `"decline"` or `"cancel"`. This first subset
+string: `"accept"`, `"acceptForSession"`, `"decline"` or `"cancel"`. This subset
 excludes policy-amendment objects and other approval methods. There is no automatic
 policy, error response, retry or untyped result escape hatch.
 
@@ -223,7 +216,7 @@ cross-connection targets cannot send. Snapshots expose counts and closure only.
 The installed 0.162.0 command approval schemas and pinned Rust app-server response
 serializer guide this envelope. Fixture checks cover identity, native decision
 strings, directional RPC isolation, duplicates, capacity, EOF and encoding/queue/
-closure races on both runtimes. No live approval, command or provider call ran.
+closure races on both runtimes. Approval responses are not verified live.
 
 ## Experimental owned queue submission
 
@@ -271,12 +264,11 @@ The 0.162.0 experimental schema supplies this mapping. The pinned Rust wrapper h
 generic RPC transport but no typed queue/experimental-opt-in helper; Elixir has no
 app-server guide. Synthetic checks cover acknowledgment during an active turn,
 opt-in, literal payloads, bad replies, foreign/closed targets, wait-only timeouts,
-EOF, close during encoding and full writer queues on both runtimes. Native queue
-consumption remains unverified. Standing bounded test authorization is available.
-The first JVM probe received RPC-32600 rejecting ephemeral threads; a deliberate fresh
-non-ephemeral probe received a valid queue receipt, but its immediate listing was empty
-and no explicit start followed. This does not establish delivery/completion or native
-automatic consumption. No new production persistence restriction or fallback is imposed.
+EOF, close during encoding and full writer queues on both runtimes. Native 0.162.0
+rejects queued submissions on ephemeral threads (RPC -32600); the wrapper imposes no
+local persistence restriction or fallback. On an idle non-ephemeral thread a receipt
+can be followed by an empty listing because native idle dispatch may already have
+started the input; see "Native idle queue automatic dispatch" below.
 
 ## Experimental queue listing and visibility
 
@@ -353,8 +345,8 @@ read a new page explicitly for later observed queue state.
 Both-runtime synthetic fixtures check add/list/delete visibility while a managed
 turn remains pending, true/false replies, exact opaque IDs, metadata, change hints,
 invalid replies/native errors, opt-in/foreign/closed endpoints, wait-only timeouts,
-EOF, responsive close during encoding and write backpressure. Actual native deletion,
-consumption and cleanup remain unverified pending fresh bounded live authorization.
+EOF, responsive close during encoding and write backpressure. Native deletion effects
+are covered by the opt-in `test:live:codex:queue:mutation` group (see below).
 
 ## Managed queued-turn start
 
@@ -401,9 +393,9 @@ interrupt or host-kill fallback is invented.
 Shared JVM/Babashka fixtures cover exact/default/null selection, exclusivity before
 and after acknowledgment, controls/approvals, early terminal events, queue/text
 sequential reuse, native errors, bad IDs, bounded early events, EOF, encoding/close
-and writer saturation. Native sole-item selected consumption and BB automatic consumption now pass bounded
-probes; JVM two-item non-head selection and remaining automatic consumption now also pass;
-arbitrary concurrent queues and remaining runtime coverage stay separate.
+and writer saturation. Opt-in live groups cover sole-item selected consumption,
+idle automatic consumption, and two-item non-head selection with automatic consumption
+of the remainder; arbitrary concurrent queues are not verified.
 
 ## Explicit queued-text replacement
 
@@ -438,8 +430,9 @@ remain bounded caller/turn-side messages, without response fallback.
 Both-runtime synthetic checks verify targeted replacement and later ordered listing,
 retained client ID/metadata, active-turn separation, differing returned input,
 identity mismatch/malformed/native errors, opt-in/endpoint guards, waits without
-retry, EOF, oversized frames, encoding/closure and saturated writers. BB native interrupted-thread text mutation effects now pass a bounded probe; JVM
-mutation parity and model input delivery remain separate.
+retry, EOF, oversized frames, encoding/closure and saturated writers. Native
+interrupted-thread text mutation effects are covered by an opt-in live group; model
+input delivery is not verified.
 
 ## Explicit queue reordering
 
@@ -476,9 +469,9 @@ contents/client IDs, pending active turns, matching/foreign hints, empty and met
 objects, malformed/native error replies, duplicate wire preservation, guards,
 wait-only timeouts, EOF, size limits, encoding-close and writer saturation. The
 fixture's complete-permutation rule is a synthetic test rule, not a native contract
-or local wrapper restriction. BB interrupted-thread native reorder now passes a fresh-listing check; model delivery
-and remaining runtime coverage stay separate.
-All six installed queue methods now have internal typed mappings for the supported
+or local wrapper restriction. Native interrupted-thread reorder is covered by an
+opt-in live group with a fresh-listing check; model delivery is not verified.
+All six installed queue methods have internal typed mappings for the supported
 text-input subset; full structured inputs and native provider validation remain.
 
 
@@ -488,54 +481,47 @@ Version-aligned0.162.0 queue service enqueue wakes loaded idle threads; idle dis
 starts the next item and removes it when starting succeeds. A receipt may already be
 absent from listing by the time it is read. Explicit selected start requires a remaining
 queued item and idle thread; it is not a required step for automatic dispatch. Interrupted
-idle lifecycle does not automatically dispatch, which remains the next native probe.
-A separate BB test now observes unsolicited matching-thread start, matching-turn final
-marker/completed terminal and post-terminal empty queue on one fresh owned thread/sole
-input, without explicit start/steer/replacement. It retains raw trace locally. This is
-scoped native test evidence, not a public automatic-turn adoption/correlation API or
-submission-ID echo guarantee. Prior failed selected-idle sequence stays documented;
-source links and exact limits/outcomes are in LIVE-TESTS.md.
+idle lifecycle does not automatically dispatch. The opt-in
+`test:live:codex:queue:observe` group observes an unsolicited matching-thread start,
+matching-turn final marker/completed terminal and post-terminal empty queue on one fresh
+owned thread/sole input, without explicit start/steer/replacement. This is scoped test
+evidence, not a public automatic-turn adoption/correlation API or submission-ID echo
+guarantee. Source links and limits are in LIVE-TESTS.md.
 
 ## Mid-turn queue selection validation
 
-The separate gated mid-turn probe first observes an active partial, lists a sole queued
+The opt-in `test:live:codex:queue:control` group first observes an active partial, lists a sole queued
 input, observes matching native interruption, and lists that same item again before
 calling `start-queued!` with its exact submission ID. A matching completed final marker
 and empty queue are required independently. Version-aligned source excludes interrupted
 idle state from automatic dispatch; source alone does not prove the native effect.
-No early-completion success or replacement/steer fallback is used. See LIVE-TESTS.md for
-actual native outcomes and limits; multiple-item selector enforcement, mutations and
-runtime parity remain separate. The internal shared API is unchanged.
-
-JVM native validation now passes active listing, matching interrupted terminal, pending
-item after interruption, exact-ID selected start/scoped marker completion and empty
-queue. The older idle-selected probe's wrong assumption remains a recorded failure.
-This supplies sole-item native evidence; multiple-item selection and mutation effects
-are not inferred from it.
+No early-completion success or replacement/steer fallback is used. This supplies
+sole-item native evidence; multiple-item selection and mutation effects are not
+inferred from it. See LIVE-TESTS.md.
 
 
 ## Native interrupted-thread queue mutation effects
 
-BB now verifies exact initial input listing, replacement text/preserved caller IDs,
-explicit third/first/second order through independent listing, three true deletions
-and empty final page. One interrupted root and three queued inputs, no selected start
+The opt-in `test:live:codex:queue:mutation` group verifies exact initial input
+listing, replacement text/preserved caller IDs, explicit third/first/second order
+through independent listing, three true deletions and empty final page. One interrupted root and three queued inputs, no selected start
 or queued-delivery claim. An owned message watcher fails on unexpected turn activity;
 observation is bounded, not permanent inactivity proof. Mutation receipts remain distinct
-from fresh listing effects. Raw stages stay local, and shared internal/public API is
-unchanged. See LIVE-TESTS.md for exact evidence and limits. JVM mutation parity, BB non-head selection parity, structured inputs and native approval
-effects remain separate.
+from fresh listing effects. See LIVE-TESTS.md. Structured inputs and native approval
+effects are not verified.
 
 
 ## Native non-head selection and automatic remainder
 
-JVM now verifies selecting the second of two exact listed inputs by native submission
+The opt-in `test:live:codex:queue:selection` group verifies selecting the second of
+two exact listed inputs by native submission
 ID, matching completed second marker, then distinct unsolicited matching-thread start/
 completed first marker and empty queue. Available managed side/pre-ack observations are
 retained across lease handover; a fast remaining start need not wait for local adoption.
 This is scoped test evidence without a public automatic adoption API or native ID echo.
 Two explicit starts/one interrupt/two inputs and three observed roots, no substitution/
-retry. See LIVE-TESTS.md for exact limits/evidence. BB parity, arbitrary concurrent queues,
-remaining turn parameter fields, native approvals and descendant cleanup stay separate.
+retry. See LIVE-TESTS.md. Arbitrary concurrent queues, native approvals and
+descendant cleanup are not verified.
 
 ## Managed turn model, effort and summary overrides
 
@@ -572,13 +558,11 @@ have separate contracts; these options are not added to their requests. Start re
 root completion, lease release and existing backpressure/encoding/close guards remain.
 Reference Rust8af7cfb has typed model/effort setters and raw extra parameters (summary
 is not a typed setter); Elixir5a886b5 has exec model/config mappings and no app-server
-counterpart. Its builder semantics are not copied onto the managed transport. No
-reference code changed or provider generation occurred for this mapping chunk.
+counterpart. Its builder semantics are not copied onto the managed transport.
 
 JVM/BB fixtures verify pure domains/presence, exact wire/retained intent, legacy arity,
 sequential reuse, invalid admission without lease/write/worker, active exclusivity and
-native-shaped rejection without retry. Effective native settings remain unverified;
-remaining turn fields are separate work before unified interactive contracts.
+native-shaped rejection without retry. Effective native settings remain unverified.
 
 ## Managed turn output schema
 
@@ -616,8 +600,8 @@ Real fixture requests verify nested data, false/null/absence, model-option compa
 and sequential legacy reuse. Byte-counted exact1MiB request passes; excess fails without
 sending and releases the consumer/RPC waiter, allowing reuse. Close/snapshot during
 schema encoding remain responsive, with no turn request sent and the child stopped.
-Existing shared frame/encoding limits are unchanged. Core/public API/Malli pilot unchanged;
-no native structured-answer effectiveness claim or paid provider invocation this chunk.
+Existing shared frame/encoding limits apply. Native structured-answer effectiveness is
+checked only by the opt-in structured group described at the end of this document.
 
 ## Turn cwd and service tiers
 
@@ -647,20 +631,19 @@ later requests sends no reset. No inference of effective workspace/tier/latency/
 This cwd is native turn intent. It does not change the connection's ProcessBuilder cwd,
 resolve paths, create/check directories or reload settings locally. Rust8af7cfb has a typed
 turn cwd setter and generic extras for tiers. Elixir5a886b5 separates exec --cd from
-Config.working_dir subprocess launch; neither is a typed app-server tier guide. Reference
-checkout files are unchanged.
+Config.working_dir subprocess launch; neither is a typed app-server tier guide.
 
 JVM/BB fixtures verify exact domains/names, literal relative cwd/both tiers with schema
 and model options, nil/omission/legacy sequential requests, invalid pre-admission values
 and unchanged actual child cwd/PID. `fixture/cwd` is a synthetic peer diagnostic, not a
-native app-server method or evidence that the provider ignores requested cwd. Public
-core/Malli unchanged; no native parameter-effect test or paid provider call this chunk.
+native app-server method or evidence that the provider ignores requested cwd. Native
+parameter effects are not verified live.
 
 ## Turn approval policy and reviewer
 
 `:approval-policy` and `:approvals-reviewer` map to nullable approvalPolicy and
 approvalsReviewer. Omitted keys remain omitted; present nil emits null on turns.
-Thread creation keeps its existing explicit-nil rejection. Both requests now share
+Thread creation keeps its existing explicit-nil rejection. Both requests share
 one internal approval-policy predicate and reviewer set.
 
 ```clojure
@@ -684,16 +667,14 @@ The0.162.0 schema describes policy and reviewer overrides as applying to this an
 turns. Retained start-params represent requested intent, not effective routing, native
 permission grants or an approval receipt. Mapping settings sends no command-approval
 reply. Explicit responses still require matching pending request/turn/connection and
-expire with terminal/close. Native auto_review may use a provider reviewer; this chunk
-executes no native reviewer/model/delegation or paid test, and synthetic fixtures do not
-establish its provider behavior. Caller authorization remains separate from parameter
-availability.
+expire with terminal/close. Native auto_review may use a provider reviewer; native
+reviewer behavior is not verified live, and synthetic fixtures do not establish it.
+Caller authorization remains separate from parameter availability.
 
 Pinned Rust8af7cfb exposes typed approval_policy/raw extras; Elixir5a886b5 exec emits a
 config override, with no equivalent app-server transport. Shared JVM/BB fixtures verify
 policy/reviewer domains and thread compatibility, exact flags/null/omission/legacy wire,
-manual response separation, pending requests and root-terminal expiry. Core/public API,
-Malli pilot and approval control state machine remain unchanged.
+manual response separation, pending requests and root-terminal expiry.
 
 
 ## Turn permissions profile and inline sandbox
@@ -738,9 +719,8 @@ checks non-null selection conflicts and loads named profiles on the server.
 
 JVM/BB synthetic children verify all variants and literal wire, current/legacy reuse,
 null/omission, indexed pre-admission errors, oversized frame lease/RPC release and
-close during encoding without writing/still stopping the child. No native permissions,
-filesystem/tool/model/auto-review activity was performed for this mapping. Existing
-core/public API, thread sandbox validation and Malli pilot remain unchanged.
+close during encoding without writing/still stopping the child. Native permission,
+filesystem, tool and auto-review effects are not verified live.
 
 
 ## Turn disabled plugin IDs
@@ -769,8 +749,8 @@ Pinned Rust8af7cfb TurnStartParams.param forwards arbitrary camelCase extras; th
 no typed disabled-plugin setter. Elixir5a886b5 exec --disable selects feature flags,
 not this thread's plugin IDs. The version-aligned turn handler passes disabled_plugin_ids
 through thread settings preview/start without client-side selection rewriting. These
-transport boundaries do not establish native plugin effectiveness. No paid/model/tool
-or plugin execution for this mapping; public core and optional Malli remain unchanged.
+transport boundaries do not establish native plugin effectiveness, which is not
+verified live.
 
 ## Remaining turn/start surface audit
 
@@ -788,10 +768,10 @@ is a different input path and is rejected by this text operation:
 |---|---|
 | toolOutput | a different input path, conflicts with nonempty text input; separate operation |
 
-The audit schedules distinct slices; it does not add a generic escape hatch to override
-managed input/identity or grant authorization. Model-accounting and native parameter
-adoption remain unknown where not observed. A later bounded structured-answer probe
-must check the returned JSON locally rather than treating a request/ack as enforcement.
+There is no generic escape hatch to override managed input/identity or grant
+authorization. Model-accounting and native parameter adoption remain unknown where not
+observed. A structured-answer check must parse the returned JSON locally rather than
+treating a request/ack as enforcement.
 
 
 ## Turn runtime workspace roots
@@ -815,17 +795,16 @@ turns. Native build_environment_override handles cwd and roots together: default
 environment updates use fallback roots, whereas explicit environment requests carry
 their own roots and make top-level runtimeWorkspaceRoots a compatibility input.
 The client does not invent a cwd conflict, calculate replacement roots or add/reset
-omitted roots. Explicit environment options remain a future typed contract. Runtime
+omitted roots. Explicit environments are a separate option (see below). Runtime
 roots and sandbox writableRoots are separate fields and may carry different lists.
 These native settings do not change the owned child's ProcessBuilder cwd locally.
 
 Pinned Rust8af7cfb forwards this setting through TurnStartParams generic extras;
-Elixir5a886b5 exec --add-dir is a separate CLI directory setting. Reference files
-remain unchanged. JVM/BB fixtures verify shared sandbox domain compatibility, invalid
+Elixir5a886b5 exec --add-dir is a separate CLI directory setting. JVM/BB fixtures verify shared sandbox domain compatibility, invalid
 containers/relative/non-string/NUL paths before admission, literal roots/[]/null/omission,
 current options/legacy reuse and actual unchanged child cwd. Oversize/encoding-close
-checks preserve no-write, lease/RPC release/reuse and child stopping. No paid/native
-workspace/permission/provider/tool test this mapping; main/core/public/Malli unchanged.
+checks preserve no-write, lease/RPC release/reuse and child stopping. Native workspace
+and permission effects are not verified live.
 
 
 ## Caller message ID and turn trigger
@@ -845,8 +824,8 @@ fail before lease/RPC/worker admission with indexed errors that omit original va
 
 The0.162.0 handler places clientUserMessageId in user-input client_id and turnTrigger
 in TurnStartOptions. The latter's schema describes caller source classification for
-new starts, ignored when an already-active turn is steered. This chunk extends only
-managed turn/start options; it does not add metadata to the separate steer/queue APIs.
+new starts, ignored when an already-active turn is steered. These are managed
+turn/start options only; the separate steer/queue APIs do not carry them.
 Raw native handling may reject/interpret text beyond the local supported boundary.
 Retained start-params are requested metadata, not observed correlation/classification,
 root/turn identity, replay suppression, lineage or authorization to delegate work.
@@ -854,13 +833,11 @@ Observed native IDs still scope completion; caller IDs cannot replace them or th
 connection-bound owned thread reference. No effective metadata fields are synthesized.
 
 Pinned Rust8af7cfb TurnStartParams uses generic extras for these fields; Elixir5a886b5
-has no app-server counterpart (exec telemetry metadata is separate). Reference repos
-unchanged. JVM/BB synthetic children verify exact combined/current/legacy wire, empty/
+has no app-server counterpart (exec telemetry metadata is separate). JVM/BB synthetic children verify exact combined/current/legacy wire, empty/
 null/omission and observed turn IDs independent from caller IDs, unrelated terminal
 filtering and foreign connection rejection without a write. Oversize/encoding-close
 checks preserve lease/RPC release/reuse, responsiveness/no write and stopped child.
-No paid provider or native classification/replay experiment for this mapping; existing
-core/public/thread/Malli contracts remain unchanged.
+Native classification and replay behavior are not verified live.
 
 
 ## Typed additional context
@@ -892,15 +869,15 @@ thread setting inferred by the client.
 Both kind labels can affect native prompt semantics. Shape validation does not establish
 local trust, isolation, provider adoption, permission grants or delegation authority.
 Retained start-params are caller intent. Native completion and owned-thread checks stay
-independent. Separate steer and queued-start contracts are unchanged. Pinned Rust8af7cfb
+independent. Separate steer and queued-start contracts do not carry this field. Pinned Rust8af7cfb
 uses TurnStartParams generic extras; Elixir5a886b5 has no equivalent app-server context
-map (its --add-dir option is a different transport setting). Reference files unchanged.
+map (its --add-dir option is a different transport setting).
 
 JVM/BB fixtures verify exact nested literal wire, combined/current/legacy reuse,
 empty/null/omission, unchanged root input, malformed pre-admission rejection, oversize
 lease/RPC release/reuse and responsive encoding-close/no-write/stopped child. A plain
-fixture answer is not native context-effect evidence. No paid/provider/model/tool
-execution for this mapping; core/public/thread/Malli remain unchanged.
+fixture answer is not native context-effect evidence; native context effects are not
+verified live.
 
 
 ## ResponsesAPI client metadata
@@ -951,11 +928,11 @@ client_metadata["x-codex-turn-metadata"], not arbitrary top-level client_metadat
 The wrapper retains only exact requested start-params, not a native HTTP/ws capture.
 
 Pinned Rust8af7cfb uses TurnStartParams generic extras; Elixir5a886b5 exec telemetry is
-a different metadata boundary. Reference files unchanged. JVM/BB fixtures verify all36
+a different metadata boundary. JVM/BB fixtures verify all36
 reserved plus2specialized exclusions, literal/config-limit separation, exact nested wire,
 no local flattening, current/legacy reuse/empty/null/omission, oversize lease/RPC release/
-reuse and responsive encoding-close/no-write/stopped child. No paid/native metadata-
-effect probe, reviewer or Guardian execution; core/public/thread/Malli unchanged.
+reuse and responsive encoding-close/no-write/stopped child. Native metadata effects,
+reviewer and Guardian execution are not verified live.
 
 
 ## Typed collaboration mode
@@ -995,12 +972,11 @@ APIs. The mapping never starts auxiliary workers.
 
 Pinned Rust8af7cfb uses TurnStartParams generic extras; Elixir5a886b5 --model is a
 separate exec transport option without an app-server collaboration counterpart.
-References unchanged. JVM/BB fixtures verify exact plan/default/empty/null/omission,
+JVM/BB fixtures verify exact plan/default/empty/null/omission,
 future efforts/literal instructions, malformed pre-admission rejection, real combined
 wire with different top-level versus mode model/effort, legacy reuse/unchanged root
 input/no injected defaults, oversize lease/RPC release/reuse and responsive encoding-
-close/no-write/stopped child. No paid/native mode-effect/model/tool/delegation test;
-core/public/thread/Malli unchanged.
+close/no-write/stopped child. Native mode effects are not verified live.
 
 
 ## Typed turn environments
@@ -1039,13 +1015,13 @@ adds no invented conflicts, roots or changes to ProcessBuilder cwd. Requested se
 is not proof of native environment startup, access grants, permissions or provider use.
 
 Pinned Rust8af7cfb uses generic turn extras; Elixir5a886b5 exec --cd/--add-dir are distinct
-transport settings, not an app-server environment vector. Reference files unchanged.
+transport settings, not an app-server environment vector.
 JVM/BB synthetic children verify literal POSIX/Windows/UNC text/order/duplicate roots,
 empty/null/omitted/nested-root presence, mixed settings/current+legacy reuse, unchanged
 root prompt/actual child cwd, duplicate-ID/malformed rejection before admission and
 oversize/encoding-close no-write/release/reuse/stopped child. Fake peers intentionally
-accept raw relative text; this does not establish native path acceptance. No paid/native
-environment/path/remote execution probe; core/public/thread/Malli unchanged.
+accept raw relative text; this does not establish native path acceptance. Native
+environment, path and remote execution behavior are not verified live.
 
 
 ## Requested parent and root attribution
@@ -1077,15 +1053,14 @@ The managed operation's completion remains scoped to its actual acknowledged tur
 and owned thread/connection. Caller parent/root IDs never replace those targets, never
 promote another turn's completion, and are not projected as verified normalized lineage.
 Raw provider-shaped rootTurnId may remain in acknowledgment/terminal evidence; it does
-not establish causal ancestry. Separate steer/queue/control contracts remain unchanged.
+not establish causal ancestry. Separate steer/queue/control contracts do not carry these fields.
 
-Pinned Rust8af7cfb generic extras and Elixir5a886b5 exec boundary inspected; references
-unchanged. JVM/BB fixtures verify independent field domains/presence, parent-only/root-
+Pinned Rust8af7cfb uses generic extras; Elixir5a886b5 has only an exec boundary. JVM/BB fixtures verify independent field domains/presence, parent-only/root-
 only requests, mixed current/legacy/null/empty/omission wire, provider root distinct from
 requested root, actual turn identity/unrelated-terminal filtering/foreign connection
 rejection, oversize release/reuse and responsive encoding-close/no-write/stopped child.
 Synthetic provider root is explicit test configuration, not an echo or native ancestry
-probe. No paid/provider/model/tool/delegation run; core/public/thread/Malli unchanged.
+probe. Native ancestry handling is not verified live.
 
 
 ## Deprecated compatibility fields
@@ -1118,15 +1093,14 @@ legacy wire type also has a none->empty-custom conversion; that alias is outside
 local subset and is rejected rather than silently translated. The declared custom
 object is closed; records, missing/unknown keys, non-string custom values and unknown
 enums fail before lease/RPC/worker admission. Only keyword option names are accepted;
-no native camelCase/string-key aliases. The separate steer/queue APIs remain unchanged.
+no native camelCase/string-key aliases. The separate steer/queue APIs do not carry these fields.
 
 Pinned Rust8af7cfb forwards these via generic turn extras; Elixir5a886b5 has no app-server
-counterpart. Reference repos unchanged. JVM/BB fixtures verify exact enums/custom literals,
+counterpart. JVM/BB fixtures verify exact enums/custom literals,
 thread personality compatibility/nil rule, mixed current/legacy/null/omission wire,
 proactive request without synthesized effort/instructions, root prompt unchanged,
-oversize release/reuse and responsive encoding-close/no-write/stopped child. No paid,
-native style/model/delegation experiment for ignored compatibility mapping; public core
-and optional Malli remain unchanged.
+oversize release/reuse and responsive encoding-close/no-write/stopped child. Native
+style and delegation effects are not verified live.
 
 
 ## Cyber-program intent and native experimental boundaries
@@ -1155,16 +1129,15 @@ environments, runtimeWorkspaceRoots, permissions, collaborationMode, multiAgentM
 and nested approval variants. Local mapping does not automatically enable capabilities
 or claim that default non-experimental initialization accepts these values. Synthetic
 mapping peers do not model native experimental rejection. Source-aligned local admission
-checks now protect managed text starts for those fields; native failures remain
+checks protect managed text starts for those fields; native failures remain
 failures, without automatic reinitialize/retry/fallback.
 
 Pinned Rust8af7cfb uses generic turn extras; Elixir5a886b5 has no corresponding app-server
-program option. References unchanged. JVM/BB fixtures explicitly initialize experimental
+program option. JVM/BB fixtures explicitly initialize experimental
 capability for program wire checks, verify all enums/null/omission, preserve existing
 sandbox/reviewer/other settings, reject malformed options and toolOutput aliases before
 admission, and verify combined oversize release/reuse/encoding-close no-write+stopped
-child. No paid/native program/provider/model/tool/access experiment; core/public/thread/
-Malli unchanged.
+child. Native program selection and access effects are not verified live.
 
 ## Final alternate-input audit
 
@@ -1175,18 +1148,18 @@ is client-supplied alternate input, not a receipt or a reply to a correlated pen
 Clajent tool call. The handler also checks text limits and rejects remote image URLs.
 The current text API always owns nonempty text input, so toolOutput remains unsupported,
 including explicit nil. No prompt replacement, fabricated callback completion or raw
-injection is added to turn/start. A later separate owned named-input operation needs
-its own content/state contract; approval replies and queue receipts are unchanged.
+injection is added to turn/start. A separate owned named-input operation would need
+its own content/state contract; approval replies and queue receipts do not cover it.
 
-All27 native fields are now accounted for:24 optional text-turn mappings,2 owned fields,
+All27 native fields are accounted for:24 optional text-turn mappings,2 owned fields,
 1 explicit alternate-input boundary. This is request coverage, not full parameter
-runtime effectiveness. Native structured-answer validation and broader approvals/
-runtime/descendant checks remain separate before unified contract promotion.
+runtime effectiveness. Broader approval, runtime and descendant behavior is not
+verified live.
 
 
 ## Experimental text-turn admission
 
-Managed turn/start now checks native experimental usage before claiming its message
+Managed turn/start checks native experimental usage before claiming its message
 lease or registering an RPC, then rechecks the captured feature under the connection
 lock at write admission. The predicate uses validated wire values and the0.162.0
 ExperimentalApi derive's declaration order. Non-null values require an explicitly
@@ -1223,8 +1196,8 @@ capability-independent and preserve exact values/null presence; legacy stable st
 remain valid on non-experimental connections. This guard covers managed text turn/start;
 queue endpoints retain their existing guard and raw/thread APIs retain their own contracts.
 
-Synthetic option fixtures now explicitly initialize experimental capability where they
-exercise experimental requests. Six new JVM/BB fixtures verify declaration-order/nested
+Synthetic option fixtures explicitly initialize experimental capability where they
+exercise experimental requests. JVM/BB fixtures verify declaration-order/nested
 usage detection, absent/null/false capability no lease/RPC/write/worker plus peer reuse,
 stable/null/legacy admission, explicit empty-value admission, closed readiness and a
 synthetic capability change during encoding. The latter abandons the waiter, releases
@@ -1238,15 +1211,8 @@ Managed structured-answer effectiveness is checked separately with the opt-in
 [LIVE-TESTS.md](LIVE-TESTS.md). Literal outputSchema mapping does not validate native
 answers automatically. The harness parses the scoped final answer independently.
 
-
-Native text steering now has independently scoped JVM and BB marker-effect/reuse
-observations. Steer success traces are retained locally and reuse start acknowledgment/
-native completed IDs checked; future live plans explicitly select reviewer user.
-The latest BB run inherited auto_review and is not relabeled as reviewer validation.
-See [native coverage](NATIVE-COVERAGE.md) and [live evidence](LIVE-TESTS.md) for limits.
-
-
-Native text interrupt/settlement/reuse also now has scoped JVM and BB observations.
-The updated interrupt probe preserves success evidence and checks reuse start/native
-completion IDs before passing. JVM10:45Z requested/reported reviewer user; approval or
-reviewer execution and full tool/descendant interruption remain separate coverage.
+The steer and interrupt live groups request reviewer `user` explicitly and check reuse
+start acknowledgment and native completed IDs before passing. A requested or reported
+reviewer setting is not evidence of approval or reviewer execution, and neither group
+proves tool or descendant interruption. See [NATIVE-COVERAGE.md](NATIVE-COVERAGE.md)
+and [LIVE-TESTS.md](LIVE-TESTS.md) for limits.

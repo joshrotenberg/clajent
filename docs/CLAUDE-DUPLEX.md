@@ -1,9 +1,9 @@
 # Claude duplex connection foundation
 
 This internal, fixture-validated connection/turn lifecycle is separate from the public one-shot
-Claude print runner. A JVM managed live smoke now completed two sequential
-root turns with an explicit fresh UUID and stopped-child cleanup. Permission/interrupt
-actions remain unverified live; see LIVE-TESTS.md. Rust `claude-wrapper` at
+Claude print runner. Opt-in live groups cover sequential root turns with an explicit
+fresh UUID, close/resume recall and text interrupt/reuse; permission actions remain
+unverified live. See [LIVE-TESTS.md](LIVE-TESTS.md). Rust `claude-wrapper` at
 `c65e12ac14df95a0aa1b381ab8b19ecb9ef541b8` (`src/duplex.rs`) and Elixir
 `claude_wrapper_ex` at `150c1502d7533b9f314968f7d71ab22199d7a363`
 (`lib/claude_wrapper/duplex_session.ex`) provide launch/envelope references.
@@ -16,9 +16,8 @@ cwd. Its pinned argv is `--print --verbose --output-format stream-json
 `--permission-prompt-tool stdio`. False/absence omits that flag. Unknown options,
 explicit nil/non-boolean permission selection, and arbitrary argv are rejected.
 Typed `:model`, `:system-prompt` and `:append-system-prompt` launch settings are
-now mapped as described below. Tools and permission settings are mapped below; session selectors and broader
-spawn options remain later work. The Rust reference omits
-partial-message flags by default; the Elixir reference includes them. This stage
+mapped as described below. Tools, permission settings and session selectors are mapped below. The Rust reference omits
+partial-message flags by default; the Elixir reference includes them. Clajent
 keeps the shared mandatory transport flags.
 
 The references start the process without an initialization handshake before user
@@ -123,7 +122,8 @@ This is not a general late-result guarantee: reference user/result envelopes car
 no expected-turn correlation ID. A previously unseen late same-session result,
 a replay without an ID, or one beyond bounded history cannot reliably be distinguished
 from the new turn's result. No synthesized native ID hides that limitation. Serialize
-owned turns and await terminal outcomes before reuse. Live verification remains pending.
+owned turns and await terminal outcomes before reuse. Late-result handling is not
+exercised by the live groups.
 
 
 ## Correlated active-turn interrupt
@@ -169,9 +169,8 @@ tool termination, cancellation cause or delayed-effect completion.
 
 Do not relabel error_during_execution as interrupted merely because a control was
 acknowledged: other provider errors can race it. The separate native terminal remains
-completed/failed/closed under the current projection, preserving raw errors. Paid
-live verification and broader settings remain pending; typed permission responses
-are described below. Existing late same-session terminal ambiguity is unchanged.
+completed/failed/closed under the current projection, preserving raw errors. Typed
+permission responses are described below. Existing late same-session terminal ambiguity is unchanged.
 
 
 ## Explicit deferred permission response
@@ -266,7 +265,7 @@ This describes the audited reference/current implementation, not a general claim
 that every Claude CLI/SDK transport lacks append/steer capabilities. Additional
 native transport evidence and fresh bounded live validation are still needed before
 such a contract is exposed. No new native control verb, hidden runtime mutation,
-queue scheduler or capability fallback was invented in this checkpoint.
+queue scheduler or capability fallback is provided.
 
 ## Typed tool and permission launch settings
 
@@ -482,7 +481,7 @@ Wrong types and unknown scope strings retain top-level single-option error paths
 Standalone or preset exclusion also conflicts with a replacement `:system-prompt`,
 even an explicit empty string, because native help says exclusion is ignored with
 custom replacement prompts. An appended prompt is compatible. Replacement prompt
-files now have the same conflict rule; appended prompt files remain compatible.
+files have the same conflict rule; appended prompt files remain compatible.
 
 This deliberately preserves Clajent's stricter print API rather than copying either
 reference's override precedence: Rust applies the preset at setter time, so a later
@@ -697,8 +696,7 @@ file reads, plugin discovery/loading, auth changes or inferred effective invento
 headers. Beta capability and authentication requirements remain provider-owned.
 Synthetic checks verify actual argv and sequential literal managed inputs with nil
 accounting and no inferred resource/plugin fields. No live resource/plugin/beta call
-was made. The workspace REPL duplex-load issue was resolved by a narrow shared-helper
-refresh, documented below; fresh JVM/Babashka suites also validate duplex behavior.
+was made. Fresh JVM/Babashka suites validate duplex behavior.
 
 ## Debug launch options and bounded owned capture
 
@@ -779,27 +777,17 @@ turn has no scripted hook frames even with hook flags requested, without fabrica
 delivery. No native hook/partial/subagent emission, execution or delivery guarantee is
 established; no live event probe was performed.
 
-## Persistent workspace REPL compatibility
+## Persistent REPL compatibility
 
-The workspace nREPL had older private `process/daemon!` and one-argument private
-`process/terminate!` definitions. Current stdio expected public helpers and two-argument
-cleanup with diagnostics. Source now explicitly marks both helpers public and keeps
-one-argument cleanup delegating to the current implementation with a no-op diagnostic,
-so older loaded workers can finish while current stdio code uses its diagnostic form.
-
-Recovery evaluated only the two helper definitions and two cleanup constants from
-current source. It preserved the existing process handle marker and snapshot/cancel
-function roots, then reloaded current owned-stdio/duplex/turn namespaces. A synthetic
-public handle started before the refresh remained inspectable and cancelled correctly;
-its direct child was independently confirmed stopped. Current duplex loaded, completed
-two sequential synthetic turns, and closed/reaped its child with literal inputs intact.
-
-This resolves the observed duplex loading failure in the existing JVM REPL. It does
-not migrate older loaded common snapshot/result formats or establish arbitrary whole-
-namespace reload safety. No new REPL server, provider call or process-namespace reset.
-Portable tests cover stale private helper redefinition, daemon values/errors, and
-real child cleanup through both call arities on JVM and Babashka. SCI allows qualified
-private evals, so its visibility test checks metadata explicitly as well as execution.
+`process/daemon!` and `process/terminate!` are public helpers. One-argument
+`terminate!` delegates to the current two-argument implementation with a no-op
+diagnostic, so workers loaded before a narrow helper refresh in a long-running REPL
+can finish while current stdio code uses the diagnostic form. This does not migrate
+older loaded common snapshot/result formats or establish arbitrary whole-namespace
+reload safety. Portable tests cover stale private helper redefinition, daemon
+values/errors, and real child cleanup through both call arities on JVM and Babashka.
+SCI allows qualified private evals, so its visibility test checks metadata
+explicitly as well as execution.
 
 
 ## Safety and skill launch options
@@ -930,7 +918,7 @@ worktree name is not an observed path, and a display name is not a session ID.
 No guessed conflict with no-session-persistence, safe-mode or other independent launch
 intent is added. Session selectors, tmux, bare/auth and transport overrides stay separate.
 
-The synthetic peer now records its startup cwd in cwd.txt independently of argv.
+The synthetic peer records its startup cwd in cwd.txt independently of argv.
 Checks verify omission, false, bare/named and leading-dash forms; exact child cwd;
 no fixture worktree creation; two literal root turns with observed session/indices,
 root text and stopped-child cleanup. Scripted workspace metadata remains exact raw
@@ -963,7 +951,7 @@ compact/URN/braced strings and UUID objects before process creation with top-lev
 `:path [:session-id]`. No UUID version/ancestry requirement, saved-history lookup or
 native duplicate-ID check is invented. Absence retains current native-default session
 behavior, including non-UUID observed strings. Exact resume selection is described below; latest/fork selectors remain unsupported
-duplex launch fields in this checkpoint.
+duplex launch fields.
 
 ```clojure
 {:session-id "c5bcce9c-3562-4d6f-b665-447d9b410333"}
@@ -995,9 +983,9 @@ unchanged.
 Synthetic checks cover exact argv, UUID boundaries, fresh intent versus observation,
 both case directions, sequential literal turns, child-init isolation, missing/root-
 invalid/mismatch closure and stopped child. Existing default sessions, provider errors
-and changed-init behavior remain covered. The subsequent JVM managed smoke observed
-the requested fresh UUID through two completed root turns; see LIVE-TESTS.md for the
-exact subset and limits. No live mismatch, continuation/fork or control probe yet.
+and changed-init behavior remain covered. The opt-in managed live group observes the
+requested fresh UUID through two completed root turns; see [LIVE-TESTS.md](LIVE-TESTS.md).
+Session-ID mismatch and fork are not exercised live.
 
 
 ## Exact resume selection
@@ -1019,7 +1007,7 @@ UUID behavior unchanged. Shared print session-combination validation receives re
 as request-level session context; its diagnostic key is remapped to `:resume` for
 this top-level API. Resume plus `:session-id` conflicts even for identical IDs before
 launch: kind unsupported-configuration, root path[], reason conflicting-option,
-keys session-id/resume/fork-session. Fork remains unsupported here, so this checkpoint
+keys session-id/resume/fork-session. Fork remains unsupported here, so this API
 allows neither fresh-plus-resume nor fork selection. Latest/from-PR/raw overrides
 remain outside the typed duplex surface.
 
@@ -1040,38 +1028,30 @@ Inspection remains after write admission and may follow prompt delivery.
 Synthetic checks cover exact argv, selector conflict/UUID boundaries, case-preserved
 observations, false/true persistence intent, sequential literal inputs, mismatch/missing/
 changed-init closure and stopped children. Current default/fresh and shared print tests
-pass on both runtimes. A separately gated Babashka live probe now passes immediate
-close/resume token recall: two distinct owned children, same observed session, random
-token in first prompt only, both stopped. See LIVE-TESTS.md for exact evidence. This
-validates that toy native history path, not generalized durability or fallback behavior.
+pass on both runtimes. The separately gated close/resume live group checks immediate
+token recall: two distinct owned children, same observed session, random token in the
+first prompt only, both stopped. See [LIVE-TESTS.md](LIVE-TESTS.md). This covers that
+toy native history path, not generalized durability or fallback behavior.
 
 
 ## Native interrupt/reuse evidence
 
-A separately gated Babashka native probe observed root partial text on an active turn,
-sent the typed interrupt, received its correlated acknowledgment and awaited the scoped
+The separately gated control live group observes root partial text on an active turn,
+sends the typed interrupt, receives its correlated acknowledgment and awaits the scoped
 root terminal: error_during_execution/is_error=true, projected failed. A subsequent
-marker turn completed at index1 with the same session on that connection. The child
-then closed/stopped, disposable cwd empty. See LIVE-TESTS.md for the exact run/settings.
-This establishes the observed BB text interrupt/settlement/reuse subset. Acknowledgment
-alone is not completion; terminal status is preserved rather than relabeled. It does
-not prove tool termination, permission behavior, steering or descendant cleanup. JVM
-native control testing remains separate. Synthetic harnesses exercise ack-only timeout
-blocking reuse and completion-before-control failure without retry.
+marker turn must complete at the next local index with the same session on that
+connection, and the child must close/stop with the disposable cwd empty. The probe
+rejects natural-success or unrelated-error terminals after an ack. Claude raw error
+status remains failed; it is not converted into a Codex-style native interrupted state.
+Acknowledgment alone is not completion. This does not prove tool termination,
+permission behavior, steering or descendant cleanup. Zero interrupted-result accounting
+does not prove zero model activity or charges. Synthetic harnesses exercise ack-only
+timeout blocking reuse and completion-before-control failure without retry.
 
-
-Native immediate close/resume token recall now has scoped JVM and Babashka evidence.
-The live harness retains per-child success/failure stages and requires stopped distinct
-positive PIDs, matching observed session and exact token recall (second prompt omits it).
-Requested model/settings remain separate from reported init and terminal usage/cost
-metadata; resumed aggregate counters must not be added to earlier counters. See
-[native coverage](NATIVE-COVERAGE.md) and [bounded live evidence](LIVE-TESTS.md) for
-remaining JVM interrupt, durability and descendant limits.
-
-
-Native controlled interrupt/root-error-settlement/reuse now has JVM and BB observations.
-The bounded probe rejects natural-success or unrelated-error terminals after an ack,
-then requires native root-success marker reuse on the same connection/session at the
-next local index. Claude raw error status remains failed; it is not converted into a
-Codex-style native interrupted state. Success traces and raw metadata stay local, and
-zero interrupted-result accounting does not prove zero model activity or charges.
+The close/resume live group retains per-child success/failure stages and requires
+stopped distinct positive PIDs, matching observed session and exact token recall (the
+second prompt omits it). Requested model/settings remain separate from reported init
+and terminal usage/cost metadata; resumed aggregate counters must not be added to
+earlier counters. Both groups have JVM and Babashka evidence. See
+[native coverage](NATIVE-COVERAGE.md) and [LIVE-TESTS.md](LIVE-TESTS.md) for durability
+and descendant limits.
