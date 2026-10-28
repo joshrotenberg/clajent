@@ -21,7 +21,7 @@ Babashka and prints EDN.
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
-| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes |
+| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, source roots (`:src`) and `:warnings` |
 | `cj init [--dry-run] [--host claude\|codex]` | Install or refresh the Claude Code and Codex plugin |
 
 ## Skills and recipes
@@ -41,7 +41,9 @@ beats user beats built-in:
 | user | `$XDG_CONFIG_HOME/cj`, default `~/.config/cj` |
 | project | `.cj/` in the current directory |
 
-Each root holds `skills/` and `recipes/`. `--all` shows what is shadowed.
+Each root holds `skills/` and `recipes/`. `--all` shows what is shadowed. The
+user and project roots may also hold `src/` with `user.*` and `project.*`
+library code for recipes and `cj eval`; `cj skills run` covers it.
 
 Built-in skills: `cj` (this guide), `run` (writing recipes), `examples`
 (example recipes). Read `cj skills run` before writing a recipe.

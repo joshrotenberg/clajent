@@ -1,6 +1,6 @@
 ---
 name: run
-description: Writing cj recipes. The file format, :cj/args, how layers resolve, and moving a recipe between layers.
+description: Writing cj recipes. The file format, :cj/args, how layers resolve, shared user.* and project.* library code, and moving a recipe between layers.
 ---
 
 # Writing recipes
@@ -73,10 +73,41 @@ layer's recipes with paths and what shadows them.
 
 A recipe usually starts in a project's `.cj/recipes/`. When it is useful across
 repositories, copy the file to `~/.config/cj/recipes/`; nothing in it should
-depend on the project beyond the working directory. When it belongs with
+depend on the project beyond the working directory, and `project.*` code it
+requires moves to `user.*` in `~/.config/cj/src/`. When it belongs with
 clajent, move it to `recipes/` in the clajent repository and add a test.
 Delete the lower copy once the higher one is in place, or `cj run --all` shows
 both.
+
+## Library code
+
+Code shared by several recipes goes in a source root rather than being copied
+into each recipe. `cj run`, `cj eval` and `cj doc` add the roots that exist to
+the classpath before loading anything:
+
+| Layer | Source root | Namespaces |
+|---|---|---|
+| user | `~/.config/cj/src/` (or `$XDG_CONFIG_HOME/cj/src/`) | `user.*`, files under `src/user/` |
+| project | `.cj/src/` in the current directory | `project.*`, files under `src/project/` |
+
+```clojure
+;; .cj/src/project/gh_helpers.clj
+(ns project.gh-helpers "Helpers for this repository's recipes.")
+
+;; .cj/recipes/triage.clj
+(ns triage "..." (:require [project.gh-helpers :as h] [user.prompts :as p]))
+```
+
+`cj eval '(require (quote project.gh-helpers)) ...'`, `cj doc project.gh-helpers`
+and `cj doc user.prompts/review` resolve them the same way. The prefixes keep
+the two roots from shadowing each other.
+
+Project code must not require `user.*`: a user root exists only on one machine,
+so the project would not run anywhere else. Move what the project needs into
+`project.*`. `cj doctor` reads ns forms without evaluating them and lists, under
+`:warnings`, `:project-requires-user` for each project recipe or source file
+that does, and `:wrong-prefix` for each file in a root outside its prefix
+directory. `:src` shows each root's path and whether it exists.
 
 ## Checklist
 

@@ -1,0 +1,33 @@
+---
+name: clajent
+description: Working on the clajent repository. Where the rules are, the pre-push check, and the live test groups.
+---
+
+# Working on clajent
+
+Read [AGENTS.md](../../../AGENTS.md) for the rules and
+[docs/DEVELOPMENT.md](../../../docs/DEVELOPMENT.md) for layout, workflow and
+checks.
+
+## Before pushing
+
+```sh
+cj run check
+```
+
+It runs `bb test`, `clojure -Srepro -M:test`, a relative-link check over tracked
+Markdown and a search for retired names, and returns an EDN report with
+`:ok?`, `:failed` and one entry per step. Push only when `:ok?` is true.
+`--skip-jvm` skips the JVM suite for a quick local pass; run the full check
+before pushing.
+
+## Live tests
+
+`cj run live` lists the opt-in live groups with their provider and model turns.
+`cj run live --group NAME` runs one group with `CLAJENT_LIVE_TESTS=1` and
+spends provider usage. Run one only when asked to.
+
+## Project code
+
+Shared helpers for these recipes are in `.cj/src/project/` as `project.*`
+namespaces. `cj doc project.checks` lists them.
