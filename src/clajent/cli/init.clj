@@ -20,12 +20,14 @@
            "cj"))
 
 (defn which
-  "Absolute path of an executable on PATH, or nil."
+  "Absolute path of an executable named on PATH or given as an absolute path, or nil."
   [command]
-  (some (fn [dir]
+  (if (.isAbsolute (io/file command))
+    (let [f (io/file command)] (when (and (.isFile f) (.canExecute f)) (.getCanonicalPath f)))
+    (some (fn [dir]
           (let [f (io/file dir command)]
             (when (and (.isFile f) (.canExecute f)) (.getCanonicalPath f))))
-        (str/split (or (System/getenv "PATH") "") (re-pattern java.io.File/pathSeparator))))
+          (str/split (or (System/getenv "PATH") "") (re-pattern java.io.File/pathSeparator)))))
 
 (defn- relative-files [^java.io.File root]
   (->> (file-seq root)
@@ -39,8 +41,11 @@
       (io/make-parents target)
       (io/copy (io/file from rel) target))))
 
-(defn- delete-tree! [^java.io.File f]
-  (when (.isDirectory f) (run! delete-tree! (.listFiles f)))
+(defn- delete-tree!
+  "Delete f and, for a real directory, its contents. Symlinks are removed, not followed."
+  [^java.io.File f]
+  (when (and (.isDirectory f) (not (java.nio.file.Files/isSymbolicLink (.toPath f))))
+    (run! delete-tree! (.listFiles f)))
   (io/delete-file f true))
 
 (defn- host [binary cwd args]
@@ -59,7 +64,8 @@
   [listing]
   (let [entries (if (map? listing) (get listing "marketplaces") listing)]
     (some (fn [m] (when (= marketplace (get m "name"))
-                    (or (get m "path") (get m "root") (get m "installLocation") "")))
+                    (or (get m "path") (get m "root") (get m "installLocation")
+                        (throw (ex-info (str "Unrecognized " marketplace " listing entry") {:kind :invalid-command-output})))))
           entries)))
 
 (defn- marketplace-steps! [binary cwd dir add-args refresh-args]
@@ -97,9 +103,16 @@
         source (some-> root (io/file "plugin"))
         dir (.getCanonicalFile (io/file (or dir (data-dir))))
         binaries (merge {:claude "claude" :codex "codex"} binaries)
-        hosts (or hosts (set (filter #(which (binaries %)) (keys host-fns))))]
+        hosts (or hosts (set (filter #(which (binaries %)) (keys host-fns))))
+        missing (remove #(which (binaries %)) hosts)]
     (when-not (and source (.isDirectory source))
       (throw (ex-info "plugin/ not found; set CJ_HOME to the clajent checkout" {:kind :missing-plugin})))
+    (when-let [unknown (seq (remove host-fns hosts))]
+      (throw (ex-info "Unknown host" {:kind :invalid-input :hosts (vec unknown) :supported (vec (keys host-fns))})))
+    (when (seq missing)
+      (throw (ex-info "Host CLI not found" {:kind :missing-host :hosts (vec missing)})))
+    (when (and (.exists dir) (not (.isDirectory dir)))
+      (throw (ex-info "Install path exists and is not a directory" {:kind :unmanaged-dir :dir (str dir)})))
     (when (and (.exists dir) (seq (.list dir)) (not (.isFile (io/file dir marker))))
       (throw (ex-info "Install directory is not empty and not managed by cj" {:kind :unmanaged-dir :dir (str dir)})))
     (let [files (relative-files source)
@@ -114,8 +127,9 @@
                  (into (sorted-map)
                        (for [h hosts]
                          [h (try {:status :ok :steps (mapv #(dissoc % :out :err) ((host-fns h) (binaries h) (str dir)))}
-                                 (catch clojure.lang.ExceptionInfo e
-                                   {:status :failed :error (ex-message e) :data (ex-data e)}))]))
+                                 (catch Exception e
+                                   (cond-> {:status :failed :error (or (ex-message e) (str (class e)))}
+                                     (ex-data e) (assoc :data (ex-data e)))))]))
                  :next "Reload plugins or start a new host session."))))))
 
 (defn doctor
@@ -125,5 +139,6 @@
     {:bb-version (System/getProperty "babashka.version")
      :source-root (some-> (skills/source-root) str)
      :tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
-     :plugin {:dir (str dir) :installed? (.isFile (io/file dir marker))}
+     :plugin {:dir (str dir) :copied? (.isFile (io/file dir marker))
+              :hint "cj init registers it; claude plugin list and codex plugin list show host state"}
      :skills (mapv :name (skills/discover cwd))}))

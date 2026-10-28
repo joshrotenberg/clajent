@@ -28,5 +28,8 @@ Run from a clean checkout of the repository. The skill:
  :usage {...} :cost-usd 0.85}
 ```
 
+When the turn completes, new files are marked with `git add --intent-to-add`
+so they appear in `:diff-stat`; their content is not staged.
+
 Review the diff and run the checks yourself before committing. The skill leaves
 everything uncommitted on the branch so you decide what to keep.

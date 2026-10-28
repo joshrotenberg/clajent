@@ -9,20 +9,24 @@
   {:claude {:permission-mode "acceptEdits" :allowed-tools ["Bash"] :max-turns 200}
    :codex {:sandbox "workspace-write" :approval-policy "never"}})
 
+(defn- value! [flag more]
+  (or (first more) (throw (ex-info (str flag " needs a value") {:kind :invalid-input}))))
+
 (defn parse-args [args]
   (loop [[a & more :as args] args opts {:provider :claude}]
     (cond
       (empty? args) opts
-      (= "--provider" a) (recur (rest more) (assoc opts :provider (keyword (first more))))
-      (= "--repo" a) (recur (rest more) (assoc opts :repo (first more)))
-      (= "--branch" a) (recur (rest more) (assoc opts :branch (first more)))
-      (= "--model" a) (recur (rest more) (assoc opts :model (first more)))
+      (= "--provider" a) (recur (rest more) (assoc opts :provider (keyword (value! a more))))
+      (= "--repo" a) (recur (rest more) (assoc opts :repo (value! a more)))
+      (= "--branch" a) (recur (rest more) (assoc opts :branch (value! a more)))
+      (= "--model" a) (recur (rest more) (assoc opts :model (value! a more)))
       (re-matches #"\d+" a) (recur more (assoc opts :issue (parse-long a)))
       :else (throw (ex-info (str "Unexpected argument: " a) {:kind :invalid-input})))))
 
 (defn slug [title]
-  (let [s (-> (str/lower-case title) (str/replace #"[^a-z0-9]+" "-") (str/replace #"^-|-$" ""))]
-    (subs s 0 (min 40 (count s)))))
+  (let [s (-> (str/lower-case title) (str/replace #"[^a-z0-9]+" "-") (str/replace #"^-|-$" ""))
+        s (str/replace (subs s 0 (min 40 (count s))) #"-$" "")]
+    (if (str/blank? s) "work" s)))
 
 (defn prompt [issue]
   (str "Resolve this GitHub issue in the current repository. Read the code first, make the "
@@ -36,6 +40,8 @@
   (let [{:keys [issue repo provider branch model]} (parse-args args)
         cwd (System/getProperty "user.dir")]
     (when-not issue (throw (ex-info "Usage: cj work-issue NUMBER [--provider claude|codex]" {:kind :invalid-input})))
+    (when-not (provider-options provider)
+      (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider})))
     (when-not (str/blank? (git/git cwd "status" "--porcelain"))
       (throw (ex-info "Worktree has uncommitted changes" {:kind :dirty-worktree :cwd cwd})))
     (let [view (gh/issue-view issue (cond-> {:cwd cwd} repo (assoc :repo repo)))
@@ -46,7 +52,8 @@
                                       :timeout-ms 3600000
                                       :provider-options (provider-options provider)}
                                model (assoc :model model)))]
-      (git/git cwd "add" "--intent-to-add" ".")
+      (when (= :completed (:status result))
+        (git/git cwd "add" "--intent-to-add" "."))
       (cond-> {:issue issue :title (get view "title") :branch branch :base base
                :status (:status result) :provider provider :summary (:text result)
                :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)

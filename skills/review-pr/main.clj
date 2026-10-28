@@ -23,16 +23,23 @@
 
 (def max-diff 200000)
 
+(defn- value! [flag more]
+  (or (first more) (throw (ex-info (str flag " needs a value") {:kind :invalid-input}))))
+
 (defn parse-args [args]
   (loop [[a & more :as args] args opts {:provider :claude}]
     (cond
       (empty? args) opts
-      (= "--provider" a) (recur (rest more) (assoc opts :provider (keyword (first more))))
-      (= "--repo" a) (recur (rest more) (assoc opts :repo (first more)))
-      (= "--focus" a) (recur (rest more) (assoc opts :focus (first more)))
-      (= "--model" a) (recur (rest more) (assoc opts :model (first more)))
+      (= "--provider" a) (recur (rest more) (assoc opts :provider (keyword (value! a more))))
+      (= "--repo" a) (recur (rest more) (assoc opts :repo (value! a more)))
+      (= "--focus" a) (recur (rest more) (assoc opts :focus (value! a more)))
+      (= "--model" a) (recur (rest more) (assoc opts :model (value! a more)))
       (re-matches #"\d+" a) (recur more (assoc opts :pr (parse-long a)))
       :else (throw (ex-info (str "Unexpected argument: " a) {:kind :invalid-input})))))
+
+(defn- check-provider! [provider]
+  (when-not (provider-options provider)
+    (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider}))))
 
 (defn prompt [pr diff focus]
   (str "Review this pull request for correctness bugs, regressions and missing tests. "
@@ -50,6 +57,7 @@
         cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))]
     (when-not pr (throw (ex-info "Usage: cj review-pr NUMBER [--provider claude|codex]" {:kind :invalid-input})))
+    (check-provider! provider)
     (let [view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))
           checks (gh/pr-checks pr ghopts)

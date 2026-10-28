@@ -27,13 +27,19 @@ Agents: start with `cj skills show cj`.")
   (binding [*out* *err*] (println "cj:" message) (when (seq data) (pprint/pprint data)))
   (System/exit 1))
 
+(defn- value! [flag more]
+  (or (first more) (throw (ex-info (str flag " needs a value") {:kind :invalid-input}))))
+
 (defn parse-init-args [args]
   (loop [args args opts {}]
     (if-let [[a & more] (seq args)]
       (case a
         "--dry-run" (recur more (assoc opts :dry-run? true))
-        "--host" (recur (rest more) (update opts :hosts (fnil conj #{}) (keyword (first more))))
-        "--dir" (recur (rest more) (assoc opts :dir (first more)))
+        "--host" (let [h (keyword (value! a more))]
+                   (when-not (init/host-fns h)
+                     (throw (ex-info (str "Unknown host: " (name h)) {:kind :invalid-input :supported [:claude :codex]})))
+                   (recur (rest more) (update opts :hosts (fnil conj #{}) h)))
+        "--dir" (recur (rest more) (assoc opts :dir (value! a more)))
         (throw (ex-info (str "Unknown init option: " a) {:kind :invalid-input})))
       opts)))
 
@@ -61,19 +67,19 @@ Agents: start with `cj skills show cj`.")
     "skills" (if (= "show" (first args))
                (if-let [s (skills/find-skill (cwd) (second args))]
                  (print (skills/doc-text s))
-                 (fail! (str "No skill named " (pr-str (second args))) {}))
+                 (throw (ex-info (str "No skill named " (pr-str (second args))) {:kind :unknown-skill :hint "cj skills"})))
                (out! (skills/discover (cwd))))
     "eval" (out! (eval-forms (str/join " " args)))
     (if-let [s (skills/find-skill (cwd) command)]
       (if (:runnable? s)
         (out! (skills/run-skill s args))
         (print (skills/doc-text s)))
-      (fail! (str "Unknown command or skill: " command) {:hint "cj skills"}))))
+      (throw (ex-info (str "Unknown command or skill: " command) {:kind :unknown-skill :hint "cj skills"})))))
 
 (defn -main [& args]
   (try
     (dispatch args)
     (flush)
     (shutdown-agents)
-    (catch clojure.lang.ExceptionInfo e
-      (fail! (ex-message e) (ex-data e)))))
+    (catch Exception e
+      (fail! (or (ex-message e) (str (class e))) (ex-data e)))))

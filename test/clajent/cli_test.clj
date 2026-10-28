@@ -119,3 +119,43 @@
       (write! dir "data/keep.txt" "mine")
       (is (= :unmanaged-dir (:kind (error-data #(init/init! {:dir (str dir "/data") :hosts #{}})))))
       (is (.isFile (io/file dir "data/keep.txt"))))))
+
+(deftest dispatch-errors-are-data
+  (is (= :unknown-skill (:kind (error-data #(cli/dispatch ["no-such-skill"])))))
+  (is (= :unknown-skill (:kind (error-data #(cli/dispatch ["skills" "show" "no-such-skill"])))))
+  (is (str/includes? (with-out-str (cli/dispatch ["skills" "show" "cj"])) "# cj"))
+  (is (str/includes? (with-out-str (cli/dispatch ["help"])) "Usage:")))
+
+(deftest init-args-are-checked
+  (is (= :invalid-input (:kind (error-data #(cli/parse-init-args ["--host" "vim"])))))
+  (is (= :invalid-input (:kind (error-data #(cli/parse-init-args ["--host"])))))
+  (is (= :invalid-input (:kind (error-data #(cli/parse-init-args ["--dir"]))))))
+
+(deftest init-checks-before-writing
+  (with-directory
+    (fn [dir]
+      (let [data (str dir "/data")]
+        (is (= :missing-host (:kind (error-data #(init/init! {:dir data :hosts #{:claude}
+                                                               :binaries {:claude (str dir "/absent")}})))))
+        (is (not (.exists (io/file data))))
+        (write! dir "plain-file" "keep")
+        (is (= :unmanaged-dir (:kind (error-data #(init/init! {:dir (str dir "/plain-file") :hosts #{}})))))
+        (is (= "keep" (slurp (io/file dir "plain-file"))))))))
+
+(deftest doctor-reports-state
+  (let [report (init/doctor (System/getProperty "user.dir"))]
+    (is (= #{:bb-version :source-root :tools :plugin :skills} (set (keys report))))
+    (is (some #{"review-pr"} (:skills report)))))
+
+(deftest built-in-skill-helpers
+  (load-file (str (skills/source-root) "/skills/review-pr/main.clj"))
+  (load-file (str (skills/source-root) "/skills/work-issue/main.clj"))
+  (let [review-args (ns-resolve 'cj.skills.review-pr 'parse-args)
+        work-args (ns-resolve 'cj.skills.work-issue 'parse-args)
+        slug (ns-resolve 'cj.skills.work-issue 'slug)]
+    (is (= {:provider :codex :pr 42 :focus "tests"} (review-args ["42" "--provider" "codex" "--focus" "tests"])))
+    (is (= :invalid-input (:kind (error-data #(review-args ["42" "--provider"])))))
+    (is (= {:provider :claude :issue 7 :branch "b"} (work-args ["7" "--branch" "b"])))
+    (is (= "fix-the-thing" (slug "Fix: the thing!")))
+    (is (= "work" (slug "???")))
+    (is (not (str/ends-with? (slug (apply str (repeat 10 "abcd "))) "-")))))
