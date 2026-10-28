@@ -4,13 +4,25 @@
   (:require [clajent.cli.skills :as skills]
             [clojure.string :as str]))
 
+(defn- missing?
+  "True when e says ns-sym itself is not on the classpath, as opposed to a load
+  failure inside it (which may name a different missing namespace)."
+  [ns-sym ^Throwable e]
+  (let [path (-> (str ns-sym) (str/replace "." "/") (str/replace "-" "_"))]
+    (boolean (some #(and (instance? java.io.FileNotFoundException %)
+                         (str/includes? (str (ex-message %)) (str "locate " path)))
+                   (take-while some? (iterate ex-cause e))))))
+
 (defn- load-ns! [ns-sym]
   (try
     (require ns-sym)
     (the-ns ns-sym)
     (catch Exception e
-      (throw (ex-info (str "No recipe or namespace named " ns-sym)
-                      {:kind :not-found :hint "cj run lists recipes" :cause (ex-message e)})))))
+      (if (missing? ns-sym e)
+        (throw (ex-info (str "No recipe or namespace named " ns-sym)
+                        {:kind :not-found :hint "cj run lists recipes"}))
+        (throw (ex-info (str "Could not load " ns-sym ": " (ex-message e))
+                        {:kind :load-error :namespace ns-sym} e))))))
 
 (defn- first-line [text]
   (some-> text str/trim str/split-lines first str/trim))
@@ -57,5 +69,8 @@
         (catch clojure.lang.ExceptionInfo e
           (let [i (str/last-index-of target ".")]
             (if (and (= :not-found (:kind (ex-data e))) i (pos? i))
-              (var-doc (symbol (subs target 0 i)) (symbol (subs target (inc i))))
+              (try
+                (var-doc (symbol (subs target 0 i)) (symbol (subs target (inc i))))
+                (catch clojure.lang.ExceptionInfo fallback
+                  (throw (if (= :not-found (:kind (ex-data fallback))) e fallback))))
               (throw e))))))))

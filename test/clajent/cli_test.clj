@@ -74,7 +74,13 @@
                              [["1" "--dry-run=maybe"] :dry-run]
                              [["1" "--provider="] :provider]]]
       (let [data (error-data #(recipes/parse-args specs args))]
-        (is (= {:kind :invalid-input :argument argument} (select-keys data [:kind :argument])) (pr-str args))))))
+        (is (= {:kind :invalid-input :argument argument} (select-keys data [:kind :argument])) (pr-str args)))))
+  (testing "an argument given twice is an error"
+    (let [specs [{:name :pr :type :int :positional true :required true}
+                 {:name :repo :type :string}]]
+      (is (= :pr (:argument (error-data #(recipes/parse-args specs ["42" "--pr" "43"])))))
+      (is (= :repo (:argument (error-data #(recipes/parse-args specs ["42" "--repo" "a" "--repo=b"])))))
+      (is (= :invalid-input (:kind (error-data #(recipes/parse-args specs ["--pr" "43" "42"]))))))))
 
 (deftest runs-recipes-by-arity
   (with-directory
@@ -120,11 +126,18 @@
     (is (str/starts-with? var-text "clajent.git/log\n\n  (log cwd)\n  (log cwd options)\n\nReturn the last :n commits"))
     (is (= :not-found (:kind (error-data #(cli/doc-text "/" "no.such.namespace")))))
     (is (= :not-found (:kind (error-data #(cli/doc-text "/" "clajent.git/no-such-var")))))
+    (testing "a namespace that exists but fails to load reports the load error"
+      (let [data (error-data #(cli/doc-text "/" "clajent.cli-broken-fixture"))]
+        (is (= :load-error (:kind data)))
+        (is (= 'clajent.cli-broken-fixture (:namespace data)))))
     (testing "a referred clojure.core var is not documented as the namespace's own"
       (is (= :not-found (:kind (error-data #(cli/doc-text "/" "clajent.git/map"))))))
     (testing "ns.var finds ns/var when no namespace has the dotted name"
       (is (str/starts-with? (cli/doc-text "/" "clajent.claude.query!") "clajent.claude/query!"))
-      (is (= :not-found (:kind (error-data #(cli/doc-text "/" "clajent.claude.no-such-var"))))))))
+      (is (= :not-found (:kind (error-data #(cli/doc-text "/" "clajent.claude.no-such-var")))))
+      (is (str/includes? (try (cli/doc-text "/" "no.such.thing") (catch Exception e (ex-message e)))
+                         "no.such.thing")
+          "when the fallback also fails, the error names what was asked for"))))
 
 (deftest built-ins-are-present
   (let [root [[:built-in (skills/source-root)]]
@@ -223,7 +236,7 @@
   (is (= :invalid-input (:kind (error-data #(cli/dispatch ["run" "review-pr" "x"])))))
   (is (str/includes? (with-out-str (cli/dispatch ["skills" "cj"])) "# cj"))
   (is (str/includes? (with-out-str (cli/dispatch ["skill" "cj"])) "# cj"))
-    (is (str/includes? (with-out-str (cli/dispatch ["run"])) "work-issue"))
+  (is (str/includes? (with-out-str (cli/dispatch ["run"])) "work-issue"))
   (is (str/includes? (with-out-str (cli/dispatch ["help"])) "Usage:"))
   (is (str/includes? (with-out-str (cli/dispatch ["run" "--help"])) "Usage:"))
   (is (str/includes? (with-out-str (cli/dispatch ["skills" "-h"])) "Usage:")))
@@ -251,6 +264,7 @@
     (is (some #{"run"} (:skills report)))))
 
 (deftest built-in-recipe-helpers
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
   (let [args-of #(:cj/args (skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" (str % ".clj")))))
         review-args #(recipes/parse-args (args-of "review-pr") %)

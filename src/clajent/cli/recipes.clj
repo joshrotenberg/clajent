@@ -48,9 +48,13 @@
   "Parse argument strings against :cj/args specs into a keyword map. Positional
   arguments fill in spec order; any argument may also be given as --name VALUE or
   --name=VALUE. :boolean arguments are flags. Defaults are applied after parsing.
-  Errors are :invalid-input naming the argument."
+  Giving an argument twice is an error. Errors are :invalid-input naming the argument."
   [specs args]
-  (let [by-flag (into {} (map (juxt flag identity)) specs)]
+  (let [by-flag (into {} (map (juxt flag identity)) specs)
+        once (fn [opts spec]
+               (when (contains? opts (:name spec))
+                 (invalid! (str (label spec) " given more than once") {:argument (:name spec)}))
+               opts)]
     (loop [[a & more] args positionals (filter :positional specs) opts {}]
       (cond
         (nil? a)
@@ -65,7 +69,8 @@
 
         (str/starts-with? a "--")
         (let [[f inline] (str/split a #"=" 2)
-              spec (or (by-flag f) (invalid! (str "Unknown option " f) {:argument f}))]
+              spec (or (by-flag f) (invalid! (str "Unknown option " f) {:argument f}))
+              opts (once opts spec)]
           (cond
             (and (= :boolean (:type spec)) (nil? inline))
             (recur more positionals (assoc opts (:name spec) true))
