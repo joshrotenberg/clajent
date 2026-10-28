@@ -10,7 +10,6 @@
 | `skills/` | Built-in cj skills (`NAME/SKILL.md`) |
 | `recipes/` | Built-in cj recipes (`NAME.clj`) |
 | `plugin/` | The Claude Code and Codex plugin that `cj init` installs |
-| `guidance/` | EDN namespace guidance read by `clajent.skills` |
 | `examples/clajent/` | Runnable examples; each has a `-main` |
 | `test/` | Behavior tests and the Python CLI doubles in `test/fixtures/` |
 | `bin/cj` | Runs `cj` from a checkout |

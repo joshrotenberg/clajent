@@ -174,7 +174,9 @@
                                    {:kind :publication-cleanup-failed :published? @published?
                                     :scope scope :identity key} cleanup))))))))))
 
-(defn publish! "Publish one immutable context record; duplicate IDs fail."
+(defn publish!
+  "Publish one immutable context record; duplicate IDs fail. After an unknown
+  failure, inspect the exact ID with read-record before deciding to retry."
   [config entry] (publish-entry! config :record entry))
 (defn publish-brief! "Publish one exact immutable scope/version; never allocate or overwrite."
   [config entry] (publish-entry! config :brief entry))

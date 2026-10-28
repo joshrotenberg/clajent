@@ -314,7 +314,8 @@
 
 (defn reconcile
   "Pure evidence report. Optional :results maps exact schedule IDs to explicitly
-  selected terminal workflow records. No journal/history lookup or execution."
+  selected terminal workflow records. No journal/history lookup or execution.
+  Missing terminal evidence is :unknown, never success."
   ([checkpoint] (reconcile checkpoint {}))
   ([checkpoint options]
    (store/checkpoint! checkpoint)

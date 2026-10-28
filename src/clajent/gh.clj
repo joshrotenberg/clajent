@@ -154,7 +154,8 @@
 (defn pr-checks
   "Read PR checks and their summary. Accept exits 0/1/8 defensively and derive
   state from JSON buckets, including exit 0 with pending/failed checks. Retain
-  :exit/:stderr; authentication/API failures still throw command-failed."
+  :exit/:stderr; authentication/API failures still throw command-failed.
+  :state :none means no checks ran, not a pass."
   [pr {:keys [repo] :as options}]
   (let [execution (options! options #{:repo})]
     (when (some? pr)

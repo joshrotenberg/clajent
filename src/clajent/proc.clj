@@ -170,7 +170,9 @@
 (defn start!
   "Start exactly one owned direct child asynchronously; return a derefable handle.
   Invalid intent throws before launch; launch/runtime/nonzero failures are data.
-  Both streams drain independently after byte-prefix limits are reached."
+  Both streams drain independently after byte-prefix limits are reached.
+  Check capture truncation/decode loss separately from exit status: a descendant
+  can hold the pipes after the child exits, and rendered text may hold U+FFFD."
   [options]
   (let [request (plan options) begun (System/nanoTime) completion (promise)
         lock (Object.) control (atom {:stop nil :finished? false}) child (atom nil)

@@ -150,8 +150,6 @@ storage, and application defaults kept at the call site.
 - Scoped context records and briefs: [CONTEXT.md](CONTEXT.md).
 - Process ownership, logs and status: [PROCESSES.md](PROCESSES.md).
 - Native session recall and search: [RECALL.md](RECALL.md).
-- Namespace-aligned EDN guidance: [SKILLS.md](SKILLS.md), with the catalog under
-  [`guidance/`](../guidance/).
 - Reusable task/run execution and process-local scheduling:
   [WORKFLOWS.md](WORKFLOWS.md), with scheduler checkpoint/restore in
   [RECOVERY.md](RECOVERY.md).

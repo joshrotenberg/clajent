@@ -9,7 +9,8 @@
 (defn run!
   "Run f(child-context), record its plain EDN result and return that value.
   :key is required; :name/:input are optional. Exceptions are recorded and
-  rethrown so ordinary Clojure control flow decides what happens next."
+  rethrown so ordinary Clojure control flow decides what happens next. Use the
+  child context only during the task; return no handles, functions or lazy seqs."
   [ctx options f] (runner/task! ctx options f))
 
 (defn map!

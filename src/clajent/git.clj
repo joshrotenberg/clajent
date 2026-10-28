@@ -7,7 +7,8 @@
 
 (defn git
   "Run an explicit Git command in cwd and return stdout. This low-level escape
-  hatch can mutate a repository; higher-level readers below only inspect it."
+  hatch can mutate a repository; higher-level readers below only inspect it.
+  After a failed mutation, inspect its effects; do not replay it automatically."
   [cwd & args]
   (:out (tools/run "git" (into ["--no-pager" "-c" "core.quotepath=false"] args) {:cwd cwd})))
 
