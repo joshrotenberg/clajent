@@ -1,8 +1,0 @@
-{:verdict :approve,
- :blocking-findings 0,
- :documentation-findings 2,
- :resolution
- "Documented CharacterCodingException and Clojure equality/type canonicalization.",
- :runtime-unchanged-after-checks? true,
- :result-sha256
- "eb7f2a8249c3f21c7a9302e85ef06bd7b6418bf5da64f7489a2cdeeba8047274"}

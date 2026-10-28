@@ -1,1 +1,0 @@
-{:goal "Independently review bounded queries and the learned exact-root contract", :scope "Read-only correctness/portability/contract review, no executed checks", :provider :claude, :allowed-writes []}

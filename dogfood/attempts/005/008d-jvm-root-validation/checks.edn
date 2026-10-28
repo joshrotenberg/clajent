@@ -1,1 +1,0 @@
-{:host :completed, :unchanged? true, :observations {:exact-read-equal? true, :query-same-record? true, :query-records 1}, :source-sha256 "8a198d05be12de2e21c697d12c70375d57131f76d55ba59334bcc20d9d24ccfb"}

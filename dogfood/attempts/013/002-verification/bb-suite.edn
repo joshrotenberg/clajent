@@ -1,1 +1,0 @@
-{:key :bb-suite, :argv ["bb" "-Dclajent.test.command-id=013-002-bb" "test"], :exit 0, :started-at "2026-10-21T11:44:42.126787Z", :finished-at "2026-10-21T11:45:56.812949Z", :duration-ms 74685, :reported-runtime {:test-runtime :bb, :runtime-version "1.13.226", :java-version "25.0.4", :command-id "013-002-bb"}, :passed? true}

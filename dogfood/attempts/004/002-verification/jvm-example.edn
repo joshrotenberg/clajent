@@ -1,1 +1,0 @@
-{:key :jvm-example, :argv ["clojure" "-Srepro" "-M" "-m" "clajent.workflow"], :exit 1, :started-at "2026-10-21T11:20:20.651506Z", :finished-at "2026-10-21T11:20:21.686983Z", :duration-ms 1035, :reported-runtime nil, :passed? false}

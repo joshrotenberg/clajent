@@ -1,1 +1,0 @@
-{:goal "Reject non-roundtripping records before publication.", :scope "Repair the reproduced lossless-serialization gap with focused regression checks.", :provider :codex, :allowed-writes ["src/clajent/history.clj" "test/clajent/history_test.clj" "docs/HISTORY.md"]}

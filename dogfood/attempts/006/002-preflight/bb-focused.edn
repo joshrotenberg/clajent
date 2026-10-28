@@ -1,1 +1,0 @@
-{:key :bb-focused, :argv ["bb" "-e" "(require (quote clajent.context-test)) (let [r (clojure.test/run-tests (quote clajent.context-test))] (shutdown-agents) (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))"], :exit 1, :started-at "2026-10-21T12:20:58.019755Z", :finished-at "2026-10-21T12:20:58.055740Z", :duration-ms 35, :reported-runtime nil, :passed? false}

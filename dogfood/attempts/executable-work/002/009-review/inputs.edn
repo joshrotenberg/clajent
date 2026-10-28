@@ -1,1 +1,0 @@
-{:goal "Round2 review", :scope :skills-reader-boundary, :provider :claude, :allowed-writes []}

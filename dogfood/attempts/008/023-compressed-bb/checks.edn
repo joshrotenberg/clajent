@@ -1,1 +1,0 @@
-{:status :failed, :value nil, :error {:class "java.lang.AssertionError", :message "Assert failed: (= :found (:state lookup))", :data nil}}

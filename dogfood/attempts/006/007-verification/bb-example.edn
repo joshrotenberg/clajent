@@ -1,1 +1,0 @@
-{:key :bb-example, :argv ["bb" "-m" "clajent.context-example"], :exit 0, :started-at "2026-10-21T12:45:34.229157Z", :finished-at "2026-10-21T12:45:34.338463Z", :duration-ms 109, :reported-runtime nil, :passed? true}

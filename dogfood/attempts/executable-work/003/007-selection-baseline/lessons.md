@@ -1,1 +1,0 @@
-Fresh targeted selection of the five unregistered vars executes0tests; a captured load-time registry snapshot executes12tests227assertions, both runtimes. This narrows the defect to load-time/targeted selection. Original fixture bytes are retained with their prior pin; current wrapper now always targets the same five on repaired code.

@@ -1,8 +1,0 @@
-{:format :clajent.caller-launch/v1
- :outer-exit 1
- :error-phase :parse-after-completed-workflow
- :error "Unmatched delimiter: ) at trailing column949"
- :workflow-returned? true
- :workflow-host :completed
- :child-checks :all-passed
- :replayed? false}

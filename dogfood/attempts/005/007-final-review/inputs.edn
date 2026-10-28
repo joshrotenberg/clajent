@@ -1,1 +1,0 @@
-{:goal "Independently verify the round-trip repair and learned history skill.", :scope "Read-only re-review of the changed admission boundary and existing publish/read guarantees.", :provider :claude, :allowed-writes []}

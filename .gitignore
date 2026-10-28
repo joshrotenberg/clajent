@@ -1,5 +1,4 @@
 /.cpcache/
-/work/
 /outputs/
 /.clj-kondo/.cache/
 /.clj-kondo/imports/
@@ -8,4 +7,3 @@
 .DS_Store
 __pycache__/
 *.pyc
-/dogfood/attempts/**/raw/
