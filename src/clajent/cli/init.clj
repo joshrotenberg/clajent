@@ -6,6 +6,7 @@
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
             [clajent.internal.strict-json :as json]
+            [clojure.data.json :as data.json]
             [clajent.internal.tools :as tools]
             [clojure.java.io :as io]
             [clojure.string :as str]))
@@ -39,9 +40,26 @@
 
 (defn- copy-tree! [^java.io.File from ^java.io.File to]
   (doseq [rel (relative-files from)]
-    (let [target (io/file to rel)]
+    (let [source (io/file from rel)
+          target (io/file to rel)]
       (io/make-parents target)
-      (io/copy (io/file from rel) target))))
+      (io/copy source target)
+      (when (.canExecute source) (.setExecutable target true)))))
+
+(defn configured-stop-timeout
+  "The Stop hook timeout: :stop :timeout-s in the merged config, else 600."
+  [config]
+  (let [t (get-in config [:stop :timeout-s])]
+    (if (pos-int? t) t 600)))
+
+(defn- set-stop-timeout!
+  "Rewrite the copied hooks.json so its Stop hooks use timeout-s."
+  [dir timeout-s]
+  (let [f (io/file dir "cj" "hooks" "hooks.json")]
+    (when (.isFile f)
+      (let [hooks (data.json/read-str (slurp f))
+            set-timeout (fn [groups] (mapv (fn [g] (update g "hooks" (fn [hs] (mapv #(assoc % "timeout" timeout-s) hs)))) groups))]
+        (spit f (str (data.json/write-str (update-in hooks ["hooks" "Stop"] set-timeout) :escape-slash false) "\n"))))))
 
 (defn- delete-tree!
   "Delete f and, for a real directory, its contents. Symlinks are removed, not followed."
@@ -98,9 +116,10 @@
 
 (defn init!
   "Install or refresh the plugin. Options: :dir (managed directory), :hosts (set of
-  :claude/:codex; default those on PATH), :binaries ({host path}), :dry-run?.
+  :claude/:codex; default those on PATH), :binaries ({host path}), :dry-run?,
+  :stop-timeout-s (default from the config visible from the current directory).
   Returns an EDN report; host failures are reported per host, not thrown."
-  [{:keys [dir hosts binaries dry-run?]}]
+  [{:keys [dir hosts binaries dry-run? stop-timeout-s]}]
   (let [root (skills/source-root)
         source (some-> root (io/file "plugin"))
         dir (.getCanonicalFile (io/file (or dir (data-dir))))
@@ -124,6 +143,9 @@
         (do
           (delete-tree! dir)
           (copy-tree! source dir)
+          (set-stop-timeout! dir (or stop-timeout-s
+                                     (configured-stop-timeout (try (config/load-config (System/getProperty "user.dir"))
+                                                                   (catch Exception _ {})))))
           (spit (io/file dir marker) (pr-str {:managed-by "cj" :source (str source)}))
           (assoc report :results
                  (into (sorted-map)
@@ -144,7 +166,8 @@
       :source-root (some-> (skills/source-root) str)
       :tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
       :plugin {:dir (str dir) :copied? (.isFile (io/file dir marker))
-               :hint "cj init registers it; claude plugin list and codex plugin list show host state"}
+               :hint "cj init registers it; claude plugin list and codex plugin list show host state"
+               :hooks "The plugin runs cj hook at SessionStart, SubagentStart and Stop. Codex runs plugin hooks only after you approve them in /hooks."}
       :skills (mapv :name (skills/discover cwd :skills))
       :recipes (mapv :name (skills/discover cwd :recipes))
       :config (config/doctor cwd)}

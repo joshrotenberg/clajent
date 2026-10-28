@@ -1,0 +1,234 @@
+(ns clajent.cli.hook
+  "cj hook: one entry point for Claude Code and Codex hook events. Reads one event
+  as JSON on stdin, dispatches on hook_event_name and writes one JSON object (or
+  nothing) to stdout.
+
+  A handler is a function from an event map (keyword keys, kebab-case, for
+  example :hook-event-name and :stop-hook-active) to a decision map or nil:
+
+    {:context \"...\"}   hookSpecificOutput.additionalContext, on events that take it
+    {:block \"reason\"}  decision \"block\" with reason
+    {:message \"...\"}   systemMessage
+    {:continue false}   continue false
+
+  Handlers are the built-ins (the brief at SessionStart and SubagentStart, the
+  Stop gate) followed by :hooks in the merged cj.edn, a map of kebab-case event
+  keyword to a vector of qualified symbols, for example
+  {:hooks {:stop [project.hooks/my-check]}}. The user and project source roots
+  are on the classpath when they resolve. Contexts and messages join in order;
+  the first block wins. Errors never escape: each becomes a systemMessage naming
+  its source, and the command always exits 0."
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.skills :as skills]
+            [clajent.cli.src :as src]
+            [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.java.shell :as shell]
+            [clojure.string :as str]))
+
+(def brief-limit "Most characters of additionalContext the brief produces." 1500)
+
+(def default-stop-timeout-s 600)
+
+(def context-events
+  "Events whose hookSpecificOutput takes additionalContext in both hosts."
+  #{"SessionStart" "SubagentStart" "UserPromptSubmit" "PostToolUse"})
+
+(defn event-key
+  "The kebab-case keyword for a hook event name: \"SessionStart\" -> :session-start."
+  [event-name]
+  (keyword (str/lower-case (str/replace (str event-name) #"(?<=[a-z0-9])(?=[A-Z])" "-"))))
+
+(defn read-event
+  "The event map for JSON text, with kebab-case keyword keys. Throws when the text
+  is not one JSON object."
+  [text]
+  (let [value (json/read-str text :key-fn #(keyword (str/replace % "_" "-")))]
+    (when-not (map? value)
+      (throw (ex-info "The hook event must be a JSON object" {:kind :invalid-input})))
+    value))
+
+(defn- error-text [^Throwable e]
+  (or (ex-message e) (str (class e))))
+
+;; Built-in: the brief
+
+(defn- names [entries] (str/join ", " (map :name entries)))
+
+(defn- warning-line [{:keys [kind path expected requires]}]
+  (case kind
+    :wrong-prefix (str "- " path " is outside " expected " (:wrong-prefix)")
+    :project-requires-user (str "- " path " requires " (str/join ", " requires)
+                                " (:project-requires-user; project code cannot rely on one user's namespaces)")
+    (str "- " (pr-str kind) " " path)))
+
+(defn brief-text
+  "The brief for a working directory, or nil outside a project with no warnings.
+  At most brief-limit characters. Reads files only."
+  [cwd]
+  (let [project (io/file cwd ".cj")
+        project? (.isDirectory project)
+        layer-roots [[:project project] [:user (skills/config-dir)]]
+        listed (for [[layer root] layer-roots
+                     kind [:recipes :skills]
+                     :let [entries (skills/all-entries kind [[layer root]])]
+                     :when (seq entries)]
+                 (str (str/capitalize (name layer)) " " (name kind) ": " (names entries)))
+        warnings (concat
+                  (when-not (.isFile (config/user-file))
+                    ["- No user config. Run cj config init (--dry-run to preview) to choose providers and tiers."])
+                  (map warning-line (src/warnings (src/roots cwd) (io/file project "recipes"))))]
+    (when (or project? (seq warnings))
+      (let [text (str/join "\n" (concat ["cj is available: `cj run` and `cj skills` list recipes and skills, `cj skills cj` is the guide."]
+                                        (when project? listed)
+                                        (when (seq warnings) (cons "cj doctor warnings:" warnings))))]
+        (if (> (count text) brief-limit)
+          (str (subs text 0 (- brief-limit 3)) "...")
+          text)))))
+
+(defn brief
+  "Built-in SessionStart and SubagentStart handler."
+  [event]
+  (when-let [text (brief-text (:cwd event))]
+    {:context text}))
+
+;; Built-in: the Stop gate
+
+(defn dirty?
+  "True when git status --porcelain prints anything in cwd. False outside a work tree."
+  [cwd]
+  (let [r (shell/sh "git" "status" "--porcelain" :dir cwd)]
+    (and (zero? (:exit r)) (not (str/blank? (:out r))))))
+
+(defn- excerpt [step]
+  (let [text (str/trim (if (map? step)
+                         (str/join "\n" (remove str/blank? [(:out step) (:err step)]))
+                         ""))
+        text (if (str/blank? text) (pr-str step) text)]
+    (if (> (count text) 600) (str "..." (subs text (- (count text) 600))) text)))
+
+(defn gate-reason
+  "The block reason for a failed gate result."
+  [command result]
+  (str/join "\n\n"
+            (cons (str "cj stop gate: `" command "` failed: " (str/join ", " (map pr-str (:failed result)))
+                       ". Fix these before stopping.")
+                  (for [k (:failed result)]
+                    (str (pr-str k) ":\n" (excerpt (get-in result [:steps k])))))))
+
+(defn- run-in! [cwd f]
+  ;; Recipes read user.dir for their working directory, as under cj run.
+  (let [before (System/getProperty "user.dir")]
+    (System/setProperty "user.dir" cwd)
+    (try (f) (finally (System/setProperty "user.dir" before)))))
+
+(defn stop-gate
+  "Built-in Stop handler. Off unless the project's cj.edn has :stop {:recipe NAME}.
+  Optional :args (strings) and :when :dirty. Does nothing when :stop-hook-active.
+  Blocks only when the recipe returns :ok? false; anything else is a message."
+  [{:keys [cwd stop-hook-active]}]
+  (let [{:keys [recipe args] :as stop} (:stop (config/read-file (io/file cwd ".cj" config/file-name)))
+        recipe (some-> recipe name)
+        command (str/join " " (concat ["cj run" recipe] args))]
+    (when (and recipe (not stop-hook-active)
+               (or (not= :dirty (:when stop)) (dirty? cwd)))
+      (try
+        (let [run-recipe (requiring-resolve 'clajent.cli.recipes/run-recipe)
+              entry (skills/find-entry (skills/discover cwd :recipes) recipe)
+              _ (when-not entry
+                  (throw (ex-info (str "no recipe named " recipe) {:kind :not-found})))
+              result (run-in! cwd #(do (src/add-to-classpath! (src/roots cwd))
+                                       (run-recipe entry (mapv str args))))]
+          (cond
+            (and (map? result) (false? (:ok? result))) {:block (gate-reason command result)}
+            (and (map? result) (true? (:ok? result))) nil
+            :else {:message (str "cj stop gate: `" command "` returned no :ok?; not blocking.")}))
+        (catch Throwable e
+          {:message (str "cj stop gate: `" command "` failed to run: " (error-text e) "; not blocking.")})))))
+
+;; Dispatch
+
+(def built-ins
+  {:session-start [`brief]
+   :subagent-start [`brief]
+   :stop [`stop-gate]})
+
+(defn handlers
+  "Handler symbols for an event key: built-ins, then config :hooks."
+  [config k]
+  (let [configured (get-in config [:hooks k])]
+    (into (get built-ins k [])
+          (if (sequential? configured) configured (some-> configured vector)))))
+
+(defn- call [handler event]
+  (try
+    (let [f (if (symbol? handler)
+              (or (requiring-resolve handler) (throw (ex-info "not found" {})))
+              handler)
+          decision (f event)]
+      (when-not (or (nil? decision) (map? decision))
+        (throw (ex-info (str "returned " (pr-str decision) ", not a map or nil") {})))
+      decision)
+    (catch Throwable e
+      {:message (str "cj hook: " handler " failed: " (error-text e))})))
+
+(defn combine
+  "One decision from decisions in handler order: contexts and messages joined,
+  the first block, continue false when any says so."
+  [decisions]
+  (let [ds (remove nil? decisions)
+        joined (fn [k sep] (some->> (seq (keep k ds)) (str/join sep)))
+        block (some :block ds)]
+    (cond-> {}
+      (joined :context "\n\n") (assoc :context (joined :context "\n\n"))
+      (joined :message "\n") (assoc :message (joined :message "\n"))
+      block (assoc :block block)
+      (some #(false? (:continue %)) ds) (assoc :continue false))))
+
+(defn output
+  "The JSON-ready map for a decision on an event name, or nil for no output.
+  Uses only fields both hosts share."
+  [event-name {:keys [context block message] :as decision}]
+  (let [context (when (and context (context-events event-name)) context)
+        out (cond-> {}
+              context (assoc "hookSpecificOutput" {"hookEventName" event-name "additionalContext" context})
+              block (assoc "decision" "block" "reason" block)
+              message (assoc "systemMessage" message)
+              (false? (:continue decision)) (assoc "continue" false))]
+    (when (seq out) out)))
+
+(defn handle
+  "The output map for an event, or nil. config is the merged cj.edn, or an
+  exception from reading it; built-ins still run when it is."
+  [event config]
+  (let [event (update event :cwd #(or % (System/getProperty "user.dir")))
+        event-name (:hook-event-name event)
+        config-error (when (instance? Throwable config) config)
+        config (if config-error {} config)
+        hs (handlers config (event-key event-name))]
+    (when (some symbol? (remove (set (mapcat val built-ins)) hs))
+      (src/add-to-classpath! (src/roots (:cwd event))))
+    (output event-name
+            (combine (cons (when config-error {:message (str "cj hook: config: " (error-text config-error))})
+                           (map #(call % event) hs))))))
+
+(defn run
+  "Read an event from text and return the JSON string to print, or nil. Never throws."
+  [text]
+  (try
+    (let [event (try (read-event text)
+                     (catch Throwable e
+                       (throw (ex-info (str "could not read the event: " (error-text e)) {}))))
+          cwd (or (:cwd event) (System/getProperty "user.dir"))
+          config (try (config/load-config cwd) (catch Throwable e e))]
+      (some-> (handle event config) json/write-str))
+    (catch Throwable e
+      (json/write-str {"systemMessage" (str "cj hook: " (error-text e))}))))
+
+(defn main!
+  "cj hook: read stdin, print the result, exit 0."
+  []
+  (let [result (run (try (slurp *in*) (catch Throwable _ "")))]
+    (when result (println result))
+    (flush)
+    (System/exit 0)))

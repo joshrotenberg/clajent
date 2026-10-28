@@ -3,6 +3,7 @@
   SKILL.md text and cj doc prints text."
   (:require [clajent.cli.config :as config]
             [clajent.cli.doc :as doc]
+            [clajent.cli.hook :as hook]
             [clajent.cli.init :as init]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
@@ -22,6 +23,7 @@ Usage:
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
   cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
   cj doctor                 check tools on PATH, plugin state and config
+  cj hook                   handle one Claude Code or Codex hook event (JSON on stdin)
   cj init [--dry-run] [--host claude|codex] [--dir DIR]
 
 Each layer holds skills/NAME/SKILL.md and recipes/NAME.clj: the clajent
@@ -135,6 +137,8 @@ Agents: start with `cj skills cj`.")
                         (assoc :hint (str "cj run " command))))))))
 
 (defn -main [& args]
+  ;; A hook always exits 0 and reports its own errors, so it bypasses fail!.
+  (when (= "hook" (first args)) (hook/main!))
   (try
     (dispatch args)
     (flush)
