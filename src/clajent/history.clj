@@ -125,7 +125,9 @@
 
 (defn publish!
   "Publish once and return the supplied record. Duplicate IDs throw :record-exists.
-  Requires same-directory hard-link support; native filesystem failures propagate."
+  Requires same-directory hard-link support; native filesystem failures propagate.
+  After a failed or unknown publish, inspect the exact ID with read-record rather
+  than retrying automatically."
   [config record]
   (let [{:keys [root max-record-bytes] :as config} (store config)
         record (record! record)

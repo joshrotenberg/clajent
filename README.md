@@ -182,14 +182,6 @@ deadlines, and cancellation. `task/process!` wires one into a workflow. See
   queries them by scope and text. [CONTEXT.md](docs/CONTEXT.md),
   `bb -m clajent.context-example`.
 
-### Namespace guidance
-
-`clajent.skills` validates, selects, and renders versioned EDN guidance about
-library namespaces within a character budget, for including in a prompt. The
-catalog is in `guidance/`. See [SKILLS.md](docs/SKILLS.md) and
-`bb -m clajent.skills-example "$PWD"`. These EDN files are separate from cj's
-SKILL.md skills.
-
 ## Development
 
 Requirements: Babashka 1.13.225 or later, or JDK 17+ with the Clojure CLI;

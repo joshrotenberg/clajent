@@ -9,7 +9,8 @@
 (defn run!
   "Run f(child-context), record its plain EDN result and return that value.
   :key is required; :name/:input are optional. Exceptions are recorded and
-  rethrown so ordinary Clojure control flow decides what happens next."
+  rethrown so ordinary Clojure control flow decides what happens next. Use the
+  child context only during the task; return no handles, functions or lazy seqs."
   [ctx options f] (runner/task! ctx options f))
 
 (defn map!
@@ -36,7 +37,9 @@
 
 (defn process!
   "Run a bounded subprocess as a named task. Explicitly forward cancellation,
-  always remove its hook, and return the subprocess result unchanged."
+  always remove its hook, and return the subprocess result unchanged. A nonzero
+  exit is data, not an error. After workflow cancellation the collected result is
+  kept in the error's :body-value."
   [ctx task-options request]
   (run! ctx task-options
     (fn [child]
