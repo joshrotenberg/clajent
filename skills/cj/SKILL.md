@@ -21,7 +21,9 @@ Babashka and prints EDN.
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
-| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, source roots (`:src`) and `:warnings` |
+| `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from |
+| `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI and commented `:fast` and `:strong`; refuses to overwrite |
+| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, config layers and the resolved `:default` provider (`:config`), source roots (`:src`) and `:warnings` |
 | `cj init [--dry-run] [--host claude\|codex]` | Install or refresh the Claude Code and Codex plugin |
 
 ## Skills and recipes
@@ -47,6 +49,31 @@ library code for recipes and `cj eval`; `cj skills run` covers it.
 
 Built-in skills: `cj` (this guide), `run` (writing recipes), `examples`
 (example recipes). Read `cj skills run` before writing a recipe.
+
+## Config and tiers
+
+Each layer may hold `cj.edn` (built-in `cj.edn`, `~/.config/cj/cj.edn`,
+`.cj/cj.edn`). They merge built-in, user, project; maps merge deeply and other
+values replace. A file that is not EDN fails with `:kind :invalid-config`.
+
+`:tiers` maps a tier name to a request fragment: `:provider` (`:claude`,
+`:codex`, or `:auto` for the first of those on PATH; none found is
+`:kind :no-provider`), optional `:model`, optional `:provider-options`. A tier
+that is not configured falls back to `:default`. Recipes that declare
+`:cj/tier` accept `--tier`; the tier for a run is `--tier`, else
+`:recipes NAME :tier` in config, else `:cj/tier`, else `:default`, and
+`--provider` and `--model` override the tier's. In a recipe,
+`(clajent.cli.config/tier tier {:provider p :model m})` returns the fragment to
+merge into an `agent/run!` request.
+
+## First use
+
+If `cj doctor` shows `:config` with a `:hint` (no user config), offer to set one
+up with the user before relying on defaults: run `cj config init --dry-run`,
+go through which CLIs (`claude`, `codex`) they have and want recipes to use, and
+which models suit `:default`, `:fast` and `:strong`, then run `cj config init`
+and edit `~/.config/cj/cj.edn` with their choices. `cj config --origin` shows
+where each value comes from.
 
 ## eval
 

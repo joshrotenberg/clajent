@@ -243,7 +243,32 @@
   (is (str/includes? (with-out-str (cli/dispatch ["run"])) "work-issue"))
   (is (str/includes? (with-out-str (cli/dispatch ["help"])) "Usage:"))
   (is (str/includes? (with-out-str (cli/dispatch ["run" "--help"])) "Usage:"))
-  (is (str/includes? (with-out-str (cli/dispatch ["skills" "-h"])) "Usage:")))
+  (is (str/includes? (with-out-str (cli/dispatch ["skills" "-h"])) "Usage:"))
+  (is (str/includes? (with-out-str (cli/dispatch ["config" "--help"])) "Usage:"))
+  (is (= :invalid-input (:kind (error-data #(cli/dispatch ["config" "nope"]))))))
+
+(deftest config-command
+  (with-directory
+    (fn [dir]
+      (write! dir "user/cj/cj.edn" "{:tiers {:fast {:provider :codex}}}")
+      (write! dir "work/.cj/cj.edn" "{:recipes {review-pr {:tier :fast}}}")
+      (with-redefs [skills/config-dir (constantly (io/file dir "user/cj"))]
+        (let [work (str dir "/work")]
+          (is (= {:tiers {:default {:provider :auto} :fast {:provider :codex}}
+                  :recipes {'review-pr {:tier :fast} 'work-issue {:tier :default}}}
+                 (cli/config-command work [])))
+          (is (= {[:tiers :default :provider] :built-in
+                  [:tiers :fast :provider] :user
+                  [:recipes 'review-pr :tier] :project
+                  [:recipes 'work-issue :tier] :built-in}
+                 (into {} (:origin (cli/config-command work ["--origin"])))))
+          (is (= {:path (str dir "/user/cj/cj.edn") :exists? true}
+                 (get-in (init/doctor work) [:config :layers :user])))
+          (is (not (contains? (:config (init/doctor work)) :hint)))
+          (is (= :config-exists (:kind (error-data #(cli/config-command work ["init"])))))))
+      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))]
+        (is (str/includes? (get-in (init/doctor (str dir "/work")) [:config :hint]) "cj config init")
+            "doctor hints at cj config init without a user config")))))
 
 (deftest init-args-are-checked
   (is (= :invalid-input (:kind (error-data #(cli/parse-init-args ["--host" "vim"])))))
@@ -263,7 +288,10 @@
 
 (deftest doctor-reports-state
   (let [report (init/doctor (System/getProperty "user.dir"))]
-    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :src :warnings} (set (keys report))))
+    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :src :warnings} (set (keys report))))
+    (is (= #{:built-in :user :project} (set (keys (get-in report [:config :layers])))))
+    (is (get-in report [:config :layers :built-in :exists?]))
+    (is (contains? (:config report) :default-provider))
     (is (= #{:user :project} (set (keys (:src report)))))
     (is (every? #(contains? % :exists?) (vals (:src report))))
     (is (some #{"review-pr"} (:recipes report)))
@@ -277,8 +305,9 @@
         work-args #(recipes/parse-args (args-of "work-issue") %)
         slug (ns-resolve 'cj.recipes.work-issue 'slug)]
     (is (= {:provider :codex :pr 42 :focus "tests"} (review-args ["42" "--provider" "codex" "--focus" "tests"])))
+    (is (= {:pr 42} (review-args ["42"])) "the provider comes from the tier unless given")
     (is (= :invalid-input (:kind (error-data #(review-args ["42" "--provider"])))))
-    (is (= {:provider :claude :issue 7 :branch "b"} (work-args ["7" "--branch" "b"])))
+    (is (= {:issue 7 :branch "b"} (work-args ["7" "--branch" "b"])))
     (is (= "fix-the-thing" (slug "Fix: the thing!")))
     (is (= "work" (slug "???")))
     (is (= "feat-add-a-cj-project-skill-that-lists" (slug "feat: add a cj project skill that lists bb tasks as EDN")))

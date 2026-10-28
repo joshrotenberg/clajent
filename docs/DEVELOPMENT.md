@@ -9,6 +9,7 @@
 | `src/clajent/cli.clj`, `src/clajent/cli/` | The `cj` command |
 | `skills/` | Built-in cj skills (`NAME/SKILL.md`) |
 | `recipes/` | Built-in cj recipes (`NAME.clj`) |
+| `cj.edn` | Built-in cj config: tiers and per-recipe tiers |
 | `plugin/` | The Claude Code and Codex plugin that `cj init` installs |
 | `examples/clajent/` | Runnable examples; each has a `-main` |
 | `test/` | Behavior tests and the Python CLI doubles in `test/fixtures/` |

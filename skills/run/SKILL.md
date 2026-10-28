@@ -54,7 +54,16 @@ required arguments, extra positionals and values that do not parse fail with
 `:kind :invalid-input` naming the argument. `-main` is called with one keyword
 map, defaults applied.
 
-Without `:cj/args`, cj calls `(apply -main args)` with the raw strings.
+Without `:cj/args` or `:cj/tier`, cj calls `(apply -main args)` with the raw
+strings.
+
+A recipe that runs an agent should ask for a model tier rather than a provider:
+declare `:cj/tier :default` (or `:fast`, `:strong`, any name) in the attribute
+map. cj then accepts `--tier` without it being in `:cj/args` and passes `:tier`
+in the map, already resolved from `--tier`, the config's `:recipes NAME :tier`,
+and `:cj/tier`. In `-main`, `(clajent.cli.config/tier tier {:provider provider
+:model model})` returns `{:provider ... :model ...}` to merge into the
+`agent/run!` request; `cj skills cj` covers tiers and `cj.edn`.
 
 `:cj/examples` is a vector of command lines. `cj doc NAME` and
 `cj run NAME --help` print the docstring, a usage line, the argument table and

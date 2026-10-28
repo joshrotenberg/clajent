@@ -18,5 +18,14 @@ checks the rest).
    `cj doc clajent.gh` lists a namespace's functions and `cj doc clajent.gh/pr-view`
    shows one.
 
+## First use
+
+If `cj doctor` shows `:config` with a `:hint` (no user config), offer to set one
+up with the user before relying on defaults: run `cj config init --dry-run`,
+go through which CLIs (`claude`, `codex`) they have and want recipes to use, and
+which models suit `:default`, `:fast` and `:strong`, then run `cj config init`
+and edit `~/.config/cj/cj.edn` with their choices. `cj config --origin` shows
+where each value comes from.
+
 `cj skills cj` is the full guide. `cj skills run` covers writing a recipe and
 `cj skills examples` has example recipes.

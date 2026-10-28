@@ -1,6 +1,6 @@
 (ns clajent.test-runner
   (:require [clojure.test :as test]
-            clajent.git-test clajent.cli-test
+            clajent.git-test clajent.cli-test clajent.config-test
             clajent.gh-test
             clajent.run-test
             clajent.context-test
@@ -124,7 +124,7 @@
                                'clajent.runtime-test 'clajent.toolbox-test
                                'clajent.claude-options-test
                                'clajent.codex-options-test
-                               'clajent.git-test 'clajent.gh-test 'clajent.cli-test
+                               'clajent.git-test 'clajent.gh-test 'clajent.cli-test 'clajent.config-test
                                'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.history-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

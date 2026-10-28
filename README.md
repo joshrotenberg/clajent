@@ -19,7 +19,8 @@ this repository.
 brew install borkdude/brew/babashka babashka/brew/bbin
 bbin install io.github.joshrotenberg/clajent --as cj
 cj init        # register the cj plugin with Claude Code and Codex
-cj doctor      # check tools on PATH and plugin state
+cj doctor      # check tools on PATH, plugin state and config
+cj config init # choose which CLI and models recipes use
 ```
 
 From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
@@ -31,7 +32,9 @@ From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
 | `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs |
 | `cj doc NAME` | Print a recipe's docs, or a library namespace's or var's (`cj doc clajent.gh/pr-view`) |
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased |
-| `cj doctor` | Check tools on PATH, plugin state, and the source roots |
+| `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
+| `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI; never overwrites |
+| `cj doctor` | Check tools on PATH, plugin state, config layers, and the source roots |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
 A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
@@ -55,6 +58,26 @@ namespaces (files under `src/user/`) and `.cj/src` holds `project.*` namespaces
 `(:require [project.gh-helpers :as h] [user.prompts :as p])`. Project code that
 requires `user.*` will not run on another machine; `cj doctor` lists it under
 `:warnings`, with files outside their root's prefix directory.
+
+Each layer may also hold a `cj.edn`: `cj.edn` in this repository (built-in),
+`~/.config/cj/cj.edn` (user) and `.cj/cj.edn` (project). They merge in that
+order; maps merge deeply and other values replace. Its `:tiers` name request
+fragments, so recipes ask for a tier rather than a provider or model:
+
+```clojure
+{:tiers {:default {:provider :claude}
+         :strong {:provider :codex :model "MODEL"}}
+ :recipes {review-pr {:tier :strong}}}
+```
+
+A tier has `:provider` (`:claude`, `:codex`, or `:auto` for the first of those
+on PATH), an optional `:model` and optional `:provider-options`. An unconfigured
+tier falls back to `:default`; the built-in file sets only
+`:default {:provider :auto}` and names no models. For a run, `--tier`,
+`--provider` and `--model` win, then `:recipes NAME :tier`, then the tier the
+recipe declares as `:cj/tier`, then `:default`. Recipes call
+`(clajent.cli.config/tier name overrides)` for a fragment to merge into an
+`agent/run!` request.
 
 The plugin carries one skill that points agents at `cj skills` and `cj run`, so
 new entries appear without reinstalling it. Re-run `cj init` after updating clajent.
