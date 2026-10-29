@@ -29,7 +29,8 @@
   5. Orders the issues into waves: by :depends edges first, with an issue that
      has an :open-pr edge no earlier than the second level, then each level
      split into groups of at most --concurrency with no :files or :semantic
-     edge inside a group. A dependency cycle is an :invalid-input error.
+     edge inside a group. A dependency cycle is an :invalid-input error,
+     found after reading the issues and before any turn runs.
 
   --budget-usd N, or :budget-usd under :recipes plan-issues or on the tier in
   the user's ~/.config/cj/cj.edn, caps the spend of all the turns together; a
@@ -123,13 +124,15 @@
 
 (defn semantic-edges
   "Edges from the semantic turn's data: pairs of two different planned issues,
-  once each."
-  [issues data]
-  (let [planned (set issues)]
+  once each, leaving out pairs already joined by one of edges."
+  [issues edges data]
+  (let [planned (set issues)
+        joined (set (for [{pair :issues} edges :when (= 2 (count pair))] (set pair)))]
     (->> (get data "edges")
          (filter map?)
          (keep (fn [{pair "issues" reason "reason"}]
-                 (when (and (sequential? pair) (= 2 (count pair)) (every? planned pair) (apply not= pair))
+                 (when (and (sequential? pair) (= 2 (count pair)) (every? planned pair) (apply not= pair)
+                            (not (joined (set pair))))
                    {:issues (vec (sort pair)) :kind :semantic :reason (str reason)})))
          (reduce (fn [acc e] (if (some #(= (:issues %) (:issues e)) acc) acc (conj acc e))) []))))
 
@@ -172,6 +175,13 @@
     (vec (for [l (sort (distinct (vals level)))
                group (reduce place [] (filter #(= l (level %)) issues))]
            group))))
+
+(defn check-dependencies!
+  "Throw :invalid-input when depends (issue -> issues it depends on) forms a
+  cycle among issues; run before any turn so a cycle costs nothing."
+  [issues depends]
+  (waves issues (computed-edges issues {:depends depends}) 1)
+  nil)
 
 (def semantic-schema
   "Output schema of the semantic turn, in Codex's strict form."
@@ -278,7 +288,7 @@
                                        cwd (semantic-prompt issues plans edges) semantic-schema opts)]
         {:report (cond-> {:status (:status result) :provider provider :cost-usd (:cost-usd result)}
                    (:error result) (assoc :error (:error result)))
-         :edges (if (= :completed (:status result)) (semantic-edges issues (:data result)) [])}))))
+         :edges (if (= :completed (:status result)) (semantic-edges issues edges (:data result)) [])}))))
 
 (def max-concurrency "task/map!'s limit." 256)
 
@@ -294,6 +304,8 @@
       (when (empty? numbers)
         (throw (ex-info "Give issue numbers or --label with open issues" {:kind :invalid-input :argument :issue})))
       (let [views (mapv #(work-issue/issue-view % cwd repo) numbers)
+            depends (zipmap numbers (map depends-on views))
+            _ (check-dependencies! numbers depends)
             opts {:fragment fragment :tier tier :budget budget
                   :user-settings (config/user-settings? "plan-issues" user-settings)}
             results (plan-all! cwd (mapv vector numbers views) concurrency opts)
@@ -302,7 +314,7 @@
                         default-merge-friendly)
             [prs pr-warnings] (open-prs cwd repo)
             edges (computed-edges numbers {:files (into {} (for [r results] [(:issue r) (get-in r [:plan "files"])]))
-                                           :depends (zipmap numbers (map depends-on views))
+                                           :depends depends
                                            :prs prs
                                            :friendly? (merge-friendly-fn entries)})
             semantic (semantic! cwd numbers plans edges opts)

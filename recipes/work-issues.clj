@@ -44,10 +44,17 @@
 
   --plan FILE, a saved cj run plan-issues result, takes the place of issue
   numbers and runs the plan's next wave not yet done. An issue is done when
-  it is closed or a local branch issue-NUMBER-... exists; the wave's issues
-  not yet done run. The result adds:
+  it is closed, or when a local branch issue-NUMBER-... has commits since it
+  was created (per its reflog) and is merged into HEAD. Each later wave starts
+  from the HEAD it is run on, so merge a wave before running the next. In the
+  next wave not done, the issues without a local issue-NUMBER-... branch run.
+  An issue with an unmerged branch, such as one whose turn failed or is still
+  in review, does not run again and keeps the wave from being done; it is
+  listed under :plan :waiting with a warning. Delete its worktree and branch
+  to run it again. The result adds:
 
-     :plan {:file \"/abs/plan.edn\" :wave 1 :waves 3}  ; :wave counts from 0
+     :plan {:file \"/abs/plan.edn\" :wave 1 :waves 3  ; :wave counts from 0
+            :waiting [18]}   ; only when an issue has an unmerged branch
      :calibration {:issues [{:issue 17 :predicted [...] :changed [...]
                              :hits [...] :missed [...] :unused [...]}]
                    :hit-rate 0.75    ; changed paths the plans predicted
@@ -56,7 +63,9 @@
   and each issue's :pr-body, its plan as a draft pull request body (see
   plan-issue --markdown). :calibration covers the completed issues with a
   plan; its rates are nil when there is nothing to divide by. When every wave
-  is done the result is {:plan {... :wave nil} :issues []}."
+  is done, or its issues not done all have a branch, the result is
+  {:plan {...} :issues [] :warnings [...]}, with :wave nil when every wave is
+  done."
   {:cj/args [{:name :issue :type :int :positional true :rest true :doc "Issue numbers"}
              {:name :plan :type :string :doc "A plan-issues result file; run its next wave not yet done"}
              {:name :concurrency :type :int :default 2 :doc "Turns run at once"}
@@ -188,22 +197,55 @@
   (let [f (let [f (io/file file)] (if (.isAbsolute f) f (io/file cwd file)))]
     (when-not (.isFile f)
       (throw (ex-info (str "Plan file not found: " file) {:kind :invalid-input :argument :plan :file file})))
-    (let [data (edn/read-string (slurp f))]
+    (let [data (try
+                 (edn/read-string {:default tagged-literal} (slurp f))
+                 (catch Exception e
+                   (throw (ex-info (str "Plan file is not valid EDN: " file ": " (ex-message e))
+                                   {:kind :invalid-input :argument :plan :file file} e))))]
       (when-not (and (map? data) (vector? (:waves data)) (every? sequential? (:waves data)))
         (throw (ex-info "Plan file is not a plan-issues result with :waves" {:kind :invalid-input :argument :plan :file file})))
       {:file (.getCanonicalPath f) :data data})))
 
 (defn next-wave
-  "The first of waves with an issue not done?: {:wave index :issues not-done},
-  or nil when every wave is done."
-  [waves done?]
-  (first (keep-indexed (fn [i wave]
-                         (let [todo (vec (remove done? wave))]
-                           (when (seq todo) {:wave i :issues todo})))
-                       waves)))
+  "The first of waves with an issue whose (status issue) is not :done:
+  {:wave index :issues [the :todo issues] :waiting [the :started issues]}, or
+  nil when every wave is done. status is not called past that wave."
+  [waves status]
+  (reduce (fn [_ [i wave]]
+            (let [statuses (mapv status wave)
+                  of (fn [s] (vec (for [[n st] (map vector wave statuses) :when (= s st)] n)))]
+              (when (some #(not= :done %) statuses)
+                (reduced {:wave i :issues (of :todo) :waiting (of :started)}))))
+          nil
+          (map-indexed vector waves)))
 
-(defn- started? [cwd issue]
-  (not (str/blank? (git/git cwd "branch" "--list" (str "issue-" issue "-*")))))
+(defn- lines [s] (vec (remove str/blank? (map str/trim (str/split-lines s)))))
+
+(defn- merged-work?
+  "True when branch has moved since it was created (the oldest entry of its
+  reflog) and every commit on it is in HEAD. A branch with no commits of its
+  own is not merged work, even once HEAD has moved past it."
+  [cwd branch]
+  (let [tip (str/trim (git/git cwd "rev-parse" (str "refs/heads/" branch)))
+        created (peek (lines (git/git cwd "reflog" "show" "--format=%H" (str "refs/heads/" branch))))]
+    (and (some? created) (not= tip created)
+         (str/blank? (git/git cwd "rev-list" "--max-count=1" (str "HEAD..refs/heads/" branch))))))
+
+(defn issue-status
+  "An issue's state for --plan: :done when a local issue-NUMBER-... branch is
+  merged work or the issue is closed (state from view), :started when such a
+  branch exists otherwise, :todo when none does."
+  [cwd view issue]
+  (let [branches (lines (git/git cwd "branch" "--list" "--format=%(refname:short)" (str "issue-" issue "-*")))]
+    (cond (some #(merged-work? cwd %) branches) :done
+          (= "CLOSED" (get (view issue) "state")) :done
+          (seq branches) :started
+          :else :todo)))
+
+(defn- waiting-warnings [{:keys [wave waiting]}]
+  (for [n waiting]
+    (str "#" n " has a local issue-" n "-... branch not merged into HEAD, so wave " wave
+         " is not done; merge it or close the issue, or delete its worktree and branch to run it again")))
 
 (defn pr-body
   "The issue's plan from plans (issue -> plan-issue result) as a draft pull
@@ -246,12 +288,12 @@
     (let [view (memoize #(work-issue/issue-view % cwd repo))
           {plan-data :data :as saved} (when plan-file (read-plan cwd plan-file))
           plans (:plans plan-data)
-          wave (when saved
-                 (next-wave (:waves plan-data) #(or (started? cwd %) (= "CLOSED" (get (view %) "state")))))
-          plan-report (when saved {:file (:file saved) :wave (:wave wave) :waves (count (:waves plan-data))})
+          wave (when saved (next-wave (:waves plan-data) (partial issue-status cwd view)))
+          plan-report (when saved (cond-> {:file (:file saved) :wave (:wave wave) :waves (count (:waves plan-data))}
+                                    (seq (:waiting wave)) (assoc :waiting (:waiting wave))))
           issues (if saved (:issues wave) issues)]
-      (if (and saved (nil? wave))
-        {:plan plan-report :issues []}
+      (if (and saved (empty? issues))
+        {:plan plan-report :issues [] :warnings (vec (waiting-warnings wave))}
         (let [top (str/trim (git/git cwd "rev-parse" "--show-toplevel"))
               dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
                                          (io/file (default-dir top))))
@@ -274,7 +316,7 @@
                       :cost-usd (total-cost results)
                       :overlap (overlap results)
                       :cleanup (cleanup-commands items)
-                      :warnings (if-let [w (:warning fallback)] [w] [])}
+                      :warnings (vec (concat (when-let [w (:warning fallback)] [w]) (waiting-warnings wave)))}
                saved (assoc :plan plan-report
                             :calibration (calibration plans (map #(assoc % :changed-paths (changed-paths %)) results))))
              budget (mapcat #(map :provider (:attempts %)) results))))))))

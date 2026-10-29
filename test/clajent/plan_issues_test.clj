@@ -32,7 +32,11 @@
     (is (= #{5 6 7 8} (depends-on {"body" "Do this after #5 and #6."
                                    "comments" [{"body" "Blocked by #7, #8"} {"body" nil}]})))
     (is (= #{} (depends-on {"body" "See #3 and #4." "comments" []})))
-    (is (= #{} (depends-on {"body" nil})))))
+    (is (= #{} (depends-on {"body" nil})))
+    (testing "only references right after the phrase, and not \"and\" inside a word"
+      (is (= #{5} (depends-on {"body" "After #5 band #6 landed."})))
+      (is (= #{} (depends-on {"body" "This came up after the fix in #12."})))
+      (is (= #{} (depends-on {"body" "Hereafter #4 is the reference."}))))))
 
 (deftest computed-edges-by-kind
   (load!)
@@ -60,7 +64,12 @@
   (load!)
   (is (= [{:issues [1 2] :kind :semantic :reason "same format"}]
          ((var-of 'semantic-edges) [1 2 3]
+                                   [{:issues [3 1] :kind :files :files ["a"]}
+                                    {:issues [2 3] :kind :depends :reason "r"}
+                                    {:issues [1] :pr 9 :kind :open-pr :files ["a"]}]
                                    {"edges" [{"issues" [2 1] "reason" "same format"}
+                                             {"issues" [1 3] "reason" "already a files edge"}
+                                             {"issues" [3 2] "reason" "already a depends edge"}
                                              {"issues" [1 2] "reason" "again"}
                                              {"issues" [1 1] "reason" "self"}
                                              {"issues" [1 9] "reason" "unplanned"}
@@ -88,6 +97,16 @@
       (let [data (error-data #(waves [1 2 3] [{:issues [1 2] :kind :depends} {:issues [2 1] :kind :depends}] 2))]
         (is (= :invalid-input (:kind data)))
         (is (= [1 2] (:cycle data)))))))
+
+(deftest gh-calls-pass-the-repo
+  (load!)
+  (let [seen (atom [])]
+    (with-redefs [clajent.gh/issue-list (fn [opts] (swap! seen conj [:issue-list (:repo opts)]) [{"number" 2} {"number" 1}])
+                  clajent.gh/pr-list (fn [opts] (swap! seen conj [:pr-list (:repo opts)]) [{"number" 7 "headRefName" "b"}])
+                  clajent.gh/run (fn [argv _] (swap! seen conj [:run argv]) {:exit 0 :out "a\n" :err ""})]
+      (is (= [1 2] ((var-of 'label-issues) "/tmp" "o/r" "ready")))
+      (is (= [[{:pr 7 :head "b" :files ["a"]}] []] ((var-of 'open-prs) "/tmp" "o/r")))
+      (is (= [[:issue-list "o/r"] [:pr-list "o/r"] [:run ["pr" "diff" "7" "--name-only" "--repo" "o/r"]]] @seen)))))
 
 (defn- plan-for [n]
   {"summary" (str "Plan " n) "files" (get {1 ["src/a.clj"] 2 ["src/a.clj" "CHANGELOG.md"] 3 ["src/c.clj"] 4 ["src/d.clj"]} n)
@@ -171,4 +190,16 @@
             (is (= :failed (get-in result [:semantic :status])))
             (is (some #(str/includes? % "semantic check did not complete") (:warnings result)))))
         (testing "no issues is an error"
-          (is (= :invalid-input (:kind (error-data #(run {}))))))))))
+          (is (= :invalid-input (:kind (error-data #(run {})))))))))
+  (testing "a dependency cycle fails before any turn runs"
+    (with-directory
+      (fn [dir]
+        (let [turns (atom 0)]
+          (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                        clajent.gh/issue-view (fn [n _] {"number" n "title" (str "Fix " n) "state" "OPEN"
+                                                         "body" (str "Depends on #" (- 3 n) ".") "comments" []})
+                        clajent.core/run! (fn [& _] (swap! turns inc) {:status :completed :data {}})]
+            (let [data (error-data #(in-dir dir (fn [] ((var-of '-main) {:tier :default :provider :claude :concurrency 2 :issue [1 2]}))))]
+              (is (= :invalid-input (:kind data)))
+              (is (= [1 2] (:cycle data)))
+              (is (= 0 @turns)))))))))
