@@ -89,7 +89,8 @@ where each value comes from.
 
 ## eval
 
-`cj eval` aliases these namespaces:
+`cj eval` binds `cwd` to the absolute directory `cj` was run from and aliases
+these namespaces:
 
 | Alias | Namespace | For |
 |---|---|---|
@@ -101,8 +102,8 @@ where each value comes from.
 | `proc` | `clajent.proc` | Owned subprocesses with deadlines |
 
 `cj doc clajent.gh` lists a namespace's functions; `cj doc clajent.gh/pr-view`
-shows one. All calls take an explicit absolute `cwd`;
-`(System/getProperty "user.dir")` is the directory `cj` was run from. GitHub
+shows one. All calls take an explicit absolute `cwd`; pass the bound `cwd` or
+another absolute path. GitHub
 JSON keeps string keys; clajent's own keys are keywords.
 
 An agent turn returns `:status` (`:completed`, `:failed`, `:cancelled`,
