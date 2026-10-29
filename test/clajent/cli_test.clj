@@ -682,6 +682,53 @@
                              "Binary files \"a/caf\\303\\251.md\" and /dev/null differ\n")))
             "the quoted diff --git fallback")))))
 
+(defn- strict-schema-problems
+  "Where a JSON Schema breaks OpenAI's strict structured-output rules: each
+  object must set additionalProperties false and list every property in required."
+  [schema path]
+  (cond
+    (map? schema)
+    (concat
+     (when (= "object" (get schema "type"))
+       (concat
+        (when-not (false? (get schema "additionalProperties"))
+          [{:path path :problem :additional-properties}])
+        (when-let [missing (seq (remove (set (get schema "required")) (keys (get schema "properties"))))]
+          [{:path path :problem :not-required :properties (vec (sort missing))}])))
+     (mapcat (fn [[k v]] (strict-schema-problems v (conj path k))) schema))
+    (sequential? schema)
+    (mapcat (fn [i v] (strict-schema-problems v (conj path i))) (range) schema)))
+
+(deftest recipe-output-schemas-are-strict
+  (let [found (skills/winners (skills/all-entries :recipes [[:built-in (skills/source-root)]]))
+        schemas (for [entry found
+                      :let [ns-sym (second (skills/ns-form (io/file (:path entry))))
+                            _ (load-file (:path entry))
+                            schema (some-> (ns-resolve ns-sym 'schema) deref)]
+                      :when schema]
+                  [(:name entry) schema])]
+    (is (some #(= "review-pr" (first %)) schemas))
+    (doseq [[recipe-name schema] schemas]
+      (is (= [] (vec (strict-schema-problems schema []))) recipe-name))
+    (testing "the checker reports what Codex rejects"
+      (is (= [{:path [] :problem :additional-properties}
+              {:path [] :problem :not-required :properties ["b"]}]
+             (vec (strict-schema-problems {"type" "object" "required" ["a"]
+                                           "properties" {"a" {"type" "string"} "b" {"type" "string"}}}
+                                          [])))))))
+
+(deftest review-pr-drops-null-lines
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (let [normalize (ns-resolve 'cj.recipes.review-pr 'normalize-review)]
+    (is (= {"verdict" "comment" "summary" "s"
+            "findings" [{"severity" "low" "file" "a.clj" "summary" "x"}
+                        {"severity" "high" "file" "b.clj" "line" 3 "summary" "y"}]}
+           (normalize {"verdict" "comment" "summary" "s"
+                       "findings" [{"severity" "low" "file" "a.clj" "line" nil "summary" "x"}
+                                   {"severity" "high" "file" "b.clj" "line" 3 "summary" "y"}]})))
+    (is (= {} (normalize {})))
+    (is (nil? (normalize nil)))))
+
 (deftest source-roots-load-user-and-project-code
   (with-directory
     (fn [dir]
