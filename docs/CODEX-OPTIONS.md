@@ -506,6 +506,29 @@ Planning checks cwd existence, but does not read images, create a worktree,
 load or validate native configuration files, or discover session state. Native
 errors can still occur when an otherwise valid request is executed.
 
+## Per-run hooks
+
+cj recipes attach hooks to the Claude turns they drive (`clajent.cli.hooks`).
+Codex turns run without them and their results report `:hooks :unsupported`.
+What is known about Codex 0.163.0, from `codex features list`, `codex exec --help`
+and strings in the binary, without a live run:
+
+- The `hooks` feature is stable and on by default. Hooks come from
+  `.codex/hooks.json` files and from a `[hooks]` table in `config.toml` (user, or
+  a trusted project's `.codex/config.toml`), with the same event names as
+  Claude (`PreToolUse`, `Stop`, and others) and `matcher`/`hooks` groups.
+- `-c` overrides any `config.toml` value by dotted path with a TOML value, so
+  `-c 'hooks.Stop=[{hooks=[{type="command",command="cj hook --turn stop-gate"}]}]'`
+  is the likely per-run form. It has not been run.
+- Hooks need persisted trust: Codex records a `trusted_hash` per hook after
+  review in `/hooks`. `:dangerously-bypass-hook-trust` (`--dangerously-bypass-hook-trust`)
+  runs enabled hooks without it for one invocation. It is not known whether
+  hooks from `-c` are trusted, need the bypass flag, or are ignored.
+
+Supporting Codex needs one live run that sets a hook through `-c` with and
+without the bypass flag and checks that it fires. Until then clajent does not
+pass the bypass flag on a recipe's behalf.
+
 ## Not yet supported
 
 The remaining exec and wrapper surface requires separately verified mappings,

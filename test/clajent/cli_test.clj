@@ -385,7 +385,7 @@
                                         "comments" [{"author" {"login" "ann"} "createdAt" "2026-01-01T00:00:00Z"
                                                      "body" "Only the CLI part."}]})
                                      clajent.core/run!
-                                     (fn [request] (swap! seen assoc :prompt (:prompt request)
+                                     (fn [request & _] (swap! seen assoc :prompt (:prompt request)
                                                           :provider-options (:provider-options request))
                                        {:status :completed :text "done"})]
                          (main {:issue 7 :provider :claude}))]

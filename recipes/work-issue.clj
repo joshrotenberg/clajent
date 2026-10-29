@@ -15,6 +15,12 @@
      (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS through --settings env) so checks run
      in the foreground. Codex gets the workspace-write sandbox with never
      approval.
+
+     When the project's .cj/cj.edn has :stop {:recipe ...} (see cj skills cj),
+     the Claude turn gets that check as its own Stop hook: the turn cannot
+     finish while the check returns :ok? false, unless the hook already
+     blocked once in a row (stop_hook_active). --no-gate turns this off. Codex
+     turns run without it (:gate :unsupported).
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"
@@ -23,6 +29,9 @@
       :summary \"provider's final message\"
       :changes {...}                 ; clajent.git/status of the worktree
       :diff-stat [...]               ; against the starting HEAD
+      :hooks :attached               ; :off, or :unsupported for Codex
+      :gate {:ran 2 :blocked 1 :last {}}  ; or :off / :unsupported
+      :hook-events [...]             ; hooks Claude reported firing
       :usage {...} :cost-usd 0.85}
 
   When the turn completes, new files are marked with git add --intent-to-add so
@@ -34,12 +43,14 @@
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :branch :type :string :doc "Branch name (default issue-NUMBER-title-slug)"}
-             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}]
+             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
+             {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}]
    :cj/tier :default
    :cj/examples ["cj run work-issue 17"
-                 "cj run work-issue 17 --provider codex --branch fix-17"]}
+                 "cj run work-issue 17 --provider codex --branch fix-17"
+                 "cj run work-issue 17 --no-gate"]}
   (:require [clajent.cli.config :as config]
-            [clajent.core :as agent]
+            [clajent.cli.hooks :as hooks]
             [clajent.gh :as gh]
             [clajent.git :as git]
             [clojure.string :as str]))
@@ -59,6 +70,13 @@
   [provider tier-options]
   (cond-> (merge tier-options (provider-options provider))
     (= :claude provider) (assoc :settings {"env" claude-env})))
+
+(defn gate-handlers
+  "Turn handlers for the Stop gate: [:stop-gate] when the project configures
+  :stop and the gate is not turned off."
+  [cwd no-gate]
+  (when (and (not no-gate) (:stop (config/read-file (java.io.File. (str cwd "/.cj") config/file-name))))
+    [:stop-gate]))
 
 (defn slug
   "Lowercase words of title joined by -, keeping whole words up to 40 characters."
@@ -126,7 +144,7 @@
          (get issue "body")
          (when text (str "\n\n" text)))))
 
-(defn -main [{:keys [issue repo provider branch model tier]}]
+(defn -main [{:keys [issue repo provider branch model tier no-gate]}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         provider (:provider fragment)]
@@ -140,15 +158,20 @@
           branch (or branch (str "issue-" issue "-" (slug (get view "title"))))
           base (str/trim (git/git cwd "rev-parse" "HEAD"))
           _ (git/git cwd "switch" "-c" branch)
-          result (agent/run! (merge fragment
-                                    {:cwd cwd :prompt (prompt view)
-                                     :timeout-ms 3600000
-                                     :provider-options (turn-options provider (:provider-options fragment))}))]
+          handlers (gate-handlers cwd no-gate)
+          [result turn-hooks] (hooks/run! (merge fragment
+                                                 {:cwd cwd :prompt (prompt view)
+                                                  :timeout-ms 3600000
+                                                  :provider-options (turn-options provider (:provider-options fragment))})
+                                          handlers)]
       (when (= :completed (:status result))
         (git/git cwd "add" "--intent-to-add" "."))
       (cond-> {:issue issue :title (get view "title") :branch branch :base base
                :comments comments
                :status (:status result) :provider provider :tier tier :summary (:text result)
                :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
+               :hooks (:hooks turn-hooks)
+               :gate (case (:hooks turn-hooks) :attached (:gate turn-hooks) :off :off :unsupported :unsupported)
                :usage (:usage result) :cost-usd (:cost-usd result)}
+        (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
         (:error result) (assoc :error (:error result))))))

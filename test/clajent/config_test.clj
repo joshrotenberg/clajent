@@ -208,13 +208,13 @@
                         clajent.gh/pr-view (fn [_ _] {"title" "T" "headRefName" "h" "baseRefName" "main" "body" ""})
                         clajent.gh/run (fn [_ _] {:out "diff --git a/x b/x\n+y\n"})
                         clajent.gh/pr-checks (fn [_ _] {:state :none :counts {}})
-                        clajent.core/run! (fn [request] (reset! seen request) {:status :completed :data {}})]
+                        clajent.core/run! (fn [request & _] (reset! seen request) {:status :completed :data {}})]
             (let [result (main {:pr 1 :tier :strong})
                   request @seen]
               (is (= :claude (:provider request)))
               (is (= "big" (:model request)))
               (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
-                     (:provider-options request))
+                     (dissoc (:provider-options request) :settings :include-hook-events))
                   "tier tuning plus the recipe's own read-only options")
               (is (= :strong (:tier result)))
               (is (= :claude (:provider result)))))

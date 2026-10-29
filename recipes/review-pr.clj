@@ -10,7 +10,10 @@
   3. Runs one turn in the current directory with the provider and model of the
      recipe's tier (:strong unless configured; see cj config), with read-only
      tools: Claude gets Read, Grep and Glob with dontAsk; Codex gets the
-     read-only sandbox with never approval.
+     read-only sandbox with never approval. As a second guard the Claude turn
+     gets a PreToolUse hook (cj hook --turn deny-writes) that denies edit tools
+     and Bash commands that write. Codex turns run without it
+     (:hooks :unsupported).
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
@@ -19,6 +22,8 @@
       :review {\"verdict\" \"approve|comment|request-changes\"
                \"summary\" \"...\"
                \"findings\" [{\"severity\" \"high|medium|low\" \"file\" \"...\" \"line\" 10 \"summary\" \"...\"}]}
+      :hooks :attached              ; :unsupported for Codex
+      :denied {:count 0 :last nil}  ; edits the hook denied
       :usage {...} :cost-usd 0.12}
 
   The review is provider output. Check findings against the code before acting
@@ -34,7 +39,7 @@
                  "cj run review-pr 42 --tier fast"
                  "cj run review-pr 42 --repo owner/name --focus \"error handling\""]}
   (:require [clajent.cli.config :as config]
-            [clajent.core :as agent]
+            [clajent.cli.hooks :as hooks]
             [clajent.gh :as gh]
             [clojure.string :as str]))
 
@@ -55,6 +60,8 @@
 (def provider-options
   {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
    :codex {:sandbox "read-only" :approval-policy "never"}})
+
+(def turn-handlers "Turn hooks for the review turn." [:deny-writes])
 
 (def max-diff 200000)
 
@@ -125,16 +132,20 @@
           _ (check-diff! pr diff)
           diff (prepare-diff diff)
           checks (gh/pr-checks pr ghopts)
-          result (agent/run! (merge fragment
-                                    {:cwd cwd
-                                     :prompt (prompt view diff focus)
-                                     :output-schema schema
-                                     :timeout-ms 900000
-                                     :provider-options (merge (:provider-options fragment) (provider-options provider))}))]
+          [result turn-hooks] (hooks/run! (merge fragment
+                                                 {:cwd cwd
+                                                  :prompt (prompt view diff focus)
+                                                  :output-schema schema
+                                                  :timeout-ms 900000
+                                                  :provider-options (merge (:provider-options fragment) (provider-options provider))})
+                                          turn-handlers)]
       (cond-> {:pr pr :title (get view "title") :checks (select-keys checks [:state :counts])
                :diff (dissoc diff :text)
                :status (:status result) :provider provider :tier tier
+               :hooks (:hooks turn-hooks)
                :usage (:usage result) :cost-usd (:cost-usd result)}
+        (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
+        (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
         (contains? result :data) (assoc :review (:data result))
         (not (contains? result :data)) (assoc :text (:text result))
         (:error result) (assoc :error (:error result))))))
