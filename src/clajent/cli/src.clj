@@ -1,7 +1,7 @@
 (ns clajent.cli.src
   "Library source roots for cj. The user root ($XDG_CONFIG_HOME/cj/src) holds
   user.* namespaces and the project root (.cj/src) holds project.* namespaces.
-  cj run, eval and doc add the roots that exist to the classpath; cj doctor
+  cj run, eval, doc and nrepl add the roots that exist to the classpath; cj doctor
   checks them by reading ns forms without evaluating them."
   (:require [clajent.cli.skills :as skills]
             [clojure.java.io :as io]
@@ -17,33 +17,40 @@
   [[:user (io/file (skills/config-dir) "src")]
    [:project (io/file cwd ".cj" "src")]])
 
-(defn- add-path! [^java.io.File dir]
-  (if (System/getProperty "babashka.version")
-    ((requiring-resolve 'babashka.classpath/add-classpath) (.getCanonicalPath dir))
-    (let [thread (Thread/currentThread)
-          loader (.getContextClassLoader thread)
-          dynamic (if (instance? clojure.lang.DynamicClassLoader loader)
-                    loader
-                    (let [d (clojure.lang.DynamicClassLoader. loader)]
-                      (.setContextClassLoader thread d)
-                      d))]
-      (.addURL ^clojure.lang.DynamicClassLoader dynamic (.toURL (.toURI (.getCanonicalFile dir)))))))
+(defn- thread-loader
+  "The topmost DynamicClassLoader among the calling thread's context class
+  loader and its parents, the one nREPL (1.3 and later) gives its threads.
+  When there is none, a new one becomes the thread's context class loader."
+  []
+  (let [thread (Thread/currentThread)
+        loader (.getContextClassLoader thread)]
+    (or (last (filter #(instance? clojure.lang.DynamicClassLoader %)
+                      (take-while some? (iterate #(.getParent ^ClassLoader %) loader))))
+        (let [d (clojure.lang.DynamicClassLoader. loader)]
+          (.setContextClassLoader thread d)
+          d))))
 
 (defonce ^:private added (atom #{}))
 
 (defn add-to-classpath!
-  "Add each root directory that exists to the classpath, once per process.
-  Returns the canonical paths of the roots present. On the JVM the root goes on
-  the calling thread's context class loader; this is meant for the cj command,
-  not for library use across threads."
+  "Add each root directory that exists to the classpath. Returns the canonical
+  paths of the roots present. Under Babashka the classpath belongs to the
+  process and each root is added once. On the JVM a root goes on the calling
+  thread's thread-loader unless that loader has it already, so roots made
+  after an nREPL server started reach every session from any one of them."
   [layer-roots]
-  (vec (for [[_ ^java.io.File root] layer-roots
-             :when (.isDirectory root)
-             :let [path (.getCanonicalPath root)]]
-         (do (when-not (@added path)
-               (add-path! root)
-               (swap! added conj path))
-             path))))
+  (let [loader (when-not (System/getProperty "babashka.version") (thread-loader))]
+    (vec (for [[_ ^java.io.File root] layer-roots
+               :when (.isDirectory root)
+               :let [path (.getCanonicalPath root)]]
+           (do (if loader
+                 (let [url (.toURL (.toURI (io/file path)))]
+                   (when-not (some #{(str url)} (map str (.getURLs ^clojure.lang.DynamicClassLoader loader)))
+                     (.addURL ^clojure.lang.DynamicClassLoader loader url)))
+                 (when-not (@added path)
+                   ((requiring-resolve 'babashka.classpath/add-classpath) path)
+                   (swap! added conj path)))
+               path)))))
 
 (defn- lib-names
   "Library symbols named by the arguments of one :require or :use clause."

@@ -199,7 +199,8 @@ listens on 127.0.0.1 only, picks a free port unless `--port N` is given, writes
 the port to `.nrepl-port` for clients such as clojure-mcp and editors, and
 prints `{:port :host :port-file :ns :cwd :runtime}` as EDN. Run it in the
 background or another terminal, since it does not return. Ctrl-C stops it and
-removes `.nrepl-port`. `--jvm` runs the server on the JVM instead (`clojure` on
+removes `.nrepl-port`. An existing `.nrepl-port`, such as an editor REPL's, is
+replaced with a warning on stderr and put back on exit. `--jvm` runs the server on the JVM instead (`clojure` on
 PATH, the `:nrepl` alias in clajent's `deps.edn`): slower to start, then full
 Clojure. On the JVM the library runs, but built-in recipes may not, since they
 target Babashka.

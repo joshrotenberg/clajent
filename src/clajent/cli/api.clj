@@ -43,18 +43,33 @@
       (throw (ex-info (str "No " (if (= kind :skills) "skill" "recipe") " named " (pr-str entry-name))
                       {:kind :not-found :hint (if (= kind :skills) "cj skills" "cj run")}))))
 
-(defn- arg-text [x] (if (keyword? x) (str (symbol x)) (str x)))
+(defn- arg-text
+  "x as argument text: a string as is, a number or boolean through str, a
+  keyword without its colon. Anything else is :invalid-input naming the
+  argument k when there is one."
+  [k x]
+  (cond
+    (string? x) x
+    (keyword? x) (str (symbol x))
+    (or (number? x) (boolean? x)) (str x)
+    :else (throw (ex-info (str (if k (str "--" (name k)) "A recipe argument")
+                               " must be a string, number, keyword or boolean"
+                               (when k ", or a vector of them") ", got " (pr-str x))
+                          (cond-> {:kind :invalid-input :hint "(run-recipe \"review-pr\" {:pr 42})"}
+                            k (assoc :argument k))))))
 
 (defn recipe-args
   "cj run argument strings for args. A map of argument name to value gives
   --name=VALUE per entry, one per element for a sequential value, and leaves
   out entries whose value is nil. A sequence is taken as the argument strings
-  themselves. Values are written as text; a keyword without its colon."
+  themselves. Values are strings, numbers, booleans or keywords (written
+  without the colon); any other value, a set or map included, is
+  :invalid-input."
   [args]
   (cond
     (map? args) (vec (for [[k v] args :when (some? v) x (if (sequential? v) v [v])]
-                       (str "--" (name k) "=" (arg-text x))))
-    (or (nil? args) (sequential? args)) (mapv arg-text args)
+                       (str "--" (name k) "=" (arg-text k x))))
+    (or (nil? args) (sequential? args)) (mapv #(arg-text nil %) args)
     :else (throw (ex-info "Recipe arguments must be a map or a sequence of argument strings"
                           {:kind :invalid-input :args args :hint "(run-recipe \"review-pr\" {:pr 42})"}))))
 
@@ -68,9 +83,10 @@
   ([recipe-name] (run-recipe recipe-name {}))
   ([recipe-name args]
    (let [dir (cwd)
+         entry (find-entry! dir :recipes recipe-name)
          argv (recipe-args args)]
      (src/add-to-classpath! (src/roots dir))
-     (recipe/run-recipe (find-entry! dir :recipes recipe-name) argv))))
+     (recipe/run-recipe entry argv))))
 
 (defn recipe-doc
   "cj doc's text for the recipe named recipe-name: layer, path, usage,

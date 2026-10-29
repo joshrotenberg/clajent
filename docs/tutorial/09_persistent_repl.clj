@@ -23,8 +23,8 @@
 ;;
 ;; It prints {:port ... :ns cj.user ...} as EDN, listens on 127.0.0.1 only, and
 ;; writes the port to .nrepl-port, where clients look for it. It runs in the
-;; foreground; Ctrl-C stops it and removes .nrepl-port. `--port N` picks the
-;; port; by default it takes a free one.
+;; foreground; Ctrl-C stops it and removes .nrepl-port, or puts back one it
+;; replaced. `--port N` picks the port; by default it takes a free one.
 ;;
 ;; Connect, then switch to cj.user. It has the aliases cj eval has (git, gh,
 ;; agent, run, task, work, proc, str, io), `cwd` bound to the directory cj nrepl

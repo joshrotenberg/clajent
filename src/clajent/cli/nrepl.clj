@@ -58,26 +58,36 @@
   opts :port (0 picks a free port). Adds dir's source roots to the classpath
   on the calling thread first: on the JVM that is the class loader the
   server's threads, and so every session, inherit. Prepares cj.user and writes
-  the port to dir/.nrepl-port. Returns {:port :host :port-file :ns :cwd
-  :runtime}, to pass to stop!."
+  the port to dir/.nrepl-port. An existing .nrepl-port, perhaps another
+  server's, is replaced with a line on stderr naming its port, and stop! puts
+  it back. When the file cannot be written the server is stopped and the error
+  rethrown. Returns {:port :host :port-file :ns :cwd :runtime}, to pass to
+  stop!."
   [dir {:keys [port]}]
   (src/add-to-classpath! (src/roots dir))
   (repl-ns! dir)
-  (let [[port close] (start-server (or port 0))
-        file (io/file dir ".nrepl-port")]
-    (spit file (str port))
+  (let [file (io/file dir ".nrepl-port")
+        previous (when (.isFile file) (slurp file))
+        [port close] (start-server (or port 0))]
+    (try (spit file (str port))
+         (catch Exception e (close) (throw e)))
+    (when previous
+      (binding [*out* *err*]
+        (println (str "cj: .nrepl-port named port " (str/trim previous) "; it names port " port
+                      " until this server stops"))))
     (with-meta {:port port :host host :port-file (.getPath file) :ns 'cj.user
                 :cwd dir :runtime (if (bb?) :bb :jvm)}
-      {::close close})))
+      {::close close ::previous previous})))
 
 (defn stop!
-  "Stop a server from start! and delete its .nrepl-port, unless the file names
-  another port by now."
+  "Stop a server from start! and remove its .nrepl-port, or write back the
+  file start! replaced, unless the file names another port by now."
   [server]
   ((::close (meta server)))
-  (let [f (io/file (:port-file server))]
+  (let [f (io/file (:port-file server))
+        previous (::previous (meta server))]
     (when (= (str (:port server)) (str/trim (try (slurp f) (catch Exception _ ""))))
-      (io/delete-file f true))))
+      (if previous (spit f previous) (io/delete-file f true)))))
 
 (defn serve!
   "cj nrepl in this process: start! in dir, print the server map as EDN, and
@@ -109,6 +119,10 @@
   (let [root (or (skills/source-root)
                  (throw (ex-info "cj nrepl --jvm needs clajent's source directory; set CJ_HOME"
                                  {:kind :not-found})))
+        deps (io/file root "deps.edn")
+        _ (when-not (.isFile deps)
+            (throw (ex-info (str "cj nrepl --jvm needs clajent's deps.edn, and " root " has none")
+                            {:kind :not-found :path (str deps) :hint "set CJ_HOME to a clajent checkout"})))
         {:keys [exit out err]} (try (shell/sh "clojure" "-Spath" "-M:nrepl" :dir (str root))
                                     (catch java.io.IOException e
                                       (throw (ex-info "cj nrepl --jvm needs the clojure command on PATH"
