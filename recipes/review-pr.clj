@@ -34,6 +34,12 @@
      no read-only equivalent (its --add-dir adds writable roots), so it is not
      passed and the result has :add-dir :unsupported; Codex's read-only
      sandbox does not confine reads to the checkout.
+
+     --budget-usd N, or :budget-usd under :recipes review-pr or on the tier in
+     the user's ~/.config/cj/cj.edn (not a project's), caps the turn: Claude
+     gets --max-budget-usd and fails with error kind :max-budget when it
+     reaches it. Codex reports no cost and has no spend cap, so a budget does
+     not limit a Codex turn; the result warns.
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
@@ -49,7 +55,8 @@
       :add-dir [\"/abs/dep\"]           ; with --add-dir; :unsupported for Codex
       :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
       :settings-sources [\"project\" \"local\"]  ; Claude only
-      :usage {...} :cost-usd 0.12}
+      :usage {...} :cost-usd 0.12
+      :budget {:limit 1.0 :spent 0.12}}  ; only with a budget
 
   The review is provider output. Check findings against the code before acting
   on them. Nothing is posted to GitHub; to comment, use gh pr review yourself."
@@ -60,7 +67,8 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
              {:name :add-dir :type :string :rest true
-              :doc "Absolute existing directory the Claude turn may also read; repeatable"}]
+              :doc "Absolute existing directory the Claude turn may also read; repeatable"}
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}]
    :cj/tier :strong
    :cj/examples ["cj run review-pr 42"
                  "cj run review-pr 42 --provider codex"
@@ -188,7 +196,21 @@
        "Diff" (when truncated? " (truncated)") ":\n"
        text)))
 
-(defn -main [{:keys [pr repo provider focus model tier user-settings add-dir]}]
+(defn budget-options
+  "Provider options for a budget in US dollars: Claude's :max-budget-usd, nothing
+  for Codex (see work-issue/budget-options)."
+  [provider budget-usd]
+  (if (and budget-usd (= :claude provider)) {:max-budget-usd budget-usd} {}))
+
+(defn budget-report
+  "The result's :budget and warnings for a run with budget-usd."
+  [provider budget-usd result]
+  (when budget-usd
+    (cond-> {:budget {:limit budget-usd :spent (or (:cost-usd result) 0.0)}}
+      (= :codex provider)
+      (assoc :warnings ["Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turn"]))))
+
+(defn -main [{:keys [pr repo provider focus model tier user-settings add-dir budget-usd]}]
   (let [cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
         fragment (config/tier tier {:provider provider :model model})
@@ -196,11 +218,13 @@
     (check-provider! provider)
     (check-add-dirs! add-dir)
     (let [user-settings (config/user-settings? "review-pr" user-settings)
+          budget-usd (config/budget-usd "review-pr" tier budget-usd)
           instructions (config/instruction-files provider cwd)
           options (merge (:provider-options fragment) (provider-options provider)
                          (config/settings-options provider user-settings)
                          (config/instruction-options instructions)
-                         (add-dir-options provider add-dir))
+                         (add-dir-options provider add-dir)
+                         (budget-options provider budget-usd))
           view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))
           _ (check-diff! pr diff)
@@ -226,4 +250,5 @@
         (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
         (contains? result :data) (assoc :review (normalize-review (:data result)))
         (not (contains? result :data)) (assoc :text (:text result))
-        (:error result) (assoc :error (:error result))))))
+        (:error result) (assoc :error (:error result))
+        budget-usd (merge (budget-report provider budget-usd result))))))

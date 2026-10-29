@@ -16,7 +16,9 @@
      is not the PR's head commit, the worktree has uncommitted changes, or the
      diff is empty.
   4. Runs one turn with the same isolation, instructions, Stop gate and
-     capacity fallback as work-issue (see cj doc work-issue). The prompt lists
+     capacity fallback as work-issue (see cj doc work-issue), and the same
+     --budget-usd, or :budget-usd under :recipes address-review or on the tier
+     in the user's cj.edn. The prompt lists
      the findings with their file and line and asks the provider to fix each
      one or explain why not, then run the checks.
   5. Asks for structured output and returns:
@@ -29,7 +31,8 @@
       :status :completed              ; provider status, not acceptance
       :summary \"provider's final message\"
       :changes {...} :diff-stat [...]  ; against the starting HEAD
-      :gate {...} :attempts [...] :usage {...} :cost-usd 0.40 ...}  ; as work-issue
+      :gate {...} :attempts [...] :usage {...} :cost-usd 0.40
+      :budget {:limit 2.0 :spent 0.40} ...}  ; as work-issue
 
   Every selected finding appears once in :addressed, in review order; one the
   turn did not report on is :unclear. Review the diff and run the checks
@@ -44,7 +47,8 @@
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
-             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}]
+             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the run's turns"}]
    :cj/tier :default
    :cj/examples ["cj run review-pr 42 > review.edn && cj run address-review 42 --review review.edn"
                  "cj run address-review 42 --review review.edn --findings high,medium,low"
@@ -207,7 +211,7 @@
       (and (= :completed (:status report)) (nil? (:data report)))
       (assoc :warnings ["The turn returned no structured output; every finding is :unclear."]))))
 
-(defn -main [{:keys [pr review findings skip repo provider model tier no-gate user-settings]}]
+(defn -main [{:keys [pr review findings skip repo provider model tier no-gate user-settings budget-usd]}]
   (check-skip! skip)
   (let [cwd (System/getProperty "user.dir")
         wanted (parse-severities findings)
@@ -219,7 +223,8 @@
       {:pr pr :status :nothing-to-do :findings selection :addressed []}
       (let [ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
             fragment (config/tier tier {:provider provider :model model})
-            fallback (config/fallback tier {:provider provider :model model})]
+            fallback (config/fallback tier {:provider provider :model model})
+            budget (work-issue/budget (config/budget-usd "address-review" tier budget-usd))]
         (work-issue/check-provider! (:provider fragment))
         (some-> fallback :fragment :provider work-issue/check-provider!)
         (work-issue/check-clean! cwd)
@@ -227,9 +232,11 @@
               _ (check-branch! cwd view)
               diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
               _ (review-pr/check-diff! pr diff)]
-          (cond-> (address! cwd view {:pr pr :findings selected :selection selection
-                                      :diff (review-pr/prepare-diff diff)
-                                      :fragment fragment :tier tier :fallback fallback
-                                      :no-gate no-gate
-                                      :user-settings (config/user-settings? "address-review" user-settings)})
-            (:warning fallback) (update :warnings (fnil conj []) (:warning fallback))))))))
+          (let [result (cond-> (address! cwd view {:pr pr :findings selected :selection selection
+                                                   :diff (review-pr/prepare-diff diff)
+                                                   :fragment fragment :tier tier :fallback fallback
+                                                   :no-gate no-gate
+                                                   :user-settings (config/user-settings? "address-review" user-settings)
+                                                   :budget budget})
+                         (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]
+            (work-issue/with-budget result budget (map :provider (:attempts result)))))))))

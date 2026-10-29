@@ -17,6 +17,13 @@
      cj.edn loads the user's settings, and a turn that fails on provider
      capacity runs once more on the tier's :fallback the same way. A failed
      issue does not stop the others.
+
+     --budget-usd N, or :budget-usd under :recipes work-issues or on the tier
+     in the user's ~/.config/cj/cj.edn (not a project's), caps the spend of
+     all the turns together, as in work-issue. Each Claude turn gets
+     --max-budget-usd with what is left when it starts; turns already running
+     are not stopped. An issue whose turn would start after the budget is
+     spent is not run and has :status :failed :error {:kind :budget}.
   5. Returns, with :issues in input order:
 
      {:base \"<sha>\" :dir \"/abs/repo.worktrees\" :concurrency 2
@@ -26,6 +33,7 @@
                {:issue 18 :worktree \"...\" :branch \"...\"
                 :status :failed :error {:class ... :message ...}}]
       :cost-usd 1.70                  ; sum of the issues' :cost-usd
+      :budget {:limit 5.0 :spent 1.70}  ; only with a budget
       :overlap {\"docs/API.md\" [17 18]} ; paths changed by more than one issue
       :cleanup [\"git worktree remove /abs/...\" \"git branch -D issue-17-...\"]}
 
@@ -40,11 +48,13 @@
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
-             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}]
+             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
    :cj/tier :default
    :cj/examples ["cj run work-issues 17 18"
                  "cj run work-issues 17 18 19 --concurrency 3 --provider codex"
-                 "cj run work-issues 17 18 --dir /tmp/worktrees"]}
+                 "cj run work-issues 17 18 --dir /tmp/worktrees"
+                 "cj run work-issues 17 18 19 --budget-usd 5"]}
   (:require [clajent.cli.config :as config]
             [clajent.cli.skills :as skills]
             [clajent.git :as git]
@@ -133,9 +143,11 @@
 (defn- work-one [opts ctx {:keys [issue view branch worktree]}]
   (let [where {:issue issue :worktree worktree :branch branch}]
     (try
-      (merge where
-             (task/run! ctx {:key [:issue issue] :input where}
-                        (fn [_] (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))
+      (if (work-issue/exhausted? (:budget opts))
+        (assoc where :status :failed :error (work-issue/budget-error (:budget opts)))
+        (merge where
+               (task/run! ctx {:key [:issue issue] :input where}
+                          (fn [_] (work-issue/work! worktree view (assoc opts :issue issue :branch branch))))))
       (catch Throwable e
         (let [error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
                       (ex-data e) (assoc :data (ex-data e)))]
@@ -151,10 +163,11 @@
       (throw (ex-info "work-issues run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
     (:value record)))
 
-(defn -main [{:keys [repo provider model tier no-gate user-settings concurrency dir] issues :issue}]
+(defn -main [{:keys [repo provider model tier no-gate user-settings concurrency dir budget-usd] issues :issue}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
-        fallback (config/fallback tier {:provider provider :model model})]
+        fallback (config/fallback tier {:provider provider :model model})
+        budget (work-issue/budget (config/budget-usd "work-issues" tier budget-usd))]
     (work-issue/check-provider! (:provider fragment))
     (some-> fallback :fragment :provider work-issue/check-provider!)
     (when-not (<= 1 concurrency max-concurrency)
@@ -170,12 +183,15 @@
       (let [results (try
                       (run-all! items concurrency
                                 {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
-                                 :user-settings (config/user-settings? "work-issues" user-settings)})
+                                 :user-settings (config/user-settings? "work-issues" user-settings)
+                                 :budget budget})
                       (catch clojure.lang.ExceptionInfo e
                         (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))]
-        {:base base :dir dir :concurrency concurrency
-         :issues results
-         :cost-usd (total-cost results)
-         :overlap (overlap results)
-         :cleanup (cleanup-commands items)
-         :warnings (if-let [w (:warning fallback)] [w] [])}))))
+        (work-issue/with-budget
+         {:base base :dir dir :concurrency concurrency
+          :issues results
+          :cost-usd (total-cost results)
+          :overlap (overlap results)
+          :cleanup (cleanup-commands items)
+          :warnings (if-let [w (:warning fallback)] [w] [])}
+         budget (mapcat #(map :provider (:attempts %)) results))))))

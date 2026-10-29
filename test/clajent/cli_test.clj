@@ -1,5 +1,6 @@
 (ns clajent.cli-test
   (:require [clajent.cli :as cli]
+            [clajent.cli.config :as config]
             [clajent.cli.init :as init]
             [clajent.cli.promote :as promote]
             [clajent.cli.recipes :as recipes]
@@ -88,6 +89,12 @@
       (is (= :pr (:argument (error-data #(recipes/parse-args specs ["42" "--pr" "43"])))))
       (is (= :repo (:argument (error-data #(recipes/parse-args specs ["42" "--repo" "a" "--repo=b"])))))
       (is (= :invalid-input (:kind (error-data #(recipes/parse-args specs ["--pr" "43" "42"])))))))
+  (testing ":number arguments parse as doubles"
+    (let [specs [{:name :budget-usd :type :number}]]
+      (is (= {:budget-usd 2.0} (recipes/parse-args specs ["--budget-usd" "2"])))
+      (is (= {:budget-usd 0.5} (recipes/parse-args specs ["--budget-usd=.5"])))
+      (doseq [bad ["x" "NaN" "Infinity" "0x10" ""]]
+        (is (= :budget-usd (:argument (error-data #(recipes/parse-args specs ["--budget-usd" bad])))) bad))))
   (testing "a :rest positional collects the remaining positionals"
     (let [specs [{:name :issue :type :int :positional true :required true :rest true}
                  {:name :concurrency :type :int :default 2}]]
@@ -588,6 +595,95 @@
             (is (= [:codex] calls) name)
             (is (= :failed (:status result)) name)
             (is (= 1 (count (:attempts result))) name)))))))
+
+(defn- work-with-stub
+  "Run work-issue's work! in a fresh repository under dir/name with
+  clajent.core/run! returning results in order. Returns [result requests]."
+  [dir name results opts]
+  (let [repo (issues-repo! (str dir "/" name))
+        work! (ns-resolve 'cj.recipes.work-issue 'work!)
+        requests (atom [])
+        result (with-redefs [clajent.core/run!
+                             (fn [request & _]
+                               (swap! requests conj request)
+                               (nth results (dec (count @requests))))]
+                 (work! repo (fake-issue-view 9 nil)
+                        (merge {:issue 9 :branch "main" :base (str/trim (clajent.git/git repo "rev-parse" "HEAD"))
+                                :fragment {:provider :claude} :tier :default
+                                :fallback {:tier :fast :fragment {:provider :claude}}
+                                :no-gate true :user-settings false}
+                               opts)))]
+    [result @requests]))
+
+(deftest work-issue-budgets
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [budget (ns-resolve 'cj.recipes.work-issue 'budget)
+        budget-options (ns-resolve 'cj.recipes.work-issue 'budget-options)
+        with-budget (ns-resolve 'cj.recipes.work-issue 'with-budget)
+        capacity {:status :failed :error {:kind :capacity} :cost-usd 0.75}]
+    (testing "Claude gets what is left as :max-budget-usd; Codex gets no native option"
+      (is (= {:max-budget-usd 2.0} (budget-options :claude (budget 2.0))))
+      (is (= {} (budget-options :codex (budget 2.0))))
+      (is (= {} (budget-options :claude nil))))
+    (testing "results report the budget, and warn when Codex ran under one"
+      (let [b (budget 2.0)]
+        (swap! (:spent b) + 0.5)
+        (is (= {:status :completed :budget {:limit 2.0 :spent 0.5}}
+               (with-budget {:status :completed} b [:claude])))
+        (is (= 1 (count (:warnings (with-budget {:status :completed} b [:codex])))))
+        (is (= {:status :completed} (with-budget {:status :completed} nil [:codex])))))
+    (with-directory
+      (fn [dir]
+        (testing "each Claude turn is capped at what is left and its cost is counted"
+          (let [b (budget 2.0)
+                [result requests] (work-with-stub dir "left" [capacity {:status :completed :text "ok" :cost-usd 0.5}]
+                                                  {:budget b})]
+            (is (= [2.0 1.25] (mapv #(get-in % [:provider-options :max-budget-usd]) requests)))
+            (is (= :completed (:status result)))
+            (is (= 1.25 @(:spent b)))))
+        (testing "a fallback turn the spent budget cannot cover is not started"
+          (let [b (budget 0.5)
+                [result requests] (work-with-stub dir "spent" [capacity] {:budget b})]
+            (is (= 1 (count requests)))
+            (is (= :failed (:status result)))
+            (is (= {:kind :budget :limit 0.5 :spent 0.75} (dissoc (:error result) :message)))
+            (is (= [:capacity] (mapv (comp :kind :error) (:attempts result))))))
+        (testing "a Codex turn gets no :max-budget-usd"
+          (let [[_ requests] (work-with-stub dir "codex" [{:status :completed :text "ok"}]
+                                             {:budget (budget 1.0) :fragment {:provider :codex}})]
+            (is (not (contains? (:provider-options (first requests)) :max-budget-usd)))))))))
+
+(deftest work-issues-stops-when-the-budget-is-spent
+  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom [])
+            result (with-redefs [clajent.gh/issue-view fake-issue-view
+                                 config/user-file (constantly (io/file dir "missing.edn"))
+                                 clajent.core/run!
+                                 (fn [request & _]
+                                   (swap! ran conj [(issue-of (:prompt request))
+                                                    (get-in request [:provider-options :max-budget-usd])])
+                                   {:status :completed :text "done" :cost-usd 0.6})]
+                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 1 :budget-usd 1.0})))]
+        (is (= [[1 1.0] [2 0.4]] @ran) "the third issue's turn is not started")
+        (is (= [:completed :completed :failed] (mapv :status (:issues result))))
+        (is (= :budget (get-in result [:issues 2 :error :kind])))
+        (is (= {:limit 1.0 :spent 1.2} (:budget result)))))))
+
+(deftest review-pr-budget-options
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (let [budget-options (ns-resolve 'cj.recipes.review-pr 'budget-options)
+        budget-report (ns-resolve 'cj.recipes.review-pr 'budget-report)]
+    (is (= {:max-budget-usd 1.5} (budget-options :claude 1.5)))
+    (is (= {} (budget-options :codex 1.5)))
+    (is (= {} (budget-options :claude nil)))
+    (is (= {:budget {:limit 1.5 :spent 0.25}} (budget-report :claude 1.5 {:cost-usd 0.25})))
+    (is (= {:limit 1.5 :spent 0.0} (:budget (budget-report :codex 1.5 {}))))
+    (is (seq (:warnings (budget-report :codex 1.5 {}))))
+    (is (nil? (budget-report :claude nil {})))))
 
 (deftest work-issues-refuses-before-creating-anything
   (load-file (str (skills/source-root) "/recipes/work-issues.clj"))

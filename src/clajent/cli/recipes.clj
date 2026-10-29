@@ -11,7 +11,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
-(def types #{:string :int :keyword :boolean})
+(def types #{:string :int :number :keyword :boolean})
 
 (defn- invalid! [message data]
   (throw (ex-info message (merge {:kind :invalid-input} data))))
@@ -22,7 +22,7 @@
   [specs path]
   (when-not (and (vector? specs)
                  (every? #(and (map? %) (keyword? (:name %)) (types (:type % :string))) specs))
-    (throw (ex-info ":cj/args must be a vector of maps with a keyword :name and :type in :string :int :keyword :boolean"
+    (throw (ex-info ":cj/args must be a vector of maps with a keyword :name and :type in :string :int :number :keyword :boolean"
                     {:kind :invalid-recipe :path path})))
   (let [positionals (filter :positional specs)]
     (when (some :rest (butlast positionals))
@@ -45,6 +45,9 @@
     :int (or (parse-long value)
              (invalid! (str (label spec) " must be an integer, got " (pr-str value))
                        {:argument (:name spec) :value value}))
+    :number (let [n (when (re-matches #"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?" value) (parse-double value))]
+              (or n (invalid! (str (label spec) " must be a number, got " (pr-str value))
+                              {:argument (:name spec) :value value})))
     :keyword (if (str/blank? value)
                (invalid! (str (label spec) " must not be blank") {:argument (:name spec)})
                (keyword (str/replace value #"^:" "")))
