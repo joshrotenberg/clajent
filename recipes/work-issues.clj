@@ -81,16 +81,46 @@
         (throw (ex-info "Worktree path or branch already exists" {:kind :already-exists :existing taken})))
       items)))
 
+(def max-concurrency "task/map!'s limit." 256)
+
+(defn- shell-quote [s] (str "'" (str/replace (str s) "'" "'\\''") "'"))
+
+(defn cleanup-commands
+  "Commands that remove items' worktrees, then their branches (a branch checked
+  out in a worktree cannot be deleted first). Paths are shell-quoted."
+  [items]
+  (vec (concat (map #(str "git worktree remove " (shell-quote (:worktree %))) items)
+               (map #(str "git branch -D " (shell-quote (:branch %))) items))))
+
 (defn add-worktrees!
-  "Create each item's worktree on its new branch from base."
+  "Create each item's worktree on its new branch from base. On a failure, throw
+  with the cleanup commands for the worktrees already created."
   [cwd base items]
-  (doseq [{:keys [branch worktree]} items]
-    (git/git cwd "worktree" "add" "-q" "-b" branch worktree base)))
+  (let [created (atom [])]
+    (doseq [{:keys [branch worktree] :as item} items]
+      (try
+        (git/git cwd "worktree" "add" "-q" "-b" branch worktree base)
+        (swap! created conj item)
+        (catch Exception e
+          (throw (ex-info (str "Could not create the worktree for issue " (:issue item) ": " (ex-message e))
+                          {:kind :worktree-failed :issue (:issue item)
+                           :created (mapv :issue @created) :cleanup (cleanup-commands @created)}
+                          e)))))))
+
+(defn- changed-paths
+  "Paths a worktree changed relative to base: tracked changes and untracked files,
+  whatever the turn's status was. Empty when the worktree cannot be read."
+  [{:keys [worktree]}]
+  (try
+    (let [s (git/status worktree)]
+      (distinct (concat (map :path (:changes s)) (:untracked s))))
+    (catch Exception _ [])))
 
 (defn overlap
-  "Paths in more than one issue's :diff-stat, mapped to those issues."
+  "Paths changed in more than one issue's worktree (tracked or untracked), mapped
+  to those issues."
   [results]
-  (->> (for [{:keys [issue diff-stat]} results, {:keys [path]} diff-stat] [path issue])
+  (->> (for [{:keys [issue] :as r} results, path (or (:changed-paths r) (changed-paths r))] [path issue])
        (reduce (fn [m [path issue]] (update m path (fnil conj []) issue)) {})
        (filter #(< 1 (count (val %))))
        (into (sorted-map))))
@@ -123,8 +153,9 @@
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})]
     (work-issue/check-provider! (:provider fragment))
-    (when-not (pos? concurrency)
-      (throw (ex-info "--concurrency must be positive" {:kind :invalid-input :concurrency concurrency})))
+    (when-not (<= 1 concurrency max-concurrency)
+      (throw (ex-info (str "--concurrency must be from 1 to " max-concurrency)
+                      {:kind :invalid-input :argument :concurrency :concurrency concurrency})))
     (work-issue/check-clean! cwd)
     (let [top (str/trim (git/git cwd "rev-parse" "--show-toplevel"))
           dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
@@ -132,12 +163,14 @@
           items (plan cwd dir (mapv (fn [n] [n (work-issue/issue-view n cwd repo)]) issues))
           base (str/trim (git/git cwd "rev-parse" "HEAD"))]
       (add-worktrees! cwd base items)
-      (let [results (run-all! items concurrency
-                              {:base base :fragment fragment :tier tier :no-gate no-gate
-                               :user-settings (config/user-settings? "work-issues" user-settings)})]
+      (let [results (try
+                      (run-all! items concurrency
+                                {:base base :fragment fragment :tier tier :no-gate no-gate
+                                 :user-settings (config/user-settings? "work-issues" user-settings)})
+                      (catch clojure.lang.ExceptionInfo e
+                        (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))]
         {:base base :dir dir :concurrency concurrency
          :issues results
          :cost-usd (total-cost results)
          :overlap (overlap results)
-         :cleanup (vec (concat (map #(str "git worktree remove " (:worktree %)) items)
-                               (map #(str "git branch -D " (:branch %)) items)))}))))
+         :cleanup (cleanup-commands items)}))))

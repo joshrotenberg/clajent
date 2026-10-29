@@ -18,12 +18,16 @@
 
 (defn check-spec!
   "Throw :invalid-recipe unless specs is a vector of argument maps with a keyword
-  :name and a known :type."
+  :name and a known :type, and :rest appears only on the last positional."
   [specs path]
   (when-not (and (vector? specs)
                  (every? #(and (map? %) (keyword? (:name %)) (types (:type % :string))) specs))
     (throw (ex-info ":cj/args must be a vector of maps with a keyword :name and :type in :string :int :keyword :boolean"
                     {:kind :invalid-recipe :path path})))
+  (let [positionals (filter :positional specs)]
+    (when (some :rest (butlast positionals))
+      (throw (ex-info ":rest is allowed only on the last positional argument"
+                      {:kind :invalid-recipe :path path}))))
   specs)
 
 (defn- flag [spec] (str "--" (name (:name spec))))

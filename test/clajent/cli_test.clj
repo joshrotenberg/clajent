@@ -509,8 +509,8 @@
           (is (= #{"a.txt" "new-1.txt"} (set (map :path (get-in result [:issues 0 :diff-stat]))))))
         (is (= 0.5 (:cost-usd result)))
         (is (= {"a.txt" [1 3]} (:overlap result)))
-        (is (some #{(str "git worktree remove " worktrees "/issue-1-fix-1")} (:cleanup result)))
-        (is (some #{"git branch -D issue-3-fix-3"} (:cleanup result)))))))
+        (is (some #{(str "git worktree remove '" worktrees "/issue-1-fix-1'")} (:cleanup result)))
+        (is (some #{"git branch -D 'issue-3-fix-3'"} (:cleanup result)))))))
 
 (deftest work-issues-refuses-before-creating-anything
   (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
@@ -535,6 +535,10 @@
           (.delete (io/file worktrees "issue-1-fix-1")))
         (testing "a repeated issue"
           (is (= :invalid-input (:kind (attempt {:issue [1 1]})))))
+        (testing "a concurrency outside 1 to 256"
+          (doseq [c [0 -1 257]]
+            (is (= :invalid-input (:kind (with-redefs [clajent.gh/issue-view fake-issue-view]
+                                           (in-dir repo (fn [] (error-data (fn [] (main {:provider :claude :concurrency c :issue [1]})))))))) c)))
         (testing "a dirty checkout"
           (write! repo "a.txt" "dirty")
           (is (= :dirty-worktree (:kind (attempt {:issue [1]}))))
@@ -787,3 +791,26 @@
               (is (= 3 (:checked r)))
               (is (= [:attribution] (mapv :problem (:problems r))))
               (is (str/starts-with? (:subject (first (:problems r))) "chore: release")))))))))
+
+(deftest work-issues-reports-cleanup-when-creation-fails
+  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (let [add! (ns-resolve 'cj.recipes.work-issues 'add-worktrees!)
+        cleanup (ns-resolve 'cj.recipes.work-issues 'cleanup-commands)]
+    (with-directory
+      (fn [dir]
+        (let [repo (issues-repo! dir)
+              base (str/trim (clajent.git/git repo "rev-parse" "HEAD"))
+              wt #(str dir "/wt dir/" %)
+              items [{:issue 1 :branch "issue-1-a" :worktree (wt "issue-1-a")}
+                     {:issue 2 :branch "issue-1-a" :worktree (wt "issue-2-b")}]
+              data (error-data #(add! repo base items))]
+          (is (= :worktree-failed (:kind data)))
+          (is (= [1] (:created data)))
+          (is (= [(str "git worktree remove '" (wt "issue-1-a") "'") "git branch -D 'issue-1-a'"] (:cleanup data))
+              "quoted, and only for what was created")
+          (is (= (:cleanup data) (cleanup [(first items)]))))))))
+
+(deftest rest-only-on-the-last-positional
+  (is (= :invalid-recipe
+         (:kind (error-data #(recipes/check-spec! [{:name :a :positional true :rest true} {:name :b :positional true}] "x")))))
+  (is (vector? (recipes/check-spec! [{:name :a :positional true} {:name :b :positional true :rest true}] "x"))))
