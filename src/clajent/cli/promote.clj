@@ -166,7 +166,7 @@
     {:renames {}
      :files [{:from (.getCanonicalPath recipe) :to (.getPath to)
               :content (slurp recipe) :unrewritten (unrewritten (.getPath to) (slurp recipe) ["project" "user"])}]
-     :next [(str "Add a test for " (:name entry) " in test/clajent/cli_test.clj")]}))
+     :next [(str "Add a test for " (:name entry) " in test/clajent/cli_" (str/replace (:name entry) "-" "_") "_test.clj")]}))
 
 (defn- with-status
   "files with :status :new, or :same when the target already holds the planned
