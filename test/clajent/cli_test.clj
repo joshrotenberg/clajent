@@ -186,6 +186,19 @@
     (is (= "/tmp/work" (cli/eval-forms "/tmp/work" "cwd")))
     (is (= (.getAbsolutePath (io/file "rel")) (cli/eval-forms "rel" "cwd")))))
 
+(deftest eval-arity-errors-name-the-function
+  (let [e (try (cli/eval-forms "/tmp" "(gh/pr-view 1301)") (catch Exception e e))]
+    (is (= "clajent.gh/pr-view takes [pr options], got 1 argument" (ex-message e)))
+    (is (= {:kind :invalid-input :hint "cj doc clajent.gh/pr-view"} (ex-data e))))
+  (testing "nested calls and user-defined functions are named"
+    (is (= "cj.user/f takes [a b], got 3 arguments"
+           (ex-message (try (cli/eval-forms "/tmp" "(defn f [a b] a) (vector (f 1 2 3))")
+                            (catch Exception e e))))))
+  (testing "arity errors from anonymous functions are unchanged"
+    (is (re-find #"^Wrong number of args \(1\)"
+                 (ex-message (try (cli/eval-forms "/tmp" "((fn [a b] a) 1)")
+                                  (catch Exception e e)))))))
+
 (deftest parses-init-args
   (is (= {:dry-run? true :hosts #{:codex} :dir "/x"}
          (cli/parse-init-args ["--dry-run" "--host" "codex" "--dir" "/x"])))
