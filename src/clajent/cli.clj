@@ -25,7 +25,7 @@ Usage:
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
   cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
-  cj doctor                 check tools on PATH, plugin state and config
+  cj doctor                 check tools on PATH, provider sign-in, plugin state and config
   cj hook [--turn NAME]     handle one Claude Code or Codex hook event (JSON on stdin)
   cj init [--dry-run] [--host claude|codex] [--dir DIR] [--stop-timeout-s N]
 

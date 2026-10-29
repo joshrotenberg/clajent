@@ -178,7 +178,11 @@ from message text. Each is a failure: the result has `:status :failed`.
   different surface.
 
 Claude failures keep `:native-subtype`, and the native terminal or error event
-stays in `:native`. Other subtypes and codes remain `:provider`. Claude duplex
+stays in `:native`. `:native-subtype` is the `subtype` of Claude's own result
+event, copied as is. Claude can report `"success"` there with `is_error` true,
+for example when sign-in fails, so `:status :failed` next to
+`:native-subtype "success"` is expected; `:status` and `:error :kind` are the
+library's outcome. Other subtypes and codes remain `:provider`. Claude duplex
 session turns are unchanged and still report `:provider` with `:native-subtype`.
 
 Common callbacks receive `{:run-id ... :provider ... :type ... :data ...

@@ -307,7 +307,8 @@
       (write! dir "user/cj/cj.edn" "{:tiers {:fast {:provider :codex}}}")
       (write! dir "work/.cj/cj.edn" "{:recipes {review-pr {:tier :fast}}}")
       (with-redefs [skills/config-dir (constantly (io/file dir "user/cj"))
-                    clajent.cli.config/codex-config-file (constantly (io/file dir "no-codex.toml"))]
+                    clajent.cli.config/codex-config-file (constantly (io/file dir "no-codex.toml"))
+                    init/sign-in-status (constantly {:signed-in? true})]
         (let [work (str dir "/work")]
           (is (= {:tiers {:default {:provider :auto} :fast {:provider :codex}}
                   :recipes {'review-pr {:tier :fast}}}
@@ -320,7 +321,8 @@
                  (get-in (init/doctor work) [:config :layers :user])))
           (is (not (contains? (:config (init/doctor work)) :hint)))
           (is (= :config-exists (:kind (error-data #(cli/config-command work ["init"])))))))
-      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))]
+      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                    init/sign-in-status (constantly {:signed-in? true})]
         (is (str/includes? (get-in (init/doctor (str dir "/work")) [:config :hint]) "cj config init")
             "doctor hints at cj config init without a user config")))))
 
@@ -341,9 +343,10 @@
         (is (= "keep" (slurp (io/file dir "plain-file"))))))))
 
 (deftest doctor-reports-state
-  (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))]
+  (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                             init/sign-in-status (constantly {:signed-in? true})]
                  (init/doctor (System/getProperty "user.dir")))]
-    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :src :warnings} (set (keys report))))
+    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :src :warnings :auth} (set (keys report))))
     (is (= #{:built-in :user :project} (set (keys (get-in report [:config :layers])))))
     (is (get-in report [:config :layers :built-in :exists?]))
     (is (contains? (:config report) :default-provider))
@@ -351,6 +354,54 @@
     (is (every? #(contains? % :exists?) (vals (:src report))))
     (is (some #{"review-pr"} (:recipes report)))
     (is (some #{"run"} (:skills report)))))
+
+(deftest doctor-reports-provider-sign-in
+  (with-directory
+    (fn [dir]
+      (let [calls (atom [])
+            doctor (fn [tools statuses]
+                     (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                                   init/which (fn [t] (get tools t))
+                                   init/sign-in-status (fn [binary args _ _]
+                                                         (swap! calls conj (into [binary] args))
+                                                         (get statuses binary))]
+                       (init/doctor dir)))
+            report (doctor {"claude" "/bin/claude" "codex" "/bin/codex"}
+                           {"/bin/claude" {:signed-in? false :exit 1} "/bin/codex" {:signed-in? true}})]
+        (is (= #{["/bin/claude" "auth" "status"] ["/bin/codex" "login" "status"]} (set @calls))
+            "each CLI's own login status command runs from the binary on PATH")
+        (is (= {"claude" {:signed-in? false :exit 1 :command "claude auth status" :login "claude auth login"}
+                "codex" {:signed-in? true :command "codex login status" :login "codex login"}}
+               (:auth report)))
+        (is (= [{:kind :provider-not-signed-in :provider "claude" :hint "claude auth login"}]
+               (filterv #(= :provider-not-signed-in (:kind %)) (:warnings report))))
+        (reset! calls [])
+        (let [report (doctor {"codex" "/bin/codex"} {"/bin/codex" {:signed-in? true}})]
+          (is (= ["codex"] (keys (:auth report))) "a provider not on PATH is not checked")
+          (is (= [["/bin/codex" "login" "status"]] @calls))
+          (is (not-any? #(= :provider-not-signed-in (:kind %)) (:warnings report))))
+        (let [report (doctor {"codex" "/bin/codex"} {"/bin/codex" {:signed-in? :unknown :error "no exit"}})]
+          (is (= :unknown (get-in report [:auth "codex" :signed-in?])))
+          (is (= [{:kind :provider-sign-in-unknown :provider "codex" :hint "Run codex login status to check."}]
+                 (filterv #(#{:provider-not-signed-in :provider-sign-in-unknown} (:kind %)) (:warnings report)))
+              "an undetermined sign-in does not ask the user to log in"))))))
+
+(deftest sign-in-status-follows-the-status-exit
+  (with-directory
+    (fn [dir]
+      (write! dir "status" "#!/bin/sh\nif [ \"$1\" = hang ]; then exec sleep 30; fi\nexit \"$1\"\n")
+      (.setExecutable (io/file dir "status") true)
+      (let [bin (str dir "/status")]
+        (is (= {:signed-in? true} (init/sign-in-status bin ["0"] dir 5000)))
+        (is (= {:signed-in? false :exit 1} (init/sign-in-status bin ["1"] dir 5000)))
+        (is (= :unknown (:signed-in? (init/sign-in-status (str dir "/absent") ["0"] dir 5000)))
+            "a binary that cannot start is unknown, not signed out")
+        (let [start (System/nanoTime)
+              result (init/sign-in-status bin ["hang"] dir 200)]
+          (is (= :unknown (:signed-in? result)) "a status command that does not exit is unknown")
+          (is (< (- (System/nanoTime) start) 5000000000) "the wait is bounded"))
+        (is (= :invalid-input (:kind (error-data #(init/sign-in-status bin ["0"] (str dir "/absent") 5000))))
+            "an invalid cwd is an error, not a sign-in result")))))
 
 (deftest built-in-recipe-helpers
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
