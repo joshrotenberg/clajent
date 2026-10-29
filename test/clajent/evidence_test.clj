@@ -85,6 +85,22 @@
     (is (= retries (get-in result [:native :error-events])))
     (is (= (last retries) (get-in result [:native :error-event])))))
 
+(deftest codex-error-after-the-completed-turn-still-fails
+  (let [late {"type" "error" "message" "failed while shutting down"}
+        result (project :codex [codex-init codex-narration codex-success late] {:last-message "ok"})]
+    (is (= :failed (:status result)))
+    (is (= "failed while shutting down" (get-in result [:error :message])))))
+
+(deftest codex-error-events-are-bounded
+  (let [retries (for [i (range 20)]
+                  {"type" "error" "message" (str "Reconnecting... " i "/20 " (apply str (repeat 10000 "x")))})
+        result (project :codex (concat [codex-init] retries [codex-narration codex-success]) {:last-message "ok"})
+        kept (get-in result [:native :error-events])]
+    (is (= :completed (:status result)))
+    (is (= 16 (count kept)) "the last 16 are kept")
+    (is (clojure.string/starts-with? (get (first kept) "message") "Reconnecting... 4/20"))
+    (is (every? #(< (count (get % "message")) 10000) kept) "strings are bounded")))
+
 (deftest claude-cap-subtypes-have-their-own-kinds
   (doseq [[subtype kind] [["error_max_turns" :max-turns]
                           ["error_max_budget_usd" :max-budget]

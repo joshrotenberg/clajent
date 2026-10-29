@@ -77,7 +77,9 @@ When retries run out, Codex emits a final `error` and then `turn.failed`.
 
 A turn that ends in `turn.completed` with a nonblank last message is therefore
 `:completed` even if `error` events came before it. Those events stay in
-`:native :error-events` in order, and the last one in `:native :error-event`.
+`:native :error-events` in order (the last 16, with long strings cut as in
+retained events), and the last one in `:native :error-event`. An `error` event
+that arrives after `turn.completed` still fails the turn.
 An `error` event still fails the turn when there is no completed turn or the
 last-message file is missing or empty.
 
