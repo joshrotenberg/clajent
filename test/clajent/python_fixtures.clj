@@ -39,7 +39,8 @@
 
 (defn resolve-python
   "The interpreter for the fixtures, from env (the CLAJENT_TEST_PYTHON value) and
-  path (a PATH string). A non-blank env is used as given, as an absolute path or
+  path (a PATH string). A non-blank env is used as given: as a path, absolute or
+  relative to the working directory, when it contains a separator, otherwise as
   a name on path. Otherwise python3 on path is asked for its sys.executable,
   which is the interpreter a shim would end up starting. Returns
   {:interpreter absolute-path :source :env|:path}; throws when there is no
@@ -51,12 +52,12 @@
                                     ". Put python3 on PATH or set CLAJENT_TEST_PYTHON to a Python 3 interpreter.")
                                {:kind :no-python :env env})))
         candidate (if env
-                    (let [f (io/file env)] (if (.isAbsolute f) (executable f) (on-path env path)))
+                    (if (str/includes? env File/separator) (executable (io/file env)) (on-path env path))
                     (on-path "python3" path))
         _ (when-not candidate
             (fail (if env
                     (str "CLAJENT_TEST_PYTHON is " (pr-str env)
-                         ", which is not an executable given as an absolute path or found on PATH")
+                         ", which is not an executable path or a name found on PATH")
                     "python3 is not on PATH")))
         {:keys [exit out err]} (run [candidate "-c" probe])
         [major reported] (str/split-lines (or out ""))
@@ -85,7 +86,7 @@
   []
   (assoc @resolved :startup-ms (startup-ms (interpreter))))
 
-(defn- sh-quote [s] (str "'" (str/replace s "'" "'\\''") "'"))
+(defn sh-quote "s as one /bin/sh word." [s] (str "'" (str/replace s "'" "'\\''") "'"))
 
 (defn script!
   "Write an executable at file that execs python (default: the resolved

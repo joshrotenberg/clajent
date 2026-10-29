@@ -13,7 +13,7 @@
   interpreter, the way a slow pyenv or asdf shim would. Returns its directory."
   [dir]
   (let [file (io/file (write! dir "shim/python3"
-                              (str "#!/bin/sh\nsleep 1\nexec '" (python/interpreter) "' \"$@\"\n")))]
+                              (str "#!/bin/sh\nsleep 1\nexec " (python/sh-quote (python/interpreter)) " \"$@\"\n")))]
     (.setExecutable file true)
     (.getParent file)))
 
@@ -51,10 +51,19 @@
       (let [empty-path (.getCanonicalPath (doto (io/file dir "empty") .mkdirs))
             fake (doto (io/file (write! dir "old/python3" "#!/bin/sh\nprintf '2\\n/usr/bin/python2\\n'\n"))
                    (.setExecutable true))
-            message #(try (python/resolve-python %1 %2) nil (catch clojure.lang.ExceptionInfo e (ex-message e)))]
+            message #(try (python/resolve-python %1 %2) nil (catch clojure.lang.ExceptionInfo e (ex-message e)))
+            relative (str "./" (.relativize (.toPath (.getCanonicalFile (io/file ".")))
+                                            (.toPath (io/file (python/interpreter)))))
+            from-relative (python/resolve-python relative empty-path)]
         (is (= {:interpreter (python/interpreter) :source :env}
                (python/resolve-python (str " " (python/interpreter) " ") empty-path))
             "CLAJENT_TEST_PYTHON is used as given")
+        (is (= :env (:source from-relative)))
+        (is (.isAbsolute (io/file (:interpreter from-relative))) from-relative)
+        (is (= (.getCanonicalPath (io/file (python/interpreter)))
+               (.getCanonicalPath (io/file (:interpreter from-relative))))
+            "a relative CLAJENT_TEST_PYTHON resolves against the working directory, not PATH")
+        (is (str/includes? (message "no/such/python3" empty-path) "CLAJENT_TEST_PYTHON is \"no/such/python3\""))
         (is (str/includes? (message nil empty-path) "python3 is not on PATH"))
         (is (str/includes? (message "  " empty-path) "python3 is not on PATH") "a blank override is unset")
         (is (str/includes? (message "/no/such/python3" empty-path) "CLAJENT_TEST_PYTHON is \"/no/such/python3\""))
@@ -73,4 +82,8 @@
         (is (= (str "[" (.pid child) ", [\"a b\", \"$HOME\", \"'\"]]\n") out))
         (is (= (python/fixture "provider.py") (python/fixture "provider.py")))
         (is (.canExecute (io/file (python/fixture "provider.py"))))
+        (let [text (slurp (python/fixture "provider.py"))]
+          (is (str/includes? text (str "exec " (python/sh-quote (python/interpreter)) " "
+                                       (python/sh-quote (.getCanonicalPath (io/file "test/fixtures/provider.py")))))
+              "fixture wrappers exec the resolved interpreter on the fixture"))
         (is (nat-int? (:startup-ms (python/describe))))))))
