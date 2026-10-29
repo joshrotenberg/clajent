@@ -124,7 +124,7 @@
             doctor #(with-redefs [config/user-file (constantly user-file)
                                   config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
                                   init/sign-in-status (constantly {:signed-in? true})]
-                      (:recall (init/doctor project)))]
+                      (dissoc (:recall (init/doctor project)) :index))]
         (write! project ".cj/cj.edn" (pr-str {:recall {:zstd project-zstd}}))
         (testing "a project's .cj/cj.edn does not choose it"
           (is (not= project-zstd (dispatched)))
@@ -247,6 +247,21 @@
             r (index/refresh! ix)]
         (is (= [{:kind :decompression-deadline :path big}] (mapv #(dissoc % :message) (:diagnostics r))))
         (is (empty? (:items (index/sessions ix))))))))
+
+(deftest index-stops-decompressing-after-the-deadline
+  ;; A hung decompressor would otherwise cost the deadline once per file.
+  (with-index (fn [root] (assoc (decoder-tool root) :deadline-ms 300))
+    (fn [root ix]
+      (let [slow (compressed! root "archive/codex/a-slow.jsonl.zst" {:text "{}\n" :sleep 5})]
+        (compressed! root "archive/codex/b-packed.jsonl.zst"
+                     {:text (jsonl (codex "codex-packed" "/invented/project" "A compressed note."))})
+        (write! root "archive/codex/c-plain.jsonl" (jsonl (codex "codex-plain" "/invented/project" "A plain note.")))
+        (let [r (index/refresh! ix)]
+          (is (= {:fresh? false :pending 1 :indexed 1} (select-keys r [:fresh? :pending :indexed])))
+          (is (= [{:kind :decompression-deadline :path slow}] (mapv #(dissoc % :message) (:diagnostics r)))))
+        (is (= ["codex-plain"] (mapv :id (:items (index/sessions ix)))))
+        (is (= {:fresh? true :pending 0 :indexed 1} (select-keys (index/refresh! ix {:exclude [slow]})
+                                                                 [:fresh? :pending :indexed])))))))
 
 (defn- gone?
   "Whether process pid has exited, waiting up to two seconds."
