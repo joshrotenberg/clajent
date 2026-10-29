@@ -39,8 +39,9 @@ report with `:ok?` and a result per step. The generic steps come from
 `clajent.checks`; the retired-name search and plugin validation are in
 `.cj/src/project/checks.clj`. `--skip-jvm` skips the JVM suite; the plugin
 validation is skipped when `claude` is not on PATH. Skipped steps are listed in
-`:skipped`. The `clajent.recall-index` tests need a pod-sqlite binary: the
-check uses `CLAJENT_POD_SQLITE` when set, otherwise `pod-sqlite` on PATH, passes
+`:skipped`. The `clajent.recall-index` tests, and the `cj recall` tests on the
+index engine, need a pod-sqlite binary: the check uses `CLAJENT_POD_SQLITE`
+when set, otherwise `pod-sqlite` on PATH (the lookup `cj recall` uses), passes
 it to both suites and reports it under `:pod`. Without one the tests are skipped
 and `:skipped` lists `:recall-index-pod`; `cj run check --require-pod` fails
 instead, and is the form [AGENTS.md](../AGENTS.md) asks for before pushing. A
