@@ -270,19 +270,28 @@
 (defn- rename-ns
   "text with the recipe's ns symbol from renamed to to. A dotted name is
   renamed wherever it appears, as promote renames namespaces; a single-segment
-  name only in the ns form, since it may also be a word in the docstring."
+  name only in the ns form, after any metadata, since it may also be a word in
+  the docstring. Throws :rename-failed when the result's ns form does not name
+  to."
   [text from to]
-  (if (str/includes? (str from) ".")
-    (rewrite text {from to})
-    (str/replace-first text (re-pattern (str "(\\(ns\\s+)" (java.util.regex.Pattern/quote (str from)) "(?![" constituent "])"))
-                       (str "$1" (str/re-quote-replacement (str to))))))
+  (let [renamed (if (str/includes? (str from) ".")
+                  (rewrite text {from to})
+                  (str/replace-first text (re-pattern (str "(\\(ns\\s+(?:\\^(?:\\{[^{}]*\\}|[^\\s()\\[\\]{}\"]+)\\s+)*)"
+                                                           (java.util.regex.Pattern/quote (str from)) "(?![" constituent "])"))
+                                     (str "$1" (str/re-quote-replacement (str to)))))]
+    (when-not (= to (second (skills/ns-form (java.io.StringReader. renamed))))
+      (throw (ex-info (str "Could not rename the ns form from " from " to " to "; copy the file and rename it by hand")
+                      {:kind :rename-failed :from from :to to})))
+    renamed))
 
 (defn copy-plan
   "The copy of recipe-name into layer to (:project or :user) as new-name
   (default recipe-name), without writing anything. The source is the highest
   layer below to that has the recipe. Returns {:recipe :as :from :to :renames
-  :files :unrewritten}, plus :shadows and :note when the copy hides a recipe of
-  the same name in a lower layer. Throws :target-exists when the target holds
+  :files :unrewritten}, plus :shadows when the copy hides a recipe of the same
+  name in a lower layer, :shadowed-by when one in a higher layer hides the copy,
+  and a :note saying so and naming recipes that require the original's
+  cj.recipes.* namespace and keep using it. Throws :target-exists when the target holds
   anything else."
   [cwd recipe-name to new-name]
   (let [new-name (or new-name recipe-name)
@@ -303,8 +312,25 @@
         layers (if (= :user (:layer entry)) ["user"] [])
         [file] (with-status [{:from (.getCanonicalPath recipe) :to (.getPath target) :content text}]
                  "Copy target already exists")
-        shadows (vec (for [e entries :when (and (= new-name (:name e)) (below? (:layer e) to))]
-                       (select-keys e [:layer :path])))]
+        same-name (filter #(= new-name (:name %)) entries)
+        shadows (vec (for [e same-name :when (below? (:layer e) to)] (select-keys e [:layer :path])))
+        shadowed-by (vec (for [e same-name :when (below? to (:layer e))] (select-keys e [:layer :path])))
+        required-by (when (and (seq shadows) (str/starts-with? (str from-ns) "cj.recipes."))
+                      (vec (sort (for [e entries
+                                       :when (and (not= (:path e) (:path entry))
+                                                  (contains? (src/ns-requires (skills/ns-form (io/file (:path e)))) from-ns))]
+                                   (:name e)))))
+        layer-names #(str/join " and " (map (comp name :layer) %))
+        notes (cond-> []
+                (seq shadowed-by)
+                (conj (str "The " (layer-names shadowed-by) " recipe " new-name " shadows the copy, so cj run "
+                           new-name " does not run it (see cj run --all)"))
+                (and (seq shadows) (empty? shadowed-by))
+                (conj (str "cj run " new-name " now runs the copy; it shadows the "
+                           (layer-names shadows) " recipe (see cj run --all)"))
+                (seq required-by)
+                (conj (str (str/join ", " required-by) " require " from-ns
+                           " and keep using the built-in, not the copy")))]
     (cond-> {:recipe recipe-name
              :as new-name
              :from (:layer entry)
@@ -313,10 +339,9 @@
              :files [(select-keys file [:from :to :status])]
              :unrewritten (unrewritten (.getPath target) text layers)
              ::contents {(:to file) text}}
-      (seq shadows)
-      (assoc :shadows shadows
-             :note (str "cj run " new-name " now runs the copy; it shadows the "
-                        (str/join " and " (map (comp name :layer) shadows)) " recipe (see cj run --all)")))))
+      (seq shadows) (assoc :shadows shadows)
+      (seq shadowed-by) (assoc :shadowed-by shadowed-by)
+      (seq notes) (assoc :note (str/join "; " notes)))))
 
 (defn copy!
   "Plan the copy (see copy-plan) and, unless dry-run?, write it. Returns the

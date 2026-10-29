@@ -137,9 +137,16 @@
 
 (def max-diff "See clajent.cli.diff." diff/max-diff)
 
-(def check-diff! diff/check-diff!)
+(defn check-diff!
+  "Throw :empty-diff when the PR's diff is blank (see clajent.cli.diff)."
+  [pr diff]
+  (diff/check-diff! pr diff))
 
-(def prepare-diff diff/prepare-diff)
+(defn prepare-diff
+  "The diff for a prompt as {:text :chars :deleted-files :truncated?}: fully
+  deleted files summarized, truncated at max-diff (see clajent.cli.diff)."
+  [diff]
+  (diff/prepare-diff diff))
 
 (defn prompt
   ([pr diff focus] (prompt pr diff focus nil))
@@ -159,13 +166,13 @@
 
 (defn budget-options
   "Provider options for a budget in US dollars: Claude's :max-budget-usd, nothing
-  for Codex (see work-issue/budget-options)."
+  for Codex (see clajent.cli.turn/budget-options)."
   [provider budget-usd]
   (if (and budget-usd (= :claude provider)) {:max-budget-usd budget-usd} {}))
 
 (defn budget-report
   "The result's :budget and warnings for a run with budget-usd, with BigDecimal
-  :limit and :spent as in work-issue/budget-report."
+  :limit and :spent as in clajent.cli.turn/budget-report."
   [provider budget-usd result]
   (when budget-usd
     (cond-> {:budget {:limit (bigdec budget-usd) :spent (bigdec (or (:cost-usd result) 0))}}

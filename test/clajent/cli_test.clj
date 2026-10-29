@@ -1557,6 +1557,20 @@
               (is (= :ns-requires (:reason (first (:unrewritten p)))) "project code requiring user.* is reported")
               (is (= "(ns cj.project.tidy \"Tidy: run cj run tidy.\" (:require [user.helpers :as h]))\n(defn -main [& _] (h/x))\n"
                      (slurp (str work "/.cj/recipes/tidy.clj"))))))
+          (testing "a one-word ns after metadata is renamed; a rename that does not take is an error"
+            (recipe! (.getPath user) "meta" "(ns ^:x meta \"M.\")\n(defn -main [& _] 1)\n")
+            (promote/copy! work "meta" {})
+            (is (= "(ns ^:x cj.project.meta \"M.\")\n(defn -main [& _] 1)\n" (slurp (str work "/.cj/recipes/meta.clj"))))
+            (recipe! (.getPath user) "odd" "(ns #_ignored odd \"O.\")\n(defn -main [& _] 1)\n")
+            (is (= :rename-failed (:kind (error-data #(promote/copy! work "odd" {})))))
+            (is (not (.exists (io/file work ".cj/recipes/odd.clj")))))
+          (testing "the note names built-ins that keep requiring the original"
+            (is (str/includes? (:note (promote/copy! work "work-issue" {:dry-run? true}))
+                               "work-issues require cj.recipes.work-issue and keep using the built-in")))
+          (testing "--to user reports a project recipe that shadows the copy"
+            (let [p (promote/copy! work "review-pr" {:to :user :dry-run? true})]
+              (is (= [{:layer :project :path project-path}] (:shadowed-by p)))
+              (is (str/includes? (:note p) "The project recipe review-pr shadows the copy"))))
           (testing "cj copy dispatches and prints the plan"
             (in-dir work
                     #(let [p (read-string (with-out-str (cli/dispatch ["copy" "work-issue" "--as" "fix" "--dry-run"])))]

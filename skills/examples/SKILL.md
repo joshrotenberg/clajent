@@ -64,7 +64,9 @@ before using it.
 ## Wrap a built-in recipe
 
 A project recipe that runs `review-pr`'s review with the project's rules added
-to the prompt, and keeps its schema and output shape. `cj copy review-pr`
+to the prompt, and keeps its schema and output shape. Like `review-pr`, it
+appends the project's `AGENTS.md` for Claude when no `CLAUDE.md` loads it
+(`config/instruction-files`). `cj copy review-pr`
 instead gives a full copy to edit.
 
 ```clojure
@@ -93,7 +95,9 @@ instead gives a full copy to edit.
                                        :output-schema review-pr/schema
                                        :timeout-ms 900000
                                        :provider-options (merge (review-pr/provider-options provider)
-                                                                (config/settings-options provider false))})
+                                                                (config/settings-options provider false)
+                                                                (config/instruction-options
+                                                                 (config/instruction-files provider cwd)))})
                                review-pr/turn-handlers)]
     (cond-> {:pr pr :status (:status result) :cost-usd (:cost-usd result)}
       (:data result) (assoc :review (review-pr/normalize-review (:data result)))

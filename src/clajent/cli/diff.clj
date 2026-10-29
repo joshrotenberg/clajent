@@ -6,7 +6,9 @@
 
 (def max-diff "Characters of diff kept in a prompt." 200000)
 
-(defn check-diff! [pr diff]
+(defn check-diff!
+  "Throw :empty-diff when the PR's diff is blank."
+  [pr diff]
   (when (str/blank? diff)
     (throw (ex-info (str "PR " pr " has an empty diff; if it was just pushed, wait and re-run")
                     {:kind :empty-diff :pr pr}))))
