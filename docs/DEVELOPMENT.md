@@ -33,8 +33,11 @@ clojure -Srepro -M:test
 ```
 
 `cj run check` (or `bin/cj run check`) runs both suites, a relative-link check
-over tracked Markdown and a search for retired names, and returns an EDN report
-with `:ok?` and a result per step. `--skip-jvm` skips the JVM suite.
+over tracked Markdown, a search for retired names and
+`claude plugin validate plugin/cj --strict`, and returns an EDN report with
+`:ok?` and a result per step. `--skip-jvm` skips the JVM suite; the plugin
+validation is skipped when `claude` is not on PATH. Skipped steps are listed in
+`:skipped`.
 `cj run live` lists the opt-in live test groups and `cj run live --group NAME`
 runs one.
 

@@ -568,4 +568,17 @@
         (testing "links: encoded paths resolve; code, fences, URLs and anchors are skipped"
           (is (= {:ok? false :checked 3 :broken [{:file "b.md" :link "nope.md"}]} (links dir))))
         (testing "command reports truncation"
-          (is (false? (:truncated? (command dir ["git" "status"])))))))))
+          (is (false? (:truncated? (command dir ["git" "status"])))))
+        (testing "plugin validate passes, fails, or is skipped without claude"
+          (let [validate (ns-resolve 'project.checks 'plugin-validate)
+                fake (fn [file-name exit]
+                       (let [f (write! dir file-name (str "#!/bin/sh\necho \"$*\"\nexit " exit "\n"))]
+                         (.setExecutable (io/file f) true)
+                         f))
+                passed (validate dir (fake "claude-ok" 0))
+                failed (validate dir (fake "claude-bad" 1))]
+            (is (true? (:ok? passed)))
+            (is (= "plugin validate plugin/cj --strict\n" (:out passed)))
+            (is (false? (:ok? failed)))
+            (is (= 1 (:exit failed)))
+            (is (= {:ok? true :skipped? true :reason "claude is not on PATH"} (validate dir nil)))))))))
