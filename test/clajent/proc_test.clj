@@ -45,6 +45,10 @@
                      (assoc (request cwd "echo") :drain-ms 60001)
                      (assoc (request cwd "echo") :shell true)]]
           (is (= :invalid-input (:kind (error-data #(proc/plan bad))))))
+        (let [error (try (proc/plan {:argv ["echo"]}) nil
+                         (catch clojure.lang.ExceptionInfo e e))]
+          (is (= ":cwd is required: an absolute directory" (ex-message error)))
+          (is (= {:argument :cwd :kind :invalid-input} (ex-data error))))
         (is (empty? (.listFiles (io/file cwd)))))))
     (is (= :invalid-input (:kind (error-data #(proc/cancel! (promise))))))
     (is (= :invalid-input (:kind (error-data #(proc/snapshot {}))))))
