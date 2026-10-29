@@ -220,9 +220,10 @@
 
 (defn codex-config-file
   "$CODEX_HOME/config.toml, default ~/.codex/config.toml."
-  []
-  (io/file (or (System/getenv "CODEX_HOME") (io/file (System/getProperty "user.home") ".codex"))
-           "config.toml"))
+  ([] (codex-config-file (System/getenv "CODEX_HOME")))
+  ([codex-home]
+   (io/file (if (str/blank? codex-home) (io/file (System/getProperty "user.home") ".codex") codex-home)
+            "config.toml")))
 
 (defn claude-settings-file "~/.claude/settings.json." []
   (io/file (System/getProperty "user.home") ".claude" "settings.json"))
@@ -233,6 +234,16 @@
   {:codex [["model" :model] ["model_reasoning_effort" :reasoning-effort]
            ["model_reasoning_summary" :reasoning-summary] ["model_verbosity" :verbosity]]
    :claude [["model" :model] ["effortLevel" :effort]]})
+
+(def seed-values
+  "Values clajent accepts for a seeded tier key, where it restricts them (see
+  claude_options.clj and codex_options.clj). Other values are skipped with a note,
+  so init never writes a tier that fails at turn time."
+  {:effort #{"low" "medium" "high" "xhigh" "max"}
+   :reasoning-summary #{"auto" "concise" "detailed" "none"}
+   :verbosity #{"low" "medium" "high"}})
+
+(defn- one-line [s] (str/replace (str s) #"\s+" " "))
 
 (defn- toml-string
   "The string a TOML value text holds (basic or literal, with an optional trailing
@@ -289,12 +300,16 @@
           (reduce (fn [acc [k tier-key]]
                     (let [v (get m k ::none)]
                       (cond (= ::none v) acc
-                            (and (string? v) (not (str/blank? v)))
-                            (-> acc (update :values assoc tier-key v) (update :sources conj k))
-                            :else (update acc :notes conj (str "Skipped " k " in " path ": not a non-empty string")))))
+                            (not (and (string? v) (not (str/blank? v))))
+                            (update acc :notes conj (one-line (str "Skipped " k " in " path ": not a non-empty string")))
+                            (and (seed-values tier-key) (not ((seed-values tier-key) v)))
+                            (update acc :notes conj (one-line (str "Skipped " k " " (pr-str v) " in " path
+                                                                   ": clajent accepts " (str/join ", " (sort (seed-values tier-key))))))
+                            :else
+                            (-> acc (update :values assoc tier-key v) (update :sources conj k)))))
                   empty (provider-keys provider)))
         (catch Exception e
-          (assoc empty :notes [(str "Skipped " path ": could not parse it (" (ex-message e) ")")]))))))
+          (assoc empty :notes [(one-line (str "Skipped " path ": could not parse it (" (ex-message e) ")"))]))))))
 
 (defn codex-values
   "Model settings from the top level of a Codex config.toml (not profiles)."
@@ -388,18 +403,19 @@
                             (catch clojure.lang.ExceptionInfo _ nil))]
                :when (and (= :codex (:provider f)) (nil? (:model f)))]
            (str "Tier " t " uses Codex with no :model; recipe turns do not load " codex-path
-                ", so they will not use its model " (pr-str model) ". Set :model on the tier.")))))
+                " (unless run with --user-settings), so they will not use its model " (pr-str model)
+                ". Set :model on the tier.")))))
 
 (defn doctor
   "cj doctor's :config for a working directory."
   [cwd]
   (let [files (layer-files cwd)
         exists? #(boolean (and % (.isFile (io/file %))))
-        config (try (load-config cwd) (catch clojure.lang.ExceptionInfo _ nil))
-        default (try (:provider (resolve-tier (load-config cwd) :default {} (path-env)))
+        config (try (load-config cwd) (catch clojure.lang.ExceptionInfo e e))
+        default (try (:provider (resolve-tier (if (map? config) config (throw config)) :default {} (path-env)))
                      (catch clojure.lang.ExceptionInfo e
                        (select-keys (assoc (ex-data e) :message (ex-message e)) [:kind :message :path :hint])))
-        notes (when config (codex-model-notes config (path-env) (codex-values)))]
+        notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))]
     (cond-> {:layers (into (sorted-map) (for [[layer f] files] [layer {:path (some-> f str) :exists? (exists? f)}]))
              :default-provider default}
       (seq notes) (assoc :notes notes)

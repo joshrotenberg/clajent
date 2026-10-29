@@ -341,3 +341,34 @@
         (is (true? (config/user-settings? "review-pr" nil))))
       (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))]
         (is (false? (config/user-settings? "review-pr" nil)))))))
+
+(deftest seeded-values-must-be-ones-clajent-accepts
+  (with-directory
+    (fn [dir]
+      (write! dir "codex/config.toml" "model = \"m\"\nmodel_verbosity = \"loud\"\nmodel_reasoning_summary = \"auto\"\n")
+      (write! dir "claude/settings.json" "{\"model\": \"x\", \"effortLevel\": \"turbo\"}")
+      (let [codex (config/codex-values (io/file dir "codex/config.toml"))
+            claude (config/claude-values (io/file dir "claude/settings.json"))]
+        (is (= {:model "m" :reasoning-summary "auto"} (:values codex)))
+        (is (some #(str/includes? % "model_verbosity \"loud\"") (:notes codex)))
+        (is (= {:model "x"} (:values claude)))
+        (is (some #(str/includes? % "effortLevel \"turbo\"") (:notes claude)))))))
+
+(deftest codex-home-overrides-the-config-path
+  (is (= (io/file "/custom/codex" "config.toml") (config/codex-config-file "/custom/codex")))
+  (is (= (io/file (System/getProperty "user.home") ".codex" "config.toml") (config/codex-config-file nil))))
+
+(deftest doctor-notes-a-codex-tier-without-a-model
+  (with-directory
+    (fn [dir]
+      (executable! dir "bin/codex")
+      (write! dir "codex/config.toml" "model = \"gpt-x\"\n")
+      (write! dir "work/.cj/cj.edn" "{:tiers {:default {:provider :codex}}}")
+      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                    config/path-env (constantly (str dir "/bin"))]
+        (with-redefs [config/codex-config-file (constantly (io/file dir "codex/config.toml"))]
+          (let [notes (:notes (config/doctor (str dir "/work")))]
+            (is (= 1 (count notes)))
+            (is (str/includes? (first notes) "\"gpt-x\""))))
+        (with-redefs [config/codex-config-file (constantly (io/file dir "none.toml"))]
+          (is (not (contains? (config/doctor (str dir "/work")) :notes)) ":notes only when there is one"))))))
