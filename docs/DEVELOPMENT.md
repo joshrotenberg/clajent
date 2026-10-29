@@ -33,9 +33,11 @@ clojure -Srepro -M:test
 ```
 
 `cj run check` (or `bin/cj run check`) runs both suites, a relative-link check
-over tracked Markdown, a search for retired names and
-`claude plugin validate plugin/cj --strict`, and returns an EDN report with
-`:ok?` and a result per step. `--skip-jvm` skips the JVM suite; the plugin
+over tracked Markdown, a search for retired names, em dash and commit message
+checks, and `claude plugin validate plugin/cj --strict`, and returns an EDN
+report with `:ok?` and a result per step. The generic steps come from
+`clajent.checks`; the retired-name search and plugin validation are in
+`.cj/src/project/checks.clj`. `--skip-jvm` skips the JVM suite; the plugin
 validation is skipped when `claude` is not on PATH. Skipped steps are listed in
 `:skipped`. The `clajent.recall-index` tests need a pod-sqlite binary: the
 check uses `CLAJENT_POD_SQLITE` when set, otherwise `pod-sqlite` on PATH, passes

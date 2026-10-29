@@ -347,6 +347,26 @@ failure. See [WORKFLOWS.md](docs/WORKFLOWS.md) and [RECOVERY.md](docs/RECOVERY.m
 deadlines, and cancellation. `task/process!` wires one into a workflow. See
 [PROCESSES.md](docs/PROCESSES.md) and `bb -m clajent.process-example "$PWD"`.
 
+### Project checks
+
+`clajent.checks` has the steps a project's `cj run check` recipe needs: run a
+command and keep the tail of its output plus the lines naming failures
+(`clojure-test-failures`, `cargo-failures`), find the repository root, scan
+tracked files for em dashes, check commit subjects and attribution lines, and
+check relative Markdown links. `run-steps` runs them in order and returns
+`{:ok? :failed :skipped :steps}`.
+
+```clojure
+(require '[clajent.checks :as checks])
+(let [root (checks/repo-root "/absolute/project")]
+  (checks/run-steps
+   [[:test #(checks/command root ["bb" "test"] {:failures checks/clojure-test-failures})]
+    [:links #(checks/broken-links root)]
+    [:commits #(checks/commit-messages root {:base "origin/main"})]]))
+```
+
+`cj skills examples` has a complete check recipe.
+
 ### History, recall, and context
 
 - `clajent.history` saves finished agent or workflow results under a root you
