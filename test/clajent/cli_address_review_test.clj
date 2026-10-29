@@ -1,8 +1,8 @@
 (ns clajent.cli-address-review-test
   (:require [clajent.cli-support :refer [double-files in-dir issues-repo!]]
+            [clajent.cli.config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
-            [clajent.cli.src :as src]
             [clajent.core]
             [clajent.gh]
             [clajent.git]

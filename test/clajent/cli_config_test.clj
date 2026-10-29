@@ -1,5 +1,6 @@
 (ns clajent.cli-config-test
   (:require [clajent.cli :as cli]
+            [clajent.cli.config]
             [clajent.cli.init :as init]
             [clajent.cli.skills :as skills]
             [clajent.tools-test-support :refer [with-directory write! error-data]]

@@ -60,8 +60,9 @@ and its usage in the ns docstring rather than parsing arguments by hand;
 `cj skills run` describes the format. Tests in `test/clajent/cli_NAME_test.clj`
 (for example `cli_review_pr_test.clj`; `work-issue` and `work-issues` share
 `cli_work_issue_test.clj`) check a built-in recipe's arguments and helpers
-without running a provider. The other `cli_*_test.clj` files follow the
-`clajent.cli.*` namespaces, and `test/clajent/cli_support.clj` holds the helpers
+without running a provider. The other `cli_*_test.clj` files are grouped by
+area (dispatch, eval, init, config, source roots, promote, the project's own
+`.cj` recipes), and `test/clajent/cli_support.clj` holds the helpers
 they share. Code more than one recipe needs goes in a library namespace, such as
 `src/clajent/cli/turn.clj` (the editing turn of `work-issue`, `work-issues` and
 `address-review`) or `src/clajent/cli/diff.clj`, not in another recipe. A recipe

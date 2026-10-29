@@ -1,6 +1,7 @@
 (ns clajent.cli-init-test
   (:require [clajent.cli :as cli]
             [clajent.cli-support :refer [bbin-git-launcher bbin-launcher]]
+            [clajent.cli.config]
             [clajent.cli.init :as init]
             [clajent.cli.skills :as skills]
             [clajent.tools-test-support :refer [with-directory write! error-data]]

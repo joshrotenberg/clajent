@@ -1,7 +1,6 @@
 (ns clajent.cli-eval-test
   (:require [clajent.cli :as cli]
             [clajent.cli-support :refer [in-dir]]
-            [clajent.gh]
             [clajent.tools-test-support :refer [with-directory]]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
