@@ -466,6 +466,38 @@
         (is (not (str/includes? text "START")))
         (is (< (clojure.core/count text) 300))))))
 
+(deftest turn-prompts-name-the-check-recipe-only-when-the-project-has-one
+  (load-file (str (skills/source-root) "/recipes/address-review.clj"))
+  (let [check-recipe? (ns-resolve 'cj.recipes.work-issue 'check-recipe?)
+        issue-prompt (ns-resolve 'cj.recipes.work-issue 'prompt)
+        review-prompt (ns-resolve 'cj.recipes.address-review 'prompt)
+        issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
+        view {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Body."}
+        finding [{"severity" "high" "file" "src/a.clj" "line" 1 "summary" "Bug"}]
+        diff {:text "" :truncated? false}
+        check-src "(ns cj.project.check \"Run the checks.\")\n(defn -main [_] {:ok? true})\n"
+        run-checks-once? #(= 1 (clojure.core/count (re-seq #"(?i)run the project's checks" %)))]
+    (with-directory
+      (fn [dir]
+        (with-redefs [skills/config-dir (constantly (io/file dir "user"))]
+          (testing "no project check recipe"
+            (is (false? (check-recipe? dir)))
+            (doseq [p [(issue-prompt issue (check-recipe? dir)) (review-prompt view finding diff (check-recipe? dir))]]
+              (is (run-checks-once? p))
+              (is (not (str/includes? p "cj run check")))
+              (is (str/includes? p "test commands the project documents"))))
+          (testing "a user check recipe is not the project's"
+            (write! dir "user/recipes/check.clj" check-src)
+            (is (false? (check-recipe? dir))))
+          (testing "a project check recipe"
+            (write! dir ".cj/recipes/check.clj" check-src)
+            (is (true? (check-recipe? dir)))
+            (doseq [p [(issue-prompt issue (check-recipe? dir)) (review-prompt view finding diff (check-recipe? dir))]]
+              (is (run-checks-once? p))
+              (is (str/includes? p "`cj run check`"))
+              (is (str/includes? p ":ok? true"))
+              (is (not (str/includes? p "test commands the project documents"))))))))))
+
 (deftest work-issue-disables-claude-background-tasks
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
   (let [turn-options (ns-resolve 'cj.recipes.work-issue 'turn-options)
@@ -1225,11 +1257,11 @@
           (testing "the prompt numbers the selected findings with file and line"
             (let [p (prompt {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Closes #1."}
                             (select (get-in (read-review (str path) 42) [:review "findings"]) ["high" "medium"] ["naming"])
-                            {:text "diff --git a/x b/x\n" :truncated? false})]
+                            {:text "diff --git a/x b/x\n" :truncated? false} false)]
               (is (str/includes? p "1. [high] src/a.clj:10: Off by one in the loop\n2. [medium] src/c.clj:3: Missing nil check\n\n"))
               (is (not (str/includes? p "Rename x")))
               (is (not (str/includes? p "Naming is unclear")))
-              (is (str/includes? p "run the project's checks"))
+              (is (str/includes? p "Run the project's checks"))
               (is (str/includes? p "Do not commit, push"))
               (is (str/includes? p "Branch: issue-1 -> main"))
               (is (str/includes? p "Description:\nCloses #1."))
