@@ -6,6 +6,7 @@
             [clajent.cli.hook :as hook]
             [clajent.cli.init :as init]
             [clajent.cli.promote :as promote]
+            [clajent.cli.recall :as recall]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
@@ -27,6 +28,9 @@ Usage:
                             ~/.config/cj/recipes) to edit; prints the plan as EDN
   cj doc NAME               document a recipe, a namespace, or ns/var
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
+  cj recall list|show|transcript|search|current [ARGS...]
+                            past Claude and Codex sessions for this project (--all
+                            for every project); `cj recall --help` lists the forms
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
   cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
   cj doctor                 check tools on PATH, provider sign-in, plugin state and config
@@ -230,6 +234,10 @@ Agents: start with `cj skills cj`.")
       "copy" (let [[n opts] (promote/parse-copy-args args)]
                (out! (promote/copy! (cwd) n opts)))
       "eval" (out! (eval-forms (cwd) (str/join " " args)))
+      "recall" (if (#{"--help" "-h"} (first args))
+                 (println recall/usage)
+                 (out! (recall/command {:cwd (cwd) :env (System/getenv) :home (System/getProperty "user.home")}
+                                       args)))
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}
                         (skills/find-entry (skills/discover (cwd) :recipes) command)
