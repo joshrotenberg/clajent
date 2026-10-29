@@ -10,11 +10,13 @@
   2. Splits the issues into batches of at most 20 issues and 40,000
      characters of issue text, each body cut to 4,000 characters
      (batch-issues, batch-chars and body-chars), and runs one structured
-     turn per batch, one after another, in the current
-     directory. The prompt carries the issue text (the recipe reads it; the
-     turn does not call gh), the repository's labels and, when there is more
-     than one batch, the number and title of every issue read, so duplicates
-     across batches can be found. The turn may read the code to judge area and
+     turn per batch, one after another, in the current directory. The turns
+     use :fast by default (--tier overrides). The prompt carries the issue
+     text (the recipe reads it; the turn does not call gh), the repository's
+     labels and, when there is more than one batch, the number and title of
+     every issue read, so duplicates across batches can be found. The labels
+     and that index are not counted in the 40,000 characters, so every prompt
+     is longer by their size. The turn may read the code to judge area and
      size, with read-only tools: Claude gets Read, Grep and Glob with dontAsk
      and the deny-writes PreToolUse hook; Codex gets the read-only sandbox
      with never approval and the git repository check skipped (:hooks
@@ -39,18 +41,21 @@
                 \"duplicate_of\" nil     ; or the number of another issue read
                 \"reason\" \"...\"}]
       :commands [\"gh issue edit 12 --add-label bug\"]
+      :dropped [{:issue 14 :labels [\"perf\"]}] ; proposed labels the repository lacks
       :batches [{:issues [12 14 15] :status :completed :provider :claude
                  :hooks :attached :denied {:count 0 :last nil} :cost-usd 0.1}]
-      :provider :claude :tier :default
+      :provider :claude :tier :fast
       :cost-usd 0.1
       :budget {:limit 1M :spent 0.1M}  ; only with a budget; BigDecimal
       :warnings []}
 
   :commands holds one gh issue edit per issue with proposed labels it does
-  not have yet (with --repo when given), for the caller to run or not.
-  Nothing marks duplicates. A failed batch does not stop the others; its
-  issues get no proposal and the result warns, as it does for an issue a turn
-  left out.
+  not have yet (with --repo when given), for the caller to run or not. gh
+  reads --add-label values as comma-separated, so a label with a comma or a
+  double quote is left out of :commands with a warning. Nothing marks
+  duplicates. A failed batch, or one whose turn throws, does not stop the
+  others; its issues get no proposal and the result warns, as it does for an
+  issue a turn left out and for a repository with no labels.
 
   The proposals are provider output. Check them before running the commands."
   {:cj/args [{:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
@@ -62,7 +67,7 @@
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
-   :cj/tier :default
+   :cj/tier :fast
    :cj/examples ["cj run triage"
                  "cj run triage --unlabeled --limit 20"
                  "cj run triage --label needs-triage --repo owner/name"
@@ -157,51 +162,67 @@
 ;; Read and search only. Tiers may tune the model but not loosen these. The
 ;; sandbox is read-only, so skipping Codex's git repository check is safe.
 (def provider-options
-  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 30}
+  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 60}
    :codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
 
 ;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
 (def turn-handlers [:deny-writes])
 
 (defn proposals
-  "The turn's data as proposals for the issues of batch, in batch order: one
-  per issue the turn returned, labels limited to label-names (the repository's,
-  matched without case), duplicate_of to another number in numbers, and the
-  issue's title added."
+  "The turn's data as {:proposals :dropped} for the issues of batch.
+  :proposals, in batch order, has one entry per issue the turn returned, labels
+  limited to label-names (the repository's, matched without case),
+  duplicate_of to another number in numbers, and the issue's title added.
+  :dropped has {:issue N :labels [...]} for the labels it proposed that the
+  repository does not have."
   [batch data label-names numbers]
   (let [canonical (into {} (for [n label-names] [(str/lower-case n) n]))
+        known (fn [label] (canonical (str/lower-case (str/trim label))))
         by-number (reduce (fn [m p]
                             (let [n (get p "number")]
                               (if (or (not (integer? n)) (contains? m n)) m (assoc m n p))))
-                          {} (filter map? (get data "issues")))]
-    (vec (for [issue batch
-               :let [n (get issue "number")
-                     p (get by-number n)]
-               :when p
-               :let [dup (get p "duplicate_of")]]
-           (assoc p
-                  "title" (get issue "title")
-                  "labels" (->> (get p "labels")
-                                (filter string?)
-                                (keep #(canonical (str/lower-case (str/trim %))))
-                                distinct
-                                vec)
-                  "duplicate_of" (when (and (integer? dup) (not= dup n) (contains? numbers dup)) dup))))))
+                          {} (filter map? (get data "issues")))
+        entries (for [issue batch
+                      :let [n (get issue "number")
+                            p (get by-number n)]
+                      :when p
+                      :let [dup (get p "duplicate_of")
+                            proposed (filter string? (get p "labels"))
+                            unknown (vec (distinct (remove known proposed)))]]
+                  {:proposal (assoc p
+                                    "title" (get issue "title")
+                                    "labels" (vec (distinct (keep known proposed)))
+                                    "duplicate_of" (when (and (integer? dup) (not= dup n) (contains? numbers dup)) dup))
+                   :dropped (when (seq unknown) {:issue n :labels unknown})})]
+    {:proposals (mapv :proposal entries)
+     :dropped (vec (keep :dropped entries))}))
 
 (defn- shell-word [s]
   (if (re-matches #"[A-Za-z0-9_./:=@%+,-]+" s) s (str "'" (str/replace s "'" "'\\''") "'")))
 
+;; gh reads each --add-label value as comma-separated values, so it would
+;; split a label with a comma and misread one with a double quote.
+(defn- gh-splits? [label] (boolean (re-find #"[,\"]" label)))
+
 (defn commands
-  "gh issue edit commands that add each proposal's labels its issue (in
-  issues, by number) does not have yet; none for a proposal with nothing to add."
+  "{:commands :warnings}: gh issue edit commands that add each proposal's
+  labels its issue (in issues, by number) does not have yet, none for a
+  proposal with nothing to add, and a warning for each label left out because
+  gh would split it (see gh-splits?)."
   [triage issues repo]
-  (let [current (into {} (for [i issues] [(get i "number") (set (map str/lower-case (label-names i)))]))]
-    (vec (for [{n "number" labels "labels"} triage
-               :let [add (remove #((get current n #{}) (str/lower-case %)) labels)]
-               :when (seq add)]
-           (str/join " " (concat ["gh" "issue" "edit" (str n)]
-                                 (when repo ["--repo" (shell-word repo)])
-                                 (mapcat #(vector "--add-label" (shell-word %)) add)))))))
+  (let [current (into {} (for [i issues] [(get i "number") (set (map str/lower-case (label-names i)))]))
+        adds (for [{n "number" labels "labels"} triage]
+               [n (remove #((get current n #{}) (str/lower-case %)) labels)])]
+    {:commands (vec (for [[n add] adds
+                          :let [add (remove gh-splits? add)]
+                          :when (seq add)]
+                      (str/join " " (concat ["gh" "issue" "edit" (str n)]
+                                            (when repo ["--repo" (shell-word repo)])
+                                            (mapcat #(vector "--add-label" (shell-word %)) add)))))
+     :warnings (vec (for [[n add] adds
+                          label (filter gh-splits? add)]
+                      (str "Label " (pr-str label) " for #" n " is not in :commands: "
+                           "gh reads --add-label values as comma-separated")))}))
 
 (defn issue-args
   "gh argv for the open issues to triage."
@@ -220,33 +241,49 @@
 (defn triage-batch!
   "Run one read-only turn over batch in cwd and return {:report :data}.
   fragment is the resolved tier; budget is nil or (clajent.cli.turn/budget
-  limit) and gets the turn's cost."
+  limit) and gets the turn's cost. A spent budget or a turn that throws gives
+  a :failed report with the :error."
   [cwd batch labels index {:keys [fragment user-settings ambient budget]}]
   (let [numbers (mapv #(get % "number") batch)]
-    (if (turn/exhausted? budget)
-      {:report {:issues numbers :status :failed :error (turn/budget-error budget)}}
-      (let [provider (:provider fragment)
-            context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
-            options (merge (:provider-options fragment) (provider-options provider)
-                           (:provider-options (config/isolation provider cwd context user-settings))
-                           (turn/budget-options provider budget))
-            [result turn-hooks] (hooks/run! (merge fragment
-                                                   {:cwd cwd
-                                                    :prompt (prompt batch labels index)
-                                                    :output-schema schema
-                                                    :timeout-ms 600000
-                                                    :context context
-                                                    :provider-options options})
-                                            turn-handlers)]
-        (turn/spend! budget result)
-        {:report (cond-> {:issues numbers :status (:status result) :provider provider
-                          :hooks (:hooks turn-hooks) :cost-usd (:cost-usd result)}
-                   (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
-                   (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
-                   (:context result) (assoc :context (:context result))
-                   (not (contains? result :data)) (assoc :text (:text result))
-                   (:error result) (assoc :error (:error result)))
-         :data (when (= :completed (:status result)) (:data result))}))))
+    (try
+      (if (turn/exhausted? budget)
+        {:report {:issues numbers :status :failed :error (turn/budget-error budget)}}
+        (let [provider (:provider fragment)
+              context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
+              options (merge (:provider-options fragment) (provider-options provider)
+                             (:provider-options (config/isolation provider cwd context user-settings))
+                             (turn/budget-options provider budget))
+              [result turn-hooks] (hooks/run! (merge fragment
+                                                     {:cwd cwd
+                                                      :prompt (prompt batch labels index)
+                                                      :output-schema schema
+                                                      :timeout-ms 600000
+                                                      :context context
+                                                      :provider-options options})
+                                              turn-handlers)]
+          (turn/spend! budget result)
+          {:report (cond-> {:issues numbers :status (:status result) :provider provider
+                            :hooks (:hooks turn-hooks) :cost-usd (:cost-usd result)}
+                     (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
+                     (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
+                     (:context result) (assoc :context (:context result))
+                     (not (contains? result :data)) (assoc :text (:text result))
+                     (:error result) (assoc :error (:error result)))
+           :data (when (= :completed (:status result)) (:data result))}))
+      (catch Throwable e
+        {:report {:issues numbers :status :failed :provider (:provider fragment)
+                  :error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
+                           (ex-data e) (assoc :data (ex-data e)))}}))))
+
+(defn- failure
+  "Why a batch report that did not complete has no proposals."
+  [{:keys [status error]}]
+  (cond
+    (= :budget (:kind error)) "the budget was spent before its turn started"
+    (:class error) (str "the turn threw " (:class error)
+                        (when-not (str/blank? (:message error)) (str ": " (:message error))))
+    :else (str "the turn ended " (name (or status :unknown))
+               (when (keyword? (:kind error)) (str " (" (name (:kind error)) ")")))))
 
 (defn triage!
   "Triage issues (gh issue list maps) against labels (gh label list maps) in
@@ -258,28 +295,33 @@
         names (keep #(get % "name") labels)
         runs (mapv (fn [batch]
                      (let [{:keys [report data]} (triage-batch! cwd batch labels index opts)]
-                       {:report report :proposals (when data (proposals batch data names numbers))}))
+                       (merge {:report report} (when data (proposals batch data names numbers)))))
                    groups)
         triage (vec (mapcat :proposals runs))
-        proposed (set (map #(get % "number") triage))]
+        proposed (set (map #(get % "number") triage))
+        edits (commands triage issues repo)]
     (turn/with-budget
      {:issues (mapv #(get % "number") issues)
       :labels (vec names)
       :triage triage
-      :commands (commands triage issues repo)
+      :commands (:commands edits)
+      :dropped (vec (mapcat :dropped runs))
       :batches (mapv :report runs)
       :provider (:provider fragment) :tier tier
       :cost-usd (reduce + 0 (keep (comp :cost-usd :report) runs))
       :warnings (vec (concat
+                      (when (empty? names)
+                        ["The repository has no labels, so no labels are proposed and :commands is empty"])
                       (for [{:keys [report]} runs
                             :when (not= :completed (:status report))]
                         (str "No proposals for " (str/join ", " (map #(str "#" %) (:issues report)))
-                             ": the turn ended " (name (or (:status report) :unknown))))
+                             ": " (failure report)))
                       (for [{:keys [report]} runs
                             :when (= :completed (:status report))
                             n (:issues report)
                             :when (not (proposed n))]
-                        (str "No proposal for #" n ": the turn left it out"))))}
+                        (str "No proposal for #" n ": the turn left it out"))
+                      (:warnings edits)))}
      budget [(:provider fragment)])))
 
 (defn -main [{:keys [repo label limit unlabeled provider model tier user-settings ambient budget-usd]

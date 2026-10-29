@@ -15,9 +15,9 @@
 
 (defn- var-of [sym] @(ns-resolve 'cj.recipes.triage sym))
 
-(defn- args [argv]
-  (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" "triage.clj"))))
-                      argv))
+(defn- attrs [] (skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" "triage.clj"))))
+
+(defn- args [argv] (recipes/parse-args (:cj/args (attrs)) argv))
 
 (defn- in-dir [dir f]
   (let [user-dir (System/getProperty "user.dir")]
@@ -38,7 +38,8 @@
   (is (= {:limit 50} (args [])))
   (is (= {:limit 10 :unlabeled true :repo "o/r"} (args ["--limit" "10" "--unlabeled" "--repo" "o/r"])))
   (is (= {:limit 50 :label "needs-triage"} (args ["--label" "needs-triage"])))
-  (is (= :invalid-input (:kind (error-data #(args ["--limit" "x"]))))))
+  (is (= :invalid-input (:kind (error-data #(args ["--limit" "x"])))))
+  (is (= :fast (:cj/tier (attrs))) "batch work uses the fast tier, as plan-issues does"))
 
 (deftest schema-asks-for-each-issue
   (load!)
@@ -95,8 +96,9 @@
                         {"number" 40 "kind" "bug" "labels" ["bug"] "duplicate_of" nil "reason" "not in batch"}
                         {"number" 3 "kind" "chore" "labels" [] "duplicate_of" 99 "reason" "unknown dup"}
                         "not a map"]}
-        result (proposals batch data ["bug" "Good First Issue" "docs"] #{1 2 3 9})]
+        {result :proposals dropped :dropped} (proposals batch data ["bug" "Good First Issue" "docs"] #{1 2 3 9})]
     (is (= [1 2 3] (mapv #(get % "number") result)) "batch order, issues not in the batch dropped")
+    (is (= [{:issue 2 :labels ["missing"]}] dropped) "labels the repository lacks are reported")
     (is (= ["docs"] (get-in result [0 "labels"])))
     (is (= ["bug" "Good First Issue"] (get-in result [1 "labels"])) "matched without case, as the repository writes them")
     (is (= "bug" (get-in result [1 "kind"])) "the first entry for a number wins")
@@ -104,7 +106,10 @@
     (is (nil? (get-in result [0 "duplicate_of"])) "not a duplicate of itself")
     (is (nil? (get-in result [2 "duplicate_of"])) "not an issue that was read")
     (is (= "Issue 2" (get-in result [1 "title"])))
-    (is (= [] (proposals batch nil ["bug"] #{1})))))
+    (is (= {:proposals [] :dropped []} (proposals batch nil ["bug"] #{1})))
+    (is (= [{:issue 1 :labels ["bug"]}]
+           (:dropped (proposals batch {"issues" [{"number" 1 "labels" ["bug"]}]} [] #{1})))
+        "a repository without labels drops every proposed label")))
 
 (deftest commands-add-only-missing-labels
   (load!)
@@ -113,23 +118,35 @@
         triage [{"number" 1 "labels" ["bug" "docs"]}
                 {"number" 2 "labels" ["Good First Issue" "it's"]}
                 {"number" 3 "labels" []}]]
-    (is (= ["gh issue edit 1 --add-label docs"
-            "gh issue edit 2 --add-label 'Good First Issue' --add-label 'it'\\''s'"]
+    (is (= {:commands ["gh issue edit 1 --add-label docs"
+                       "gh issue edit 2 --add-label 'Good First Issue' --add-label 'it'\\''s'"]
+            :warnings []}
            (commands triage issues nil)))
     (is (= ["gh issue edit 1 --repo owner/name --add-label docs"]
-           (commands [(first triage)] issues "owner/name")))
-    (is (= [] (commands [{"number" 1 "labels" ["bug"]}] issues nil)) "nothing to add")))
+           (:commands (commands [(first triage)] issues "owner/name"))))
+    (is (= {:commands [] :warnings []} (commands [{"number" 1 "labels" ["bug"]}] issues nil)) "nothing to add")
+    (testing "gh splits --add-label values at commas, so such labels are left out with a warning"
+      (let [{built :commands warnings :warnings} (commands [{"number" 2 "labels" ["a,b" "say \"hi\"" "docs"]}
+                                                            {"number" 3 "labels" ["x,y"]}]
+                                                           issues nil)]
+        (is (= ["gh issue edit 2 --add-label docs"] built))
+        (is (= ["Label \"a,b\" for #2 is not in :commands: gh reads --add-label values as comma-separated"
+                "Label \"say \\\"hi\\\"\" for #2 is not in :commands: gh reads --add-label values as comma-separated"
+                "Label \"x,y\" for #3 is not in :commands: gh reads --add-label values as comma-separated"]
+               warnings))))))
 
 (defn- prompt-numbers [prompt]
   (let [issues (subs prompt (str/index-of prompt "\n\nIssues:\n\n"))]
     (mapv #(parse-long (second %)) (re-seq #"(?m)^Issue #(\d+):" issues))))
 
-(defn- gh-stub [calls issues]
-  (fn [argv opts]
-    (swap! calls conj argv)
-    (is (string? (:cwd opts)))
-    {:exit 0 :err ""
-     :out (json/write-str (case (first argv) "label" labels "issue" issues))}))
+(defn- gh-stub
+  ([calls issues] (gh-stub calls issues labels))
+  ([calls issues repo-labels]
+   (fn [argv opts]
+     (swap! calls conj argv)
+     (is (string? (:cwd opts)))
+     {:exit 0 :err ""
+      :out (json/write-str (case (first argv) "label" repo-labels "issue" issues))})))
 
 (deftest main-batches-turns-and-prints-commands
   (load!)
@@ -147,11 +164,13 @@
                                       "labels" (if (= n 1) ["BUG" "unknown"] [])
                                       "duplicate_of" (when (= n 25) 1)
                                       "reason" "r"}))})
-            run (fn [opts & {:keys [turn] :or {turn (fn [request] {:status :completed :data (reply request) :cost-usd 0.25M})}}]
+            run (fn [opts & {:keys [turn repo-labels]
+                             :or {turn (fn [request] {:status :completed :data (reply request) :cost-usd 0.25M})
+                                  repo-labels labels}}]
                   (reset! gh-calls [])
                   (reset! requests [])
                   (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
-                                clajent.gh/run (gh-stub gh-calls issues)
+                                clajent.gh/run (gh-stub gh-calls issues repo-labels)
                                 clajent.core/run! (fn [request & _]
                                                     (swap! requests conj request)
                                                     (turn request))]
@@ -170,12 +189,14 @@
             (is (= ["bug" "Good First Issue" "docs"] (:labels result)))
             (is (= ["Read" "Grep" "Glob"] (:tools options)))
             (is (= "dontAsk" (:permission-mode options)))
+            (is (= 60 (:max-turns options)))
             (is (str/includes? (pr-str (:settings options)) "deny-writes"))
             (is (= (var-of 'schema) (:output-schema (first @requests))))
             (is (= 24 (count (:triage result))))
             (is (= ["bug"] (get-in result [:triage 0 "labels"])))
             (is (= 1 (get (last (:triage result)) "duplicate_of")))
             (is (= ["gh issue edit 1 --repo o/r --add-label bug"] (:commands result)))
+            (is (= [{:issue 1 :labels ["unknown"]}] (:dropped result)))
             (is (= [:completed :completed] (mapv :status (:batches result))))
             (is (= :attached (get-in result [:batches 0 :hooks])))
             (is (= 0.5M (:cost-usd result)))
@@ -203,13 +224,38 @@
             (is (= "no" (get-in result [:batches 0 :text])))
             (is (= [] (:commands result)))
             (is (str/starts-with? (first (:warnings result)) "No proposals for #1, #2,"))
-            (is (str/ends-with? (first (:warnings result)) "#20: the turn ended failed"))))
+            (is (str/ends-with? (first (:warnings result)) "#20: the turn ended failed (timeout)"))))
+        (testing "a turn that throws fails its batch, and the others still run and are reported"
+          (let [result (run {:provider :claude :budget-usd 5}
+                            :turn (fn [request]
+                                    (if (= 21 (first (prompt-numbers (:prompt request))))
+                                      (throw (ex-info "boom" {:kind :invalid-request}))
+                                      {:status :completed :data (reply request) :cost-usd 0.1M})))]
+            (is (= 2 (count @requests)))
+            (is (= (remove #{7} (range 1 21)) (map #(get % "number") (:triage result))))
+            (is (= :completed (get-in result [:batches 0 :status])))
+            (is (= {:issues [21 22 23 24 25] :status :failed :provider :claude
+                    :error {:class "clojure.lang.ExceptionInfo" :message "boom" :data {:kind :invalid-request}}}
+                   (get-in result [:batches 1])))
+            (is (= 0.1M (:cost-usd result)))
+            (is (= {:limit 5M :spent 0.1M} (:budget result)))
+            (is (= "No proposals for #21, #22, #23, #24, #25: the turn threw clojure.lang.ExceptionInfo: boom"
+                   (first (:warnings result))))))
         (testing "a spent budget starts no further batch"
           (let [result (run {:provider :claude :budget-usd 0.25})]
             (is (= 1 (count @requests)))
             (is (= 0.25M (:max-budget-usd (:provider-options (first @requests)))))
             (is (= :budget (get-in result [:batches 1 :error :kind])))
+            (is (= "No proposals for #21, #22, #23, #24, #25: the budget was spent before its turn started"
+                   (first (:warnings result))))
             (is (= {:limit 0.25M :spent 0.25M} (:budget result)))))
+        (testing "a repository without labels proposes none and warns"
+          (let [result (run {:provider :claude} :repo-labels [])]
+            (is (= [] (:labels result) (:commands result)))
+            (is (every? #(= [] (get % "labels")) (:triage result)))
+            (is (= [{:issue 1 :labels ["BUG" "unknown"]}] (:dropped result)))
+            (is (= "The repository has no labels, so no labels are proposed and :commands is empty"
+                   (first (:warnings result))))))
         (testing "no matching issues runs no turn"
           (let [result (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
                                      clajent.gh/run (gh-stub gh-calls [])
@@ -217,8 +263,7 @@
                          (in-dir dir #(main {:limit 50 :tier :default :provider :claude})))]
             (is (= [] (:issues result) (:triage result) (:commands result) (:batches result)))))
         (testing "bad arguments fail before gh"
-          (reset! gh-calls [])
-          (is (= :invalid-input (:kind (error-data #(run {:provider :claude :label "x" :unlabeled true})))))
-          (is (= :invalid-input (:kind (error-data #(run {:provider :claude :limit 0})))))
-          (is (= :invalid-input (:kind (error-data #(run {:provider :claude :limit 501})))))
-          (is (empty? @gh-calls)))))))
+          ;; run resets gh-calls, so check after each one.
+          (doseq [opts [{:label "x" :unlabeled true} {:limit 0} {:limit 501}]]
+            (is (= :invalid-input (:kind (error-data #(run (assoc opts :provider :claude))))) (pr-str opts))
+            (is (empty? @gh-calls) (pr-str opts))))))))
