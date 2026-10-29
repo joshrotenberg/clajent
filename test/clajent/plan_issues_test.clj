@@ -21,7 +21,7 @@
 
 (deftest arguments
   (load!)
-  (is (= {:issue [1 2] :concurrency 2} (args ["1" "2"])))
+  (is (= {:issue [1 2]} (args ["1" "2"])))
   (is (= {:label "ready" :concurrency 3 :repo "o/r"} (args ["--label" "ready" "--concurrency" "3" "--repo" "o/r"])))
   (is (= :invalid-input (:kind (error-data #(args ["x"]))))))
 
@@ -49,8 +49,14 @@
                 :prs [{:pr 50 :head "feature" :files ["src/c.clj" "CHANGELOG.md"]}
                       {:pr 51 :head "issue-1-fix" :files ["src/a.clj"]}]
                 :friendly? ((var-of 'merge-friendly-fn) ["CHANGELOG.md"])})]
-    (testing "shared files without merge-friendly paths"
-      (is (= [{:issues [1 2] :kind :files :files ["src/a.clj"]}]
+    (testing "shared files retain their classification"
+      (is (= [{:issues [1 2] :kind :files
+               :files ["src/a.clj" "CHANGELOG.md" "docs/x/CHANGELOG.md"]
+               :merge-friendly ["CHANGELOG.md" "docs/x/CHANGELOG.md"] :conflicting ["src/a.clj"]}
+              {:issues [1 3] :kind :files :files ["CHANGELOG.md"]
+               :merge-friendly ["CHANGELOG.md"] :conflicting []}
+              {:issues [2 3] :kind :files :files ["CHANGELOG.md"]
+               :merge-friendly ["CHANGELOG.md"] :conflicting []}]
              (filter #(= :files (:kind %)) edges))))
     (testing "only dependencies between planned issues"
       (is (= [{:issues [1 2] :kind :depends :reason "#2 depends on #1"}]
@@ -158,7 +164,7 @@
               (is (str/includes? (:prompt request) "- #1 #2 files: src/a.clj"))
               (is (str/includes? (:prompt request) "- #4 and open PR #40 open-pr: src/d.clj"))))
           (testing "edges of every kind"
-            (is (= [{:issues [1 2] :kind :files :files ["src/a.clj"]}
+            (is (= [{:issues [1 2] :kind :files :files ["src/a.clj"] :merge-friendly [] :conflicting ["src/a.clj"]}
                     {:issues [1 3] :kind :depends :reason "#3 depends on #1"}
                     {:issues [4] :pr 40 :kind :open-pr :files ["src/d.clj"]}
                     {:issues [3 4] :kind :semantic :reason "both change the result format"}]
@@ -166,6 +172,7 @@
           (testing "waves"
             (is (= [[1] [2] [3] [4]] (:waves result))))
           (is (= ["CHANGELOG.md"] (:merge-friendly result)))
+          (is (= 0.1M (get-in result [:plans 1 :cost-usd])))
           (is (= 0.6M (:cost-usd result)))
           (is (= {:limit 5M :spent 0.6M} (:budget result)))
           (is (= [] (:warnings result))))
@@ -203,3 +210,100 @@
               (is (= :invalid-input (:kind data)))
               (is (= [1 2] (:cycle data)))
               (is (= 0 @turns)))))))))
+
+
+(deftest merge-friendly-globs-and-config
+  (load!)
+  (let [matcher (var-of 'merge-friendly-fn)
+        friendly? (matcher ["CHANGELOG.md" "docs/*.md" "src/**/test?.clj"])]
+    (doseq [path ["CHANGELOG.md" "a/CHANGELOG.md" "docs/a.md" "src/a/b/test1.clj"]]
+      (is (friendly? path)))
+    (doseq [path ["docs/a/b.md" "other/docs/a.md" "src/a/test12.clj"]]
+      (is (not (friendly? path))))
+    (doseq [entries [["["] [""] [nil] "README.md"]]
+      (is (= :invalid-input (:kind (error-data #(matcher entries)))))))
+  (with-directory
+    (fn [dir]
+      (with-redefs [skills/config-dir (constantly dir)]
+        (let [entries #((var-of 'merge-friendly-entries) dir)]
+          (is (= ["CHANGELOG.md"] (entries)))
+          (write! dir "cj.edn" (pr-str {:recipes {'plan-issues {:merge-friendly ["user.md"]}}}))
+          (is (= ["user.md"] (entries)))
+          (write! dir ".cj/cj.edn" (pr-str {:recipes {'plan-issues {:merge-friendly ["project.md"]}}}))
+          (is (= ["project.md"] (entries)))
+          (write! dir ".cj/cj.edn" "{:recipes {plan-issues {:merge-friendly []}}}")
+          (is (= [] (entries))))))))
+
+(deftest informational-edges-do-not-hide-semantic-conflicts
+  (load!)
+  (let [edge {:issues [1 2] :kind :files :files ["README.md"]
+              :merge-friendly ["README.md"] :conflicting []}
+        semantic ((var-of 'semantic-edges) [1 2] [edge]
+                  {"edges" [{"issues" [1 2] "reason" "same behavior"}]})]
+    (is (= [[1 2]] ((var-of 'waves) [1 2] [edge] 2)))
+    (is (= 1 (count semantic)))
+    (is (= [[1] [2]] ((var-of 'waves) [1 2] (into [edge] semantic) 2)))))
+
+(deftest replay-saved-plans-without-external-work
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [common ["README.md" "test/clajent/test_runner.clj" "docs/DEVELOPMENT.md"]
+            saved {:issues [139 131 111 137] :concurrency 3
+                   :plans (into {} (for [[n files] [[139 ["work-issue.clj" "work-issues.clj" "address-review.clj"]]
+                                                   [131 ["work-issue.clj" "work-issues.clj" "address-review.clj" "cli.clj"]]
+                                                   [111 ["work-issues.clj" "cli.clj"]]
+                                                   [137 ["other.clj"]]]]
+                                     [n {:plan {"files" (into common files)} :cost-usd 2.7M}]))
+                   :edges [] :open-prs [] :semantic {:status :completed :cost-usd 0.22M}
+                   :cost-usd 11.02M :warnings []}
+            run #(in-dir dir (fn [] ((var-of '-main) (merge {:from "plan.edn"} %))))
+            forbidden (fn [& _] (throw (Exception. "Unexpected external work")))]
+        (write! dir ".cj/cj.edn" (pr-str {:recipes {'plan-issues {:merge-friendly common}}}))
+        (write! dir "plan.edn" (pr-str saved))
+        (with-redefs [config/user-file (constantly (io/file dir "missing"))
+                      config/tier forbidden
+                      clajent.core/run! forbidden
+                      clajent.gh/issue-view forbidden
+                      clajent.gh/issue-list forbidden
+                      clajent.gh/pr-list forbidden
+                      clajent.gh/run forbidden]
+          (let [result (run {})]
+            (is (= [[139 137] [131] [111]] (:waves result)))
+            (is (= (:plans saved) (:plans result)))
+            (is (= (:cost-usd saved) (:cost-usd result)))
+            (is (= (:semantic saved) (:semantic result)))
+            (write! dir "plan.edn" (pr-str result))
+            (is (= result (run {}))))
+          (is (= [[139] [131] [111] [137]] (:waves (run {:concurrency 1}))))
+          (doseq [opts [{:issue [1]} {:label "x"} {:concurrency 0} {:from "missing"}]]
+            (is (= :invalid-input (:kind (error-data #(run opts))))))
+        (doseq [value ["{" "{}" (str (pr-str saved) " {}")]]
+          (write! dir "plan.edn" value)
+          (is (= :invalid-input (:kind (error-data #(run {}))))))
+        (let [legacy (-> saved (dissoc :open-prs)
+                         (assoc :edges [{:issues [139] :kind :open-pr :pr 9 :files ["README.md"]}]))]
+          (write! dir "plan.edn" (pr-str legacy))
+          (is (= [[139 137] [131] [111]] (:waves (run {}))))
+          (is (seq (:warnings (run {})))))
+        (write! dir "plan.edn"
+                (pr-str (assoc saved :edges [{:issues [139 131] :kind :depends}
+                                            {:issues [131 139] :kind :depends}])))
+        (is (= :invalid-input (:kind (error-data #(run {})))))
+        (write! dir "plan.edn" (pr-str (assoc saved :open-prs [{:pr 9 :head "other" :files ["other.clj"]}])))
+        (is (= [[139] [131] [111] [137]] (:waves (run {})))))))))
+
+(deftest batch-tier-dispatch
+  (load!)
+  (let [entry {:name "plan-issues" :path (str (skills/source-root) "/recipes/plan-issues.clj")}
+        cfg (atom {})]
+    (with-redefs-fn {#'recipes/load-recipe! (constantly nil)
+                    #'config/load-config (fn [_] @cfg)
+                    (ns-resolve 'cj.recipes.plan-issues '-main) identity}
+      (fn []
+        (is (= :fast (:tier (recipes/run-recipe entry ["1"]))))
+        (reset! cfg {:recipes {'plan-issues {:tier :strong}}})
+        (is (= :strong (:tier (recipes/run-recipe entry ["1"]))))
+        (is (= :default (:tier (recipes/run-recipe entry ["1" "--tier" "default"])))))))
+  (is (= :default (:cj/tier (skills/ns-attrs
+                            (skills/ns-form (io/file (skills/source-root) "recipes/plan-issue.clj")))))))
