@@ -13,7 +13,7 @@
   {:cj/args [{:name :group :type :string :doc "Group to run, for example common"}
              {:name :provider :type :string :doc "claude or codex, where the group accepts one"}]
    :cj/examples ["cj run live" "cj run live --group common" "cj run live --group common --provider claude"]}
-  (:require [project.checks :as checks]
+  (:require [clajent.checks :as checks]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 

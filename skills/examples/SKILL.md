@@ -1,6 +1,6 @@
 ---
 name: examples
-description: Short example recipes for common patterns. gh and git as data, one agent turn with structured output, and fan-out with task/map!.
+description: Short example recipes for common patterns. gh and git as data, a project check, one agent turn with structured output, and fan-out with task/map!.
 ---
 
 # Example recipes
@@ -26,6 +26,32 @@ and change it. `cj skills run` describes the format and `:cj/args`.
      :pr (first (filter #(= (get-in status [:branch :head]) (get % "headRefName"))
                         (gh/pr-list {:cwd cwd :fields ["number" "title" "headRefName"]})))}))
 ```
+
+## A project check
+
+`.cj/recipes/check.clj`. When a project has one, `work-issue`, `work-issues`
+and `address-review` tell their turns to run `cj run check`. `clajent.checks`
+has the steps; `cj doc clajent.checks` lists them.
+
+```clojure
+(ns check
+  "Run this project's pre-push checks and return a pass/fail report. Changes nothing."
+  {:cj/examples ["cj run check"]}
+  (:require [clajent.checks :as checks]))
+
+(defn -main [_]
+  (let [root (checks/repo-root (System/getProperty "user.dir"))]
+    (checks/run-steps
+     [[:test #(checks/command root ["bb" "test"] {:failures checks/clojure-test-failures})]
+      [:links #(checks/broken-links root)]
+      [:em-dashes #(checks/em-dashes root {:pathspecs ["*.md" "*.clj"]})]
+      [:commits #(checks/commit-messages root {:base "origin/main"})]])))
+```
+
+It returns `{:ok? :failed :skipped :steps}`, and `cj run` exits 1 when `:ok?`
+is false. Every step runs even when an earlier one fails. For a Rust project,
+use `checks/cargo-failures` with `["cargo" "test"]`. A step that does not apply
+returns `(checks/skipped "why")`.
 
 ## One agent turn with structured output
 

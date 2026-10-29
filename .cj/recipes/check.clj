@@ -1,14 +1,15 @@
 (ns cj.project.check
   "Run the pre-push checks for clajent and return a pass/fail report. Changes nothing.
 
-  Steps, in order, from the repository root:
+  Steps, in order, from the repository root. The generic ones come from
+  clajent.checks; :stale-refs and :plugin from project.checks.
 
   - :bb-test        bb test
   - :jvm-test       clojure -Srepro -M:test (skipped with --skip-jvm)
   - :recall-index-pod
-                    present only to fail: CLAJENT_POD_SQLITE names no
-                    executable, or --require-pod is given and no pod-sqlite
-                    binary is found
+                    present only when no pod-sqlite binary is used: skipped,
+                    or failed when CLAJENT_POD_SQLITE names no executable or
+                    --require-pod is given
   - :links          relative links in tracked Markdown files resolve
   - :stale-refs     no retired names (project.checks/retired) in tracked files
   - :em-dashes      no em dashes in tracked Markdown, Clojure, EDN and JSON
@@ -19,14 +20,17 @@
                     claude is not on PATH)
 
   Every step runs even when an earlier one fails. Returns
+  clajent.checks/run-steps' report with :root and :pod added:
 
     {:ok? false
+     :failed [:jvm-test]
+     :skipped [:plugin]
      :steps {:bb-test {:ok? true ...} :jvm-test {:ok? false :out \"...tail...\"} ...}
-     :failed [:jvm-test]}
+     :root \"/path/to/clajent\"
+     :pod \"/path/to/pod-sqlite\"}
 
   Test steps keep the tail of their output, and :failures lists the
-  \"FAIL in (...)\" and \"ERROR in (...)\" lines of a failing suite. Skipped steps are listed in
-  :skipped.
+  \"FAIL in (...)\" and \"ERROR in (...)\" lines of a failing suite.
 
   The clajent.recall-index tests need a pod-sqlite binary. The check uses
   CLAJENT_POD_SQLITE when it is set and not blank, otherwise pod-sqlite on
@@ -38,11 +42,12 @@
   {:cj/args [{:name :skip-jvm :type :boolean :doc "Skip the JVM Clojure suite"}
              {:name :require-pod :type :boolean :doc "Fail when no pod-sqlite binary is found"}]
    :cj/examples ["cj run check" "cj run check --skip-jvm" "cj run check --require-pod"]}
-  (:require [clajent.cli.config :as config]
+  (:require [clajent.checks :as checks]
+            [clajent.cli.config :as config]
             [clajent.cli.init :as init]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [project.checks :as checks]))
+            [project.checks :as project]))
 
 (defn pod-sqlite
   "The pod-sqlite binary for the recall-index tests, from env (the
@@ -65,34 +70,29 @@
       {:fail? (boolean require?)
        :reason "No pod-sqlite binary: CLAJENT_POD_SQLITE is unset and pod-sqlite is not on PATH"})))
 
-(defn steps
-  "The steps for root, in order, as a map of step name to a function that runs
-  it. lookup is a pod-sqlite result; the suites get its :pod, or an empty
-  CLAJENT_POD_SQLITE so they skip the pod tests."
-  [root {:keys [pod fail? reason]} skip-jvm]
-  (let [env {:env {"CLAJENT_POD_SQLITE" (or pod "")}}]
-    (cond-> (array-map :bb-test #(checks/command root ["bb" "test"] env))
-      (not skip-jvm) (assoc :jvm-test #(checks/command root ["clojure" "-Srepro" "-M:test"] env))
-      fail? (assoc :recall-index-pod (constantly {:ok? false :reason reason}))
-      true (assoc :links #(checks/broken-links root)
-                  :stale-refs #(checks/stale-references root)
-                  :em-dashes #(checks/em-dashes root)
-                  :commits #(checks/commit-messages root)
-                  :plugin #(checks/plugin-validate root (init/which "claude"))))))
 
-(defn report
-  "The check report for root from a pod-sqlite lookup and the step results."
-  [root {:keys [pod fail?]} results skip-jvm]
-  (let [failed (vec (for [[k r] results :when (not (:ok? r))] k))
-        skipped (cond-> [] skip-jvm (conj :jvm-test)
-                  (get-in results [:commits :skipped?]) (conj :commits)
-                  (get-in results [:plugin :skipped?]) (conj :plugin)
-                  (not (or pod fail?)) (conj :recall-index-pod))]
-    (cond-> {:ok? (empty? failed) :root root :pod pod :steps results :failed failed}
-      (seq skipped) (assoc :skipped skipped))))
+(defn steps
+  "The steps for root as [name f] pairs in run order, for
+  clajent.checks/run-steps. lookup is a pod-sqlite result; the suites get its
+  :pod, or an empty CLAJENT_POD_SQLITE so they skip the pod tests, and
+  :recall-index-pod is present only when there is no pod."
+  [root {:keys [pod fail? reason]} skip-jvm]
+  (let [suite #(checks/command root % {:env {"CLAJENT_POD_SQLITE" (or pod "")}
+                                       :failures checks/clojure-test-failures})]
+    (filterv some?
+             [[:bb-test #(suite ["bb" "test"])]
+              [:jvm-test (if skip-jvm
+                           #(checks/skipped "--skip-jvm")
+                           #(suite ["clojure" "-Srepro" "-M:test"]))]
+              (when-not pod
+                [:recall-index-pod (constantly (if fail? {:ok? false :reason reason} (checks/skipped reason)))])
+              [:links #(checks/broken-links root)]
+              [:stale-refs #(project/stale-references root)]
+              [:em-dashes #(checks/em-dashes root)]
+              [:commits #(checks/commit-messages root)]
+              [:plugin #(project/plugin-validate root (init/which "claude"))]])))
 
 (defn -main [{:keys [skip-jvm require-pod]}]
   (let [root (checks/repo-root (System/getProperty "user.dir"))
-        lookup (pod-sqlite (System/getenv "CLAJENT_POD_SQLITE") (System/getenv "PATH") require-pod)
-        results (into (array-map) (for [[k f] (steps root lookup skip-jvm)] [k (f)]))]
-    (report root lookup results skip-jvm)))
+        lookup (pod-sqlite (System/getenv "CLAJENT_POD_SQLITE") (System/getenv "PATH") require-pod)]
+    (assoc (checks/run-steps (steps root lookup skip-jvm)) :root root :pod (:pod lookup))))
