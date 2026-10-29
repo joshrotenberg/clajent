@@ -57,6 +57,7 @@ Built-ins:
 
 - skills: `cj` (commands, layers, conventions), `run` (writing recipes),
   `examples` (example recipes for common patterns)
+- `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip TEXT]` runs one `work-issue`-style turn on the PR's checked-out branch that fixes or declines each finding of a saved `review-pr` result and reports `:addressed` per finding; commits, pushes and posts nothing
 - `review-pr` (recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
 - `work-issue` (recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
 - `work-issues` (recipe): `cj run work-issues NUMBER... [--concurrency N]` runs the `work-issue` turn for each issue concurrently, each in a new git worktree and branch under `../REPO.worktrees`; reports each issue's result, the summed cost and paths changed by more than one issue; commits, pushes and removes nothing

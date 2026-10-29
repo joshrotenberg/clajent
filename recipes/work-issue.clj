@@ -197,15 +197,17 @@
    (git/git cwd "status" "--porcelain" "--untracked-files=all")])
 
 (defn- turn!
-  "Run one provider turn for the issue in cwd with a resolved tier fragment."
-  [cwd view fragment {:keys [no-gate user-settings]}]
+  "Run one provider turn in cwd with a resolved tier fragment. request holds
+  :prompt and optionally :output-schema."
+  [cwd request fragment {:keys [no-gate user-settings]}]
   (let [provider (:provider fragment)
         instructions (config/instruction-files provider cwd)
         options (merge (turn-options provider (:provider-options fragment) user-settings)
                        (config/instruction-options instructions))
         handlers (gate-handlers cwd no-gate)
         [result turn-hooks] (hooks/run! (merge fragment
-                                               {:cwd cwd :prompt (prompt view)
+                                               (select-keys request [:prompt :output-schema])
+                                               {:cwd cwd
                                                 :timeout-ms 3600000
                                                 :provider-options options})
                                         handlers
@@ -219,29 +221,27 @@
     (:error result) (assoc :error (select-keys (:error result) [:kind :message]))
     (:cost-usd result) (assoc :cost-usd (:cost-usd result))))
 
-(defn work!
-  "Run the issue's turn in cwd, a checkout already on branch, and return the
-  result map. base is the commit the branch started from; fragment is the
+(defn run-turn!
+  "Run request (:prompt, optional :output-schema) as one turn in cwd and return
+  the turn's part of the result map, with :data when the turn returned
+  structured output. base is the commit to diff against; fragment is the
   resolved tier; fallback is nil or {:tier :fragment}, run once when the turn
   fails with :capacity and left the checkout as it found it; user-settings is
   already resolved against config."
-  [cwd view {:keys [issue branch base fragment tier fallback no-gate user-settings]}]
+  [cwd request {:keys [base fragment tier fallback no-gate user-settings]}]
   (let [opts {:no-gate no-gate :user-settings user-settings}
         before (tree-state cwd)
-        first-try (assoc (turn! cwd view fragment opts) :tier tier)
+        first-try (assoc (turn! cwd request fragment opts) :tier tier)
         retry? (and (:tier fallback)
                     (= :capacity (get-in first-try [:result :error :kind]))
                     (= before (tree-state cwd)))
         attempts (cond-> [first-try]
-                   retry? (conj (assoc (turn! cwd view (:fragment fallback) opts) :tier (:tier fallback))))
+                   retry? (conj (assoc (turn! cwd request (:fragment fallback) opts) :tier (:tier fallback))))
         {:keys [provider result turn-hooks options instructions] final-tier :tier} (peek attempts)
-        costs (keep (comp :cost-usd :result) attempts)
-        comments (select-keys (comments-section (get view "comments")) [:count :truncated?])]
+        costs (keep (comp :cost-usd :result) attempts)]
     (when (= :completed (:status result))
       (git/git cwd "add" "--intent-to-add" "."))
-    (cond-> {:issue issue :title (get view "title") :branch branch :base base
-             :comments comments
-             :status (:status result) :provider provider :tier final-tier :summary (:text result)
+    (cond-> {:status (:status result) :provider provider :tier final-tier :summary (:text result)
              :attempts (mapv attempt-report attempts)
              :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
              :hooks (:hooks turn-hooks)
@@ -251,7 +251,17 @@
              :usage (:usage result) :cost-usd (when (seq costs) (reduce + costs))}
       (:setting-sources options) (assoc :settings-sources (:setting-sources options))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
+      (contains? result :data) (assoc :data (:data result))
       (:error result) (assoc :error (:error result)))))
+
+(defn work!
+  "Run the issue's turn in cwd, a checkout already on branch, and return the
+  result map. base is the commit the branch started from; see run-turn! for the
+  other options."
+  [cwd view {:keys [issue branch base] :as opts}]
+  (merge {:issue issue :title (get view "title") :branch branch :base base
+          :comments (select-keys (comments-section (get view "comments")) [:count :truncated?])}
+         (dissoc (run-turn! cwd {:prompt (prompt view)} opts) :data)))
 
 (defn -main [{:keys [issue repo provider branch model tier no-gate user-settings]}]
   (let [cwd (System/getProperty "user.dir")
