@@ -9,6 +9,7 @@
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
+            [clojure.java.io :as io]
             [clojure.pprint :as pprint]
             [clojure.string :as str]))
 
@@ -117,11 +118,13 @@ Agents: start with `cj skills cj`.")
             '[clajent.proc :as proc] '[clojure.string :as str] '[clojure.java.io :as io]))
 
 (defn eval-forms
-  "Evaluate every form in text in a fresh user namespace with clajent aliases; return the last value."
-  [text]
+  "Evaluate every form in text in a fresh user namespace with clajent aliases
+  and `cwd` bound to the absolute directory dir; return the last value."
+  [dir text]
   (binding [*ns* (create-ns 'cj.user)]
     (refer-clojure)
     (eval eval-preamble)
+    (intern *ns* 'cwd (.getAbsolutePath (io/file dir)))
     (let [r (java.io.PushbackReader. (java.io.StringReader. text))]
       (loop [value nil]
         (let [form (read {:eof ::eof} r)]
@@ -176,7 +179,7 @@ Agents: start with `cj skills cj`.")
               (throw (ex-info "cj doc needs a recipe, namespace, or ns/var" {:kind :invalid-input :hint "cj doc review-pr"})))
       "promote" (let [[n opts] (promote/parse-args args)]
                   (out! (promote/promote! (cwd) n opts)))
-      "eval" (out! (eval-forms (str/join " " args)))
+      "eval" (out! (eval-forms (cwd) (str/join " " args)))
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}
                         (skills/find-entry (skills/discover (cwd) :recipes) command)

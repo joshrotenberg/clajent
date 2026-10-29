@@ -178,9 +178,12 @@
   (is (not (contains? (edn/read-string (slurp "bb.edn")) :deps))))
 
 (deftest evaluates-forms-with-aliases
-  (is (= 3 (cli/eval-forms "(def x 1) (+ x 2)")))
-  (is (= "a-b" (cli/eval-forms "(str/join \"-\" [\"a\" \"b\"])")))
-  (is (fn? (cli/eval-forms "git/status"))))
+  (is (= 3 (cli/eval-forms "/tmp" "(def x 1) (+ x 2)")))
+  (is (= "a-b" (cli/eval-forms "/tmp" "(str/join \"-\" [\"a\" \"b\"])")))
+  (is (fn? (cli/eval-forms "/tmp" "git/status")))
+  (testing "cwd is bound to the absolute directory"
+    (is (= "/tmp/work" (cli/eval-forms "/tmp/work" "cwd")))
+    (is (= (.getAbsolutePath (io/file "rel")) (cli/eval-forms "rel" "cwd")))))
 
 (deftest parses-init-args
   (is (= {:dry-run? true :hosts #{:codex} :dir "/x"}
@@ -530,6 +533,12 @@
     (try (System/setProperty "user.dir" dir) (f)
          (finally (System/setProperty "user.dir" user-dir)))))
 
+(deftest eval-command-binds-the-run-directory
+  (with-directory
+    (fn [dir]
+      (is (= (.getAbsolutePath (io/file dir))
+             (edn/read-string (in-dir dir #(with-out-str (cli/dispatch ["eval" "cwd"])))))))))
+
 (def ^:private fake-issue-view
   (fn [n _] {"number" n "title" (str "Fix " n) "body" "Body." "comments" []}))
 
@@ -815,7 +824,7 @@
         (is (= (mapv #(.getCanonicalPath ^java.io.File (second %)) roots) (src/add-to-classpath! roots)))
         (is (= [42 "review pr"] (recipes/run-recipe (recipe-entry (str dir "/work/.cj") "uses-roots") [])))
         (is (= [42 "review x"]
-               (cli/eval-forms (str "(require (quote project.cj-test-helpers) (quote user.cj-test-prompts))"
+               (cli/eval-forms dir (str "(require (quote project.cj-test-helpers) (quote user.cj-test-prompts))"
                                     "[(project.cj-test-helpers/twice 21) (user.cj-test-prompts/review \"x\")]"))))
         (is (str/includes? (cli/doc-text dir "project.cj-test-helpers") "twice  Double n."))
         (is (str/starts-with? (cli/doc-text dir "user.cj-test-prompts/review")
