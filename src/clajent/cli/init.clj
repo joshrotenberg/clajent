@@ -308,8 +308,8 @@
       :skills (mapv :name (skills/discover cwd :skills))
       :recipes (mapv :name (skills/discover cwd :recipes))
       :config (config/doctor cwd)
-      ;; An unreadable user cj.edn is reported under :config.
-      :recall (recall/doctor (try (config/read-file (config/user-file)) (catch clojure.lang.ExceptionInfo _ {}))
-                             (System/getenv))}
+      ;; cj recall fails on an unreadable user cj.edn, so that is the :problem.
+      :recall (try (recall/doctor (config/read-file (config/user-file)) (System/getenv))
+                   (catch clojure.lang.ExceptionInfo e {:zstd nil :problem (ex-message e)}))}
      src
      {:warnings (into (:warnings src) (:warnings auth))})))

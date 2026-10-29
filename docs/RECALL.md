@@ -31,7 +31,8 @@ Same-provider roots must not overlap: a directory plus its child/file would
 otherwise charge and report the same source twice. An explicit regular-file root
 with an unsupported suffix is diagnosed as incomplete, not silently empty.
 
-`sessions` returns provider/path order. `session-ref` selects provider, observed
+`sessions` returns provider order, plain files before compressed ones, then path
+order. `session-ref` selects provider, observed
 native id, root and file path. Native identity comes from records, not guessed
 filename suffixes; it may be nil. `find-session` requires a full provider/id pair,
 and reports `:found`, `:not-found`, `:ambiguous` or `:inconclusive`. An exact
@@ -164,8 +165,9 @@ cwd, closed stdin, stdout-prefix retention and at most 8,192 stderr bytes. There
 is no shell, output file, archive rewrite/removal, temporary file or cache write.
 No rg installation is needed. The caller must trust the selected executable.
 
-Compressed input must fit both max-file-bytes and the remaining max-scan-bytes
-before launch. Otherwise it is skipped without invoking the tool. `:scanned :bytes`
+Each provider's plain files are read before its compressed ones, so enabling
+zstd does not take budget from plain files. Compressed input must fit both
+max-file-bytes and the remaining max-scan-bytes before launch. Otherwise it is skipped without invoking the tool. `:scanned :bytes`
 charges the full observed compressed size at admission, including failed launches;
 `:compressed-bytes-admitted` distinguishes this from exact plain-read accounting.
 This is conservative admission accounting, not a measurement of native physical
@@ -241,15 +243,18 @@ index closes.
 - `.jsonl.zst` files are indexed only when `open` is given
   `:zstd {:binary "/abs/zstd" :memory-mib 64 :deadline-ms 600000}`. The
   command and its argv are the scan's, but the output is streamed through the
-  line reader rather than captured, so a file is read in full whatever its
-  expanded size, and `:deadline-ms` (default 600,000; supported 1..3,600,000)
-  covers reading the whole file, after which the process is killed. Stderr is
-  discarded. A launch failure, a nonzero exit or the deadline leaves the file
-  unindexed with a `:decompressor-unavailable`, `:decompression-failed` (with
-  `:exit`) or `:decompression-deadline` diagnostic, and it is tried again on the
-  next refresh. Without `:zstd`, new and changed compressed files are counted
-  in `:skipped` and reported in one `:compressed-unsupported` diagnostic with a
-  `:hint`.
+  line reader rather than captured. A file's items are held in memory until
+  they are written, so `refresh!`'s `:max-expanded-file-bytes` (default 256 MiB;
+  supported 1..1 GiB) bounds how much of one file's output is read; plain
+  files are not limited. `:deadline-ms` (default 600,000; supported
+  1..3,600,000) covers reading the whole file, after which the process and its
+  descendants are killed. Stderr is discarded. A launch failure, a nonzero exit,
+  the deadline or the size limit leaves the file unindexed with a
+  `:decompressor-unavailable`, `:decompression-failed` (with `:exit`),
+  `:decompression-deadline` or `:expanded-file-byte-budget` diagnostic, and it
+  is tried again on the next refresh. Without `:zstd`, new and changed
+  compressed files are counted in `:skipped` and reported in one
+  `:compressed-unsupported` diagnostic with a `:hint`.
 - `search` reads only the index. Each word or quoted phrase of the query
   becomes an FTS5 phrase, so `work-issues` is text rather than query syntax,
   and every phrase must match the same item. Hits are ordered by `bm25`, carry

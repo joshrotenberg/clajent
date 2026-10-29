@@ -139,7 +139,8 @@
       (try (doseq [root (:roots config) :when (or (nil? (:provider opts)) (= (:provider opts) (:provider root)))]
              (visit root (.toPath (io/file (:path root))) 0))
            (catch clojure.lang.ExceptionInfo e (when-not (::halt (ex-data e)) (throw e)))))
-    (sort-by (juxt :provider :path) @found)))
+    ;; Plain files first, so compressed ones get only the budget plain files leave.
+    (sort-by (juxt :provider #(str/ends-with? (:path %) ".zst") :path) @found)))
 
 (defn- prefix [path length state]
   (with-open [in (Files/newInputStream path (into-array OpenOption [StandardOpenOption/READ LinkOption/NOFOLLOW_LINKS]))]
@@ -318,8 +319,9 @@
   [session] (select-keys session [:provider :id :root :path]))
 
 (defn sessions
-  "List observed sessions in provider/path order. Every scan has explicit/default
-  entry/file/source-byte/record budgets; inspect diagnostics and complete?."
+  "List observed sessions in provider order, plain files before compressed ones,
+  then path order. Every scan has explicit/default entry/file/source-byte/record
+  budgets; inspect diagnostics and complete?."
   ([config] (sessions config {}))
   ([config options]
    (let [config (archive config) opts (options! options #{}) state (state)

@@ -172,13 +172,17 @@
       (doseq [root roots] (visit root (.toPath (io/file (:path root))) 0)))
     (sort-by :path @found)))
 
+(defn- stop! [process]
+  ;; Its descendants too: a wrapper that forks zstd would leave it running.
+  (worker/terminate! process (fn [_]) {:interrupt-grace-ms 0}))
+
 (defn- decompressed
   "Call f with the output of `binary -d -c -q -M<memory-mib>MiB -- path`, the
   command clajent.recall runs, started in the file's directory with stdin
-  closed and stderr discarded. The output is streamed rather than captured, so
-  a file is read in full whatever its expanded size. The process is killed at
-  :deadline-ms. Throws :decompressor-unavailable, :decompression-deadline or
-  :decompression-failed (a nonzero exit)."
+  closed and stderr discarded. The output is streamed rather than captured.
+  The process and its descendants are killed at :deadline-ms. Throws
+  :decompressor-unavailable, :decompression-deadline or :decompression-failed
+  (a nonzero exit)."
   [tool path f]
   (let [argv [(:binary tool) "-d" "-c" "-q" (str "-M" (:memory-mib tool) "MiB") "--" path]
         process (try (.start (doto (ProcessBuilder. ^java.util.List argv)
@@ -187,21 +191,25 @@
                      (catch IOException e
                        (throw (ex-info (str "Decompressor could not start: " (.getMessage e))
                                        {:kind :decompressor-unavailable}))))
-        timed-out? (atom false)]
+        timed-out? (atom false)
+        deadline! #(throw (ex-info (str "Decompression did not finish within " (:deadline-ms tool) " ms")
+                                   {:kind :decompression-deadline}))]
     (try
       (.close (.getOutputStream process))
       (worker/daemon! "clajent-recall-index-zstd"
                       #(when-not (.waitFor process (:deadline-ms tool) TimeUnit/MILLISECONDS)
                          (reset! timed-out? true)
-                         (.destroyForcibly process)))
-      (let [result (with-open [in (.getInputStream process)] (f in))
+                         (stop! process)))
+      (let [result (try (with-open [in (.getInputStream process)] (f in))
+                        ;; Killing the process also closes its output, so a
+                        ;; read in progress fails rather than reaching the end.
+                        (catch Exception e (if @timed-out? (deadline!) (throw e))))
             exit (.waitFor process)]
-        (cond @timed-out? (throw (ex-info (str "Decompression did not finish within " (:deadline-ms tool) " ms")
-                                          {:kind :decompression-deadline}))
+        (cond @timed-out? (deadline!)
               (not (zero? exit)) (throw (ex-info (str "Decompressor exited " exit)
                                                  {:kind :decompression-failed :exit exit}))
               :else result))
-      (finally (when (.isAlive process) (.destroyForcibly process))))))
+      (finally (stop! process)))))
 
 (defn- with-archive
   "Call f with an InputStream of source's JSONL: the file itself, opened without
@@ -218,18 +226,26 @@
   end at \\n bytes only and records keep at most 128 items, as in the scan, so
   lines and items match clajent.recall/transcript. As in the scan, a Claude
   child marker after root content is skipped rather than turning the root
-  session into a subagent."
-  [source ^InputStream in]
+  session into a subagent. Throws :expanded-file-byte-budget once more than
+  limit bytes have been read."
+  [source ^InputStream in limit]
   (let [claude? (= :claude (:provider source))
         in (BufferedInputStream. in)
         buffer (ByteArrayOutputStream.)
+        seen (volatile! 0)
         next-line (fn []
                     (.reset buffer)
-                    (loop [b (.read in)]
-                      (cond
-                        (= 10 b) (String. (.toByteArray buffer) StandardCharsets/UTF_8)
-                        (neg? b) (when (pos? (.size buffer)) (String. (.toByteArray buffer) StandardCharsets/UTF_8))
-                        :else (do (.write buffer (int b)) (recur (.read in))))))]
+                    (let [room (- limit @seen)]
+                      (loop [b (.read in) n 0]
+                        (cond
+                          (neg? b) (when (pos? n)
+                                     (vswap! seen + n)
+                                     (String. (.toByteArray buffer) StandardCharsets/UTF_8))
+                          (>= n room) (throw (ex-info (str "Expanded output exceeded " limit " bytes")
+                                                      {:kind :expanded-file-byte-budget}))
+                          (= 10 b) (do (vswap! seen + n 1)
+                                       (String. (.toByteArray buffer) StandardCharsets/UTF_8))
+                          :else (do (.write buffer (int b)) (recur (.read in) (inc n)))))))]
     (loop [session (p/initial-session (select-keys source [:provider :root :path]))
            items (transient []) line 1 root-content? false]
       (if-let [raw (next-line)]
@@ -258,8 +274,12 @@
   (execute! index "delete from items where session = ?" [id])
   (execute! index "delete from sessions where id = ?" [id]))
 
-(defn- index-file! [index source]
-  (let [{:keys [session items]} (with-archive index source #(read-archive source %))]
+(defn- index-file!
+  "Index source, reading at most expanded-limit bytes of a compressed file's
+  output; a plain file is read in full."
+  [index source expanded-limit]
+  (let [limit (if (compressed? source) expanded-limit Long/MAX_VALUE)
+        {:keys [session items]} (with-archive index source #(read-archive source % limit))]
     (transact! index
       (fn []
         (when-let [old (first (select index "select id from sessions where path = ?" [(:path source)]))]
@@ -279,12 +299,13 @@
                  (mapv #(into [id] %) items)))))
     (count items)))
 
-(def ^:private refresh-defaults {:max-files 100 :max-bytes 67108864})
+(def ^:private refresh-defaults {:max-files 100 :max-bytes 67108864 :max-expanded-file-bytes 268435456})
 (defn- refresh-options! [options]
   (t/options! options (set (keys refresh-defaults))) (t/data! options)
   (let [opts (merge refresh-defaults options)]
     (t/integer! (:max-files opts) 1 1000000 :max-files)
     (t/integer! (:max-bytes opts) 1 1099511627776 :max-bytes)
+    (t/integer! (:max-expanded-file-bytes opts) 1 1073741824 :max-expanded-file-bytes)
     opts))
 
 (def compressed-hint
@@ -294,10 +315,11 @@
 (defn refresh!
   "Bring the index up to date with the archive roots: drop rows for files that
   are gone, then index new and changed files in path order until :max-files or
-  :max-bytes (at least one file per call). Returns {:fresh? :pending :indexed
-  :items :removed :files :skipped :diagnostics}; :pending counts files still to
-  index and :skipped the new or changed .jsonl.zst files left unindexed because
-  the index has no :zstd."
+  :max-bytes (at least one file per call). A .jsonl.zst file whose output
+  passes :max-expanded-file-bytes (default 256 MiB) is not indexed. Returns
+  {:fresh? :pending :indexed :items :removed :files :skipped :diagnostics};
+  :pending counts files still to index and :skipped the new or changed
+  .jsonl.zst files left unindexed because the index has no :zstd."
   ([index] (refresh! index {}))
   ([index options]
    (let [opts (refresh-options! options)
@@ -321,7 +343,7 @@
                      (recur (rest left) (conj taken source) (+ bytes (:size source)))
                      taken)))
          results (mapv (fn [source]
-                         (try {:items (index-file! index source)}
+                         (try {:items (index-file! index source (:max-expanded-file-bytes opts))}
                               (catch Exception e
                                 {:diagnostic (merge {:kind :unreadable-file}
                                                     (select-keys (ex-data e) [:kind :exit])

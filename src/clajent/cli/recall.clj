@@ -65,13 +65,16 @@ cj recall current")
   archives with: :recall :zstd in the user's cj.edn (user-config), else zstd
   on the PATH in env; nil when there is neither. A project's .cj/cj.edn is not
   read: it comes from a checkout and must not choose an executable cj runs.
-  Throws :invalid-config when the configured value is not an absolute path."
+  Throws :invalid-config when the configured value is not the absolute path of
+  an executable file; PATH is not tried instead."
   [user-config env]
   (if-some [v (get-in user-config [:recall :zstd])]
-    (if (and (string? v) (.isAbsolute (io/file v)))
-      {:binary (str (.normalize (.toPath (io/file v)))) :from :config}
-      (throw (ex-info (str ":recall :zstd in " (config/user-file) " must be an absolute path, got " (pr-str v))
-                      {:kind :invalid-config :path (str (config/user-file))})))
+    (let [f (when (string? v) (io/file v))
+          invalid! #(throw (ex-info (str ":recall :zstd in " (config/user-file) " " %)
+                                    {:kind :invalid-config :path (str (config/user-file)) :hint "cj doctor"}))]
+      (cond (not (and f (.isAbsolute f))) (invalid! (str "must be an absolute path, got " (pr-str v)))
+            (not (and (.isFile f) (.canExecute f))) (invalid! (str v " is not an executable file"))
+            :else {:binary (str (.normalize (.toPath f))) :from :config}))
     (when-let [binary (config/which "zstd" (get env "PATH"))]
       {:binary binary :from :path})))
 
@@ -83,16 +86,14 @@ cj recall current")
 
 (defn doctor
   "cj doctor's :recall for user-config and env: the zstd cj recall uses and
-  where it came from, a :problem when the configured one is not an executable
-  file, or a :hint when there is none."
+  where it came from, a :problem when the configured one is not usable (cj
+  recall then fails), or a :hint when there is none."
   [user-config env]
   (try
     (if-let [{:keys [binary from]} (zstd user-config env)]
-      (cond-> {:zstd binary :from from}
-        (not (let [f (io/file binary)] (and (.isFile f) (.canExecute f))))
-        (assoc :problem (str binary " is not an executable file")))
+      {:zstd binary :from from}
       {:zstd nil :hint (compressed-hint)})
-    (catch clojure.lang.ExceptionInfo e {:zstd nil :problem (ex-message e)})))
+    (catch clojure.lang.ExceptionInfo e {:zstd nil :from :config :problem (ex-message e)})))
 
 ;; Engines. Every query goes through `query`, so an index engine is one more case.
 
