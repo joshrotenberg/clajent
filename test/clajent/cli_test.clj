@@ -420,19 +420,26 @@
         issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
         view {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Body."}
         finding [{"severity" "high" "file" "src/a.clj" "line" 1 "summary" "Bug"}]
-        diff {:text "" :truncated? false}]
+        diff {:text "" :truncated? false}
+        check-src "(ns cj.project.check \"Run the checks.\")\n(defn -main [_] {:ok? true})\n"
+        run-checks-once? #(= 1 (clojure.core/count (re-seq #"(?i)run the project's checks" %)))]
     (with-directory
       (fn [dir]
-        (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))]
+        (with-redefs [skills/config-dir (constantly (io/file dir "user"))]
           (testing "no project check recipe"
             (is (false? (check-recipe? dir)))
             (doseq [p [(issue-prompt issue (check-recipe? dir)) (review-prompt view finding diff (check-recipe? dir))]]
+              (is (run-checks-once? p))
               (is (not (str/includes? p "cj run check")))
               (is (str/includes? p "test commands the project documents"))))
+          (testing "a user check recipe is not the project's"
+            (write! dir "user/recipes/check.clj" check-src)
+            (is (false? (check-recipe? dir))))
           (testing "a project check recipe"
-            (write! dir ".cj/recipes/check.clj" "(ns cj.project.check \"Run the checks.\")\n(defn -main [_] {:ok? true})\n")
+            (write! dir ".cj/recipes/check.clj" check-src)
             (is (true? (check-recipe? dir)))
             (doseq [p [(issue-prompt issue (check-recipe? dir)) (review-prompt view finding diff (check-recipe? dir))]]
+              (is (run-checks-once? p))
               (is (str/includes? p "`cj run check`"))
               (is (str/includes? p ":ok? true"))
               (is (not (str/includes? p "test commands the project documents"))))))))))
@@ -1194,7 +1201,7 @@
               (is (str/includes? p "1. [high] src/a.clj:10: Off by one in the loop\n2. [medium] src/c.clj:3: Missing nil check\n\n"))
               (is (not (str/includes? p "Rename x")))
               (is (not (str/includes? p "Naming is unclear")))
-              (is (str/includes? p "run the project's checks"))
+              (is (str/includes? p "Run the project's checks"))
               (is (str/includes? p "Do not commit, push"))
               (is (str/includes? p "Branch: issue-1 -> main"))
               (is (str/includes? p "Description:\nCloses #1."))

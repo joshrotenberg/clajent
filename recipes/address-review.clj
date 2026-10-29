@@ -140,7 +140,7 @@
        "pull request below. The findings are another model's review: read the code at each "
        "location and check the finding before acting on it. Fix each finding with the smallest "
        "complete change, adding or updating tests where it applies, or leave the code as it is "
-       "and explain why. Then run the project's checks. " (work-issue/checks-instruction check?)
+       "and explain why. " (work-issue/checks-instruction check?)
        "Run the checks in the foreground and "
        "finish only after they complete; do not start them as background tasks. "
        "Do not commit, push, or comment on the pull request.\n\n"

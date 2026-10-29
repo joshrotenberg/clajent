@@ -176,7 +176,8 @@
   [check?]
   (if check?
     (str "Run the project's checks with `cj run check`, the project's check recipe "
-         "(`cj run` lists the project's recipes); it must report :ok? true and names each failing test. ")
+         "(`cj run` lists the project's recipes). The checks pass when it reports :ok? true. "
+         "When they fail, its output says what failed. ")
     "Run the project's checks with the test commands the project documents. "))
 
 (defn prompt
@@ -184,7 +185,7 @@
   ([issue check?]
    (let [{:keys [text]} (comments-section (get issue "comments"))]
      (str "Resolve this GitHub issue in the current repository. Read the code first, make the "
-          "smallest complete change, add or update tests, and run the project's checks. "
+          "smallest complete change, and add or update tests. "
           (checks-instruction check?)
           "Run the checks in the foreground and finish only after they complete; do not "
           "start them as background tasks. "
