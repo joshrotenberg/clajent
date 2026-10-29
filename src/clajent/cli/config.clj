@@ -210,6 +210,29 @@
     :codex (if user-settings? {} {:ignore-user-config true})
     {}))
 
+(defn- imports-agents?
+  "Whether a CLAUDE.md file imports AGENTS.md from its own directory."
+  [^java.io.File claude-md]
+  (and (.isFile claude-md)
+       (boolean (re-find #"(?m)(^|\s)@(\./)?AGENTS\.md(\s|$)" (slurp claude-md)))))
+
+(defn instruction-files
+  "Repository instruction files a recipe's turn must be given explicitly, as
+  absolute paths. Claude reads CLAUDE.md, not AGENTS.md, so for Claude this is
+  cwd's AGENTS.md when it exists and cwd's CLAUDE.md does not import it with
+  @AGENTS.md. Codex reads AGENTS.md itself, so it gets none."
+  [provider cwd]
+  (let [agents (io/file cwd "AGENTS.md")]
+    (if (and (= :claude provider) (.isFile agents) (not (imports-agents? (io/file cwd "CLAUDE.md"))))
+      [(.getAbsolutePath agents)]
+      [])))
+
+(defn instruction-options
+  "Provider options that pass instruction-files to the turn: Claude gets
+  :append-system-prompt-file, or nothing when there is no file."
+  [files]
+  (if-let [f (first files)] {:append-system-prompt-file f} {}))
+
 (defn report
   "cj config output: the merged config, with :origin per leaf path when origin?."
   [cwd origin?]

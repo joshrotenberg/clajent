@@ -23,6 +23,11 @@
      do not load. --user-settings, or :recipes work-issue {:user-settings true}
      in the user's ~/.config/cj/cj.edn (not a project's), loads them.
 
+     Claude reads a repository's CLAUDE.md, not its AGENTS.md. When the
+     checkout has an AGENTS.md that its CLAUDE.md does not import with
+     @AGENTS.md, the Claude turn gets it through --append-system-prompt-file.
+     Codex reads AGENTS.md itself.
+
      When the project's .cj/cj.edn has :stop {:recipe ...} (see cj skills cj),
      the Claude turn gets that check as its own Stop hook: the turn cannot
      finish while the check returns :ok? false, unless the hook already
@@ -39,6 +44,7 @@
       :hooks :attached               ; :off, or :unsupported for Codex
       :gate {:ran 2 :blocked 1 :last {}}  ; or :off / :unsupported
       :user-settings false
+      :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
       :settings-sources [\"project\" \"local\"]  ; Claude only
       :hook-events [...]             ; hooks Claude reported firing
       :usage {...} :cost-usd 0.85}
@@ -161,7 +167,9 @@
         fragment (config/tier tier {:provider provider :model model})
         provider (:provider fragment)
         user-settings (config/user-settings? "work-issue" user-settings)
-        options (turn-options provider (:provider-options fragment) user-settings)]
+        instructions (config/instruction-files provider cwd)
+        options (merge (turn-options provider (:provider-options fragment) user-settings)
+                       (config/instruction-options instructions))]
     (when-not (provider-options provider)
       (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider})))
     (when-not (str/blank? (git/git cwd "status" "--porcelain"))
@@ -190,6 +198,7 @@
                :hooks (:hooks turn-hooks)
                :gate (case (:hooks turn-hooks) :attached (:gate turn-hooks) :off :off :unsupported :unsupported)
                :user-settings user-settings
+               :instructions instructions
                :usage (:usage result) :cost-usd (:cost-usd result)}
         (:setting-sources options) (assoc :settings-sources (:setting-sources options))
         (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))

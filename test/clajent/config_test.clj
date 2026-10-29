@@ -111,6 +111,27 @@
     (is (= {:ignore-user-config true} (config/settings-options :codex false)))
     (is (= {} (config/settings-options :codex true)))))
 
+(deftest recipe-instruction-files
+  (with-directory
+    (fn [dir]
+      (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))]
+        (testing "no AGENTS.md, nothing to pass"
+          (is (= [] (config/instruction-files :claude dir)))
+          (is (= {} (config/instruction-options []))))
+        (write! dir "AGENTS.md" "# Rules\n")
+        (testing "AGENTS.md without a CLAUDE.md goes to Claude, not Codex"
+          (is (= [agents] (config/instruction-files :claude dir)))
+          (is (= [] (config/instruction-files :codex dir)))
+          (is (= {:append-system-prompt-file agents} (config/instruction-options [agents]))))
+        (write! dir "CLAUDE.md" "# Claude\nSee AGENTS.md.\n")
+        (testing "a CLAUDE.md that does not import it"
+          (is (= [agents] (config/instruction-files :claude dir))))
+        (write! dir "CLAUDE.md" "@AGENTS.md\n")
+        (testing "a CLAUDE.md that imports it"
+          (is (= [] (config/instruction-files :claude dir))))
+        (write! dir "CLAUDE.md" "Intro.\n@./AGENTS.md\n")
+        (is (= [] (config/instruction-files :claude dir)))))))
+
 (deftest recipes-with-a-tier-accept-tier
   (with-directory
     (fn [dir]
