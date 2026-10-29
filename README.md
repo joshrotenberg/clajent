@@ -62,9 +62,11 @@ or use the network have to run outside it.
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
 `cj doctor` runs `claude auth status` and `codex login status` for the CLIs on
-PATH and reports each under `:auth` as `{:signed-in? ...}`. A CLI that is not
-signed in also gets a `:provider-not-signed-in` entry under `:warnings` with the
-command that signs in.
+PATH and reports each under `:auth` as `{:signed-in? ...}`. Exit 0 is `true`;
+another exit is `false`, with `:exit`, and adds a `:provider-not-signed-in`
+entry under `:warnings` with the command that signs in. A status command that
+cannot start or does not exit within 10 seconds is `:unknown`, with `:error`,
+and adds a `:provider-sign-in-unknown` warning.
 
 A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
 and `description`. A recipe is something to run: `recipes/NAME.clj`, one file

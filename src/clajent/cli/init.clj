@@ -8,6 +8,7 @@
             [clajent.internal.strict-json :as json]
             [clojure.data.json :as data.json]
             [clajent.internal.tools :as tools]
+            [clajent.proc :as proc]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -175,27 +176,45 @@
   {"claude" {:status ["auth" "status"] :login "claude auth login"}
    "codex" {:status ["login" "status"] :login "codex login"}})
 
-(defn signed-in?
-  "Whether the provider CLI at binary reports a sign-in: its login status command
-  exits 0. Starts no model work."
-  [binary status-args cwd]
-  (try (zero? (:exit (tools/run binary status-args {:cwd cwd :ok-exits (set (range 256))})))
-       (catch Exception _ false)))
+(def sign-in-timeout-ms 10000)
+
+(defn sign-in-status
+  "Run the provider CLI at binary with its login status args in cwd, waiting at
+  most timeout-ms. {:signed-in? true} on exit 0, {:signed-in? false :exit n} on
+  another exit, and {:signed-in? :unknown :error message} when it cannot start
+  or does not exit in time. Keeps at most 4 KiB of its output. Starts no model
+  work. Throws :invalid-input when cwd is not an absolute existing directory."
+  [binary status-args cwd timeout-ms]
+  (let [result (proc/run! {:argv (into [binary] status-args) :cwd (tools/directory! cwd)
+                           :deadline-ms timeout-ms
+                           :stdout-limit-bytes 4096 :stderr-limit-bytes 4096})
+        exit (get-in result [:process :exit-code])]
+    (case (:status result)
+      :completed {:signed-in? true}
+      :timed-out {:signed-in? :unknown :error (str "no exit within " timeout-ms " ms")}
+      (if (= :nonzero-exit (get-in result [:error :kind]))
+        {:signed-in? false :exit exit}
+        {:signed-in? :unknown
+         :error (or (get-in result [:error :message]) (str (get-in result [:error :kind])))}))))
 
 (defn- auth-report
-  "cj doctor's :auth for providers on PATH, and a warning for each not signed in."
+  "cj doctor's :auth for providers on PATH, and a warning for each not signed in
+  or whose sign-in could not be determined."
   [tools cwd]
   (let [auth (into (sorted-map)
                    (for [[provider {:keys [status login]}] sign-in-commands
                          :let [binary (get tools provider)]
                          :when binary]
-                     [provider {:signed-in? (signed-in? binary status cwd)
-                                :command (str/join " " (cons provider status))
-                                :login login}]))]
+                     [provider (merge (sign-in-status binary status cwd sign-in-timeout-ms)
+                                      {:command (str/join " " (cons provider status))
+                                       :login login})]))]
     {:auth auth
-     :warnings (vec (for [[provider {:keys [signed-in? login]}] auth
-                          :when (not signed-in?)]
-                      {:kind :provider-not-signed-in :provider provider :hint login}))}))
+     :warnings (vec (for [[provider {:keys [signed-in? command login]}] auth
+                          :when (not (true? signed-in?))]
+                      (if (false? signed-in?)
+                        {:kind :provider-not-signed-in :provider provider :hint login}
+                        {:kind :provider-sign-in-unknown :provider provider
+                         :hint (str "Run " command " to check.")})))}))
 
 (defn doctor
   "Report prerequisites, provider sign-in, installation state, config layers,
