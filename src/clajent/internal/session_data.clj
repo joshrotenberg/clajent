@@ -79,7 +79,8 @@
           [:connection-id true (scalar id/uuid-string?)] [:status true (enum :created)]]))
 (def opening
   (shape [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
-          [:connection true connection] [:initialization false (enum :completed)] [:thread false thread]]))
+          [:connection true connection] [:initialization false (enum :completed)] [:thread false thread]
+          [:context false (scalar plain-map?)]]))
 (def observed
   (tagged
    {:unknown (shape [[:status true (enum :unknown)]])

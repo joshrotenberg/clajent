@@ -64,10 +64,11 @@ before using it.
 ## Wrap a built-in recipe
 
 A project recipe that runs `review-pr`'s review with the project's rules added
-to the prompt, and keeps its schema and output shape. Like `review-pr`, it
-appends the project's `AGENTS.md` for Claude when no `CLAUDE.md` loads it
-(`config/instruction-files`). `cj copy review-pr`
-instead gives a full copy to edit.
+to the prompt, and keeps its schema and output shape. Like `review-pr`, its
+turn is hermetic unless the user's `cj.edn` sets `:context {:mode :ambient}`:
+`config/turn-context` gives the request's `:context` (house rules and the
+project's instruction files), and `config/isolation` the provider options that
+go with it. `cj copy review-pr` instead gives a full copy to edit.
 
 ```clojure
 (ns cj.project.house-review
@@ -89,15 +90,16 @@ instead gives a full copy to edit.
         view (gh/pr-view pr {:cwd cwd})
         diff (:out (gh/run ["pr" "diff" (str pr)] {:cwd cwd}))
         _ (review-pr/check-diff! pr diff)
+        context (config/turn-context cwd {})
         [result _] (hooks/run! (merge fragment
                                       {:cwd cwd
                                        :prompt (str rules "\n\n" (review-pr/prompt view (review-pr/prepare-diff diff) nil))
                                        :output-schema review-pr/schema
                                        :timeout-ms 900000
+                                       :context context
                                        :provider-options (merge (review-pr/provider-options provider)
-                                                                (config/settings-options provider false)
-                                                                (config/instruction-options
-                                                                 (config/instruction-files provider cwd)))})
+                                                                (:provider-options
+                                                                 (config/isolation provider cwd context false)))})
                                review-pr/turn-handlers)]
     (cond-> {:pr pr :status (:status result) :cost-usd (:cost-usd result)}
       (:data result) (assoc :review (review-pr/normalize-review (:data result)))

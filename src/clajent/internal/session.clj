@@ -12,6 +12,7 @@
             [clajent.internal.codex-connection :as codex]
             [clajent.internal.codex-thread :as thread]
             [clajent.internal.claude-duplex :as claude]
+            [clajent.internal.hermetic :as hermetic]
             [clajent.internal.owned-stdio :as stdio]))
 
 ;; Opaque printed value; native resources never belong in shared error data.
@@ -59,12 +60,20 @@
                     {:kind :invalid-input :path [:cleanup-timeout-ms] :reason :invalid-value})))
   (let [p (request/open-plan opening-request)
         {:keys [provider transport process]} p
+        ;; A :context reads its files and seals the launch before anything starts.
+        prepared (hermetic/prepare opening-request (System/getenv))
+        launch (when (:env prepared)
+                 (cond-> {:env (:env prepared)}
+                   (= provider :codex) (assoc :codex-home (:codex-home prepared))))
+        options (cond-> (get opening-request :provider-options {})
+                  (and launch (= provider :claude)) (hermetic/claude-options prepared))
+        _ (when (= provider :claude) (claude/argv options))
         owner (atom nil) stage (atom :launch)]
     (try
-      (let [options (get opening-request :provider-options {})
-            conn (case provider
-                   :claude (claude/open! (assoc options :binary (:binary process) :cwd (:cwd process)))
-                   :codex (codex/open! process))]
+      (let [conn (case provider
+                   :claude (claude/open! (merge (assoc options :binary (:binary process) :cwd (:cwd process)) launch))
+                   :codex (codex/open! (cond-> (merge process launch)
+                                         launch (update :argv into ["-c" hermetic/codex-project-docs-off]))))]
         (reset! owner conn)
         (let [owned-thread
               (when (= provider :codex)
@@ -83,7 +92,8 @@
            :opening-facts (data/validate! data/opening
                                           (cond-> {:provider provider :transport transport :connection facts}
                                             (= provider :codex) (assoc :initialization :completed
-                                                                      :thread (assoc owned-thread :status :created))))}))
+                                                                      :thread (assoc owned-thread :status :created))
+                                            prepared (assoc :context (:report prepared))))}))
       (catch Throwable t
         {:status :failed :stage @stage
          :error (error-summary (ex-data t) transport :setup)

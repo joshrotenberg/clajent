@@ -60,6 +60,7 @@
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
+             {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
    :cj/tier :default
    :cj/examples ["cj run plan-issues 99 101 104 > plan.edn"
@@ -292,7 +293,7 @@
 
 (def max-concurrency "task/map!'s limit." 256)
 
-(defn -main [{:keys [repo provider model tier user-settings budget-usd concurrency label] issues :issue}]
+(defn -main [{:keys [repo provider model tier user-settings ambient budget-usd concurrency label] issues :issue}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         budget (turn/budget (config/budget-usd "plan-issues" tier budget-usd))]
@@ -306,7 +307,7 @@
       (let [views (mapv #(work-issue/issue-view % cwd repo) numbers)
             depends (zipmap numbers (map depends-on views))
             _ (check-dependencies! numbers depends)
-            opts {:fragment fragment :tier tier :budget budget
+            opts {:fragment fragment :tier tier :budget budget :ambient ambient
                   :user-settings (config/user-settings? "plan-issues" user-settings)}
             results (plan-all! cwd (mapv vector numbers views) concurrency opts)
             plans (zipmap numbers results)

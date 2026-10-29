@@ -1,0 +1,244 @@
+(ns clajent.hermetic-test
+  "The :context request option: argv, settings, environment and the generated
+  Codex home per provider, without a real provider."
+  (:require [clajent.core :as core]
+            [clajent.internal.hermetic :as hermetic]
+            [clajent.internal.session :as session]
+            [clajent.internal.session-request :as session-request]
+            [clajent.process-test :as fixture]
+            [clajent.session-test :as opening]
+            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.set :as set]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- flag-value [argv flag]
+  (second (drop-while #(not= flag %) argv)))
+
+(defn- settings-of [argv]
+  (json/read-str (flag-value argv "--settings")))
+
+(deftest validate-checks-data-only
+  (is (= {:mode :ambient} (hermetic/validate! {:mode :ambient})))
+  (is (= {:mode :hermetic :house-rules ["/nope/rules.md"] :keep #{:cwd} :env-passthrough ["HTTPS_PROXY"]}
+         (hermetic/validate! {:mode :hermetic :house-rules ["/nope/rules.md"] :keep #{:cwd}
+                              :env-passthrough ["HTTPS_PROXY"]}))
+      "missing files are found when planning, not here")
+  (doseq [[bad path] [[[] [:context]]
+                      [{} [:context :mode]]
+                      [{:mode :sealed} [:context :mode]]
+                      [{:mode :ambient :house-rules []} [:context]]
+                      [{:mode :hermetic :extra 1} [:context]]
+                      [{:mode :hermetic :house-rules ["relative.md"]} [:context :house-rules 0]]
+                      [{:mode :hermetic :instructions "/a.md"} [:context :instructions]]
+                      [{:mode :hermetic :keep #{:memory}} [:context :keep]]
+                      [{:mode :hermetic :env-passthrough ["NOT-A-NAME"]} [:context :env-passthrough]]]]
+    (let [data (error-data #(core/plan {:provider :claude :cwd "/tmp" :prompt "p" :context bad}))]
+      (is (= :invalid-input (:kind data)) (pr-str bad))
+      (is (= path (:path data)) (pr-str bad)))))
+
+(deftest env-names-keep-the-allowlist
+  (let [env {"PATH" "/bin" "HOME" "/h" "USER" "u" "SHELL" "/bin/zsh" "LANG" "C" "LC_ALL" "C" "TERM" "xterm"
+             "TMPDIR" "/t" "ANTHROPIC_API_KEY" "a" "OPENAI_API_KEY" "o" "CLAUDE_CODE_SESSION_ID" "s"
+             "CJ_TURN_HOOKS" "stop-gate" "SECRET" "x" "HTTPS_PROXY" "p"}]
+    (is (= ["ANTHROPIC_API_KEY" "HOME" "LANG" "LC_ALL" "PATH" "SHELL" "TERM" "TMPDIR" "USER"]
+           (hermetic/env-names env :claude [])))
+    (is (= ["HOME" "HTTPS_PROXY" "LANG" "LC_ALL" "OPENAI_API_KEY" "PATH" "SHELL" "TERM" "TMPDIR" "USER"]
+           (hermetic/env-names env :codex ["HTTPS_PROXY" "ABSENT"])))
+    (is (= {"PATH" "/bin" "CODEX_HOME" "/gen"} (hermetic/child-env env ["PATH" "ABSENT"] "/gen")))))
+
+(deftest claude-hermetic-plan
+  (with-directory
+    (fn [dir]
+      (let [rules (write! dir "house.md" "House marker.\n")
+            agents (write! dir "repo/AGENTS.md" "Project marker.\n")
+            cwd (str dir "/repo")
+            request {:provider :claude :cwd cwd :prompt "p"
+                     :context {:mode :hermetic :house-rules [rules] :instructions [agents]}
+                     :provider-options {:settings {"env" {"KEEP" "1"} "hooks" {"Stop" []}}}}
+            plan (core/plan request)
+            argv (:argv plan)
+            settings (settings-of argv)]
+        (testing "ambient sources are sealed with the CLI's own flags"
+          (is (= "" (flag-value argv "--setting-sources")))
+          (is (some #{"--strict-mcp-config"} argv))
+          (is (some #{"--exclude-dynamic-system-prompt-sections"} argv))
+          (is (not (some #{"--bare" "--safe-mode"} argv))))
+        (testing "--settings turns auto-memory off and excludes every CLAUDE.md, keeping the caller's settings"
+          (is (false? (get settings "autoMemoryEnabled")))
+          (is (= {"KEEP" "1"} (get settings "env")))
+          (is (= {"Stop" []} (get settings "hooks")))
+          (let [excludes (set (get settings "claudeMdExcludes"))]
+            (is (set/subset? #{"**/CLAUDE.md" "**/CLAUDE.local.md" "**/.claude/CLAUDE.md" "**/.claude/rules/**"
+                               (str cwd "/CLAUDE.md") (str dir "/CLAUDE.md") "/CLAUDE.md"
+                               (str (hermetic/claude-config-dir (System/getenv)) "/CLAUDE.md")}
+                             excludes))))
+        (testing "house rules then instructions are appended to the system prompt"
+          (is (= (str "Contents of " rules " (house rules):\n\nHouse marker.\n\n"
+                      "Contents of " agents " (instructions):\n\nProject marker.")
+                 (flag-value argv "--append-system-prompt"))))
+        (testing "the plan names the environment and reports what was given"
+          (is (= (hermetic/env-names (System/getenv) :claude []) (:env plan)))
+          (is (not (contains? plan :codex-home)))
+          (is (= {:mode :hermetic :house-rules [{:path rules :bytes 14}] :instructions [{:path agents :bytes 16}]
+                  :keep #{} :env (:env plan)}
+                 (:context plan))))
+        (testing ":keep :cwd keeps the per-machine prompt sections; :user-settings the user source"
+          (let [argv (:argv (core/plan (assoc request :context {:mode :hermetic :keep #{:cwd :user-settings}})))]
+            (is (not (some #{"--exclude-dynamic-system-prompt-sections"} argv)))
+            (is (= "user" (flag-value argv "--setting-sources")))
+            (is (not (some #{"--strict-mcp-config"} argv)))
+            (is (not (some #{"--append-system-prompt"} argv)))))
+        (testing "a caller's own prompt append is kept ahead of the context"
+          (is (str/starts-with? (flag-value (:argv (core/plan (assoc-in request [:provider-options :append-system-prompt] "Mine.")))
+                                            "--append-system-prompt")
+                                "Mine.\n\nContents of ")))
+        (testing "options the context owns conflict instead of being overridden"
+          (doseq [[options k] [[{:setting-sources ["project"]} [:context :setting-sources]]
+                               [{:hermetic true} [:context :hermetic]]
+                               [{:strict-mcp-config false} [:context :strict-mcp-config]]
+                               [{:append-system-prompt-file agents} [:context :append-system-prompt-file]]]]
+            (let [data (error-data #(core/plan (assoc request :provider-options options)))]
+              (is (= :unsupported-configuration (:kind data)) (pr-str options))
+              (is (= k (:keys data)) (pr-str options))))
+          (is (= [:provider-options :settings]
+                 (:path (error-data #(core/plan (assoc request :provider-options {:settings "/s.json"})))))))
+        (testing "a missing file fails planning with its path"
+          (is (= {:kind :invalid-input :path [:context :house-rules 0]}
+                 (select-keys (error-data #(core/plan (assoc-in request [:context :house-rules] [(str dir "/none.md")])))
+                              [:kind :path]))))
+        (testing "an ambient context changes nothing but is reported"
+          (let [ambient (core/plan (assoc request :context {:mode :ambient}))
+                plain (core/plan (dissoc request :context))]
+            (is (= (:argv plain) (:argv ambient)))
+            (is (= {:mode :ambient} (:context ambient)))
+            (is (not (contains? ambient :env)))
+            (is (not (contains? plain :context)))))))))
+
+(deftest codex-hermetic-plan
+  (with-directory
+    (fn [dir]
+      (let [rules (write! dir "house.md" "House marker.\n")
+            request {:provider :codex :cwd dir :prompt "p"
+                     :context {:mode :hermetic :house-rules [rules]}}
+            plan (core/plan request)
+            argv (:argv plan)]
+        (is (some #{"--ignore-user-config"} argv))
+        (is (some #{"--ignore-rules"} argv))
+        (is (= hermetic/codex-project-docs-off (flag-value argv "-c")))
+        (is (= {:source (hermetic/codex-source-home (System/getenv)) :links ["auth.json" "sessions"]
+                :agents-md (str "Contents of " rules " (house rules):\n\nHouse marker.")}
+               (:codex-home plan)))
+        (testing ":keep :user-settings links config.toml and loads it"
+          (let [plan (core/plan (assoc-in request [:context :keep] #{:user-settings}))]
+            (is (not (some #{"--ignore-user-config"} (:argv plan))))
+            (is (= ["auth.json" "sessions" "config.toml"] (get-in plan [:codex-home :links])))))
+        (testing "profiles conflict"
+          (is (= [:context :profile]
+                 (:keys (error-data #(core/plan (assoc request :provider-options {:profile "p"})))))))))))
+
+(deftest codex-home-links-and-cleanup
+  (with-directory
+    (fn [dir]
+      (let [source (str dir "/source")
+            auth (write! source "auth.json" "{}")
+            home (hermetic/codex-home! {:source source :links ["auth.json" "sessions" "config.toml"]
+                                        :agents-md "Rules."})]
+        (try
+          (is (= auth (str (java.nio.file.Files/readSymbolicLink (.toPath (io/file home "auth.json"))))))
+          (is (.isDirectory (io/file source "sessions")) "a missing sessions directory is created in the source")
+          (is (java.nio.file.Files/isSymbolicLink (.toPath (io/file home "sessions"))))
+          (is (not (.exists (io/file home "config.toml"))) "a missing link target is skipped")
+          (is (= "Rules.\n" (slurp (io/file home "AGENTS.md"))))
+          (spit (io/file home "sessions" "rollout.jsonl") "{}")
+          (finally (hermetic/delete-tree! (io/file home))))
+        (is (not (.exists (io/file home))))
+        (is (= "{}" (slurp auth)) "links are deleted, not followed")
+        (is (.isFile (io/file source "sessions" "rollout.jsonl")))))))
+
+(defn- recorded [cwd]
+  (json/read-str (slurp (io/file cwd "context.json"))))
+
+;; CODEX_HOME is the generated home; macOS gives every process
+;; __CF_USER_TEXT_ENCODING itself, whatever its parent passed.
+(def ^:private os-set #{"CODEX_HOME" "__CF_USER_TEXT_ENCODING"})
+
+(defn- check-env [env provider]
+  (let [parent (into {} (System/getenv))
+        allowed (set (hermetic/env-names parent provider []))]
+    (is (empty? (filter #(and (contains? parent %) (not (allowed %)) (not (os-set %))) (keys env)))
+        "no parent variable outside the allowlist reaches the child")
+    (doseq [k allowed]
+      (is (= (get parent k) (get env k)) k))))
+
+(deftest hermetic-turns-launch-sealed
+  (testing "Claude: the child gets only the allowlisted environment"
+    (fixture/with-fixture [cwd {"record_context" true}]
+      (let [result (core/run! {:provider :claude :cwd cwd :prompt "p" :context {:mode :hermetic}}
+                              {:binary fixture/fixture-binary})
+            {:strs [env codex_home]} (recorded cwd)]
+        (is (= :completed (:status result)))
+        (check-env env :claude)
+        (is (empty? codex_home))
+        (is (= :hermetic (get-in result [:context :mode]))))))
+  (testing "Codex: CODEX_HOME is a generated home that is gone after the turn"
+    (with-directory
+      (fn [dir]
+        (let [source (str dir "/codex")
+              auth (write! source "auth.json" "{}")
+              rules (write! dir "house.md" "House marker.\n")]
+          (with-redefs [hermetic/codex-source-home (constantly source)]
+            (fixture/with-fixture [cwd {"record_context" true}]
+              (let [result (core/run! {:provider :codex :cwd cwd :prompt "p"
+                                       :context {:mode :hermetic :house-rules [rules]}}
+                                      {:binary fixture/fixture-binary})
+                    {:strs [env codex_home]} (recorded cwd)]
+                (is (= :completed (:status result)))
+                (check-env env :codex)
+                (is (= {"auth.json" {"link" auth}
+                        "sessions" {"link" (str source "/sessions")}
+                        "AGENTS.md" {"text" (str "Contents of " rules " (house rules):\n\nHouse marker.\n")}}
+                       codex_home))
+                (is (not (.exists (io/file (get env "CODEX_HOME")))))
+                (is (= "{}" (slurp auth)))
+                (is (= [{:path rules :bytes 14}] (get-in result [:context :house-rules]))))))))))
+  (testing "ambient: the child inherits the environment"
+    (fixture/with-fixture [cwd {"record_context" true}]
+      (core/run! {:provider :claude :cwd cwd :prompt "p" :context {:mode :ambient}} {:binary fixture/fixture-binary})
+      (let [{:strs [env]} (recorded cwd)]
+        (is (every? #(contains? env %) (keys (System/getenv))))))))
+
+(deftest hermetic-sessions-launch-sealed
+  (testing "the opening request takes :context and checks it as data"
+    (is (= :hermetic (get-in (session-request/plan {:provider :claude :cwd "/tmp" :context {:mode :hermetic}})
+                             [:request :context :mode])))
+    (is (= {:kind :invalid-input :path [:context] :reason :invalid-value}
+           (error-data #(session-request/plan {:provider :claude :cwd "/tmp" :context {:mode :sealed}})))))
+  (with-directory
+    (fn [dir]
+      (let [rules (write! dir "house.md" "House marker.\n")
+            source (str dir "/codex")]
+        (write! source "auth.json" "{}")
+        (with-redefs [hermetic/codex-source-home (constantly source)]
+          (doseq [provider [:claude :codex]]
+            (fixture/with-fixture [cwd {"record_context" true}]
+              (let [req (assoc (opening/opening provider cwd) :context {:mode :hermetic :house-rules [rules]})
+                    _ (.setExecutable (io/file (:binary req)) true)
+                    r (session/open! req 5000)]
+                (try
+                  (is (= :opened (:status r)) (pr-str r))
+                  (fixture/wait-ready! cwd)
+                  (let [{:strs [argv env codex_home]} (recorded cwd)]
+                    (check-env env provider)
+                    (is (= [{:path rules :bytes 14}] (get-in r [:opening-facts :context :house-rules])))
+                    (if (= :claude provider)
+                      (do (is (= "" (flag-value argv "--setting-sources")))
+                          (is (false? (get (settings-of argv) "autoMemoryEnabled")))
+                          (is (str/includes? (flag-value argv "--append-system-prompt") "House marker.")))
+                      (do (is (= hermetic/codex-project-docs-off (flag-value argv "-c")))
+                          (is (str/includes? (get-in codex_home ["AGENTS.md" "text"]) "House marker."))
+                          (session/close! (:handle r))
+                          (is (not (.exists (io/file (get env "CODEX_HOME"))))))))
+                  (finally (when-let [h (:handle r)] (session/close! h))))))))))))

@@ -65,7 +65,7 @@ have to run outside it.
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased and `cwd` bound to the directory `cj` was run from |
 | `cj recall list\|show\|transcript\|search\|current` | Past Claude and Codex sessions for this project (`--all` for every project) as EDN, with `:complete?` and `:diagnostic-counts` |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
-| `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config; never overwrites |
+| `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and house rules for hermetic turns copied from `~/.claude/CLAUDE.md`; never overwrites |
 | `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, and the source roots |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
@@ -197,12 +197,19 @@ approval again.
 Recipes can also attach hooks to the provider turn they drive, without the
 plugin: `clajent.cli.hooks/run!` adds `cj hook --turn NAME` hooks to a Claude
 request's `--settings`, turns on `:include-hook-events`, and reports what fired.
-Recipe turns run without the user's personal provider setup: Claude gets
-`--setting-sources project,local` and Codex gets `--ignore-user-config`, so
-personal hooks, plugins, MCP servers and global instructions do not change an
-unattended run. `--user-settings`, or `:recipes NAME {:user-settings true}` in
-your user `~/.config/cj/cj.edn`, loads them (a project's `.cj/cj.edn` cannot); results report `:user-settings` and, for Claude,
-`:settings-sources` (see [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md#recipe-turns-without-user-settings)).
+Recipe turns are hermetic: they get no ambient context from the machine (user
+and project settings, `CLAUDE.md` and `AGENTS.md` discovery, auto-memory, user
+skills, Codex config, the environment beyond an allowlist), only the house
+rules and project instruction files they are given explicitly. `:context` in
+your user `~/.config/cj/cj.edn` names the house rules
+(`{:context {:house-rules ["~/.config/cj/house-rules.md"]}}`); a project's
+`.cj/cj.edn` cannot set it. `--ambient`, or `:context {:mode :ambient}`, runs a
+turn as before: Claude with `--setting-sources project,local` and Codex with
+`--ignore-user-config`. `--user-settings`, or `:recipes NAME {:user-settings
+true}` in your user `cj.edn`, loads your provider settings within either mode
+(a project's `.cj/cj.edn` cannot); results report `:context`, `:user-settings`
+and, for ambient Claude turns, `:settings-sources` (see
+[CONTEXT-HERMETICITY.md](docs/CONTEXT-HERMETICITY.md)).
 `--budget-usd N`, or `:budget-usd` under `:recipes NAME` or on a tier in your
 user `cj.edn` (a project's cannot set it), caps what a recipe run spends:
 Claude turns get `--max-budget-usd` with what is left and fail with
@@ -253,7 +260,10 @@ request map) and returns plain data. Requiring a namespace starts nothing.
 ```
 
 For Codex use `:provider :codex` with native options such as
-`{:sandbox "read-only" :approval-policy "never"}`. Results carry `:status`
+`{:sandbox "read-only" :approval-policy "never"}`. `:context {:mode :hermetic
+:house-rules [...] :instructions [...]}` runs the turn without ambient context
+from the machine and with those files given explicitly; see
+[CONTEXT-HERMETICITY.md](docs/CONTEXT-HERMETICITY.md). Results carry `:status`
 (`:completed`, `:failed`, `:cancelled`, `:timed-out`), `:text`, `:data` (when
 `:output-schema` was given), `:session`, `:usage`, `:cost-usd`, and `:error`.
 `:completed` means the provider finished the turn, not that the work is correct.

@@ -49,6 +49,7 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
+             {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the run's turns"}]
    :cj/tier :default
    :cj/examples ["cj run review-pr 42 > review.edn && cj run address-review 42 --review review.edn"
@@ -211,7 +212,7 @@
       (and (= :completed (:status report)) (nil? (:data report)))
       (assoc :warnings ["The turn returned no structured output; every finding is :unclear."]))))
 
-(defn -main [{:keys [pr review findings skip repo provider model tier no-gate user-settings budget-usd]}]
+(defn -main [{:keys [pr review findings skip repo provider model tier no-gate user-settings ambient budget-usd]}]
   (check-skip! skip)
   (let [cwd (System/getProperty "user.dir")
         wanted (parse-severities findings)
@@ -237,6 +238,7 @@
                                                    :fragment fragment :tier tier :fallback fallback
                                                    :no-gate no-gate
                                                    :user-settings (config/user-settings? "address-review" user-settings)
+                                                   :ambient ambient
                                                    :budget budget})
                          (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]
             (turn/with-budget result budget (map :provider (:attempts result)))))))))

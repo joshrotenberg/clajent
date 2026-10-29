@@ -18,7 +18,10 @@ internal names remain implementation authorities.
 
 The closed ordinary-map envelope requires `:provider` (`:claude` or `:codex`) and an
 absolute, nonblank, NUL-free `:cwd` string. Optional `:provider-options` must be an
-ordinary map; absent and empty remain distinct in the retained request. Explicit nil,
+ordinary map; absent and empty remain distinct in the retained request. Optional
+`:context` is checked as data here; `open!` reads its files and seals the launch
+(see [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)), and the opening facts
+report it under `:context`. Explicit nil,
 records, wrong provider types and unknown opening fields reject without coercion.
 Cwd is lexical host-path validation only: it is not resolved, normalized, checked for
 existence, created or read. Real launch still requires an existing directory.

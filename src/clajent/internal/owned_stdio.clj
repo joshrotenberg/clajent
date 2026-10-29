@@ -1,6 +1,7 @@
 (ns clajent.internal.owned-stdio
   "Shared owned JSON-line process and bounded queues; protocol routing stays native."
-  (:require [clajent.internal.jsonl :as jsonl]
+  (:require [clajent.internal.hermetic :as hermetic]
+            [clajent.internal.jsonl :as jsonl]
             [clajent.internal.process :as process]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
@@ -107,17 +108,26 @@
         (finally (locking lock (swap! consumer update :pollers dec))))))
 
 (defn open!
-  "Launch one explicitly selected binary/argv in cwd; raw internal transport only."
-  [{:keys [binary argv cwd] :or {argv []}}
+  "Launch one explicitly selected binary/argv in cwd; raw internal transport only.
+  :env, when given, names the only variables the child keeps from this process;
+  :codex-home is a home to generate for it (see clajent.internal.hermetic) and
+  delete once the child is gone."
+  [{:keys [binary argv cwd env codex-home] :or {argv []}}
    {:keys [transport receive! message? on-close! initial-phase]
     :or {initial-phase :open}}]
   (when-not (and (string? binary) (not (str/blank? binary)) (not (str/includes? binary "\u0000"))
                  (vector? argv) (every? #(and (string? %) (not (str/includes? % "\u0000"))) argv)
                  (string? cwd) (.isAbsolute (io/file cwd)) (.isDirectory (io/file cwd)))
     (throw (ex-info "Explicit binary, argv and absolute existing cwd required" {:kind :invalid-input})))
-  (let [child (try (.start (doto (ProcessBuilder. ^java.util.List (into [binary] argv))
-                            (.directory (io/file cwd))))
-                   (catch Exception _ (throw (ex-info "Cannot launch stdio process" (error {:transport transport} :executable :launch)))))
+  (let [home (try (some-> codex-home hermetic/codex-home!)
+                  (catch Exception _ (throw (ex-info "Cannot create the Codex home" (error {:transport transport} :executable :launch)))))
+        remove-home! #(try (some-> home io/file hermetic/delete-tree!) (catch Throwable _ nil))
+        child (try (.start (cond-> (doto (ProcessBuilder. ^java.util.List (into [binary] argv))
+                                     (.directory (io/file cwd)))
+                             env (hermetic/environment! env home)))
+                   (catch Exception _
+                     (remove-home!)
+                     (throw (ex-info "Cannot launch stdio process" (error {:transport transport} :executable :launch)))))
         lock (Object.)
         state (atom {:connection-id (str (UUID/randomUUID))
                      :phase initial-phase :closed? false :close-error nil :pid (.pid child)
@@ -197,6 +207,7 @@
                                (catch Throwable _))
                           {:termination (if (.isAlive child) :still-alive :forced)}))]
          (doseq [task [out err writer]] (deref task 100 nil))
+         (remove-home!)
          (locking lock
            (swap! state assoc :phase :closed :alive? (.isAlive child)
                   :exit-code (when-not (.isAlive child) (.exitValue child))

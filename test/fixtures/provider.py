@@ -49,6 +49,15 @@ if mode == "broken-stdin-gated":
 else:
     prompt = sys.stdin.read()
 pathlib.Path("seen.json").write_text(json.dumps({"argv": args, "cwd": os.getcwd(), "stdin": prompt}))
+if config.get("record_context"):
+    # The environment and, when set, the CODEX_HOME the runner generated:
+    # each entry's link target, or a file's text.
+    home = {}
+    if os.environ.get("CODEX_HOME"):
+        for entry in sorted(pathlib.Path(os.environ["CODEX_HOME"]).iterdir()):
+            home[entry.name] = ({"link": os.readlink(entry)} if entry.is_symlink()
+                                else {"text": entry.read_text()})
+    pathlib.Path("context.json").write_text(json.dumps({"env": dict(os.environ), "codex_home": home}))
 claude = "--print" in args
 sid = config.get("session", "synthetic-session" if claude else
                  "c5bcce9c-3562-4d6f-b665-447d9b410333")

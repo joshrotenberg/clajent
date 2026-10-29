@@ -3,6 +3,7 @@
   (:require [clajent.internal.claude-duplex :as claude]
             [clajent.internal.codex-thread :as codex-thread]
             [clajent.internal.codex-initialize :as initialize]
+            [clajent.internal.hermetic :as hermetic]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -12,6 +13,8 @@
 (defn cwd? [x]
   (and (string? x) (not (str/blank? x)) (not (str/includes? x "\u0000"))
        (.isAbsolute (io/file x))))
+(defn context? [x]
+  (try (hermetic/validate! x) true (catch clojure.lang.ExceptionInfo _ false)))
 (def ^:private initialization-fields
   [[:params true plain-map? [:fn plain-map?]]
    [:timeout-ms true initialize/timeout? [:fn initialize/timeout?]]])
@@ -31,6 +34,7 @@
    [:binary false binary? [:fn binary?]]
    [:thread-timeout-ms false initialize/timeout? [:fn initialize/timeout?]]
    [:provider-options false plain-map? [:fn plain-map?]]
+   [:context false context? [:fn context?]]
    [:initialization false #(shape? initialization-fields %) (shape-schema initialization-fields)]])
 (def envelope-schema
   "Optional Malli shape data from the same descriptors; native semantics stay separate."

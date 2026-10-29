@@ -3,6 +3,7 @@
   (:require [clajent.internal.evidence :as evidence]
             [clajent.internal.request :as request]
             [clajent.internal.artifact :as artifact]
+            [clajent.internal.hermetic :as hermetic]
             [clajent.internal.jsonl :as jsonl]
             [clojure.java.io :as io])
   (:import (java.lang ProcessHandle)
@@ -204,6 +205,7 @@
         last-message (atom nil)
         process (atom nil)
         artifacts (atom nil)
+        codex-home (atom nil)
         callback (:on-event options)
         observer-wait-ms (atom 0)
         observer-queue (when callback (ArrayBlockingQueue. observer-capacity))
@@ -314,6 +316,7 @@
      (fn []
        (try
          (reset! artifacts (artifacts! plan))
+         (reset! codex-home (some-> (:codex-home plan) hermetic/codex-home!))
          (deadline!)
          (when-not (:stop @control)
            (let [argv (mapv (fn [index arg]
@@ -323,8 +326,9 @@
                                 (str (get (:files @artifacts) arg arg))
                                 arg))
                             (range) (:argv plan))
-                 builder (doto (ProcessBuilder. ^java.util.List (into [(:executable plan)] argv))
-                           (.directory (io/file (:cwd plan))))
+                 builder (cond-> (doto (ProcessBuilder. ^java.util.List (into [(:executable plan)] argv))
+                                   (.directory (io/file (:cwd plan))))
+                           (:env plan) (hermetic/environment! (:env plan) @codex-home))
                  child (.start builder)]
              (reset! process child)
              (force shutdown-hook)
@@ -414,6 +418,8 @@
              (when-not (.isAlive ^Process child) (reset! exit-code (.exitValue ^Process child)))))
          (finally
            (try (clean! @artifacts)
+                (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))
+           (try (some-> @codex-home io/file hermetic/delete-tree!)
                 (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))))
        (locking lock
          (deadline!)
@@ -457,6 +463,7 @@
                          :timed-out {:kind :timeout :message "Invocation deadline exceeded"}
                          @failure)
                  result (cond-> (assoc projection :run-id run-id :provider provider :duration-ms (elapsed))
+                          (:context plan) (assoc :context (:context plan))
                           error (assoc :status (or stop :failed) :error error)
                           @failure (assoc-in [:native :process-error] @failure)
                           callback (assoc-in [:native :observer] (:observer @state))

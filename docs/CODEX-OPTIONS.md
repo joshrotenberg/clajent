@@ -525,7 +525,12 @@ errors can still occur when an otherwise valid request is executed.
 
 ## Recipe turns without user config
 
-cj recipes that run a Codex turn (`work-issue`, `review-pr`) pass
+cj recipe turns are hermetic by default: a `:context` gives the turn a
+generated `CODEX_HOME` with links to the user's `auth.json` and `sessions/`
+(see [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)). This section describes
+ambient turns (`--ambient`).
+
+cj recipes that run an ambient Codex turn (`work-issue`, `review-pr`) pass
 `:ignore-user-config true` (`--ignore-user-config`). `--user-settings`, or
 `:recipes NAME {:user-settings true}` in the user's own `cj.edn` (not a
 project's), leaves it off. The result
@@ -543,8 +548,8 @@ without the flag (the turn was asked what it could see):
   trust entries, so a recipe turn without a model from its tier uses Codex's
   default model. Set the model in a cj tier, or opt in to user config.
 
-A managed `CODEX_HOME` would also isolate the turn, but it would need its own
-auth, so recipes do not use one. `:profile` cannot be combined with
+A hermetic `:context` isolates the turn with a generated `CODEX_HOME` that
+links to the user's `auth.json`. `:profile` cannot be combined with
 `:ignore-user-config` (see above), and tiers cannot set it.
 
 ## Recipe spend budgets

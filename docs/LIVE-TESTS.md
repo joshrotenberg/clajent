@@ -17,6 +17,7 @@ and `CLAJENT_LIVE_CODEX_MODEL`.
 | --- | --- | --- | --- |
 | `test:live` | `:live` | Both, or one named | 1 per provider |
 | `test:live:managed` | `:live-managed` | Both, or one named | Claude 2, Codex 1 |
+| `test:live:context` | `:live-context` | Both, or one named | 1 per provider |
 | `test:live:common` | `:live-common` | Both, or one named | 1 per provider |
 | `test:live:common:controls` | `:live-common-controls` | Exactly one named | At most 2 starts, 1 interrupt |
 | `test:live:continuation` | `:live-continuation` | Claude | At most 2 |
@@ -81,6 +82,29 @@ plus the common result, callback and process projection. Each fresh turn asks
 for one fixed structured marker. Passing requires completed status, the exact
 decoded marker, an observed session, exit 0, observed events, a stopped child and
 an empty cwd.
+
+## Hermetic context (`test:live:context`)
+
+One fresh turn per provider with a hermetic `:context` (see
+[CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)) and a house rules file
+holding a random marker. Before the turn the group places other markers in the
+ambient sources: the project's `CLAUDE.md`, `.claude/CLAUDE.md` and
+`AGENTS.md`; for Claude, a user rules file, a user skill and the project's
+auto-memory `MEMORY.md` in the user's Claude config directory; for Codex, an
+`AGENTS.md` and a skill in a stand-in for the user's Codex home that links to
+the real `auth.json`. The turn reports the house marker, every `CLJMARK-`
+string it can see, and the output of `printenv HOME` and
+`printenv CLAJENT_LIVE_TESTS`. Passing requires a completed turn, the house
+marker, no other marker anywhere in the answer, the real `HOME`, and an empty
+`CLAJENT_LIVE_TESTS` (it is set for the group but not on the allowlist).
+
+Unlike the other groups, this one writes to the user's Claude config
+directory: new, uniquely named files and directories, removed when the turn
+ends. It does not change existing files, so the user's own `~/.claude/CLAUDE.md`
+is covered by the user rules marker (the same `claudeMdExcludes` list) rather
+than edited. Claude asks for Bash limited to `printenv` and the Skill tool, so
+skills are listed; it does not use safe mode, which would hide what the group
+checks.
 
 ## Managed smoke (`test:live:managed`)
 
