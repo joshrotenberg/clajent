@@ -54,16 +54,11 @@
   {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"})
 
 (defn turn-options
-  "Provider options for the turn: the tier's, then the recipe's. For Claude, a
-  tier :settings map keeps its keys and gains claude-env; a settings file path
-  is passed through unchanged."
+  "Provider options for the turn: the tier's (model tuning only, so never
+  :settings), then the recipe's. Claude also gets claude-env through --settings."
   [provider tier-options]
-  (let [options (merge tier-options (provider-options provider))
-        settings (:settings tier-options)]
-    (cond
-      (not= :claude provider) options
-      (string? settings) options
-      :else (assoc options :settings (update (or settings {}) "env" merge claude-env)))))
+  (cond-> (merge tier-options (provider-options provider))
+    (= :claude provider) (assoc :settings {"env" claude-env})))
 
 (defn slug
   "Lowercase words of title joined by -, keeping whole words up to 40 characters."

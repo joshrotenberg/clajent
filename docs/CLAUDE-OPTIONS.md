@@ -50,8 +50,9 @@ from Claude Code 2.1.312 showed:
 
 Clajent accepts a later root `result` only when at least one other root event
 came after the previous one. The last result is terminal: it gives `:text`,
-`:status`, structured output, and `:cost-usd`. Common `:usage` is the sum of
-every root result's `usage`. Earlier results stay, unchanged, in
+`:status`, structured output, and `:cost-usd`. Common `:usage` sums each count
+that every root result reports; a count any result leaves out is unknown and
+omitted, and a result with no `usage` makes `:usage` nil. Earlier results stay, unchanged, in
 `:native :intermediate-results`, and each one must have valid accounting. Two
 root results with no event between them are still a `:protocol` error.
 

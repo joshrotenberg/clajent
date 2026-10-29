@@ -104,7 +104,8 @@
         result (project :claude [claude-init first-result notification claude-init last-result])]
     (is (= :completed (:status result)) (pr-str (:error result)))
     (is (= "The final answer" (:text result)))
-    (is (= {:input-tokens 11 :output-tokens 22 :cache-read-input-tokens 3} (:usage result)))
+    (is (= {:input-tokens 11 :output-tokens 22} (:usage result))
+        "summed only where every segment reports the count")
     (is (== 0.75M (:cost-usd result)))
     (is (= last-result (get-in result [:native :terminal])))
     (is (= [first-result] (get-in result [:native :intermediate-results])))
@@ -121,7 +122,21 @@
       (let [result (project :claude [(assoc first-result "total_cost_usd" -1) notification last-result])]
         (is (= :protocol (get-in result [:error :kind])))))
     (testing "without a continuation no intermediate results are reported"
-      (is (not (contains? (:native (project :claude [claude-init last-result])) :intermediate-results))))))
+      (is (not (contains? (:native (project :claude [claude-init last-result])) :intermediate-results))))
+    (testing "a segment without usage makes usage unknown rather than undercounted"
+      (is (nil? (:usage (project :claude [claude-init first-result notification (dissoc last-result "usage")])))))
+    (testing "structured output comes from the last result"
+      (let [result (project :claude [claude-init (assoc first-result "structured_output" {"x" 1}) notification
+                                     (assoc last-result "structured_output" {"x" 2})]
+                            {:request {:provider :claude :output-schema {"type" "object"}}})]
+        (is (= {"x" 2} (:data result)) (pr-str (:error result)))))
+    (testing "an intermediate error followed by a successful last result completes"
+      (let [failed-first (assoc first-result "subtype" "error_during_execution" "is_error" true)]
+        (is (= :completed (:status (project :claude [claude-init failed-first notification last-result]))))))
+    (testing "a root event after the final result does not change the outcome"
+      (let [result (project :claude [claude-init first-result notification last-result notification])]
+        (is (= :completed (:status result)))
+        (is (= "The final answer" (:text result)))))))
 
 (deftest unknown-events-remain-observable-without-history
   (let [unknown {"type" "future.event" "payload" {"custom" [1 nil]}}
@@ -281,13 +296,13 @@
 (deftest claude-structured-object-null-and-absence-are-distinct
   (doseq [data [{"revision" "abc" "findings" []} nil]]
     (let [result (project :claude [(assoc claude-success "structured_output" data)]
-                          {:request {:output-schema {"type" "object"}}})]
+                          {:request {:provider :claude :output-schema {"type" "object"}}})]
       (is (= :completed (:status result)))
       (is (= :not-performed (:schema-validation result)))
       (is (contains? result :data))
       (is (= data (:data result)))
       (is (= result (edn/read-string (pr-str result))))))
-  (let [result (project :claude [claude-success] {:request {:output-schema {"type" "object"}}})]
+  (let [result (project :claude [claude-success] {:request {:provider :claude :output-schema {"type" "object"}}})]
     (is (= :failed (:status result)))
     (is (= :decode (get-in result [:error :kind])))
     (is (not (contains? result :data)))

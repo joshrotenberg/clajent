@@ -361,10 +361,6 @@
         env {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"}]
     (is (= {"env" env} (:settings (turn-options :claude {:effort "high"}))))
     (is (= "high" (:effort (turn-options :claude {:effort "high"}))))
-    (is (= {"permissions" {"deny" ["Bash(rm *)"]} "env" (assoc env "KEEP" "x")}
-           (:settings (turn-options :claude {:settings {"permissions" {"deny" ["Bash(rm *)"]}
-                                                        "env" {"KEEP" "x"}}}))))
-    (is (= "settings.json" (:settings (turn-options :claude {:settings "settings.json"}))))
     (is (not (contains? (turn-options :codex {}) :settings)))))
 
 (deftest work-issue-main-reads-comments

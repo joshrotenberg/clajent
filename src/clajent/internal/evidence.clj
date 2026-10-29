@@ -332,11 +332,16 @@
 
 (defn- summed-usage
   ;; Claude result usage covers only its own segment of a continued invocation,
-  ;; while total_cost_usd is cumulative, so usage is summed and cost is not.
+  ;; while total_cost_usd is cumulative, so usage is summed and cost is not. A
+  ;; count is summed only when every segment reports it; otherwise it is unknown
+  ;; and left out, and a segment with no usage makes the whole usage unknown.
   [provider results]
-  (let [counts (keep #(usage provider (get % "usage")) results)]
-    (when (seq counts)
-      (apply merge-with #(if (and %1 %2) (+ %1 %2) (or %1 %2)) counts))))
+  (let [counts (map #(usage provider (get % "usage")) results)]
+    (when (and (seq counts) (every? some? counts))
+      (not-empty
+       (into {} (for [k (keys (first counts))
+                      :when (every? #(contains? % k) counts)]
+                  [k (reduce + (map k counts))]))))))
 
 (defn retention
   "Retained events and their accounting for :native, or nil when not requested."
