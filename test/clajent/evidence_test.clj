@@ -48,7 +48,8 @@
                  "errors" ["Reached maximum turns"]}
         result (project :claude [claude-init claude-narration failure] {:exit-code 1 :stderr "diagnostic"})]
     (is (= :failed (:status result)))
-    (is (= :provider (get-in result [:error :kind])))
+    (is (= :max-turns (get-in result [:error :kind])))
+    (is (= "error_max_turns" (get-in result [:error :native-subtype])))
     (is (= "Reached maximum turns" (get-in result [:error :message])))
     (is (= 1 (get-in result [:error :provider-exit-code])))
     (is (= "claude-session" (get-in result [:session :id])))
@@ -65,6 +66,35 @@
       (is (= "Native failure" (get-in result [:error :message])))
       (is (= "codex-session" (get-in result [:session :id])))
       (is (= "Partial final" (:text result))))))
+
+(deftest claude-cap-subtypes-have-their-own-kinds
+  (doseq [[subtype kind] [["error_max_turns" :max-turns]
+                          ["error_max_budget_usd" :max-budget]
+                          ["error_during_execution" :provider]
+                          ["success" :provider]]]
+    (let [failure {"type" "result" "subtype" subtype "is_error" true
+                   "errors" ["Reached a cap"]}
+          result (project :claude [claude-init failure])]
+      (is (= :failed (:status result)))
+      (is (= kind (get-in result [:error :kind])) subtype)
+      (is (= subtype (get-in result [:error :native-subtype])))
+      (is (= failure (get-in result [:native :terminal]))))))
+
+(defn- codex-api-error [code]
+  (json/write-str {"type" "error" "status" 400
+                   "error" {"type" "invalid_request_error" "code" code}}))
+
+(deftest codex-invalid-schema-comes-only-from-a-decoded-error-code
+  (doseq [[message kind] [[(codex-api-error "invalid_json_schema") :invalid-schema]
+                          [(codex-api-error "future_schema_error") :provider]
+                          ["invalid_json_schema" :provider]
+                          ["{\"error\":{\"code\":7}}" :provider]]
+          events [[codex-init {"type" "turn.failed" "error" {"message" message}}]
+                  [codex-init {"type" "error" "message" message} codex-success]]]
+    (let [result (project :codex events {:last-message "Partial final"})]
+      (is (= :failed (:status result)))
+      (is (= kind (get-in result [:error :kind])) message)
+      (is (= message (get-in result [:error :message]))))))
 
 (deftest nonzero-exit-cannot-complete
   (doseq [[provider events context] [[:claude [claude-success] {}]

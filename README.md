@@ -45,7 +45,15 @@ arguments that cj parses before calling `-main`. Each layer root holds `skills/`
 and `recipes/`: this repository (built-in), `~/.config/cj` (user), and `.cj/` in
 the current directory (project). For skills and recipes separately, project
 beats user beats built-in. `cj run --all` and `cj skills --all` list every
-layer's entries with their paths and what shadows them. Built-ins:
+layer's entries with their paths and what shadows them.
+
+A recipe signals failure through `:status` or `:ok?` in the map it returns.
+`cj run` prints the result and exits 1 when `:status` is `:failed`,
+`:cancelled` or `:timed-out`, or `:ok?` is false, with
+`cj: recipe reported ...` on stderr. Other results, including nil and non-map
+values, exit 0. A thrown exception also exits 1 and prints its message.
+
+Built-ins:
 
 - skills: `cj` (commands, layers, conventions), `run` (writing recipes),
   `examples` (example recipes for common patterns)
