@@ -17,6 +17,9 @@
             clajent.cli-work-issue-test
             clajent.cli-review-pr-test
             clajent.cli-address-review-test
+            clajent.cli-prepare-issue-test
+            clajent.cli-worktree-test
+            clajent.worktree-test
             clajent.run-test
             clajent.durable-test
             clajent.plan-issue-test
@@ -168,6 +171,9 @@
                                'clajent.cli-work-issue-test
                                'clajent.cli-review-pr-test
                                'clajent.cli-address-review-test
+                               'clajent.cli-prepare-issue-test
+                               'clajent.cli-worktree-test
+                               'clajent.worktree-test
                                'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.python-fixtures-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.recall-compressed-test 'clajent.history-test 'clajent.context-live-harness-test 'clajent.hermetic-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

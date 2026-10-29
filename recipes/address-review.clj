@@ -1,8 +1,9 @@
 (ns cj.recipes.address-review
   "Apply a saved review-pr result's findings to the PR's branch with one provider turn; print what was addressed as EDN. Does not commit, push or post anything.
 
-  Run from a clean checkout of the PR's branch, or from the worktree work-issues
-  left for it. The recipe:
+  Run from any checkout of the repository. The turn runs in the worktree that
+  has the PR's head branch checked out (the current checkout when it does), so
+  the checkout the recipe runs from is not switched. The recipe:
 
   1. Reads --review FILE, the EDN that cj run review-pr printed for this PR.
      Nothing is re-run or reposted. A review whose :pr names another PR is
@@ -11,23 +12,33 @@
      add low to include lows) and drops those whose file or summary contains a
      --skip TEXT. When no finding is left, no turn runs and :status is
      :nothing-to-do.
-  3. Reads the PR (title, body, branches, head commit) and its diff with gh.
-     Refuses to start when the current branch is not the PR's head branch, HEAD
-     is not the PR's head commit, the worktree has uncommitted changes, or the
-     diff is empty. On a commit mismatch, fetches the configured upstream
-     branch only when its remote identifies the PR's head repository; if it
-     matches HEAD, retries the PR view once a second up to ten
-     times to allow GitHub to catch up after a push.
-  4. Runs one turn with the same isolation, instructions, Stop gate and
+  3. Reads the PR (title, body, branches, head commit) with gh and finds the
+     worktree of its head branch. When no worktree has the branch, it creates
+     one at ../REPO.worktrees/BRANCH (see cj worktree): on the local branch
+     when there is one, otherwise on a new branch tracking the PR's branch,
+     fetched from the remote whose URL identifies the PR's head repository.
+     With neither a local branch nor such a remote it stops with :kind
+     :worktree-not-found. It claims the worktree for the turn
+     (clajent.worktree/claim!) and releases it afterwards; a worktree that a
+     live process has claimed stops it with :kind :worktree-claimed, naming
+     the owner.
+  4. Reads the PR's diff. Refuses to start when the worktree has uncommitted
+     changes, its HEAD is not the PR's head commit, or the diff is empty. On a
+     commit mismatch, fetches the configured upstream branch only when its
+     remote identifies the PR's head repository; if it matches HEAD, retries
+     the PR view once a second up to ten times to allow GitHub to catch up
+     after a push.
+  5. Runs one turn with the same isolation, instructions, Stop gate and
      capacity fallback as work-issue (see cj doc work-issue), and the same
      --budget-usd, or :budget-usd under :recipes address-review or on the tier
      in the user's cj.edn. The prompt lists
      the findings with their file and line and asks the provider to fix each
      one or explain why not, then run the checks (cj run check when the
      project defines a check recipe, as in work-issue).
-  5. Asks for structured output and returns:
+  6. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :branch \"issue-17-...\" :base \"<sha>\"
+      :worktree \"/abs/repo.worktrees/issue-17-...\"  ; where the turn ran
       :findings {:selected 3 :total 5 :severities [\"high\" \"medium\"]}
       :addressed [{:finding {\"severity\" \"high\" \"file\" \"src/a.clj\" \"line\" 10 \"summary\" \"...\"}
                    :status :fixed       ; or :declined, :unclear
@@ -63,6 +74,7 @@
             [clajent.cli.turn :as turn]
             [clajent.gh :as gh]
             [clajent.git :as git]
+            [clajent.worktree :as worktree]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]))
@@ -219,6 +231,34 @@
       (git/git cwd "fetch" "--no-tags" "--" remote (str "+" remote-ref ":" tracking-ref))
       (= sha (git/resolve-commit cwd tracking-ref)))))
 
+(defn- head-remote
+  "The remote whose URL identifies the PR's head repository, or nil."
+  [cwd view]
+  (when-let [head-repo (head-repository-id view)]
+    (first (filter #(= head-repo (try (repository-id (str/trim (git/git cwd "remote" "get-url" %)))
+                                      (catch Exception _ nil)))
+                   (remove str/blank? (map str/trim (str/split-lines (git/git cwd "remote"))))))))
+
+(defn pr-worktree!
+  "The list entry (clajent.worktree/list) of the worktree with the PR's head
+  branch checked out. Without one, create it: on the local branch when it
+  exists, otherwise on a new branch tracking the PR's branch fetched from the
+  remote of the PR's head repository. Throws :worktree-not-found when there is
+  neither."
+  [cwd view]
+  (let [branch (get view "headRefName")]
+    (or (worktree/find cwd {:branch branch})
+        (if (worktree/branch-exists? cwd branch)
+          (worktree/create! cwd {:branch branch})
+          (if-let [remote (head-remote cwd view)]
+            (let [tracking (str "refs/remotes/" remote "/" branch)]
+              (git/git cwd "fetch" "--no-tags" "--" remote (str "+refs/heads/" branch ":" tracking))
+              (worktree/create! cwd {:branch branch :base tracking :track? true}))
+            (throw (ex-info (str "No worktree or local branch has the PR's head branch " (pr-str branch)
+                                 ", and no remote identifies its head repository")
+                            {:kind :worktree-not-found :branch branch
+                             :hint (str "cj worktree new " branch " --base REMOTE/" branch)})))))))
+
 (defn- sleep! [ms] (Thread/sleep ms))
 
 (defn check-branch!
@@ -274,17 +314,22 @@
             budget (turn/budget (config/budget-usd "address-review" tier budget-usd))]
         (turn/check-provider! (:provider fragment))
         (some-> fallback :fragment :provider turn/check-provider!)
-        (turn/check-clean! cwd)
         (let [view-opts (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid" "headRepository"))
-              view (check-branch! cwd (gh/pr-view pr view-opts) pr view-opts)
-              diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
-              _ (diff/check-diff! pr diff)]
-          (let [result (cond-> (address! cwd view {:pr pr :findings selected :selection selection
-                                                   :diff (diff/prepare-diff diff)
-                                                   :fragment fragment :tier tier :fallback fallback
-                                                   :no-gate no-gate
-                                                   :user-settings (config/user-settings? "address-review" user-settings)
-                                                   :ambient ambient
-                                                   :budget budget})
-                         (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]
-            (turn/with-budget result budget (map :provider (:attempts result)))))))))
+              first-view (gh/pr-view pr view-opts)
+              target (pr-worktree! cwd first-view)]
+          (worktree/with-worktree cwd {:path (:path target) :what (str "address-review " pr)}
+            (fn [{checkout :path}]
+              (turn/check-clean! checkout)
+              (let [view (check-branch! checkout first-view pr view-opts)
+                    diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
+                    _ (diff/check-diff! pr diff)
+                    result (cond-> (assoc (address! checkout view {:pr pr :findings selected :selection selection
+                                                                   :diff (diff/prepare-diff diff)
+                                                                   :fragment fragment :tier tier :fallback fallback
+                                                                   :no-gate no-gate
+                                                                   :user-settings (config/user-settings? "address-review" user-settings)
+                                                                   :ambient ambient
+                                                                   :budget budget})
+                                          :worktree checkout)
+                             (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]
+                (turn/with-budget result budget (map :provider (:attempts result)))))))))))

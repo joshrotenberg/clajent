@@ -132,6 +132,12 @@
             (is (= {:hooks :unsupported} report))
             (is (not (str/includes? (str (get (json/read-str (slurp (io/file dir "seen.json"))) "argv")) "hook")))))))))
 
+(defn- with-repo-dir
+  "Call f with an empty directory REPO inside a fresh test directory, so the
+  worktrees work-issue makes beside it (REPO.worktrees) are removed with it."
+  [f]
+  (with-directory (fn [dir] (let [repo (str dir "/repo")] (.mkdirs (io/file repo)) (f repo)))))
+
 (defn- in-repo [dir f]
   (let [g #(apply clajent.git/git dir "-c" "user.email=t@example.invalid" "-c" "user.name=T"
                   "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
@@ -158,7 +164,7 @@
                              (main (merge {:issue 7} opts)))]
                 [@seen result]))]
     (testing "without :stop config there is no gate"
-      (with-directory
+      (with-repo-dir
         (fn [dir]
           (in-repo dir
                    #(let [[request result] (run dir {:provider :claude})]
@@ -167,7 +173,7 @@
                       (is (= :off (:hooks result)))
                       (is (= :off (:gate result))))))))
     (testing "with :stop config the Claude turn gets the Stop gate unless --no-gate"
-      (with-directory
+      (with-repo-dir
         (fn [dir]
           (write! dir ".cj/cj.edn" "{:stop {:recipe check}}")
           (in-repo dir
@@ -181,11 +187,9 @@
                         (is (true? (get-in request [:provider-options :include-hook-events])))
                         (is (= :attached (:hooks result)))
                         (is (= {:ran 0 :blocked 0 :last nil} (:gate result))))
-                      (clajent.git/git (str dir) "switch" "-q" "main")
                       (let [[request result] (run dir {:provider :claude :no-gate true :branch "b2"})]
                         (is (not (contains? (get-in request [:provider-options :settings]) "hooks")))
                         (is (= :off (:gate result))))
-                      (clajent.git/git (str dir) "switch" "-q" "main")
                       (let [[request result] (run dir {:provider :codex :branch "b3"})]
                         (is (= {:sandbox "workspace-write" :approval-policy "never"}
                                (:provider-options request)))
@@ -205,13 +209,12 @@
                                          clajent.core/run! (fn [request & _] (reset! seen request)
                                                              {:status :completed :text "done"})]
                              (main (merge {:issue 7} opts)))]
-                (clajent.git/git (System/getProperty "user.dir") "switch" "-q" "main")
                 [@seen result]))
         commit! (fn [dir path]
                   (clajent.git/git (str dir) "add" path)
                   (clajent.git/git (str dir) "-c" "user.email=t@example.invalid" "-c" "user.name=T"
                                    "-c" "commit.gpgSign=false" "commit" "-q" "-m" path))]
-    (with-directory
+    (with-repo-dir
       (fn [dir]
         (in-repo dir
                  #(do

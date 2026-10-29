@@ -25,6 +25,7 @@ Babashka and prints EDN.
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
 | `cj nrepl [--port N] [--jvm]` | Serve nREPL on 127.0.0.1 in the foreground for a REPL client, write `.nrepl-port`, and print the port as EDN; see CLI or REPL below |
 | `cj recall list\|show\|transcript\|search\|current` | Past Claude and Codex sessions; see Past sessions below |
+| `cj worktree list\|new\|path\|rm\|prune` | The repository's git worktrees with claims, dirty state and pull requests; see Worktrees below |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from; tier fallback problems go to stderr |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from that CLI's own config (`~/.claude/settings.json`, `$CODEX_HOME/config.toml`), a commented tier for each other installed CLI, and commented `:fast` and `:strong`; name house rules under `:context`, `house-rules.md` beside it when that exists, else `~/.claude/CLAUDE.md` (not copied; `--no-house-rules` names neither); `--dry-run` shows the text and the values found; refuses to overwrite |
 | `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, config layers and the resolved `:default` provider (`:config`, with `:notes` for Codex tiers that set no `:model` while `$CODEX_HOME/config.toml`, default `~/.codex/config.toml`, does, and `:problems` for tier fallbacks that name no configured tier or their own tier, and for a `:context` recipe turns cannot use), source roots (`:src`) and `:warnings` |
@@ -57,7 +58,7 @@ Built-in skills: `cj` (this guide), `run` (writing recipes), `examples`
 ## Fit recipes to the project
 
 The built-in recipes (`review-pr`, `work-issue`, `work-issues`,
-`address-review`) are generic starting points. Before using one for recurring
+`address-review`, `prepare-issue`) are generic starting points. Before using one for recurring
 work in a repository:
 
 - Check `cj run --all` for a project or user version of it.
@@ -74,6 +75,33 @@ work in a repository:
   `cj promote` moves a project recipe there.
 - When the user repeats a workflow by hand, offer to save it as a recipe. Ask
   before writing one into the project, since it is code they will run.
+
+## Worktrees
+
+Never switch branches in a checkout another session may be using. Two workers
+in one checkout switch branches under each other and can open duplicate pull
+requests. Give each piece of work its own git worktree:
+
+- Start work with `cj worktree new NAME [--base REF]`, which makes branch NAME
+  in `../REPO.worktrees/NAME` beside the main checkout, then
+  `cd "$(cj worktree path NAME)"`. `cj run work-issue N` makes its own worktree
+  the same way (`--here` switches the current checkout instead),
+  `address-review` works in the worktree of the PR's branch, and `work-issues`
+  makes one per issue.
+- `cj worktree list` prints each worktree's `:branch`, `:dirty?`, `:claimed?`
+  with its `:owner` (pid, start time and what for), and its pull request with
+  `:merged?`. Recipes claim the worktree they write in for the turn
+  (`git worktree lock`). One that finds its worktree claimed by a live process
+  stops with `:kind :worktree-claimed` naming the owner; leave that worktree to
+  its owner. A claim from a process that has exited is stale and is taken over.
+- Clean up with `cj worktree prune --merged` (add `--dry-run` to see what would
+  go). It removes the worktrees and local branches whose pull requests merged,
+  squash merges included (checked with `gh pr list --head`), and never touches
+  a dirty or claimed worktree. `cj worktree rm NAME` removes one.
+- `cj run prepare-issue N` opens the draft pull request before implementation
+  starts: a worktree and branch with an empty kickoff commit, pushed, with the
+  issue's plan as the body. `cj run work-issue N --worktree PATH` then works the
+  issue there, and `work-issues --plan` runs prepared issues on their branches.
 
 ## Config and tiers
 
@@ -238,5 +266,6 @@ that as write access.
 - `cj run` also exits 1, after printing the result, when a recipe returns a map
   with `:status` in `#{:failed :cancelled :timed-out}` or `:ok? false`; stderr
   then says `cj: recipe reported :status :failed` (or `:ok? false`).
-- Recipes that change things (branches, files) say so in their description.
-  Nothing built in pushes, posts or merges.
+- Recipes that change things (branches, worktrees, files) say so in their
+  description. Only `prepare-issue` pushes, and it opens a draft pull request;
+  nothing built in merges or posts comments.

@@ -8,6 +8,7 @@
             [clajent.gh]
             [clajent.git]
             [clajent.python-fixtures :as python]
+            [clajent.worktree :as worktree]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
@@ -119,18 +120,19 @@
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
   (with-directory
     (fn [dir]
-      (let [g #(apply clajent.git/git dir "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+      (let [repo (str dir "/repo")
+            g #(apply clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
                       "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
             seen (atom {})
             main (ns-resolve 'cj.recipes.work-issue '-main)
             user-dir (System/getProperty "user.dir")]
+        (write! repo "a.txt" "a")
+        (write! repo "AGENTS.md" "# Rules\n")
         (g "init" "-q" "--initial-branch=main")
-        (write! dir "a.txt" "a")
-        (write! dir "AGENTS.md" "# Rules\n")
         (g "add" "a.txt" "AGENTS.md")
         (g "commit" "-q" "-m" "init")
         (try
-          (System/setProperty "user.dir" dir)
+          (System/setProperty "user.dir" repo)
           (let [work! (fn [opts]
                         (with-redefs [config/user-file (constantly (io/file dir "no-user" "cj.edn"))
                                       clajent.gh/issue-view
@@ -151,20 +153,122 @@
             (is (= "1" (get-in @seen [:provider-options :settings "env" "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"])))
             (is (str/includes? (:prompt @seen) "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part."))
             (is (= {:count 1 :truncated? false} (:comments result)))
-            (testing "the hermetic turn is given the checkout's AGENTS.md through :context"
-              (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))]
+            (is (= "issue-7-fix-it" (:branch result)))
+            (is (= (str dir "/repo.worktrees/issue-7-fix-it") (:worktree result)))
+            (is (= "main" (str/trim (g "branch" "--show-current"))) "the main checkout stays on its branch")
+            (testing "the hermetic turn is given the worktree's AGENTS.md through :context"
+              (let [agents (.getAbsolutePath (io/file (:worktree result) "AGENTS.md"))]
                 (is (= {:mode :hermetic :instructions [agents] :env-passthrough config/cj-env} (:context @seen)))
                 (is (not (contains? (:provider-options @seen) :append-system-prompt-file)))
                 (is (= [agents] (:instructions result)))))
-            (is (= "issue-7-fix-it" (:branch result)))
             (testing "--ambient appends an AGENTS.md that no CLAUDE.md imports for Claude"
-              (g "switch" "-q" "main")
-              (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))
-                    result (work! {:ambient true :branch "b2"})]
+              (let [result (work! {:ambient true :branch "b2"})
+                    agents (.getAbsolutePath (io/file (:worktree result) "AGENTS.md"))]
+                (is (= (str dir "/repo.worktrees/b2") (:worktree result)))
                 (is (= {:mode :ambient} (:context @seen)))
                 (is (= agents (get-in @seen [:provider-options :append-system-prompt-file])))
                 (is (= [agents] (:instructions result))))))
           (finally (System/setProperty "user.dir" user-dir)))))))
+
+(defn- parent-lock
+  "A cj claim reason naming this test process's parent, live with its real
+  start instant, stale with started."
+  ([] (parent-lock nil))
+  ([started]
+   (let [parent (.get (.parent (java.lang.ProcessHandle/current)))
+         started (or started (some-> (.orElse (.startInstant (.info parent)) nil) str))]
+     (str "cj pid=" (.pid parent) (when started (str " started=" started)) " what=other session"))))
+
+(deftest work-issue-runs-in-a-claimed-checkout
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply clajent.git/git %1 "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                      "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
+            main (ns-resolve 'cj.recipes.work-issue '-main)
+            turns (atom [])
+            run (fn [opts]
+                  (with-redefs [config/user-file (constantly (io/file dir "no-user" "cj.edn"))
+                                clajent.gh/issue-view fake-issue-view
+                                clajent.core/run!
+                                (fn [request & _]
+                                  (let [cwd (:cwd request)]
+                                    (swap! turns conj {:cwd cwd :claim (:owner (worktree/find repo {:path cwd}))})
+                                    (spit (str cwd "/a.txt") "changed")
+                                    {:status :completed :text "done"}))]
+                    (in-dir repo #(main (merge {:issue 7 :provider :claude :no-gate true} opts)))))
+            wt (fn [b] (str dir "/repo.worktrees/" b))]
+        (testing "by default the turn runs in a new claimed worktree, leaving the main checkout as it is"
+          (write! repo "local.txt" "uncommitted")
+          (let [result (run {})
+                {:keys [cwd claim]} (peek @turns)]
+            (is (= :completed (:status result)))
+            (is (= (wt "issue-7-fix-7") cwd (:worktree result)))
+            (is (= {:pid (.pid (java.lang.ProcessHandle/current)) :what "work-issue 7" :live? true}
+                   (select-keys claim [:pid :what :live?])))
+            (is (false? (:claimed? (worktree/find repo {:path cwd}))) "the claim is released after the turn")
+            (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))
+            (is (= "a" (slurp (str repo "/a.txt"))))
+            (is (.exists (io/file repo "local.txt")))
+            (is (not (.exists (io/file cwd "local.txt"))) "uncommitted changes are not carried over")
+            (is (= [{:path "a.txt" :added 1 :deleted 1}] (:diff-stat result)))))
+        (testing "an existing branch is refused without --existing"
+          (reset! turns [])
+          (is (= :already-exists (:kind (error-data #(run {})))))
+          (is (empty? @turns)))
+        (io/delete-file (io/file repo "local.txt"))
+        (testing "--worktree runs in a prepared worktree and keeps its kickoff commit"
+          (worktree/create! repo {:branch "issue-7-prepared"})
+          (g (wt "issue-7-prepared") "commit" "-q" "--allow-empty" "-m" "chore: start work on #7")
+          (let [kickoff (clajent.git/resolve-commit repo "refs/heads/issue-7-prepared")
+                result (run {:worktree "../repo.worktrees/issue-7-prepared"})]
+            (is (= (wt "issue-7-prepared") (:cwd (peek @turns)) (:worktree result)))
+            (is (= {:branch "issue-7-prepared" :base kickoff} (select-keys result [:branch :base])))
+            (is (= kickoff (clajent.git/resolve-commit (wt "issue-7-prepared") "HEAD")))
+            (is (= "chore: start work on #7" (:subject (first (clajent.git/log (wt "issue-7-prepared") {:n 1})))))))
+        (testing "--worktree refuses a dirty worktree, another branch, or a path that is no worktree"
+          (reset! turns [])
+          (is (= :dirty-worktree (:kind (error-data #(run {:worktree (wt "issue-7-prepared")})))))
+          (g (wt "issue-7-prepared") "checkout" "--" "a.txt")
+          (is (= :wrong-branch (:kind (error-data #(run {:worktree (wt "issue-7-prepared") :branch "other"})))))
+          (is (= :worktree-not-found (:kind (error-data #(run {:worktree dir})))))
+          (is (empty? @turns))
+          (is (false? (:claimed? (worktree/find repo {:path (wt "issue-7-prepared")})))))
+        (testing "--branch NAME --existing creates a worktree for a branch that has none"
+          (clajent.git/git repo "branch" "issue-7-loose")
+          (let [result (run {:branch "issue-7-loose" :existing true})]
+            (is (= (wt "issue-7-loose") (:worktree result)))
+            (is (= "issue-7-loose" (str/trim (clajent.git/git (wt "issue-7-loose") "branch" "--show-current")))))
+          (is (= :not-found (:kind (error-data #(run {:branch "issue-7-missing" :existing true}))))))
+        (testing "a worktree a live process claimed stops the recipe before any turn, naming the owner"
+          (reset! turns [])
+          (g (wt "issue-7-prepared") "checkout" "--" "a.txt")
+          (clajent.git/git repo "worktree" "lock" "--reason" (parent-lock) (wt "issue-7-prepared"))
+          (let [data (error-data #(run {:worktree (wt "issue-7-prepared")}))]
+            (is (= :worktree-claimed (:kind data)))
+            (is (= "other session" (get-in data [:owner :what])))
+            (is (true? (get-in data [:owner :live?]))))
+          (is (empty? @turns)))
+        (testing "a stale claim from a dead owner is taken over"
+          (clajent.git/git repo "worktree" "unlock" (wt "issue-7-prepared"))
+          (clajent.git/git repo "worktree" "lock" "--reason" (parent-lock "2000-01-01T00:00:00Z") (wt "issue-7-prepared"))
+          (is (= :completed (:status (run {:worktree (wt "issue-7-prepared")}))))
+          (is (= "work-issue 7" (:what (:claim (peek @turns)))))
+          (is (nil? (:owner (worktree/find repo {:path (wt "issue-7-prepared")})))))
+        (testing "--here switches the current checkout, which must be clean, and claims it"
+          (write! repo "dirty.txt" "x")
+          (is (= :dirty-worktree (:kind (error-data #(run {:here true :branch "here-7"})))))
+          (io/delete-file (io/file repo "dirty.txt"))
+          (let [result (run {:here true :branch "here-7"})]
+            (is (= repo (:worktree result) (:cwd (peek @turns))))
+            (is (= "work-issue 7" (:what (:claim (peek @turns)))))
+            (is (= "here-7" (str/trim (clajent.git/git repo "branch" "--show-current"))))
+            (is (false? (:claimed? (worktree/find repo {:path repo}))))))
+        (testing "flags that name no single checkout"
+          (doseq [opts [{:here true :worktree "x"} {:here true :existing true :branch "b"}
+                        {:worktree "x" :existing true :branch "b"} {:existing true}]]
+            (is (= :invalid-input (:kind (error-data #(run opts)))) (pr-str opts))))))))
 
 (deftest work-issues-runs-concurrently-in-worktrees
   (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))

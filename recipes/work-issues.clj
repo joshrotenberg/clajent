@@ -8,10 +8,12 @@
      given twice, or any worktree path or branch already exists. Nothing is
      created until every issue passes these checks.
   3. Creates one worktree per issue under --dir (default
-     ../REPO.worktrees, next to the checkout), at DIR/BRANCH on a new branch
-     issue-NUMBER-title-slug from the current HEAD.
+     ../REPO.worktrees, next to the main checkout), at DIR/BRANCH on a new
+     branch issue-NUMBER-title-slug from the current HEAD.
   4. Runs the work-issue turn in each worktree, --concurrency at a time
-     (default 2), through clajent.task/map!. Each turn has the same isolation,
+     (default 2), through clajent.task/map!. Each turn claims its worktree
+     (clajent.worktree/claim!) while it runs; one a live process has claimed
+     fails with :kind :worktree-claimed. Each turn has the same isolation,
      instructions, Stop gate and comments handling as work-issue (see cj doc
      work-issue): hermetic unless --ambient, with the worktree's own
      instruction files; :recipes work-issues {:user-settings true} in the
@@ -48,13 +50,20 @@
   it is closed, or when a local branch issue-NUMBER-... has commits since it
   was created (per its reflog) and is merged into HEAD. Each later wave starts
   from the HEAD it is run on, so merge a wave before running the next. In the
-  next wave not done, the issues without a local issue-NUMBER-... branch run.
-  An issue with an unmerged branch, such as one whose turn failed or is still
-  in review, does not run again and keeps the wave from being done; it is
-  listed under :plan :waiting with a warning. Delete its worktree and branch
-  to run it again. The result adds:
+  next wave not done, the issues without a local issue-NUMBER-... branch run,
+  and so do prepared issues (see cj doc prepare-issue): a branch with an open
+  draft pull request (gh pr list --head), at least one commit, and no file
+  changed relative to HEAD, whose worktree, if it has one, is clean and not
+  claimed. A prepared issue runs on its branch in its worktree (created at
+  DIR/BRANCH when there is none), keeps the kickoff commit, and diffs against
+  the branch's HEAD, which its result reports as :base; it has :prepared?
+  true. Any other issue with an unmerged branch, such as one whose turn
+  failed or is still in review, does not run again and keeps the wave from
+  being done; it is listed under :plan :waiting with a warning. Delete its
+  worktree and branch to run it again. The result adds:
 
      :plan {:file \"/abs/plan.edn\" :wave 1 :waves 3  ; :wave counts from 0
+            :prepared [17]   ; only when the wave has prepared issues
             :waiting [18]}   ; only when an issue has an unmerged branch
      :calibration {:issues [{:issue 17 :predicted [...] :changed [...]
                              :hits [...] :missed [...] :unused [...]}]
@@ -88,39 +97,44 @@
             [cj.recipes.work-issue :as work-issue]
             [clajent.cli.config :as config]
             [clajent.cli.turn :as turn]
+            [clajent.gh :as gh]
             [clajent.git :as git]
             [clajent.run :as run]
             [clajent.task :as task]
+            [clajent.worktree :as worktree]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
-(defn default-dir
-  "REPO.worktrees next to the checkout's top level."
-  [top]
-  (let [f (io/file top)]
-    (.getPath (io/file (.getParentFile f) (str (.getName f) ".worktrees")))))
-
 (defn plan
   "One {:issue :view :branch :worktree} per issue, or throw :invalid-input /
-  :already-exists before anything is created."
-  [cwd dir views]
-  (let [issues (map first views)
-        repeated (keys (filter #(< 1 (val %)) (frequencies issues)))]
-    (when (seq repeated)
-      (throw (ex-info "Issue given more than once" {:kind :invalid-input :issues (vec (sort repeated))})))
-    (let [items (mapv (fn [[issue view]]
-                        (let [branch (work-issue/default-branch issue view)]
-                          {:issue issue :view view :branch branch
-                           :worktree (.getPath (io/file dir branch))}))
-                      views)
-          taken (vec (concat (for [{:keys [worktree]} items :when (.exists (io/file worktree))] {:worktree worktree})
-                             (for [{:keys [branch]} items
-                                   :when (not (str/blank? (git/git cwd "branch" "--list" branch)))]
-                               {:branch branch})))]
-      (when (seq taken)
-        (throw (ex-info "Worktree path or branch already exists" {:kind :already-exists :existing taken})))
-      items)))
+  :already-exists before anything is created. prepared maps an issue to the
+  existing branch it runs on (see prepared-branch); its item has :prepared?
+  true, and :existing? true when a worktree already has the branch."
+  ([cwd dir views] (plan cwd dir views {}))
+  ([cwd dir views prepared]
+   (let [issues (map first views)
+         repeated (keys (filter #(< 1 (val %)) (frequencies issues)))]
+     (when (seq repeated)
+       (throw (ex-info "Issue given more than once" {:kind :invalid-input :issues (vec (sort repeated))})))
+     (let [items (mapv (fn [[issue view]]
+                         (if-let [branch (prepared issue)]
+                           (let [existing (worktree/find cwd {:branch branch})]
+                             {:issue issue :view view :branch branch :prepared? true :existing? (some? existing)
+                              :worktree (or (:path existing) (.getPath (io/file dir branch)))})
+                           (let [branch (work-issue/default-branch issue view)]
+                             {:issue issue :view view :branch branch
+                              :worktree (.getPath (io/file dir branch))})))
+                       views)
+           taken (vec (concat (for [{:keys [worktree existing?]} items
+                                    :when (and (not existing?) (.exists (io/file worktree)))]
+                                {:worktree worktree})
+                              (for [{:keys [branch prepared?]} items
+                                    :when (and (not prepared?) (not (str/blank? (git/git cwd "branch" "--list" branch))))]
+                                {:branch branch})))]
+       (when (seq taken)
+         (throw (ex-info "Worktree path or branch already exists" {:kind :already-exists :existing taken})))
+       items))))
 
 (def max-concurrency "task/map!'s limit." 256)
 
@@ -134,13 +148,17 @@
                (map #(str "git branch -D " (shell-quote (:branch %))) items))))
 
 (defn add-worktrees!
-  "Create each item's worktree on its new branch from base. On a failure, throw
-  with the cleanup commands for the worktrees already created."
+  "Create each item's worktree on its new branch from base, or for a prepared
+  item on its existing branch unless a worktree has it already. On a failure,
+  throw with the cleanup commands for the worktrees already created."
   [cwd base items]
   (let [created (atom [])]
-    (doseq [{:keys [branch worktree] :as item} items]
+    (doseq [{:keys [branch worktree prepared? existing?] :as item} items
+            :when (not existing?)]
       (try
-        (git/git cwd "worktree" "add" "-q" "-b" branch worktree base)
+        (if prepared?
+          (git/git cwd "worktree" "add" "-q" worktree branch)
+          (git/git cwd "worktree" "add" "-q" "-b" branch worktree base))
         (swap! created conj item)
         (catch Exception e
           (throw (ex-info (str "Could not create the worktree for issue " (:issue item) ": " (ex-message e))
@@ -169,14 +187,18 @@
 (defn total-cost [results]
   (reduce + 0 (keep :cost-usd results)))
 
-(defn- work-one [opts ctx {:keys [issue view branch worktree]}]
-  (let [where {:issue issue :worktree worktree :branch branch}]
+(defn- work-one [cwd opts ctx {:keys [issue view branch worktree prepared?]}]
+  (let [where (cond-> {:issue issue :worktree worktree :branch branch} prepared? (assoc :prepared? true))]
     (try
       (if (turn/exhausted? (:budget opts))
         (assoc where :status :failed :error (turn/budget-error (:budget opts)))
-        (merge where
-               (task/run! ctx {:key [:issue issue] :input where}
-                          (fn [_] (work-issue/work! worktree view (assoc opts :issue issue :branch branch))))))
+        (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
+          (fn [_]
+            ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
+            (let [opts (cond-> opts prepared? (assoc :base (git/resolve-commit worktree "HEAD")))]
+              (merge where
+                     (task/run! ctx {:key [:issue issue] :input where}
+                                (fn [_] (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))))))
       (catch Throwable e
         (let [error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
                       (ex-data e) (assoc :data (ex-data e)))]
@@ -184,10 +206,10 @@
 
 (defn run-all!
   "Run every planned item in its worktree, concurrency at a time; results in
-  input order."
-  [items concurrency opts]
+  input order. cwd is the checkout the recipe runs from."
+  [cwd items concurrency opts]
   (let [record (run/run! {:name "work-issues" :input (mapv :issue items)}
-                         (fn [ctx] (task/map! ctx {:concurrency concurrency} (partial work-one opts) items)))]
+                         (fn [ctx] (task/map! ctx {:concurrency concurrency} (partial work-one cwd opts) items)))]
     (when-not (= :completed (:status record))
       (throw (ex-info "work-issues run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
     (:value record)))
@@ -210,18 +232,59 @@
 
 (defn next-wave
   "The first of waves with an issue whose (status issue) is not :done:
-  {:wave index :issues [the :todo issues] :waiting [the :started issues]}, or
-  nil when every wave is done. status is not called past that wave."
+  {:wave index :issues [the :todo and :prepared issues] :waiting [the :started
+  issues]}, with :prepared [the :prepared issues] when there are any, or nil
+  when every wave is done. status is not called past that wave."
   [waves status]
   (reduce (fn [_ [i wave]]
             (let [statuses (mapv status wave)
-                  of (fn [s] (vec (for [[n st] (map vector wave statuses) :when (= s st)] n)))]
+                  of (fn [s] (vec (for [[n st] (map vector wave statuses) :when (s st)] n)))]
               (when (some #(not= :done %) statuses)
-                (reduced {:wave i :issues (of :todo) :waiting (of :started)}))))
+                (reduced (cond-> {:wave i :issues (of #{:todo :prepared}) :waiting (of #{:started})}
+                           (seq (of #{:prepared})) (assoc :prepared (of #{:prepared})))))))
           nil
           (map-indexed vector waves)))
 
 (defn- lines [s] (vec (remove str/blank? (map str/trim (str/split-lines s)))))
+
+(defn- issue-branches [cwd issue]
+  (lines (git/git cwd "branch" "--list" "--format=%(refname:short)" (str "issue-" issue "-*"))))
+
+(defn- kickoff-only?
+  "True when branch has commits of its own but changes no file relative to its
+  merge base with HEAD, as a branch holding only prepare-issue's empty kickoff
+  commit does."
+  [cwd branch]
+  (try
+    (let [ref (str "refs/heads/" branch)
+          base (str/trim (git/git cwd "merge-base" "HEAD" ref))
+          tree #(str/trim (git/git cwd "rev-parse" (str % "^{tree}")))]
+      (and (not= base (git/resolve-commit cwd ref)) (= (tree base) (tree ref))))
+    (catch clojure.lang.ExceptionInfo _ false)))
+
+(defn open-drafts
+  "A function from branch to the open draft pull requests with that head
+  branch (gh pr list --head), each asked of gh once."
+  [cwd repo]
+  (memoize (fn [branch]
+             (filterv #(get % "isDraft")
+                      (gh/pr-list (cond-> {:cwd cwd :head branch :state "open" :fields ["number" "url" "isDraft"]}
+                                    repo (assoc :repo repo)))))))
+
+(defn prepared?
+  "Whether branch is a prepared target: kickoff commits only (see
+  kickoff-only?), its worktree, if any, clean and not claimed, and an open
+  draft pull request in (drafts branch), which is asked last."
+  [cwd drafts branch]
+  (let [entry (worktree/find cwd {:branch branch})]
+    (boolean (and (not (:dirty? entry)) (not (:claimed? entry))
+                  (kickoff-only? cwd branch)
+                  (seq (drafts branch))))))
+
+(defn prepared-branch
+  "The local issue-NUMBER-... branch of issue that is a prepared target, or nil."
+  [cwd drafts issue]
+  (first (filter #(prepared? cwd drafts %) (issue-branches cwd issue))))
 
 (defn- merged-work?
   "True when branch has moved since it was created (the oldest entry of its
@@ -235,12 +298,14 @@
 
 (defn issue-status
   "An issue's state for --plan: :done when a local issue-NUMBER-... branch is
-  merged work or the issue is closed (state from view), :started when such a
+  merged work or the issue is closed (state from view), :prepared when such a
+  branch is a prepared target (prepared? with drafts), :started when such a
   branch exists otherwise, :todo when none does."
-  [cwd view issue]
-  (let [branches (lines (git/git cwd "branch" "--list" "--format=%(refname:short)" (str "issue-" issue "-*")))]
+  [cwd view drafts issue]
+  (let [branches (issue-branches cwd issue)]
     (cond (some #(merged-work? cwd %) branches) :done
           (= "CLOSED" (get (view issue) "state")) :done
+          (some #(prepared? cwd drafts %) branches) :prepared
           (seq branches) :started
           :else :todo)))
 
@@ -288,22 +353,24 @@
       (throw (ex-info "Give issue numbers or --plan FILE, not both" {:kind :invalid-input :argument :issue})))
     (turn/check-clean! cwd)
     (let [view (memoize #(work-issue/issue-view % cwd repo))
+          drafts (open-drafts cwd repo)
           {plan-data :data :as saved} (when plan-file (read-plan cwd plan-file))
           plans (:plans plan-data)
-          wave (when saved (next-wave (:waves plan-data) (partial issue-status cwd view)))
+          wave (when saved (next-wave (:waves plan-data) (partial issue-status cwd view drafts)))
           plan-report (when saved (cond-> {:file (:file saved) :wave (:wave wave) :waves (count (:waves plan-data))}
+                                    (seq (:prepared wave)) (assoc :prepared (:prepared wave))
                                     (seq (:waiting wave)) (assoc :waiting (:waiting wave))))
           issues (if saved (:issues wave) issues)]
       (if (and saved (empty? issues))
         {:plan plan-report :issues [] :warnings (vec (waiting-warnings wave))}
-        (let [top (str/trim (git/git cwd "rev-parse" "--show-toplevel"))
-              dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
-                                         (io/file (default-dir top))))
-              items (plan cwd dir (mapv (fn [n] [n (view n)]) issues))
+        (let [dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
+                                         (io/file (worktree/default-root cwd))))
+              prepared (into {} (for [n (:prepared wave)] [n (prepared-branch cwd drafts n)]))
+              items (plan cwd dir (mapv (fn [n] [n (view n)]) issues) prepared)
               base (str/trim (git/git cwd "rev-parse" "HEAD"))]
           (add-worktrees! cwd base items)
           (let [results (try
-                          (run-all! items concurrency
+                          (run-all! cwd items concurrency
                                     {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
                                      :user-settings (config/user-settings? "work-issues" user-settings)
                                      :ambient ambient

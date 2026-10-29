@@ -65,6 +65,7 @@ have to run outside it.
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased and `cwd` bound to the directory `cj` was run from |
 | `cj nrepl [--port N] [--jvm]` | Serve nREPL on 127.0.0.1 in the foreground, with the same aliases and `cwd` in `cj.user`; writes `.nrepl-port` and prints the port as EDN |
 | `cj recall list\|show\|transcript\|search\|current` | Past Claude and Codex sessions for this project (`--all` for every project) as EDN, with `:complete?` and `:diagnostic-counts` |
+| `cj worktree list\|new\|path\|rm\|prune` | The repository's git worktrees as EDN: `list` with claims, dirty state and pull requests; `new NAME [--base REF]` under `../REPO.worktrees`; `path NAME` prints the path alone, for `cd "$(cj worktree path NAME)"`; `rm NAME [--force] [--delete-branch]`; `prune --merged [--dry-run]` removes clean, unclaimed worktrees and branches whose pull requests merged, squash merges included |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and `~/.claude/CLAUDE.md` named as house rules for hermetic turns; never overwrites |
 | `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, and the source roots |
@@ -93,17 +94,27 @@ A recipe signals failure through `:status` or `:ok?` in the map it returns.
 `cj: recipe reported ...` on stderr. Other results, including nil and non-map
 values, exit 0. A thrown exception also exits 1 and prints its message.
 
+Recipes that write do not switch the checkout they run from (unless
+`work-issue --here` asks for it): `work-issue`, `work-issues` and
+`address-review` run in a worktree of their branch, making one when none has
+it, and claim it while the turn runs (`git worktree lock` with the cj process's
+pid and start time). A recipe whose worktree a live process has claimed stops with
+`:kind :worktree-claimed` and names the owner; a claim left by a process that
+has exited is taken over. Start work by hand with `cj worktree new NAME` and
+clean up with `cj worktree prune --merged`.
+
 Built-ins:
 
 - skills: `cj` (commands, layers, conventions), `run` (writing recipes),
   `examples` (example recipes for common patterns)
-- `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip TEXT]` runs one `work-issue`-style turn on the PR's checked-out branch that fixes or declines each finding of a saved `review-pr` result and reports `:addressed` per finding; commits, pushes and posts nothing
+- `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip TEXT]` runs one `work-issue`-style turn in the worktree of the PR's branch (made from the local or remote branch when there is none) that fixes or declines each finding of a saved `review-pr` result and reports `:addressed` per finding; commits, pushes and posts nothing
 - `ask` (recipe): `cj run ask QUESTION... [--dir DIR]` runs one read-only turn in a directory and prints the answer with sources (path, line, quote) and a confidence as EDN; changes nothing. It is the short template to `cj copy` for a first recipe
 - `plan-issue` (recipe): `cj run plan-issue NUMBER [--markdown]` runs one read-only turn over an issue and the code it touches and prints an implementation plan (summary, files, steps, tests, risks, open questions) as EDN, or as a pull request body with `--markdown`; changes nothing
 - `plan-issues` (recipe): `cj run plan-issues NUMBER... [--label NAME] [--concurrency N]` plans issues using the `:fast` tier (`--tier` overrides), reports per-plan and total costs, and orders work into concurrent waves. Shared-file edges list `:files`, `:merge-friendly` and `:conflicting`; only conflicting paths separate waves. Configure `:recipes {plan-issues {:merge-friendly [...]}}` in user or project `cj.edn` (project vectors replace user vectors; default `["CHANGELOG.md"]`). Literals match exactly or by path suffix; Java NIO globs match repository-relative paths (`*` within a directory, `**` across directories). `cj run plan-issues --from PLAN.edn [--concurrency N]` recomputes waves without new turns or GitHub calls, retaining historical costs and saved dependency, semantic and open-PR information. Legacy results warn about missing overlap information. Prints `{:waves :edges :plans ...}` as EDN; changes nothing
+- `prepare-issue` (recipe): `cj run prepare-issue NUMBER [--plan FILE]` makes a worktree and branch with an empty kickoff commit, pushes it, and opens a draft pull request whose body is the issue's plan, from a saved `plan-issues` or `plan-issue` result or a new planning turn; runs no implementation turn
 - `review-pr` (recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
-- `work-issue` (recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
-- `work-issues` (recipe): `cj run work-issues NUMBER... [--concurrency N]` runs the `work-issue` turn for each issue concurrently, each in a new git worktree and branch under `../REPO.worktrees`; reports each issue's result, the summed cost and paths changed by more than one issue; commits, pushes and removes nothing. `--plan FILE`, a saved `plan-issues` result, runs the plan's next wave not yet done, adds each issue's plan as `:pr-body` and reports how well the predicted files matched the changed ones under `:calibration`
+- `work-issue` (recipe): `cj run work-issue NUMBER` runs one implementation turn on a new branch in a new worktree under `../REPO.worktrees`, leaving the current checkout on its branch; `--worktree PATH` or `--branch NAME --existing` runs on a prepared branch, keeping its kickoff commit, and `--here` switches the current checkout instead; commits nothing
+- `work-issues` (recipe): `cj run work-issues NUMBER... [--concurrency N]` runs the `work-issue` turn for each issue concurrently, each in a new git worktree and branch under `../REPO.worktrees`; reports each issue's result, the summed cost and paths changed by more than one issue; commits, pushes and removes nothing. `--plan FILE`, a saved `plan-issues` result, runs the plan's next wave not yet done, including issues `prepare-issue` prepared, on their branches, adds each issue's plan as `:pr-body` and reports how well the predicted files matched the changed ones under `:calibration`
 
 Shared library code goes in two source roots that `cj run`, `cj eval`,
 `cj doc` and `cj nrepl` add to the classpath when they exist: `~/.config/cj/src` holds `user.*`
@@ -353,7 +364,17 @@ nil to pass or plain problem data to reject.
 
 Git calls take an absolute directory; GitHub calls take `:cwd` and use `gh`'s
 existing authentication. GitHub JSON keeps string keys; check summaries use
-keywords. See [AGENT-TOOLS.md](docs/AGENT-TOOLS.md).
+keywords. `clajent.worktree` creates, lists, claims and removes git worktrees,
+so that each agent that writes has its own checkout:
+
+```clojure
+(require '[clajent.worktree :as worktree])
+(worktree/with-worktree "/absolute/project" {:branch "fix-17" :what "my job"}
+  (fn [{:keys [path]}] (git/status path)))
+(worktree/list "/absolute/project")
+```
+
+See [AGENT-TOOLS.md](docs/AGENT-TOOLS.md).
 
 ### Tasks and scheduling
 

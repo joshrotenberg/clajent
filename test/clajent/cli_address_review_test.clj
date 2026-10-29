@@ -8,6 +8,7 @@
             [clajent.gh]
             [clajent.git]
             [clajent.python-fixtures :as python]
+            [clajent.worktree :as worktree]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
@@ -98,9 +99,10 @@
         (write! repo ".gitignore" double-files)
         (g "add" ".gitignore")
         (g "commit" "-q" "-m" "ignore")
-        (testing "the wrong branch is refused before any turn"
-          (is (= :wrong-branch (:kind (error-data #(run {})))))
-          (is (not-any? #(= :request (first %)) @seen)))
+        (testing "a head branch that no worktree, local branch or remote has is refused before any turn"
+          (is (= :worktree-not-found (:kind (error-data #(run {})))))
+          (is (not-any? #(= :request (first %)) @seen))
+          (is (= "main" (str/trim (g "branch" "--show-current")))))
         (g "switch" "-q" "-c" "issue-1-fix")
         (testing "a HEAD that is not the PR's head commit is refused before any turn"
           (reset! seen [])
@@ -116,11 +118,11 @@
           (is (= :empty-diff (:kind (error-data #(run {})))))
           (is (not-any? #(= :request (first %)) @seen))
           (reset! diff-out "diff --git a/a.txt b/a.txt\n"))
-        (testing "a dirty worktree is refused before reading the PR"
+        (testing "a dirty worktree is refused before the diff or any turn"
           (reset! seen [])
           (write! repo "dirty.txt" "x")
           (is (= :dirty-worktree (:kind (error-data #(run {})))))
-          (is (empty? @seen))
+          (is (= [:view] (mapv first @seen)))
           (io/delete-file (io/file repo "dirty.txt")))
         (testing "a blank --skip is refused rather than skipping every finding"
           (is (= :invalid-input (:kind (error-data #(run {:skip [""]})))))
@@ -251,9 +253,12 @@
             (testing "fetch failure propagates without polling"
               (is (some? (error-data #(run [view]))))
               (is (= [:view] (mapv first @events))))
-            (testing "wrong branch does not fetch"
-              (is (= :wrong-branch (:kind (error-data #(run [(assoc view "headRefName" "other")])))))
-              (is (= [:view] (mapv first @events))))
+            (testing "a head branch with no worktree is fetched to make one; a failed fetch stops before any turn"
+              (is (= :command-failed (:kind (error-data #(run [(assoc view "headRefName" "other")])))))
+              (is (= [:view] (mapv first @events)))
+              (is (= [["fetch" "--no-tags" "--" "upstream" "+refs/heads/other:refs/remotes/upstream/other"]] @fetches))
+              (is (= "issue-1-fix" (str/trim (g "branch" "--show-current"))))
+              (is (not (.exists (io/file dir "repo.worktrees" "other")))))
             (g "remote" "set-url" "upstream" remote))
           (testing "unrelated --repo, unknown identity and a different host reject before fetching"
             (doseq [unrelated [(assoc view "headRepository" {"nameWithOwner" "other/repo"})
@@ -307,3 +312,82 @@
             (is (= sha (clajent.git/resolve-commit repo "refs/remotes/upstream/issue-1-fix")))
             (is (= :stale-branch (:kind (error-data #(run [view current])))))
             (is (= [:view] (mapv first @events)))))))))
+
+(deftest address-review-runs-in-the-worktree-of-the-pr-branch
+  (load-file (str (skills/source-root) "/recipes/address-review.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply clajent.git/git %1 "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                      "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
+            review (str (write! dir "review.edn" (pr-str saved-review)))
+            main (ns-resolve 'cj.recipes.address-review '-main)
+            real-git clajent.git/git
+            turns (atom [])
+            fetches (atom [])
+            wt #(str dir "/repo.worktrees/" %)
+            view-of (fn [branch sha] {"number" 42 "title" "Fix it" "headRefName" branch "headRefOid" sha
+                                      "baseRefName" "main" "body" "Body." "url" "https://github.com/o/r/pull/42"
+                                      "headRepository" {"nameWithOwner" "o/r"}})
+            run (fn [view]
+                  (with-redefs-fn
+                    {#'clajent.git/git (fn [cwd & args]
+                                         (cond (= ["remote" "get-url" "origin"] (vec args)) "https://github.com/o/r.git"
+                                               :else (do (when (= "fetch" (first args)) (swap! fetches conj (vec args)))
+                                                         (apply real-git cwd args))))
+                     #'skills/config-dir (constantly (io/file dir "no-user"))
+                     #'clajent.cli.turn/check-provider! (constantly nil)
+                     #'clajent.cli.config/fallback (constantly nil)
+                     #'clajent.gh/pr-view (fn [_ _] view)
+                     #'clajent.gh/run (fn [_ _] {:out "diff --git a/a.txt b/a.txt\n"})
+                     #'clajent.cli.turn/run-turn!
+                     (fn [cwd _ _]
+                       (swap! turns conj {:cwd cwd :claim (:owner (worktree/find repo {:path cwd}))})
+                       {:status :completed :data {"addressed" []}})}
+                    #(in-dir repo (fn [] (main {:pr 42 :review review :findings "high" :provider :codex :no-gate true})))))]
+        (testing "the turn runs in the worktree that has the PR's branch, claimed, and the main checkout stays put"
+          (worktree/create! repo {:branch "issue-1-fix"})
+          (let [sha (clajent.git/resolve-commit (wt "issue-1-fix") "HEAD")
+                result (run (view-of "issue-1-fix" sha))]
+            (is (= :completed (:status result)))
+            (is (= (wt "issue-1-fix") (:worktree result) (:cwd (peek @turns))))
+            (is (= "address-review 42" (:what (:claim (peek @turns)))))
+            (is (false? (:claimed? (worktree/find repo {:path (wt "issue-1-fix")}))))
+            (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))
+            (is (empty? @fetches))))
+        (testing "a worktree a live process claimed stops the recipe before any turn"
+          (reset! turns [])
+          (let [parent (.get (.parent (java.lang.ProcessHandle/current)))
+                started (some-> (.orElse (.startInstant (.info parent)) nil) str)]
+            (clajent.git/git repo "worktree" "lock" "--reason"
+                             (str "cj pid=" (.pid parent) (when started (str " started=" started)) " what=work-issue 1")
+                             (wt "issue-1-fix")))
+          (let [data (error-data #(run (view-of "issue-1-fix" (clajent.git/resolve-commit (wt "issue-1-fix") "HEAD"))))]
+            (is (= :worktree-claimed (:kind data)))
+            (is (= "work-issue 1" (get-in data [:owner :what]))))
+          (is (empty? @turns))
+          (clajent.git/git repo "worktree" "unlock" (wt "issue-1-fix")))
+        (testing "a local branch no worktree has gets a worktree"
+          (clajent.git/git repo "branch" "issue-3-fix")
+          (let [result (run (view-of "issue-3-fix" (clajent.git/resolve-commit repo "refs/heads/issue-3-fix")))]
+            (is (= (wt "issue-3-fix") (:worktree result)))
+            (is (empty? @fetches))))
+        (testing "a branch only the head repository's remote has is fetched into a new tracking worktree"
+          (let [remote (str dir "/remote.git")]
+            (clajent.git/git dir "init" "-q" "--bare" remote)
+            (clajent.git/git repo "remote" "add" "origin" remote)
+            (g repo "switch" "-q" "-c" "issue-2-fix")
+            (g repo "commit" "-q" "--allow-empty" "-m" "fix 2")
+            (clajent.git/git repo "push" "-q" "origin" "issue-2-fix")
+            (let [sha (clajent.git/resolve-commit repo "HEAD")]
+              (clajent.git/git repo "switch" "-q" "main")
+              (clajent.git/git repo "branch" "-q" "-D" "issue-2-fix")
+              (clajent.git/git repo "update-ref" "-d" "refs/remotes/origin/issue-2-fix")
+              (let [result (run (view-of "issue-2-fix" sha))]
+                (is (= :completed (:status result)))
+                (is (= (wt "issue-2-fix") (:worktree result)))
+                (is (= [["fetch" "--no-tags" "--" "origin" "+refs/heads/issue-2-fix:refs/remotes/origin/issue-2-fix"]] @fetches))
+                (is (= sha (clajent.git/resolve-commit (wt "issue-2-fix") "HEAD")))
+                (is (= "origin/issue-2-fix"
+                       (str/trim (clajent.git/git repo "rev-parse" "--abbrev-ref" "issue-2-fix@{upstream}"))))
+                (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))))))))))

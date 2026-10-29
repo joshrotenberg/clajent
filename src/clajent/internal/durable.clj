@@ -2,7 +2,8 @@
   "Append-only step journals for runs that outlive their host process.
   Completed steps are memoized by task path; nothing else is replayed."
   (:refer-clojure :exclude [run!])
-  (:require [clajent.internal.runner :as runner]
+  (:require [clajent.internal.liveness :refer [alive? started-at]]
+            [clajent.internal.runner :as runner]
             [clajent.internal.toolkit :as t]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -180,20 +181,6 @@
 
 (defn- fold [records]
   (reduce apply-record {:attempts 0 :steps {} :gates {}} records))
-
-(defn- started-at
-  "The start instant of a process as text, or nil when the OS does not report it."
-  [^ProcessHandle handle]
-  (some-> (.orElse (.startInstant (.info handle)) nil) str))
-
-(defn- alive?
-  "True when pid is a live process that started at started (when recorded), so
-  a reused PID does not read as the owner."
-  [pid started]
-  (let [^ProcessHandle handle (.orElse (ProcessHandle/of pid) nil)]
-    (boolean (and handle (.isAlive handle)
-                  (or (nil? started) (nil? (started-at handle))
-                      (= started (started-at handle)))))))
 
 (defn- live-owner? [file state]
   (let [{:keys [pid pid-started]} (:owner state)]

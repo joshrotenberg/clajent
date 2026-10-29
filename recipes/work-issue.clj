@@ -1,14 +1,33 @@
 (ns cj.recipes.work-issue
-  "Work one GitHub issue with one provider turn on a new local branch; print the changes as EDN. Does not commit, push or open a PR.
+  "Work one GitHub issue with one provider turn on a new branch in its own git worktree; print the changes as EDN. Does not commit, push or open a PR.
 
-  Run from a clean checkout of the repository. The recipe:
+  Run from a checkout of the repository. The recipe:
 
   1. Reads the issue and its comments with gh. Comments follow the body in the
      prompt, oldest first, keeping the newest 50,000 characters of comments. A
      newest comment over that alone keeps its end and is marked as cut.
-  2. Creates and switches to a branch (default issue-NUMBER-title-slug) from the
-     current HEAD. It refuses to start on a dirty worktree.
-  3. Runs one turn in the checkout with the provider and model of the recipe's
+  2. Creates a worktree at ../REPO.worktrees/BRANCH, beside the main checkout
+     (see cj worktree), on a new branch (default issue-NUMBER-title-slug) from
+     the current HEAD, so the checkout it runs from stays on its branch.
+     Uncommitted changes there are not carried over. It refuses when the
+     branch or the worktree path already exists.
+
+     --worktree PATH runs in an existing worktree of the repository instead,
+     on its branch (which --branch, when given, must name). --branch NAME
+     --existing runs on the existing branch NAME, in its worktree, or in a new
+     one at the default path when no worktree has it. Either refuses a dirty
+     worktree or a detached HEAD, keeps the commits already on the branch,
+     such as the kickoff commit of cj run prepare-issue, and diffs against the
+     worktree's HEAD when the turn starts.
+
+     --here creates and switches to the branch in the current checkout
+     instead, and refuses to start when that checkout is dirty.
+
+     The recipe claims the checkout it runs in for the turn
+     (clajent.worktree/claim!) and releases it afterwards. One that a live
+     process has claimed stops it with :kind :worktree-claimed, naming the
+     owner, before any turn. The worktree is kept.
+  3. Runs one turn in the worktree with the provider and model of the recipe's
      tier (:default unless configured; see cj config). The turn may edit files
      and run commands. Claude gets acceptEdits with Bash allowed, so it can run
      builds and tests without prompts, and runs with background tasks disabled
@@ -59,6 +78,8 @@
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"
+      :worktree \"/abs/repo.worktrees/issue-17-...\"  ; where the turn ran
+      :base \"<sha>\"                  ; HEAD when the turn started
       :comments {:count 2 :truncated? false}
       :status :completed             ; provider status, not acceptance
       :provider :codex :tier :default  ; the tier that finally ran
@@ -82,11 +103,15 @@
   they appear in :diff-stat; their content is not staged.
 
   Review the diff and run the checks yourself before committing. Everything is
-  left uncommitted on the branch so you decide what to keep."
+  left uncommitted in the worktree so you decide what to keep; cj worktree
+  prune --merged removes it once its pull request is merged."
   {:cj/args [{:name :issue :type :int :positional true :required true :doc "Issue number"}
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :branch :type :string :doc "Branch name (default issue-NUMBER-title-slug)"}
+             {:name :worktree :type :string :doc "Run in this existing worktree, on its branch"}
+             {:name :existing :type :boolean :doc "With --branch, run on that existing branch in its worktree"}
+             {:name :here :type :boolean :doc "Create and switch to the branch in the current checkout"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
@@ -95,6 +120,9 @@
    :cj/tier :default
    :cj/examples ["cj run work-issue 17"
                  "cj run work-issue 17 --provider codex --branch fix-17"
+                 "cj run work-issue 17 --worktree ../repo.worktrees/issue-17-fix-it"
+                 "cj run work-issue 17 --branch issue-17-fix-it --existing"
+                 "cj run work-issue 17 --here"
                  "cj run work-issue 17 --no-gate"
                  "cj run work-issue 17 --user-settings"
                  "cj run work-issue 17 --ambient"
@@ -103,6 +131,8 @@
             [clajent.cli.turn :as turn]
             [clajent.gh :as gh]
             [clajent.git :as git]
+            [clajent.worktree :as worktree]
+            [clojure.java.io :as io]
             [clojure.string :as str]))
 
 (defn slug
@@ -192,23 +222,78 @@
           :comments (select-keys (comments-section (get view "comments")) [:count :truncated?])}
          (dissoc (turn/run-turn! cwd {:prompt (prompt view (turn/check-recipe? cwd))} opts) :data)))
 
-(defn -main [{:keys [issue repo provider branch model tier no-gate user-settings ambient budget-usd]}]
+(defn- invalid! [message argument]
+  (throw (ex-info message {:kind :invalid-input :argument argument})))
+
+(defn check-target-args!
+  "Refuse combinations of --here, --worktree, --existing and --branch that name
+  no single checkout."
+  [{:keys [here existing branch] path :worktree}]
+  (when (and here (or path existing)) (invalid! "--here cannot be combined with --worktree or --existing" :here))
+  (when (and path existing) (invalid! "Give --worktree PATH or --branch NAME --existing, not both" :existing))
+  (when (and existing (not branch)) (invalid! "--existing needs --branch NAME" :existing)))
+
+(defn- absolute [cwd path]
+  (let [f (io/file path)] (.getCanonicalPath (if (.isAbsolute f) f (io/file cwd path)))))
+
+(defn in-checkout!
+  "Claim the checkout the issue's turn runs in, call (f checkout branch base)
+  there before releasing the claim, and return f's value. args are -main's
+  :here, :worktree, :existing and :branch (see the ns docstring); base is the
+  checkout's HEAD before the turn."
+  [cwd issue view {:keys [here existing branch] path :worktree} f]
+  (let [what (str "work-issue " issue)]
+    (cond
+      here
+      (let [top (str/trim (git/git cwd "rev-parse" "--show-toplevel"))
+            branch (or branch (default-branch issue view))]
+        (worktree/with-worktree cwd {:path top :what what}
+          (fn [_]
+            (let [base (git/resolve-commit top "HEAD")]
+              (git/git top "switch" "-c" branch)
+              (f top branch base)))))
+
+      (or path existing)
+      (do (when (and existing (not (worktree/branch-exists? cwd branch)))
+            (throw (ex-info (str "Branch " branch " does not exist") {:kind :not-found :branch branch
+                                                                       :hint "cj run prepare-issue NUMBER"})))
+          (worktree/with-worktree cwd (if path {:path (absolute cwd path) :what what} {:branch branch :what what})
+            (fn [{checkout :path on :branch :as entry}]
+              (when (:detached? entry)
+                (throw (ex-info (str "Worktree " checkout " has a detached HEAD") {:kind :invalid-input :worktree checkout})))
+              (when (and branch (not= branch on))
+                (throw (ex-info (str "Worktree " checkout " is on " (pr-str on) ", not " (pr-str branch))
+                                {:kind :wrong-branch :worktree checkout :branch on :expected branch})))
+              (turn/check-clean! checkout)
+              (f checkout on (git/resolve-commit checkout "HEAD")))))
+
+      :else
+      (let [branch (or branch (default-branch issue view))]
+        (when (worktree/branch-exists? cwd branch)
+          (throw (ex-info (str "Branch " branch " already exists") {:kind :already-exists :branch branch
+                                                                     :hint "--existing runs on it"})))
+        (worktree/with-worktree cwd {:branch branch :base (git/resolve-commit cwd "HEAD") :what what}
+          (fn [{checkout :path}] (f checkout branch (git/resolve-commit checkout "HEAD"))))))))
+
+(defn -main [{:keys [issue repo provider model tier no-gate user-settings ambient budget-usd here] :as args}]
+  (check-target-args! args)
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         fallback (config/fallback tier {:provider provider :model model})
         budget (turn/budget (config/budget-usd "work-issue" tier budget-usd))]
     (turn/check-provider! (:provider fragment))
     (some-> fallback :fragment :provider turn/check-provider!)
-    (turn/check-clean! cwd)
-    (let [view (issue-view issue cwd repo)
-          branch (or branch (default-branch issue view))
-          base (str/trim (git/git cwd "rev-parse" "HEAD"))]
-      (git/git cwd "switch" "-c" branch)
-      (let [result (cond-> (work! cwd view {:issue issue :branch branch :base base :fragment fragment :tier tier
-                                            :fallback fallback
-                                            :no-gate no-gate
-                                            :user-settings (config/user-settings? "work-issue" user-settings)
-                                            :ambient ambient
-                                            :budget budget})
-                     (:warning fallback) (assoc :warnings [(:warning fallback)]))]
-        (turn/with-budget result budget (map :provider (:attempts result)))))))
+    (when here (turn/check-clean! cwd))
+    (let [view (issue-view issue cwd repo)]
+      (in-checkout! cwd issue view args
+                    (fn [checkout branch base]
+                      (let [result (cond-> (assoc (work! checkout view {:issue issue :branch branch :base base
+                                                                        :fragment fragment :tier tier
+                                                                        :fallback fallback
+                                                                        :no-gate no-gate
+                                                                        :user-settings (config/user-settings? "work-issue" user-settings)
+                                                                        :ambient ambient
+                                                                        :budget budget})
+                                                  :worktree checkout)
+                                     (:warning fallback) (assoc :warnings [(:warning fallback)]))]
+                        (turn/with-budget result budget (map :provider (:attempts result)))))))))
