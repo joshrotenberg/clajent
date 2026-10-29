@@ -366,6 +366,23 @@
           (is (= [[["pr" "create" "--draft" "--head" "issue-7-fix" "--title" "Fix it" "--body" "## Summary\n\nPlan.\n"
                     "--repo" "o/r"] wt]]
                  @calls)))
+        (testing ":files are written and added in the kickoff commit, ignored ones too"
+          (write! repo ".gitignore" ".cj/\n")
+          (g repo "add" ".gitignore")
+          (g repo "commit" "-q" "-m" "ignore .cj")
+          (let [result (with-redefs [clajent.gh/run (fn [_ _] {:exit 0 :out "https://github.com/o/r/pull/43\n"})]
+                         (worktree/prepare! repo {:branch "setup" :title "Set up" :body ""
+                                                  :files {".cj/cj.edn" "{}\n" "a.txt" "replaced"}}))
+                wt (:path result)]
+            (is (= #{".cj/cj.edn" "a.txt"} (set (str/split-lines (git/git wt "diff" "--name-only" (:base result) "HEAD"))))
+                "the commit holds them, replacing a.txt from the base")
+            (is (= "{}\n" (git/git wt "show" "HEAD:.cj/cj.edn")))
+            (is (= [] (:changes (git/status wt))))))
+        (testing ":files must name paths inside the repository, checked before anything is made"
+          (doseq [files [{"/abs" "x"} {"../out" "x"} {"a/../../out" "x"} {"" "x"} {"ok" 1}]]
+            (is (= :invalid-input (:kind (error-data #(worktree/prepare! repo {:branch "bad" :title "T" :body "" :files files}))))
+                (pr-str files)))
+          (is (not (worktree/branch-exists? repo "bad"))))
         (testing "a failure after the worktree exists says what was made"
           (let [data (with-redefs [clajent.gh/run (fn [_ _] (throw (ex-info "gh failed" {:kind :command-failed})))]
                        (error-data #(worktree/prepare! repo {:branch "issue-8-fix" :title "T" :body ""})))]

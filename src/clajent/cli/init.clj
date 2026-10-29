@@ -3,6 +3,7 @@
   plugin/ directory to a managed data directory, then registers and installs it
   through each host's own plugin CLI. Starts no model work and changes no auth."
   (:require [clajent.cli.config :as config]
+            [clajent.cli.project :as project]
             [clajent.cli.recall :as recall]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
@@ -291,13 +292,16 @@
 
 (defn doctor
   "Report prerequisites, provider sign-in, installation state, config layers,
-  the zstd cj recall uses, source roots and their warnings as EDN."
+  the zstd cj recall uses, the repository's check recipe (:project, in a Git
+  work tree), source roots and their warnings as EDN."
   [cwd]
   (let [dir (data-dir)
         tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
         auth (auth-report tools cwd)
-        src (src/report cwd)]
+        src (src/report cwd)
+        project (project/doctor cwd)]
     (merge
+     (when project {:project project})
      {:bb-version (System/getProperty "babashka.version")
       :source-root (some-> (skills/source-root) str)
       :tools tools

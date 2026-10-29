@@ -395,25 +395,36 @@
 (defn prepare!
   "Start work on a new branch with its draft pull request open before any
   implementation: create a worktree for :branch from :base (create!, default
-  HEAD, at :path or the default path), make an empty kickoff commit with
-  :message (default \"chore: start BRANCH\"), push the branch to :remote
-  (default origin) with its upstream set, and open a draft pull request with
-  gh pr create, titled :title with body :body, against :pr-base (default the
+  HEAD, at :path or the default path), make a kickoff commit with :message
+  (default \"chore: start BRANCH\"), push the branch to :remote (default
+  origin) with its upstream set, and open a draft pull request with gh pr
+  create, titled :title with body :body, against :pr-base (default the
   repository's default branch), in :repo (OWNER/REPO) when given. :gh holds
-  clajent.gh/run's :binary and :env.
+  clajent.gh/run's :binary and :env. The kickoff commit is empty unless
+  :files, a map of repository-relative path to text, names files to write
+  and add (git add -f) before it; they replace any the base has.
 
   Returns {:path :branch :base :kickoff :remote :pr {:number :url}}. A failure
   after the worktree exists rethrows with :created, what had been done
   ({:path :branch :kickoff :pushed?}), so the caller can clean up."
-  [cwd {:keys [branch base path message remote title body pr-base repo gh]
+  [cwd {:keys [branch base path message remote title body pr-base repo gh files]
         :or {remote "origin"}}]
   (tools/text! title :title)
   (when-not (string? body) (tools/invalid! "body must be a string" {:argument :body}))
   (tools/operand! remote :remote)
+  (doseq [[rel text] files]
+    (when-not (and (string? rel) (not (str/blank? rel)) (not (.isAbsolute (io/file rel)))
+                   (not-any? #{".."} (str/split rel #"/")) (string? text))
+      (tools/invalid! "files must map relative paths inside the repository to text" {:argument :files :path rel})))
   (let [base-sha (git/resolve-commit cwd (or base "HEAD"))
         {wt :path} (create! cwd {:branch branch :base base-sha :path path})
         done (atom {:path wt :branch branch :pushed? false})]
     (try
+      (doseq [[rel text] files]
+        (let [f (io/file wt rel)]
+          (io/make-parents f)
+          (spit f text :encoding "UTF-8")))
+      (when (seq files) (apply git/git wt "add" "-f" "--" (keys files)))
       (git/git wt "commit" "-q" "--allow-empty" "-m" (or message (str "chore: start " branch)))
       (swap! done assoc :kickoff (git/resolve-commit wt "HEAD"))
       (git/git wt "push" "-q" "-u" remote (str "refs/heads/" branch ":refs/heads/" branch))

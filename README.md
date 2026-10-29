@@ -68,7 +68,8 @@ have to run outside it.
 | `cj worktree list\|new\|path\|rm\|prune` | The repository's git worktrees as EDN: `list` with claims, dirty state and pull requests; `new NAME [--base REF]` under `../REPO.worktrees`; `path NAME` prints the path alone, for `cd "$(cj worktree path NAME)"`; `rm NAME [--force] [--delete-branch]`; `prune --merged [--dry-run]` removes clean, unclaimed worktrees whose pull requests merged, squash merges included, with their branches, but not the one it runs from |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and `~/.claude/CLAUDE.md` named as house rules for hermetic turns; never overwrites |
-| `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, and the source roots |
+| `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, the source roots, and whether the repository has a check recipe |
+| `cj project init [--dry-run] [--dir DIR]` | Write the `.cj/recipes/check.clj`, `.cj/cj.edn` and `AGENTS.md` a repository lacks, on a new branch in a worktree with a draft pull request, and run the check once; prints the plan as EDN first; never overwrites |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
@@ -78,6 +79,36 @@ another exit is `false`, with `:exit`, and adds a `:provider-not-signed-in`
 entry under `:warnings` with the command that signs in. A status command that
 cannot start or does not exit within 10 seconds is `:unknown`, with `:error`,
 and adds a `:provider-sign-in-unknown` warning.
+
+`cj project init` sets up a repository for cj. It prints its plan as EDN, then
+writes each of these that does not exist:
+
+- `.cj/recipes/check.clj`, a check recipe over `clajent.checks`. Its commands
+  are the `run:` steps of the `.github/workflows/*.yml` workflows that run on
+  `pull_request`, or on `push` without a `tags` filter. Steps that install,
+  configure or publish, use `${{ }}` expressions, have an `if:`, or use a shell
+  other than bash or sh are left out and listed under `:skipped-steps`. Without
+  such steps the commands come from the toolchain: Cargo (`fmt --check`,
+  `clippy -D warnings`, `build`, `test`), `bb.edn`'s `test` task and
+  `deps.edn`'s `:test` alias, `package.json`'s `lint` and `test` scripts,
+  `ruff` and `pytest` when `pyproject.toml` configures them, `go vet` and
+  `go test`, and, when none of those is found, a Makefile `check` or `test`
+  target. Em dash and commit message steps follow.
+- `.cj/cj.edn`, with `:stop {:recipe check :when :dirty}` for the Stop gate and
+  the README, CHANGELOG and test-list files it finds as `plan-issues`
+  `:merge-friendly` files.
+- `AGENTS.md`, with the layout, the check command and the conventions the
+  check enforces. Personal rules belong in house rules (`:context
+  :house-rules`), not in the repository.
+
+With `--dry-run` it stops after the plan. Otherwise it makes the branch
+`cj-project-init` from HEAD in a worktree under `../REPO.worktrees`, commits the
+files there, pushes the branch to `origin`, opens a draft pull request, runs
+`cj run check` in the worktree once, and prints the result as a second EDN
+value, with the check's `:ok?`, `:failed` and `:skipped` under `:check`. The
+checkout it runs from is not changed. `--dir DIR` names the repository when it
+is not the current directory. `cj doctor` reports `:project` in a repository and
+suggests `cj project init` when there is no `.cj/recipes/check.clj`.
 
 A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
 and `description`. A recipe is something to run: `recipes/NAME.clj`, one file

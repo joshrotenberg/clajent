@@ -11,6 +11,7 @@
             clajent.cli-config-test
             clajent.cli-src-test
             clajent.cli-project-test
+            clajent.cli-project-init-test
             clajent.checks-test
             clajent.cli-promote-test
             clajent.cli-recall-test
@@ -172,7 +173,7 @@
                                'clajent.cli-review-pr-test
                                'clajent.cli-address-review-test
                                'clajent.cli-prepare-issue-test
-                               'clajent.cli-worktree-test
+                               'clajent.cli-project-init-test 'clajent.cli-worktree-test
                                'clajent.worktree-test
                                'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.python-fixtures-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.recall-compressed-test 'clajent.history-test 'clajent.context-live-harness-test 'clajent.hermetic-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
     (shutdown-agents)

@@ -7,6 +7,7 @@
             [clajent.cli.hook :as hook]
             [clajent.cli.init :as init]
             [clajent.cli.nrepl :as nrepl]
+            [clajent.cli.project :as project]
             [clajent.cli.promote :as promote]
             [clajent.cli.recall :as recall]
             [clajent.cli.recipes :as recipes]
@@ -42,6 +43,10 @@ Usage:
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
   cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
   cj doctor                 check tools on PATH, provider sign-in, plugin state and config
+  cj project init [--dry-run] [--dir DIR]
+                            write the check recipe, .cj/cj.edn and AGENTS.md a
+                            repository lacks, on a new branch with a draft pull
+                            request; prints the plan as EDN first
   cj hook [--turn NAME]     handle one Claude Code or Codex hook event (JSON on stdin)
   cj init [--dry-run] [--host claude|codex] [--dir DIR] [--stop-timeout-s N]
 
@@ -235,6 +240,9 @@ Agents: start with `cj skills cj`.")
                    (out! (recall/command {:cwd (cwd) :env env :home (System/getProperty "user.home")
                                           :zstd (:binary (recall/zstd (config/read-file (config/user-file)) env))}
                                          args))))
+      "project" (if (some #{"--help" "-h"} args)
+                  (println project/usage)
+                  (out! (project/command (cwd) args out!)))
       "worktree" (cond
                    (some #{"--help" "-h"} args) (println worktree/usage)
                    ;; Plain text, for cd "$(cj worktree path NAME)".

@@ -180,8 +180,9 @@
   (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
                              init/sign-in-status (constantly {:signed-in? true})]
                  (init/doctor (System/getProperty "user.dir")))]
-    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :recall :src :warnings :auth}
+    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :recall :src :warnings :auth :project}
            (set (keys report))))
+    (is (true? (get-in report [:project :check-recipe?])) "this repository has .cj/recipes/check.clj")
     (is (contains? (:recall report) :zstd))
     (is (= #{:built-in :user :project} (set (keys (get-in report [:config :layers])))))
     (is (get-in report [:config :layers :built-in :exists?]))
