@@ -165,11 +165,12 @@
                             (when issue (str "Closes #" issue "."))]))
          "\n")))
 
-(defn plan!
-  "Run the planning turn for view, an issue read with comments, in cwd and
-  return the result map. fragment is the resolved tier; budget is nil or
-  (clajent.cli.turn/budget limit)."
-  [cwd view {:keys [issue fragment tier user-settings budget]}]
+(defn read-only-turn!
+  "Run one read-only turn in cwd with prompt and output-schema: the planning
+  turn's tools, sandbox, deny-writes hook and settings. fragment is the resolved
+  tier; budget is nil or (clajent.cli.turn/budget limit) and gets the turn's
+  cost. Returns {:provider :result :turn-hooks :options :instructions}."
+  [cwd prompt output-schema {:keys [fragment user-settings budget]}]
   (let [provider (:provider fragment)
         instructions (config/instruction-files provider cwd)
         options (merge (:provider-options fragment) (provider-options provider)
@@ -178,12 +179,20 @@
                        (turn/budget-options provider budget))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd cwd
-                                                :prompt (prompt view)
-                                                :output-schema schema
+                                                :prompt prompt
+                                                :output-schema output-schema
                                                 :timeout-ms 900000
                                                 :provider-options options})
                                         turn-handlers)]
     (turn/spend! budget result)
+    {:provider provider :result result :turn-hooks turn-hooks :options options :instructions instructions}))
+
+(defn plan!
+  "Run the planning turn for view, an issue read with comments, in cwd and
+  return the result map. fragment is the resolved tier; budget is nil or
+  (clajent.cli.turn/budget limit)."
+  [cwd view {:keys [issue tier user-settings budget] :as opts}]
+  (let [{:keys [provider result turn-hooks options instructions]} (read-only-turn! cwd (prompt view) schema opts)]
     (-> (cond-> {:issue issue :title (get view "title")
                  :comments (select-keys (work-issue/comments-section (get view "comments")) [:count :truncated?])
                  :status (:status result) :provider provider :tier tier

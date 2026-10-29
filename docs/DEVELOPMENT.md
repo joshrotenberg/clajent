@@ -65,7 +65,9 @@ A built-in recipe is `recipes/NAME.clj`. Declare its arguments in `:cj/args`
 and its usage in the ns docstring rather than parsing arguments by hand;
 `cj skills run` describes the format. Tests in `test/clajent/cli_NAME_test.clj`
 (for example `cli_review_pr_test.clj`; `work-issue` and `work-issues` share
-`cli_work_issue_test.clj`) check a built-in recipe's arguments and helpers
+`cli_work_issue_test.clj`, `work-issues --plan` has `work_issues_plan_test.clj`,
+and `plan-issue` and `plan-issues` have `plan_issue_test.clj` and
+`plan_issues_test.clj`) check a built-in recipe's arguments and helpers
 without running a provider. The other `cli_*_test.clj` files are grouped by
 area (dispatch, eval, init, config, source roots, promote, the project's own
 `.cj` recipes), and `test/clajent/cli_support.clj` holds the helpers
