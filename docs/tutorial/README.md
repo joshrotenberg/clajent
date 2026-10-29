@@ -14,6 +14,7 @@ bb repl                # and paste forms
 ```
 
 The JVM works too (`clojure -M:repl`), except where a chapter says otherwise.
+Chapter 9 starts its REPL with `bin/cj nrepl` instead.
 
 Most chapters run offline. Agent turns use the provider doubles the test suite
 uses, which print invented events shaped like the real CLIs' output and cost
@@ -37,6 +38,7 @@ Skip those if you only want to read along.
 | [06_sessions.clj](06_sessions.clj) | Several turns over one connection, interrupts, and Codex sessions |
 | [07_memory.clj](07_memory.clj) | History, recall of past sessions, and scoped context |
 | [08_recipes_and_hooks.clj](08_recipes_and_hooks.clj) | Writing a cj recipe, calling it from the REPL, and turn hooks as functions |
+| [09_persistent_repl.clj](09_persistent_repl.clj) | `cj nrepl`, recipes from the REPL, and a workflow gate answered in a later call |
 
 Each chapter builds on the ones before it, but each also starts with its own
 `require`, so you can open any chapter directly. Reference docs live one

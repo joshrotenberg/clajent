@@ -178,5 +178,5 @@
 ;; From a shell in a repository you are working on, `cj run review-pr 42` and
 ;; `cj run work-issue 17` each run one real turn and spend usage.
 
-;; That is the end of the tutorial. `cj skills cj` is the guide to the command
-;; line, and the reference docs one directory up cover each namespace in full.
+;; Next: chapter 9 keeps one process alive with `cj nrepl`, runs recipes from
+;; the REPL, and answers a workflow's gate in a later call.

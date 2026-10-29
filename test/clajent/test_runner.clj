@@ -6,6 +6,7 @@
             clajent.cli-recipes-test
             clajent.cli-dispatch-test
             clajent.cli-eval-test
+            clajent.cli-nrepl-test
             clajent.cli-init-test
             clajent.cli-config-test
             clajent.cli-src-test
@@ -156,6 +157,7 @@
                                'clajent.cli-recipes-test
                                'clajent.cli-dispatch-test
                                'clajent.cli-eval-test
+                               'clajent.cli-nrepl-test
                                'clajent.cli-init-test
                                'clajent.cli-config-test
                                'clajent.cli-src-test
