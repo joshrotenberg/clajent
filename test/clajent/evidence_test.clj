@@ -166,6 +166,16 @@
       (is (= kind (get-in result [:error :kind])) message)
       (is (= 1 (get-in result [:error :provider-exit-code]))))))
 
+(deftest codex-failed-turn-keeps-an-earlier-structured-classification
+  (let [capacity {"type" "error" "message" (json/write-str {"error" {"code" "rate_limit_exceeded"}})}
+        plain {"type" "turn.failed" "error" {"message" "stream ended"}}]
+    (testing "a classified error event before a plain turn.failed"
+      (is (= :capacity (get-in (project :codex [codex-init capacity plain] {:exit-code 1}) [:error :kind]))))
+    (testing "an unclassified error event leaves :provider"
+      (is (= :provider (get-in (project :codex [codex-init {"type" "error" "message" "Reconnecting... 1/5"} plain]
+                                        {:exit-code 1})
+                               [:error :kind]))))))
+
 (deftest nonzero-exit-cannot-complete
   (doseq [[provider events context] [[:claude [claude-success] {}]
                                      [:codex [codex-success] {:last-message "final"}]]]

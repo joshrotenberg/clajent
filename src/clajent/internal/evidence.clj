@@ -319,6 +319,16 @@
         (when (capacity-statuses (get document "status")) :capacity)
         :provider)))
 
+(defn- classified-error-event
+  "The last Codex error event as an error map when its structured fields classify
+  it more specifically than :provider (capacity, invalid schema), else nil. Used
+  when a turn fails but its own failure carries no such classification."
+  [evidence]
+  (when-let [e (:native-error evidence)]
+    (let [kind (codex-error-kind e)]
+      (when-not (= :provider kind)
+        {:kind kind :message (provider-error-message e "Codex reported an error")}))))
+
 (defn- terminal-error [provider evidence request last-message]
   (let [terminal (:terminal evidence)]
     (or (:protocol-error evidence)
@@ -344,8 +354,9 @@
           :codex
           (cond
             (= "turn.failed" (get terminal "type"))
-            {:kind (codex-error-kind terminal)
-             :message (provider-error-message terminal "Codex turn failed")}
+            (let [kind (codex-error-kind terminal)]
+              (or (when (= :provider kind) (classified-error-event evidence))
+                  {:kind kind :message (provider-error-message terminal "Codex turn failed")}))
             ;; Codex reports stream retries ("Reconnecting... 1/5") as top-level
             ;; error events. A completed turn with a final message outranks the
             ;; ones that came before it; an error after the turn still fails.
@@ -433,9 +444,12 @@
                           (fork-session-error provider evidence request))
         base-error (terminal-error provider evidence request last-message)
         error (or (when (and (integer? exit-code) (not (zero? exit-code)))
-                    (assoc (if (provider-kinds (:kind base-error))
-                             base-error
-                             {:kind :provider :message "Provider exited unsuccessfully"})
+                    (assoc (cond (provider-kinds (:kind base-error)) base-error
+                                 ;; The turn completed but the process failed: keep a
+                                 ;; structured classification an earlier error event had.
+                                 (and (= :codex provider) (nil? base-error)) (or (classified-error-event evidence)
+                                                                                 {:kind :provider :message "Provider exited unsuccessfully"})
+                                 :else {:kind :provider :message "Provider exited unsuccessfully"})
                            :provider-exit-code exit-code))
                   base-error
                   (when-not (integer? exit-code)
