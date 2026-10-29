@@ -428,6 +428,10 @@
         concurrency (concurrency! (or concurrency (:concurrency saved) 2))
         issues (:issues saved)
         legacy? (not (contains? saved :open-prs))
+        relaxed? (some #(and (= :files (:kind %))
+                             (blocking? %)
+                             (not (blocking? (classify % friendly?))))
+                       (:edges saved))
         edges (into (computed-edges issues
                                     {:files (into {} (for [[n r] (:plans saved)]
                                                        [n (get-in r [:plan "files"])]))
@@ -441,6 +445,8 @@
     (assoc saved :concurrency concurrency :merge-friendly (vec entries)
            :edges edges :waves (waves issues edges concurrency)
            :warnings (vec (distinct (concat (:warnings saved)
+                                            (when relaxed?
+                                              ["Replay relaxed blocking file edges: those pairs were excluded from semantic analysis; missing semantic conflicts cannot be recovered without new planning."])
                                             (when legacy?
                                               ["Legacy result: omitted open-PR overlaps and semantic conflicts cannot be recovered without new planning."])))))))
 

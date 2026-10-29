@@ -293,6 +293,34 @@
         (write! dir "plan.edn" (pr-str (assoc saved :open-prs [{:pr 9 :head "other" :files ["other.clj"]}])))
         (is (= [[139] [131] [111] [137]] (:waves (run {})))))))))
 
+(deftest replay-warns-about-relaxed-semantic-coverage
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [edge {:issues [1 2] :kind :files :files ["README.md"]
+                  :merge-friendly [] :conflicting ["README.md"]}
+            saved {:issues [1 2] :concurrency 2
+                   :plans {1 {:plan {"files" ["README.md"]}}
+                           2 {:plan {"files" ["README.md"]}}}
+                   :edges [edge] :open-prs []
+                   :semantic {:status :completed} :warnings []}
+            replay #((var-of 'replay) dir {:from "plan.edn" :entries %
+                                          :friendly? ((var-of 'merge-friendly-fn) %)})]
+        (write! dir "plan.edn" (pr-str saved))
+        (testing "unchanged blocking edges need no new warning"
+          (is (= [] (:warnings (replay [])))))
+        (let [result (replay ["README.md"])]
+          (is (= [[1 2]] (:waves result)))
+          (is (= (:semantic saved) (:semantic result)))
+          (is (= 1 (count (:warnings result))))
+          (is (str/includes? (first (:warnings result)) "excluded from semantic analysis"))
+          (testing "repeated replay preserves the coverage warning"
+            (write! dir "plan.edn" (pr-str result))
+            (is (= result (replay ["README.md"]))))
+          (testing "previously friendly edges do not introduce a warning"
+            (write! dir "plan.edn" (pr-str (assoc result :warnings [])))
+            (is (= [] (:warnings (replay ["README.md"]))))))))))
+
 (deftest batch-tier-dispatch
   (load!)
   (let [entry {:name "plan-issues" :path (str (skills/source-root) "/recipes/plan-issues.clj")}
