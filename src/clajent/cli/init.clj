@@ -51,15 +51,22 @@
   The plugin is installed once per user, so this is one value for every project."
   600)
 
+(defn- hooks-file [dir] (io/file dir "cj" "hooks" "hooks.json"))
+
 (defn- set-stop-timeout!
-  "Rewrite the copied hooks.json so its Stop hooks use timeout-s."
+  "Rewrite the copied hooks.json so its Stop hooks use timeout-s. Writes only when
+  the timeout differs from the copy's."
   [dir timeout-s]
-  (let [f (io/file dir "cj" "hooks" "hooks.json")]
+  (let [f (hooks-file dir)]
     (when (.isFile f)
       (let [hooks (data.json/read-str (slurp f))
-            set-timeout (fn [groups] (mapv (fn [g] (update g "hooks" (fn [hs] (mapv #(assoc % "timeout" timeout-s) hs)))) groups))]
-        (when (get-in hooks ["hooks" "Stop"])
-          (spit f (str (data.json/write-str (update-in hooks ["hooks" "Stop"] set-timeout) :escape-slash false) "\n")))))))
+            set-timeout (fn [groups] (mapv (fn [g] (update g "hooks" (fn [hs] (mapv #(assoc % "timeout" timeout-s) hs)))) groups))
+            updated (when (get-in hooks ["hooks" "Stop"]) (update-in hooks ["hooks" "Stop"] set-timeout))]
+        (when (and updated (not= updated hooks))
+          (spit f (str (data.json/write-str updated :escape-slash false) "\n")))))))
+
+(defn- file-bytes [^java.io.File f]
+  (when (.isFile f) (vec (java.nio.file.Files/readAllBytes (.toPath f)))))
 
 (defn- delete-tree!
   "Delete f and, for a real directory, its contents. Symlinks are removed, not followed."
@@ -118,7 +125,9 @@
   "Install or refresh the plugin. Options: :dir (managed directory), :hosts (set of
   :claude/:codex; default those on PATH), :binaries ({host path}), :dry-run?,
   :stop-timeout-s (default default-stop-timeout-s).
-  Returns an EDN report; host failures are reported per host, not thrown."
+  Returns an EDN report; host failures are reported per host, not thrown.
+  :hooks-changed? is true when the installed hooks.json differs from the one
+  before, which makes Codex ask to approve the hooks again."
   [{:keys [dir hosts binaries dry-run? stop-timeout-s]}]
   (let [root (skills/source-root)
         source (some-> root (io/file "plugin"))
@@ -140,12 +149,18 @@
           report {:dir (str dir) :source (str source) :files files :hosts (vec (sort hosts)) :dry-run? (boolean dry-run?)}]
       (if dry-run?
         report
-        (do
-          (delete-tree! dir)
-          (copy-tree! source dir)
-          (set-stop-timeout! dir (or stop-timeout-s default-stop-timeout-s))
-          (spit (io/file dir marker) (pr-str {:managed-by "cj" :source (str source)}))
-          (assoc report :results
+        (let [hooks-before (file-bytes (hooks-file dir))
+              _ (do (delete-tree! dir)
+                    (copy-tree! source dir)
+                    (set-stop-timeout! dir (or stop-timeout-s default-stop-timeout-s))
+                    (spit (io/file dir marker) (pr-str {:managed-by "cj" :source (str source)})))
+              hooks-changed? (not= hooks-before (file-bytes (hooks-file dir)))]
+          (assoc report
+                 :hooks-changed? hooks-changed?
+                 :hooks (if hooks-changed?
+                          "hooks.json changed; Codex asks you to approve the plugin's hooks again in /hooks."
+                          "hooks.json is unchanged; Codex keeps its approval.")
+                 :results
                  (into (sorted-map)
                        (for [h hosts]
                          [h (try {:status :ok :steps (mapv #(dissoc % :out :err) ((host-fns h) (binaries h) (str dir)))}

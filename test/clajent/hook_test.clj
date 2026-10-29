@@ -206,6 +206,74 @@
             (let [root (gate-project! dir "bad-args" {:recipe 'gate :args 42} "{:ok? false :failed [:x]}")]
               (is (str/includes? (:message (hook/stop-gate {:hook-event-name "Stop" :cwd root})) ":args must be a vector")))))))))
 
+(deftest stop-gate-skips-an-unchanged-tree
+  (with-directory
+    (fn [dir]
+      (with-user-config dir false
+        (fn []
+          (let [runs (str dir "/runs")
+                fail-flag (str dir "/fail")
+                ;; Counts runs outside the tree; fails while fail-flag exists.
+                body (str "(do (spit " (pr-str runs) " \"x\" :append true)"
+                          " (if (.exists (java.io.File. " (pr-str fail-flag) "))"
+                          " {:ok? false :failed [:x]} {:ok? true}))")
+                root (gate-project! dir "fingerprint" {:recipe 'gate} body)
+                count-runs #(count (slurp runs))
+                stop #(hook/stop-gate {:hook-event-name "Stop" :cwd root})]
+            (with-redefs [hook/plugin-data-dir (constantly (str dir "/data"))]
+              (testing "a pass records the tree and the next stop skips the recipe"
+                (is (nil? (stop)))
+                (is (nil? (stop)))
+                (is (= 1 (count-runs))))
+              (testing "a tracked change runs it"
+                (write! root ".cj/recipes/gate.clj" (str (slurp (io/file root ".cj/recipes/gate.clj")) "\n"))
+                (stop)
+                (stop)
+                (is (= 2 (count-runs))))
+              (testing "a new untracked file runs it, and so does a change to its contents"
+                (write! root "new.txt" "a")
+                (stop)
+                (write! root "new.txt" "b")
+                (stop)
+                (stop)
+                (is (= 4 (count-runs))))
+              (testing "ignored files do not count"
+                (write! root ".gitignore" "out/\n")
+                (stop)
+                (write! root "out/log" "x")
+                (stop)
+                (is (= 5 (count-runs))))
+              (testing "a failed run is never skipped and clears the last pass"
+                (spit fail-flag "")
+                (write! root "new.txt" "c")
+                (is (:block (stop)))
+                (is (:block (stop)))
+                (is (= 7 (count-runs)))
+                (io/delete-file fail-flag)
+                (is (nil? (stop)))
+                (is (nil? (stop)))
+                (is (= 8 (count-runs))))
+              (testing "the record is per project, in the plugin data directory"
+                (is (= 1 (count (.listFiles (io/file dir "data" "stop-gate")))))))
+            (testing "outside a plugin hook every stop runs the recipe"
+              (with-redefs [hook/plugin-data-dir (constantly nil)]
+                (stop)
+                (stop)
+                (is (= 10 (count-runs)))))))))))
+
+(deftest fingerprint-covers-head-diff-untracked-and-command
+  (with-directory
+    (fn [dir]
+      (let [root (gate-project! dir "fp" {:recipe 'gate} "nil")
+            fp #(:fingerprint (hook/fingerprint root %))
+            base (fp "cj run gate")]
+        (is (= base (fp "cj run gate")))
+        (is (not= base (fp "cj run gate --skip-jvm")) "the command is part of it")
+        (git! root "-c" "user.name=t" "-c" "user.email=t@t" "commit" "-q" "--allow-empty" "-m" "two")
+        (is (not= base (fp "cj run gate")) "HEAD is part of it")
+        (.mkdirs (io/file dir "plain"))
+        (is (nil? (hook/fingerprint (str dir "/plain") "x")) "nil outside a work tree")))))
+
 (deftest the-shim
   (with-directory
     (fn [dir]
@@ -230,7 +298,7 @@
   (let [hooks (json/read-str (slurp "plugin/cj/hooks/hooks.json"))
         command #(get-in hooks ["hooks" % 0 "hooks" 0 "command"])]
     (is (= #{"SessionStart" "SubagentStart" "Stop"} (set (keys (get hooks "hooks")))))
-    (is (= "startup|resume|clear|compact" (get-in hooks ["hooks" "SessionStart" 0 "matcher"])))
+    (is (= "startup|resume|clear|compact|fork" (get-in hooks ["hooks" "SessionStart" 0 "matcher"])))
     (is (every? #(str/includes? (command %) "/bin/cj-hook") ["SessionStart" "SubagentStart" "Stop"]))
     (is (= 600 (get-in hooks ["hooks" "Stop" 0 "hooks" 0 "timeout"])))
     (is (.canExecute (io/file "plugin/cj/bin/cj-hook")))
@@ -247,3 +315,67 @@
         (let [hooks (json/read-str (slurp (io/file data "cj/hooks/hooks.json")))]
           (is (= 120 (get-in hooks ["hooks" "Stop" 0 "hooks" 0 "timeout"])))
           (is (= 10 (get-in hooks ["hooks" "SessionStart" 0 "hooks" 0 "timeout"]))))))))
+
+(deftest init-writes-hooks-only-when-they-change
+  (with-directory
+    (fn [dir]
+      (let [data (str dir "/data")
+            hooks-file (io/file data "cj/hooks/hooks.json")
+            bytes-of #(vec (java.nio.file.Files/readAllBytes (.toPath hooks-file)))]
+        (testing "the default timeout leaves the copy byte-identical to the plugin's"
+          (is (:hooks-changed? (init/init! {:dir data :hosts #{}})) "a first install is a change")
+          (is (= (vec (java.nio.file.Files/readAllBytes (.toPath (io/file "plugin/cj/hooks/hooks.json"))))
+                 (bytes-of))))
+        (testing "re-running with the same timeout leaves hooks.json byte-identical"
+          (let [before (bytes-of)
+                report (init/init! {:dir data :hosts #{}})]
+            (is (false? (:hooks-changed? report)))
+            (is (str/includes? (:hooks report) "unchanged"))
+            (is (= before (bytes-of)))))
+        (testing "a new timeout changes it, says Codex will ask again, and then holds"
+          (let [report (init/init! {:dir data :hosts #{} :stop-timeout-s 120})]
+            (is (true? (:hooks-changed? report)))
+            (is (str/includes? (:hooks report) "/hooks")))
+          (let [before (bytes-of)]
+            (is (false? (:hooks-changed? (init/init! {:dir data :hosts #{} :stop-timeout-s 120}))))
+            (is (= before (bytes-of)))))))))
+
+(deftest fingerprint-edges
+  (with-directory
+    (fn [dir]
+      (testing "an unborn HEAD uses the staged and worktree diffs"
+        (let [root (str dir "/unborn")]
+          (write! root "a.txt" "1")
+          (git! root "init" "-q")
+          (git! root "add" "a.txt")
+          (let [staged (:fingerprint (hook/fingerprint root "c"))]
+            (is (string? staged))
+            (write! root "a.txt" "2")
+            (is (not= staged (:fingerprint (hook/fingerprint root "c")))))))
+      (testing "a staged-only change changes it"
+        (let [root (gate-project! dir "staged" {:recipe 'gate} "nil")
+              base (:fingerprint (hook/fingerprint root "c"))]
+          (write! root "s.txt" "x")
+          (git! root "add" "s.txt")
+          (is (not= base (:fingerprint (hook/fingerprint root "c"))))))
+      (testing "the recipe's source is part of it even outside the repository"
+        (let [root (gate-project! dir "outside" {:recipe 'gate} "nil")
+              recipe (write! dir "user-layer/gate.clj" "(ns u) (defn -main [] 1)")
+              base (:fingerprint (hook/fingerprint root "c" [recipe]))]
+          (spit recipe "(ns u) (defn -main [] 2)")
+          (is (not= base (:fingerprint (hook/fingerprint root "c" [recipe]))))))
+      (testing "two working directories in one repository get different records"
+        (let [root (gate-project! dir "mono" {:recipe 'gate} "nil")]
+          (.mkdirs (io/file root "sub"))
+          (is (not= (:key (hook/fingerprint root "c")) (:key (hook/fingerprint (str root "/sub") "c")))))))))
+
+(deftest stop-gate-runs-when-fingerprinting-fails
+  (with-directory
+    (fn [dir]
+      (with-user-config dir false
+        (fn []
+          (let [root (gate-project! dir "unreadable" {:recipe 'gate} "{:ok? false :failed [:x]}")]
+            (with-redefs [hook/plugin-data-dir (constantly (str dir "/data"))
+                          hook/fingerprint (fn [& _] (throw (ex-info "unreadable file" {})))]
+              (is (:block (hook/stop-gate {:hook-event-name "Stop" :cwd root}))
+                  "the gate still runs and blocks"))))))))

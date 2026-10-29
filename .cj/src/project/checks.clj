@@ -89,3 +89,12 @@
        (throw (ex-info "git grep failed" {:kind :command-failed :result r})))
      (let [matches (vec (remove str/blank? (str/split-lines (:out r))))]
        {:ok? (empty? matches) :patterns patterns :matches matches}))))
+
+(defn plugin-validate
+  "claude plugin validate plugin/cj --strict with the claude binary at path, or a
+  skipped result when path is nil. Returns command's map, or
+  {:ok? true :skipped? true :reason}."
+  [root claude]
+  (if claude
+    (command root [claude "plugin" "validate" "plugin/cj" "--strict"])
+    {:ok? true :skipped? true :reason "claude is not on PATH"}))
