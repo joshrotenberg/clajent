@@ -15,21 +15,27 @@
 
 (def ^:private source-extensions ["clj" "cljc" "bb"])
 
-;; Characters that may continue a symbol. A leading ' is the quote reader
-;; macro, so it does not count as part of the preceding symbol.
+;; Characters that may continue a symbol. A ' before a symbol is the quote
+;; reader macro (also in #'), so only the lookahead treats ' as part of one.
 (def ^:private constituent "A-Za-z0-9_.*+!?<>=\\$&%:#\\-")
 
 (defn- ns-pattern
   "Matches the namespace symbol `ns-name` as a whole symbol or as the namespace
   part of a qualified symbol."
   [ns-name]
-  (re-pattern (str "(?<![" constituent "'/])" (java.util.regex.Pattern/quote (str ns-name))
+  (re-pattern (str "(?<![" constituent "/])" (java.util.regex.Pattern/quote (str ns-name))
                    "(?![" constituent "'])")))
 
-(def ^:private layer-pattern
-  (re-pattern (str "(?<![" constituent "'/])(project|user)\\.[A-Za-z0-9_\\-]")))
+(defn- layer-pattern
+  "Matches a namespace under the given layer prefix, such as project.text, but
+  not a file name such as project.clj."
+  [layer]
+  (re-pattern (str "(?<![" constituent "/])" layer "\\.(?!(?:clj[cs]?|edn|bb)(?![" constituent "]))[A-Za-z0-9_\\-]")))
 
-(def ^:private dynamic-load #"\((require|requiring-resolve|resolve|ns-resolve|load|load-file|load-string)[\s)]")
+;; A run-time load whose argument is not a literal quoted symbol, string,
+;; vector or keyword, or whose arguments start on a later line.
+(def ^:private dynamic-load
+  #"\((?:require|requiring-resolve|resolve|ns-resolve|load|load-file|load-string)(?:\s*$|\s+(?!['\"\[:]))")
 
 (defn- ns-source
   "The file under root for a namespace symbol, or nil."
@@ -71,20 +77,24 @@
     (catch Exception _ nil)))
 
 (defn unrewritten
-  "What promotion could not rewrite in text: project.* namespaces its ns form
-  still requires (a prefix list such as [project a b]), and each line that
-  still names a project.* namespace or loads code at run time (require,
-  requiring-resolve and the like), which may name one in a way that cannot be
-  read statically."
-  [path text]
-  (let [still (layer-requires (ns-form-of-text text) "project")]
-    (vec (concat
-          (when (seq still) [{:path path :reason :ns-requires :requires still}])
-          (for [[i line] (map-indexed vector (str/split-lines text))
-                :let [reason (cond (some #(= "project" (second %)) (re-seq layer-pattern line)) :names-project
-                                   (re-find dynamic-load line) :dynamic-load)]
-                :when reason]
-            {:path path :line (inc i) :reason reason :text (str/trim line)})))))
+  "What promotion could not rewrite in text, for the layer prefixes in layers
+  (default [\"project\"]): layer namespaces its ns form still requires (a
+  prefix list such as [project a b]), each line that still names one
+  (:names-project, :names-user), and each line that loads code at run time
+  with a computed name (require, requiring-resolve and the like), which may
+  name one in a way that cannot be read statically. Names in comments and
+  strings are reported too."
+  ([path text] (unrewritten path text ["project"]))
+  ([path text layers]
+   (let [form (ns-form-of-text text)
+         still (vec (mapcat #(layer-requires form %) layers))]
+     (vec (concat
+           (when (seq still) [{:path path :reason :ns-requires :requires still}])
+           (for [[i line] (map-indexed vector (str/split-lines text))
+                 :let [reason (or (some #(when (re-find (layer-pattern %) line) (keyword (str "names-" %))) layers)
+                                  (when (re-find dynamic-load line) :dynamic-load))]
+                 :when reason]
+             {:path path :line (inc i) :reason reason :text (str/trim line)}))))))
 
 (defn checkout-root
   "The nearest directory at or above cwd that is a clajent checkout (holds
@@ -142,14 +152,15 @@
                  (throw (ex-info "Promoting to built-in needs a clajent checkout at or above the working directory"
                                  {:kind :not-a-checkout :cwd cwd})))
         recipe (io/file (:path entry))
+        to (io/file root "recipes" (.getName recipe))
         layer-libs (into (layer-requires (skills/ns-form recipe) "user")
                          (layer-requires (skills/ns-form recipe) "project"))]
     (when (seq layer-libs)
       (throw (ex-info "A built-in recipe cannot require user.* or project.* code; move it into the recipe or clajent first"
                       {:kind :requires-layer-code :path (:path entry) :requires layer-libs})))
     {:renames {}
-     :files [{:from (.getCanonicalPath recipe) :to (.getPath (io/file root "recipes" (.getName recipe)))
-              :content (slurp recipe) :unrewritten []}]
+     :files [{:from (.getCanonicalPath recipe) :to (.getPath to)
+              :content (slurp recipe) :unrewritten (unrewritten (.getPath to) (slurp recipe) ["project" "user"])}]
      :next [(str "Add a test for " (:name entry) " in test/clajent/cli_test.clj")]}))
 
 (defn plan
@@ -158,13 +169,13 @@
   active. Returns {:recipe :from :to :renames :files :unrewritten :remove
   :next}; each file is {:from :to :status} where :status is :new or :same
   (the target already holds the planned content). Throws :target-exists when a
-  target holds anything else."
+  target holds anything else or is not a file."
   [cwd recipe-name to]
   (let [[entry to] (source-entry cwd recipe-name to)
         {:keys [files] :as p} (if (= :user to) (to-user cwd entry) (to-built-in cwd entry))
         files (mapv #(let [target (io/file (:to %))]
                        (assoc % :status (cond (not (.exists target)) :new
-                                              (= (:content %) (slurp target)) :same
+                                              (and (.isFile target) (= (:content %) (slurp target))) :same
                                               :else :exists)))
                     files)
         existing (filterv #(= :exists (:status %)) files)]
@@ -182,7 +193,8 @@
 
 (defn promote!
   "Plan the promotion (see plan) and, unless dry-run?, write the :new files.
-  Returns the plan with :dry-run? or :written."
+  Returns the plan with :dry-run? or :written. Throws :write-failed, with the
+  :written paths, when a write fails partway."
   [cwd recipe-name {:keys [to dry-run?]}]
   (let [p (plan cwd recipe-name to)
         contents (::contents p)
@@ -190,10 +202,16 @@
     (if dry-run?
       (assoc p :dry-run? true)
       (let [new-files (filterv #(= :new (:status %)) (:files p))]
-        (doseq [{:keys [to]} new-files]
-          (io/make-parents to)
-          (spit to (contents to)))
-        (assoc p :written (mapv :to new-files))))))
+        (assoc p :written
+               (reduce (fn [written {:keys [to]}]
+                         (try
+                           (io/make-parents to)
+                           (spit to (contents to))
+                           (conj written to)
+                           (catch java.io.IOException e
+                             (throw (ex-info (str "Could not write " to ": " (ex-message e))
+                                             {:kind :write-failed :path to :written written} e)))))
+                       [] new-files))))))
 
 (defn parse-args
   "[NAME & options] to [name {:to :dry-run?}]."

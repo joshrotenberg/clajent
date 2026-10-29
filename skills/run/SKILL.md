@@ -120,7 +120,8 @@ to `recipes/` and refuses when it requires `user.*` or `project.*` code. It
 refuses when a target already exists with other content, never deletes the
 source, and prints the plan as EDN: `:files`, `:renames`, `:remove` (the
 command that deletes the lower copy) and `:unrewritten`, the lines it could not
-rewrite, such as a `requiring-resolve` of a computed name. `--dry-run` writes
+rewrite, such as a `requiring-resolve` of a computed name; for built-in this
+includes lines that name `user.*` or `project.*` code. `--dry-run` writes
 nothing; `--to user|built-in` picks the target layer.
 
 ## Library code
