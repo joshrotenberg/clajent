@@ -158,7 +158,7 @@
         found-skills (skills/winners (skills/all-entries :skills root))
         found-recipes (skills/winners (skills/all-entries :recipes root))]
     (is (= ["cj" "examples" "run"] (mapv :name found-skills)))
-    (is (= ["review-pr" "work-issue" "work-issues"] (mapv :name found-recipes)))
+    (is (= ["address-review" "review-pr" "work-issue" "work-issues"] (mapv :name found-recipes)))
     (is (every? :description (concat found-skills found-recipes)))))
 
 (deftest evaluates-forms-with-aliases
@@ -1059,3 +1059,158 @@
           (is (= {:kind :write-failed :path (.getPath (io/file user "src/user/w.clj"))
                   :written [(.getPath (io/file user "recipes/w.clj"))]}
                  (error-data #(promote/promote! work "w" {})))))))))
+
+(def ^:private saved-review
+  {:pr 42 :status :completed
+   :review {"verdict" "request-changes" "summary" "Two bugs."
+            "findings" [{"severity" "high" "file" "src/a.clj" "line" 10 "summary" "Off by one in the loop"}
+                        {"severity" "low" "file" "src/b.clj" "summary" "Rename x"}
+                        {"severity" "medium" "file" "src/c.clj" "line" 3 "summary" "Missing nil check"}
+                        {"severity" "medium" "file" "docs/naming.md" "summary" "Naming is unclear"}]}})
+
+(deftest address-review-selects-findings-and-builds-the-prompt
+  (load-file (str (skills/source-root) "/recipes/address-review.clj"))
+  (let [parse (ns-resolve 'cj.recipes.address-review 'parse-severities)
+        select (ns-resolve 'cj.recipes.address-review 'select-findings)
+        read-review (ns-resolve 'cj.recipes.address-review 'read-review)
+        prompt (ns-resolve 'cj.recipes.address-review 'prompt)
+        args #(recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" "address-review.clj")))) %)
+        findings (get-in saved-review [:review "findings"])]
+    (testing "severities"
+      (is (= "high,medium" (:findings (args ["42" "--review" "r.edn"]))))
+      (is (= ["high" "medium"] (parse "medium, high")))
+      (is (= ["high" "medium" "low"] (parse "low,high,medium")))
+      (is (= :invalid-input (:kind (error-data #(parse "high,critical")))))
+      (is (= :invalid-input (:kind (error-data #(parse ",")))))
+      (is (= :invalid-input (:kind (error-data #(args ["42"])))) "--review is required"))
+    (testing "filtering keeps review order and drops skipped text"
+      (is (= ["src/a.clj" "src/c.clj" "docs/naming.md"] (mapv #(get % "file") (select findings ["high" "medium"] nil))))
+      (is (= 4 (count (select findings ["high" "medium" "low"] nil))))
+      (is (= ["src/a.clj" "src/c.clj"] (mapv #(get % "file") (select findings ["high" "medium"] ["naming"]))))
+      (let [skip (:skip (args ["42" "--review" "r" "--skip" "nil" "--skip" "naming"]))]
+        (is (= ["nil" "naming"] skip))
+        (is (= ["src/a.clj"] (mapv #(get % "file") (select findings ["high" "medium"] skip))))))
+    (with-directory
+      (fn [dir]
+        (let [path (write! dir "review.edn" (pr-str saved-review))]
+          (testing "a saved review is read and checked against the PR"
+            (is (= saved-review (read-review (str path) 42)))
+            (is (= :invalid-input (:kind (error-data #(read-review (str path) 7)))))
+            (is (= :invalid-input (:kind (error-data #(read-review (str dir "/missing.edn") 42)))))
+            (write! dir "bad.edn" "{:pr 42 :text \"no structured output\"}")
+            (is (= :invalid-input (:kind (error-data #(read-review (str dir "/bad.edn") 42))))))
+          (testing "the prompt numbers the selected findings with file and line"
+            (let [p (prompt {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Closes #1."}
+                            (select (get-in (read-review (str path) 42) [:review "findings"]) ["high" "medium"] ["naming"])
+                            {:text "diff --git a/x b/x\n" :truncated? false})]
+              (is (str/includes? p "1. [high] src/a.clj:10: Off by one in the loop\n2. [medium] src/c.clj:3: Missing nil check\n\n"))
+              (is (not (str/includes? p "Rename x")))
+              (is (not (str/includes? p "Naming is unclear")))
+              (is (str/includes? p "run the project's checks"))
+              (is (str/includes? p "Do not commit, push"))
+              (is (str/includes? p "Branch: issue-1 -> main"))
+              (is (str/includes? p "Description:\nCloses #1."))
+              (is (str/ends-with? p "Diff:\ndiff --git a/x b/x\n")))))))))
+
+(deftest address-review-returns-structured-results-through-the-double
+  (load-file (str (skills/source-root) "/recipes/address-review.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                      "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
+            binary (.getCanonicalPath (io/file "test/fixtures/provider.py"))
+            review (str (write! dir "review.edn" (pr-str saved-review)))
+            main (ns-resolve 'cj.recipes.address-review '-main)
+            real clajent.core/run!
+            seen (atom [])
+            fixture (atom nil)
+            head-oid (atom nil)
+            diff-out (atom "diff --git a/a.txt b/a.txt\n")
+            view {"number" 42 "title" "Fix it" "headRefName" "issue-1-fix" "baseRefName" "main" "body" "Body."}
+            run (fn [opts]
+                  (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                                clajent.gh/pr-view (fn [n {:keys [fields]}]
+                                                     (swap! seen conj [:view fields])
+                                                     (assoc view "number" n
+                                                            "headRefOid" (or @head-oid (clojure.string/trim (g "rev-parse" "HEAD")))))
+                                clajent.gh/run (fn [args _] (swap! seen conj [:gh args]) {:out @diff-out})
+                                clajent.core/run! (fn [request & [execution-options]]
+                                                    (swap! seen conj [:request (select-keys request [:provider :output-schema :prompt])])
+                                                    (spit (str repo "/fixture.json") (json/write-str @fixture))
+                                                    (real request (assoc execution-options :binary binary)))]
+                    (in-dir repo #(main (merge {:pr 42 :review review :findings "high,medium" :provider :codex :no-gate true} opts)))))]
+        (.setExecutable (io/file binary) true)
+        (write! repo ".gitignore" double-files)
+        (g "add" ".gitignore")
+        (g "commit" "-q" "-m" "ignore")
+        (testing "the wrong branch is refused before any turn"
+          (is (= :wrong-branch (:kind (error-data #(run {})))))
+          (is (not-any? #(= :request (first %)) @seen)))
+        (g "switch" "-q" "-c" "issue-1-fix")
+        (testing "a HEAD that is not the PR's head commit is refused before any turn"
+          (reset! seen [])
+          (reset! head-oid "0000000000000000000000000000000000000000")
+          (is (= :stale-branch (:kind (error-data #(run {})))))
+          (is (some #(= :view (first %)) @seen))
+          (is (some #(= "headRefOid" %) (some #(when (= :view (first %)) (second %)) @seen)))
+          (is (not-any? #(= :request (first %)) @seen))
+          (reset! head-oid nil))
+        (testing "an empty PR diff is refused before any turn"
+          (reset! seen [])
+          (reset! diff-out "  \n")
+          (is (= :empty-diff (:kind (error-data #(run {})))))
+          (is (not-any? #(= :request (first %)) @seen))
+          (reset! diff-out "diff --git a/a.txt b/a.txt\n"))
+        (testing "a dirty worktree is refused before reading the PR"
+          (reset! seen [])
+          (write! repo "dirty.txt" "x")
+          (is (= :dirty-worktree (:kind (error-data #(run {})))))
+          (is (empty? @seen))
+          (io/delete-file (io/file repo "dirty.txt")))
+        (testing "a blank --skip is refused rather than skipping every finding"
+          (is (= :invalid-input (:kind (error-data #(run {:skip [""]})))))
+          (is (= :invalid-input (:kind (error-data #(run {:skip ["naming" " "]}))))))
+        (testing "nothing selected runs no turn"
+          (reset! seen [])
+          (let [result (run {:findings "low" :skip ["Rename"]})]
+            (is (= {:pr 42 :status :nothing-to-do :findings {:selected 0 :total 4 :severities ["low"]} :addressed []} result))
+            (is (empty? @seen))))
+        (testing "the structured output maps back to the selected findings"
+          (reset! seen [])
+          (reset! fixture {"write_file" "a.txt"
+                           "data" {"summary" "Fixed one; checks pass."
+                                   "addressed" [{"finding" 2 "status" "declined" "note" "Already checked by the caller."}
+                                                {"finding" 1 "status" "fixed" "note" "Loop bound corrected."}
+                                                {"finding" 9 "status" "fixed" "note" "Not a finding."}]}})
+          (let [result (run {:skip ["naming"]})]
+            (is (= :completed (:status result)))
+            (is (= [:codex] (keep #(when (= :request (first %)) (:provider (second %))) @seen)))
+            (is (= @(ns-resolve 'cj.recipes.address-review 'schema)
+                   (some #(when (= :request (first %)) (:output-schema (second %))) @seen)))
+            (is (some #(= [:gh ["pr" "diff" "42"]] %) @seen))
+            (is (= {:selected 2 :total 4 :severities ["high" "medium"]} (:findings result)))
+            (is (= [{:finding (get-in saved-review [:review "findings" 0]) :status :fixed :note "Loop bound corrected."}
+                    {:finding (get-in saved-review [:review "findings" 2]) :status :declined :note "Already checked by the caller."}]
+                   (:addressed result)))
+            (is (= "issue-1-fix" (:branch result)))
+            (is (= #{"a.txt"} (set (map :path (:diff-stat result)))))
+            (is (not (contains? result :data)))
+            (is (not (contains? result :warnings)))))
+        (testing "findings the turn does not report are unclear"
+          (g "checkout" "--" "a.txt")
+          (reset! fixture {"data" {"summary" "Ran out of time."
+                                   "addressed" [{"finding" 1 "status" "maybe" "note" "?"}]}})
+          (is (= [:unclear :unclear :unclear] (mapv :status (:addressed (run {}))))))
+        (testing "no structured output warns, alongside a fallback warning, and --repo reaches gh pr diff"
+          (reset! seen [])
+          ;; A Claude turn without structured_output fails; a null one completes with nil :data.
+          (reset! fixture {"text" "Done." "data" nil})
+          (let [result (with-redefs [clajent.cli.config/fallback (constantly {:warning "Fallback tier unusable."})]
+                         (run {:provider :claude :repo "o/r"}))]
+            (is (= :completed (:status result)))
+            (is (= [:unclear :unclear :unclear] (mapv :status (:addressed result))))
+            (is (= ["The turn returned no structured output; every finding is :unclear."
+                    "Fallback tier unusable."]
+                   (:warnings result)))
+            (is (some #(= [:gh ["pr" "diff" "42" "--repo" "o/r"]] %) @seen))))))))

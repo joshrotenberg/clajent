@@ -1,0 +1,235 @@
+(ns cj.recipes.address-review
+  "Apply a saved review-pr result's findings to the PR's branch with one provider turn; print what was addressed as EDN. Does not commit, push or post anything.
+
+  Run from a clean checkout of the PR's branch, or from the worktree work-issues
+  left for it. The recipe:
+
+  1. Reads --review FILE, the EDN that cj run review-pr printed for this PR.
+     Nothing is re-run or reposted. A review whose :pr names another PR is
+     refused.
+  2. Keeps the findings whose severity is in --findings (default high,medium;
+     add low to include lows) and drops those whose file or summary contains a
+     --skip TEXT. When no finding is left, no turn runs and :status is
+     :nothing-to-do.
+  3. Reads the PR (title, body, branches, head commit) and its diff with gh.
+     Refuses to start when the current branch is not the PR's head branch, HEAD
+     is not the PR's head commit, the worktree has uncommitted changes, or the
+     diff is empty.
+  4. Runs one turn with the same isolation, instructions, Stop gate and
+     capacity fallback as work-issue (see cj doc work-issue). The prompt lists
+     the findings with their file and line and asks the provider to fix each
+     one or explain why not, then run the checks.
+  5. Asks for structured output and returns:
+
+     {:pr 42 :title \"...\" :branch \"issue-17-...\" :base \"<sha>\"
+      :findings {:selected 3 :total 5 :severities [\"high\" \"medium\"]}
+      :addressed [{:finding {\"severity\" \"high\" \"file\" \"src/a.clj\" \"line\" 10 \"summary\" \"...\"}
+                   :status :fixed       ; or :declined, :unclear
+                   :note \"...\"}]
+      :status :completed              ; provider status, not acceptance
+      :summary \"provider's final message\"
+      :changes {...} :diff-stat [...]  ; against the starting HEAD
+      :gate {...} :attempts [...] :usage {...} :cost-usd 0.40 ...}  ; as work-issue
+
+  Every selected finding appears once in :addressed, in review order; one the
+  turn did not report on is :unclear. Review the diff and run the checks
+  yourself before committing."
+  {:cj/args [{:name :pr :type :int :positional true :required true :doc "PR number"}
+             {:name :review :type :string :required true :doc "File holding the review-pr result EDN"}
+             {:name :findings :type :string :default "high,medium"
+              :doc "Comma-separated severities to address: high, medium, low"}
+             {:name :skip :type :string :rest true
+              :doc "Skip findings whose file or summary contains TEXT; repeatable"}
+             {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
+             {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
+             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
+             {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
+             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}]
+   :cj/tier :default
+   :cj/examples ["cj run review-pr 42 > review.edn && cj run address-review 42 --review review.edn"
+                 "cj run address-review 42 --review review.edn --findings high,medium,low"
+                 "cj run address-review 42 --review review.edn --skip \"naming\" --provider codex"]}
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.skills :as skills]
+            [clajent.gh :as gh]
+            [clajent.git :as git]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
+
+(load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+(alias 'work-issue 'cj.recipes.work-issue)
+(load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+(alias 'review-pr 'cj.recipes.review-pr)
+
+(def severities ["high" "medium" "low"])
+
+(def statuses #{"fixed" "declined" "unclear"})
+
+(def schema
+  {"type" "object"
+   "required" ["addressed" "summary"]
+   "properties"
+   {"addressed" {"type" "array"
+                 "items" {"type" "object"
+                          "required" ["finding" "status" "note"]
+                          "properties" {"finding" {"type" "integer"}
+                                        "status" {"type" "string" "enum" (vec (sort statuses))}
+                                        "note" {"type" "string"}}
+                          "additionalProperties" false}}
+    "summary" {"type" "string"}}
+   "additionalProperties" false})
+
+(defn- invalid! [message data]
+  (throw (ex-info message (assoc data :kind :invalid-input))))
+
+(defn parse-severities
+  "The severities named in a comma-separated string, in severities order."
+  [s]
+  (let [named (set (remove str/blank? (map str/trim (str/split (str s) #","))))
+        unknown (remove (set severities) named)]
+    (when (seq unknown)
+      (invalid! (str "--findings takes high, medium and low, got " (str/join ", " (sort unknown)))
+                {:argument :findings :value s}))
+    (when (empty? named)
+      (invalid! "--findings names no severity" {:argument :findings :value s}))
+    (filterv named severities)))
+
+(defn read-review
+  "The review-pr result saved in path, checked to be for pr."
+  [path pr]
+  (let [file (io/file path)]
+    (when-not (.isFile file)
+      (invalid! (str "--review must be a file, got " (pr-str path)) {:argument :review :path path}))
+    (let [result (edn/read-string (slurp file))]
+      (when-not (and (map? result) (map? (:review result)) (sequential? (get-in result [:review "findings"])))
+        (invalid! (str path " does not hold a review-pr result with :review findings")
+                  {:argument :review :path path}))
+      (when (and (:pr result) (not= pr (:pr result)))
+        (invalid! (str path " is a review of PR " (:pr result) ", not PR " pr)
+                  {:argument :review :path path :review-pr (:pr result) :pr pr}))
+      result)))
+
+(defn check-skip!
+  "Refuse a blank --skip TEXT, which every file and summary contains."
+  [skip]
+  (when (some str/blank? skip)
+    (invalid! "--skip takes non-empty text" {:argument :skip :value skip})))
+
+(defn select-findings
+  "Findings with a severity in severities and no skip text in their file or
+  summary, in review order."
+  [findings severities skip]
+  (let [wanted (set severities)]
+    (filterv (fn [f]
+               (and (wanted (get f "severity"))
+                    (not-any? #(or (str/includes? (str (get f "file")) %)
+                                   (str/includes? (str (get f "summary")) %))
+                              skip)))
+             findings)))
+
+(defn- location [f]
+  (str (get f "file") (when-let [line (get f "line")] (str ":" line))))
+
+(defn prompt
+  "The turn's prompt: the findings numbered from 1, then the PR and its diff."
+  [view findings {:keys [text truncated?]}]
+  (str "Address these review findings on the current branch, which is the head branch of the "
+       "pull request below. The findings are another model's review: read the code at each "
+       "location and check the finding before acting on it. Fix each finding with the smallest "
+       "complete change, adding or updating tests where it applies, or leave the code as it is "
+       "and explain why. Then run the project's checks. Run the checks in the foreground and "
+       "finish only after they complete; do not start them as background tasks. "
+       "Do not commit, push, or comment on the pull request.\n\n"
+       "Report every finding by its number in addressed, with status fixed, declined (you "
+       "decided not to change it, with the reason in note) or unclear (you could not tell what "
+       "it asks or could not resolve it), and a note saying what you did. Put a short summary "
+       "of the changes and the result of the checks in summary.\n\n"
+       "Findings:\n"
+       (str/join "\n" (map-indexed (fn [i f]
+                                     (str (inc i) ". [" (get f "severity") "] " (location f) ": "
+                                          (get f "summary")))
+                                   findings))
+       "\n\n"
+       "Title: " (get view "title") "\n"
+       "Branch: " (get view "headRefName") " -> " (get view "baseRefName") "\n\n"
+       "Description:\n" (get view "body") "\n\n"
+       "Diff" (when truncated? " (truncated)") ":\n"
+       text))
+
+(defn addressed
+  "One entry per selected finding, in order, from the turn's structured output.
+  A finding the output does not report, or reports with an unknown status, is
+  :unclear."
+  [findings data]
+  (let [reported (reduce (fn [m e]
+                           (let [n (get e "finding")]
+                             (if (and (integer? n) (not (contains? m n))) (assoc m n e) m)))
+                         {} (get data "addressed"))]
+    (vec (map-indexed
+          (fn [i f]
+            (if-let [e (reported (inc i))]
+              {:finding f
+               :status (if (statuses (get e "status")) (keyword (get e "status")) :unclear)
+               :note (str (get e "note"))}
+              {:finding f :status :unclear :note "The turn did not report on this finding."}))
+          findings))))
+
+(defn check-branch!
+  "Refuse a checkout that is not the PR's head branch at the PR's head commit,
+  since the prompt's diff and line numbers come from GitHub."
+  [cwd view]
+  (let [branch (str/trim (git/git cwd "branch" "--show-current"))
+        head (get view "headRefName")
+        sha (str/trim (git/git cwd "rev-parse" "HEAD"))
+        head-sha (get view "headRefOid")]
+    (when (not= branch head)
+      (throw (ex-info (str "Current branch is " (pr-str branch) ", not the PR's head branch " (pr-str head))
+                      {:kind :wrong-branch :branch branch :head head})))
+    (when (not= sha head-sha)
+      (throw (ex-info (str "HEAD is " sha " but the PR's head is " head-sha "; pull or push so they match")
+                      {:kind :stale-branch :branch branch :sha sha :head-sha head-sha})))
+    branch))
+
+(defn address!
+  "Run the findings' turn in cwd, a clean checkout of the PR's head branch, and
+  return the result map. opts are work-issue/run-turn!'s plus :pr :findings
+  :selection and :diff (prepared with review-pr/prepare-diff)."
+  [cwd view {:keys [pr findings selection diff] :as opts}]
+  (let [base (str/trim (git/git cwd "rev-parse" "HEAD"))
+        report (work-issue/run-turn! cwd {:prompt (prompt view findings diff) :output-schema schema}
+                                     (assoc opts :base base))]
+    (cond-> (merge {:pr pr :title (get view "title") :branch (get view "headRefName") :base base
+                    :findings selection
+                    :addressed (addressed findings (:data report))
+                    :diff (dissoc diff :text)}
+                   (dissoc report :data))
+      (and (= :completed (:status report)) (nil? (:data report)))
+      (assoc :warnings ["The turn returned no structured output; every finding is :unclear."]))))
+
+(defn -main [{:keys [pr review findings skip repo provider model tier no-gate user-settings]}]
+  (check-skip! skip)
+  (let [cwd (System/getProperty "user.dir")
+        wanted (parse-severities findings)
+        saved (read-review review pr)
+        all (get-in saved [:review "findings"])
+        selected (select-findings all wanted skip)
+        selection {:selected (count selected) :total (count all) :severities wanted}]
+    (if (empty? selected)
+      {:pr pr :status :nothing-to-do :findings selection :addressed []}
+      (let [ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
+            fragment (config/tier tier {:provider provider :model model})
+            fallback (config/fallback tier {:provider provider :model model})]
+        (work-issue/check-provider! (:provider fragment))
+        (some-> fallback :fragment :provider work-issue/check-provider!)
+        (work-issue/check-clean! cwd)
+        (let [view (gh/pr-view pr (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid")))
+              _ (check-branch! cwd view)
+              diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
+              _ (review-pr/check-diff! pr diff)]
+          (cond-> (address! cwd view {:pr pr :findings selected :selection selection
+                                      :diff (review-pr/prepare-diff diff)
+                                      :fragment fragment :tier tier :fallback fallback
+                                      :no-gate no-gate
+                                      :user-settings (config/user-settings? "address-review" user-settings)})
+            (:warning fallback) (update :warnings (fnil conj []) (:warning fallback))))))))
