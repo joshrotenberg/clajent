@@ -19,7 +19,7 @@ this repository.
 brew install borkdude/brew/babashka babashka/brew/bbin
 bbin install io.github.joshrotenberg/clajent --as cj
 cj init        # register the cj plugin with Claude Code and Codex
-cj doctor      # check tools on PATH, plugin state and config
+cj doctor      # check tools on PATH, provider sign-in, plugin state and config
 cj config init # choose which CLI and models recipes use
 ```
 
@@ -54,12 +54,19 @@ or use the network have to run outside it.
 | `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs |
 | `cj doc NAME` | Print a recipe's docs, or a library namespace's or var's (`cj doc clajent.gh/pr-view`) |
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up, with the `project.*` code it needs renamed to `user.*`; never deletes the source |
-| `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased |
+| `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased and `cwd` bound to the directory `cj` was run from |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config; never overwrites |
-| `cj doctor` | Check tools on PATH, plugin state, config layers, and the source roots |
+| `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, and the source roots |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
+
+`cj doctor` runs `claude auth status` and `codex login status` for the CLIs on
+PATH and reports each under `:auth` as `{:signed-in? ...}`. Exit 0 is `true`;
+another exit is `false`, with `:exit`, and adds a `:provider-not-signed-in`
+entry under `:warnings` with the command that signs in. A status command that
+cannot start or does not exit within 10 seconds is `:unknown`, with `:error`,
+and adds a `:provider-sign-in-unknown` warning.
 
 A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
 and `description`. A recipe is something to run: `recipes/NAME.clj`, one file

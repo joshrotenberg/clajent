@@ -14,7 +14,9 @@ checks the rest).
    `cj doc NAME`, before using it.
 3. Run a recipe with `cj run NAME ARGS...`. It prints its result as EDN.
 4. For one-off work, `cj eval 'FORMS'` evaluates Clojure with `git`, `gh`, `agent`,
-   `run`, `task`, `work` and `proc` aliased to the clajent namespaces.
+   `run`, `task`, `work` and `proc` aliased to the clajent namespaces, and `cwd`
+   bound to the absolute directory `cj` was run from. Library calls take an
+   explicit absolute `cwd`: `(git/status cwd)`, `(gh/pr-view 42 {:cwd cwd})`.
    `cj doc clajent.gh` lists a namespace's functions and `cj doc clajent.gh/pr-view`
    shows one.
 

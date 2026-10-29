@@ -28,6 +28,10 @@
      @AGENTS.md, the Claude turn gets it through --append-system-prompt-file.
      Codex reads AGENTS.md itself.
 
+     When the project defines a check recipe (.cj/recipes/check.clj), the
+     prompt tells the turn to run cj run check; otherwise it tells the turn to
+     run the test commands the project documents.
+
      When the project's .cj/cj.edn has :stop {:recipe ...} (see cj skills cj),
      the Claude turn gets that check as its own Stop hook: the turn cannot
      finish while the check returns :ok? false, unless the hook already
@@ -89,6 +93,7 @@
                  "cj run work-issue 17 --budget-usd 2"]}
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
+            [clajent.cli.skills :as skills]
             [clajent.gh :as gh]
             [clajent.git :as git]
             [clojure.string :as str]))
@@ -214,17 +219,35 @@
                    (when (pos? omitted) (str "[" omitted " older comments omitted]\n\n"))
                    (str/join "\n\n" kept)))})))
 
-(defn prompt [issue]
-  (let [{:keys [text]} (comments-section (get issue "comments"))]
-    (str "Resolve this GitHub issue in the current repository. Read the code first, make the "
-         "smallest complete change, add or update tests, and run the project's checks. "
-         "Run the checks in the foreground and finish only after they complete; do not "
-         "start them as background tasks. "
-         "Do not commit, push, or open a pull request. End with a short summary of what "
-         "changed and the result of the checks.\n\n"
-         "Issue #" (get issue "number") ": " (get issue "title") "\n\n"
-         (get issue "body")
-         (when text (str "\n\n" text)))))
+(defn check-recipe?
+  "Whether the project at cwd defines a check recipe in .cj/recipes."
+  [cwd]
+  (= :project (:layer (skills/find-entry (skills/discover cwd :recipes) "check"))))
+
+(defn checks-instruction
+  "The sentence telling the turn how to run the project's checks: its check
+  recipe when check? is true, otherwise its documented test commands."
+  [check?]
+  (if check?
+    (str "Run the project's checks with `cj run check`, the project's check recipe "
+         "(`cj run` lists the project's recipes). The checks pass when it reports :ok? true. "
+         "When they fail, its output says what failed. ")
+    "Run the project's checks with the test commands the project documents. "))
+
+(defn prompt
+  ([issue] (prompt issue false))
+  ([issue check?]
+   (let [{:keys [text]} (comments-section (get issue "comments"))]
+     (str "Resolve this GitHub issue in the current repository. Read the code first, make the "
+          "smallest complete change, and add or update tests. "
+          (checks-instruction check?)
+          "Run the checks in the foreground and finish only after they complete; do not "
+          "start them as background tasks. "
+          "Do not commit, push, or open a pull request. End with a short summary of what "
+          "changed and the result of the checks.\n\n"
+          "Issue #" (get issue "number") ": " (get issue "title") "\n\n"
+          (get issue "body")
+          (when text (str "\n\n" text))))))
 
 (defn check-provider! [provider]
   (when-not (provider-options provider)
@@ -323,7 +346,7 @@
   [cwd view {:keys [issue branch base] :as opts}]
   (merge {:issue issue :title (get view "title") :branch branch :base base
           :comments (select-keys (comments-section (get view "comments")) [:count :truncated?])}
-         (dissoc (run-turn! cwd {:prompt (prompt view)} opts) :data)))
+         (dissoc (run-turn! cwd {:prompt (prompt view (check-recipe? cwd))} opts) :data)))
 
 (defn with-budget
   "result with :budget {:limit :spent} and any budget-warnings for providers,
