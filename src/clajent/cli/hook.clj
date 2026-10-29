@@ -10,6 +10,7 @@
     {:block \"reason\"}  decision \"block\" with reason
     {:message \"...\"}   systemMessage
     {:continue false}   continue false
+    {:deny \"reason\"}   PreToolUse permissionDecision \"deny\" with reason
 
   Handlers are the built-ins (the brief at SessionStart and SubagentStart, the
   Stop gate) followed by :hooks in the merged cj.edn, a map of kebab-case event
@@ -17,7 +18,13 @@
   {:hooks {:stop [project.hooks/my-check]}}. The user and project source roots
   are on the classpath when they resolve. Contexts and messages join in order;
   the first block wins. Errors never escape: each becomes a systemMessage naming
-  its source, and the command always exits 0."
+  its source, and the command always exits 0.
+
+  cj hook --turn NAME runs only the turn handler NAME (see turn-handlers), for
+  hooks a recipe attaches to one provider turn (clajent.cli.hooks). --log PATH
+  appends one EDN line per invocation with the handler's decision. While a turn
+  owns a handler, CJ_TURN_HOOKS names it, and the plain cj hook (the plugin's)
+  skips that built-in so it does not run twice."
   (:require [clajent.cli.config :as config]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
@@ -152,6 +159,39 @@
         (catch Throwable e
           {:message (str "cj stop gate: `" command "` failed to run: " (error-text e) "; not blocking.")}))))))
 
+;; Turn handler: read-only guard
+
+(def write-tools
+  "Tools deny-writes refuses outright."
+  #{"Write" "Edit" "MultiEdit" "NotebookEdit" "apply_patch"})
+
+(def shell-tools "Tools whose :command deny-writes inspects." #{"Bash" "shell"})
+
+(def ^:private write-command
+  ;; A second guard, not a sandbox: common file-writing commands, in-place edits,
+  ;; git commands that change the worktree or history, and output redirection
+  ;; other than to /dev/null or another descriptor.
+  (re-pattern
+   (str "(?:^|[;&|(]|\\s)(?:rm|rmdir|mv|cp|mkdir|touch|tee|chmod|chown|ln|truncate|dd|patch|install)(?:\\s|$)"
+        "|\\b(?:sed|perl)\\s+(?:-[a-zA-Z]*i|--in-place)"
+        "|\\bgit\\s+(?:add|commit|push|checkout|switch|reset|restore|apply|am|merge|rebase|cherry-pick|revert|stash|clean|rm|mv|tag|init|clone)\\b"
+        "|(?:^|[^>-])(?:\\d+|&)?>>?(?!\\s*(?:&|/dev/null))")))
+
+(defn writing-command?
+  "True when a shell command looks like it writes files or changes the repository."
+  [command]
+  (boolean (and (string? command) (re-find write-command command))))
+
+(defn deny-writes
+  "Turn PreToolUse handler for read-only turns: denies edit tools and shell
+  commands that writing-command? matches."
+  [{:keys [tool-name tool-input]}]
+  (cond
+    (write-tools tool-name)
+    {:deny (str "cj: this turn is read-only; " tool-name " is not allowed.")}
+    (and (shell-tools tool-name) (writing-command? (:command tool-input)))
+    {:deny (str "cj: this turn is read-only; this command looks like it writes: " (:command tool-input))}))
+
 ;; Dispatch
 
 (def built-ins
@@ -159,12 +199,28 @@
    :subagent-start [`brief]
    :stop [`stop-gate]})
 
+(def turn-handlers
+  "Handlers a recipe can attach to one turn, by name: cj hook --turn NAME."
+  {"stop-gate" `stop-gate
+   "deny-writes" `deny-writes})
+
+(def turn-env
+  "Environment variable naming the turn handlers a driven turn attached, comma-separated."
+  "CJ_TURN_HOOKS")
+
+(defn turn-owned
+  "Built-in handler symbols the current turn attached itself, from CJ_TURN_HOOKS."
+  ([] (turn-owned (System/getenv turn-env)))
+  ([value]
+   (into #{} (keep (comp turn-handlers str/trim)) (str/split (or value "") #","))))
+
 (defn handlers
-  "Handler symbols for an event key: built-ins, then config :hooks."
-  [config k]
-  (let [configured (get-in config [:hooks k])]
-    (into (get built-ins k [])
-          (if (sequential? configured) configured (some-> configured vector)))))
+  "Handler symbols for an event key: built-ins not in owned, then config :hooks."
+  ([config k] (handlers config k #{}))
+  ([config k owned]
+   (let [configured (get-in config [:hooks k])]
+     (into (vec (remove owned (get built-ins k [])))
+           (if (sequential? configured) configured (some-> configured vector))))))
 
 (defn- call [handler event]
   (try
@@ -191,52 +247,95 @@
       (joined :context "\n\n") (assoc :context (joined :context "\n\n"))
       (joined :message "\n") (assoc :message (joined :message "\n"))
       block (assoc :block block)
+      (some :deny ds) (assoc :deny (some :deny ds))
       (some #(false? (:continue %)) ds) (assoc :continue false))))
 
 (defn output
   "The JSON-ready map for a decision on an event name, or nil for no output.
   Uses only fields both hosts share."
-  [event-name {:keys [context block message] :as decision}]
+  [event-name {:keys [context block message deny] :as decision}]
   (let [context (when (and context (context-events event-name)) context)
+        deny (when (= "PreToolUse" event-name) deny)
         out (cond-> {}
               context (assoc "hookSpecificOutput" {"hookEventName" event-name "additionalContext" context})
+              deny (assoc "hookSpecificOutput" {"hookEventName" event-name "permissionDecision" "deny"
+                                                "permissionDecisionReason" deny})
               block (assoc "decision" "block" "reason" block)
               message (assoc "systemMessage" message)
               (false? (:continue decision)) (assoc "continue" false))]
     (when (seq out) out)))
 
+(defn decide
+  "The combined decision for an event. config is the merged cj.edn, or an
+  exception from reading it; built-ins still run when it is. Built-ins in owned
+  are skipped."
+  ([event config] (decide event config #{}))
+  ([event config owned]
+   (let [event (update event :cwd #(or % (System/getProperty "user.dir")))
+         config-error (when (instance? Throwable config) config)
+         config (if config-error {} config)
+         hs (handlers config (event-key (:hook-event-name event)) owned)]
+     (when (some symbol? (remove (set (mapcat val built-ins)) hs))
+       (src/add-to-classpath! (src/roots (:cwd event))))
+     (combine (cons (when config-error {:message (str "cj hook: config: " (error-text config-error))})
+                    (map #(call % event) hs))))))
+
 (defn handle
-  "The output map for an event, or nil. config is the merged cj.edn, or an
-  exception from reading it; built-ins still run when it is."
-  [event config]
+  "The output map for an event, or nil. See decide."
+  ([event config] (handle event config #{}))
+  ([event config owned]
+   (output (:hook-event-name event) (decide event config owned))))
+
+(defn parse-args
+  "Options for cj hook arguments: {:turn NAME :log PATH}. Throws on anything else."
+  [args]
+  (loop [args args opts {}]
+    (if-let [[a v & more] (seq args)]
+      (case a
+        "--turn" (if (turn-handlers v)
+                   (recur more (assoc opts :turn v))
+                   (throw (ex-info (str "--turn needs one of " (str/join ", " (sort (keys turn-handlers)))
+                                        ", got " (pr-str v)) {})))
+        "--log" (if (str/blank? v)
+                  (throw (ex-info "--log needs a path" {}))
+                  (recur more (assoc opts :log v)))
+        (throw (ex-info (str "unknown argument " (pr-str a)) {})))
+      opts)))
+
+(defn- log! [path entry]
+  (spit path (str (pr-str entry) "\n") :append true))
+
+(defn- run-turn [event {:keys [turn log]}]
   (let [event (update event :cwd #(or % (System/getProperty "user.dir")))
-        event-name (:hook-event-name event)
-        config-error (when (instance? Throwable config) config)
-        config (if config-error {} config)
-        hs (handlers config (event-key event-name))]
-    (when (some symbol? (remove (set (mapcat val built-ins)) hs))
-      (src/add-to-classpath! (src/roots (:cwd event))))
-    (output event-name
-            (combine (cons (when config-error {:message (str "cj hook: config: " (error-text config-error))})
-                           (map #(call % event) hs))))))
+        decision (combine [(call (turn-handlers turn) event)])]
+    (when log
+      (log! log (cond-> {:handler (keyword turn) :event (:hook-event-name event) :decision decision}
+                  (contains? event :stop-hook-active) (assoc :stop-hook-active (:stop-hook-active event))
+                  (:tool-name event) (assoc :tool (:tool-name event)))))
+    (output (:hook-event-name event) decision)))
 
 (defn run
-  "Read an event from text and return the JSON string to print, or nil. Never throws."
-  [text]
-  (try
-    (let [event (try (read-event text)
-                     (catch Throwable e
-                       (throw (ex-info (str "could not read the event: " (error-text e)) {}))))
-          cwd (or (:cwd event) (System/getProperty "user.dir"))
-          config (try (config/load-config cwd) (catch Throwable e e))]
-      (some-> (handle event config) json/write-str))
-    (catch Throwable e
-      (json/write-str {"systemMessage" (str "cj hook: " (error-text e))}))))
+  "Read an event from text and return the JSON string to print, or nil. Never
+  throws. args are cj hook's arguments (see parse-args)."
+  ([text] (run text []))
+  ([text args]
+   (try
+     (let [opts (parse-args args)
+           event (try (read-event text)
+                      (catch Throwable e
+                        (throw (ex-info (str "could not read the event: " (error-text e)) {}))))
+           cwd (or (:cwd event) (System/getProperty "user.dir"))]
+       (some-> (if (:turn opts)
+                 (run-turn event opts)
+                 (handle event (try (config/load-config cwd) (catch Throwable e e)) (turn-owned)))
+               json/write-str))
+     (catch Throwable e
+       (json/write-str {"systemMessage" (str "cj hook: " (error-text e))})))))
 
 (defn main!
-  "cj hook: read stdin, print the result, exit 0."
-  []
-  (let [result (run (try (slurp *in*) (catch Throwable _ "")))]
+  "cj hook [--turn NAME [--log PATH]]: read stdin, print the result, exit 0."
+  [args]
+  (let [result (run (try (slurp *in*) (catch Throwable _ "")) args)]
     (when result (println result))
     (flush)
     (System/exit 0)))

@@ -35,7 +35,7 @@ From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI; never overwrites |
 | `cj doctor` | Check tools on PATH, plugin state, config layers, and the source roots |
-| `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0 |
+| `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
 A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
@@ -111,7 +111,24 @@ off by the host and does not block. More handlers go in
 `:hooks`, keyed by kebab-case event, for example
 `{:hooks {:stop [project.hooks/my-check]}}`; a handler takes the event map
 (kebab-case keys) and returns nil or a map of `:context`, `:block`, `:message`
-or `:continue`. Codex runs plugin hooks only after they are approved in `/hooks`.
+`:continue`, or `:deny` (`PreToolUse` only). Codex runs plugin hooks only after they are approved in `/hooks`.
+
+Recipes can also attach hooks to the provider turn they drive, without the
+plugin: `clajent.cli.hooks/run!` adds `cj hook --turn NAME` hooks to a Claude
+request's `--settings`, turns on `:include-hook-events`, and reports what fired.
+`work-issue` attaches the project's `:stop` gate (`--no-gate` turns it off) and
+reports `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
+`deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that
+write (a second guard, not a sandbox). A turn's Stop hook uses the project's
+`:stop :timeout-s` when set, else 600 seconds. Existing Claude `:settings` are
+kept and their hook groups run alongside; settings given as a file path or JSON
+text skip the turn hooks with `:hooks :skipped`. While a turn owns the Stop gate,
+`CJ_TURN_HOOKS` tells the plugin's hook to skip it; commands the turn runs
+inherit that variable, so a nested session started from the turn skips the
+plugin's gate as well. Codex turns run without these hooks and report
+`:hooks :unsupported`: per-run hooks through `-c` and their trust are
+unconfirmed, and Codex's headless trust bypass would run every untrusted hook
+(see [CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md#per-run-hooks)).
 
 ## The library
 
