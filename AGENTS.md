@@ -5,7 +5,7 @@ plus the `cj` CLI over it. Read [README.md](README.md) for what exists and
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for layout, workflow, and checks.
 
 - Work on a branch and open a PR; do not commit to `main`.
-- Run `bb test` and `clojure -Srepro -M:test` before pushing; both must pass.
+- Run `cj run check` before pushing; it must report `:ok? true`.
 - Public namespaces are `src/clajent/*.clj`. `src/clajent/internal/` is private.
 - Keep library functions explicit: absolute `:cwd`, caller-chosen storage roots,
   plain data in and out, nothing started on require.

@@ -179,9 +179,12 @@
   (is (not (contains? (edn/read-string (slurp "bb.edn")) :deps))))
 
 (deftest evaluates-forms-with-aliases
-  (is (= 3 (cli/eval-forms "(def x 1) (+ x 2)")))
-  (is (= "a-b" (cli/eval-forms "(str/join \"-\" [\"a\" \"b\"])")))
-  (is (fn? (cli/eval-forms "git/status"))))
+  (is (= 3 (cli/eval-forms "/tmp" "(def x 1) (+ x 2)")))
+  (is (= "a-b" (cli/eval-forms "/tmp" "(str/join \"-\" [\"a\" \"b\"])")))
+  (is (fn? (cli/eval-forms "/tmp" "git/status")))
+  (testing "cwd is bound to the absolute directory"
+    (is (= "/tmp/work" (cli/eval-forms "/tmp/work" "cwd")))
+    (is (= (.getAbsolutePath (io/file "rel")) (cli/eval-forms "rel" "cwd")))))
 
 (deftest parses-init-args
   (is (= {:dry-run? true :hosts #{:codex} :dir "/x"}
@@ -389,7 +392,8 @@
       (write! dir "user/cj/cj.edn" "{:tiers {:fast {:provider :codex}}}")
       (write! dir "work/.cj/cj.edn" "{:recipes {review-pr {:tier :fast}}}")
       (with-redefs [skills/config-dir (constantly (io/file dir "user/cj"))
-                    clajent.cli.config/codex-config-file (constantly (io/file dir "no-codex.toml"))]
+                    clajent.cli.config/codex-config-file (constantly (io/file dir "no-codex.toml"))
+                    init/sign-in-status (constantly {:signed-in? true})]
         (let [work (str dir "/work")]
           (is (= {:tiers {:default {:provider :auto} :fast {:provider :codex}}
                   :recipes {'review-pr {:tier :fast}}}
@@ -402,7 +406,8 @@
                  (get-in (init/doctor work) [:config :layers :user])))
           (is (not (contains? (:config (init/doctor work)) :hint)))
           (is (= :config-exists (:kind (error-data #(cli/config-command work ["init"])))))))
-      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))]
+      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                    init/sign-in-status (constantly {:signed-in? true})]
         (is (str/includes? (get-in (init/doctor (str dir "/work")) [:config :hint]) "cj config init")
             "doctor hints at cj config init without a user config")))))
 
@@ -423,9 +428,10 @@
         (is (= "keep" (slurp (io/file dir "plain-file"))))))))
 
 (deftest doctor-reports-state
-  (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))]
+  (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                             init/sign-in-status (constantly {:signed-in? true})]
                  (init/doctor (System/getProperty "user.dir")))]
-    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :src :warnings} (set (keys report))))
+    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :src :warnings :auth} (set (keys report))))
     (is (= #{:built-in :user :project} (set (keys (get-in report [:config :layers])))))
     (is (get-in report [:config :layers :built-in :exists?]))
     (is (contains? (:config report) :default-provider))
@@ -433,6 +439,54 @@
     (is (every? #(contains? % :exists?) (vals (:src report))))
     (is (some #{"review-pr"} (:recipes report)))
     (is (some #{"run"} (:skills report)))))
+
+(deftest doctor-reports-provider-sign-in
+  (with-directory
+    (fn [dir]
+      (let [calls (atom [])
+            doctor (fn [tools statuses]
+                     (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                                   init/which (fn [t] (get tools t))
+                                   init/sign-in-status (fn [binary args _ _]
+                                                         (swap! calls conj (into [binary] args))
+                                                         (get statuses binary))]
+                       (init/doctor dir)))
+            report (doctor {"claude" "/bin/claude" "codex" "/bin/codex"}
+                           {"/bin/claude" {:signed-in? false :exit 1} "/bin/codex" {:signed-in? true}})]
+        (is (= #{["/bin/claude" "auth" "status"] ["/bin/codex" "login" "status"]} (set @calls))
+            "each CLI's own login status command runs from the binary on PATH")
+        (is (= {"claude" {:signed-in? false :exit 1 :command "claude auth status" :login "claude auth login"}
+                "codex" {:signed-in? true :command "codex login status" :login "codex login"}}
+               (:auth report)))
+        (is (= [{:kind :provider-not-signed-in :provider "claude" :hint "claude auth login"}]
+               (filterv #(= :provider-not-signed-in (:kind %)) (:warnings report))))
+        (reset! calls [])
+        (let [report (doctor {"codex" "/bin/codex"} {"/bin/codex" {:signed-in? true}})]
+          (is (= ["codex"] (keys (:auth report))) "a provider not on PATH is not checked")
+          (is (= [["/bin/codex" "login" "status"]] @calls))
+          (is (not-any? #(= :provider-not-signed-in (:kind %)) (:warnings report))))
+        (let [report (doctor {"codex" "/bin/codex"} {"/bin/codex" {:signed-in? :unknown :error "no exit"}})]
+          (is (= :unknown (get-in report [:auth "codex" :signed-in?])))
+          (is (= [{:kind :provider-sign-in-unknown :provider "codex" :hint "Run codex login status to check."}]
+                 (filterv #(#{:provider-not-signed-in :provider-sign-in-unknown} (:kind %)) (:warnings report)))
+              "an undetermined sign-in does not ask the user to log in"))))))
+
+(deftest sign-in-status-follows-the-status-exit
+  (with-directory
+    (fn [dir]
+      (write! dir "status" "#!/bin/sh\nif [ \"$1\" = hang ]; then exec sleep 30; fi\nexit \"$1\"\n")
+      (.setExecutable (io/file dir "status") true)
+      (let [bin (str dir "/status")]
+        (is (= {:signed-in? true} (init/sign-in-status bin ["0"] dir 5000)))
+        (is (= {:signed-in? false :exit 1} (init/sign-in-status bin ["1"] dir 5000)))
+        (is (= :unknown (:signed-in? (init/sign-in-status (str dir "/absent") ["0"] dir 5000)))
+            "a binary that cannot start is unknown, not signed out")
+        (let [start (System/nanoTime)
+              result (init/sign-in-status bin ["hang"] dir 200)]
+          (is (= :unknown (:signed-in? result)) "a status command that does not exit is unknown")
+          (is (< (- (System/nanoTime) start) 5000000000) "the wait is bounded"))
+        (is (= :invalid-input (:kind (error-data #(init/sign-in-status bin ["0"] (str dir "/absent") 5000))))
+            "an invalid cwd is an error, not a sign-in result")))))
 
 (deftest built-in-recipe-helpers
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
@@ -493,6 +547,38 @@
         (is (str/ends-with? text "END"))
         (is (not (str/includes? text "START")))
         (is (< (clojure.core/count text) 300))))))
+
+(deftest turn-prompts-name-the-check-recipe-only-when-the-project-has-one
+  (load-file (str (skills/source-root) "/recipes/address-review.clj"))
+  (let [check-recipe? (ns-resolve 'cj.recipes.work-issue 'check-recipe?)
+        issue-prompt (ns-resolve 'cj.recipes.work-issue 'prompt)
+        review-prompt (ns-resolve 'cj.recipes.address-review 'prompt)
+        issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
+        view {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Body."}
+        finding [{"severity" "high" "file" "src/a.clj" "line" 1 "summary" "Bug"}]
+        diff {:text "" :truncated? false}
+        check-src "(ns cj.project.check \"Run the checks.\")\n(defn -main [_] {:ok? true})\n"
+        run-checks-once? #(= 1 (clojure.core/count (re-seq #"(?i)run the project's checks" %)))]
+    (with-directory
+      (fn [dir]
+        (with-redefs [skills/config-dir (constantly (io/file dir "user"))]
+          (testing "no project check recipe"
+            (is (false? (check-recipe? dir)))
+            (doseq [p [(issue-prompt issue (check-recipe? dir)) (review-prompt view finding diff (check-recipe? dir))]]
+              (is (run-checks-once? p))
+              (is (not (str/includes? p "cj run check")))
+              (is (str/includes? p "test commands the project documents"))))
+          (testing "a user check recipe is not the project's"
+            (write! dir "user/recipes/check.clj" check-src)
+            (is (false? (check-recipe? dir))))
+          (testing "a project check recipe"
+            (write! dir ".cj/recipes/check.clj" check-src)
+            (is (true? (check-recipe? dir)))
+            (doseq [p [(issue-prompt issue (check-recipe? dir)) (review-prompt view finding diff (check-recipe? dir))]]
+              (is (run-checks-once? p))
+              (is (str/includes? p "`cj run check`"))
+              (is (str/includes? p ":ok? true"))
+              (is (not (str/includes? p "test commands the project documents"))))))))))
 
 (deftest work-issue-disables-claude-background-tasks
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
@@ -560,6 +646,12 @@
   (let [user-dir (System/getProperty "user.dir")]
     (try (System/setProperty "user.dir" dir) (f)
          (finally (System/setProperty "user.dir" user-dir)))))
+
+(deftest eval-command-binds-the-run-directory
+  (with-directory
+    (fn [dir]
+      (is (= (.getAbsolutePath (io/file dir))
+             (edn/read-string (in-dir dir #(with-out-str (cli/dispatch ["eval" "cwd"])))))))))
 
 (def ^:private fake-issue-view
   (fn [n _] {"number" n "title" (str "Fix " n) "body" "Body." "comments" []}))
@@ -846,7 +938,7 @@
         (is (= (mapv #(.getCanonicalPath ^java.io.File (second %)) roots) (src/add-to-classpath! roots)))
         (is (= [42 "review pr"] (recipes/run-recipe (recipe-entry (str dir "/work/.cj") "uses-roots") [])))
         (is (= [42 "review x"]
-               (cli/eval-forms (str "(require (quote project.cj-test-helpers) (quote user.cj-test-prompts))"
+               (cli/eval-forms dir (str "(require (quote project.cj-test-helpers) (quote user.cj-test-prompts))"
                                     "[(project.cj-test-helpers/twice 21) (user.cj-test-prompts/review \"x\")]"))))
         (is (str/includes? (cli/doc-text dir "project.cj-test-helpers") "twice  Double n."))
         (is (str/starts-with? (cli/doc-text dir "user.cj-test-prompts/review")
@@ -1247,11 +1339,11 @@
           (testing "the prompt numbers the selected findings with file and line"
             (let [p (prompt {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Closes #1."}
                             (select (get-in (read-review (str path) 42) [:review "findings"]) ["high" "medium"] ["naming"])
-                            {:text "diff --git a/x b/x\n" :truncated? false})]
+                            {:text "diff --git a/x b/x\n" :truncated? false} false)]
               (is (str/includes? p "1. [high] src/a.clj:10: Off by one in the loop\n2. [medium] src/c.clj:3: Missing nil check\n\n"))
               (is (not (str/includes? p "Rename x")))
               (is (not (str/includes? p "Naming is unclear")))
-              (is (str/includes? p "run the project's checks"))
+              (is (str/includes? p "Run the project's checks"))
               (is (str/includes? p "Do not commit, push"))
               (is (str/includes? p "Branch: issue-1 -> main"))
               (is (str/includes? p "Description:\nCloses #1."))

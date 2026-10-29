@@ -36,6 +36,7 @@ Skip those if you only want to read along.
 | [05_workflows.clj](05_workflows.clj) | Runs, named tasks, fan-out, events, artifacts, gates |
 | [06_sessions.clj](06_sessions.clj) | Several turns over one connection, interrupts, and Codex sessions |
 | [07_memory.clj](07_memory.clj) | History, recall of past sessions, and scoped context |
+| [08_recipes_and_hooks.clj](08_recipes_and_hooks.clj) | Writing a cj recipe, calling it from the REPL, and turn hooks as functions |
 
 Each chapter builds on the ones before it, but each also starts with its own
 `require`, so you can open any chapter directly. Reference docs live one
