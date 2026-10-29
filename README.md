@@ -106,10 +106,11 @@ other result or error is reported as a message and does not block. Output the
 recipe prints goes to stderr, so it cannot corrupt the hook's JSON. The gate reads
 only the project's `.cj/cj.edn`. After a passing run, the gate records a
 fingerprint of the tested tree (HEAD, the diff of tracked files, the paths and
-contents of untracked files that are not ignored, and the recipe and its args) in
-the plugin data directory (`CLAUDE_PLUGIN_DATA`, or `PLUGIN_DATA` on Codex), one
-record per project, and skips the recipe while the fingerprint matches. A failed
-run clears the record. The plugin is installed once per user, so its
+contents of untracked files that are not ignored, the gate command, and the gate
+recipe's source wherever it lives) in the plugin data directory
+(`CLAUDE_PLUGIN_DATA`, or `PLUGIN_DATA` on Codex), one record per repository and
+working directory, and skips the recipe while the fingerprint matches. A failed
+run clears the record, and if fingerprinting fails the gate simply runs. The plugin is installed once per user, so its
 Stop hook timeout is one value for every project: 600 seconds unless
 `cj init --stop-timeout-s N` sets another. A gate recipe that runs longer is cut
 off by the host and does not block. More handlers go in

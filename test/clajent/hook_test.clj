@@ -339,3 +339,43 @@
           (let [before (bytes-of)]
             (is (false? (:hooks-changed? (init/init! {:dir data :hosts #{} :stop-timeout-s 120}))))
             (is (= before (bytes-of)))))))))
+
+(deftest fingerprint-edges
+  (with-directory
+    (fn [dir]
+      (testing "an unborn HEAD uses the staged and worktree diffs"
+        (let [root (str dir "/unborn")]
+          (write! root "a.txt" "1")
+          (git! root "init" "-q")
+          (git! root "add" "a.txt")
+          (let [staged (:fingerprint (hook/fingerprint root "c"))]
+            (is (string? staged))
+            (write! root "a.txt" "2")
+            (is (not= staged (:fingerprint (hook/fingerprint root "c")))))))
+      (testing "a staged-only change changes it"
+        (let [root (gate-project! dir "staged" {:recipe 'gate} "nil")
+              base (:fingerprint (hook/fingerprint root "c"))]
+          (write! root "s.txt" "x")
+          (git! root "add" "s.txt")
+          (is (not= base (:fingerprint (hook/fingerprint root "c"))))))
+      (testing "the recipe's source is part of it even outside the repository"
+        (let [root (gate-project! dir "outside" {:recipe 'gate} "nil")
+              recipe (write! dir "user-layer/gate.clj" "(ns u) (defn -main [] 1)")
+              base (:fingerprint (hook/fingerprint root "c" [recipe]))]
+          (spit recipe "(ns u) (defn -main [] 2)")
+          (is (not= base (:fingerprint (hook/fingerprint root "c" [recipe]))))))
+      (testing "two working directories in one repository get different records"
+        (let [root (gate-project! dir "mono" {:recipe 'gate} "nil")]
+          (.mkdirs (io/file root "sub"))
+          (is (not= (:key (hook/fingerprint root "c")) (:key (hook/fingerprint (str root "/sub") "c")))))))))
+
+(deftest stop-gate-runs-when-fingerprinting-fails
+  (with-directory
+    (fn [dir]
+      (with-user-config dir false
+        (fn []
+          (let [root (gate-project! dir "unreadable" {:recipe 'gate} "{:ok? false :failed [:x]}")]
+            (with-redefs [hook/plugin-data-dir (constantly (str dir "/data"))
+                          hook/fingerprint (fn [& _] (throw (ex-info "unreadable file" {})))]
+              (is (:block (hook/stop-gate {:hook-event-name "Stop" :cwd root}))
+                  "the gate still runs and blocks"))))))))

@@ -141,45 +141,65 @@
 (defn- sha256-hex [^bytes bs]
   (format "%064x" (BigInteger. 1 (.digest (java.security.MessageDigest/getInstance "SHA-256") bs))))
 
+(defn- hash-file!
+  "Feed a file's contents to digest in chunks, so a large file is never held in memory."
+  [^java.security.MessageDigest digest ^java.io.File f]
+  (with-open [in (io/input-stream f)]
+    (let [buf (byte-array 65536)]
+      (loop []
+        (let [n (.read in buf)]
+          (when (pos? n)
+            (.update digest buf 0 n)
+            (recur)))))))
+
 (defn fingerprint
-  "A hash of the tree a gate run tests: HEAD, the diff of tracked files against
-  it, the paths and contents of untracked files that are not ignored, and the
-  command. nil outside a Git work tree."
-  [cwd command]
-  (when-let [top (git-out cwd "rev-parse" "--show-toplevel")]
-    (let [root (str/trim (String. ^bytes top "UTF-8"))
-          head (git-out root "rev-parse" "--verify" "-q" "HEAD")
-          diffs (if head
-                  [(git-out root "diff" "--binary" "HEAD" "--")]
-                  [(git-out root "diff" "--binary" "--cached" "--") (git-out root "diff" "--binary" "--")])
-          untracked (->> (str/split (String. ^bytes (or (git-out root "ls-files" "-z" "--others" "--exclude-standard") (byte-array 0)) "UTF-8")
-                                    #"\u0000")
-                         (remove str/blank?)
-                         sort)
-          digest (java.security.MessageDigest/getInstance "SHA-256")
-          add! (fn [x] (.update digest ^bytes (if (bytes? x) x (.getBytes (str x) "UTF-8"))) (.update digest (byte 0)))]
-      (add! command)
-      (add! (or head ""))
-      (doseq [diff diffs] (add! (or diff "")))
-      (doseq [path untracked
-              :let [f (io/file root path)]]
-        (add! path)
-        (add! (if (.isFile f) (java.nio.file.Files/readAllBytes (.toPath f)) "")))
-      {:root root
-       :fingerprint (format "%064x" (BigInteger. 1 (.digest digest)))})))
+  "A hash of what a gate run tests: the command, the files it runs (the recipe's
+  source, wherever it lives), HEAD, the content diff of tracked files against it,
+  and the paths and contents of untracked files that are not ignored.
+  Returns {:root :key :fingerprint}; :key names the record for this repository
+  root and working directory. nil outside a Git work tree, or when Git fails, so
+  a failure never yields a fingerprint that could match a recorded pass."
+  ([cwd command] (fingerprint cwd command []))
+  ([cwd command files]
+   (when-let [top (git-out cwd "rev-parse" "--show-toplevel")]
+     (let [root (str/trim (String. ^bytes top "UTF-8"))
+           head (git-out root "rev-parse" "--verify" "-q" "HEAD")
+           diff-args ["diff" "--binary" "--no-ext-diff" "--no-textconv" "--no-color"]
+           diffs (if head
+                   [(apply git-out root (concat diff-args ["HEAD" "--"]))]
+                   [(apply git-out root (concat diff-args ["--cached" "--"])) (apply git-out root (concat diff-args ["--"]))])
+           listing (git-out root "ls-files" "-z" "--others" "--exclude-standard")]
+       (when (and (every? some? diffs) listing)
+         (let [untracked (->> (str/split (String. ^bytes listing "UTF-8") #"\u0000") (remove str/blank?) sort)
+               cwd (.getCanonicalPath (io/file cwd))
+               digest (java.security.MessageDigest/getInstance "SHA-256")
+               add! (fn [x] (.update digest ^bytes (if (bytes? x) x (.getBytes (str x) "UTF-8"))) (.update digest (byte 0)))]
+           (add! command)
+           (add! cwd)
+           (doseq [f files :let [f (io/file f)]]
+             (add! (.getCanonicalPath f))
+             (if (.isFile f) (hash-file! digest f) (add! "")))
+           (add! (or head ""))
+           (doseq [diff diffs] (add! diff))
+           (doseq [path untracked :let [f (io/file root path)]]
+             (add! path)
+             (if (.isFile f) (hash-file! digest f) (add! "")))
+           {:root root
+            :key (sha256-hex (.getBytes (str root "\u0000" cwd) "UTF-8"))
+            :fingerprint (format "%064x" (BigInteger. 1 (.digest digest)))}))))))
 
 (defn- pass-file
-  "The file recording the last passing gate fingerprint for a project root."
-  [data-dir root]
-  (io/file data-dir "stop-gate" (str (sha256-hex (.getBytes ^String root "UTF-8")) ".edn")))
+  "The file recording the last passing gate fingerprint for a record key."
+  [data-dir k]
+  (io/file data-dir "stop-gate" (str k ".edn")))
 
-(defn- last-pass [data-dir root]
-  (let [f (pass-file data-dir root)]
+(defn- last-pass [data-dir k]
+  (let [f (pass-file data-dir k)]
     (when (.isFile f)
       (try (:fingerprint (edn/read-string (slurp f))) (catch Throwable _ nil)))))
 
-(defn- record-pass! [data-dir {:keys [root fingerprint]} passed?]
-  (let [f (pass-file data-dir root)]
+(defn- record-pass! [data-dir {:keys [root fingerprint] k :key} passed?]
+  (let [f (pass-file data-dir k)]
     (if passed?
       (do (io/make-parents f)
           (spit f (pr-str {:root root :fingerprint fingerprint})))
@@ -209,25 +229,32 @@
       (if (= ::invalid args)
         {:message (str "cj stop gate: :stop :args must be a vector of strings, got " (pr-str (:args stop)) "; not blocking.")}
         (let [data-dir (plugin-data-dir)
-              tree (when data-dir (fingerprint cwd command))
-              record! (fn [passed?] (when tree (record-pass! data-dir tree passed?)))]
-          (when-not (and tree (= (:fingerprint tree) (last-pass data-dir (:root tree))))
-            (try
-              (let [run-recipe (requiring-resolve 'clajent.cli.recipes/run-recipe)
-                    entry (skills/find-entry (skills/discover cwd :recipes) recipe)
-                    _ (when-not entry
-                        (throw (ex-info (str "no recipe named " recipe) {:kind :not-found})))
-                    result (run-in! cwd #(do (src/add-to-classpath! (src/roots cwd))
-                                             (run-recipe entry args)))
-                    passed? (and (map? result) (true? (:ok? result)))]
-                (record! passed?)
-                (cond
-                  (and (map? result) (false? (:ok? result))) {:block (gate-reason command result)}
-                  passed? nil
-                  :else {:message (str "cj stop gate: `" command "` returned no :ok?; not blocking.")}))
-              (catch Throwable e
-                (record! false)
-                {:message (str "cj stop gate: `" command "` failed to run: " (error-text e) "; not blocking.")}))))))))
+              tree (atom nil)
+              record! (fn [passed?]
+                        (when @tree
+                          (try (record-pass! data-dir @tree passed?) (catch Throwable _ nil))))]
+          (try
+            (let [entry (skills/find-entry (skills/discover cwd :recipes) recipe)
+                  _ (when-not entry
+                      (throw (ex-info (str "no recipe named " recipe) {:kind :not-found})))
+                  ;; A fingerprint failure only disables the cache; the gate still runs.
+                  _ (when data-dir
+                      (reset! tree (try (fingerprint cwd command [(:path entry)]) (catch Throwable _ nil))))
+                  cached? (and @tree (= (:fingerprint @tree)
+                                        (try (last-pass data-dir (:key @tree)) (catch Throwable _ nil))))]
+              (when-not cached?
+                (let [run-recipe (requiring-resolve 'clajent.cli.recipes/run-recipe)
+                      result (run-in! cwd #(do (src/add-to-classpath! (src/roots cwd))
+                                               (run-recipe entry args)))
+                      passed? (and (map? result) (true? (:ok? result)))]
+                  (record! passed?)
+                  (cond
+                    (and (map? result) (false? (:ok? result))) {:block (gate-reason command result)}
+                    passed? nil
+                    :else {:message (str "cj stop gate: `" command "` returned no :ok?; not blocking.")}))))
+            (catch Throwable e
+              (record! false)
+              {:message (str "cj stop gate: `" command "` failed to run: " (error-text e) "; not blocking.")})))))))
 
 ;; Turn handler: read-only guard
 
