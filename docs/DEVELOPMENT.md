@@ -47,6 +47,21 @@ executable fails the check with or without the flag.
 `cj run live` lists the opt-in live test groups and `cj run live --group NAME`
 runs one.
 
+Before starting either suite, the check probes `python3` on PATH to find its
+actual interpreter. This keeps launcher overhead (for example, a pyenv shim)
+outside the fixtures' short behavior deadlines. The probe has a five-second
+deadline and preserves the selected virtualenv. Set `CLAJENT_TEST_PYTHON` to an
+absolute executable or a command on PATH to select another Python 3 installation.
+Its directory must also provide `python3` for the fixture scripts.
+
+The check's `:python` report names the launcher, interpreter and `python3` path.
+Only the test subprocesses receive the adjusted PATH; the parent shell is
+unchanged. An invalid selection or failed probe fails the check and skips both
+suites, while the independent repository checks still run. Direct `bb test`
+and `clojure -Srepro -M:test` invocations do not run this preflight; put the
+actual interpreter's directory first on PATH when running them through a slow
+launcher.
+
 New test namespaces must be added to `test/clajent/test_runner.clj` in both the
 `:require` list and the `run-tests` call.
 

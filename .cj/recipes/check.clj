@@ -1,6 +1,13 @@
 (ns cj.project.check
   "Run the pre-push checks for clajent and return a pass/fail report. Changes nothing.
 
+  First resolve python3 through a bounded interpreter probe, outside the short
+  fixture deadlines. CLAJENT_TEST_PYTHON selects an absolute executable or a
+  command on PATH; otherwise use python3 on PATH. The resolved directory is
+  prepended to PATH only for the suites, preserving virtualenv selection. The
+  report's :python names the launcher and interpreter. A failed probe adds a
+  failed :python step and skips both suites; independent checks still run.
+
   Steps, in order, from the repository root:
 
   - :bb-test        bb test
@@ -18,7 +25,8 @@
   - :plugin         claude plugin validate plugin/cj --strict (skipped when
                     claude is not on PATH)
 
-  Every step runs even when an earlier one fails. Returns
+  Apart from suites skipped after a failed Python probe, every step runs even
+  when an earlier one fails. Returns
 
     {:ok? false
      :steps {:bb-test {:ok? true ...} :jvm-test {:ok? false :out \"...tail...\"} ...}
@@ -42,7 +50,8 @@
             [clajent.cli.init :as init]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [project.checks :as checks]))
+            [project.checks :as checks]
+            [project.test-runtime :as test-runtime]))
 
 (defn pod-sqlite
   "The pod-sqlite binary for the recall-index tests, from env (the
@@ -68,11 +77,15 @@
 (defn steps
   "The steps for root, in order, as a map of step name to a function that runs
   it. lookup is a pod-sqlite result; the suites get its :pod, or an empty
-  CLAJENT_POD_SQLITE so they skip the pod tests."
-  [root {:keys [pod fail? reason]} skip-jvm]
-  (let [env {:env {"CLAJENT_POD_SQLITE" (or pod "")}}]
-    (cond-> (array-map :bb-test #(checks/command root ["bb" "test"] env))
-      (not skip-jvm) (assoc :jvm-test #(checks/command root ["clojure" "-Srepro" "-M:test"] env))
+  CLAJENT_POD_SQLITE so they skip the pod tests. python is a test-runtime/python
+  result; its environment applies to both suites, which need a successful probe."
+  [root {:keys [pod fail? reason]} python skip-jvm]
+  (let [env {:env (assoc (:env python) "CLAJENT_POD_SQLITE" (or pod ""))}]
+    (cond-> (if (:ok? python)
+              (array-map :bb-test #(checks/command root ["bb" "test"] env))
+              (array-map :python (constantly (dissoc python :env))))
+      (and (:ok? python) (not skip-jvm))
+      (assoc :jvm-test #(checks/command root ["clojure" "-Srepro" "-M:test"] env))
       fail? (assoc :recall-index-pod (constantly {:ok? false :reason reason}))
       true (assoc :links #(checks/broken-links root)
                   :stale-refs #(checks/stale-references root)
@@ -82,17 +95,21 @@
 
 (defn report
   "The check report for root from a pod-sqlite lookup and the step results."
-  [root {:keys [pod fail?]} results skip-jvm]
+  [root {:keys [pod fail?]} python results skip-jvm]
   (let [failed (vec (for [[k r] results :when (not (:ok? r))] k))
-        skipped (cond-> [] skip-jvm (conj :jvm-test)
+        skipped (cond-> []
+                  (not (:ok? python)) (conj :bb-test)
+                  (or skip-jvm (not (:ok? python))) (conj :jvm-test)
                   (get-in results [:commits :skipped?]) (conj :commits)
                   (get-in results [:plugin :skipped?]) (conj :plugin)
                   (not (or pod fail?)) (conj :recall-index-pod))]
-    (cond-> {:ok? (empty? failed) :root root :pod pod :steps results :failed failed}
+    (cond-> {:ok? (empty? failed) :root root :pod pod :python (dissoc python :env)
+             :steps results :failed failed}
       (seq skipped) (assoc :skipped skipped))))
 
 (defn -main [{:keys [skip-jvm require-pod]}]
   (let [root (checks/repo-root (System/getProperty "user.dir"))
         lookup (pod-sqlite (System/getenv "CLAJENT_POD_SQLITE") (System/getenv "PATH") require-pod)
-        results (into (array-map) (for [[k f] (steps root lookup skip-jvm)] [k (f)]))]
-    (report root lookup results skip-jvm)))
+        python (test-runtime/python root (System/getenv "CLAJENT_TEST_PYTHON") (System/getenv "PATH"))
+        results (into (array-map) (for [[k f] (steps root lookup python skip-jvm)] [k (f)]))]
+    (report root lookup python results skip-jvm)))

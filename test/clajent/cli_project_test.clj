@@ -3,6 +3,7 @@
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
             [clajent.git]
+            [clajent.proc :as proc]
             [clajent.tools-test-support :refer [with-directory write!]]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -55,22 +56,170 @@
                   (is (str/includes? (:reason r) (pr-str env)) env))))))))
     (let [steps (ns-resolve 'cj.project.check 'steps)
           report (ns-resolve 'cj.project.check 'report)
-          run (fn [lookup step] (when-let [f (get (steps "/repo" lookup false) step)] (f)))]
+          python {:ok? true :launcher "/bin/python3" :executable "/bin/python3"
+                  :python3 "/bin/python3" :env {"PATH" "/bin:/old"}}
+          public-python (dissoc python :env)
+          run (fn [lookup step] (when-let [f (get (steps "/repo" lookup python false) step)] (f)))]
       (testing "the :recall-index-pod step is present only to fail, after the suites"
         (is (nil? (run {:pod "/bin/pod-sqlite"} :recall-index-pod)))
         (is (nil? (run {:fail? false :reason "none"} :recall-index-pod)))
         (is (= {:ok? false :reason "none"} (run {:fail? true :reason "none"} :recall-index-pod)))
         (is (= [:bb-test :jvm-test :recall-index-pod :links]
-               (take 4 (keys (steps "/repo" {:fail? true :reason "none"} false))))))
+               (take 4 (keys (steps "/repo" {:fail? true :reason "none"} python false))))))
       (testing "the report names the pod, skips the pod tests, or fails"
-        (is (= {:ok? true :root "/repo" :pod "/bin/pod-sqlite" :steps {:bb-test {:ok? true}} :failed []}
-               (report "/repo" {:pod "/bin/pod-sqlite"} {:bb-test {:ok? true}} false)))
-        (is (= {:ok? true :root "/repo" :pod nil :steps {:bb-test {:ok? true}} :failed []
+        (is (= {:ok? true :root "/repo" :pod "/bin/pod-sqlite" :python public-python
+                :steps {:bb-test {:ok? true}} :failed []}
+               (report "/repo" {:pod "/bin/pod-sqlite"} python {:bb-test {:ok? true}} false)))
+        (is (= {:ok? true :root "/repo" :pod nil :python public-python :steps {:bb-test {:ok? true}} :failed []
                 :skipped [:jvm-test :recall-index-pod]}
-               (report "/repo" {:fail? false :reason "none"} {:bb-test {:ok? true}} true)))
+               (report "/repo" {:fail? false :reason "none"} python {:bb-test {:ok? true}} true)))
         (let [failing {:bb-test {:ok? true} :recall-index-pod (run {:fail? true :reason "none"} :recall-index-pod)}]
-          (is (= {:ok? false :root "/repo" :pod nil :steps failing :failed [:recall-index-pod]}
-                 (report "/repo" {:fail? true :reason "none"} failing false))))))))
+          (is (= {:ok? false :root "/repo" :pod nil :python public-python :steps failing :failed [:recall-index-pod]}
+                 (report "/repo" {:fail? true :reason "none"} python failing false))))))))
+
+(defn- project-python []
+  (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])
+  (require 'project.test-runtime)
+  (ns-resolve 'project.test-runtime 'python))
+
+(defn- shell-quote [s] (str "'" (str/replace s "'" "'\\''") "'"))
+
+(defn- executable! [dir path body]
+  (let [file (write! dir path (str "#!/bin/sh\n" body))]
+    (.setExecutable (io/file file) true)
+    file))
+
+(defn- symlink! [path target]
+  (io/make-parents (io/file path))
+  (java.nio.file.Files/createSymbolicLink (.toPath (io/file path)) (.toPath (io/file target))
+                                        (make-array java.nio.file.attribute.FileAttribute 0))
+  path)
+
+(defn- actual-python [cwd]
+  (let [result (proc/run! {:cwd cwd :argv ["python3" "-c" "import sys; print(sys.executable)"]
+                         :deadline-ms 10000})]
+    (when-not (= :completed (:status result))
+      (throw (ex-info "Python fixture prerequisite could not start" {:result result})))
+    (str/trim (get-in result [:stdout :text]))))
+
+(deftest check-python-resolves-a-slow-launcher-once
+  (let [python (project-python)]
+    (with-directory
+      (fn [dir]
+        (let [actual (actual-python dir)
+              calls (str dir "/launcher-calls")
+              launcher (executable! dir "slow shim/python3"
+                                   (str "printf x >> " (shell-quote calls) "\n"
+                                        "/bin/sleep 0.4\nexec " (shell-quote actual) " \"$@\"\n"))
+              path (str (.getParent (io/file launcher)) java.io.File/pathSeparator (System/getenv "PATH"))
+              result (python dir nil path)]
+          (is (true? (:ok? result)) result)
+          (is (= launcher (:launcher result)))
+          (is (= actual (:executable result)))
+          (is (= (str (.getParent (io/file actual)) java.io.File/pathSeparator path)
+                 (get-in result [:env "PATH"])))
+          (let [fixture (proc/run! {:cwd dir :env (:env result)
+                                   :argv ["/usr/bin/env" "python3" "-c" "import sys; print(sys.executable)"]
+                                   :deadline-ms 5000})]
+            (is (= :completed (:status fixture)) fixture)
+            (is (= (:python3 result) (str/trim (get-in fixture [:stdout :text])))))
+          (is (= "x" (slurp calls)) "only the preflight executes the slow shim"))))))
+
+(deftest check-python-preserves-an-environment-symlink-and-spaces
+  (let [python (project-python)]
+    (with-directory
+      (fn [dir]
+        (let [actual (actual-python dir)
+              launcher (symlink! (str dir "/environment with spaces/bin/python3") actual)
+              path (.getParent (io/file launcher))]
+          (doseq [override [nil " " "python3" launcher]]
+            (let [result (python dir override path)]
+              (is (true? (:ok? result)) result)
+              (is (= launcher (:launcher result) (:executable result) (:python3 result))
+                  "resolving the symlink before probing would escape the selected environment"))))))))
+
+(deftest check-python-reports-selection-and-probe-failures
+  (let [python (project-python)]
+    (with-directory
+      (fn [dir]
+        (let [plain (write! dir "not-executable" "")
+              actual (actual-python dir)
+              missing (str dir "/missing")
+              relative (executable! dir "relative/python3" "exit 0\n")
+              failure? (fn [result]
+                         (is (false? (:ok? result)) result)
+                         (is (not (str/blank? (:reason result))) result)
+                         (is (not (contains? result :env)) result))]
+          (testing "missing or invalid explicit selection never falls back"
+            (doseq [override [nil "python3" missing plain "relative/python3"]]
+              (failure? (python dir override "")))
+            (failure? (python dir missing (.getParent (io/file actual)))))
+          (testing "probe failures are bounded and do not yield a suite environment"
+            (doseq [[name body deadline]
+                    [["nonzero" "echo 'probe refused' >&2\nexit 7\n" 5000]
+                     ["timeout" "exec /bin/sleep 10\n" 25]
+                     ["empty" "exit 0\n" 5000]
+                     ["relative" "printf 'relative/python3\\n'\n" 5000]
+                     ["multiple" (str "printf '%s\\n%s\\n' " (shell-quote actual) " " (shell-quote actual) "\n") 5000]
+                     ["missing-result" (str "printf '%s\\n' " (shell-quote missing) "\n") 5000]
+                     ["non-executable-result" (str "printf '%s\\n' " (shell-quote plain) "\n") 5000]
+                     ["python2" (str "exec " (shell-quote actual)
+                                      " -c 'import sys; sys.version_info = (2, 7, 18); exec(sys.argv[1])' \"$2\"\n") 5000]]]
+              (let [launcher (executable! dir (str "probes/" name) body)
+                    result (python dir launcher "" deadline)]
+                (failure? result)
+                (when (= "timeout" name)
+                  (is (= :timed-out (:probe-status result)))))))
+          (testing "the reported interpreter must have a matching python3 sibling"
+            (let [reported (executable! dir "mismatch/python3.13" "exit 0\n")
+                  launcher (executable! dir "report-mismatch" (str "printf '%s\\n' " (shell-quote reported) "\n"))]
+              (failure? (python dir launcher ""))
+              (executable! dir "mismatch/python3" "exit 0\n")
+              (failure? (python dir launcher ""))
+              (.delete (io/file dir "mismatch/python3"))
+              (let [sibling (symlink! (str dir "/mismatch/python3") reported)
+                    result (python dir launcher "")]
+                (is (true? (:ok? result)) result)
+                (is (= reported (:executable result)))
+                (is (= sibling (:python3 result)))))))))))
+
+(deftest check-recipe-shares-python-with-both-suites-and-skips-them-on-failure
+  (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])
+  (load-file (str (skills/source-root) "/.cj/recipes/check.clj"))
+  (let [steps (ns-resolve 'cj.project.check 'steps)
+        report (ns-resolve 'cj.project.check 'report)
+        command (ns-resolve 'project.checks 'command)
+        python {:ok? true :launcher "/shim/python3" :executable "/resolved/python3"
+                :python3 "/resolved/python3" :env {"PATH" "/resolved:/original"}}
+        pod {:pod "/pod-sqlite"}
+        calls (atom [])]
+    (with-redefs-fn {command (fn [root argv options]
+                              (swap! calls conj {:root root :argv argv :options options})
+                              {:ok? true})}
+      #(let [run-steps (steps "/repo" pod python false)]
+         ((:bb-test run-steps))
+         ((:jvm-test run-steps))
+         (is (not (contains? run-steps :python)))))
+    (is (= [{:root "/repo" :argv ["bb" "test"]
+             :options {:env {"PATH" "/resolved:/original" "CLAJENT_POD_SQLITE" "/pod-sqlite"}}}
+            {:root "/repo" :argv ["clojure" "-Srepro" "-M:test"]
+             :options {:env {"PATH" "/resolved:/original" "CLAJENT_POD_SQLITE" "/pod-sqlite"}}}]
+           @calls))
+    (is (not (contains? (steps "/repo" pod python true) :jvm-test)))
+    (doseq [skip-jvm [false true]]
+      (let [failed-python {:ok? false :reason "Python probe failed"}
+            run-steps (steps "/repo" pod failed-python skip-jvm)
+            results {:python ((:python run-steps))}
+            result (report "/repo" pod failed-python results skip-jvm)]
+        (is (not-any? #(contains? run-steps %) [:bb-test :jvm-test]))
+        (is (every? #(contains? run-steps %) [:links :stale-refs :em-dashes :commits :plugin]))
+        (is (false? (:ok? result)))
+        (is (= [:python] (:failed result)))
+        (is (= #{:bb-test :jvm-test} (set (:skipped result))))
+        (is (= 2 (count (:skipped result))))
+        (is (= failed-python (:python result)))))
+    (let [result (report "/repo" pod python {:bb-test {:ok? true}} false)]
+      (is (= (dissoc python :env) (:python result))))))
 
 (deftest project-checks-against-a-fixture-repository
   (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])
