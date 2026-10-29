@@ -123,8 +123,9 @@
 
 (deftest invalid-input-and-malformed-output-fail-explicitly
   (is (= :invalid-input (:kind (error-data #(git/status ".")))))
-  (is (= ":cwd is required: an absolute directory"
-         (try (git/status nil) nil (catch clojure.lang.ExceptionInfo e (ex-message e)))))
+  (let [error (try (git/status nil) nil (catch clojure.lang.ExceptionInfo e e))]
+    (is (= ":cwd is required: an absolute directory" (ex-message error)))
+    (is (= {:argument :cwd :kind :invalid-input} (ex-data error))))
   (doseq [text ["unterminated" "2 R. bad\u0000" "1 ? bad\u0000"]]
     (is (= :invalid-command-output (:kind (error-data #(git/parse-status text))))))
   (doseq [text ["1\t2\t\u0000old\u0000" "x\t2\tfile\u0000"]]

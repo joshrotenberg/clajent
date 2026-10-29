@@ -151,6 +151,9 @@
     (fn [execution invocation]
       (doseq [f [#(gh/pr-list (dissoc execution :cwd))
                  #(gh/pr-view 1 (dissoc execution :cwd))
+                 #(gh/issue-list (dissoc execution :cwd))
+                 #(gh/issue-view 1 (dissoc execution :cwd))
+                 #(gh/pr-checks 1 (dissoc execution :cwd))
                  #(gh/api "repos/o/r" (dissoc execution :cwd))]]
         (let [error (try (f) nil (catch clojure.lang.ExceptionInfo e e))]
           (is (= ":cwd is required: an absolute directory" (ex-message error)))
