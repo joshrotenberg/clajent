@@ -161,6 +161,12 @@
     (is (= ["address-review" "review-pr" "work-issue" "work-issues"] (mapv :name found-recipes)))
     (is (every? :description (concat found-skills found-recipes)))))
 
+(deftest cj-skills-document-the-sandbox-workaround
+  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md"]]
+    (let [text (slurp path)]
+      (is (str/includes? text "## Sandboxed shells") path)
+      (is (str/includes? text "bb -Djava.io.tmpdir=\"$TMPDIR\" ~/.local/bin/cj doctor") path))))
+
 (deftest evaluates-forms-with-aliases
   (is (= 3 (cli/eval-forms "(def x 1) (+ x 2)")))
   (is (= "a-b" (cli/eval-forms "(str/join \"-\" [\"a\" \"b\"])")))

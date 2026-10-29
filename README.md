@@ -23,7 +23,17 @@ cj doctor      # check tools on PATH, plugin state and config
 cj config init # choose which CLI and models recipes use
 ```
 
-From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
+From a checkout, `bin/cj` runs the same command. To put that on PATH, link it:
+
+```sh
+ln -s "$PWD/bin/cj" ~/.local/bin/cj
+```
+
+`bin/cj` runs `bb --config <checkout>/bb.edn` directly and writes no temporary
+file, so it also works inside sandboxed shells such as Claude Code's Bash sandbox,
+where the launcher bbin generates fails (it writes its deps EDN to
+`java.io.tmpdir`). With bbin, `bbin install . --as cj` from a checkout works
+outside a sandbox.
 
 | Command | Does |
 |---|---|

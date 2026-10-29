@@ -78,6 +78,24 @@ tier that finally ran. `(clajent.cli.config/fallback tier overrides)` returns
 `cj doctor` (`:config :problems`) flag fallbacks that name no configured tier
 and fallback cycles.
 
+## Sandboxed shells
+
+If `cj` fails before it starts with `java.io.FileNotFoundException` and
+`(Operation not permitted)` on a path under the system temp directory, the shell
+is sandboxed (Claude Code's Bash sandbox, for example) and the bbin launcher
+cannot write its temp file there. Point Java's temp directory at `$TMPDIR`:
+
+```bash
+bb -Djava.io.tmpdir="$TMPDIR" ~/.local/bin/cj doctor
+```
+
+Or install cj without bbin's launcher: from a clajent checkout,
+`ln -s "$PWD/bin/cj" ~/.local/bin/cj`. That launcher writes no temporary file.
+
+The `-D` form works for `cj doctor`, `cj skills`, `cj run` with no arguments and
+`cj doc`. Recipes that start provider turns, call `gh`, or use the network still
+have to run outside the sandbox.
+
 ## First use
 
 If `cj doctor` shows `:config` with a `:hint` (no user config), offer to set one
