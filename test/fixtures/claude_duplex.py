@@ -3,10 +3,15 @@
 import json
 import os
 import pathlib
+import signal
 import sys
 import time
 import threading
 
+# Python keeps SIGINT ignored when the parent ignored it (a suite started from a
+# backgrounded shell job); install the default handler so SIGINT always raises
+# KeyboardInterrupt, as it does for an interactive parent.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 config = json.loads(pathlib.Path("fixture.json").read_text())
 turn_count = 0
 previous_result = None

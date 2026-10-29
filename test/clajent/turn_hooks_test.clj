@@ -320,10 +320,13 @@
     (is (not (hook/writing-command? c)) c)))
 
 (deftest run-cleans-up-its-log-when-attach-fails
-  (let [before (set (.list (io/file (System/getProperty "java.io.tmpdir"))))]
-    (is (= :invalid-input (:kind (error-data #(hooks/run! {:provider :claude :cwd "/" :prompt "x"} [:no-such-handler])))))
-    (is (empty? (filter #(str/starts-with? % "cj-turn-hooks")
-                        (remove before (.list (io/file (System/getProperty "java.io.tmpdir")))))))))
+  ;; A directory of its own: other suites running on the machine create
+  ;; cj-turn-hooks files in the shared system temp directory.
+  (with-directory
+    (fn [dir]
+      (is (= :invalid-input (:kind (error-data #(hooks/run! {:provider :claude :cwd "/" :prompt "x"} [:no-such-handler]
+                                                            {} {:log-dir dir})))))
+      (is (empty? (.list (io/file dir)))))))
 
 (deftest user-settings-flag-reaches-main
   (doseq [recipe ["review-pr" "work-issue"]]
