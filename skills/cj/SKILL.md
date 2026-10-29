@@ -22,8 +22,8 @@ Babashka and prints EDN.
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from |
-| `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI and commented `:fast` and `:strong`; refuses to overwrite |
-| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, config layers and the resolved `:default` provider (`:config`), source roots (`:src`) and `:warnings` |
+| `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from that CLI's own config (`~/.claude/settings.json`, `$CODEX_HOME/config.toml`), a commented tier for each other installed CLI, and commented `:fast` and `:strong`; `--dry-run` shows the text and the values found; refuses to overwrite |
+| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, config layers and the resolved `:default` provider (`:config`, with `:notes` for Codex tiers that set no `:model` while `~/.codex/config.toml` does), source roots (`:src`) and `:warnings` |
 | `cj init [--dry-run] [--host claude\|codex]` | Install or refresh the Claude Code and Codex plugin |
 
 ## Skills and recipes
