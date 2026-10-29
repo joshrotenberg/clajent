@@ -183,5 +183,5 @@
                           :diff "+ A sentence with an em dash."}
                          {:provider :claude :cwd tmp})))
 
-;; Next: chapter 8 turns code like this into a cj recipe, and attaches hooks to
-;; the turns it runs.
+;; That is the library. To package code like this as a command, see the cj
+;; recipe guide (`cj skills run`).
