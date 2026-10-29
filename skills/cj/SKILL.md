@@ -89,11 +89,14 @@ cannot write its temp file there. Point Java's temp directory at `$TMPDIR`:
 bb -Djava.io.tmpdir="$TMPDIR" ~/.local/bin/cj doctor
 ```
 
-Or install cj without bbin's launcher: from a clajent checkout,
-`ln -s "$PWD/bin/cj" ~/.local/bin/cj`. That launcher writes no temporary file.
+This form applies only when `~/.local/bin/cj` is the launcher bbin installed.
 
-The `-D` form works for `cj doctor`, `cj skills`, `cj run` with no arguments and
-`cj doc`. Recipes that start provider turns, call `gh`, or use the network still
+Or install cj without bbin's launcher: from a clajent checkout,
+`ln -s "$PWD/bin/cj" ~/.local/bin/cj`. That launcher is a bash script that writes
+no temporary file; run `cj` directly with it, not through `bb -D...`.
+
+Inside the sandbox, either way, `cj doctor`, `cj skills`, `cj run` with no
+arguments and `cj doc` work. Recipes that start provider turns, call `gh`, or use the network still
 have to run outside the sandbox.
 
 ## First use
