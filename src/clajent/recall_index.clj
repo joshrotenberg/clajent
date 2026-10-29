@@ -13,8 +13,8 @@
             [clajent.internal.recall-projection :as p]
             [clajent.recall :as recall]
             [clojure.java.io :as io] [clojure.string :as str])
-  (:import [java.io BufferedReader InputStreamReader]
-           [java.nio.charset StandardCharsets CodingErrorAction]
+  (:import [java.io BufferedInputStream ByteArrayOutputStream]
+           [java.nio.charset StandardCharsets]
            [java.nio.file Files LinkOption OpenOption StandardOpenOption]
            [java.nio.file.attribute BasicFileAttributes]))
 
@@ -107,7 +107,7 @@
     (io/make-parents path)
     (acquire-pod! binary)
     (try
-      (let [index {:path path :pod binary :roots roots :connection ((sql "open") path)}]
+      (let [index {:path path :pod binary :roots roots :connection ((sql "open") path) :closed (atom false)}]
         (try
           (batch! index "pragma busy_timeout = 5000;")
           (let [version (:user_version (first (select index "pragma user_version" [])))]
@@ -117,9 +117,11 @@
       (catch Throwable e (release-pod!) (throw e)))))
 
 (defn close!
-  "Close the index connection; the pod is unloaded when its last index closes."
+  "Close the index connection; the pod is unloaded when its last index closes.
+  Closing an index again does nothing."
   [index]
-  (try ((sql "close!") (:connection index)) (finally (release-pod!)))
+  (when (compare-and-set! (:closed index) false true)
+    (try ((sql "close!") (:connection index)) (finally (release-pod!))))
   nil)
 
 (defn- attrs [path]
@@ -147,33 +149,47 @@
     (sort-by :path @found)))
 
 (defn- read-archive
-  "Stream one archive file into session metadata and projected items."
+  "Stream one archive file into session metadata and projected items. Lines end
+  at \\n bytes only and records keep at most 128 items, as in the scan, so lines
+  and items match clajent.recall/transcript. As in the scan, a Claude child
+  marker after root content is skipped rather than turning the root session
+  into a subagent."
   [source]
-  (let [decoder (doto (.newDecoder StandardCharsets/UTF_8)
-                  (.onMalformedInput CodingErrorAction/REPLACE)
-                  (.onUnmappableCharacter CodingErrorAction/REPLACE))
+  (let [claude? (= :claude (:provider source))
         in (Files/newInputStream (.toPath (io/file (:path source)))
                                  (into-array OpenOption [StandardOpenOption/READ LinkOption/NOFOLLOW_LINKS]))]
-    (with-open [reader (BufferedReader. (InputStreamReader. in decoder))]
-      (loop [session (p/initial-session (select-keys source [:provider :root :path])) items (transient []) line 1]
-        (if-let [raw (.readLine reader)]
-          (let [m (try (json/read-document raw) (catch Exception _ nil))]
-            (if-not (map? m)
-              (recur session items (inc line))
-              (let [session (p/metadata session m)
-                    projected (keep-indexed
-                                (fn [index item]
-                                  (let [text (:text item) name (:name item)]
-                                    (when (and item (not= :unknown (:type item))
-                                               (or (string? text) (string? name)))
-                                      [line index (clojure.core/name (:type item)) (p/cut name 512)
-                                       (p/cut (get m "timestamp") 128) (when (string? text) text)])))
-                                (p/project (:provider source) m))
-                    title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
-                                projected)]
-                (recur (cond-> session (and title (nil? (:title session))) (assoc :title title))
-                       (reduce conj! items projected) (inc line)))))
-          {:session session :items (persistent! items)})))))
+    (with-open [in (BufferedInputStream. in)]
+      (let [buffer (ByteArrayOutputStream.)
+            next-line (fn []
+                        (.reset buffer)
+                        (loop [b (.read in)]
+                          (cond
+                            (= 10 b) (String. (.toByteArray buffer) StandardCharsets/UTF_8)
+                            (neg? b) (when (pos? (.size buffer)) (String. (.toByteArray buffer) StandardCharsets/UTF_8))
+                            :else (do (.write buffer (int b)) (recur (.read in))))))]
+        (loop [session (p/initial-session (select-keys source [:provider :root :path]))
+               items (transient []) line 1 root-content? false]
+          (if-let [raw (next-line)]
+            (let [m (try (json/read-document raw) (catch Exception _ nil))]
+              (if (or (not (map? m)) (and claude? root-content? (p/claude-child-marker? m)))
+                (recur session items (inc line) root-content?)
+                (let [session (p/metadata session m)
+                      projected (keep-indexed
+                                  (fn [index item]
+                                    (let [text (:text item) name (:name item)]
+                                      (when (and item (not= :unknown (:type item))
+                                                 (or (string? text) (string? name)))
+                                        [line index (clojure.core/name (:type item)) (p/cut name 512)
+                                         (p/cut (get m "timestamp") 128) (when (string? text) text)])))
+                                  (take 128 (p/project (:provider source) m)))
+                      title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
+                                  projected)]
+                  (recur (cond-> session (and title (nil? (:title session))) (assoc :title title))
+                         (reduce conj! items projected) (inc line)
+                         (or root-content?
+                             (boolean (and claude? (seq projected) (not (:subagent? session))
+                                           (#{"user" "assistant"} (get m "type")))))))))
+            {:session session :items (persistent! items)}))))))
 
 (defn- remove-session! [index id]
   (execute! index "delete from items where session = ?" [id])
@@ -272,10 +288,10 @@
     [(cond-> []
        (:provider opts) (conj "s.provider = ?")
        (not (:include-subagents opts)) (conj "s.subagent = 0")
-       cwd (conj "(s.cwd = ? or substr(s.cwd, 1, ?) = ?)"))
+       cwd (conj "(s.cwd = ? or substr(s.cwd, 1, length(?)) = ?)"))
      (cond-> []
        (:provider opts) (conj (name (:provider opts)))
-       cwd (conj cwd (count under) under))]))
+       cwd (conj cwd under under))]))
 (defn- where [conditions] (str/join "" (map #(str " and " %) conditions)))
 (defn- session-ref [row]
   {:provider (keyword (:provider row)) :id (:native_id row) :root (:root row) :path (:path row)})

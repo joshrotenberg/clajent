@@ -156,3 +156,51 @@
           (try (is (= 0 (:indexed (index/refresh! again))))
                (is (= 2 (count (:items (index/sessions again)))))
                (finally (index/close! again))))))))
+
+(deftest mixed-inline-claude-sidechain-keeps-the-root-session
+  (with-index
+    (fn [root ix]
+      (let [file (write! root "archive/claude/mixed/mixed.jsonl"
+                         (jsonl [(claude-record "root" "/invented/mixed" "root garnet")
+                                 (assoc (claude-record "root" "/invented/mixed" "child garnet")
+                                        "isSidechain" true "agentId" "child")]))]
+        (index/refresh! ix)
+        (is (= [{:id "root" :subagent? false :parent nil :items 1}]
+               (mapv #(select-keys % [:id :subagent? :parent :items])
+                     (:items (index/sessions ix {:cwd "/invented/mixed" :include-subagents true})))))
+        (is (= [file] (hit-paths (index/search ix "garnet"))))))))
+
+(deftest lines-end-at-newline-bytes-only
+  (with-index
+    (fn [root ix]
+      (let [file (write! root "archive/claude/cr/cr.jsonl"
+                         (str (json/write-str (claude-record "cr" "/invented/cr" "first"))
+                              "\r"
+                              "\n"
+                              "{\"type\":\"user\",\r\"sessionId\":\"cr\",\"message\":{\"content\":\"onyx\"}}\n"))]
+        (index/refresh! ix)
+        (is (= [{:path file :line 2 :item 0}]
+               (mapv #(select-keys (:source %) [:path :line :item]) (:items (index/search ix "onyx")))))))))
+
+(deftest cwd-filter-counts-characters-outside-the-bmp
+  (with-index
+    (fn [root ix]
+      (write! root "archive/claude/crab/crab.jsonl"
+              (jsonl [(claude-record "crab" "/invented/🦀/child" "a jasper note")]))
+      (index/refresh! ix)
+      (is (= 1 (count (:items (index/search ix "jasper" {:cwd "/invented/🦀"})))))
+      (is (empty? (:items (index/search ix "jasper" {:cwd "/invented/🦀/chi"})))))))
+
+(deftest close-is-idempotent
+  (when-let [binary (pod-binary)]
+    (with-directory
+      (fn [root]
+        (.mkdirs (io/file root "archive"))
+        (let [options {:pod binary :roots [{:provider :claude :path (str root "/archive")}]}
+              first-ix (index/open (assoc options :path (str root "/a.sqlite")))
+              second-ix (index/open (assoc options :path (str root "/b.sqlite")))]
+          (try
+            (is (nil? (index/close! first-ix)))
+            (is (nil? (index/close! first-ix)))
+            (is (= {:fresh? true :files 0} (select-keys (index/refresh! second-ix) [:fresh? :files])))
+            (finally (index/close! second-ix))))))))

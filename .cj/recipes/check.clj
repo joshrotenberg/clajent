@@ -22,7 +22,8 @@
 
   Test steps keep the tail of their output, and :failures lists the
   \"FAIL in (...)\" and \"ERROR in (...)\" lines of a failing suite. Skipped steps are listed in
-  :skipped."
+  :skipped. :recall-index-pod is listed there when CLAJENT_POD_SQLITE is unset,
+  because the suites then skip the pod-backed clajent.recall-index tests."
   {:cj/args [{:name :skip-jvm :type :boolean :doc "Skip the JVM Clojure suite"}]
    :cj/examples ["cj run check" "cj run check --skip-jvm"]}
   (:require [clajent.cli.init :as init]
@@ -41,6 +42,7 @@
         failed (vec (for [[k r] results :when (not (:ok? r))] k))
         skipped (cond-> [] skip-jvm (conj :jvm-test)
                   (get-in results [:commits :skipped?]) (conj :commits)
-                  (get-in results [:plugin :skipped?]) (conj :plugin))]
+                  (get-in results [:plugin :skipped?]) (conj :plugin)
+                  (empty? (System/getenv "CLAJENT_POD_SQLITE")) (conj :recall-index-pod))]
     (cond-> {:ok? (empty? failed) :root root :steps results :failed failed}
       (seq skipped) (assoc :skipped skipped))))
