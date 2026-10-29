@@ -1,0 +1,206 @@
+(ns clajent.recall-index-test
+  (:require [clajent.recall-index :as index]
+            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clojure.data.json :as json] [clojure.java.io :as io] [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- pod-binary
+  "The pod-sqlite binary from CLAJENT_POD_SQLITE, or nil after printing why
+  the pod tests are skipped."
+  []
+  (let [binary (System/getenv "CLAJENT_POD_SQLITE")]
+    (cond
+      (str/blank? binary)
+      (println "SKIP clajent.recall-index-test: set CLAJENT_POD_SQLITE to a pod-sqlite binary")
+      (nil? (try (requiring-resolve 'babashka.pods/load-pod) (catch Exception _ nil)))
+      (println "SKIP clajent.recall-index-test: babashka.pods is not on the classpath")
+      :else binary)))
+
+(defn- copy-fixtures! [root]
+  (let [from (io/file "test/fixtures/recall")]
+    (doseq [file (file-seq from) :when (.isFile file)]
+      (let [target (io/file root "archive" (str (.relativize (.toPath from) (.toPath file))))]
+        (io/make-parents target)
+        (io/copy file target)))))
+
+(defn- jsonl [records] (str (str/join "\n" (map json/write-str records)) "\n"))
+(defn- claude-record [id cwd text]
+  {"type" "user" "sessionId" id "cwd" cwd "timestamp" "2026-10-03T00:00:00Z" "message" {"content" text}})
+
+(defn- with-index [f]
+  (when-let [binary (pod-binary)]
+    (with-directory
+      (fn [root]
+        (copy-fixtures! root)
+        (let [ix (index/open {:path (str root "/state/index.sqlite") :pod binary
+                              :roots [{:provider :claude :path (str root "/archive/claude")}
+                                      {:provider :codex :path (str root "/archive/codex")}]})]
+          (try (f root ix) (finally (index/close! ix))))))))
+
+(defn- hit-paths [result] (mapv #(get-in % [:source :path]) (:items result)))
+
+(deftest match-expression-quotes-terms
+  (is (= "\"work-issues\"" (index/match-expression "work-issues")))
+  (is (= "\"parser\" \"edge cases\"" (index/match-expression "parser \"edge cases\"")))
+  (is (= "\"a:b\" \"c*\"" (index/match-expression "a:b c*")))
+  (is (= :invalid-input (:kind (error-data #(index/match-expression "  "))))))
+
+(deftest open-rejects-invalid-input-before-loading-the-pod
+  (let [roots [{:provider :claude :path "/invented/claude"}]]
+    (doseq [bad [{:path "relative.sqlite" :pod "/invented/pod" :roots roots}
+                 {:path "/invented/index.sqlite" :pod "relative" :roots roots}
+                 {:path "/invented/index.sqlite" :pod "/invented/pod" :roots []}
+                 {:path "/invented/index.sqlite" :pod "/invented/pod" :roots roots :extra true}]]
+      (is (= :invalid-input (:kind (error-data #(index/open bad))))))
+    (with-directory
+      (fn [root]
+        (is (= :pod-unavailable
+               (:kind (error-data #(index/open {:path (str root "/index.sqlite") :pod (str root "/missing-pod")
+                                                :roots roots})))))))))
+
+(deftest build-search-and-sessions
+  (with-index
+    (fn [root ix]
+      (let [built (index/refresh! ix)]
+        (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :diagnostics []} built))
+        (is (= {:fresh? true :pending 0 :indexed 0 :items 0 :removed 0 :files 3 :diagnostics []}
+               (index/refresh! ix))))
+      (testing "search returns refs, line and item provenance, and snippets"
+        (let [result (index/search ix "count parser")
+              hit (first (:items result))]
+          (is (= :index (:engine result)))
+          (is (= 1 (count (:items result))))
+          (is (= {:provider :codex :id "invented-codex-root" :root (str root "/archive/codex")
+                  :path (str root "/archive/codex/archived_sessions/rollout.jsonl")}
+                 (:session hit)))
+          (is (= {:line 2 :item 0} (select-keys (:source hit) [:line :item])))
+          (is (= :user (:type hit)))
+          (is (= "[Count] the [parser] tests." (:text hit)))))
+      (testing "subagents are excluded unless asked for"
+        (is (empty? (:items (index/search ix "edge"))))
+        (is (= 1 (count (:items (index/search ix "edge" {:include-subagents true}))))))
+      (testing "sessions"
+        (let [listed (index/sessions ix)]
+          (is (= ["invented-codex-root" "invented-claude-root"] (mapv :id (:items listed))))
+          (is (= "Please inspect the parser λ 🦀 tests." (:title (second (:items listed))))))
+        (let [child (first (filter :subagent? (:items (index/sessions ix {:include-subagents true}))))]
+          (is (= {:id "invented-claude-root" :basis :native-session-id} (:parent child))))
+        (is (= ["invented-claude-root"] (mapv :id (:items (index/sessions ix {:provider :claude})))))
+        (is (:more-results? (index/sessions ix {:limit 1})))))))
+
+(deftest cwd-filter-matches-the-directory-and-below
+  (with-index
+    (fn [_ ix]
+      (index/refresh! ix)
+      (is (= 4 (count (:items (index/search ix "parser" {:cwd "/invented"})))))
+      (is (= 2 (count (:items (index/search ix "parser" {:cwd "/invented/codex"})))))
+      (is (empty? (:items (index/search ix "parser" {:cwd "/invented/co"}))))
+      (is (= ["invented-claude-root"] (mapv :id (:items (index/sessions ix {:cwd "/invented/project/"})))))
+      (is (= :invalid-input (:kind (error-data #(index/search ix "parser" {:cwd "relative"}))))))))
+
+(deftest incremental-refresh-adds-changes-and-deletes
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [added (write! root "archive/claude/other/new.jsonl"
+                          (jsonl [(claude-record "added" "/invented/added" "a quartz note")]))]
+        (testing "add"
+          (is (= {:indexed 1 :removed 0 :files 4} (select-keys (index/refresh! ix) [:indexed :removed :files])))
+          (is (= [added] (hit-paths (index/search ix "quartz")))))
+        (testing "change replaces the file's rows"
+          (spit added (jsonl [(claude-record "added" "/invented/added" "a basalt note")]) :append true)
+          (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+          (is (= [added added] (hit-paths (index/search ix "note"))))
+          (is (= [added] (hit-paths (index/search ix "quartz"))) "no duplicate quartz row")
+          (is (= {:line 2 :item 0} (select-keys (:source (first (:items (index/search ix "basalt")))) [:line :item]))))
+        (testing "delete"
+          (io/delete-file added)
+          (is (= {:indexed 0 :removed 1 :files 3} (select-keys (index/refresh! ix) [:indexed :removed :files])))
+          (is (empty? (:items (index/search ix "note"))))
+          (is (= 2 (count (:items (index/sessions ix))))))))))
+
+(deftest refresh-is-bounded-and-reports-pending
+  (with-index
+    (fn [_ ix]
+      (is (= {:fresh? false :pending 2 :indexed 1} (select-keys (index/refresh! ix {:max-files 1}) [:fresh? :pending :indexed])))
+      (is (= {:fresh? false :pending 1 :indexed 1} (select-keys (index/refresh! ix {:max-bytes 1}) [:fresh? :pending :indexed])))
+      (is (= {:fresh? true :pending 0 :indexed 1} (select-keys (index/refresh! ix) [:fresh? :pending :indexed])))
+      (is (= :invalid-input (:kind (error-data #(index/refresh! ix {:max-files 0}))))))))
+
+(deftest quoting-and-ranking
+  (with-index
+    (fn [root ix]
+      (let [dense (write! root "archive/claude/rank/dense.jsonl"
+                          (jsonl [(claude-record "dense" "/invented/rank" "work-issues work-issues work-issues")]))
+            sparse (write! root "archive/claude/rank/sparse.jsonl"
+                           (jsonl [(claude-record "sparse" "/invented/rank"
+                                                  (str "run work-issues once among "
+                                                       (str/join " " (repeat 40 "filler")) " words"))]))]
+        (index/refresh! ix)
+        (is (= [dense sparse] (hit-paths (index/search ix "work-issues"))))
+        (is (= [dense sparse] (hit-paths (index/search ix "\"work issues\""))))
+        (is (empty? (:items (index/search ix "\"once work\""))))
+        (is (empty? (:items (index/search ix "NOT OR AND"))))
+        (is (re-find #"^\[work-issues\]" (:text (first (:items (index/search ix "work-issues"))))))))))
+
+(deftest rebuild-recreates-the-index
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :diagnostics []}
+             (index/rebuild! ix)))
+      (is (= 0 (:indexed (index/refresh! ix))))
+      (is (= 4 (count (:items (index/search ix "parser")))))
+      (testing "an index file reopens with its rows"
+        (let [again (index/open (select-keys ix [:path :pod :roots]))]
+          (try (is (= 0 (:indexed (index/refresh! again))))
+               (is (= 2 (count (:items (index/sessions again)))))
+               (finally (index/close! again))))))))
+
+(deftest mixed-inline-claude-sidechain-keeps-the-root-session
+  (with-index
+    (fn [root ix]
+      (let [file (write! root "archive/claude/mixed/mixed.jsonl"
+                         (jsonl [(claude-record "root" "/invented/mixed" "root garnet")
+                                 (assoc (claude-record "root" "/invented/mixed" "child garnet")
+                                        "isSidechain" true "agentId" "child")]))]
+        (index/refresh! ix)
+        (is (= [{:id "root" :subagent? false :parent nil :items 1}]
+               (mapv #(select-keys % [:id :subagent? :parent :items])
+                     (:items (index/sessions ix {:cwd "/invented/mixed" :include-subagents true})))))
+        (is (= [file] (hit-paths (index/search ix "garnet"))))))))
+
+(deftest lines-end-at-newline-bytes-only
+  (with-index
+    (fn [root ix]
+      (let [file (write! root "archive/claude/cr/cr.jsonl"
+                         (str (json/write-str (claude-record "cr" "/invented/cr" "first"))
+                              "\r"
+                              "\n"
+                              "{\"type\":\"user\",\r\"sessionId\":\"cr\",\"message\":{\"content\":\"onyx\"}}\n"))]
+        (index/refresh! ix)
+        (is (= [{:path file :line 2 :item 0}]
+               (mapv #(select-keys (:source %) [:path :line :item]) (:items (index/search ix "onyx")))))))))
+
+(deftest cwd-filter-counts-characters-outside-the-bmp
+  (with-index
+    (fn [root ix]
+      (write! root "archive/claude/crab/crab.jsonl"
+              (jsonl [(claude-record "crab" "/invented/🦀/child" "a jasper note")]))
+      (index/refresh! ix)
+      (is (= 1 (count (:items (index/search ix "jasper" {:cwd "/invented/🦀"})))))
+      (is (empty? (:items (index/search ix "jasper" {:cwd "/invented/🦀/chi"})))))))
+
+(deftest close-is-idempotent
+  (when-let [binary (pod-binary)]
+    (with-directory
+      (fn [root]
+        (.mkdirs (io/file root "archive"))
+        (let [options {:pod binary :roots [{:provider :claude :path (str root "/archive")}]}
+              first-ix (index/open (assoc options :path (str root "/a.sqlite")))
+              second-ix (index/open (assoc options :path (str root "/b.sqlite")))]
+          (try
+            (is (nil? (index/close! first-ix)))
+            (is (nil? (index/close! first-ix)))
+            (is (= {:fresh? true :files 0} (select-keys (index/refresh! second-ix) [:fresh? :files])))
+            (finally (index/close! second-ix))))))))

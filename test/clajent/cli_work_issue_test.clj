@@ -1,0 +1,458 @@
+(ns clajent.cli-work-issue-test
+  (:require [clajent.cli-support :refer [double-files fake-issue-view in-dir issue-of issues-repo!]]
+            [clajent.cli.config :as config]
+            [clajent.cli.recipes :as recipes]
+            [clajent.cli.skills :as skills]
+            [clajent.cli.turn :as turn]
+            [clajent.core]
+            [clajent.gh]
+            [clajent.git]
+            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(deftest built-in-recipe-helpers
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [args-of #(:cj/args (skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" (str % ".clj")))))
+        review-args #(recipes/parse-args (args-of "review-pr") %)
+        work-args #(recipes/parse-args (args-of "work-issue") %)
+        slug (ns-resolve 'cj.recipes.work-issue 'slug)]
+    (is (= {:provider :codex :pr 42 :focus "tests"} (review-args ["42" "--provider" "codex" "--focus" "tests"])))
+    (is (= {:pr 42} (review-args ["42"])) "the provider comes from the tier unless given")
+    (is (= {:pr 42 :add-dir ["/a" "/b"]} (review-args ["42" "--add-dir" "/a" "--add-dir=/b"])) "--add-dir repeats")
+    (is (= :invalid-input (:kind (error-data #(review-args ["42" "--provider"])))))
+    (is (= {:issue 7 :branch "b"} (work-args ["7" "--branch" "b"])))
+    (is (= "fix-the-thing" (slug "Fix: the thing!")))
+    (is (= "work" (slug "???")))
+    (is (= "feat-add-a-cj-project-skill-that-lists" (slug "feat: add a cj project skill that lists bb tasks as EDN")))
+    (is (= (apply str (repeat 40 "a")) (slug (apply str (repeat 50 "a")))))
+    (is (not (str/ends-with? (slug (apply str (repeat 10 "abcd "))) "-")))))
+
+(deftest work-issue-prompt-comments
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [prompt (ns-resolve 'cj.recipes.work-issue 'prompt)
+        section (ns-resolve 'cj.recipes.work-issue 'comments-section)
+        issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
+        comment (fn [login at body] {"author" {"login" login} "createdAt" at "body" body})]
+    (testing "no comments leaves the body last"
+      (doseq [cs [nil []]]
+        (let [p (prompt (assoc issue "comments" cs))]
+          (is (str/ends-with? p "Issue #7: Fix it\n\nDo the thing."))
+          (is (not (str/includes? p "Comments")))
+          (is (= {:count 0 :truncated? false :text nil} (section cs))))))
+    (testing "several comments appear oldest first with author and date"
+      (let [cs [(comment "bob" "2026-02-02T00:00:00Z" "Also update docs.")
+                (comment "ann" "2026-01-01T00:00:00Z" "Only the CLI part.")]
+            p (prompt (assoc issue "comments" cs))
+            ann (str/index-of p "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part.")
+            bob (str/index-of p "--- bob at 2026-02-02T00:00:00Z\nAlso update docs.")]
+        (is (str/includes? p "Do the thing.\n\nComments ("))
+        (is (str/includes? p "later comments can change or narrow the issue body"))
+        (is (and ann bob (< ann bob)))
+        (is (= {:count 2 :truncated? false} (select-keys (section cs) [:count :truncated?])))))
+    (testing "the cap keeps the newest comments"
+      (let [cs (mapv #(comment "u" (format "2026-01-%02dT00:00:00Z" %) (str "body-" % (apply str (repeat 40 "x"))))
+                     (range 1 11))
+            {:keys [text count truncated?]} (section cs 250)]
+        (is (= 10 count))
+        (is truncated?)
+        (is (= ["8" "9" "10"] (mapv second (re-seq #"body-(\d+)" text))))
+        (is (str/includes? text "[7 older comments omitted]"))
+        (is (= 50000 @(ns-resolve 'cj.recipes.work-issue 'max-comments)))))
+    (testing "a single comment over the cap keeps its end and says so"
+      (let [{:keys [text count truncated?]}
+            (section [(comment "u" "2026-01-01T00:00:00Z" (str "START" (apply str (repeat 500 "y")) "END"))] 100)]
+        (is (= 1 count))
+        (is truncated?)
+        (is (str/includes? text "--- u at"))
+        (is (str/includes? text "[beginning of this comment omitted]"))
+        (is (str/ends-with? text "END"))
+        (is (not (str/includes? text "START")))
+        (is (< (clojure.core/count text) 300))))))
+
+(deftest turn-prompts-name-the-check-recipe-only-when-the-project-has-one
+  (load-file (str (skills/source-root) "/recipes/address-review.clj"))
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [check-recipe? turn/check-recipe?
+        issue-prompt (ns-resolve 'cj.recipes.work-issue 'prompt)
+        review-prompt (ns-resolve 'cj.recipes.address-review 'prompt)
+        issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
+        view {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Body."}
+        finding [{"severity" "high" "file" "src/a.clj" "line" 1 "summary" "Bug"}]
+        diff {:text "" :truncated? false}
+        check-src "(ns cj.project.check \"Run the checks.\")\n(defn -main [_] {:ok? true})\n"
+        run-checks-once? #(= 1 (clojure.core/count (re-seq #"(?i)run the project's checks" %)))]
+    (with-directory
+      (fn [dir]
+        (with-redefs [skills/config-dir (constantly (io/file dir "user"))]
+          (testing "no project check recipe"
+            (is (false? (check-recipe? dir)))
+            (doseq [p [(issue-prompt issue (check-recipe? dir)) (review-prompt view finding diff (check-recipe? dir))]]
+              (is (run-checks-once? p))
+              (is (not (str/includes? p "cj run check")))
+              (is (str/includes? p "test commands the project documents"))))
+          (testing "a user check recipe is not the project's"
+            (write! dir "user/recipes/check.clj" check-src)
+            (is (false? (check-recipe? dir))))
+          (testing "a project check recipe"
+            (write! dir ".cj/recipes/check.clj" check-src)
+            (is (true? (check-recipe? dir)))
+            (doseq [p [(issue-prompt issue (check-recipe? dir)) (review-prompt view finding diff (check-recipe? dir))]]
+              (is (run-checks-once? p))
+              (is (str/includes? p "`cj run check`"))
+              (is (str/includes? p ":ok? true"))
+              (is (not (str/includes? p "test commands the project documents"))))))))))
+
+(deftest work-issue-disables-claude-background-tasks
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [turn-options turn/turn-options
+        env {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"}]
+    (is (= {"env" env} (:settings (turn-options :claude {:effort "high"} false))))
+    (is (= "high" (:effort (turn-options :claude {:effort "high"} false))))
+    (is (not (contains? (turn-options :codex {} false) :settings)))))
+
+(deftest work-issue-main-reads-comments
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (let [g #(apply clajent.git/git dir "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                      "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
+            seen (atom {})
+            main (ns-resolve 'cj.recipes.work-issue '-main)
+            user-dir (System/getProperty "user.dir")]
+        (g "init" "-q" "--initial-branch=main")
+        (write! dir "a.txt" "a")
+        (write! dir "AGENTS.md" "# Rules\n")
+        (g "add" "a.txt" "AGENTS.md")
+        (g "commit" "-q" "-m" "init")
+        (try
+          (System/setProperty "user.dir" dir)
+          (let [result (with-redefs [clajent.gh/issue-view
+                                     (fn [n opts]
+                                       (swap! seen assoc :fields (:fields opts))
+                                       {"number" n "title" "Fix it" "body" "Body."
+                                        "comments" [{"author" {"login" "ann"} "createdAt" "2026-01-01T00:00:00Z"
+                                                     "body" "Only the CLI part."}]})
+                                     clajent.core/run!
+                                     (fn [request & _] (swap! seen assoc :prompt (:prompt request)
+                                                          :provider-options (:provider-options request))
+                                       {:status :completed :text "done"})]
+                         (main {:issue 7 :provider :claude}))]
+            (is (some #{"comments"} (:fields @seen)))
+            (is (str/includes? (:prompt @seen) "Run the checks in the foreground"))
+            (is (= "1" (get-in @seen [:provider-options :settings "env" "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"])))
+            (is (str/includes? (:prompt @seen) "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part."))
+            (is (= {:count 1 :truncated? false} (:comments result)))
+            (testing "an AGENTS.md that no CLAUDE.md imports is appended for Claude"
+              (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))]
+                (is (= agents (get-in @seen [:provider-options :append-system-prompt-file])))
+                (is (= [agents] (:instructions result)))))
+            (is (= "issue-7-fix-it" (:branch result))))
+          (finally (System/setProperty "user.dir" user-dir)))))))
+
+(deftest work-issues-runs-concurrently-in-worktrees
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            active (atom 0) peak (atom 0) cwds (atom {})
+            both (java.util.concurrent.CountDownLatch. 2)
+            overlapped (atom [])
+            result (with-redefs [clajent.gh/issue-view fake-issue-view
+                                 clajent.core/run!
+                                 (fn [request & _]
+                                   (let [n (issue-of (:prompt request))]
+                                     (swap! cwds assoc n (:cwd request))
+                                     (when (= 2 n) (throw (ex-info "provider broke" {:kind :provider})))
+                                     (swap! peak max (swap! active inc))
+                                     (try
+                                       (.countDown both)
+                                       (swap! overlapped conj (.await both 10 java.util.concurrent.TimeUnit/SECONDS))
+                                       (spit (str (:cwd request) "/a.txt") (str "changed by " n))
+                                       (spit (str (:cwd request) "/new-" n ".txt") "new")
+                                       {:status :completed :text (str "done " n) :cost-usd 0.25}
+                                       (finally (swap! active dec)))))]
+                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 2})))
+            worktrees (str dir "/repo.worktrees")]
+        (testing "turns overlap and results keep input order"
+          (is (= [true true] @overlapped))
+          (is (= 2 @peak))
+          (is (= [1 2 3] (mapv :issue (:issues result)))))
+        (testing "each issue runs in its own worktree on a new branch"
+          (is (= worktrees (:dir result)))
+          (doseq [n [1 2 3]]
+            (let [branch (str "issue-" n "-fix-" n)
+                  path (str worktrees "/" branch)
+                  r (nth (:issues result) (dec n))]
+              (is (= path (:worktree r) (get @cwds n)))
+              (is (= branch (:branch r)))
+              (is (= branch (str/trim (clajent.git/git path "branch" "--show-current"))))))
+          (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))
+          (is (= "a" (slurp (str repo "/a.txt"))) "the main checkout is untouched"))
+        (testing "a failure is reported without stopping the others"
+          (is (= [:completed :failed :completed] (mapv :status (:issues result))))
+          (is (= "provider broke" (get-in result [:issues 1 :error :message])))
+          (is (= #{"a.txt" "new-1.txt"} (set (map :path (get-in result [:issues 0 :diff-stat]))))))
+        (is (= 0.5 (:cost-usd result)))
+        (is (= {"a.txt" [1 3]} (:overlap result)))
+        (is (some #{(str "git worktree remove '" worktrees "/issue-1-fix-1'")} (:cleanup result)))
+        (is (some #{"git branch -D 'issue-3-fix-3'"} (:cleanup result)))))))
+
+(defn- work-with-double
+  "Run work-issue's work! in a fresh repository under dir/name with the provider
+  double, one fixture map per provider invocation. Returns [result providers]."
+  [dir name fixtures opts]
+  (let [repo (issues-repo! (str dir "/" name))
+        binary (.getCanonicalPath (io/file "test/fixtures/provider.py"))
+        work! (ns-resolve 'cj.recipes.work-issue 'work!)
+        real clajent.core/run!
+        calls (atom [])]
+    (.setExecutable (io/file binary) true)
+    (write! repo ".gitignore" double-files)
+    (let [result (with-redefs [clajent.core/run!
+                               (fn [request & [execution-options]]
+                                 (spit (str repo "/fixture.json") (json/write-str (nth fixtures (count @calls))))
+                                 (swap! calls conj (:provider request))
+                                 (real request (assoc execution-options :binary binary)))]
+                   (work! repo (fake-issue-view 9 nil)
+                          (merge {:issue 9 :branch "main" :base (str/trim (clajent.git/git repo "rev-parse" "HEAD"))
+                                  :fragment {:provider :codex :model "m"} :tier :default
+                                  :fallback {:tier :claude-default :fragment {:provider :claude}}
+                                  :no-gate true :user-settings false}
+                                 opts)))]
+      [result @calls])))
+
+(deftest work-issue-falls-back-on-capacity
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (testing "a capacity failure that changed nothing runs once more on the fallback tier"
+        (let [[result calls] (work-with-double dir "fallback" [{"mode" "capacity"} {"text" "fixed"}] {})]
+          (is (= [:codex :claude] calls))
+          (is (= :completed (:status result)))
+          (is (= "fixed" (:summary result)))
+          (is (= [:claude :claude-default] [(:provider result) (:tier result)]))
+          (is (= [{:tier :default :provider :codex :status :failed}
+                  {:tier :claude-default :provider :claude :status :completed}]
+                 (mapv #(dissoc % :error) (:attempts result))))
+          (is (= :capacity (get-in result [:attempts 0 :error :kind])))
+          (is (not (contains? result :error)))))
+      (testing "a turn that changed the checkout is not retried"
+        (let [[result calls] (work-with-double dir "changed" [{"mode" "capacity" "write_file" "half.txt"}] {})]
+          (is (= [:codex] calls))
+          (is (= :failed (:status result)))
+          (is (= :capacity (get-in result [:error :kind])))
+          (is (= [:codex :default] [(:provider result) (:tier result)]))
+          (is (= [:default] (mapv :tier (:attempts result))))
+          (is (str/includes? (pr-str (:changes result)) "half.txt"))))
+      (testing "other failures and tiers without a fallback are not retried"
+        (doseq [[name fixture opts] [["other" {"mode" "native-failure"} {}]
+                                     ["none" {"mode" "capacity"} {:fallback nil}]]]
+          (let [[result calls] (work-with-double dir name [fixture] opts)]
+            (is (= [:codex] calls) name)
+            (is (= :failed (:status result)) name)
+            (is (= 1 (count (:attempts result))) name)))))))
+
+(defn- work-with-stub
+  "Run work-issue's work! in a fresh repository under dir/name with
+  clajent.core/run! returning results in order. Returns [result requests]."
+  [dir name results opts]
+  (let [repo (issues-repo! (str dir "/" name))
+        work! (ns-resolve 'cj.recipes.work-issue 'work!)
+        requests (atom [])
+        result (with-redefs [clajent.core/run!
+                             (fn [request & _]
+                               (swap! requests conj request)
+                               (nth results (dec (count @requests))))]
+                 (work! repo (fake-issue-view 9 nil)
+                        (merge {:issue 9 :branch "main" :base (str/trim (clajent.git/git repo "rev-parse" "HEAD"))
+                                :fragment {:provider :claude} :tier :default
+                                :fallback {:tier :fast :fragment {:provider :claude}}
+                                :no-gate true :user-settings false}
+                               opts)))]
+    [result @requests]))
+
+(deftest work-issue-budgets
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [budget turn/budget
+        budget-options turn/budget-options
+        with-budget turn/with-budget
+        spend! turn/spend!
+        exhausted? turn/exhausted?
+        capacity {:status :failed :error {:kind :capacity} :cost-usd 0.75M}]
+    (testing "Claude gets what is left as :max-budget-usd; Codex gets no native option"
+      (is (= {:max-budget-usd 2M} (budget-options :claude (budget 2M))))
+      (is (= {} (budget-options :codex (budget 2M))))
+      (is (= {} (budget-options :claude nil))))
+    (testing "results report the budget, and warn when Codex ran under one"
+      (let [b (budget 2M)]
+        (spend! b {:cost-usd 0.5M})
+        (is (= {:status :completed :budget {:limit 2M :spent 0.5M}}
+               (with-budget {:status :completed} b [:claude])))
+        (is (= 1 (count (:warnings (with-budget {:status :completed} b [:codex])))))
+        (is (= {:status :completed} (with-budget {:status :completed} nil [:codex])))))
+    (testing "costs add up exactly, so a spent budget leaves nothing to start a turn with"
+      (let [b (budget 1M)]
+        (doseq [cost [0.7M 0.2M 0.1M]] (spend! b {:cost-usd cost}))
+        (is (exhausted? b))
+        (is (= {:limit 1M :spent 1M} (:budget (with-budget {} b [:claude])))))
+      (let [b (budget 1M)]
+        (doseq [cost [0.7 0.2 0.1]] (spend! b {:cost-usd cost}))
+        (is (exhausted? b) "double costs are summed as BigDecimal too")
+        (is (decimal? @(:spent b)))))
+    (with-directory
+      (fn [dir]
+        (testing "each Claude turn is capped at what is left and its cost is counted"
+          (let [b (budget 2M)
+                [result requests] (work-with-stub dir "left" [capacity {:status :completed :text "ok" :cost-usd 0.5M}]
+                                                  {:budget b})]
+            (is (= [2M 1.25M] (mapv #(get-in % [:provider-options :max-budget-usd]) requests)))
+            (is (= :completed (:status result)))
+            (is (= 1.25M @(:spent b) (:cost-usd result)))))
+        (testing "a fallback turn the spent budget cannot cover is not started"
+          (let [b (budget 0.5M)
+                [result requests] (work-with-stub dir "spent" [capacity] {:budget b})]
+            (is (= 1 (count requests)))
+            (is (= :failed (:status result)))
+            (is (= {:kind :budget :limit 0.5M :spent 0.75M} (dissoc (:error result) :message)))
+            (is (= [:capacity] (mapv (comp :kind :error) (:attempts result))))))
+        (testing "a Codex turn gets no :max-budget-usd"
+          (let [[_ requests] (work-with-stub dir "codex" [{:status :completed :text "ok"}]
+                                             {:budget (budget 1M) :fragment {:provider :codex}})]
+            (is (not (contains? (:provider-options (first requests)) :max-budget-usd)))))))))
+
+(deftest work-issues-stops-when-the-budget-is-spent
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom [])
+            result (with-redefs [clajent.gh/issue-view fake-issue-view
+                                 config/user-file (constantly (io/file dir "missing.edn"))
+                                 clajent.core/run!
+                                 (fn [request & _]
+                                   (swap! ran conj [(issue-of (:prompt request))
+                                                    (get-in request [:provider-options :max-budget-usd])])
+                                   {:status :completed :text "done" :cost-usd 0.6M})]
+                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 1 :budget-usd 1.0})))]
+        (is (= [[1 1M] [2 0.4M]] @ran) "the third issue's turn is not started")
+        (is (= [:completed :completed :failed] (mapv :status (:issues result))))
+        (is (= :budget (get-in result [:issues 2 :error :kind])))
+        (is (= {:limit 1M :spent 1.2M} (:budget result)))
+        (is (= 1.2M (:cost-usd result)))))))
+
+(deftest work-issues-concurrent-turns-share-the-budget
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom [])
+            both (java.util.concurrent.CountDownLatch. 2)
+            result (with-redefs [clajent.gh/issue-view fake-issue-view
+                                 config/user-file (constantly (io/file dir "missing.edn"))
+                                 clajent.core/run!
+                                 (fn [request & _]
+                                   (swap! ran conj [(issue-of (:prompt request))
+                                                    (get-in request [:provider-options :max-budget-usd])])
+                                   (.countDown both)
+                                   (.await both 10 java.util.concurrent.TimeUnit/SECONDS)
+                                   {:status :completed :text "done" :cost-usd 0.75M})]
+                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 2 :budget-usd 1.0})))]
+        (is (= #{[1 1M] [2 1M]} (set @ran)) "turns that start together each get the whole remainder")
+        (is (= [:completed :completed :failed] (mapv :status (:issues result))))
+        (is (= :budget (get-in result [:issues 2 :error :kind])))
+        (is (= {:limit 1M :spent 1.5M} (:budget result)) "running turns can overshoot the cap")))))
+
+(deftest work-issues-refuses-before-creating-anything
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom 0)
+            attempt #(with-redefs [clajent.gh/issue-view fake-issue-view
+                                   clajent.core/run! (fn [& _] (swap! ran inc) {:status :completed})]
+                       (in-dir repo (fn [] (error-data (fn [] (main (merge {:provider :claude :concurrency 2} %)))))))
+            worktrees (io/file dir "repo.worktrees")]
+        (testing "an existing branch"
+          (clajent.git/git repo "branch" "issue-2-fix-2")
+          (let [data (attempt {:issue [1 2]})]
+            (is (= :already-exists (:kind data)))
+            (is (= [{:branch "issue-2-fix-2"}] (:existing data))))
+          (clajent.git/git repo "branch" "-D" "issue-2-fix-2"))
+        (testing "an existing worktree path"
+          (.mkdirs (io/file worktrees "issue-1-fix-1"))
+          (is (= [{:worktree (str worktrees "/issue-1-fix-1")}] (:existing (attempt {:issue [1 2]}))))
+          (.delete (io/file worktrees "issue-1-fix-1")))
+        (testing "a repeated issue"
+          (is (= :invalid-input (:kind (attempt {:issue [1 1]})))))
+        (testing "a concurrency outside 1 to 256"
+          (doseq [c [0 -1 257]]
+            (is (= :invalid-input (:kind (with-redefs [clajent.gh/issue-view fake-issue-view]
+                                           (in-dir repo (fn [] (error-data (fn [] (main {:provider :claude :concurrency c :issue [1]})))))))) c)))
+        (testing "a dirty checkout"
+          (write! repo "a.txt" "dirty")
+          (is (= :dirty-worktree (:kind (attempt {:issue [1]}))))
+          (clajent.git/git repo "checkout" "--" "a.txt"))
+        (is (zero? @ran))
+        (is (str/blank? (clajent.git/git repo "branch" "--list" "issue-*")))
+        (is (not (.exists (io/file worktrees "issue-2-fix-2"))))))))
+
+(deftest work-issues-reports-cleanup-when-creation-fails
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (let [add! (ns-resolve 'cj.recipes.work-issues 'add-worktrees!)
+        cleanup (ns-resolve 'cj.recipes.work-issues 'cleanup-commands)]
+    (with-directory
+      (fn [dir]
+        (let [repo (issues-repo! dir)
+              base (str/trim (clajent.git/git repo "rev-parse" "HEAD"))
+              wt #(str dir "/wt dir/" %)
+              items [{:issue 1 :branch "issue-1-a" :worktree (wt "issue-1-a")}
+                     {:issue 2 :branch "issue-1-a" :worktree (wt "issue-2-b")}]
+              data (error-data #(add! repo base items))]
+          (is (= :worktree-failed (:kind data)))
+          (is (= [1] (:created data)))
+          (is (= [(str "git worktree remove '" (wt "issue-1-a") "'") "git branch -D 'issue-1-a'"] (:cleanup data))
+              "quoted, and only for what was created")
+          (is (= (:cleanup data) (cleanup [(first items)]))))))))
+
+(deftest work-issues-falls-back-on-capacity-through-main
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                      "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
+            _ (doseq [b ["claude" "codex"]] (doto (io/file (write! dir (str "bin/" b) "#!/bin/sh\n")) (.setExecutable true)))
+            _ (write! repo ".cj/cj.edn" "{:tiers {:default {:provider :codex :fallback :claude-default} :claude-default {:provider :claude}}}")
+            _ (g "add" ".cj")
+            _ (g "commit" "-q" "-m" "cfg")
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            calls (atom [])
+            result (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                                 clajent.cli.config/path-env (constantly (str dir "/bin"))
+                                 clajent.gh/issue-view fake-issue-view
+                                 clajent.core/run! (fn [request & _]
+                                                     (swap! calls conj (:provider request))
+                                                     (if (= :codex (:provider request))
+                                                       {:status :failed :error {:kind :capacity :message "overloaded" :native {:big "x"}} :cost-usd 0.01}
+                                                       {:status :completed :text "done" :cost-usd 0.5}))]
+                     (in-dir repo #(main {:issue [1] :concurrency 1 :no-gate true})))
+            issue (first (:issues result))]
+        (is (= [:codex :claude] @calls))
+        (is (= :completed (:status issue)))
+        (is (= :claude-default (:tier issue)))
+        (is (= [{:tier nil :provider :codex :status :failed :error {:kind :capacity :message "overloaded"} :cost-usd 0.01}
+                {:tier :claude-default :provider :claude :status :completed :cost-usd 0.5}]
+               (:attempts issue))
+            "attempts keep only the error's kind and message")
+        (is (== 0.51 (:cost-usd issue)))
+        (is (= [] (:warnings result)))
+        (doseq [c (:cleanup result)]
+          (apply clajent.git/git repo (drop 1 (re-seq #"'[^']*'|\S+" (clojure.string/replace c "'" "")))))))))

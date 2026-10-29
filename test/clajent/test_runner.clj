@@ -1,7 +1,18 @@
 (ns clajent.test-runner
   (:require [clojure.test :as test]
-            clajent.git-test clajent.cli-test clajent.config-test clajent.hook-test clajent.turn-hooks-test
+            clajent.git-test clajent.config-test clajent.hook-test clajent.turn-hooks-test
             clajent.gh-test
+            clajent.cli-recipes-test
+            clajent.cli-dispatch-test
+            clajent.cli-eval-test
+            clajent.cli-init-test
+            clajent.cli-config-test
+            clajent.cli-src-test
+            clajent.cli-project-test
+            clajent.cli-promote-test
+            clajent.cli-work-issue-test
+            clajent.cli-review-pr-test
+            clajent.cli-address-review-test
             clajent.run-test
             clajent.durable-test
             clajent.plan-issue-test
@@ -9,6 +20,7 @@
             clajent.proc-test
             clajent.recall-test
             clajent.recall-followup-test
+            clajent.recall-index-test
             clajent.history-test
             clajent.schedule-test
             clajent.schedule-recovery-test
@@ -126,7 +138,18 @@
                                'clajent.runtime-test 'clajent.toolbox-test
                                'clajent.claude-options-test
                                'clajent.codex-options-test
-                               'clajent.git-test 'clajent.gh-test 'clajent.cli-test 'clajent.config-test 'clajent.hook-test 'clajent.turn-hooks-test
-                               'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.history-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
+                               'clajent.git-test 'clajent.gh-test 'clajent.config-test 'clajent.hook-test 'clajent.turn-hooks-test
+                               'clajent.cli-recipes-test
+                               'clajent.cli-dispatch-test
+                               'clajent.cli-eval-test
+                               'clajent.cli-init-test
+                               'clajent.cli-config-test
+                               'clajent.cli-src-test
+                               'clajent.cli-project-test
+                               'clajent.cli-promote-test
+                               'clajent.cli-work-issue-test
+                               'clajent.cli-review-pr-test
+                               'clajent.cli-address-review-test
+                               'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.history-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))
