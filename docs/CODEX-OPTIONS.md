@@ -66,6 +66,21 @@ process exited 0, and no later events arrived. The command's output file was
 never written. Clajent still treats a second `turn.completed` or `turn.failed`
 as a `:protocol` error.
 
+## Error events before a completed turn
+
+Codex reports stream retries as top-level `error` events. This was checked live
+with Codex CLI 0.165.0 by routing a run through a local proxy that dropped the
+first response stream. The JSONL had
+`{"type":"error","message":"Reconnecting... 1/5 (stream disconnected before completion: ...)"}`
+followed by the agent message and `turn.completed`, and the process exited 0.
+When retries run out, Codex emits a final `error` and then `turn.failed`.
+
+A turn that ends in `turn.completed` with a nonblank last message is therefore
+`:completed` even if `error` events came before it. Those events stay in
+`:native :error-events` in order, and the last one in `:native :error-event`.
+An `error` event still fails the turn when there is no completed turn or the
+last-message file is missing or empty.
+
 ## Inspecting a request
 
 This example only inspects a plan. It launches no provider and creates no
