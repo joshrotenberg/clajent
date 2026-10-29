@@ -126,8 +126,11 @@ nothing; `--to user|built-in` picks the target layer.
 
 ## Copying and reusing built-in recipes
 
-The built-in recipes are starting points. To change what one does in a
-project, copy it and edit the copy:
+The built-in recipes are starting points. For a first recipe that runs an
+agent, start from `ask`: one read-only turn with a prompt, an output schema
+and read-only provider options, in a short commented file
+(`cj copy ask --as NAME`). To change what one does in a project, copy it and
+edit the copy:
 
 ```bash
 cj copy review-pr                      # .cj/recipes/review-pr.clj, shadows the built-in

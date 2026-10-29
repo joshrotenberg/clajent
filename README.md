@@ -63,6 +63,7 @@ have to run outside it.
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up, with the `project.*` code it needs renamed to `user.*`; never deletes the source |
 | `cj copy NAME [--to project\|user] [--as NEW] [--dry-run]` | Copy a built-in or user recipe into `.cj/recipes/` (or `~/.config/cj/recipes/`) to edit, renaming its ns; never overwrites |
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased and `cwd` bound to the directory `cj` was run from |
+| `cj recall list\|show\|transcript\|search\|current` | Past Claude and Codex sessions for this project (`--all` for every project) as EDN, with `:complete?` and `:diagnostic-counts` |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config; never overwrites |
 | `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, and the source roots |
@@ -96,6 +97,7 @@ Built-ins:
 - skills: `cj` (commands, layers, conventions), `run` (writing recipes),
   `examples` (example recipes for common patterns)
 - `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip TEXT]` runs one `work-issue`-style turn on the PR's checked-out branch that fixes or declines each finding of a saved `review-pr` result and reports `:addressed` per finding; commits, pushes and posts nothing
+- `ask` (recipe): `cj run ask QUESTION... [--dir DIR]` runs one read-only turn in a directory and prints the answer with sources (path, line, quote) and a confidence as EDN; changes nothing. It is the short template to `cj copy` for a first recipe
 - `plan-issue` (recipe): `cj run plan-issue NUMBER [--markdown]` runs one read-only turn over an issue and the code it touches and prints an implementation plan (summary, files, steps, tests, risks, open questions) as EDN, or as a pull request body with `--markdown`; changes nothing
 - `plan-issues` (recipe): `cj run plan-issues NUMBER... [--label NAME] [--concurrency N]` runs `plan-issue` for each issue concurrently, computes edges between the issues from shared predicted files, stated dependencies ("Depends on #N") and files changed by open pull requests, adds edges from one read-only turn for overlaps the file lists miss, and orders the issues into waves that can each be worked concurrently; prints `{:waves :edges :plans ...}` as EDN; changes nothing
 - `review-pr` (recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
