@@ -124,7 +124,7 @@
             doctor #(with-redefs [config/user-file (constantly user-file)
                                   config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
                                   init/sign-in-status (constantly {:signed-in? true})]
-                      (:recall (init/doctor project)))]
+                      (dissoc (:recall (init/doctor project)) :index))]
         (write! project ".cj/cj.edn" (pr-str {:recall {:zstd project-zstd}}))
         (testing "a project's .cj/cj.edn does not choose it"
           (is (not= project-zstd (dispatched)))

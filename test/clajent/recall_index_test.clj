@@ -86,7 +86,14 @@
         (let [child (first (filter :subagent? (:items (index/sessions ix {:include-subagents true}))))]
           (is (= {:id "invented-claude-root" :basis :native-session-id} (:parent child))))
         (is (= ["invented-claude-root"] (mapv :id (:items (index/sessions ix {:provider :claude})))))
-        (is (:more-results? (index/sessions ix {:limit 1})))))))
+        (is (:more-results? (index/sessions ix {:limit 1}))))
+      (testing "sessions by exact native id"
+        (is (= ["invented-codex-root"] (mapv :id (:items (index/sessions ix {:id "invented-codex-root"})))))
+        (is (empty? (:items (index/sessions ix {:id "invented-codex"}))) "no prefix match")
+        (is (= ["invented-claude-child"]
+               (mapv :id (:items (index/sessions ix {:id "invented-claude-child" :include-subagents true})))))
+        (is (= :invalid-input (:kind (error-data #(index/sessions ix {:id " "})))))
+        (is (= :invalid-input (:kind (error-data #(index/search ix "parser" {:id "invented-codex-root"})))))))))
 
 (deftest cwd-filter-matches-the-directory-and-below
   (with-index

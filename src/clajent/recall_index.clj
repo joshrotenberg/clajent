@@ -375,17 +375,21 @@
     (when-not (boolean? (:include-subagents opts))
       (t/invalid! "include-subagents must be boolean" {:argument :include-subagents}))
     (when (some? (:cwd opts)) (absolute! (:cwd opts) :cwd))
+    (when (some? (:id opts)) (t/text! (:id opts) :id))
     opts))
 (defn- filters
-  "SQL conditions and params for provider, subagent and cwd (the directory or below)."
+  "SQL conditions and params for native id, provider, subagent and cwd (the
+  directory or below)."
   [opts]
   (let [cwd (some-> (:cwd opts) (str/replace #"(?<=.)/+$" ""))
         under (when cwd (if (str/ends-with? cwd "/") cwd (str cwd "/")))]
     [(cond-> []
+       (:id opts) (conj "s.native_id = ?")
        (:provider opts) (conj "s.provider = ?")
        (not (:include-subagents opts)) (conj "s.subagent = 0")
        cwd (conj "(s.cwd = ? or substr(s.cwd, 1, length(?)) = ?)"))
      (cond-> []
+       (:id opts) (conj (:id opts))
        (:provider opts) (conj (name (:provider opts)))
        cwd (conj cwd under under))]))
 (defn- where [conditions] (str/join "" (map #(str " and " %) conditions)))
@@ -431,11 +435,11 @@
             :engine :index))))
 
 (defn sessions
-  "Indexed sessions, most recent event first. Options: :limit, :provider, :cwd
-  and :include-subagents."
+  "Indexed sessions, most recent event first. Options: :limit, :provider, :cwd,
+  :include-subagents and :id (only sessions with that exact native id)."
   ([index] (sessions index {}))
   ([index options]
-   (let [opts (read-options! options #{})
+   (let [opts (read-options! options #{:id})
          [conditions params] (filters opts)
          rows (select index
                      (str "select * from sessions s where 1 = 1" (where conditions)

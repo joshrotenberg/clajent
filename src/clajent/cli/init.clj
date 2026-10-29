@@ -291,7 +291,8 @@
 
 (defn doctor
   "Report prerequisites, provider sign-in, installation state, config layers,
-  the zstd cj recall uses, source roots and their warnings as EDN."
+  the zstd, pod-sqlite and index file cj recall uses, source roots and their
+  warnings as EDN."
   [cwd]
   (let [dir (data-dir)
         tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
@@ -309,7 +310,8 @@
       :recipes (mapv :name (skills/discover cwd :recipes))
       :config (config/doctor cwd)
       ;; cj recall fails on an unreadable user cj.edn, so that is the :problem.
-      :recall (try (recall/doctor (config/read-file (config/user-file)) (System/getenv))
-                   (catch clojure.lang.ExceptionInfo e {:zstd nil :problem (ex-message e)}))}
+      :recall (assoc (try (recall/doctor (config/read-file (config/user-file)) (System/getenv))
+                          (catch clojure.lang.ExceptionInfo e {:zstd nil :problem (ex-message e)}))
+                     :index (recall/index-doctor (System/getenv) (System/getProperty "user.home")))}
      src
      {:warnings (into (:warnings src) (:warnings auth))})))

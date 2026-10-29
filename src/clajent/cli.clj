@@ -32,7 +32,7 @@ Usage:
   cj nrepl [--port N] [--jvm]
                             serve nREPL on 127.0.0.1 in the foreground for REPL
                             clients; writes .nrepl-port; evaluate in cj.user
-  cj recall list|show|transcript|search|current [ARGS...]
+  cj recall list|show|transcript|search|current|index [ARGS...]
                             past Claude and Codex sessions for this project (--all
                             for every project); `cj recall --help` lists the forms
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
@@ -229,7 +229,9 @@ Agents: start with `cj skills cj`.")
                  (println recall/usage)
                  (let [env (System/getenv)]
                    (out! (recall/command {:cwd (cwd) :env env :home (System/getProperty "user.home")
-                                          :zstd (:binary (recall/zstd (config/read-file (config/user-file)) env))}
+                                          :zstd (:binary (recall/zstd (config/read-file (config/user-file)) env))
+                                          :pod (:binary (recall/pod-sqlite env))
+                                          :progress #(report! (str "recall index: " %) nil)}
                                          args))))
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}

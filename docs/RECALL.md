@@ -262,7 +262,8 @@ index closes.
   `[brackets]`. Options: `:limit`, `:provider`, `:cwd`, `:include-subagents`,
   `:snippet-tokens`.
 - `sessions` lists indexed sessions, most recent event first, with the same
-  filters except `:snippet-tokens`.
+  filters except `:snippet-tokens`, plus `:id` for the sessions with one exact
+  native id.
 - `:cwd` selects sessions whose recorded working directory is that directory or
   below it.
 - `rebuild!` drops every row and refreshes from scratch. An index written by
@@ -271,3 +272,39 @@ index closes.
 
 The pod tests read the binary from `CLAJENT_POD_SQLITE` and print a skip
 message when it is unset.
+
+## cj recall
+
+`cj recall` (`cj skills cj` lists its forms) answers from the index when it
+finds pod-sqlite and from the scan otherwise, and says which in `:engine`
+(`:index` or `:scan`).
+
+- **Getting the pod.** cj looks up pod-sqlite as `cj run check` does:
+  `CLAJENT_POD_SQLITE` when it is set and not blank (an absolute path, or a name
+  on PATH), else `pod-sqlite` on PATH. A `CLAJENT_POD_SQLITE` that names no
+  executable is an error (`:pod-unavailable`), not a fallback to PATH. Build
+  or download pod-sqlite from
+  [babashka-pod](https://github.com/joshrotenberg/babashka-pod/tree/main/pods/sqlite).
+- **The index file** is `$XDG_STATE_HOME/cj/recall/index.sqlite` (default
+  `~/.local/state/cj/recall/index.sqlite`). It covers every project: Claude's
+  `projects/` and Codex's `sessions/` and `archived_sessions/`. cj owns it and
+  it is safe to delete.
+- **Freshness.** Each command runs `refresh!` with its default bounds (100
+  files, 64 MiB) before it queries, and reports `:index {:fresh? :pending}`;
+  `:complete?` is `:fresh?`. When files are left, `:index` has a `:hint`, and
+  an empty result a `:note`, to run `cj recall index`. That command refreshes
+  in batches of the same size until nothing is pending, printing progress to
+  stderr, and `--rebuild` recreates the index first. A file that cannot be
+  read stays pending and is read again in every batch, so a batch that leaves
+  as many files pending as the one before doubles the next one's bounds.
+- **Queries.** `list` reads the sessions table, `show` and `current` look the
+  id up there (children included; `:inconclusive` rather than `:not-found`
+  while the index is not fresh), and `transcript` reads the archive file the
+  index names. `search` returns hits ranked by `bm25` with `:line`, `:item`
+  and a snippet as `:text`. The project scope is a `:cwd` filter: sessions
+  recorded in this directory or below it.
+- **Compressed archives** are indexed with the zstd `cj recall` already uses
+  (`:recall {:zstd ...}` in the user's `cj.edn`, else `zstd` on PATH).
+- **cj doctor** reports `:recall :index` with the pod-sqlite and where it came
+  from, the index path, whether it exists, and its `:bytes` and `:age-s`
+  (seconds since it was last written).
