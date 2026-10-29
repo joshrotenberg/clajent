@@ -169,14 +169,44 @@
   ([tier-name overrides]
    (resolve-tier (load-config (System/getProperty "user.dir")) tier-name overrides (path-env))))
 
+(defn recipe-option
+  "The value of k under :recipes NAME in config, with NAME a symbol, string or
+  keyword; nil when none is set."
+  [config recipe-name k]
+  (some (fn [n] (let [v (get-in config [:recipes n k] ::none)] (when-not (= ::none v) [v])))
+        [(symbol recipe-name) recipe-name (keyword recipe-name)]))
+
 (defn recipe-tier
   "The tier name for a recipe run: explicit, else :recipes NAME :tier in config,
   else the recipe's declared :cj/tier, else :default."
   [config recipe-name explicit declared]
   (or explicit
-      (some #(get-in config [:recipes % :tier]) [(symbol recipe-name) recipe-name (keyword recipe-name)])
+      (first (recipe-option config recipe-name :tier))
       declared
       :default))
+
+(defn user-settings?
+  "Whether a recipe's turn loads the user's personal provider setup: true when
+  explicit (--user-settings), else :recipes NAME :user-settings in the config
+  visible from the current directory, else false."
+  ([recipe-name explicit]
+   (user-settings? (load-config (System/getProperty "user.dir")) recipe-name explicit))
+  ([config recipe-name explicit]
+   (boolean (or explicit (first (recipe-option config recipe-name :user-settings))))))
+
+(defn settings-options
+  "Provider options that keep the user's personal setup out of a recipe's turn,
+  unless user-settings?. Claude gets :setting-sources without \"user\" (so
+  ~/.claude/settings.json and the hooks, plugins and MCP servers it enables are
+  not loaded; project and local settings and --settings still apply). Codex gets
+  :ignore-user-config (so $CODEX_HOME/config.toml, hooks.json and AGENTS.md are
+  not loaded; auth still is). See docs/CLAUDE-OPTIONS.md and
+  docs/CODEX-OPTIONS.md."
+  [provider user-settings?]
+  (case provider
+    :claude {:setting-sources (if user-settings? ["user" "project" "local"] ["project" "local"])}
+    :codex (if user-settings? {} {:ignore-user-config true})
+    {}))
 
 (defn report
   "cj config output: the merged config, with :origin per leaf path when origin?."

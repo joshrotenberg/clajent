@@ -14,6 +14,13 @@
      gets a PreToolUse hook (cj hook --turn deny-writes) that denies edit tools
      and Bash commands that write. Codex turns run without it
      (:hooks :unsupported).
+
+     The turn runs without the user's personal provider setup: Claude gets
+     --setting-sources project,local, so ~/.claude/settings.json and the hooks,
+     plugins and MCP servers it enables do not load; Codex gets
+     --ignore-user-config, so $CODEX_HOME/config.toml, hooks.json and AGENTS.md
+     do not load. --user-settings, or :recipes review-pr {:user-settings true}
+     in cj.edn, loads them.
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
@@ -24,6 +31,8 @@
                \"findings\" [{\"severity\" \"high|medium|low\" \"file\" \"...\" \"line\" 10 \"summary\" \"...\"}]}
       :hooks :attached              ; :unsupported for Codex
       :denied {:count 0 :last nil}  ; edits the hook denied
+      :user-settings false
+      :settings-sources [\"project\" \"local\"]  ; Claude only
       :usage {...} :cost-usd 0.12}
 
   The review is provider output. Check findings against the code before acting
@@ -32,7 +41,8 @@
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :focus :type :string :doc "What the review should focus on"}
-             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}]
+             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
+             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}]
    :cj/tier :strong
    :cj/examples ["cj run review-pr 42"
                  "cj run review-pr 42 --provider codex"
@@ -121,13 +131,16 @@
        "Diff" (when truncated? " (truncated)") ":\n"
        text))
 
-(defn -main [{:keys [pr repo provider focus model tier]}]
+(defn -main [{:keys [pr repo provider focus model tier user-settings]}]
   (let [cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
         fragment (config/tier tier {:provider provider :model model})
         provider (:provider fragment)]
     (check-provider! provider)
-    (let [view (gh/pr-view pr ghopts)
+    (let [user-settings (config/user-settings? "review-pr" user-settings)
+          options (merge (:provider-options fragment) (provider-options provider)
+                         (config/settings-options provider user-settings))
+          view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))
           _ (check-diff! pr diff)
           diff (prepare-diff diff)
@@ -137,13 +150,15 @@
                                                   :prompt (prompt view diff focus)
                                                   :output-schema schema
                                                   :timeout-ms 900000
-                                                  :provider-options (merge (:provider-options fragment) (provider-options provider))})
+                                                  :provider-options options})
                                           turn-handlers)]
       (cond-> {:pr pr :title (get view "title") :checks (select-keys checks [:state :counts])
                :diff (dissoc diff :text)
                :status (:status result) :provider provider :tier tier
                :hooks (:hooks turn-hooks)
+               :user-settings user-settings
                :usage (:usage result) :cost-usd (:cost-usd result)}
+        (:setting-sources options) (assoc :settings-sources (:setting-sources options))
         (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
         (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
         (contains? result :data) (assoc :review (:data result))
