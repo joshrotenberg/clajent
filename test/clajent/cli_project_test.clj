@@ -1,5 +1,6 @@
 (ns clajent.cli-project-test
   (:require [clajent.checks :as checks]
+            [clajent.cli.recall :as recall]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
@@ -64,7 +65,17 @@
               (doseq [env [plain "other/my-pod" (str dir "/missing")]]
                 (let [r (pod-sqlite env bin false)]
                   (is (true? (:fail? r)) env)
-                  (is (str/includes? (:reason r) (pr-str env)) env))))))))
+                  (is (str/includes? (:reason r) (pr-str env)) env))))
+            (testing "cj recall finds the same binary"
+              (doseq [[env path] [[named bin] [(str " " named "\n") bin] ["pod-sqlite" bin] [nil bin] [" " bin] [nil ""]]]
+                (is (= (:pod (pod-sqlite env path false))
+                       (:binary (recall/pod-sqlite {"CLAJENT_POD_SQLITE" env "PATH" path})))
+                    (pr-str env path)))
+              (doseq [env [plain "other/my-pod" (str dir "/missing")]]
+                (is (= (:reason (pod-sqlite env bin false))
+                       (ex-message (try (recall/pod-sqlite {"CLAJENT_POD_SQLITE" env "PATH" bin}) nil
+                                        (catch clojure.lang.ExceptionInfo e e))))
+                    env)))))))
     (let [steps (ns-resolve 'cj.project.check 'steps)
           report (ns-resolve 'cj.project.check 'report)
           run (fn [lookup step skip-jvm] (when-let [f (get (into {} (steps "/repo" lookup skip-jvm)) step)] (f)))

@@ -10,9 +10,10 @@
 
 (defn- jsonl [records] (str (str/join "\n" (map json/write-str records)) "\n"))
 
-(defn- homes!
+(defn homes!
   "Claude and Codex homes under root from test/fixtures/recall, plus a Claude
-  session in another project and a Codex session recorded in /invented/project."
+  session in another project and a Codex session recorded in /invented/project.
+  Returns a cj recall ctx for /invented/project without a pod (the scan)."
   [root]
   (write! root "claude/projects/-invented-project/root.jsonl" (fixture "claude/project/root.jsonl"))
   (write! root "claude/projects/-invented-project/invented-claude-root/subagents/agent-child.jsonl"
@@ -46,6 +47,7 @@
           (let [r (run ctx "list")]
             (is (= ["codex-here" "invented-claude-root"] (ids r)))
             (is (true? (:complete? r))) (is (map? (:diagnostic-counts r))) (is (= :project (:scope r)))
+            (is (= :scan (:engine r))) (is (not (contains? r :index)))
             (is (= {:id "invented-claude-root" :provider :claude :title "Please inspect the parser λ 🦀 tests."
                     :cwd "/invented/project" :started-at "2026-10-01T00:00:00Z"
                     :last-event-at "2026-10-01T00:00:00Z"}
@@ -171,7 +173,8 @@
       (let [ctx (homes! root)]
         (doseq [args [[] ["nope"] ["show"] ["show" "a" "b"] ["list" "extra"] ["list" "--recent" "0"]
                       ["list" "--provider" "gpt"] ["list" "--bogus"] ["search"] ["search" "\"\""]
-                      ["transcript" "x" "--around"] ["current" "extra"] ["current" "--all"]]]
+                      ["transcript" "x" "--around"] ["current" "extra"] ["current" "--all"]
+                      ["index" "extra"] ["index" "--all"] ["list" "--rebuild"] ["search" "x" "--rebuild"]]]
           (is (= :invalid-input (:kind (error-data #(recall/command ctx args)))) (pr-str args)))))))
 
 (deftest help-anywhere-in-the-arguments
