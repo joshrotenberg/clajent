@@ -1,0 +1,99 @@
+(ns clajent.ask-test
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.recipes :as recipes]
+            [clajent.cli.skills :as skills]
+            [clajent.core]
+            [clajent.tools-test-support :refer [with-directory error-data]]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- load! []
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/ask.clj")))
+
+(defn- var-of [sym] @(ns-resolve 'cj.recipes.ask sym))
+
+(defn- args [argv]
+  (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" "ask.clj"))))
+                      argv))
+
+(defn- in-dir [dir f]
+  (let [user-dir (System/getProperty "user.dir")]
+    (try (System/setProperty "user.dir" dir) (f)
+         (finally (System/setProperty "user.dir" user-dir)))))
+
+(def ^:private answer
+  {"answer" "In parse-args." "sources" [{"path" "src/a.clj" "line" 3 "quote" "(defn parse-args"}]
+   "confidence" "high"})
+
+(deftest arguments
+  (load!)
+  (is (= {:question ["where" "is" "x"]} (args ["where" "is" "x"])))
+  (is (= {:question ["why"] :dir "sub"} (args ["why" "--dir" "sub"])))
+  (is (= :invalid-input (:kind (error-data #(args []))))))
+
+(deftest schema-asks-for-answer-sources-and-confidence
+  (load!)
+  (let [schema (var-of 'schema)
+        source (get-in schema ["properties" "sources" "items"])]
+    (is (= ["answer" "sources" "confidence"] (get schema "required")))
+    (is (= (set (get schema "required")) (set (keys (get schema "properties")))))
+    (is (false? (get schema "additionalProperties")))
+    (is (= ["path" "line" "quote"] (get source "required")))
+    (is (= (set (get source "required")) (set (keys (get source "properties")))))
+    (is (false? (get source "additionalProperties")))
+    (is (= "integer" (get-in source ["properties" "line" "type"])))))
+
+(deftest prompt-has-the-question
+  (load!)
+  (let [text ((var-of 'prompt) "where is x")]
+    (is (str/ends-with? text "Question: where is x"))
+    (is (str/includes? text "do not modify anything"))))
+
+(deftest main-runs-one-read-only-turn
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [main (var-of '-main)
+            requests (atom [])
+            sub (io/file dir "sub")
+            run (fn [opts]
+                  (reset! requests [])
+                  (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.core/run! (fn [request & _]
+                                                    (swap! requests conj request)
+                                                    {:status :completed :data answer :cost-usd 0.1M})]
+                    (in-dir dir #(main (merge {:question ["where" "is" "x"] :tier :default} opts)))))]
+        (.mkdirs sub)
+        (testing "Claude gets read-only tools, the deny-writes hook, the cwd and the schema"
+          (let [result (run {:provider :claude})
+                request (first @requests)
+                options (:provider-options request)]
+            (is (= 1 (count @requests)))
+            (is (= (.getCanonicalPath (io/file dir)) (:cwd request)))
+            (is (= ["Read" "Grep" "Glob"] (:tools options)))
+            (is (= "dontAsk" (:permission-mode options)))
+            (is (not (contains? options :allowed-tools)))
+            (is (str/includes? (pr-str (:settings options)) "deny-writes"))
+            (is (= ["project" "local"] (:setting-sources options)))
+            (is (= (var-of 'schema) (:output-schema request)))
+            (is (str/ends-with? (:prompt request) "Question: where is x"))
+            (is (= :attached (:hooks result)))
+            (is (= answer (:answer result)))
+            (is (= "where is x" (:question result)))))
+        (testing "Codex gets the read-only sandbox"
+          (let [result (run {:provider :codex})
+                options (:provider-options (first @requests))]
+            (is (= "read-only" (:sandbox options)))
+            (is (= "never" (:approval-policy options)))
+            (is (true? (:ignore-user-config options)))
+            (is (empty? (select-keys options [:tools :permission-mode :max-turns])))
+            (is (= :unsupported (:hooks result)))))
+        (testing "--dir is resolved against the current directory, relative or absolute"
+          (run {:provider :claude :dir "sub"})
+          (is (= (.getCanonicalPath sub) (:cwd (first @requests))))
+          (run {:provider :claude :dir (.getPath sub)})
+          (is (= (.getCanonicalPath sub) (:cwd (first @requests)))))
+        (testing "a missing --dir fails before any turn"
+          (is (= :invalid-input (:kind (error-data #(run {:provider :claude :dir "nope"})))))
+          (is (empty? @requests)))))))
