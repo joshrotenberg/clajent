@@ -122,13 +122,13 @@
     (parse (:out (run (vec (concat [kind "view"] (when (some? item) [(str item)])
                                    (repo-args repo) (json-args fields defaults))) execution)))))
 
-(defn pr-list "List PRs; options include :cwd/:repo/:fields/:state/:limit/:labels."
+(defn pr-list "List PRs. Required :cwd; optional :repo/:fields/:state/:limit/:labels."
   [options] (list-items "pr" pr-list-fields options))
-(defn pr-view "Read a PR by number, URL or branch; nil selects cwd's branch."
+(defn pr-view "Read a PR by number, URL or branch; nil selects cwd's branch. Required :cwd."
   [pr options] (view-item "pr" pr-view-fields pr options))
-(defn issue-list "List issues; options include :cwd/:repo/:fields/:state/:limit/:labels."
+(defn issue-list "List issues. Required :cwd; optional :repo/:fields/:state/:limit/:labels."
   [options] (list-items "issue" issue-list-fields options))
-(defn issue-view "Read an explicit issue number or URL."
+(defn issue-view "Read an explicit issue number or URL. Required :cwd."
   [issue options]
   (when (nil? issue) (tools/invalid! "Issue identity is required" {}))
   (view-item "issue" issue-view-fields issue options))
@@ -155,7 +155,7 @@
   "Read PR checks and their summary. Accept exits 0/1/8 defensively and derive
   state from JSON buckets, including exit 0 with pending/failed checks. Retain
   :exit/:stderr; authentication/API failures still throw command-failed.
-  :state :none means gh reported no checks; it is not a pass."
+  :state :none means gh reported no checks; it is not a pass. Required :cwd."
   [pr {:keys [repo] :as options}]
   (let [execution (options! options #{:repo})]
     (when (some? pr)

@@ -94,6 +94,10 @@
                (assoc (base :claude) :provider-options {:permission-mode :plan})
                (assoc (base :claude) :provider-options {:max-turns 0})]]
     (is (= :invalid-input (:kind (error-data #(request/plan bad)))) (pr-str bad)))
+  (let [error (try (request/plan (dissoc (base :claude) :cwd)) nil
+                   (catch clojure.lang.ExceptionInfo e e))]
+    (is (= ":cwd is required: an absolute directory" (ex-message error)))
+    (is (= {:path [:cwd] :kind :invalid-input} (ex-data error))))
   (doseq [bad [(assoc (base :claude) :provider :unknown)
                (assoc (base :claude) :provider-options {:sandbox "read-only"})
                (assoc (base :claude) :provider-options {:permission-mode "default"})
