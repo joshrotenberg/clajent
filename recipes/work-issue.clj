@@ -33,11 +33,21 @@
      finish while the check returns :ok? false, unless the hook already
      blocked once in a row (stop_hook_active). --no-gate turns this off. Codex
      turns run without it (:gate :unsupported).
+
+     When the tier names a :fallback tier (see cj config) and the turn fails
+     with error kind :capacity (the provider reported a rate limit or
+     overload in a structured field) while leaving HEAD and git status as they
+     were, the recipe runs the turn once more on the fallback tier. A turn that
+     changed the checkout is never retried. --provider or --model turns the
+     fallback off.
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"
       :comments {:count 2 :truncated? false}
       :status :completed             ; provider status, not acceptance
+      :provider :codex :tier :default  ; the tier that finally ran
+      :attempts [{:tier :default :provider :codex :status :completed}]
+                                     ; every turn, with :error and :cost-usd when present
       :summary \"provider's final message\"
       :changes {...}                 ; clajent.git/status of the worktree
       :diff-stat [...]               ; against the starting HEAD
@@ -47,7 +57,7 @@
       :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
       :settings-sources [\"project\" \"local\"]  ; Claude only
       :hook-events [...]             ; hooks Claude reported firing
-      :usage {...} :cost-usd 0.85}
+      :usage {...} :cost-usd 0.85}   ; usage of the last turn, cost of all turns
 
   When the turn completes, new files are marked with git add --intent-to-add so
   they appear in :diff-stat; their content is not staged.
@@ -179,16 +189,20 @@
 (defn default-branch [issue view]
   (str "issue-" issue "-" (slug (get view "title"))))
 
-(defn work!
-  "Run the issue's turn in cwd, a checkout already on branch, and return the
-  result map. base is the commit the branch started from; fragment is the
-  resolved tier; user-settings is already resolved against config."
-  [cwd view {:keys [issue branch base fragment tier no-gate user-settings]}]
+(defn tree-state
+  "HEAD and git status --porcelain with every untracked file, to tell whether a
+  turn changed the checkout."
+  [cwd]
+  [(str/trim (git/git cwd "rev-parse" "HEAD"))
+   (git/git cwd "status" "--porcelain" "--untracked-files=all")])
+
+(defn- turn!
+  "Run one provider turn for the issue in cwd with a resolved tier fragment."
+  [cwd view fragment {:keys [no-gate user-settings]}]
   (let [provider (:provider fragment)
         instructions (config/instruction-files provider cwd)
         options (merge (turn-options provider (:provider-options fragment) user-settings)
                        (config/instruction-options instructions))
-        comments (select-keys (comments-section (get view "comments")) [:count :truncated?])
         handlers (gate-handlers cwd no-gate)
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd cwd :prompt (prompt view)
@@ -198,30 +212,60 @@
                                         {}
                                         {:timeouts (when-let [t (:timeout-s (:stop (config/read-file (java.io.File. (str cwd "/.cj") config/file-name))))]
                                                      {:stop-gate t})})]
+    {:provider provider :result result :turn-hooks turn-hooks :options options :instructions instructions}))
+
+(defn- attempt-report [{:keys [tier provider result]}]
+  (cond-> {:tier tier :provider provider :status (:status result)}
+    (:error result) (assoc :error (select-keys (:error result) [:kind :message]))
+    (:cost-usd result) (assoc :cost-usd (:cost-usd result))))
+
+(defn work!
+  "Run the issue's turn in cwd, a checkout already on branch, and return the
+  result map. base is the commit the branch started from; fragment is the
+  resolved tier; fallback is nil or {:tier :fragment}, run once when the turn
+  fails with :capacity and left the checkout as it found it; user-settings is
+  already resolved against config."
+  [cwd view {:keys [issue branch base fragment tier fallback no-gate user-settings]}]
+  (let [opts {:no-gate no-gate :user-settings user-settings}
+        before (tree-state cwd)
+        first-try (assoc (turn! cwd view fragment opts) :tier tier)
+        retry? (and (:tier fallback)
+                    (= :capacity (get-in first-try [:result :error :kind]))
+                    (= before (tree-state cwd)))
+        attempts (cond-> [first-try]
+                   retry? (conj (assoc (turn! cwd view (:fragment fallback) opts) :tier (:tier fallback))))
+        {:keys [provider result turn-hooks options instructions] final-tier :tier} (peek attempts)
+        costs (keep (comp :cost-usd :result) attempts)
+        comments (select-keys (comments-section (get view "comments")) [:count :truncated?])]
     (when (= :completed (:status result))
       (git/git cwd "add" "--intent-to-add" "."))
     (cond-> {:issue issue :title (get view "title") :branch branch :base base
              :comments comments
-             :status (:status result) :provider provider :tier tier :summary (:text result)
+             :status (:status result) :provider provider :tier final-tier :summary (:text result)
+             :attempts (mapv attempt-report attempts)
              :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
              :hooks (:hooks turn-hooks)
              :gate (case (:hooks turn-hooks) :attached (:gate turn-hooks) :off :off :unsupported :unsupported)
              :user-settings user-settings
              :instructions instructions
-             :usage (:usage result) :cost-usd (:cost-usd result)}
+             :usage (:usage result) :cost-usd (when (seq costs) (reduce + costs))}
       (:setting-sources options) (assoc :settings-sources (:setting-sources options))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (:error result) (assoc :error (:error result)))))
 
 (defn -main [{:keys [issue repo provider branch model tier no-gate user-settings]}]
   (let [cwd (System/getProperty "user.dir")
-        fragment (config/tier tier {:provider provider :model model})]
+        fragment (config/tier tier {:provider provider :model model})
+        fallback (config/fallback tier {:provider provider :model model})]
     (check-provider! (:provider fragment))
+    (some-> fallback :fragment :provider check-provider!)
     (check-clean! cwd)
     (let [view (issue-view issue cwd repo)
           branch (or branch (default-branch issue view))
           base (str/trim (git/git cwd "rev-parse" "HEAD"))]
       (git/git cwd "switch" "-c" branch)
-      (work! cwd view {:issue issue :branch branch :base base :fragment fragment :tier tier
-                       :no-gate no-gate
-                       :user-settings (config/user-settings? "work-issue" user-settings)}))))
+      (cond-> (work! cwd view {:issue issue :branch branch :base base :fragment fragment :tier tier
+                               :fallback fallback
+                               :no-gate no-gate
+                               :user-settings (config/user-settings? "work-issue" user-settings)})
+        (:warning fallback) (assoc :warnings [(:warning fallback)])))))

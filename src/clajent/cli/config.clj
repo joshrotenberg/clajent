@@ -171,6 +171,53 @@
   ([tier-name overrides]
    (resolve-tier (load-config (System/getProperty "user.dir")) tier-name overrides (path-env))))
 
+(defn fallback-name
+  "The :fallback tier name of the tier a name selects (the tier, else :default),
+  or nil when it names none."
+  [config tier-name]
+  (let [tiers (:tiers config)]
+    (:fallback (or (get tiers (or tier-name :default)) (get tiers :default)))))
+
+(defn fallback-problems
+  "Messages for configured tiers whose :fallback names no configured tier, or names
+  the tier itself. Empty when every fallback is sound. Recipes take at most one
+  fallback hop, so longer cycles are not problems."
+  [config]
+  (let [tiers (:tiers config)
+        next-of #(when (map? (get tiers %)) (:fallback (get tiers %)))
+        unknown (for [[t v] (sort-by (comp str key) tiers)
+                      :let [f (when (map? v) (:fallback v))]
+                      :when (and (some? f) (not (contains? tiers f)))]
+                  (str "Tier " t " names fallback " (pr-str f) ", which is not a configured tier"))
+        ;; A recipe takes one fallback hop, so A -> B -> A is fine; only a tier
+        ;; that falls back to itself reruns the same tier.
+        selfs (for [[t v] (sort-by (comp str key) tiers)
+                    :when (and (map? v) (= t (:fallback v)))]
+                (str "Tier " t " names itself as its fallback, which would rerun the same tier"))]
+    (vec (concat unknown selfs))))
+
+(defn resolve-fallback
+  "{:tier name :fragment fragment} for the fallback of tier-name in config, or nil
+  when it names none or overrides set :provider or :model (an explicit choice is
+  not swapped). A fallback that cannot be used (not a configured tier, or its
+  provider cannot be resolved) gives {:warning message} instead, so the run goes
+  ahead without a fallback rather than failing before it starts."
+  [config tier-name overrides path]
+  (when-let [f (and (nil? (:provider overrides)) (nil? (:model overrides))
+                    (fallback-name config tier-name))]
+    (if-not (contains? (:tiers config) f)
+      {:warning (str "Tier " (or tier-name :default) " names fallback " (pr-str f)
+                     ", which is not a configured tier; running without a fallback (see cj config)")}
+      (try
+        {:tier f :fragment (resolve-tier config f {} path)}
+        (catch clojure.lang.ExceptionInfo e
+          {:warning (str "Fallback tier " f " cannot be used (" (ex-message e) "); running without a fallback")})))))
+
+(defn fallback
+  "resolve-fallback for the config visible from the current directory."
+  [tier-name overrides]
+  (resolve-fallback (load-config (System/getProperty "user.dir")) tier-name overrides (path-env)))
+
 (defn recipe-option
   "The value of k under :recipes NAME in config, with NAME a symbol, string or
   keyword; nil when none is set."
@@ -460,9 +507,11 @@
         default (try (:provider (resolve-tier (if (map? config) config (throw config)) :default {} (path-env)))
                      (catch clojure.lang.ExceptionInfo e
                        (select-keys (assoc (ex-data e) :message (ex-message e)) [:kind :message :path :hint])))
-        notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))]
+        notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))
+        problems (when (map? config) (fallback-problems config))]
     (cond-> {:layers (into (sorted-map) (for [[layer f] files] [layer {:path (some-> f str) :exists? (exists? f)}]))
              :default-provider default}
       (seq notes) (assoc :notes notes)
+      (seq problems) (assoc :problems problems)
       (not (exists? (user-file)))
       (assoc :hint "No user config. Run cj config init (--dry-run to preview) to choose providers and tiers."))))

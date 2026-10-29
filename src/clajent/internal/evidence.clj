@@ -153,6 +153,7 @@
               message-start? (and (= type "stream_event")
                                   (= "message_start" (get-in native ["event" "type"])))]
           (cond-> evidence
+            (= type "assistant") (assoc :api-error (let [e (get native "error")] (when (string? e) e)))
             message-start? (assoc :partial-text "")
             (some? message) (assoc :partial-text (compact-text message))
             (some? delta) (update :partial-text #(compact-text (str % delta)))
@@ -274,25 +275,59 @@
   {"error_max_turns" :max-turns "error_max_budget_usd" :max-budget})
 
 (def ^:private codex-code-kinds
-  {"invalid_json_schema" :invalid-schema})
+  {"invalid_json_schema" :invalid-schema
+   "server_is_overloaded" :capacity
+   "rate_limit_exceeded" :capacity})
 
 (def ^:private provider-kinds
-  #{:provider :max-turns :max-budget :invalid-schema})
+  #{:provider :max-turns :max-budget :invalid-schema :capacity})
 
-(defn- codex-api-error-code
-  ;; Codex carries the API error as a JSON document in its message. Only a
-  ;; decoded error.code is read; plain message text is never classified.
+(def ^:private capacity-statuses
+  "HTTP statuses that mean the provider is rate limited or overloaded."
+  #{429 503 529})
+
+(def ^:private claude-capacity-errors
+  "Claude assistant message error categories that mean the same."
+  #{"rate_limit" "overloaded"})
+
+(defn- claude-error-kind
+  ;; Only the result subtype, the result's api_error_status, and the error
+  ;; category of the last root assistant message are read, never message text.
+  [terminal evidence]
+  (or (get claude-subtype-kinds (get terminal "subtype"))
+      (when (or (capacity-statuses (get terminal "api_error_status"))
+                (claude-capacity-errors (:api-error evidence)))
+        :capacity)
+      :provider))
+
+(defn- codex-api-error
+  ;; Codex carries the API error as a JSON document in its message. Only the
+  ;; decoded document's error.code and status are read; plain message text is
+  ;; never classified.
   [native]
   (let [message (if (map? (get native "error"))
                   (get-in native ["error" "message"])
                   (get native "message"))
         document (when (string? message)
-                   (try (strict-json/read-document message) (catch Exception _ nil)))
-        code (when (map? document) (get-in document ["error" "code"]))]
-    (when (string? code) code)))
+                   (try (strict-json/read-document message) (catch Exception _ nil)))]
+    (when (map? document) document)))
 
 (defn- codex-error-kind [native]
-  (get codex-code-kinds (codex-api-error-code native) :provider))
+  (let [document (codex-api-error native)
+        code (get-in document ["error" "code"])]
+    (or (when (string? code) (get codex-code-kinds code))
+        (when (capacity-statuses (get document "status")) :capacity)
+        :provider)))
+
+(defn- classified-error-event
+  "The last Codex error event as an error map when its structured fields classify
+  it more specifically than :provider (capacity, invalid schema), else nil. Used
+  when a turn fails but its own failure carries no such classification."
+  [evidence]
+  (when-let [e (:native-error evidence)]
+    (let [kind (codex-error-kind e)]
+      (when-not (= :provider kind)
+        {:kind kind :message (provider-error-message e "Codex reported an error")}))))
 
 (defn- terminal-error [provider evidence request last-message]
   (let [terminal (:terminal evidence)]
@@ -306,7 +341,7 @@
             (not (boolean? (get terminal "is_error")))
             {:kind :protocol :message "Claude result is missing a valid is_error flag"}
             (or (true? (get terminal "is_error")) (not= "success" (get terminal "subtype")))
-            {:kind (get claude-subtype-kinds (get terminal "subtype") :provider)
+            {:kind (claude-error-kind terminal evidence)
              :message (provider-error-message terminal "Claude turn failed")
              :native-subtype (get terminal "subtype")}
             (and (contains? terminal "result") (not (string? (get terminal "result"))))
@@ -319,8 +354,9 @@
           :codex
           (cond
             (= "turn.failed" (get terminal "type"))
-            {:kind (codex-error-kind terminal)
-             :message (provider-error-message terminal "Codex turn failed")}
+            (let [kind (codex-error-kind terminal)]
+              (or (when (= :provider kind) (classified-error-event evidence))
+                  {:kind kind :message (provider-error-message terminal "Codex turn failed")}))
             ;; Codex reports stream retries ("Reconnecting... 1/5") as top-level
             ;; error events. A completed turn with a final message outranks the
             ;; ones that came before it; an error after the turn still fails.
@@ -408,9 +444,12 @@
                           (fork-session-error provider evidence request))
         base-error (terminal-error provider evidence request last-message)
         error (or (when (and (integer? exit-code) (not (zero? exit-code)))
-                    (assoc (if (provider-kinds (:kind base-error))
-                             base-error
-                             {:kind :provider :message "Provider exited unsuccessfully"})
+                    (assoc (cond (provider-kinds (:kind base-error)) base-error
+                                 ;; The turn completed but the process failed: keep a
+                                 ;; structured classification an earlier error event had.
+                                 (and (= :codex provider) (nil? base-error)) (or (classified-error-event evidence)
+                                                                                 {:kind :provider :message "Provider exited unsuccessfully"})
+                                 :else {:kind :provider :message "Provider exited unsuccessfully"})
                            :provider-exit-code exit-code))
                   base-error
                   (when-not (integer? exit-code)

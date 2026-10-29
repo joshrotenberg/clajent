@@ -471,3 +471,49 @@
             (is (= [] (config/instruction-files :claude dir))))
           (testing "Codex gets none"
             (is (= [] (config/instruction-files :codex dir)))))))))
+
+(deftest tier-fallbacks
+  (let [cfg {:tiers {:default {:provider :codex :model "m" :fallback :claude-default}
+                     :claude-default {:provider :claude}}}]
+    (testing "a tier's fallback resolves like any tier"
+      (is (= {:tier :claude-default :fragment {:provider :claude}}
+             (config/resolve-fallback cfg :default {} "")))
+      (is (= {:tier :claude-default :fragment {:provider :claude}}
+             (config/resolve-fallback cfg :fast {} "")) "an unconfigured :fast takes :default's")
+      (is (nil? (config/resolve-fallback cfg :claude-default {} "")))
+      (is (= {:provider :codex :model "m"} (config/resolve-tier cfg :default {} ""))
+          ":fallback never reaches the request"))
+    (testing "an explicit provider or model turns the fallback off"
+      (is (nil? (config/resolve-fallback cfg :default {:provider :claude} "")))
+      (is (nil? (config/resolve-fallback cfg :default {:model "other"} ""))))
+    (testing "an unusable fallback is a warning, not an error, so the run goes ahead"
+      (let [r (config/resolve-fallback (assoc-in cfg [:tiers :default :fallback] :nope) :default {} "")]
+        (is (nil? (:tier r)))
+        (is (clojure.string/includes? (:warning r) "running without a fallback")))
+      (let [r (config/resolve-fallback {:tiers {:default {:provider :codex :fallback :spare}
+                                                :spare {:provider :auto}}}
+                                       :default {} "/nonexistent")]
+        (is (nil? (:tier r)) "a fallback whose provider cannot be resolved")
+        (is (string? (:warning r)))))
+    (testing "problems name unknown fallbacks and self-fallbacks; longer cycles are fine with one hop"
+      (is (= [] (config/fallback-problems cfg)))
+      (is (= ["Tier :default names fallback :nope, which is not a configured tier"]
+             (config/fallback-problems (assoc-in cfg [:tiers :default :fallback] :nope))))
+      (is (= [] (config/fallback-problems (assoc-in cfg [:tiers :claude-default :fallback] :default))))
+      (is (= ["Tier :strong names itself as its fallback, which would rerun the same tier"]
+             (config/fallback-problems (assoc-in cfg [:tiers :strong] {:provider :codex :fallback :strong})))))))
+
+(deftest doctor-and-config-flag-fallback-problems
+  (with-directory
+    (fn [dir]
+      (write! dir "work/.cj/cj.edn" "{:tiers {:default {:provider :claude :fallback :spare} :spare {:provider :codex :fallback :default} :x {:provider :claude :fallback :gone}}}")
+      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                    config/path-env (constantly "")]
+        (let [expected ["Tier :x names fallback :gone, which is not a configured tier"]
+              err (java.io.StringWriter.)]
+          (is (= expected (:problems (config/doctor (str dir "/work")))))
+          (binding [*err* err]
+            (is (= :spare (get-in ((requiring-resolve 'clajent.cli/config-command) (str dir "/work") [])
+                                  [:tiers :default :fallback]))
+                "stdout keeps the merged config"))
+          (is (= (str/join (map #(str "cj: config: " % "\n") expected)) (str err))))))))

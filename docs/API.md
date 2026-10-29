@@ -160,13 +160,22 @@ Public error kinds include `:invalid-input` and `:unsupported-configuration`
 `:decode`, `:output-limit`, `:timeout`, `:cancelled` in runtime results. Native failure details
 remain in `:native`; arbitrary prose is not classified into authentication codes.
 
-Three runtime kinds narrow `:provider` from structured native fields only, never
+Four runtime kinds narrow `:provider` from structured native fields only, never
 from message text. Each is a failure: the result has `:status :failed`.
 
 - `:max-turns`: Claude result subtype `error_max_turns`.
 - `:max-budget`: Claude result subtype `error_max_budget_usd`.
 - `:invalid-schema`: a Codex `turn.failed` or `error` event whose message
   decodes as a JSON API error with `error.code` `invalid_json_schema`.
+- `:capacity`: the provider is rate limited or overloaded. For Claude, a failed
+  result with `api_error_status` 429, 503 or 529, or whose last root assistant
+  message has `error` `rate_limit` or `overloaded`. For Codex, a `turn.failed`
+  or `error` event whose message decodes as a JSON API error with `status` 429,
+  503 or 529 or `error.code` `server_is_overloaded` or `rate_limit_exceeded`.
+  Codex exec JSONL carries no other error code, so a Codex capacity failure
+  reported only as text (such as "Selected model is at capacity") stays
+  `:provider`. Session errors use `:capacity` for local queue bounds; that is a
+  different surface.
 
 Claude failures keep `:native-subtype`, and the native terminal or error event
 stays in `:native`. Other subtypes and codes remain `:provider`. Claude duplex
