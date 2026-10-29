@@ -239,7 +239,10 @@ index closes.
   `:max-files` or `:max-bytes` (compressed files count at their compressed
   size) is reached; at least one file is read per call. `:pending` counts the
   files left, and `:fresh?` is false while any remain, a file could not be
-  read, or compressed files were skipped (see `:diagnostics`).
+  read, or compressed files were skipped (see `:diagnostics`). Only rows under
+  the index's roots are compared and dropped, so callers with different roots
+  can share one index file. `:exclude` names files to leave alone in this call:
+  not read and not counted as pending.
 - `.jsonl.zst` files are indexed only when `open` is given
   `:zstd {:binary "/abs/zstd" :memory-mib 64 :deadline-ms 600000}`. The
   command and its argv are the scan's, but the output is streamed through the
@@ -252,22 +255,75 @@ index closes.
   the deadline or the size limit leaves the file unindexed with a
   `:decompressor-unavailable`, `:decompression-failed` (with `:exit`),
   `:decompression-deadline` or `:expanded-file-byte-budget` diagnostic, and it
-  is tried again on the next refresh. Without `:zstd`, new and changed
+  is tried again on the next refresh. After a launch failure or the deadline,
+  that refresh decompresses no more files and leaves them pending, so a hung
+  decompressor costs one deadline per call. Without `:zstd`, new and changed
   compressed files are counted in `:skipped` and reported in one
   `:compressed-unsupported` diagnostic with a `:hint`.
 - `search` reads only the index. Each word or quoted phrase of the query
   becomes an FTS5 phrase, so `work-issues` is text rather than query syntax,
-  and every phrase must match the same item. Hits are ordered by `bm25`, carry
-  the session reference and source line and item, and a snippet with matches in
-  `[brackets]`. Options: `:limit`, `:provider`, `:cwd`, `:include-subagents`,
-  `:snippet-tokens`.
-- `sessions` lists indexed sessions, most recent event first, with the same
-  filters except `:snippet-tokens`.
+  and every phrase must match the same item. FTS5's `unicode61` tokenizer
+  matches whole words, case- and diacritic-insensitively, so `parse` does not
+  match `parser` as the scan's substring match does. Hits are ordered by
+  `bm25`, carry the session reference and source line and item, and a snippet
+  with matches in `[brackets]`. Options: `:limit`, `:provider`, `:cwd`,
+  `:include-subagents`, `:snippet-tokens`.
+- `sessions` lists indexed sessions by the time of the last event (else the
+  start) as an instant, newest first, then by path, with unparseable times
+  last; the same filters as `search` except `:snippet-tokens`, plus `:id` for
+  the sessions with one exact native id.
+- `search` and `sessions` return only sessions under the index's roots.
 - `:cwd` selects sessions whose recorded working directory is that directory or
   below it.
-- `rebuild!` drops every row and refreshes from scratch. An index written by
-  another schema version is recreated empty on `open`. The file can be deleted
-  at any time.
+- `rebuild!` drops every row, under any root, and refreshes from scratch. An
+  index written by another schema version (this is version 2) is recreated
+  empty on `open`. The file can be deleted at any time.
 
 The pod tests read the binary from `CLAJENT_POD_SQLITE` and print a skip
 message when it is unset.
+
+## cj recall
+
+`cj recall` (`cj skills cj` lists its forms) answers from the index when it
+finds pod-sqlite and from the scan otherwise, and says which in `:engine`
+(`:index` or `:scan`).
+
+- **Getting the pod.** cj looks up pod-sqlite as `cj run check` does:
+  `CLAJENT_POD_SQLITE` when it is set and not blank (an absolute path, or a name
+  on PATH), else `pod-sqlite` on PATH. A `CLAJENT_POD_SQLITE` that names no
+  executable is an error (`:pod-unavailable`), not a fallback to PATH. Build
+  or download pod-sqlite from
+  [babashka-pod](https://github.com/joshrotenberg/babashka-pod/tree/main/pods/sqlite).
+- **The index file** is `$XDG_STATE_HOME/cj/recall/index.sqlite` (default
+  `~/.local/state/cj/recall/index.sqlite`). It covers every project: Claude's
+  `projects/` and Codex's `sessions/` and `archived_sessions/`, with symlinks
+  in those paths resolved, so a home whose `sessions/` links to the real one
+  (as a hermetic Codex turn's does) shares its rows. A run with other homes
+  leaves the rows under the first ones in place. cj owns the file and it is
+  safe to delete.
+- **When the index cannot be opened** (pod-sqlite fails to load, or the file
+  is corrupt), queries run on the scan, and `:index` has the `:problem`, the
+  index `:path` and a `:hint`; `cj recall index` fails with
+  `:index-unavailable`.
+- **Freshness.** Each command runs `refresh!` with its default bounds (100
+  files, 64 MiB, and a 30 second zstd deadline per file) before it queries,
+  and reports `:index {:fresh? :pending}`; `:complete?` is `:fresh?`. When
+  files are left, `:index` has a `:hint`, and an empty result a `:note`, to
+  run `cj recall index`. When none are left but some could not be read, the
+  `:note` points at `:diagnostic-counts` instead. `cj recall index` refreshes
+  in batches of the same size, with the library's zstd deadline, until nothing
+  is pending, printing progress to stderr, and `--rebuild` recreates the index
+  first. A file that cannot be read is left out of later batches, so it is
+  read once.
+- **Queries.** `list` reads the sessions table, `show` and `current` look the
+  id up there (children included; `:inconclusive` rather than `:not-found`
+  while the index is not fresh), and `transcript` reads the archive file the
+  index names, up to clajent.recall's largest budgets (16 MiB of the file).
+  `search` returns hits ranked by `bm25` with `:line`, `:item` and a snippet
+  as `:text`, matching whole words. The project scope is a `:cwd` filter:
+  sessions recorded in this directory or below it.
+- **Compressed archives** are indexed with the zstd `cj recall` already uses
+  (`:recall {:zstd ...}` in the user's `cj.edn`, else `zstd` on PATH).
+- **cj doctor** reports `:recall :index` with the pod-sqlite and where it came
+  from, the index path, whether it exists, and its `:bytes` and `:age-s`
+  (seconds since it was last written).

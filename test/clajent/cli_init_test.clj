@@ -183,6 +183,7 @@
     (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :recall :src :warnings :auth}
            (set (keys report))))
     (is (contains? (:recall report) :zstd))
+    (is (every? #(contains? (get-in report [:recall :index]) %) [:pod :path :exists?]))
     (is (= #{:built-in :user :project} (set (keys (get-in report [:config :layers])))))
     (is (get-in report [:config :layers :built-in :exists?]))
     (is (contains? (:config report) :default-provider))
