@@ -147,14 +147,20 @@ text to `cj-claim` in the common git directory. A claim whose process is gone,
 by pid and start instant (the check `clajent.durable` makes for run owners), is
 stale: `list` reports `:claimed? false` with the old `:owner` and `claim!` takes
 it over. A live claim, or a lock cj did not write, makes `claim!` throw
-`:worktree-claimed` naming the owner, unless `:force?`. `release!` removes only
-this process's claim. `remove!` refuses the main checkout, a dirty worktree
+`:worktree-claimed` naming the owner, unless `:force?`. Before taking a stale
+claim over, `claim!` reads it again, and after locking it checks that the lock
+is its own, so of two processes taking over one stale claim the one that loses
+stops with `:worktree-claimed`. `release!` removes only this process's claim.
+`find` leaves out a worktree whose directory is gone; `list` reports it with
+`:prunable? true`. `remove!` refuses the main checkout, a dirty worktree
 (`:dirty-worktree`) and a claimed one unless `:force?`; `:delete-branch :merged`
 runs `git branch -d`, `:force` runs `-D`. `prune!` with `:merged?`, a predicate
-over `{:branch :head :path}`, also removes the clean, unclaimed worktrees and the
-local branches it accepts; `cj worktree prune --merged` passes one that asks
-`gh pr list --head` for a merged pull request containing the branch's tip, so
-squash merges count. `prepare!` creates a worktree on a new branch, makes an empty
+over `{:branch :head :path}`, also removes the clean, unclaimed worktrees it
+accepts, with their branches, but never the worktree containing `cwd` or one on
+a remote's default branch, and leaves local branches without a worktree alone;
+a candidate that fails is reported under `:errors` and the rest still go.
+`cj worktree prune --merged` passes a predicate that asks `gh pr list --head`
+for a merged pull request containing the branch's tip, so squash merges count. `prepare!` creates a worktree on a new branch, makes an empty
 kickoff commit, pushes it with its upstream set, and opens a draft pull request.
 
 ## Errors and execution limits

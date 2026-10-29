@@ -9,8 +9,8 @@
   2. Creates a worktree at ../REPO.worktrees/BRANCH, beside the main checkout
      (see cj worktree), on a new branch (default issue-NUMBER-title-slug) from
      the current HEAD, so the checkout it runs from stays on its branch.
-     Uncommitted changes there are not carried over. It refuses when the
-     branch or the worktree path already exists.
+     Uncommitted changes there are not carried over, and :warnings says so.
+     It refuses when the branch or the worktree path already exists.
 
      --worktree PATH runs in an existing worktree of the repository instead,
      on its branch (which --branch, when given, must name). --branch NAME
@@ -284,7 +284,11 @@
     (turn/check-provider! (:provider fragment))
     (some-> fallback :fragment :provider turn/check-provider!)
     (when here (turn/check-clean! cwd))
-    (let [view (issue-view issue cwd repo)]
+    (let [view (issue-view issue cwd repo)
+          left-out (when-not (or here (:worktree args) (:existing args))
+                     (let [{:keys [changes untracked]} (git/status cwd)]
+                       (when (or (seq changes) (seq untracked))
+                         (str cwd " has uncommitted changes; the new worktree starts from HEAD without them"))))]
       (in-checkout! cwd issue view args
                     (fn [checkout branch base]
                       (let [result (cond-> (assoc (work! checkout view {:issue issue :branch branch :base base
@@ -295,5 +299,6 @@
                                                                         :ambient ambient
                                                                         :budget budget})
                                                   :worktree checkout)
-                                     (:warning fallback) (assoc :warnings [(:warning fallback)]))]
+                                     left-out (update :warnings (fnil conj []) left-out)
+                                     (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]
                         (turn/with-budget result budget (map :provider (:attempts result)))))))))

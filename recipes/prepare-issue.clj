@@ -4,8 +4,9 @@
   Run from a checkout of the repository. The recipe:
 
   1. Reads the issue with gh.
-  2. Refuses when the branch (default issue-NUMBER-title-slug) exists or its
-     worktree path (../REPO.worktrees/BRANCH, beside the main checkout) does.
+  2. Refuses when the branch (default issue-NUMBER-title-slug) exists, here or
+     on --remote (as the head of an open pull request does), or its worktree
+     path (../REPO.worktrees/BRANCH, beside the main checkout) does.
   3. Takes the pull request body from --plan FILE, either a saved
      plan-issues result (the issue's entry under :plans) or a saved plan-issue
      result for this issue, written as plan-issue --markdown writes it.
@@ -50,9 +51,11 @@
             [cj.recipes.work-issue :as work-issue]
             [clajent.cli.config :as config]
             [clajent.cli.turn :as turn]
+            [clajent.git :as git]
             [clajent.worktree :as worktree]
             [clojure.edn :as edn]
-            [clojure.java.io :as io]))
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
 
 (defn- invalid! [message data]
   (throw (ex-info message (assoc data :kind :invalid-input :argument :plan))))
@@ -83,6 +86,11 @@
       (throw (ex-info (str "Branch " branch " already exists") {:kind :already-exists :branch branch})))
     (when (.exists (io/file path))
       (throw (ex-info (str "Worktree path already exists: " path) {:kind :already-exists :path path})))
+    ;; A branch pushed before, as an open pull request's head is, would fail
+    ;; the push only after the planning turn and the worktree.
+    (when-not (str/blank? (git/git cwd "ls-remote" "--heads" remote (str "refs/heads/" branch)))
+      (throw (ex-info (str "Branch " branch " already exists on " remote)
+                      {:kind :already-exists :branch branch :remote remote})))
     (let [[plan source turn-result]
           (if plan-file
             [(saved-plan cwd plan-file issue) :file nil]

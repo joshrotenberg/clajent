@@ -172,15 +172,14 @@
             plan-file (str dir "/plan.edn")
             ran (atom [])
             asked (atom [])
-            prs {"issue-1-fix-1" [{"number" 5 "isDraft" true}]
-                 "issue-3-fix-3" [{"number" 6 "isDraft" true}]
-                 "issue-4-fix-4" [{"number" 7 "isDraft" false}]}
+            prs (atom {})
             run (fn []
                   (reset! ran [])
                   (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
-                                clajent.gh/pr-list (fn [{:keys [head state]}]
+                                clajent.gh/pr-list (fn [{:keys [head state fields]}]
                                                      (swap! asked conj [head state])
-                                                     (get prs head []))
+                                                     (is (some #{"headRefOid"} fields))
+                                                     (get @prs head []))
                                 clajent.gh/issue-view (fn [n _] {"number" n "title" (str "Fix " n) "body" "Body."
                                                                  "state" "OPEN" "comments" []})
                                 clajent.core/run! (fn [request & _]
@@ -193,17 +192,23 @@
                        (let [sha (str/trim (git! repo "commit-tree" "HEAD^{tree}" "-p" "HEAD" "-m" (str "chore: start work on #" n)))]
                          (git! repo "branch" branch sha)
                          sha))]
-        (spit plan-file (pr-str {:waves [[1 2 3 4]] :plans {1 (plan-result 1 ["src/x.clj"])}}))
+        (spit plan-file (pr-str {:waves [[1 2 3 4 5]] :plans {1 (plan-result 1 ["src/x.clj"])}}))
         (let [k1 (kickoff! "issue-1-fix-1" 1)
-              k3 (kickoff! "issue-3-fix-3" 3)]
-          (kickoff! "issue-4-fix-4" 4)
+              k3 (kickoff! "issue-3-fix-3" 3)
+              k4 (kickoff! "issue-4-fix-4" 4)]
+          (kickoff! "issue-5-fix-5" 5)
+          (reset! prs {"issue-1-fix-1" [{"number" 5 "isDraft" true "headRefOid" k1}]
+                       "issue-3-fix-3" [{"number" 6 "isDraft" true "headRefOid" k3}]
+                       "issue-4-fix-4" [{"number" 7 "isDraft" false "headRefOid" k4}]
+                       ;; A draft with this name whose head is not the local tip: a reused name or a fork.
+                       "issue-5-fix-5" [{"number" 8 "isDraft" true "headRefOid" k1}]})
           (git! repo "worktree" "add" "-q" (wt "issue-1-fix-1") "issue-1-fix-1")
-          (testing "prepared issues run on their branches; a branch whose open PR is not a draft waits"
+          (testing "prepared issues run on their branches; a branch whose open PR is not a draft, or not at its tip, waits"
             (let [result (run)
                   by-issue (into {} (map (juxt :issue identity) (:issues result)))]
               (is (= #{1 2 3} (set (map first @ran))))
               (is (= [1 2 3] (mapv :issue (:issues result))))
-              (is (= {:wave 0 :prepared [1 3] :waiting [4]} (select-keys (:plan result) [:wave :prepared :waiting])))
+              (is (= {:wave 0 :prepared [1 3] :waiting [4 5]} (select-keys (:plan result) [:wave :prepared :waiting])))
               (is (= {:branch "issue-1-fix-1" :worktree (wt "issue-1-fix-1") :prepared? true :base k1 :status :completed}
                      (select-keys (by-issue 1) [:branch :worktree :prepared? :base :status])))
               (is (= {:branch "issue-3-fix-3" :worktree (wt "issue-3-fix-3") :prepared? true :base k3}
@@ -212,11 +217,12 @@
               (is (not (:prepared? (by-issue 2))))
               (is (= k1 (clajent.git/resolve-commit (wt "issue-1-fix-1") "HEAD")) "the kickoff commit is kept")
               (is (str/includes? (get-in by-issue [1 :pr-body]) "Closes #1."))
-              (is (= #{["issue-1-fix-1" "open"] ["issue-3-fix-3" "open"] ["issue-4-fix-4" "open"]} (set @asked)))))
+              (is (= #{["issue-1-fix-1" "open"] ["issue-3-fix-3" "open"] ["issue-4-fix-4" "open"] ["issue-5-fix-5" "open"]}
+                     (set @asked)))))
           (testing "a prepared branch that has been worked is waiting, not run again"
             (let [result (run)]
               (is (= [] @ran))
-              (is (= {:wave 0 :waiting [1 2 3 4]} (select-keys (:plan result) [:wave :prepared :waiting]))))))))))
+              (is (= {:wave 0 :waiting [1 2 3 4 5]} (select-keys (:plan result) [:wave :prepared :waiting]))))))))))
 
 (deftest read-plan-reads-tagged-literals
   (load!)

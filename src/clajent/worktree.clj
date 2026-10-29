@@ -88,10 +88,11 @@
 (defn- claimed? [owner]
   (boolean (and owner (not (false? (:live? owner))))))
 
-(defn- describe [{:keys [pid started what reason]}]
-  (if pid
-    (str "pid " pid (when-not (str/blank? what) (str " (" what ")")) (when started (str ", started " started)))
-    (str "a lock cj did not write" (when-not (str/blank? reason) (str ": " reason)))))
+(defn- describe [{:keys [pid started what reason] :as owner}]
+  (cond
+    pid (str "pid " pid (when-not (str/blank? what) (str " (" what ")")) (when started (str ", started " started)))
+    owner (str "a lock cj did not write" (when-not (str/blank? reason) (str ": " reason)))
+    :else "another process"))
 
 (defn- claimed-error [{:keys [path branch owner]}]
   (ex-info (str "Worktree " path " is claimed by " (describe owner))
@@ -141,14 +142,19 @@
 
 (defn find
   "The list entry of the worktree on :branch, or at the absolute :path; nil
-  when there is none."
+  when there is none. A worktree whose directory is gone (:prunable? in list)
+  is left out, since it cannot be used; prune! drops its record."
   [cwd {:keys [branch path]}]
-  (cond
-    path (do (absolute! path :path)
-             (let [target (canonical path)]
-               (first (filter #(= target (canonical (:path %))) (list cwd)))))
-    branch (first (filter #(= branch (:branch %)) (list cwd)))
-    :else (tools/invalid! "find needs :branch or :path" {})))
+  (let [usable #(remove :prunable? (list cwd))]
+    (cond
+      path (do (absolute! path :path)
+               (let [target (canonical path)]
+                 (first (filter #(= target (canonical (:path %))) (usable)))))
+      branch (first (filter #(= branch (:branch %)) (usable)))
+      :else (tools/invalid! "find needs :branch or :path" {}))))
+
+(defn- gone-note [{:keys [prunable?]}]
+  (when prunable? ", a worktree whose directory is gone; cj worktree prune drops its record"))
 
 (defn- git-exit [cwd & args]
   (:exit (tools/run "git" (vec args) {:cwd cwd :ok-exits #{0 1}})))
@@ -179,9 +185,10 @@
         exists? (branch-exists? cwd branch)]
     (when (.exists (io/file path))
       (throw (ex-info (str "Worktree path already exists: " path) {:kind :already-exists :path path})))
-    (when-let [other (and exists? (find cwd {:branch branch}))]
-      (throw (ex-info (str "Branch " branch " is checked out in " (:path other))
-                      {:kind :already-exists :branch branch :path (:path other)})))
+    (when-let [other (and exists? (first (filter #(= branch (:branch %)) (list cwd))))]
+      (throw (ex-info (str "Branch " branch " is checked out in " (:path other) (gone-note other))
+                      (cond-> {:kind :already-exists :branch branch :path (:path other)}
+                        (:prunable? other) (assoc :prunable? true :hint "cj worktree prune")))))
     (when (and exists? base)
       (throw (ex-info (str "Branch " branch " already exists; omit the base to check it out")
                       {:kind :already-exists :branch branch :base base})))
@@ -194,8 +201,13 @@
 
 (defn- entry! [cwd path]
   (absolute! path :path)
-  (or (find cwd {:path path})
-      (throw (ex-info (str "Not a worktree of this repository: " path) {:kind :worktree-not-found :path path}))))
+  (let [target (canonical path)
+        e (first (filter #(= target (canonical (:path %))) (list cwd)))]
+    (cond
+      (nil? e) (throw (ex-info (str "Not a worktree of this repository: " path) {:kind :worktree-not-found :path path}))
+      (:prunable? e) (throw (ex-info (str "Not a usable worktree: " (:path e) (gone-note e))
+                                     {:kind :worktree-not-found :path (:path e) :prunable? true :hint "cj worktree prune"}))
+      :else e)))
 
 (defn- claim-text [what]
   (let [{:keys [pid started]} (liveness/current)]
@@ -207,6 +219,32 @@
     (io/delete-file (main-claim-file cwd) true)
     (git/git cwd "worktree" "unlock" path)))
 
+(defn- lock-text
+  "The text of the claim on entry's worktree as it is now (the lock reason,
+  \"\" for a lock without one, or the main checkout's claim file), or nil."
+  [cwd {:keys [path main?]}]
+  (if main?
+    (read-main-claim cwd)
+    (let [target (canonical path)]
+      (:lock (first (filter #(= target (canonical (:path %))) (entries cwd)))))))
+
+(defn- claimed-by [entry text]
+  (claimed-error (assoc entry :owner (some-> text owner))))
+
+(defn- drop-claim!
+  "Remove the claim entry's :owner records, which the caller has decided to
+  replace. entry comes from list, which runs git status in every worktree, so
+  the claim is read again first; when another process has replaced it since,
+  throw :worktree-claimed naming that owner instead, unless force?."
+  [cwd entry force?]
+  (when (:owner entry)
+    (when-let [now (lock-text cwd entry)]
+      (when-not (or force? (= (dissoc (:owner entry) :live?) (dissoc (owner now) :live?)))
+        (throw (claimed-by entry now)))
+      ;; Another process may unlock it between the read and here; what
+      ;; follows, a lock or git worktree remove, then decides.
+      (try (unlock! cwd entry) (catch clojure.lang.ExceptionInfo _ nil)))))
+
 (defn claim!
   "Claim the worktree at path for this process, with what saying what for, and
   return its list entry. Throws :worktree-claimed, naming the owner, when a
@@ -214,21 +252,24 @@
   claim is taken over. A claim this process already holds is held: claim!
   throws for it as well."
   [cwd path {:keys [what force?]}]
-  (let [entry (entry! cwd path)]
+  (let [entry (entry! cwd path)
+        text (claim-text what)
+        ;; Another process can claim between the check and the lock; the lock
+        ;; then fails, and the error names that owner.
+        taken (fn [e] (throw (if-let [now (lock-text cwd entry)] (claimed-by entry now) e)))]
     (when (and (:claimed? entry) (not force?)) (throw (claimed-error entry)))
-    (when (:owner entry) (unlock! cwd entry))
-    ;; Another process can claim between the check and the lock; the lock
-    ;; then fails, and the error names that owner.
-    (let [text (claim-text what)
-          taken (fn [e] (let [now (find cwd {:path path})]
-                          (throw (if (:claimed? now) (claimed-error now) e))))]
-      (if (:main? entry)
-        (try (Files/write (.toPath (main-claim-file cwd)) (.getBytes (str text "\n") "UTF-8")
-                          (into-array OpenOption [StandardOpenOption/CREATE_NEW StandardOpenOption/WRITE]))
-             (catch FileAlreadyExistsException e (taken e)))
-        (try (git/git cwd "worktree" "lock" "--reason" text (:path entry))
-             (catch clojure.lang.ExceptionInfo e (taken e))))
-      (find cwd {:path path}))))
+    (drop-claim! cwd entry force?)
+    (if (:main? entry)
+      (try (Files/write (.toPath (main-claim-file cwd)) (.getBytes (str text "\n") "UTF-8")
+                        (into-array OpenOption [StandardOpenOption/CREATE_NEW StandardOpenOption/WRITE]))
+           (catch FileAlreadyExistsException e (taken e)))
+      (try (git/git cwd "worktree" "lock" "--reason" text (:path entry))
+           (catch clojure.lang.ExceptionInfo e (taken e))))
+    ;; Two processes taking over one stale claim can both pass drop-claim!'s
+    ;; second read; the one whose claim the other replaced stops here.
+    (let [now (lock-text cwd entry)]
+      (when-not (= text now) (throw (claimed-by entry now))))
+    (find cwd {:path path})))
 
 (defn- mine? [owner]
   (let [{:keys [pid started]} (liveness/current)]
@@ -250,7 +291,8 @@
   or :force (git branch -D, for a squash-merged branch). Refuses the main
   checkout (:invalid-input), and unless :force? a dirty worktree
   (:dirty-worktree) or a claimed one (:worktree-claimed). A stale claim is
-  released first. Returns {:path :branch :branch-deleted?}, with
+  released first, unless another process has taken it over meanwhile
+  (:worktree-claimed). Returns {:path :branch :branch-deleted?}, with
   :branch-error when the branch could not be deleted."
   [cwd path {:keys [force? delete-branch]}]
   (let [entry (entry! cwd path)
@@ -261,7 +303,8 @@
     (when (and (:dirty? entry) (not force?))
       (throw (ex-info (str "Worktree has uncommitted changes: " (:path entry))
                       {:kind :dirty-worktree :path (:path entry) :branch branch})))
-    (when (:owner entry) (unlock! cwd entry))
+    ;; git worktree remove refuses a worktree locked after this.
+    (drop-claim! cwd entry force?)
     (apply git/git top (concat ["worktree" "remove"] (when force? ["--force"]) [(:path entry)]))
     (let [deleted (when (and branch delete-branch)
                     (try (git/git top "branch" (if (= :force delete-branch) "-D" "-d") branch) nil
@@ -271,21 +314,26 @@
                :branch-deleted? (boolean (and branch delete-branch (nil? deleted)))}
         deleted (assoc :branch-error deleted)))))
 
-(defn- local-branches [cwd]
-  (vec (remove str/blank? (str/split-lines (git/git cwd "for-each-ref" "--format=%(refname:short)" "refs/heads/")))))
+(defn- default-branches
+  "The branches the remotes name as their default (refs/remotes/REMOTE/HEAD)."
+  [cwd]
+  (set (remove str/blank? (map str/trim (str/split-lines
+                                         (git/git cwd "for-each-ref" "--format=%(symref:lstrip=3)" "refs/remotes/*/HEAD"))))))
 
 (defn prune!
   "Run git worktree prune, which drops the records of worktrees whose
   directory is gone (locked ones are kept), and return {:pruned [path]}.
 
-  With :merged?, a function of {:branch :head :path} (no :path for a local
-  branch that no worktree has checked out), also remove every worktree other
-  than the main checkout, with its branch (git branch -D), and every local
-  branch not checked out anywhere, for which (merged? candidate) is true. A
-  dirty or claimed worktree is never touched. Adds :removed
-  [{:path :branch}] and :kept [{:path :branch :reason :dirty|:claimed}] for
-  the merged ones left in place. :dry-run? reports the same without changing
-  anything (and without pruning)."
+  With :merged?, a function of {:branch :head :path}, also remove every
+  worktree other than the main checkout for which (merged? candidate) is
+  true, with its branch (git branch -D). Local branches no worktree has are
+  left alone. Never touched: the worktree that contains cwd, one on a branch a
+  remote names as its default (refs/remotes/REMOTE/HEAD), and a claimed or
+  dirty one. Adds :removed [{:path :branch}] and :kept [{:path :branch
+  :reason :current|:default-branch|:claimed|:dirty}] for the merged ones left
+  in place, and :errors [{:path :branch :message :kind}] for those that
+  merged? or the removal failed on; the others are still removed. :dry-run?
+  reports the same without changing anything (and without pruning)."
   ([cwd] (prune! cwd {}))
   ([cwd {:keys [merged? dry-run?]}]
    (let [before (list cwd)
@@ -293,24 +341,28 @@
          _ (when-not dry-run? (git/git cwd "worktree" "prune"))]
      (if-not merged?
        {:pruned pruned}
-       (let [linked (remove #(or (:main? %) (:prunable? %) (nil? (:branch %))) before)
-             checked-out (set (keep :branch before))
-             loose (for [b (local-branches cwd) :when (not (checked-out b))]
-                     {:branch b :head (git/resolve-commit cwd (str "refs/heads/" b))})
-             top (main-path cwd)
-             results (for [c (concat (map #(select-keys % [:path :branch :head :dirty? :claimed? :owner]) linked) loose)
-                           :when (merged? (select-keys c [:path :branch :head]))]
-                       (cond
-                         (:claimed? c) {:kept (assoc (select-keys c [:path :branch :owner]) :reason :claimed)}
-                         (:dirty? c) {:kept (assoc (select-keys c [:path :branch]) :reason :dirty)}
-                         dry-run? {:removed (select-keys c [:path :branch])}
-                         (:path c) {:removed (select-keys (remove! cwd (:path c) {:delete-branch :force})
-                                                          [:path :branch :branch-deleted? :branch-error])}
-                         :else (do (git/git top "branch" "-D" (:branch c))
-                                   {:removed {:branch (:branch c) :branch-deleted? true}})))]
-         {:pruned pruned
-          :removed (vec (keep :removed results))
-          :kept (vec (keep :kept results))})))))
+       (let [current (canonical (str/trim (git/git cwd "rev-parse" "--show-toplevel")))
+             defaults (default-branches cwd)
+             results (vec (for [c before
+                                :when (not (or (:main? c) (:prunable? c) (nil? (:branch c))))
+                                :let [where (select-keys c [:path :branch])]]
+                            (try
+                              (when (merged? (select-keys c [:path :branch :head]))
+                                (cond
+                                  (= current (canonical (:path c))) {:kept (assoc where :reason :current)}
+                                  (defaults (:branch c)) {:kept (assoc where :reason :default-branch)}
+                                  (:claimed? c) {:kept (assoc where :reason :claimed :owner (:owner c))}
+                                  (:dirty? c) {:kept (assoc where :reason :dirty)}
+                                  dry-run? {:removed where}
+                                  :else {:removed (select-keys (remove! cwd (:path c) {:delete-branch :force})
+                                                               [:path :branch :branch-deleted? :branch-error])}))
+                              (catch Exception e
+                                {:error (cond-> (assoc where :message (ex-message e))
+                                          (:kind (ex-data e)) (assoc :kind (:kind (ex-data e))))}))))]
+         (cond-> {:pruned pruned
+                  :removed (vec (keep :removed results))
+                  :kept (vec (keep :kept results))}
+           (some :error results) (assoc :errors (vec (keep :error results)))))))))
 
 (defn with-worktree
   "Find the worktree at :path or on :branch, or create one (create! with

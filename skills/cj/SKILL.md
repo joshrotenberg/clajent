@@ -95,9 +95,10 @@ requests. Give each piece of work its own git worktree:
   stops with `:kind :worktree-claimed` naming the owner; leave that worktree to
   its owner. A claim from a process that has exited is stale and is taken over.
 - Clean up with `cj worktree prune --merged` (add `--dry-run` to see what would
-  go). It removes the worktrees and local branches whose pull requests merged,
-  squash merges included (checked with `gh pr list --head`), and never touches
-  a dirty or claimed worktree. `cj worktree rm NAME` removes one.
+  go). It removes the worktrees whose pull requests merged, with their
+  branches, squash merges included (checked with `gh pr list --head`), and
+  never touches a dirty or claimed worktree, the one it runs from, or one on
+  the remote's default branch. `cj worktree rm NAME` removes one.
 - `cj run prepare-issue N` opens the draft pull request before implementation
   starts: a worktree and branch with an empty kickoff commit, pushed, with the
   issue's plan as the body. `cj run work-issue N --worktree PATH` then works the

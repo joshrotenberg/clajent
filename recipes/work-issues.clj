@@ -52,9 +52,9 @@
   from the HEAD it is run on, so merge a wave before running the next. In the
   next wave not done, the issues without a local issue-NUMBER-... branch run,
   and so do prepared issues (see cj doc prepare-issue): a branch with an open
-  draft pull request (gh pr list --head), at least one commit, and no file
-  changed relative to HEAD, whose worktree, if it has one, is clean and not
-  claimed. A prepared issue runs on its branch in its worktree (created at
+  draft pull request (gh pr list --head) whose head commit is the branch's
+  tip, at least one commit, and no file changed relative to HEAD, whose
+  worktree, if it has one, is clean and not claimed. A prepared issue runs on its branch in its worktree (created at
   DIR/BRANCH when there is none), keeps the kickoff commit, and diffs against
   the branch's HEAD, which its result reports as :base; it has :prepared?
   true. Any other issue with an unmerged branch, such as one whose turn
@@ -157,7 +157,7 @@
             :when (not existing?)]
       (try
         (if prepared?
-          (git/git cwd "worktree" "add" "-q" worktree branch)
+          (worktree/create! cwd {:branch branch :path worktree})
           (git/git cwd "worktree" "add" "-q" "-b" branch worktree base))
         (swap! created conj item)
         (catch Exception e
@@ -268,18 +268,23 @@
   [cwd repo]
   (memoize (fn [branch]
              (filterv #(get % "isDraft")
-                      (gh/pr-list (cond-> {:cwd cwd :head branch :state "open" :fields ["number" "url" "isDraft"]}
+                      (gh/pr-list (cond-> {:cwd cwd :head branch :state "open"
+                                           :fields ["number" "url" "isDraft" "headRefOid"]}
                                     repo (assoc :repo repo)))))))
 
 (defn prepared?
   "Whether branch is a prepared target: kickoff commits only (see
   kickoff-only?), its worktree, if any, clean and not claimed, and an open
-  draft pull request in (drafts branch), which is asked last."
+  draft pull request in (drafts branch), which is asked last, whose head
+  commit is the branch's tip. gh --head matches by name, forks included, so
+  the tip check keeps a reused branch name or an unpushed local commit from
+  counting."
   [cwd drafts branch]
   (let [entry (worktree/find cwd {:branch branch})]
     (boolean (and (not (:dirty? entry)) (not (:claimed? entry))
                   (kickoff-only? cwd branch)
-                  (seq (drafts branch))))))
+                  (let [tip (git/resolve-commit cwd (str "refs/heads/" branch))]
+                    (some #(= tip (get % "headRefOid")) (drafts branch)))))))
 
 (defn prepared-branch
   "The local issue-NUMBER-... branch of issue that is a prepared target, or nil."

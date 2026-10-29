@@ -47,9 +47,9 @@ work-issue` and `address-review` already work in their own worktree. A recipe
 that finds its worktree claimed by a live process stops with
 `:kind :worktree-claimed`; leave it to its owner. `cj worktree list` shows claims
 and dirty state. Clean up with `cj worktree prune --merged`, which removes
-worktrees and branches whose pull requests merged, squash merges included, and
-never touches a dirty or claimed one. The Worktrees section of `cj skills cj`
-has the details.
+worktrees whose pull requests merged, with their branches, squash merges
+included, and never touches a dirty or claimed one or the one it runs from.
+The Worktrees section of `cj skills cj` has the details.
 
 ## Past sessions
 

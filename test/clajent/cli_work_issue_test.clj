@@ -212,6 +212,8 @@
             (is (= "a" (slurp (str repo "/a.txt"))))
             (is (.exists (io/file repo "local.txt")))
             (is (not (.exists (io/file cwd "local.txt"))) "uncommitted changes are not carried over")
+            (is (= [(str repo " has uncommitted changes; the new worktree starts from HEAD without them")]
+                   (:warnings result)) "and the result says so")
             (is (= [{:path "a.txt" :added 1 :deleted 1}] (:diff-stat result)))))
         (testing "an existing branch is refused without --existing"
           (reset! turns [])
@@ -225,6 +227,7 @@
                 result (run {:worktree "../repo.worktrees/issue-7-prepared"})]
             (is (= (wt "issue-7-prepared") (:cwd (peek @turns)) (:worktree result)))
             (is (= {:branch "issue-7-prepared" :base kickoff} (select-keys result [:branch :base])))
+            (is (not (contains? result :warnings)))
             (is (= kickoff (clajent.git/resolve-commit (wt "issue-7-prepared") "HEAD")))
             (is (= "chore: start work on #7" (:subject (first (clajent.git/log (wt "issue-7-prepared") {:n 1})))))))
         (testing "--worktree refuses a dirty worktree, another branch, or a path that is no worktree"
@@ -318,6 +321,42 @@
         (is (= {"a.txt" [1 3]} (:overlap result)))
         (is (some #{(str "git worktree remove '" worktrees "/issue-1-fix-1'")} (:cleanup result)))
         (is (some #{"git branch -D 'issue-3-fix-3'"} (:cleanup result)))))))
+
+(deftest work-issues-claims-each-worktree-for-its-turn
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            add-worktrees (ns-resolve 'cj.recipes.work-issues 'add-worktrees!)
+            add! @add-worktrees
+            wt #(str dir "/repo.worktrees/issue-" % "-fix-" %)
+            claims (atom {})
+            result (with-redefs-fn
+                     {#'clajent.gh/issue-view fake-issue-view
+                      #'config/user-file (constantly (io/file dir "missing.edn"))
+                      add-worktrees (fn [cwd base items]
+                                      (add! cwd base items)
+                                      ;; Another session claims issue 3's worktree before its turn starts.
+                                      (clajent.git/git cwd "worktree" "lock" "--reason" (parent-lock) (wt 3)))
+                      #'clajent.core/run! (fn [request & _]
+                                            (let [n (issue-of (:prompt request))]
+                                              (swap! claims assoc n (:owner (worktree/find repo {:path (:cwd request)})))
+                                              (when (= 2 n) (throw (ex-info "provider broke" {:kind :provider})))
+                                              {:status :completed :text "done"}))}
+                     #(in-dir repo (fn [] (main {:issue [1 2 3] :provider :claude :concurrency 1}))))]
+        (testing "each turn sees its worktree claimed by this process"
+          (is (= {1 {:pid (.pid (java.lang.ProcessHandle/current)) :what "work-issues 1" :live? true}
+                  2 {:pid (.pid (java.lang.ProcessHandle/current)) :what "work-issues 2" :live? true}}
+                 (update-vals @claims #(select-keys % [:pid :what :live?])))))
+        (testing "a worktree a live process claimed fails that issue with :worktree-claimed, naming the owner, and runs no turn"
+          (is (= [:completed :failed :failed] (mapv :status (:issues result))))
+          (is (= :worktree-claimed (get-in result [:issues 2 :error :data :kind])))
+          (is (= "other session" (get-in result [:issues 2 :error :data :owner :what]))))
+        (testing "every claim is released afterwards, the failed issue's included, and the other session's is left"
+          (is (nil? (:owner (worktree/find repo {:path (wt 1)}))))
+          (is (nil? (:owner (worktree/find repo {:path (wt 2)}))))
+          (is (= "other session" (get-in (worktree/find repo {:path (wt 3)}) [:owner :what]))))))))
 
 (defn- work-with-double
   "Run work-issue's work! in a fresh repository under dir/name with the provider

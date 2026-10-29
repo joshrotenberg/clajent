@@ -325,6 +325,7 @@
             real-git clajent.git/git
             turns (atom [])
             fetches (atom [])
+            diff-out (atom "diff --git a/a.txt b/a.txt\n")
             wt #(str dir "/repo.worktrees/" %)
             view-of (fn [branch sha] {"number" 42 "title" "Fix it" "headRefName" branch "headRefOid" sha
                                       "baseRefName" "main" "body" "Body." "url" "https://github.com/o/r/pull/42"
@@ -339,7 +340,7 @@
                      #'clajent.cli.turn/check-provider! (constantly nil)
                      #'clajent.cli.config/fallback (constantly nil)
                      #'clajent.gh/pr-view (fn [_ _] view)
-                     #'clajent.gh/run (fn [_ _] {:out "diff --git a/a.txt b/a.txt\n"})
+                     #'clajent.gh/run (fn [_ _] {:out @diff-out})
                      #'clajent.cli.turn/run-turn!
                      (fn [cwd _ _]
                        (swap! turns conj {:cwd cwd :claim (:owner (worktree/find repo {:path cwd}))})
@@ -354,6 +355,7 @@
             (is (= "address-review 42" (:what (:claim (peek @turns)))))
             (is (false? (:claimed? (worktree/find repo {:path (wt "issue-1-fix")}))))
             (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))
+            (is (not (contains? result :created?)))
             (is (empty? @fetches))))
         (testing "a worktree a live process claimed stops the recipe before any turn"
           (reset! turns [])
@@ -371,7 +373,16 @@
           (clajent.git/git repo "branch" "issue-3-fix")
           (let [result (run (view-of "issue-3-fix" (clajent.git/resolve-commit repo "refs/heads/issue-3-fix")))]
             (is (= (wt "issue-3-fix") (:worktree result)))
+            (is (true? (:created? result)))
             (is (empty? @fetches))))
+        (testing "a worktree made for a PR the recipe then refuses is removed again, and the local branch kept"
+          (reset! turns [])
+          (clajent.git/git repo "branch" "issue-4-fix")
+          (is (= :stale-branch (:kind (error-data #(run (view-of "issue-4-fix" (apply str (repeat 40 "0"))))))))
+          (is (empty? @turns))
+          (is (not (.exists (io/file (wt "issue-4-fix")))))
+          (is (nil? (worktree/find repo {:branch "issue-4-fix"})))
+          (is (worktree/branch-exists? repo "issue-4-fix")))
         (testing "a branch only the head repository's remote has is fetched into a new tracking worktree"
           (let [remote (str dir "/remote.git")]
             (clajent.git/git dir "init" "-q" "--bare" remote)
@@ -390,4 +401,18 @@
                 (is (= sha (clajent.git/resolve-commit (wt "issue-2-fix") "HEAD")))
                 (is (= "origin/issue-2-fix"
                        (str/trim (clajent.git/git repo "rev-parse" "--abbrev-ref" "issue-2-fix@{upstream}"))))
-                (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))))))))))
+                (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))))
+            (testing "and when the recipe then refuses, the worktree and the branch it made for it are removed"
+              (reset! fetches [])
+              (g repo "switch" "-q" "-c" "issue-5-fix")
+              (g repo "commit" "-q" "--allow-empty" "-m" "fix 5")
+              (clajent.git/git repo "push" "-q" "origin" "issue-5-fix")
+              (let [sha (clajent.git/resolve-commit repo "HEAD")]
+                (clajent.git/git repo "switch" "-q" "main")
+                (clajent.git/git repo "branch" "-q" "-D" "issue-5-fix")
+                (reset! diff-out "")
+                (is (= :empty-diff (:kind (error-data #(run (view-of "issue-5-fix" sha))))))
+                (reset! diff-out "diff --git a/a.txt b/a.txt\n")
+                (is (= 1 (count @fetches)))
+                (is (not (.exists (io/file (wt "issue-5-fix")))))
+                (is (not (worktree/branch-exists? repo "issue-5-fix")))))))))))

@@ -81,6 +81,15 @@
           (reset! gh-calls [])
           (is (= :already-exists (:kind (error-data #(run {:plan (str dir "/plan.edn")})))))
           (is (empty? @gh-calls)))
+        (testing "a branch already on the remote is refused before the planning turn, after a local cleanup too"
+          (git/git repo "worktree" "remove" wt)
+          (git/git repo "branch" "-q" "-D" "issue-7-fix-7")
+          (let [data (error-data #(run {}))]
+            (is (= {:kind :already-exists :branch "issue-7-fix-7" :remote "origin"} (select-keys data [:kind :branch :remote]))))
+          (is (empty? @turns))
+          (is (empty? @gh-calls))
+          (is (not (worktree/branch-exists? repo "issue-7-fix-7")))
+          (is (not (.exists (io/file wt)))))
         (testing "without --plan the planning turn writes the body"
           (reset! turn-result {:status :completed :data plan :cost-usd 0.1})
           (let [result (run {:branch "issue-7-turn"})]

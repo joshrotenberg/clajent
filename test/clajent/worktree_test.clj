@@ -193,22 +193,119 @@
           (is (nil? (worktree/find repo {:path gone}))))
         (let [merged? #(contains? #{"merged" "dirty" "claimed" "loose" "main"} (:branch %))]
           (testing ":dry-run? reports without changing anything"
-            (is (= {:pruned [] :removed [{:path merged :branch "merged"} {:branch "loose"}]
+            (is (= {:pruned [] :removed [{:path merged :branch "merged"}]
                     :kept [{:path claimed :branch "claimed" :reason :claimed
                             :owner (:owner (worktree/find repo {:path claimed}))}
                            {:path dirty :branch "dirty" :reason :dirty}]}
                    (update (worktree/prune! repo {:merged? merged? :dry-run? true}) :kept #(sort-by :path %))))
             (is (.isDirectory (io/file merged))))
-          (testing "merged worktrees and branches go; dirty, claimed, unmerged and checked-out ones stay"
+          (testing "merged worktrees and their branches go; dirty, claimed and unmerged ones, and branches without a worktree, stay"
             (let [result (worktree/prune! repo {:merged? merged?})]
-              (is (= [{:path merged :branch "merged" :branch-deleted? true} {:branch "loose" :branch-deleted? true}]
-                     (:removed result)))
-              (is (= #{:dirty :claimed} (set (map :reason (:kept result))))))
+              (is (= [{:path merged :branch "merged" :branch-deleted? true}] (:removed result)))
+              (is (= #{:dirty :claimed} (set (map :reason (:kept result)))))
+              (is (not (contains? result :errors))))
             (is (not (.exists (io/file merged))))
-            (is (not-any? #(worktree/branch-exists? repo %) ["merged" "loose"]))
-            (is (every? #(worktree/branch-exists? repo %) ["dirty" "claimed" "kept" "main"]))
+            (is (not (worktree/branch-exists? repo "merged")))
+            (is (every? #(worktree/branch-exists? repo %) ["dirty" "claimed" "kept" "loose" "main"]))
             (is (.isDirectory (io/file dirty)))
             (is (.isDirectory (io/file claimed)))))))))
+
+(deftest prune-merged-keeps-the-current-and-default-branch-worktrees-and-goes-on-after-errors
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            remote (str dir "/remote.git")
+            new! #(:path (worktree/create! repo {:branch %}))
+            all (constantly true)]
+        (git/git dir "init" "-q" "--bare" remote)
+        (git/git repo "remote" "add" "origin" remote)
+        (g repo "push" "-q" "origin" "main")
+        (git/git repo "remote" "set-head" "origin" "main")
+        (g repo "switch" "-q" "-c" "dev")
+        (let [on-main (new! "main")
+              here (new! "here")
+              merged (new! "merged")]
+          (testing "run from inside a worktree, it keeps that one and the one on origin's default branch"
+            (let [result (worktree/prune! here {:merged? all})]
+              (is (= [{:path merged :branch "merged" :branch-deleted? true}] (:removed result)))
+              (is (= #{[here :current] [on-main :default-branch]} (set (map (juxt :path :reason) (:kept result))))))
+            (is (.isDirectory (io/file here)))
+            (is (every? #(worktree/branch-exists? repo %) ["main" "here" "dev"])))
+          (testing "a candidate that fails is reported and the others still go"
+            (let [failing (new! "failing")
+                  raced (new! "raced")
+                  fine (new! "fine")
+                  merged? (fn [{:keys [branch path]}]
+                            (case branch
+                              "failing" (throw (ex-info "gh: not logged in" {:kind :command-failed}))
+                              ;; Another session claims it after prune! listed the worktrees.
+                              "raced" (do (g repo "worktree" "lock" "--reason" (parent-claim "other session") path) true)
+                              (= "fine" branch)))
+                  result (worktree/prune! repo {:merged? merged?})]
+              (is (= [{:path fine :branch "fine" :branch-deleted? true}] (:removed result)))
+              (is (= [{:path failing :branch "failing" :kind :command-failed}
+                      {:path raced :branch "raced" :kind :worktree-claimed}]
+                     (mapv #(select-keys % [:path :branch :kind]) (:errors result))))
+              (is (= "gh: not logged in" (:message (first (:errors result)))))
+              (is (.isDirectory (io/file raced)))
+              (is (= "other session" (get-in (worktree/find repo {:path raced}) [:owner :what]))))))))))
+
+(deftest a-claim-replaced-after-it-was-read-is-left-alone
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            wt (:path (worktree/create! repo {:branch "feat"}))
+            stale (parent-claim "crashed" "2000-01-01T00:00:00Z")
+            relock! (fn [text] (g repo "worktree" "unlock" wt) (g repo "worktree" "lock" "--reason" text wt))]
+        (g repo "worktree" "lock" "--reason" stale wt)
+        (testing "a stale claim another process took over after list read it is neither taken over nor unlocked"
+          (let [snapshot (worktree/list repo)]
+            (relock! (parent-claim "took over"))
+            (with-redefs [worktree/list (constantly snapshot)]
+              (let [data (error-data #(worktree/claim! repo wt {:what "late"}))]
+                (is (= :worktree-claimed (:kind data)))
+                (is (= "took over" (get-in data [:owner :what]))))
+              (is (= :worktree-claimed (:kind (error-data #(worktree/remove! repo wt {}))))))
+            (is (.isDirectory (io/file wt)))
+            (is (= "took over" (get-in (worktree/find repo {:path wt}) [:owner :what])))))
+        (testing "a claimer whose lock another process replaced right after it was taken stops"
+          (relock! stale)
+          (let [real git/git
+                data (with-redefs [git/git (fn [cwd & args]
+                                             (let [out (apply real cwd args)]
+                                               (when (= ["worktree" "lock"] (take 2 args))
+                                                 (real cwd "worktree" "unlock" wt)
+                                                 (real cwd "worktree" "lock" "--reason" (parent-claim "raced") wt))
+                                               out))]
+                       (error-data #(worktree/claim! repo wt {:what "loser"})))]
+            (is (= :worktree-claimed (:kind data)))
+            (is (= "raced" (get-in data [:owner :what])))
+            (is (= "raced" (get-in (worktree/find repo {:path wt}) [:owner :what])))))
+        (testing "the main checkout's claim file is read again too"
+          (spit (io/file repo ".git" "cj-claim") stale)
+          (let [snapshot (worktree/list repo)]
+            (spit (io/file repo ".git" "cj-claim") (parent-claim "took over"))
+            (is (= "took over" (get-in (with-redefs [worktree/list (constantly snapshot)]
+                                         (error-data #(worktree/claim! repo repo {:what "late"})))
+                                       [:owner :what])))
+            (is (str/includes? (slurp (io/file repo ".git" "cj-claim")) "took over"))))))))
+
+(deftest a-worktree-whose-directory-is-gone-is-not-used
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            wt (:path (worktree/create! repo {:branch "feat"}))]
+        (run! #(io/delete-file %) (reverse (file-seq (io/file wt))))
+        (is (= [true] (mapv :prunable? (remove :main? (worktree/list repo)))) "list still reports it")
+        (is (nil? (worktree/find repo {:branch "feat"})))
+        (is (nil? (worktree/find repo {:path wt})))
+        (let [data (error-data #(worktree/create! repo {:branch "feat" :path (str dir "/elsewhere")}))]
+          (is (= {:kind :already-exists :branch "feat" :path wt :prunable? true :hint "cj worktree prune"} data)))
+        (doseq [f [#(worktree/claim! repo wt {:what "x"}) #(worktree/remove! repo wt {})
+                   #(worktree/with-worktree repo {:branch "feat" :what "x"} identity)]]
+          (let [data (error-data f)]
+            (is (#{:worktree-not-found :already-exists} (:kind data)))
+            (is (= "cj worktree prune" (:hint data)))))))))
 
 (deftest with-worktree-claims-for-the-call
   (with-directory

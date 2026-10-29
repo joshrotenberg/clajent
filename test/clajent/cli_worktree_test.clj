@@ -88,11 +88,10 @@
     (fn [dir]
       (let [repo (issues-repo! dir)
             wt #(str dir "/repo.worktrees/" %)
-            cmd #(in-dir repo (fn [] (worktree-cli/command repo %)))
             new! #(:path (worktree/create! repo {:branch %}))
             tips (atom {})
             asked (atom [])]
-        (doseq [b ["merge-pr" "squash-pr" "later" "dirty-pr" "open-pr" "claimed-pr"]]
+        (doseq [b ["merge-pr" "squash-pr" "later" "dirty-pr" "open-pr" "claimed-pr" "inside-pr"]]
           (new! b)
           (swap! tips assoc b (commit! (wt b) (str b ".txt"))))
         (testing "setup: a merge commit, a squash merge, and work after a merge"
@@ -117,34 +116,39 @@
                       "claimed-pr" [(pr-row 5 "MERGED" (get @tips "claimed-pr"))]
                       "open-pr" [(pr-row 6 "OPEN" (get @tips "open-pr"))]
                       "loose-merged" [(pr-row 7 "MERGED" (get @tips "merge-pr"))]
+                      "inside-pr" [(pr-row 8 "MERGED" (get @tips "inside-pr"))]
                       []))
-              run (fn [args]
-                    (with-redefs [clajent.gh/pr-list (fn [{:keys [head state]}]
-                                                       (swap! asked conj [head state])
-                                                       (cond->> (prs head) (= "merged" state) (filterv #(= "MERGED" (get % "state")))))]
-                      (cmd args)))]
+              run (fn run
+                    ([args] (run repo args))
+                    ([cwd args]
+                     (with-redefs [clajent.gh/pr-list (fn [{:keys [head state]}]
+                                                        (swap! asked conj [head state])
+                                                        (cond->> (prs head) (= "merged" state) (filterv #(= "MERGED" (get % "state")))))]
+                       (in-dir cwd #(worktree-cli/command cwd args)))))]
           (testing "--dry-run lists what would go and changes nothing"
             (let [result (run ["prune" "--merged" "--dry-run"])]
               (is (true? (:dry-run? result)))
-              (is (= [{:path (wt "merge-pr") :branch "merge-pr"} {:path (wt "squash-pr") :branch "squash-pr"}
-                      {:branch "loose-merged"}]
+              (is (= [{:path (wt "inside-pr") :branch "inside-pr"} {:path (wt "merge-pr") :branch "merge-pr"}
+                      {:path (wt "squash-pr") :branch "squash-pr"}]
                      (:removed result)))
               (is (= #{["claimed-pr" :claimed] ["dirty-pr" :dirty]} (set (map (juxt :branch :reason) (:kept result)))))
               (is (every? #(.isDirectory (io/file (wt %))) ["merge-pr" "squash-pr"]))
               (is (every? #(= "merged" (second %)) @asked))))
-          (testing "merged worktrees and their branches go; squash merges included"
-            (let [result (run ["prune" "--merged"])]
+          (testing "run from inside a merged worktree, that worktree is kept and the others go; squash merges included"
+            (let [result (run (wt "inside-pr") ["prune" "--merged"])]
               (is (= [{:path (wt "merge-pr") :branch "merge-pr" :branch-deleted? true}
-                      {:path (wt "squash-pr") :branch "squash-pr" :branch-deleted? true}
-                      {:branch "loose-merged" :branch-deleted? true}]
+                      {:path (wt "squash-pr") :branch "squash-pr" :branch-deleted? true}]
                      (:removed result)))
-              (is (= #{"claimed-pr" "dirty-pr"} (set (map :branch (:kept result))))))
-            (is (not-any? #(worktree/branch-exists? repo %) ["merge-pr" "squash-pr" "loose-merged"]))
+              (is (= #{["claimed-pr" :claimed] ["dirty-pr" :dirty] ["inside-pr" :current]}
+                     (set (map (juxt :branch :reason) (:kept result))))))
+            (is (not-any? #(worktree/branch-exists? repo %) ["merge-pr" "squash-pr"]))
             (is (not-any? #(.exists (io/file (wt %))) ["merge-pr" "squash-pr"])))
-          (testing "dirty, claimed, open and later-committed worktrees are untouched"
-            (is (= [repo (wt "claimed-pr") (wt "dirty-pr") (wt "later") (wt "open-pr")] (mapv :path (worktree/list repo))))
+          (testing "dirty, claimed, open and later-committed worktrees and branches without a worktree are untouched"
+            (is (= [repo (wt "claimed-pr") (wt "dirty-pr") (wt "inside-pr") (wt "later") (wt "open-pr")]
+                   (mapv :path (worktree/list repo))))
             (is (.exists (io/file (wt "dirty-pr") "uncommitted.txt")))
-            (is (every? #(worktree/branch-exists? repo %) ["later" "dirty-pr" "open-pr" "claimed-pr" "main"])))
+            (is (every? #(worktree/branch-exists? repo %)
+                        ["later" "dirty-pr" "open-pr" "claimed-pr" "inside-pr" "loose-merged" "main"])))
           (testing "prune alone drops only worktrees whose directory is gone"
             (run! #(io/delete-file %) (reverse (file-seq (io/file (wt "open-pr")))))
             (reset! asked [])
