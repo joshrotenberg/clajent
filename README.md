@@ -31,6 +31,7 @@ From a checkout, `bin/cj` runs the same command, or `bbin install . --as cj`.
 | `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
 | `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs |
 | `cj doc NAME` | Print a recipe's docs, or a library namespace's or var's (`cj doc clajent.gh/pr-view`) |
+| `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up, with the `project.*` code it needs renamed to `user.*`; never deletes the source |
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config; never overwrites |

@@ -1,6 +1,7 @@
 (ns clajent.cli-test
   (:require [clajent.cli :as cli]
             [clajent.cli.init :as init]
+            [clajent.cli.promote :as promote]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
@@ -919,6 +920,145 @@
         (is (= [] (:warnings result)))
         (doseq [c (:cleanup result)]
           (apply clajent.git/git repo (drop 1 (re-seq #"'[^']*'|\S+" (clojure.string/replace c "'" "")))))))))
+
+(deftest promote-project-recipe-to-user
+  (with-directory
+    (fn [dir]
+      (let [work (str dir "/work")
+            user (io/file dir "config/cj")
+            user-path #(.getPath (io/file user %))]
+        (recipe! (str work "/.cj") "tidy"
+                 (str "(ns cj.project.tidy \"Tidy up.\"\n"
+                      "  (:require [project.tidy-helpers :as h]))\n"
+                      "(defn -main [& _] (project.tidy-helpers/clean (h/twice 2)))\n"
+                      "(defn later [] ((requiring-resolve (symbol (str \"project\" \".other\") \"f\"))))\n"))
+        (write! work ".cj/src/project/tidy_helpers.clj"
+                "(ns project.tidy-helpers \"Helpers.\" (:require [project.text :as t]))\n(defn twice [n] (* 2 n))\n(defn clean [x] (t/s x))\n")
+        (write! work ".cj/src/project/text.clj" "(ns project.text)\n(defn s [x] (str x))\n")
+        (write! work ".cj/src/project/unused.clj" "(ns project.unused)\n")
+        (with-redefs [skills/config-dir (constantly user)]
+          (testing "dry run plans files and rewrites without writing"
+            (let [p (promote/promote! work "tidy" {:dry-run? true})]
+              (is (= {:recipe "tidy" :from :project :to :user :dry-run? true
+                      :renames {'project.text 'user.text 'project.tidy-helpers 'user.tidy-helpers}
+                      :remove (str "rm " work "/.cj/recipes/tidy.clj")}
+                     (select-keys p [:recipe :from :to :dry-run? :renames :remove])))
+              (is (= [(user-path "recipes/tidy.clj") (user-path "src/user/text.clj") (user-path "src/user/tidy_helpers.clj")]
+                     (mapv :to (:files p))))
+              (is (= [{:path (user-path "recipes/tidy.clj") :line 4 :reason :dynamic-load
+                       :text "(defn later [] ((requiring-resolve (symbol (str \"project\" \".other\") \"f\"))))"}]
+                     (:unrewritten p)))
+              (is (not (.exists user)))))
+          (testing "promotion copies and renames, leaving the source"
+            (let [p (promote/promote! work "tidy" {})]
+              (is (= 3 (count (:written p))))
+              (is (= (str "(ns cj.project.tidy \"Tidy up.\"\n"
+                          "  (:require [user.tidy-helpers :as h]))\n"
+                          "(defn -main [& _] (user.tidy-helpers/clean (h/twice 2)))\n")
+                     (first (str/split (slurp (user-path "recipes/tidy.clj")) #"\(defn later"))))
+              (is (str/starts-with? (slurp (user-path "src/user/tidy_helpers.clj"))
+                                    "(ns user.tidy-helpers \"Helpers.\" (:require [user.text :as t]))"))
+              (is (= "(ns user.text)\n(defn s [x] (str x))\n" (slurp (user-path "src/user/text.clj"))))
+              (is (not (.exists (io/file user "src/user/unused.clj"))))
+              (is (.exists (io/file work ".cj/recipes/tidy.clj")))))
+          (testing "a target with other content is refused; identical shared code is reused"
+            (spit (user-path "recipes/tidy.clj") "changed")
+            (is (= {:kind :target-exists :paths [(user-path "recipes/tidy.clj")]}
+                   (error-data #(promote/promote! work "tidy" {:to :user}))))
+            (.delete (io/file (user-path "recipes/tidy.clj")))
+            (is (= [:new :same :same] (mapv :status (:files (promote/promote! work "tidy" {:to :user}))))))
+          (testing "the default from the user layer is built-in, which needs a checkout"
+            (is (= :not-a-checkout (:kind (error-data #(promote/promote! dir "tidy" {}))))))
+          (testing "a missing project source is refused"
+            (recipe! (str work "/.cj") "broken" "(ns broken \"B.\" (:require [project.absent]))")
+            (is (= :missing-source (:kind (error-data #(promote/promote! work "broken" {}))))))
+          (testing "--to built-in needs a user recipe"
+            (is (= {:kind :not-found :layer :user :hint "cj run --all"}
+                   (error-data #(promote/promote! work "broken" {:to :built-in})))))
+          (testing "a target that is a directory is refused"
+            (recipe! (str work "/.cj") "dir-target" "(ns dir-target \"D.\")\n")
+            (.mkdirs (io/file user "recipes/dir-target.clj"))
+            (is (= {:kind :target-exists :paths [(user-path "recipes/dir-target.clj")]}
+                   (error-data #(promote/promote! work "dir-target" {})))))
+          (testing "cj promote dispatches and prints the plan; --help prints usage"
+            (recipe! (str work "/.cj") "via-cli" "(ns via-cli \"V.\")\n")
+            (in-dir work
+                    #(let [p (read-string (with-out-str (cli/dispatch ["promote" "via-cli" "--dry-run"])))]
+                       (is (= {:recipe "via-cli" :from :project :to :user :dry-run? true}
+                              (select-keys p [:recipe :from :to :dry-run?])))))
+            (is (str/includes? (with-out-str (cli/dispatch ["promote" "--help"])) "cj promote NAME")))
+          (testing "unknown recipes and arguments"
+            (is (= :not-found (:kind (error-data #(promote/promote! work "nope" {})))))
+            (is (= :invalid-input (:kind (error-data #(promote/parse-args ["x" "--to" "project"])))))
+            (is (= :invalid-input (:kind (error-data #(promote/parse-args [])))))
+            (is (= ["x" {:to :built-in :dry-run? true}] (promote/parse-args ["x" "--dry-run" "--to" "built-in"])))))))))
+
+(deftest promote-user-recipe-to-built-in
+  (with-directory
+    (fn [dir]
+      (let [user (io/file dir "config/cj")
+            checkout (str dir "/checkout")]
+        (write! checkout ".git/HEAD" "ref: refs/heads/main\n")
+        (write! checkout "src/clajent/cli.clj" "(ns clajent.cli)")
+        (.mkdirs (io/file checkout "recipes"))
+        (recipe! (.getPath user) "plain" "(ns cj.user.plain \"Plain.\" (:require [clajent.gh :as gh]))\n")
+        (recipe! (.getPath user) "needs-user" "(ns needs-user \"N.\" (:require [user.prompts :as p]))\n")
+        (with-redefs [skills/config-dir (constantly user)]
+          (is (= (.getCanonicalFile (io/file checkout)) (promote/checkout-root (str checkout "/src/clajent"))))
+          (is (= :requires-layer-code (:kind (error-data #(promote/promote! checkout "needs-user" {})))))
+          (let [p (promote/promote! (str checkout "/src") "plain" {})]
+            (is (= :built-in (:to p)))
+            (is (= [(str checkout "/recipes/plain.clj")] (:written p)))
+            (is (= ["Add a test for plain in test/clajent/cli_test.clj"] (:next p)))
+            (is (= [] (:unrewritten p)))
+            (is (= (slurp (io/file user "recipes/plain.clj")) (slurp (io/file checkout "recipes/plain.clj"))))))))))
+
+(deftest promote-reports-run-time-user-code-for-built-in
+  (with-directory
+    (fn [dir]
+      (let [user (io/file dir "config/cj")
+            checkout (str dir "/checkout")]
+        (write! checkout ".git/HEAD" "ref: refs/heads/main\n")
+        (write! checkout "src/clajent/cli.clj" "(ns clajent.cli)")
+        (.mkdirs (io/file checkout "recipes"))
+        (recipe! (.getPath user) "late" (str "(ns late \"L.\")\n"
+                                             "(defn -main [& _] ((requiring-resolve 'user.prompts/x)))\n"))
+        (with-redefs [skills/config-dir (constantly user)]
+          (is (= [{:path (str checkout "/recipes/late.clj") :line 2 :reason :names-user
+                   :text "(defn -main [& _] ((requiring-resolve 'user.prompts/x)))"}]
+                 (:unrewritten (promote/promote! checkout "late" {:dry-run? true})))))))))
+
+(deftest promote-rewrites-quoted-symbols
+  (is (= "(require 'user.text) #'user.text/s {'user.text/s 1} \"user.text\" project.textual"
+         (promote/rewrite "(require 'project.text) #'project.text/s {'project.text/s 1} \"project.text\" project.textual"
+                          {'project.text 'user.text}))))
+
+(deftest promote-unrewritten-lines
+  (let [text (str "(ns r (:require [project a b] [clojure.string :as str]))\n"
+                  ";; see project.clj\n"
+                  "(require 'clojure.set)\n"
+                  "(alter-var-root #'project.text/s identity)\n"
+                  "(require (symbol n))\n"
+                  "(require\n"
+                  "  'clojure.walk)\n")]
+    (is (= [{:path "r.clj" :reason :ns-requires :requires '[project.a project.b]}
+            {:path "r.clj" :line 4 :reason :names-project :text "(alter-var-root #'project.text/s identity)"}
+            {:path "r.clj" :line 5 :reason :dynamic-load :text "(require (symbol n))"}
+            {:path "r.clj" :line 6 :reason :dynamic-load :text "(require"}]
+           (promote/unrewritten "r.clj" text)))))
+
+(deftest promote-reports-partial-writes
+  (with-directory
+    (fn [dir]
+      (let [work (str dir "/work")
+            user (io/file dir "config/cj")]
+        (recipe! (str work "/.cj") "w" "(ns w \"W.\" (:require [project.w]))\n")
+        (write! work ".cj/src/project/w.clj" "(ns project.w)\n")
+        (write! (.getPath user) "src" "a file where a directory belongs")
+        (with-redefs [skills/config-dir (constantly user)]
+          (is (= {:kind :write-failed :path (.getPath (io/file user "src/user/w.clj"))
+                  :written [(.getPath (io/file user "recipes/w.clj"))]}
+                 (error-data #(promote/promote! work "w" {})))))))))
 
 (def ^:private saved-review
   {:pr 42 :status :completed

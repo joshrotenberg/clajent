@@ -5,6 +5,7 @@
             [clajent.cli.doc :as doc]
             [clajent.cli.hook :as hook]
             [clajent.cli.init :as init]
+            [clajent.cli.promote :as promote]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
@@ -18,6 +19,8 @@ Usage:
   cj skills [--all] [NAME]  list skills, or print one skill's SKILL.md
   cj run [--all]            list recipes
   cj run NAME [ARGS...]     run a recipe; --help prints its docs
+  cj promote NAME [--to user|built-in] [--dry-run]
+                            copy a recipe one layer up; prints the plan as EDN
   cj doc NAME               document a recipe, a namespace, or ns/var
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
@@ -147,7 +150,7 @@ Agents: start with `cj skills cj`.")
   [[command & args]]
   (when (#{"run" "eval" "doc"} command)
     (src/add-to-classpath! (src/roots (cwd))))
-  (if (and (#{"skills" "skill" "run" "doc" "config"} command) (#{"--help" "-h"} (first args)))
+  (if (and (#{"skills" "skill" "run" "doc" "config" "promote"} command) (#{"--help" "-h"} (first args)))
     (println usage)
     (case command
       (nil "help" "-h" "--help") (println usage)
@@ -171,6 +174,8 @@ Agents: start with `cj skills cj`.")
       "doc" (if-let [target (first args)]
               (println (doc-text (cwd) target))
               (throw (ex-info "cj doc needs a recipe, namespace, or ns/var" {:kind :invalid-input :hint "cj doc review-pr"})))
+      "promote" (let [[n opts] (promote/parse-args args)]
+                  (out! (promote/promote! (cwd) n opts)))
       "eval" (out! (eval-forms (str/join " " args)))
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}
