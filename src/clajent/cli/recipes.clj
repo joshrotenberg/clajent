@@ -45,7 +45,8 @@
     :int (or (parse-long value)
              (invalid! (str (label spec) " must be an integer, got " (pr-str value))
                        {:argument (:name spec) :value value}))
-    :number (let [n (when (re-matches #"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?" value) (parse-double value))]
+    :number (let [n (when (re-matches #"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?" value) (parse-double value))
+                  n (when (and n (Double/isFinite n)) n)]
               (or n (invalid! (str (label spec) " must be a number, got " (pr-str value))
                               {:argument (:name spec) :value value})))
     :keyword (if (str/blank? value)

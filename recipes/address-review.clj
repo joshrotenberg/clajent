@@ -32,7 +32,7 @@
       :summary \"provider's final message\"
       :changes {...} :diff-stat [...]  ; against the starting HEAD
       :gate {...} :attempts [...] :usage {...} :cost-usd 0.40
-      :budget {:limit 2.0 :spent 0.40} ...}  ; as work-issue
+      :budget {:limit 2M :spent 0.40M} ...}  ; as work-issue
 
   Every selected finding appears once in :addressed, in review order; one the
   turn did not report on is :unclear. Review the diff and run the checks

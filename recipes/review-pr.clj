@@ -56,7 +56,7 @@
       :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
       :settings-sources [\"project\" \"local\"]  ; Claude only
       :usage {...} :cost-usd 0.12
-      :budget {:limit 1.0 :spent 0.12}}  ; only with a budget
+      :budget {:limit 1M :spent 0.12M}}  ; only with a budget; BigDecimal
 
   The review is provider output. Check findings against the code before acting
   on them. Nothing is posted to GitHub; to comment, use gh pr review yourself."
@@ -203,10 +203,11 @@
   (if (and budget-usd (= :claude provider)) {:max-budget-usd budget-usd} {}))
 
 (defn budget-report
-  "The result's :budget and warnings for a run with budget-usd."
+  "The result's :budget and warnings for a run with budget-usd, with BigDecimal
+  :limit and :spent as in work-issue/budget-report."
   [provider budget-usd result]
   (when budget-usd
-    (cond-> {:budget {:limit budget-usd :spent (or (:cost-usd result) 0.0)}}
+    (cond-> {:budget {:limit (bigdec budget-usd) :spent (bigdec (or (:cost-usd result) 0))}}
       (= :codex provider)
       (assoc :warnings ["Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turn"]))))
 

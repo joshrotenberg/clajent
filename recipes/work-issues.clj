@@ -33,7 +33,7 @@
                {:issue 18 :worktree \"...\" :branch \"...\"
                 :status :failed :error {:class ... :message ...}}]
       :cost-usd 1.70                  ; sum of the issues' :cost-usd
-      :budget {:limit 5.0 :spent 1.70}  ; only with a budget
+      :budget {:limit 5M :spent 1.70M}  ; only with a budget; BigDecimal
       :overlap {\"docs/API.md\" [17 18]} ; paths changed by more than one issue
       :cleanup [\"git worktree remove /abs/...\" \"git branch -D issue-17-...\"]}
 

@@ -66,7 +66,7 @@
       :settings-sources [\"project\" \"local\"]  ; Claude only
       :hook-events [...]             ; hooks Claude reported firing
       :usage {...} :cost-usd 0.85    ; usage of the last turn, cost of all turns
-      :budget {:limit 2.0 :spent 0.85}}  ; only with a budget
+      :budget {:limit 2M :spent 0.85M}}  ; only with a budget; BigDecimal
 
   When the turn completes, new files are marked with git add --intent-to-add so
   they appear in :diff-stat; their content is not staged.
@@ -113,9 +113,10 @@
 (defn budget
   "Spend state for a recipe run with a limit in US dollars (config/budget-usd):
   nil without a limit, else {:limit :spent} with :spent an atom that every turn
-  of the run adds its :cost-usd to."
+  of the run adds its :cost-usd to. Both are BigDecimal, as provider costs are,
+  so the running total is exact."
   [limit]
-  (when limit {:limit limit :spent (atom 0.0)}))
+  (when limit {:limit (bigdec limit) :spent (atom 0M)}))
 
 (defn remaining [{:keys [limit spent]}] (- limit @spent))
 
@@ -149,7 +150,7 @@
   "Add a turn result's :cost-usd to budget; returns result."
   [budget result]
   (when-let [cost (and budget (:cost-usd result))]
-    (swap! (:spent budget) + cost))
+    (swap! (:spent budget) + (bigdec cost)))
   result)
 
 (defn gate-handlers
