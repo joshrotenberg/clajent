@@ -523,8 +523,10 @@
   (json/read-str (slurp (io/file cwd "context.json"))))
 
 ;; CODEX_HOME is the generated home; macOS gives every process
-;; __CF_USER_TEXT_ENCODING itself, whatever its parent passed.
-(def ^:private os-set #{"CODEX_HOME" "__CF_USER_TEXT_ENCODING"})
+;; __CF_USER_TEXT_ENCODING itself, whatever its parent passed. The fixtures
+;; start through a /bin/sh wrapper (clajent.python-fixtures), and sh sets PWD,
+;; OLDPWD, SHLVL and _ for the process it execs.
+(def ^:private os-set #{"CODEX_HOME" "__CF_USER_TEXT_ENCODING" "PWD" "OLDPWD" "SHLVL" "_"})
 
 (defn- check-env [env provider]
   (let [parent (into {} (System/getenv))
