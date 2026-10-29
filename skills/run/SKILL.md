@@ -111,6 +111,18 @@ clajent, move it to `recipes/` in the clajent repository and add a test.
 Delete the lower copy once the higher one is in place, or `cj run --all` shows
 both.
 
+`cj promote NAME` does this. From the project layer it copies the recipe to
+`~/.config/cj/recipes/` and each `project.*` namespace it requires, directly or
+through other `project.*` code, from `.cj/src/project/` to
+`~/.config/cj/src/user/`, renaming `project.X` to `user.X` in every copied
+file. From the user layer, run inside a clajent checkout, it copies the recipe
+to `recipes/` and refuses when it requires `user.*` or `project.*` code. It
+refuses when a target already exists with other content, never deletes the
+source, and prints the plan as EDN: `:files`, `:renames`, `:remove` (the
+command that deletes the lower copy) and `:unrewritten`, the lines it could not
+rewrite, such as a `requiring-resolve` of a computed name. `--dry-run` writes
+nothing; `--to user|built-in` picks the target layer.
+
 ## Library code
 
 Code shared by several recipes goes in a source root rather than being copied

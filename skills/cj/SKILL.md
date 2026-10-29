@@ -20,6 +20,7 @@ Babashka and prints EDN.
 | `cj run NAME --help` | Same as `cj doc NAME` |
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
+| `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up from where it is active and print the plan as EDN; see `cj skills run` |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from; tier fallback problems go to stderr |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from that CLI's own config (`~/.claude/settings.json`, `$CODEX_HOME/config.toml`), a commented tier for each other installed CLI, and commented `:fast` and `:strong`; `--dry-run` shows the text and the values found; refuses to overwrite |
