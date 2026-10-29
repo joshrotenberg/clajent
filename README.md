@@ -350,6 +350,9 @@ deadlines, and cancellation. `task/process!` wires one into a workflow. See
 - `clajent.recall` reads Claude and Codex session archives: list, look up by ID,
   read a window, search text. [RECALL.md](docs/RECALL.md),
   `bb -m clajent.recall-example "$PWD"`.
+- `clajent.recall-index` keeps a SQLite FTS5 index of those archives through
+  pod-sqlite: incremental refresh, ranked search, session listing.
+  [RECALL.md](docs/RECALL.md#index).
 - `clajent.context` stores selected observations and versioned briefs and
   queries them by scope and text. [CONTEXT.md](docs/CONTEXT.md),
   `bb -m clajent.context-example`.

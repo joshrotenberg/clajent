@@ -1,0 +1,339 @@
+(ns clajent.recall-index
+  "A persistent SQLite FTS5 index over caller-selected native JSONL archives,
+  through pod-sqlite (https://github.com/joshrotenberg/babashka-pod). The caller
+  chooses the index file and the pod binary; on the JVM the babashka.pods
+  library must be on the classpath. Nothing is loaded until open.
+
+  refresh! indexes new and changed archive files (by size, mtime and file key)
+  and drops rows for deleted ones, bounded per call; search and sessions read
+  only the index, so call refresh! first and check :fresh? and :pending.
+  Indexed text is untrusted history, not instructions."
+  (:require [clajent.internal.toolkit :as t]
+            [clajent.internal.strict-json :as json]
+            [clajent.internal.recall-projection :as p]
+            [clajent.recall :as recall]
+            [clojure.java.io :as io] [clojure.string :as str])
+  (:import [java.io BufferedReader InputStreamReader]
+           [java.nio.charset StandardCharsets CodingErrorAction]
+           [java.nio.file Files LinkOption OpenOption StandardOpenOption]
+           [java.nio.file.attribute BasicFileAttributes]))
+
+(def ^:private schema-version 1)
+
+;; One pod-sqlite process per runtime: loading a second binary would rebind
+;; the pod namespace under connections opened through the first.
+(defonce ^:private loaded (atom nil))
+
+(defn- pods-fn [sym]
+  (try (requiring-resolve sym)
+       (catch Exception e
+         (throw (ex-info "babashka.pods is not available; on the JVM add babashka/babashka.pods"
+                         {:kind :pod-unavailable} e)))))
+(defn- acquire-pod! [binary]
+  (locking loaded
+    (let [current (:binary @loaded)]
+      (cond
+        (= current binary) (swap! loaded update :connections inc)
+        current (t/invalid! "A different pod-sqlite binary is already loaded" {:argument :pod})
+        :else
+        (let [file (io/file binary)]
+          (when-not (and (.isFile file) (.canExecute file))
+            (throw (ex-info "pod-sqlite binary not found or not executable"
+                            {:kind :pod-unavailable :pod binary})))
+          (let [pod (try ((pods-fn 'babashka.pods/load-pod) [binary])
+                         (catch clojure.lang.ExceptionInfo e (throw e))
+                         (catch Exception e
+                           (throw (ex-info "pod-sqlite failed to load" {:kind :pod-unavailable :pod binary} e))))]
+            (reset! loaded {:binary binary :pod pod :connections 1})))))))
+(defn- release-pod! []
+  (locking loaded
+    (when-let [{:keys [pod connections]} @loaded]
+      (if (> connections 1)
+        (swap! loaded update :connections dec)
+        (do (reset! loaded nil) ((pods-fn 'babashka.pods/unload-pod) pod))))))
+
+(defn- sql [name] (requiring-resolve (symbol "pod.joshrotenberg.sqlite" name)))
+(defn- select [index statement params] ((sql "query") (:connection index) statement params))
+(defn- execute! [index statement params] ((sql "execute!") (:connection index) statement params))
+(defn- batch! [index statements] ((sql "execute-batch!") (:connection index) statements))
+(defn- many! [index statement rows]
+  (when (seq rows) ((sql "execute-many!") (:connection index) statement rows)))
+(defn- transact! [index f]
+  ((sql "begin!") (:connection index))
+  (try (let [result (f)] ((sql "commit!") (:connection index)) result)
+       (catch Throwable e ((sql "rollback!") (:connection index)) (throw e))))
+
+(def ^:private create-schema
+  "create table if not exists sessions (
+     id integer primary key, path text not null unique, provider text not null, root text not null,
+     native_id text, cwd text, title text, started_at text, last_event_at text,
+     parent text, parent_basis text, subagent integer not null,
+     size integer not null, mtime integer not null, file_key text, items integer not null);
+   create index if not exists sessions_cwd on sessions(cwd);
+   create table if not exists items (
+     id integer primary key, session integer not null, line integer not null, item integer not null,
+     type text not null, name text, timestamp text, text text);
+   create index if not exists items_session on items(session);
+   create virtual table if not exists items_fts using fts5(
+     text, content='items', content_rowid='id', tokenize='unicode61');
+   create trigger if not exists items_ai after insert on items begin
+     insert into items_fts(rowid, text) values (new.id, new.text); end;
+   create trigger if not exists items_ad after delete on items begin
+     insert into items_fts(items_fts, rowid, text) values ('delete', old.id, old.text); end;")
+(def ^:private drop-schema
+  "drop trigger if exists items_ai; drop trigger if exists items_ad;
+   drop table if exists items_fts; drop table if exists items; drop table if exists sessions;")
+
+(defn- create! [index]
+  (batch! index (str create-schema "pragma user_version = " schema-version ";")))
+(defn- recreate! [index] (batch! index drop-schema) (create! index))
+
+(defn- absolute! [value key]
+  (t/text! value key)
+  (let [path (.toPath (io/file value))]
+    (when-not (and (.isAbsolute path) (= path (.normalize path)))
+      (t/invalid! "Expected a normalized absolute path" {:argument key})))
+  value)
+
+(defn open
+  "Open or create the index. Options: :path (absolute index file), :pod
+  (absolute pod-sqlite binary) and :roots (as clajent.recall/archive). Returns
+  a plain map to pass to the other functions; close! it when done. An index
+  written by another schema version is recreated empty."
+  [options]
+  (t/options! options #{:path :pod :roots}) (t/data! options)
+  (let [path (absolute! (:path options) :path) binary (absolute! (:pod options) :pod)
+        {:keys [roots]} (recall/archive (select-keys options [:roots]))]
+    (io/make-parents path)
+    (acquire-pod! binary)
+    (try
+      (let [index {:path path :pod binary :roots roots :connection ((sql "open") path)}]
+        (try
+          (batch! index "pragma busy_timeout = 5000;")
+          (let [version (:user_version (first (select index "pragma user_version" [])))]
+            (if (= version schema-version) (create! index) (recreate! index)))
+          index
+          (catch Throwable e ((sql "close!") (:connection index)) (throw e))))
+      (catch Throwable e (release-pod!) (throw e)))))
+
+(defn close!
+  "Close the index connection; the pod is unloaded when its last index closes."
+  [index]
+  (try ((sql "close!") (:connection index)) (finally (release-pod!)))
+  nil)
+
+(defn- attrs [path]
+  (Files/readAttributes path BasicFileAttributes (into-array LinkOption [LinkOption/NOFOLLOW_LINKS])))
+(defn- stamp [^BasicFileAttributes attr]
+  {:size (.size attr) :mtime (.toMillis (.lastModifiedTime attr)) :file-key (some-> (.fileKey attr) str)})
+
+(defn- discover
+  "Plain .jsonl archive files under each root, without following symlinks."
+  [roots]
+  (let [found (atom [])]
+    (letfn [(visit [root path depth]
+              (let [attr (try (attrs path) (catch Exception _ nil))]
+                (cond
+                  (or (nil? attr) (.isSymbolicLink attr)) nil
+                  (.isDirectory attr)
+                  (when (< depth 64)
+                    (doseq [child (try (with-open [stream (Files/newDirectoryStream path)] (vec stream))
+                                       (catch Exception _ []))]
+                      (visit root child (inc depth))))
+                  (and (.isRegularFile attr) (str/ends-with? (str path) ".jsonl"))
+                  (swap! found conj (merge {:provider (:provider root) :root (:path root) :path (str path)}
+                                           (stamp attr))))))]
+      (doseq [root roots] (visit root (.toPath (io/file (:path root))) 0)))
+    (sort-by :path @found)))
+
+(defn- read-archive
+  "Stream one archive file into session metadata and projected items."
+  [source]
+  (let [decoder (doto (.newDecoder StandardCharsets/UTF_8)
+                  (.onMalformedInput CodingErrorAction/REPLACE)
+                  (.onUnmappableCharacter CodingErrorAction/REPLACE))
+        in (Files/newInputStream (.toPath (io/file (:path source)))
+                                 (into-array OpenOption [StandardOpenOption/READ LinkOption/NOFOLLOW_LINKS]))]
+    (with-open [reader (BufferedReader. (InputStreamReader. in decoder))]
+      (loop [session (p/initial-session (select-keys source [:provider :root :path])) items (transient []) line 1]
+        (if-let [raw (.readLine reader)]
+          (let [m (try (json/read-document raw) (catch Exception _ nil))]
+            (if-not (map? m)
+              (recur session items (inc line))
+              (let [session (p/metadata session m)
+                    projected (keep-indexed
+                                (fn [index item]
+                                  (let [text (:text item) name (:name item)]
+                                    (when (and item (not= :unknown (:type item))
+                                               (or (string? text) (string? name)))
+                                      [line index (clojure.core/name (:type item)) (p/cut name 512)
+                                       (p/cut (get m "timestamp") 128) (when (string? text) text)])))
+                                (p/project (:provider source) m))
+                    title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
+                                projected)]
+                (recur (cond-> session (and title (nil? (:title session))) (assoc :title title))
+                       (reduce conj! items projected) (inc line)))))
+          {:session session :items (persistent! items)})))))
+
+(defn- remove-session! [index id]
+  (execute! index "delete from items where session = ?" [id])
+  (execute! index "delete from sessions where id = ?" [id]))
+
+(defn- index-file! [index source]
+  (let [{:keys [session items]} (read-archive source)]
+    (transact! index
+      (fn []
+        (when-let [old (first (select index "select id from sessions where path = ?" [(:path source)]))]
+          (remove-session! index (:id old)))
+        (let [{id :last-insert-id}
+              (execute! index
+                        "insert into sessions (path, provider, root, native_id, cwd, title, started_at,
+                           last_event_at, parent, parent_basis, subagent, size, mtime, file_key, items)
+                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                        [(:path source) (name (:provider source)) (:root source) (:id session) (:cwd session)
+                         (:title session) (:started-at session) (:last-event-at session)
+                         (get-in session [:parent :id]) (some-> (get-in session [:parent :basis]) name)
+                         (boolean (:subagent? session)) (:size source) (:mtime source) (:file-key source)
+                         (count items)])]
+          (many! index "insert into items (session, line, item, type, name, timestamp, text)
+                        values (?, ?, ?, ?, ?, ?, ?)"
+                 (mapv #(into [id] %) items)))))
+    (count items)))
+
+(def ^:private refresh-defaults {:max-files 100 :max-bytes 67108864})
+(defn- refresh-options! [options]
+  (t/options! options (set (keys refresh-defaults))) (t/data! options)
+  (let [opts (merge refresh-defaults options)]
+    (t/integer! (:max-files opts) 1 1000000 :max-files)
+    (t/integer! (:max-bytes opts) 1 1099511627776 :max-bytes)
+    opts))
+
+(defn refresh!
+  "Bring the index up to date with the archive roots: drop rows for files that
+  are gone, then index new and changed files in path order until :max-files or
+  :max-bytes (at least one file per call). Returns {:fresh? :pending :indexed
+  :items :removed :files :diagnostics}; :pending counts files still to index."
+  ([index] (refresh! index {}))
+  ([index options]
+   (let [opts (refresh-options! options)
+         found (discover (:roots index))
+         by-path (into {} (map (juxt :path identity)) found)
+         rows (select index "select id, path, size, mtime, file_key from sessions" [])
+         gone (remove #(contains? by-path (:path %)) rows)
+         current (into {} (map (juxt :path identity)) rows)
+         stale (filterv (fn [{:keys [path] :as source}]
+                          (let [row (current path)]
+                            (not (and row (= (:size source) (:size row)) (= (:mtime source) (:mtime row))
+                                      (= (:file-key source) (:file_key row))))))
+                        found)
+         _ (when (seq gone) (transact! index #(doseq [row gone] (remove-session! index (:id row)))))
+         batch (loop [left stale taken [] bytes 0]
+                 (let [source (first left)]
+                   (if (and source (< (count taken) (:max-files opts))
+                            (or (empty? taken) (<= (+ bytes (:size source)) (:max-bytes opts))))
+                     (recur (rest left) (conj taken source) (+ bytes (:size source)))
+                     taken)))
+         results (mapv (fn [source]
+                         (try {:items (index-file! index source)}
+                              (catch Exception e
+                                {:diagnostic {:kind :unreadable-file :path (:path source)
+                                              :message (.getMessage e)}})))
+                       batch)
+         pending (- (count stale) (count batch))]
+     {:fresh? (and (zero? pending) (not-any? :diagnostic results)) :pending pending
+      :indexed (count (remove :diagnostic results)) :items (reduce + 0 (keep :items results))
+      :removed (count gone) :files (count found) :diagnostics (vec (keep :diagnostic results))})))
+
+(defn rebuild!
+  "Drop every indexed row and refresh! from scratch with the same options."
+  ([index] (rebuild! index {}))
+  ([index options]
+   (refresh-options! options)
+   (recreate! index)
+   (refresh! index options)))
+
+(def ^:private read-defaults {:limit 20 :include-subagents false :snippet-tokens 8})
+(defn- read-options! [options extra]
+  (t/options! options (into #{:limit :provider :cwd :include-subagents} extra)) (t/data! options)
+  (let [opts (merge read-defaults options)]
+    (t/integer! (:limit opts) 1 1000 :limit)
+    (t/integer! (:snippet-tokens opts) 1 64 :snippet-tokens)
+    (when-not (or (nil? (:provider opts)) (#{:claude :codex} (:provider opts)))
+      (t/invalid! "Invalid provider filter" {:argument :provider}))
+    (when-not (boolean? (:include-subagents opts))
+      (t/invalid! "include-subagents must be boolean" {:argument :include-subagents}))
+    (when (some? (:cwd opts)) (absolute! (:cwd opts) :cwd))
+    opts))
+(defn- filters
+  "SQL conditions and params for provider, subagent and cwd (the directory or below)."
+  [opts]
+  (let [cwd (some-> (:cwd opts) (str/replace #"(?<=.)/+$" ""))
+        under (when cwd (if (str/ends-with? cwd "/") cwd (str cwd "/")))]
+    [(cond-> []
+       (:provider opts) (conj "s.provider = ?")
+       (not (:include-subagents opts)) (conj "s.subagent = 0")
+       cwd (conj "(s.cwd = ? or substr(s.cwd, 1, ?) = ?)"))
+     (cond-> []
+       (:provider opts) (conj (name (:provider opts)))
+       cwd (conj cwd (count under) under))]))
+(defn- where [conditions] (str/join "" (map #(str " and " %) conditions)))
+(defn- session-ref [row]
+  {:provider (keyword (:provider row)) :id (:native_id row) :root (:root row) :path (:path row)})
+(defn- page [rows limit f]
+  {:items (mapv f (take limit rows)) :more-results? (> (count rows) limit)})
+
+(defn match-expression
+  "The FTS5 MATCH expression for a query: each word or quoted phrase from
+  clajent.recall/query-terms becomes a quoted phrase, so punctuation such as
+  `work-issues` is text rather than query syntax. All phrases must match."
+  [query]
+  (let [terms (recall/query-terms query)]
+    (when (empty? terms) (t/invalid! "Expected at least one query term" {}))
+    (str/join " " (map #(str "\"" (str/replace % "\"" "\"\"") "\"") terms))))
+
+(defn search
+  "Ranked full-text search of indexed items (bm25, best first). Options:
+  :limit, :provider, :cwd (sessions in that directory or below),
+  :include-subagents and :snippet-tokens. Hits carry the session ref, the
+  source line and item, and a snippet with matches in [brackets]."
+  ([index query] (search index query {}))
+  ([index query options]
+   (let [opts (read-options! options #{:snippet-tokens})
+         [conditions params] (filters opts)
+         rows (select index
+                     (str "select s.provider, s.native_id, s.root, s.path, i.line, i.item, i.type, i.name,
+                             i.timestamp, bm25(items_fts) as rank,
+                             snippet(items_fts, 0, '[', ']', '...', " (:snippet-tokens opts) ") as snippet
+                           from items_fts join items i on i.id = items_fts.rowid
+                           join sessions s on s.id = i.session
+                           where items_fts match ?" (where conditions)
+                          " order by rank, s.path, i.line, i.item limit ?")
+                     (-> [(match-expression query)] (into params) (conj (inc (:limit opts)))))]
+     (assoc (page rows (:limit opts)
+                  (fn [row]
+                    (cond-> {:session (session-ref row) :type (keyword (:type row)) :timestamp (:timestamp row)
+                             :source {:provider (keyword (:provider row)) :root (:root row) :path (:path row)
+                                      :line (:line row) :item (:item row)}
+                             :text (:snippet row) :rank (:rank row)}
+                      (:name row) (assoc :name (:name row)))))
+            :engine :index))))
+
+(defn sessions
+  "Indexed sessions, most recent event first. Options: :limit, :provider, :cwd
+  and :include-subagents."
+  ([index] (sessions index {}))
+  ([index options]
+   (let [opts (read-options! options #{})
+         [conditions params] (filters opts)
+         rows (select index
+                     (str "select * from sessions s where 1 = 1" (where conditions)
+                          " order by coalesce(s.last_event_at, '') desc, s.path limit ?")
+                     (conj params (inc (:limit opts))))]
+     (assoc (page rows (:limit opts)
+                  (fn [row]
+                    (merge (session-ref row)
+                           {:cwd (:cwd row) :title (:title row) :started-at (:started_at row)
+                            :last-event-at (:last_event_at row) :subagent? (= 1 (:subagent row))
+                            :parent (when (:parent row) {:id (:parent row) :basis (keyword (:parent_basis row))})
+                            :items (:items row) :bytes (:size row)})))
+            :engine :index))))
