@@ -5,6 +5,10 @@
 
   - :bb-test        bb test
   - :jvm-test       clojure -Srepro -M:test (skipped with --skip-jvm)
+  - :recall-index-pod
+                    present only to fail: CLAJENT_POD_SQLITE names no
+                    executable, or --require-pod is given and no pod-sqlite
+                    binary is found
   - :links          relative links in tracked Markdown files resolve
   - :stale-refs     no retired names (project.checks/retired) in tracked files
   - :em-dashes      no em dashes in tracked Markdown, Clojure, EDN and JSON
@@ -25,42 +29,70 @@
   :skipped.
 
   The clajent.recall-index tests need a pod-sqlite binary. The check uses
-  CLAJENT_POD_SQLITE when set, otherwise pod-sqlite on PATH, and passes the
-  path to both suites; :pod names the binary used. Without one, the suites
-  skip those tests and :skipped lists :recall-index-pod, or, with
-  --require-pod, a failed :recall-index-pod step says where it looked."
+  CLAJENT_POD_SQLITE when it is set and not blank, otherwise pod-sqlite on
+  PATH, and passes the path to both suites; :pod names the binary used.
+  Without one, the suites skip those tests and :skipped lists
+  :recall-index-pod, or, with --require-pod, a failed :recall-index-pod step
+  says where it looked. A CLAJENT_POD_SQLITE that names no executable always
+  fails that step."
   {:cj/args [{:name :skip-jvm :type :boolean :doc "Skip the JVM Clojure suite"}
              {:name :require-pod :type :boolean :doc "Fail when no pod-sqlite binary is found"}]
    :cj/examples ["cj run check" "cj run check --skip-jvm" "cj run check --require-pod"]}
-  (:require [clajent.cli.init :as init]
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.init :as init]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
             [project.checks :as checks]))
 
 (defn pod-sqlite
-  "The pod-sqlite binary for the recall-index tests: CLAJENT_POD_SQLITE, then
-  pod-sqlite on PATH, or nil."
-  []
-  (or (not-empty (System/getenv "CLAJENT_POD_SQLITE")) (init/which "pod-sqlite")))
+  "The pod-sqlite binary for the recall-index tests, from env (the
+  CLAJENT_POD_SQLITE value) and path (the PATH string). A non-blank env must be
+  an absolute path or a name on path; otherwise pod-sqlite on path is used.
+  Returns {:pod absolute-path}, or {:fail? :reason} when there is none. :fail?
+  is true when env names no executable, or when require? is true."
+  [env path require?]
+  (if-let [env (some-> env str/trim not-empty)]
+    (if-let [pod (let [f (io/file env)]
+                   (if (.isAbsolute f)
+                     (when (and (.isFile f) (.canExecute f)) (.getCanonicalPath f))
+                     (config/which env path)))]
+      {:pod pod}
+      {:fail? true
+       :reason (str "CLAJENT_POD_SQLITE is " (pr-str env)
+                    ", which is not an executable given as an absolute path or found on PATH")})
+    (if-let [pod (config/which "pod-sqlite" path)]
+      {:pod pod}
+      {:fail? (boolean require?)
+       :reason "No pod-sqlite binary: CLAJENT_POD_SQLITE is unset and pod-sqlite is not on PATH"})))
 
-(defn -main [{:keys [skip-jvm require-pod]}]
-  (let [root (checks/repo-root (System/getProperty "user.dir"))
-        pod (pod-sqlite)
-        env {:env (if pod {"CLAJENT_POD_SQLITE" pod} {})}
-        steps (cond-> (array-map :bb-test #(checks/command root ["bb" "test"] env))
-                (not skip-jvm) (assoc :jvm-test #(checks/command root ["clojure" "-Srepro" "-M:test"] env))
-                (and require-pod (not pod))
-                (assoc :recall-index-pod
-                       (constantly {:ok? false
-                                    :reason "No pod-sqlite binary: CLAJENT_POD_SQLITE is unset and pod-sqlite is not on PATH"}))
-                true (assoc :links #(checks/broken-links root)
-                            :stale-refs #(checks/stale-references root)
-                            :em-dashes #(checks/em-dashes root)
-                            :commits #(checks/commit-messages root)
-                            :plugin #(checks/plugin-validate root (init/which "claude"))))
-        results (into (array-map) (for [[k f] steps] [k (f)]))
-        failed (vec (for [[k r] results :when (not (:ok? r))] k))
+(defn steps
+  "The steps for root, in order, as a map of step name to a function that runs
+  it. lookup is a pod-sqlite result; the suites get its :pod, or an empty
+  CLAJENT_POD_SQLITE so they skip the pod tests."
+  [root {:keys [pod fail? reason]} skip-jvm]
+  (let [env {:env {"CLAJENT_POD_SQLITE" (or pod "")}}]
+    (cond-> (array-map :bb-test #(checks/command root ["bb" "test"] env))
+      (not skip-jvm) (assoc :jvm-test #(checks/command root ["clojure" "-Srepro" "-M:test"] env))
+      fail? (assoc :recall-index-pod (constantly {:ok? false :reason reason}))
+      true (assoc :links #(checks/broken-links root)
+                  :stale-refs #(checks/stale-references root)
+                  :em-dashes #(checks/em-dashes root)
+                  :commits #(checks/commit-messages root)
+                  :plugin #(checks/plugin-validate root (init/which "claude"))))))
+
+(defn report
+  "The check report for root from a pod-sqlite lookup and the step results."
+  [root {:keys [pod fail?]} results skip-jvm]
+  (let [failed (vec (for [[k r] results :when (not (:ok? r))] k))
         skipped (cond-> [] skip-jvm (conj :jvm-test)
                   (get-in results [:commits :skipped?]) (conj :commits)
                   (get-in results [:plugin :skipped?]) (conj :plugin)
-                  (and (not pod) (not require-pod)) (conj :recall-index-pod))]
+                  (not (or pod fail?)) (conj :recall-index-pod))]
     (cond-> {:ok? (empty? failed) :root root :pod pod :steps results :failed failed}
       (seq skipped) (assoc :skipped skipped))))
+
+(defn -main [{:keys [skip-jvm require-pod]}]
+  (let [root (checks/repo-root (System/getProperty "user.dir"))
+        lookup (pod-sqlite (System/getenv "CLAJENT_POD_SQLITE") (System/getenv "PATH") require-pod)
+        results (into (array-map) (for [[k f] (steps root lookup skip-jvm)] [k (f)]))]
+    (report root lookup results skip-jvm)))
