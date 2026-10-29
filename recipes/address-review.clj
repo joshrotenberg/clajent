@@ -18,7 +18,8 @@
   4. Runs one turn with the same isolation, instructions, Stop gate and
      capacity fallback as work-issue (see cj doc work-issue). The prompt lists
      the findings with their file and line and asks the provider to fix each
-     one or explain why not, then run the checks.
+     one or explain why not, then run the checks (cj run check when the
+     project defines a check recipe, as in work-issue).
   5. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :branch \"issue-17-...\" :base \"<sha>\"
@@ -132,13 +133,15 @@
   (str (get f "file") (when-let [line (get f "line")] (str ":" line))))
 
 (defn prompt
-  "The turn's prompt: the findings numbered from 1, then the PR and its diff."
-  [view findings {:keys [text truncated?]}]
+  "The turn's prompt: the findings numbered from 1, then the PR and its diff.
+  check? says the project defines a check recipe (see work-issue/check-recipe?)."
+  [view findings {:keys [text truncated?]} check?]
   (str "Address these review findings on the current branch, which is the head branch of the "
        "pull request below. The findings are another model's review: read the code at each "
        "location and check the finding before acting on it. Fix each finding with the smallest "
        "complete change, adding or updating tests where it applies, or leave the code as it is "
-       "and explain why. Then run the project's checks. Run the checks in the foreground and "
+       "and explain why. Then run the project's checks. " (work-issue/checks-instruction check?)
+       "Run the checks in the foreground and "
        "finish only after they complete; do not start them as background tasks. "
        "Do not commit, push, or comment on the pull request.\n\n"
        "Report every finding by its number in addressed, with status fixed, declined (you "
@@ -197,7 +200,7 @@
   :selection and :diff (prepared with review-pr/prepare-diff)."
   [cwd view {:keys [pr findings selection diff] :as opts}]
   (let [base (str/trim (git/git cwd "rev-parse" "HEAD"))
-        report (work-issue/run-turn! cwd {:prompt (prompt view findings diff) :output-schema schema}
+        report (work-issue/run-turn! cwd {:prompt (prompt view findings diff (work-issue/check-recipe? cwd)) :output-schema schema}
                                      (assoc opts :base base))]
     (cond-> (merge {:pr pr :title (get view "title") :branch (get view "headRefName") :base base
                     :findings selection
