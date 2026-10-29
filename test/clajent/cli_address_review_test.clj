@@ -193,12 +193,23 @@
             main (ns-resolve 'cj.recipes.address-review '-main)
             sleep-var (ns-resolve 'cj.recipes.address-review 'sleep!)
             events (atom [])
+            fetches (atom [])
+            fetch-url (atom "git@github.com:o/r.git")
+            real-git clajent.git/git
             views (atom [])
             run (fn [responses]
                   (reset! events [])
+                  (reset! fetches [])
                   (reset! views responses)
                   (with-redefs-fn
-                    {sleep-var #(swap! events conj [:sleep %])
+                    {#'clajent.git/git
+                     (fn [cwd & args]
+                       (if (= ["remote" "get-url" "upstream"] (vec args))
+                         @fetch-url
+                         (do (when (= "fetch" (first args))
+                               (swap! fetches conj args))
+                             (apply real-git cwd args))))
+                     sleep-var #(swap! events conj [:sleep %])
                      #'skills/config-dir (constantly (io/file dir "no-user"))
                      #'clajent.cli.turn/check-provider! (constantly nil)
                      #'clajent.cli.config/fallback (constantly nil)
@@ -223,7 +234,9 @@
            "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null"
            "commit" "--allow-empty" "-m" "second")
         (let [sha (clajent.git/resolve-commit repo "HEAD")
-              view {"title" "Old title" "headRefName" "issue-1-fix" "headRefOid" "old"}
+              view {"title" "Old title" "headRefName" "issue-1-fix" "headRefOid" "old"
+                    "url" "https://github.com/o/r/pull/42"
+                    "headRepository" {"nameWithOwner" "o/r"}}
               current (assoc view "headRefOid" sha "title" "Fresh title")]
           (testing "missing upstream rejects immediately"
             (is (= :stale-branch (:kind (error-data #(run [view])))))
@@ -242,6 +255,34 @@
               (is (= :wrong-branch (:kind (error-data #(run [(assoc view "headRefName" "other")])))))
               (is (= [:view] (mapv first @events))))
             (g "remote" "set-url" "upstream" remote))
+          (testing "unrelated --repo, unknown identity and a different host reject before fetching"
+            (doseq [unrelated [(assoc view "headRepository" {"nameWithOwner" "other/repo"})
+                               (dissoc view "headRepository")
+                               (assoc view "url" "https://elsewhere.example/o/r/pull/42")]]
+              (is (= :stale-branch (:kind (error-data #(run [unrelated current])))))
+              (is (= [:view] (mapv first @events)))
+              (is (empty? @fetches))))
+          (testing "local paths and unrecognized SSH hosts are not repository proof"
+            (doseq [url [remote "git@github-alias:o/r.git"]]
+              (reset! fetch-url url)
+              (is (= :stale-branch (:kind (error-data #(run [view current])))))
+              (is (empty? @fetches))
+              (is (= [:view] (mapv first @events))))
+            (reset! fetch-url "git@github.com:o/r.git"))
+          (testing "a fork with a different push remote cannot use the base upstream as proof"
+            (g "remote" "add" "fork" remote)
+            (g "config" "branch.issue-1-fix.pushRemote" "fork")
+            (let [fork-view (assoc view "headRepository" {"nameWithOwner" "fork/r"})
+                  fork-current (assoc fork-view "headRefOid" sha)]
+              (g "remote" "set-url" "upstream" (str remote "-missing"))
+              (is (= :stale-branch (:kind (error-data #(run [fork-view fork-current])))))
+              (is (empty? @fetches))
+              (is (= [:view] (mapv first @events)))
+              (g "remote" "set-url" "upstream" remote)
+              (reset! fetch-url "ssh://git@github.com/fork/r.git")
+              (is (= :completed (:status (run [fork-view fork-current]))))
+              (is (= 1 (count @fetches)))
+              (reset! fetch-url "https://github.com/o/r.git")))
           (testing "the second PR read catches up and supplies the prompt"
             ;; The cached ref differs, but a fresh fetch repairs it.
             (g "update-ref" "refs/remotes/upstream/issue-1-fix" (clajent.git/resolve-commit repo "HEAD~1"))
@@ -249,7 +290,7 @@
             (is (= [:view :sleep :view :diff :turn] (mapv first @events)))
             (is (= [:sleep 1000] (second @events)))
             (is (= (first @events) (nth @events 2)) "PR number and every gh option survive retry")
-            (is (= {:cwd repo :repo "o/r" :fields (conj clajent.gh/pr-view-fields "headRefOid")}
+            (is (= {:cwd repo :repo "o/r" :fields (conj clajent.gh/pr-view-fields "headRefOid" "headRepository")}
                    (nth (first @events) 2)))
             (is (str/includes? (second (last @events)) "Title: Fresh title")))
           (testing "exhaustion reports the latest SHA without a diff or turn"

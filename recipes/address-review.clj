@@ -15,7 +15,8 @@
      Refuses to start when the current branch is not the PR's head branch, HEAD
      is not the PR's head commit, the worktree has uncommitted changes, or the
      diff is empty. On a commit mismatch, fetches the configured upstream
-     branch; if it matches HEAD, retries the PR view once a second up to ten
+     branch only when its remote identifies the PR's head repository; if it
+     matches HEAD, retries the PR view once a second up to ten
      times to allow GitHub to catch up after a push.
   4. Runs one turn with the same isolation, instructions, Stop gate and
      capacity fallback as work-issue (see cj doc work-issue), and the same
@@ -182,14 +183,37 @@
               {:finding f :status :unclear :note "The turn did not report on this finding."}))
           findings))))
 
-(defn- pushed-head? [cwd branch sha]
+(defn- repository-id [url]
+  ;; Accept explicit HTTPS/SSH hosts, not local paths or SSH aliases whose
+  ;; relationship to the GitHub host cannot be established here.
+  (when (string? url)
+    (when-let [[_ host path]
+               (or (re-matches #"https://([^/:]+)/(\S+)" url)
+                   (re-matches #"ssh://git@([^/:]+)/(\S+)" url)
+                   (re-matches #"git@([^/:]+):(\S+)" url))]
+      (let [path (str/replace path #"\.git$" "")]
+        (when (re-matches #"[^/]+/[^/]+" path)
+          (str/lower-case (str host "/" path)))))))
+
+(defn- head-repository-id [view]
+  (when-let [[_ host] (some->> (get view "url")
+                              (re-matches #"https://([^/:]+)/[^/]+/[^/]+/pull/[0-9]+"))]
+    (when-let [name (get-in view ["headRepository" "nameWithOwner"])]
+      (repository-id (str "https://" host "/" name)))))
+
+(defn- pushed-head? [cwd branch sha view]
   (let [[remote remote-ref tracking-ref]
         (str/split (str/trim (git/git cwd "for-each-ref"
                                      "--format=%(upstream:remotename) %(upstream:remoteref) %(upstream)"
                                      (str "refs/heads/" branch))) #" ")]
     (when (and (not (str/blank? remote)) (not= "." remote)
                (= (str "refs/heads/" branch) remote-ref)
-               (not (str/blank? tracking-ref)))
+               (not (str/blank? tracking-ref))
+               (when-let [head-repo (head-repository-id view)]
+                 (= head-repo
+                    (try
+                      (repository-id (str/trim (git/git cwd "remote" "get-url" remote)))
+                      (catch Exception _ nil)))))
       ;; An explicit refspec refreshes even a stale cached tracking ref.
       ;; Fetch failures must propagate: the cache is not evidence of a push.
       (git/git cwd "fetch" "--no-tags" "--" remote (str "+" remote-ref ":" tracking-ref))
@@ -199,7 +223,7 @@
 
 (defn check-branch!
   "Return the validated PR view. Allow up to ten one-second retries only when
-  a freshly fetched upstream branch matches HEAD."
+  a freshly fetched upstream branch in the PR's head repository matches HEAD."
   [cwd view pr ghopts]
   (let [branch (str/trim (git/git cwd "branch" "--show-current"))
         sha (git/resolve-commit cwd "HEAD")]
@@ -211,7 +235,7 @@
                           {:kind :wrong-branch :branch branch :head head})))
         (if (= sha head-sha)
           view
-          (let [remaining (or remaining (if (pushed-head? cwd branch sha) 10 0))]
+          (let [remaining (or remaining (if (pushed-head? cwd branch sha view) 10 0))]
             (if (pos? remaining)
               (do (sleep! 1000)
                   (recur (gh/pr-view pr ghopts) (dec remaining)))
@@ -251,7 +275,7 @@
         (turn/check-provider! (:provider fragment))
         (some-> fallback :fragment :provider turn/check-provider!)
         (turn/check-clean! cwd)
-        (let [view-opts (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid"))
+        (let [view-opts (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid" "headRepository"))
               view (check-branch! cwd (gh/pr-view pr view-opts) pr view-opts)
               diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
               _ (diff/check-diff! pr diff)]
