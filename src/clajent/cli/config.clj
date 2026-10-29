@@ -244,6 +244,41 @@
   ([config recipe-name explicit]
    (boolean (or explicit (first (recipe-option config recipe-name :user-settings))))))
 
+(defn- check-budget!
+  "v as a BigDecimal when it is a positive finite number, else throw kind with
+  data. Provider costs are BigDecimal, so sums and remainders stay exact."
+  [v what kind data]
+  (if (and (number? v) (pos? v) (Double/isFinite (double v)))
+    (bigdec v)
+    (throw (ex-info (str what " must be a positive number of US dollars, got " (pr-str v))
+                    (merge {:kind kind} data)))))
+
+(defn budget-usd
+  "The spend cap in US dollars for a recipe run on tier-name (nil means
+  :default), or nil for none: explicit (--budget-usd), else :recipes NAME
+  :budget-usd, else :budget-usd on the tier in the user's own cj.edn, else
+  :budget-usd on its :default tier. A project's .cj/cj.edn cannot set it, and
+  since a project can choose the tier name (:recipes NAME :tier), a tier
+  without a budget does not escape the :default one: config can come from a
+  checked-out branch, and it must not raise what an unattended run may spend.
+  The result is a BigDecimal. Throws :invalid-input for a bad explicit value and
+  :invalid-config for a bad configured one."
+  ([recipe-name tier-name explicit]
+   (budget-usd (read-file (user-file)) recipe-name tier-name explicit))
+  ([config recipe-name tier-name explicit]
+   (if (some? explicit)
+     (check-budget! explicit "--budget-usd" :invalid-input {:argument :budget-usd})
+     (let [tiers (:tiers config)
+           tier-budget (fn [t] (let [v (get tiers t)] (when (map? v) (:budget-usd v))))
+           t (if (some? (tier-budget (or tier-name :default))) (or tier-name :default) :default)
+           from-recipe (first (recipe-option config recipe-name :budget-usd))
+           from-tier (tier-budget t)]
+       (cond (some? from-recipe)
+             (check-budget! from-recipe (str ":recipes " recipe-name " :budget-usd") :invalid-config
+                            {:recipe recipe-name})
+             (some? from-tier)
+             (check-budget! from-tier (str "Tier " t " :budget-usd") :invalid-config {:tier t}))))))
+
 (defn settings-options
   "Provider options that keep the user's personal setup out of a recipe's turn,
   unless user-settings?. Claude gets :setting-sources without \"user\" (so

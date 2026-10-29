@@ -198,6 +198,14 @@ personal hooks, plugins, MCP servers and global instructions do not change an
 unattended run. `--user-settings`, or `:recipes NAME {:user-settings true}` in
 your user `~/.config/cj/cj.edn`, loads them (a project's `.cj/cj.edn` cannot); results report `:user-settings` and, for Claude,
 `:settings-sources` (see [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md#recipe-turns-without-user-settings)).
+`--budget-usd N`, or `:budget-usd` under `:recipes NAME` or on a tier in your
+user `cj.edn` (a project's cannot set it), caps what a recipe run spends:
+Claude turns get `--max-budget-usd` with what is left and fail with
+`:max-budget` when they reach it, recipes that run several turns stop with
+`:status :failed :error {:kind :budget}` before starting one once the cap is
+spent, and results report `:budget {:limit :spent}`. Codex has no spend cap
+and reports no cost, so the cap does not limit Codex turns (see
+[CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md#recipe-spend-budgets)).
 `work-issue` and `work-issues` attach the project's `:stop` gate (`--no-gate` turns it off) and
 report `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that

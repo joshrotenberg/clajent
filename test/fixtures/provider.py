@@ -111,6 +111,8 @@ if claude:
                 "result": text, "session_id": sid}
     if "data" in config:
         terminal["structured_output"] = config["data"]
+    if "cost" in config:
+        terminal["total_cost_usd"] = config["cost"]
     if mode == "native-failure":
         terminal.update(subtype="error_during_execution", is_error=True,
                         result=config.get("error", "native failed"))
