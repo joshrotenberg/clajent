@@ -3,6 +3,7 @@
   plugin/ directory to a managed data directory, then registers and installs it
   through each host's own plugin CLI. Starts no model work and changes no auth."
   (:require [clajent.cli.config :as config]
+            [clajent.cli.recall :as recall]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
             [clajent.internal.strict-json :as json]
@@ -290,7 +291,7 @@
 
 (defn doctor
   "Report prerequisites, provider sign-in, installation state, config layers,
-  source roots and their warnings as EDN."
+  the zstd cj recall uses, source roots and their warnings as EDN."
   [cwd]
   (let [dir (data-dir)
         tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
@@ -306,6 +307,9 @@
                :hooks "The plugin runs cj hook at SessionStart, SubagentStart and Stop. Codex runs plugin hooks only after you approve them in /hooks."}
       :skills (mapv :name (skills/discover cwd :skills))
       :recipes (mapv :name (skills/discover cwd :recipes))
-      :config (config/doctor cwd)}
+      :config (config/doctor cwd)
+      ;; An unreadable user cj.edn is reported under :config.
+      :recall (recall/doctor (try (config/read-file (config/user-file)) (catch clojure.lang.ExceptionInfo _ {}))
+                             (System/getenv))}
      src
      {:warnings (into (:warnings src) (:warnings auth))})))

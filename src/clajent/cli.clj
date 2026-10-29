@@ -236,8 +236,10 @@ Agents: start with `cj skills cj`.")
       "eval" (out! (eval-forms (cwd) (str/join " " args)))
       "recall" (if (some #{"--help" "-h"} args)
                  (println recall/usage)
-                 (out! (recall/command {:cwd (cwd) :env (System/getenv) :home (System/getProperty "user.home")}
-                                       args)))
+                 (let [env (System/getenv)]
+                   (out! (recall/command {:cwd (cwd) :env env :home (System/getProperty "user.home")
+                                          :zstd (:binary (recall/zstd (config/read-file (config/user-file)) env))}
+                                         args))))
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}
                         (skills/find-entry (skills/discover (cwd) :recipes) command)

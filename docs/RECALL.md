@@ -224,19 +224,32 @@ index closes.
                      :roots [{:provider :claude :path "/home/me/.claude/projects"}
                              {:provider :codex :path "/home/me/.codex/sessions"}]}))
 (index/refresh! ix {:max-files 100 :max-bytes 67108864})
-;; => {:fresh? true :pending 0 :indexed 33 :items 1397 :removed 0 :files 33 :diagnostics []}
+;; => {:fresh? true :pending 0 :indexed 33 :items 1397 :removed 0 :files 33 :skipped 0 :diagnostics []}
 (index/search ix "work-issues \"parser tests\"" {:cwd "/home/me/project" :limit 10})
 (index/sessions ix {:cwd "/home/me/project"})
 (index/close! ix)
 ```
 
-- `refresh!` stats every plain `.jsonl` file under the roots (symlinks are not
-  followed; `.jsonl.zst` is not indexed). Rows for files that are gone are
-  dropped. New and changed files (by size, mtime and file key) are read in full,
-  line by line, and replace that file's rows, in path order until `:max-files`
-  or `:max-bytes` is reached; at least one file is read per call. `:pending`
-  counts the files left, and `:fresh?` is false while any remain or a file
-  could not be read (see `:diagnostics`).
+- `refresh!` stats every `.jsonl` and `.jsonl.zst` file under the roots
+  (symlinks are not followed). Rows for files that are gone are dropped. New
+  and changed files (by size, mtime and file key, compressed or not) are read
+  in full, line by line, and replace that file's rows, in path order until
+  `:max-files` or `:max-bytes` (compressed files count at their compressed
+  size) is reached; at least one file is read per call. `:pending` counts the
+  files left, and `:fresh?` is false while any remain, a file could not be
+  read, or compressed files were skipped (see `:diagnostics`).
+- `.jsonl.zst` files are indexed only when `open` is given
+  `:zstd {:binary "/abs/zstd" :memory-mib 64 :deadline-ms 600000}`. The
+  command and its argv are the scan's, but the output is streamed through the
+  line reader rather than captured, so a file is read in full whatever its
+  expanded size, and `:deadline-ms` (default 600,000; supported 1..3,600,000)
+  covers reading the whole file, after which the process is killed. Stderr is
+  discarded. A launch failure, a nonzero exit or the deadline leaves the file
+  unindexed with a `:decompressor-unavailable`, `:decompression-failed` (with
+  `:exit`) or `:decompression-deadline` diagnostic, and it is tried again on the
+  next refresh. Without `:zstd`, new and changed compressed files are counted
+  in `:skipped` and reported in one `:compressed-unsupported` diagnostic with a
+  `:hint`.
 - `search` reads only the index. Each word or quoted phrase of the query
   becomes an FTS5 phrase, so `work-issues` is text rather than query syntax,
   and every phrase must match the same item. Hits are ordered by `bm25`, carry
