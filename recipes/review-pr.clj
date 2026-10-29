@@ -15,17 +15,17 @@
      and Bash commands that write. Codex turns run without it
      (:hooks :unsupported).
 
-     The turn runs without the user's personal provider setup: Claude gets
-     --setting-sources project,local, so ~/.claude/settings.json and the hooks,
-     plugins and MCP servers it enables do not load; Codex gets
-     --ignore-user-config, so $CODEX_HOME/config.toml, hooks.json and AGENTS.md
-     do not load. --user-settings, or :recipes review-pr {:user-settings true}
-     in the user's ~/.config/cj/cj.edn (not a project's), loads them.
+     The turn is hermetic, as in work-issue (see cj doc work-issue): only the
+     house rules in the user's cj.edn :context and the checkout's instruction
+     files, passed explicitly, and an environment allowlist. --user-settings,
+     or :recipes review-pr {:user-settings true} in the user's
+     ~/.config/cj/cj.edn (not a project's), loads the user's provider settings
+     within that.
 
-     Claude reads a repository's CLAUDE.md, not its AGENTS.md. When the
-     checkout has an AGENTS.md that its CLAUDE.md does not import with
-     @AGENTS.md, the Claude turn gets it through --append-system-prompt-file.
-     Codex reads AGENTS.md itself.
+     --ambient runs the turn as before :context: Claude gets
+     --setting-sources project,local and Codex --ignore-user-config, and a
+     checkout AGENTS.md that its CLAUDE.md does not import with @AGENTS.md
+     goes to Claude through --append-system-prompt-file.
 
      --add-dir PATH (repeatable) lets the Claude turn read a directory outside
      the checkout, such as a dependency's source or a sibling checkout. Each
@@ -53,8 +53,9 @@
       :denied {:count 0 :last nil}  ; edits the hook denied
       :user-settings false
       :add-dir [\"/abs/dep\"]           ; with --add-dir; :unsupported for Codex
-      :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
-      :settings-sources [\"project\" \"local\"]  ; Claude only
+      :instructions [\"/repo/AGENTS.md\"]  ; instruction files the turn was given
+      :context {:mode :hermetic ...}  ; what the turn was given, as in work-issue
+      :settings-sources [\"project\" \"local\"]  ; Claude, --ambient only
       :usage {...} :cost-usd 0.12
       :budget {:limit 1M :spent 0.12M}}  ; only with a budget; BigDecimal
 
@@ -66,6 +67,7 @@
              {:name :focus :type :string :doc "What the review should focus on"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
+             {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :add-dir :type :string :rest true
               :doc "Absolute existing directory the Claude turn may also read; repeatable"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}]
@@ -179,7 +181,7 @@
       (= :codex provider)
       (assoc :warnings ["Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turn"]))))
 
-(defn -main [{:keys [pr repo provider focus model tier user-settings add-dir budget-usd]}]
+(defn -main [{:keys [pr repo provider focus model tier user-settings ambient add-dir budget-usd]}]
   (let [cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
         fragment (config/tier tier {:provider provider :model model})
@@ -188,10 +190,10 @@
     (check-add-dirs! add-dir)
     (let [user-settings (config/user-settings? "review-pr" user-settings)
           budget-usd (config/budget-usd "review-pr" tier budget-usd)
-          instructions (config/instruction-files provider cwd)
+          context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
+          {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
           options (merge (:provider-options fragment) (provider-options provider)
-                         (config/settings-options provider user-settings)
-                         (config/instruction-options instructions)
+                         isolation-options
                          (add-dir-options provider add-dir)
                          (budget-options provider budget-usd))
           view (gh/pr-view pr ghopts)
@@ -204,6 +206,7 @@
                                                   :prompt (prompt view diff focus (when (= :claude provider) add-dir))
                                                   :output-schema schema
                                                   :timeout-ms 900000
+                                                  :context context
                                                   :provider-options options})
                                           turn-handlers)]
       (cond-> {:pr pr :title (get view "title") :checks (select-keys checks [:state :counts])
@@ -214,6 +217,7 @@
                :instructions instructions
                :usage (:usage result) :cost-usd (:cost-usd result)}
         (seq add-dir) (assoc :add-dir (if (= :claude provider) (vec add-dir) :unsupported))
+        (:context result) (assoc :context (:context result))
         (:setting-sources options) (assoc :settings-sources (:setting-sources options))
         (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
         (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))

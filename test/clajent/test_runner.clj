@@ -29,6 +29,7 @@
             clajent.recall-followup-test
             clajent.recall-index-test
             clajent.history-test
+            clajent.hermetic-test
             clajent.schedule-test
             clajent.schedule-recovery-test
             clajent.session-work-test
@@ -56,6 +57,7 @@
             clajent.codex-steer-live-harness-test
             clajent.control-live-harness-test
             clajent.continuation-live-harness-test
+            clajent.context-live-harness-test
             clajent.managed-live-harness-test
             clajent.live-harness-test
             clajent.request-test
@@ -163,6 +165,6 @@
                                'clajent.cli-work-issue-test
                                'clajent.cli-review-pr-test
                                'clajent.cli-address-review-test
-                               'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.python-fixtures-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.history-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
+                               'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.python-fixtures-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.history-test 'clajent.context-live-harness-test 'clajent.hermetic-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

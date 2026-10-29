@@ -18,6 +18,7 @@
            :live-controls {:extra-paths ["test"] :main-opts ["-m" "clajent.control-live-test-runner"]}
            :live-continuation {:extra-paths ["test"] :main-opts ["-m" "clajent.continuation-live-test-runner"]}
            :live-managed {:extra-paths ["test"] :main-opts ["-m" "clajent.managed-live-test-runner"]}
+           :live-context {:extra-paths ["test"] :main-opts ["-m" "clajent.context-live-test-runner"]}
            :live {:extra-paths ["test"] :main-opts ["-m" "clajent.live-test-runner"]}
            :contracts {:extra-paths ["test" "examples"]
                        :extra-deps {metosin/malli {:mvn/version "0.20.1"}}

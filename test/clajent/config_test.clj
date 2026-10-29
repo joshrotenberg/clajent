@@ -164,7 +164,8 @@
       (executable! (str dir "/bin") "codex")
       (let [file (io/file dir "config/cj/cj.edn")
             opts {:file file :path (str dir "/bin")
-                  :codex-config (io/file dir "none/config.toml") :claude-settings (io/file dir "none/settings.json")}]
+                  :codex-config (io/file dir "none/config.toml") :claude-settings (io/file dir "none/settings.json")
+                  :claude-md (io/file dir "none/CLAUDE.md")}]
         (testing "dry run reports and writes nothing"
           (let [r (config/init! (assoc opts :dry-run? true))]
             (is (= [:codex] (:detected r)))
@@ -183,7 +184,60 @@
           (is (= "{:mine true}" (slurp file))))
         (testing "with no CLI found, :default stays :auto"
           (is (= {:tiers {:default {:provider :auto}}}
-                 (edn/read-string (:text (config/init! {:file (io/file dir "other.edn") :path "" :dry-run? true}))))))))))
+                 (edn/read-string (:text (config/init! {:file (io/file dir "other.edn") :path "" :dry-run? true
+                                                        :claude-md (io/file dir "none/CLAUDE.md")}))))))))))
+
+(deftest init-names-house-rules
+  (with-directory
+    (fn [dir]
+      (let [text "# Mine\n@RTK.md\n"
+            claude-md (write! dir "claude/CLAUDE.md" text)
+            file (io/file dir "config/cj/cj.edn")
+            house (.getAbsolutePath (io/file dir "config/cj/house-rules.md"))
+            opts {:file file :path "" :claude-md claude-md
+                  :codex-config (io/file dir "none/config.toml") :claude-settings (io/file dir "none/settings.json")}
+            written #(get-in (edn/read-string (slurp file)) [:context :house-rules])]
+        (testing "dry run names CLAUDE.md and writes nothing"
+          (let [r (config/init! (assoc opts :dry-run? true))]
+            (is (= {:path claude-md} (:house-rules r)))
+            (is (= {:mode :hermetic :house-rules [claude-md] :project-instructions true}
+                   (:context (edn/read-string (:text r)))))
+            (is (not (.exists file)))))
+        (testing "CLAUDE.md is named itself; nothing is copied, so its imports resolve beside it"
+          (let [r (config/init! opts)]
+            (is (= {:path claude-md} (:house-rules r)))
+            (is (= [claude-md] (written)))
+            (is (not (.exists (io/file house))))
+            (is (= [] (:notes r)))
+            (is (= text (slurp claude-md)))))
+        (testing "an existing house-rules.md is named instead, never overwritten"
+          (.delete file)
+          (spit house "kept")
+          (let [r (config/init! opts)]
+            (is (= {:path house} (:house-rules r)))
+            (is (= [house] (written)))
+            (is (= "kept" (slurp house)))))
+        (testing "--no-house-rules names nothing and leaves :context commented out"
+          (.delete file)
+          (let [r (config/init! (assoc opts :no-house-rules? true))]
+            (is (nil? (:house-rules r)))
+            (is (nil? (written)))
+            (is (str/includes? (:text r) ";; :context {:mode :hermetic"))))
+        (testing "without CLAUDE.md or house-rules.md, nothing is named"
+          (.delete file)
+          (.delete (io/file house))
+          (let [r (config/init! (assoc opts :dry-run? true :claude-md (io/file dir "none/CLAUDE.md")))]
+            (is (nil? (:house-rules r)))
+            (is (nil? (:context (edn/read-string (:text r)))))))
+        (testing "the default CLAUDE.md, under the home directory, is named with ~"
+          (let [home (System/getProperty "user.home")]
+            (try
+              (System/setProperty "user.home" (str dir "/home"))
+              (write! dir "home/.claude/CLAUDE.md" text)
+              (is (= ["~/.claude/CLAUDE.md"]
+                     (get-in (edn/read-string (:text (config/init! (assoc (dissoc opts :claude-md) :dry-run? true))))
+                             [:context :house-rules])))
+              (finally (System/setProperty "user.home" home)))))))))
 
 (deftest reads-codex-config-top-level
   (with-directory
@@ -234,7 +288,8 @@
                           "model = \"gpt-5.5\"\nmodel_reasoning_effort = \"high\"\nmodel_verbosity = 3\n")
             claude (write! dir "claude/settings.json" "{\"model\": \"opus\", \"effortLevel\": \"medium\"}")
             init #(config/init! (merge {:file (io/file dir "cj.edn") :dry-run? true
-                                        :codex-config codex :claude-settings claude} %))]
+                                        :codex-config codex :claude-settings claude
+                                        :claude-md (io/file dir "none/CLAUDE.md")} %))]
         (testing "the first provider's :default carries its model and options; others are commented"
           (let [r (init {:path (str dir "/bin")})
                 text (:text r)]
@@ -343,10 +398,10 @@
                   request @seen]
               (is (= :claude (:provider request)))
               (is (= "big" (:model request)))
-              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40
-                      :setting-sources ["project" "local"]}
+              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
                      (dissoc (:provider-options request) :settings :include-hook-events))
                   "tier tuning plus the recipe's own read-only options")
+              (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)))
               (is (= :strong (:tier result)))
               (is (= :claude (:provider result)))))
           (finally (System/setProperty "user.dir" user-dir)))))))
@@ -558,3 +613,121 @@
                                   [:tiers :default :fallback]))
                 "stdout keeps the merged config"))
           (is (= (str/join (map #(str "cj: config: " % "\n") expected)) (str err))))))))
+
+(deftest turn-context-is-hermetic-by-default
+  (with-directory
+    (fn [dir]
+      (let [house (write! dir "user/house-rules.md" "Rules.\n")
+            agents (write! dir "repo/AGENTS.md" "# Agents\n")
+            claude-md (write! dir "repo/CLAUDE.md" "@AGENTS.md\n")
+            repo (str dir "/repo")
+            ctx (fn [config & [opts]]
+                  (with-redefs [skills/config-dir (constantly (io/file dir "user"))]
+                    (config/turn-context config repo (or opts {}))))]
+        (testing "no :context in the user's cj.edn: hermetic, with the project's instruction files and cj's variables"
+          (is (= {:mode :hermetic :instructions [agents] :env-passthrough config/cj-env} (ctx {}))
+              "a CLAUDE.md that only imports AGENTS.md is left out"))
+        (testing "house rules, ~ and relative paths, passthrough and keep"
+          (is (= {:mode :hermetic :house-rules [house (str (System/getProperty "user.home") "/rules.md")]
+                  :env-passthrough ["HTTPS_PROXY" "CJ_BIN" "XDG_CONFIG_HOME" "XDG_DATA_HOME" "CJ_HOME"] :keep #{:cwd}}
+                 (ctx {:context {:house-rules ["house-rules.md" "~/rules.md"] :project-instructions false
+                                 :env-passthrough ["HTTPS_PROXY" "CJ_BIN"] :keep #{:cwd}}}))))
+        (testing "cj's variables reach the turn"
+          (is (= ["CJ_BIN" "XDG_CONFIG_HOME"]
+                 (filterv #{"CJ_BIN" "XDG_CONFIG_HOME"}
+                          (clajent.internal.hermetic/env-names {"CJ_BIN" "/bin/cj" "XDG_CONFIG_HOME" "/c" "OTHER" "x"}
+                                                               :claude (:env-passthrough (ctx {})))))))
+        (testing "--user-settings keeps the user's settings"
+          (is (= #{:user-settings} (:keep (ctx {:context {:project-instructions false}} {:user-settings true})))))
+        (testing "--ambient or :mode :ambient"
+          (is (= {:mode :ambient} (ctx {} {:ambient true})))
+          (is (= {:mode :ambient} (ctx {:context {:mode :ambient}}))))
+        (testing "malformed settings are :invalid-config"
+          (doseq [bad [{:context []} {:context {:mode :open}} {:context {:house-rules "x"}}
+                       {:context {:keep #{:user-settings}}} {:context {:project-instructions "yes"}}
+                       {:context {:extra 1}}]]
+            (is (= :invalid-config (:kind (error-data #(ctx bad)))) (pr-str bad))))))))
+
+(deftest project-instruction-files-are-found-once
+  (with-directory
+    (fn [dir]
+      (let [agents (write! dir "AGENTS.md" "a")
+            nested (write! dir ".claude/CLAUDE.md" "c")]
+        (clojure.java.shell/sh "git" "init" "-q" :dir (str dir))
+        (write! dir "sub/x" "")
+        (is (= [agents nested] (config/project-instruction-files (str dir "/sub"))))
+        (testing "a CLAUDE.md that links to AGENTS.md is the same file"
+          (java.nio.file.Files/createSymbolicLink (.toPath (io/file dir "CLAUDE.md")) (.toPath (io/file agents))
+                                                  (make-array java.nio.file.attribute.FileAttribute 0))
+          (is (= [agents nested] (config/project-instruction-files (str dir)))))
+        (testing "rules files are given; a file that only imports given files is not"
+          (let [b (write! dir ".claude/rules/b.md" "b")
+                a (write! dir ".claude/rules/topic/a.md" "a")
+                _ (write! dir ".claude/rules/notes.txt" "not markdown")
+                sub-claude (write! dir "sub/CLAUDE.md" "```\nexample\n```\n@../AGENTS.md\n")
+                sub-agents (write! dir "sub/AGENTS.md" "s")]
+            (is (= [agents nested b a sub-agents] (config/project-instruction-files (str dir "/sub"))))
+            (spit sub-claude "@../AGENTS.md\nAlso this.\n")
+            (is (= [agents nested b a sub-agents sub-claude] (config/project-instruction-files (str dir "/sub")))
+                "a file with its own text is given")
+            (spit sub-claude "@../README.md\n")
+            (write! dir "README.md" "r")
+            (is (= [agents nested b a sub-agents sub-claude] (config/project-instruction-files (str dir "/sub")))
+                "a file that imports a file not given is given")
+            (testing "every directory from the root down to cwd, as Claude and Codex read them"
+              (let [mid-agents (write! dir "sub/mid/AGENTS.md" "m")
+                    deep-claude (write! dir "sub/mid/deep/CLAUDE.md" "d")]
+                (is (= [agents nested b a sub-agents sub-claude mid-agents deep-claude]
+                       (config/project-instruction-files (str dir "/sub/mid/deep"))))))))))))
+
+(deftest project-instruction-files-stay-in-the-repository
+  (with-directory
+    (fn [dir]
+      (let [repo (str dir "/repo")
+            outside (write! dir "home/.aws/credentials" "secret")
+            agents (write! repo "AGENTS.md" "a")
+            link! #(java.nio.file.Files/createSymbolicLink (.toPath (io/file repo %)) (.toPath (io/file outside))
+                                                           (make-array java.nio.file.attribute.FileAttribute 0))]
+        (clojure.java.shell/sh "git" "init" "-q" :dir repo)
+        (io/make-parents (io/file repo ".claude/rules/x.md"))
+        (link! "CLAUDE.md")
+        (link! ".claude/rules/x.md")
+        (is (= [agents] (config/project-instruction-files repo))
+            "links to files outside the repository, which a checked-out branch can add, are left out")
+        (testing "links to directories under .claude/rules are not walked, wherever they point"
+          (let [rule (write! repo ".claude/rules/real.md" "r")
+                dir-link! #(java.nio.file.Files/createSymbolicLink (.toPath (io/file repo ".claude/rules" %1))
+                                                                   (.toPath (io/file %2))
+                                                                   (make-array java.nio.file.attribute.FileAttribute 0))]
+            (write! dir "shared/shared.md" "outside")
+            (write! repo "docs/guide.md" "inside")
+            (dir-link! "elsewhere" (str dir "/shared"))
+            (dir-link! "inside" (str repo "/docs"))
+            (is (= [agents rule] (config/project-instruction-files repo)))))
+        (testing "a CLAUDE.md too large to read whole is given, not checked for imports"
+          (let [big (write! repo "sub/CLAUDE.md" (str "@../AGENTS.md\n" (String. (char-array (inc clajent.internal.hermetic/max-text-bytes) \space))))]
+            (is (some #{big} (config/project-instruction-files (str repo "/sub"))))))))))
+
+(deftest isolation-by-mode
+  (with-directory
+    (fn [dir]
+      (let [agents (write! dir "AGENTS.md" "a")]
+        (is (= {:provider-options {} :instructions [agents]}
+               (config/isolation :claude dir {:mode :hermetic :instructions [agents]} false)))
+        (is (= {:provider-options {:setting-sources ["project" "local"] :append-system-prompt-file agents}
+                :instructions [agents]}
+               (config/isolation :claude dir {:mode :ambient} false)))
+        (is (= {:provider-options {:ignore-user-config true} :instructions []}
+               (config/isolation :codex dir {:mode :ambient} false)))))))
+
+(deftest doctor-reports-unusable-context
+  (with-directory
+    (fn [dir]
+      (write! dir "user/cj.edn" "{:context {:house-rules [\"missing.md\"]}}")
+      (with-redefs [skills/config-dir (constantly (io/file dir "user"))
+                    config/path-env (constantly "")]
+        (is (some #(str/includes? % "missing.md") (:problems (config/doctor (str dir))))))
+      (write! dir "user/cj.edn" "{:context {:mode :open}}")
+      (with-redefs [skills/config-dir (constantly (io/file dir "user"))
+                    config/path-env (constantly "")]
+        (is (some #(str/includes? % ":mode") (:problems (config/doctor (str dir)))))))))

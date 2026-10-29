@@ -187,12 +187,16 @@
                         (is (= :off (:gate result))))
                       (clajent.git/git (str dir) "switch" "-q" "main")
                       (let [[request result] (run dir {:provider :codex :branch "b3"})]
-                        (is (= {:sandbox "workspace-write" :approval-policy "never" :ignore-user-config true}
+                        (is (= {:sandbox "workspace-write" :approval-policy "never"}
                                (:provider-options request)))
+                        (is (= :hermetic (get-in request [:context :mode])))
                         (is (= :unsupported (:hooks result)))
                         (is (= :unsupported (:gate result)))))))))))
 
-(deftest work-issue-leaves-out-user-settings
+(defn- flag-value [argv flag]
+  (second (drop-while #(not= flag %) argv)))
+
+(deftest work-issue-turns-are-hermetic-unless-ambient
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
   (let [main (ns-resolve 'cj.recipes.work-issue '-main)
         run (fn [opts]
@@ -202,48 +206,72 @@
                                                              {:status :completed :text "done"})]
                              (main (merge {:issue 7} opts)))]
                 (clajent.git/git (System/getProperty "user.dir") "switch" "-q" "main")
-                [@seen result]))]
+                [@seen result]))
+        commit! (fn [dir path]
+                  (clajent.git/git (str dir) "add" path)
+                  (clajent.git/git (str dir) "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                                   "-c" "commit.gpgSign=false" "commit" "-q" "-m" path))]
     (with-directory
       (fn [dir]
         (in-repo dir
                  #(do
-                    (testing "by default Claude loads only project and local settings"
+                    (testing "by default the Claude turn is hermetic: no setting sources"
                       (let [[request result] (run {:provider :claude :branch "b1"})
                             argv (:argv (clajent.core/plan request))]
-                        (is (= ["project" "local"] (get-in request [:provider-options :setting-sources])))
-                        (is (= "project,local" (second (drop-while (fn [a] (not= "--setting-sources" a)) argv))))
+                        (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)))
+                        (is (not (contains? (:provider-options request) :setting-sources)))
+                        (is (= "" (flag-value argv "--setting-sources")))
+                        (is (some #{"--strict-mcp-config"} argv))
                         (is (false? (:user-settings result)))
-                        (is (= ["project" "local"] (:settings-sources result)))))
-                    (testing "--user-settings adds the user source"
-                      (let [[request result] (run {:provider :claude :branch "b2" :user-settings true})]
-                        (is (= ["user" "project" "local"] (get-in request [:provider-options :setting-sources])))
-                        (is (true? (:user-settings result)))
-                        (is (= ["user" "project" "local"] (:settings-sources result)))))
-                    (testing "Codex ignores the user config unless opted in"
-                      (let [[request result] (run {:provider :codex :branch "b3"})]
-                        (is (true? (get-in request [:provider-options :ignore-user-config])))
-                        (is (some #{"--ignore-user-config"} (:argv (clajent.core/plan request))))
-                        (is (false? (:user-settings result)))
-                        (is (not (contains? result :settings-sources))))
-                      (let [[request result] (run {:provider :codex :branch "b4" :user-settings true})]
-                        (is (not (contains? (:provider-options request) :ignore-user-config)))
+                        (is (not (contains? result :settings-sources)))))
+                    (testing "--user-settings keeps the user's settings within the hermetic turn"
+                      (let [[request result] (run {:provider :claude :branch "b2" :user-settings true})
+                            argv (:argv (clajent.core/plan request))]
+                        (is (= {:mode :hermetic :keep #{:user-settings} :env-passthrough config/cj-env} (:context request)))
+                        (is (= "user" (flag-value argv "--setting-sources")))
+                        (is (not (some #{"--strict-mcp-config"} argv)))
                         (is (true? (:user-settings result)))))
-                    (testing "a project's cj.edn cannot opt in"
-                      (write! dir ".cj/cj.edn" "{:recipes {work-issue {:user-settings true}}}")
-                      (clajent.git/git (str dir) "add" ".cj")
-                      (clajent.git/git (str dir) "-c" "user.email=t@example.invalid" "-c" "user.name=T"
-                                       "-c" "commit.gpgSign=false" "commit" "-q" "-m" "cfg")
-                      (let [[request result] (run {:provider :claude :branch "b5"})]
+                    (testing "the Codex turn gets a generated home with the user config only when opted in"
+                      (let [[request result] (run {:provider :codex :branch "b3"})
+                            plan (clajent.core/plan request)]
+                        (is (not (contains? (:provider-options request) :ignore-user-config)))
+                        (is (not (some #{"--ignore-user-config" "--ignore-rules"} (:argv plan)))
+                            "the home AGENTS.md and the project's rules still load")
+                        (is (= ["auth.json" "sessions" "rules"] (get-in plan [:codex-home :links])))
+                        (is (false? (:user-settings result))))
+                      (let [[request result] (run {:provider :codex :branch "b4" :user-settings true})]
+                        (is (= ["auth.json" "sessions" "rules" "config.toml"]
+                               (get-in (clajent.core/plan request) [:codex-home :links])))
+                        (is (true? (:user-settings result)))))
+                    (testing "--ambient runs as recipe turns did before :context"
+                      (let [[request result] (run {:provider :claude :branch "b5" :ambient true})]
+                        (is (= {:mode :ambient} (:context request)))
                         (is (= ["project" "local"] (get-in request [:provider-options :setting-sources])))
-                        (is (false? (:user-settings result)))))
-                    (testing ":recipes work-issue {:user-settings true} in the user's cj.edn opts in"
-                      (write! dir "no-user/cj.edn" "{:recipes {work-issue {:user-settings true}}}")
-                      (clajent.git/git (str dir) "add" "no-user")
-                      (clajent.git/git (str dir) "-c" "user.email=t@example.invalid" "-c" "user.name=T"
-                                       "-c" "commit.gpgSign=false" "commit" "-q" "-m" "user cfg")
-                      (let [[request result] (run {:provider :claude :branch "b6"})]
+                        (is (= ["project" "local"] (:settings-sources result))))
+                      (let [[request result] (run {:provider :claude :branch "b6" :ambient true :user-settings true})]
                         (is (= ["user" "project" "local"] (get-in request [:provider-options :setting-sources])))
-                        (is (true? (:user-settings result)))))))))))
+                        (is (= ["user" "project" "local"] (:settings-sources result))))
+                      (let [[request] (run {:provider :codex :branch "b7" :ambient true})]
+                        (is (true? (get-in request [:provider-options :ignore-user-config])))))
+                    (testing "a project's cj.edn can neither opt in to user settings nor make turns ambient"
+                      (write! dir ".cj/cj.edn" "{:recipes {work-issue {:user-settings true}} :context {:mode :ambient}}")
+                      (commit! dir ".cj")
+                      (let [[request result] (run {:provider :claude :branch "b8"})]
+                        (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)))
+                        (is (false? (:user-settings result)))))
+                    (testing "the user's cj.edn opts in to user settings, house rules and ambient turns"
+                      (write! dir "no-user/house.md" "Rules.\n")
+                      (write! dir "no-user/cj.edn" "{:recipes {work-issue {:user-settings true}} :context {:house-rules [\"house.md\"]}}")
+                      (commit! dir "no-user")
+                      (let [[request result] (run {:provider :claude :branch "b9"})]
+                        (is (= {:mode :hermetic :keep #{:user-settings} :env-passthrough config/cj-env
+                                :house-rules [(.getAbsolutePath (io/file dir "no-user" "house.md"))]}
+                               (:context request)))
+                        (is (true? (:user-settings result))))
+                      (write! dir "no-user/cj.edn" "{:context {:mode :ambient}}")
+                      (commit! dir "no-user")
+                      (let [[request] (run {:provider :claude :branch "b10"})]
+                        (is (= {:mode :ambient} (:context request)))))))))))
 
 (deftest review-pr-attaches-the-read-only-guard
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
@@ -258,27 +286,28 @@
                                  clajent.core/run! (fn [request & _] (reset! seen request) {:status :completed :data {}})]
                      (main {:pr 1 :provider provider}))
             options (:provider-options @seen)]
+        (is (= :hermetic (get-in @seen [:context :mode])))
         (if (= :claude provider)
           (do (is (= :attached (:hooks result)))
-              (is (= ["project" "local"] (:setting-sources options)))
-              (is (= ["project" "local"] (:settings-sources result)))
+              (is (not (contains? options :setting-sources)))
+              (is (not (contains? result :settings-sources)))
               (is (= {:count 0 :last nil} (:denied result)))
               (is (= ["Read" "Grep" "Glob"] (:tools options)))
               (is (str/includes? (get-in options [:settings "hooks" "PreToolUse" 0 "hooks" 0 "command"])
                                  "hook --turn deny-writes")))
           (do (is (= :unsupported (:hooks result)))
-              (is (= {:sandbox "read-only" :approval-policy "never" :ignore-user-config true} options))))
+              (is (= {:sandbox "read-only" :approval-policy "never"} options))))
         (is (false? (:user-settings result)))
-        (testing "instructions: this checkout's AGENTS.md for Claude, none for Codex"
-          (if (= :claude provider)
-            (do (is (= [(.getAbsolutePath (io/file (System/getProperty "user.dir") "AGENTS.md"))] (:instructions result)))
-                (is (= (first (:instructions result)) (:append-system-prompt-file options))))
-            (do (is (= [] (:instructions result)))
-                (is (not (contains? options :append-system-prompt-file))))))))
-    (testing "--user-settings loads the user's setup"
-      (doseq [[provider expected] [[:claude ["user" "project" "local"]] [:codex nil]]]
+        (testing "instructions: this checkout's AGENTS.md for either provider, through :context"
+          (let [agents (.getAbsolutePath (io/file (System/getProperty "user.dir") "AGENTS.md"))]
+            (is (some #{agents} (:instructions result)))
+            (is (= (:instructions result) (get-in @seen [:context :instructions])))
+            (is (not (contains? options :append-system-prompt-file)))))))
+    (testing "--user-settings keeps the user's setup within the hermetic turn"
+      (doseq [provider [:claude :codex]]
         (let [seen (atom nil)
               result (with-redefs [config/tier (fn [tier opts] {:provider (:provider opts) :tier tier})
+                                   config/user-file (constantly (io/file "/nonexistent/cj.edn"))
                                    config/load-config (constantly {})
                                    clajent.gh/pr-view (fn [_ _] {"title" "T" "headRefName" "h" "baseRefName" "main" "body" ""})
                                    clajent.gh/run (fn [_ _] {:out "diff --git a/x b/x\n+y\n"})
@@ -286,7 +315,8 @@
                                    clajent.core/run! (fn [request & _] (reset! seen request) {:status :completed :data {}})]
                        (main {:pr 1 :provider provider :user-settings true}))
               options (:provider-options @seen)]
-          (is (= expected (:setting-sources options)) provider)
+          (is (= #{:user-settings} (get-in @seen [:context :keep])) provider)
+          (is (not (contains? options :setting-sources)) provider)
           (is (not (contains? options :ignore-user-config)) provider)
           (is (true? (:user-settings result)) provider))))))
 

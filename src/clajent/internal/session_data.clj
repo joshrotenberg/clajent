@@ -79,7 +79,8 @@
           [:connection-id true (scalar id/uuid-string?)] [:status true (enum :created)]]))
 (def opening
   (shape [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
-          [:connection true connection] [:initialization false (enum :completed)] [:thread false thread]]))
+          [:connection true connection] [:initialization false (enum :completed)] [:thread false thread]
+          [:context false (scalar plain-map?)]]))
 (def observed
   (tagged
    {:unknown (shape [[:status true (enum :unknown)]])
@@ -94,8 +95,18 @@
           [:connection true connection]
           [:identity true (shape [[:requested-id true (nullable (scalar id/uuid-string?))]
                                   [:observed true observed]])]]))
+(defn path-text? [x]
+  (and (string? x) (<= (count x) 4096) (not (str/blank? x)) (not (str/includes? x "\u0000"))))
+(def codex-home
+  "What closing did with a hermetic session's generated Codex home: :kept and
+  :pending name the directory that still exists."
+  (tagged {:removed (shape [[:status true (enum :removed)]])
+           :restored (shape [[:status true (enum :restored)]])
+           :kept (shape [[:status true (enum :kept)] [:path true (scalar path-text?)]])
+           :pending (shape [[:status true (enum :pending)] [:path true (scalar path-text?)]])}))
 (def cleanup
-  (let [settled (shape [[:status true (enum :closed :incomplete :timeout)] [:connection true connection]])
+  (let [settled (shape [[:status true (enum :closed :incomplete :timeout)] [:connection true connection]
+                        [:codex-home false codex-home]])
         absent (shape [[:status true (enum :not-started :unavailable)]])]
     (tagged {:closed settled :incomplete settled :timeout settled
              :failed (shape [[:status true (enum :failed)] [:error true error]])

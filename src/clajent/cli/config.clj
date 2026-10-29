@@ -10,6 +10,7 @@
   (tier name) or (tier name overrides) and merge the result into an agent/run!
   request."
   (:require [clajent.cli.skills :as skills]
+            [clajent.internal.hermetic :as hermetic]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -337,6 +338,162 @@
   [files]
   (if-let [f (first files)] {:append-system-prompt-file f} {}))
 
+(def default-context
+  "The :context settings recipe turns get when the user's cj.edn sets none."
+  {:mode :hermetic :project-instructions true})
+
+(def context-setting-keys #{:mode :house-rules :project-instructions :env-passthrough :keep})
+
+(defn- config-path
+  "path with a leading ~/ expanded; a relative path is under the user config dir."
+  [path]
+  (let [home (System/getProperty "user.home")]
+    (cond (= "~" path) home
+          (str/starts-with? path "~/") (str home (subs path 1))
+          (.isAbsolute (io/file path)) path
+          :else (.getAbsolutePath (io/file (skills/config-dir) path)))))
+
+(defn context-settings
+  "The :context settings in config (the user's own cj.edn) over
+  default-context. Throws :invalid-config when they are malformed."
+  [config]
+  (let [v (get config :context {})
+        bad! #(throw (ex-info (str ":context " %) {:kind :invalid-config :key :context}))]
+    (when-not (map? v) (bad! "must be a map"))
+    (when-let [unknown (seq (remove context-setting-keys (keys v)))]
+      (bad! (str "has unknown keys " (str/join ", " (sort unknown)) "; it takes "
+                 (str/join ", " (sort context-setting-keys)))))
+    (let [{:keys [mode house-rules project-instructions env-passthrough keep] :as s} (merge default-context v)]
+      (when-not (#{:hermetic :ambient} mode) (bad! ":mode must be :hermetic or :ambient"))
+      (when-not (or (nil? house-rules)
+                    (and (vector? house-rules) (every? #(and (string? %) (not (str/blank? %))) house-rules)))
+        (bad! ":house-rules must be a vector of file paths"))
+      (when-not (boolean? project-instructions) (bad! ":project-instructions must be true or false"))
+      (when-not (or (nil? env-passthrough) (and (vector? env-passthrough) (every? string? env-passthrough)))
+        (bad! ":env-passthrough must be a vector of environment variable names"))
+      (when-not (or (nil? keep) (and (coll? keep) (not (map? keep)) (every? #{:cwd :git-status} keep)))
+        (bad! ":keep must be a set of :cwd and :git-status"))
+      s)))
+
+(defn- real-dir?
+  "Whether f is a directory and not a link to one."
+  [^java.io.File f]
+  (java.nio.file.Files/isDirectory (.toPath f) (into-array java.nio.file.LinkOption
+                                                           [java.nio.file.LinkOption/NOFOLLOW_LINKS])))
+
+(defn- rules-files
+  "The Markdown files under dir/.claude/rules, which Claude loads as project
+  instructions, sorted by path, when its real path is inside one of roots
+  (canonical directories). Links to directories are not followed: a checked-out
+  branch could point one at / or back into the repository."
+  [dir roots]
+  (let [rules (io/file dir ".claude" "rules")
+        walk (fn walk [^java.io.File d]
+               (mapcat #(if (real-dir? %) (walk %) [%]) (.listFiles d)))]
+    (when (and (real-dir? rules) (hermetic/within? roots (.getCanonicalPath rules)))
+      (sort-by str (filter #(and (.isFile ^java.io.File %) (str/ends-with? (.getName ^java.io.File %) ".md"))
+                           (walk rules))))))
+
+(defn- imports-only?
+  "Whether f holds nothing but @path imports outside code, each of a file whose
+  canonical path is in canonical, such as a CLAUDE.md that is only @AGENTS.md.
+  A file larger than hermetic/max-text-bytes is not read, and is given."
+  [^java.io.File f canonical]
+  (let [text (or (hermetic/bounded-text f hermetic/max-text-bytes) "")
+        paths (hermetic/import-paths text)]
+    (and (seq paths)
+         (str/blank? (str/replace (without-fences text) #"(?:^|\s)@\S+" ""))
+         (every? #(contains? canonical (.getCanonicalPath (hermetic/import-file (.getParentFile f) %
+                                                                                (System/getProperty "user.home"))))
+                 paths))))
+
+(defn- instruction-dirs
+  "The directories from root down to cwd, in order, each of which Claude and
+  Codex read instruction files from; [root cwd] when cwd is not under root."
+  [^java.io.File root ^java.io.File cwd]
+  (let [rel (try (.relativize (.toPath (.getCanonicalFile root)) (.toPath (.getCanonicalFile cwd)))
+                 (catch Exception _ nil))
+        steps (when rel (vec (remove str/blank? (map str (iterator-seq (.iterator ^java.nio.file.Path rel))))))]
+    (if (or (nil? rel) (some #{".."} steps))
+      (distinct [root cwd])
+      (distinct (concat (reductions io/file root (butlast steps)) [cwd])))))
+
+(defn project-instruction-files
+  "The project's instruction files a hermetic turn in cwd is given in place of
+  the CLI's own discovery, as absolute paths: AGENTS.md, CLAUDE.md,
+  .claude/CLAUDE.md and the .claude/rules Markdown files at the repository
+  root, then in each directory down to cwd, each file once. A file whose real
+  path is outside the repository (a link to a file elsewhere) is left out, since
+  a checked-out branch chooses these files, and so is a file that only imports
+  files already given (a CLAUDE.md holding @AGENTS.md). Links to directories
+  under .claude/rules are not followed."
+  [cwd]
+  (let [cwd (io/file cwd)
+        root (repo-root cwd)
+        inside #{(.getCanonicalPath root)}]
+    (->> (for [d (instruction-dirs root cwd)
+               f (concat (map #(io/file d %) ["AGENTS.md" "CLAUDE.md" ".claude/CLAUDE.md"]) (rules-files d inside))]
+           f)
+         (filter #(and (.isFile ^java.io.File %) (hermetic/within? inside (.getCanonicalPath ^java.io.File %))))
+         (reduce (fn [acc ^java.io.File f]
+                   (let [c (.getCanonicalPath f)
+                         given (set (map first acc))]
+                     (if (or (given c) (imports-only? f given)) acc (conj acc [c (.getAbsolutePath f)]))))
+                 [])
+         (mapv second))))
+
+(def cj-env
+  "Variables cj itself reads. Hermetic recipe turns pass them, so a cj command
+  the turn runs (cj run check, the Stop gate's cj hook --turn) finds the same
+  config, data, source root and binary as the run that started it."
+  ["XDG_CONFIG_HOME" "XDG_DATA_HOME" "CJ_HOME" "CJ_BIN"])
+
+(defn turn-context
+  "The clajent :context for a recipe turn in cwd (see
+  docs/CONTEXT-HERMETICITY.md). :ambient (--ambient) or :mode :ambient in the
+  user's cj.edn gives {:mode :ambient}. Otherwise the turn is hermetic, with
+  the :house-rules files, the project-instruction-files when
+  :project-instructions is true, :env-passthrough followed by cj-env, and
+  :keep, plus :user-settings when user-settings is true. Only the user's own
+  cj.edn sets :context: config can come from a checked-out branch, and it must
+  not widen what an unattended turn loads."
+  ([cwd opts] (turn-context (read-file (user-file)) cwd opts))
+  ([config cwd {:keys [ambient user-settings]}]
+   (let [{:keys [mode house-rules project-instructions env-passthrough keep]} (context-settings config)]
+     (if (or ambient (= :ambient mode))
+       {:mode :ambient}
+       (let [instructions (when project-instructions (project-instruction-files cwd))
+             kept (cond-> (set keep) user-settings (conj :user-settings))]
+         (cond-> {:mode :hermetic
+                  :env-passthrough (vec (distinct (concat env-passthrough cj-env)))}
+           (seq house-rules) (assoc :house-rules (mapv config-path house-rules))
+           (seq instructions) (assoc :instructions instructions)
+           (seq kept) (assoc :keep kept)))))))
+
+(defn context-problems
+  "Messages for a :context in config (the user's cj.edn) that recipe turns
+  cannot use: malformed settings, or house rules that are not files."
+  [config]
+  (try
+    (vec (for [p (:house-rules (context-settings config))
+               :when (not (.isFile (io/file (config-path p))))]
+           (str ":context :house-rules names " p ", which is not a file; hermetic recipe turns fail until it exists")))
+    (catch clojure.lang.ExceptionInfo e [(ex-message e)])))
+
+(defn isolation
+  "How a recipe turn in cwd is kept from the machine's ambient context, for a
+  resolved turn-context: {:provider-options :instructions}. A hermetic turn gets
+  no provider options here (the :context seals it) and reports the context's
+  instruction files. An ambient one gets settings-options and
+  instruction-options for instruction-files, as recipe turns had before
+  :context."
+  [provider cwd context user-settings?]
+  (if (= :hermetic (:mode context))
+    {:provider-options {} :instructions (vec (:instructions context))}
+    (let [files (instruction-files provider cwd)]
+      {:provider-options (merge (settings-options provider user-settings?) (instruction-options files))
+       :instructions files})))
+
 (defn report
   "cj config output: the merged config, with :origin per leaf path when origin?."
   [cwd origin?]
@@ -475,7 +632,24 @@
   (when (seq sources)
     (str ";; " (name provider) ": " (str/join ", " sources) " from " path "\n         ")))
 
-(defn- init-text [detected found]
+(defn- home-relative
+  "path with the user's home directory written as ~."
+  [path]
+  (let [home (System/getProperty "user.home")]
+    (if (str/starts-with? path (str home "/")) (str "~" (subs path (count home))) path)))
+
+(defn- context-text
+  "The :context entry of a new user config: hermetic with house-rules (an
+  absolute path, written home-relative) when given, else a commented example."
+  [house-rules]
+  (str " ;; Recipe turns are hermetic: no ambient instructions, memory, settings or\n"
+       " ;; environment. :house-rules are given to every turn; :mode :ambient turns it off.\n"
+       (if house-rules
+         (str " :context {:mode :hermetic :house-rules [" (pr-str (home-relative house-rules)) "] :project-instructions true}")
+         " ;; :context {:mode :hermetic :house-rules [\"~/.config/cj/house-rules.md\"] :project-instructions true}\n")
+       "}\n"))
+
+(defn- init-text [detected found house-rules]
   (let [p (or (first detected) :auto)
         notes (mapcat :notes (vals found))]
     (str ";; cj user config. Merged over the built-in cj.edn; a project's .cj/cj.edn wins over this.\n"
@@ -494,31 +668,48 @@
          (str/join (for [q (rest detected)]
                      (str "         " (source-comment q (found q))
                           ";; " q " " (edn-text (seeded-tier q (found q))) "\n")))
-         "         }}\n")))
+         "         }\n"
+         (context-text house-rules))))
+
+(defn claude-md-file "~/.claude/CLAUDE.md." []
+  (io/file (System/getProperty "user.home") ".claude" "CLAUDE.md"))
 
 (defn init!
   "Write the user cj.edn when it does not exist, with a :default tier for the first
   provider on path seeded from that provider's own config, and a commented tier for
-  each other provider on path. Provider configs are only read. Options: :file
-  (default the user file), :path (PATH string), :codex-config and
-  :claude-settings (default codex-config-file and claude-settings-file),
-  :dry-run?. Throws :config-exists rather than overwrite."
-  [{:keys [file path dry-run? codex-config claude-settings] :or {path (path-env)}}]
+  each other provider on path. Provider configs are only read.
+
+  It also names house rules for hermetic recipe turns (see turn-context) under
+  :context: house-rules.md beside the config when that exists, else the user's
+  CLAUDE.md when that exists, home-relative. Nothing is copied, so later edits
+  to the file reach every turn and its @path imports resolve beside it.
+  :no-house-rules? names neither.
+
+  Options: :file (default the user file), :path (PATH string), :codex-config,
+  :claude-settings and :claude-md (default codex-config-file,
+  claude-settings-file and claude-md-file), :no-house-rules?, :dry-run?. Throws
+  :config-exists rather than overwrite."
+  [{:keys [file path dry-run? codex-config claude-settings claude-md no-house-rules?] :or {path (path-env)}}]
   (let [file (io/file (or file (user-file)))
         detected (detect path)
         readers {:codex #(codex-values (or codex-config (codex-config-file)))
                  :claude #(claude-values (or claude-settings (claude-settings-file)))}
         found (into {} (for [p detected] [p ((readers p))]))
-        text (init-text detected found)]
+        house-file (io/file (.getParentFile (.getAbsoluteFile file)) "house-rules.md")
+        source (io/file (or claude-md (claude-md-file)))
+        house-rules (when-not no-house-rules?
+                      (some #(when (.isFile ^java.io.File %) (.getAbsolutePath ^java.io.File %)) [house-file source]))
+        text (init-text detected found house-rules)]
     (when (.exists file)
       (throw (ex-info (str file " exists; edit it instead") {:kind :config-exists :path (str file)})))
     (when-not dry-run?
       (io/make-parents file)
       (spit file text))
-    {:path (str file) :detected detected :written? (not dry-run?) :dry-run? (boolean dry-run?)
-     :found (update-vals found #(select-keys % [:path :values]))
-     :notes (vec (mapcat :notes (vals found)))
-     :text text}))
+    (cond-> {:path (str file) :detected detected :written? (not dry-run?) :dry-run? (boolean dry-run?)
+             :found (update-vals found #(select-keys % [:path :values]))
+             :notes (vec (mapcat :notes (vals found)))
+             :text text}
+      house-rules (assoc :house-rules {:path house-rules}))))
 
 (defn codex-model-notes
   "Notes for tiers that resolve to Codex with no :model while the Codex config sets
@@ -543,7 +734,9 @@
                      (catch clojure.lang.ExceptionInfo e
                        (select-keys (assoc (ex-data e) :message (ex-message e)) [:kind :message :path :hint])))
         notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))
-        problems (when (map? config) (fallback-problems config))]
+        problems (when (map? config)
+                   (into (fallback-problems config)
+                         (context-problems (try (read-file (user-file)) (catch clojure.lang.ExceptionInfo _ {})))))]
     (cond-> {:layers (into (sorted-map) (for [[layer f] files] [layer {:path (some-> f str) :exists? (exists? f)}]))
              :default-provider default}
       (seq notes) (assoc :notes notes)

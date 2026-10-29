@@ -36,6 +36,17 @@
    [data/cleanup {:status :unavailable} true]
    [data/cleanup {:status :failed :error {:kind :transport :reason :cleanup}} true]
    [data/cleanup {:status :failed :error {:kind :rpc :reason :initialize-error :transport :codex-app-server :rpc-code -32600}} true]
+   [data/cleanup {:status :closed :connection (assoc conn :phase :closed :closed? true :alive? false :exit-code 0)
+                  :codex-home {:status :removed}} true]
+   [data/cleanup {:status :closed :connection (assoc conn :phase :closed :closed? true :alive? false :exit-code 0)
+                  :codex-home {:status :kept :path "/tmp/clajent-codex-home-1"}} true]
+   [data/cleanup {:status :incomplete :connection (assoc conn :phase :closed :closed? true)
+                  :codex-home {:status :pending :path "/tmp/clajent-codex-home-1"}} true]
+   [data/cleanup {:status :closed :connection (assoc conn :phase :closed :closed? true :alive? false :exit-code 0)
+                  :codex-home {:status :kept}} false]
+   [data/cleanup {:status :closed :connection (assoc conn :phase :closed :closed? true :alive? false :exit-code 0)
+                  :codex-home {:status :removed :path "/tmp/x"}} false]
+   [data/cleanup {:status :not-started :codex-home {:status :removed}} false]
    [data/cleanup {:status :closed} false]
    [data/cleanup {:status :not-started :connection conn} false]
    [data/cleanup {:status :failed :error {:kind :transport :reason :cleanup :message "private"}} false]

@@ -111,9 +111,9 @@
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
   (let [turn-options turn/turn-options
         env {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"}]
-    (is (= {"env" env} (:settings (turn-options :claude {:effort "high"} false))))
-    (is (= "high" (:effort (turn-options :claude {:effort "high"} false))))
-    (is (not (contains? (turn-options :codex {} false) :settings)))))
+    (is (= {"env" env} (:settings (turn-options :claude {:effort "high"} {}))))
+    (is (= "high" (:effort (turn-options :claude {:effort "high"} {}))))
+    (is (not (contains? (turn-options :codex {} {}) :settings)))))
 
 (deftest work-issue-main-reads-comments
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
@@ -131,27 +131,39 @@
         (g "commit" "-q" "-m" "init")
         (try
           (System/setProperty "user.dir" dir)
-          (let [result (with-redefs [clajent.gh/issue-view
-                                     (fn [n opts]
-                                       (swap! seen assoc :fields (:fields opts))
-                                       {"number" n "title" "Fix it" "body" "Body."
-                                        "comments" [{"author" {"login" "ann"} "createdAt" "2026-01-01T00:00:00Z"
-                                                     "body" "Only the CLI part."}]})
-                                     clajent.core/run!
-                                     (fn [request & _] (swap! seen assoc :prompt (:prompt request)
-                                                          :provider-options (:provider-options request))
-                                       {:status :completed :text "done"})]
-                         (main {:issue 7 :provider :claude}))]
+          (let [work! (fn [opts]
+                        (with-redefs [config/user-file (constantly (io/file dir "no-user" "cj.edn"))
+                                      clajent.gh/issue-view
+                                      (fn [n opts]
+                                        (swap! seen assoc :fields (:fields opts))
+                                        {"number" n "title" "Fix it" "body" "Body."
+                                         "comments" [{"author" {"login" "ann"} "createdAt" "2026-01-01T00:00:00Z"
+                                                      "body" "Only the CLI part."}]})
+                                      clajent.core/run!
+                                      (fn [request & _] (swap! seen assoc :prompt (:prompt request)
+                                                           :context (:context request)
+                                                           :provider-options (:provider-options request))
+                                        {:status :completed :text "done"})]
+                          (main (merge {:issue 7 :provider :claude} opts))))
+                result (work! {})]
             (is (some #{"comments"} (:fields @seen)))
             (is (str/includes? (:prompt @seen) "Run the checks in the foreground"))
             (is (= "1" (get-in @seen [:provider-options :settings "env" "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"])))
             (is (str/includes? (:prompt @seen) "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part."))
             (is (= {:count 1 :truncated? false} (:comments result)))
-            (testing "an AGENTS.md that no CLAUDE.md imports is appended for Claude"
+            (testing "the hermetic turn is given the checkout's AGENTS.md through :context"
               (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))]
-                (is (= agents (get-in @seen [:provider-options :append-system-prompt-file])))
+                (is (= {:mode :hermetic :instructions [agents] :env-passthrough config/cj-env} (:context @seen)))
+                (is (not (contains? (:provider-options @seen) :append-system-prompt-file)))
                 (is (= [agents] (:instructions result)))))
-            (is (= "issue-7-fix-it" (:branch result))))
+            (is (= "issue-7-fix-it" (:branch result)))
+            (testing "--ambient appends an AGENTS.md that no CLAUDE.md imports for Claude"
+              (g "switch" "-q" "main")
+              (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))
+                    result (work! {:ambient true :branch "b2"})]
+                (is (= {:mode :ambient} (:context @seen)))
+                (is (= agents (get-in @seen [:provider-options :append-system-prompt-file])))
+                (is (= [agents] (:instructions result))))))
           (finally (System/setProperty "user.dir" user-dir)))))))
 
 (deftest work-issues-runs-concurrently-in-worktrees
