@@ -10,6 +10,7 @@
             [clajent.git]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -160,6 +161,21 @@
     (is (= ["cj" "examples" "run"] (mapv :name found-skills)))
     (is (= ["address-review" "review-pr" "work-issue" "work-issues"] (mapv :name found-recipes)))
     (is (every? :description (concat found-skills found-recipes)))))
+
+(deftest cj-skills-document-the-sandbox-workaround
+  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "README.md"]]
+    (let [text (slurp path)]
+      (is (str/includes? text "bb -Djava.io.tmpdir=\"$TMPDIR\" ~/.local/bin/cj doctor") path)
+      (is (str/includes? text "ln -s \"$PWD/bin/cj\" ~/.local/bin/cj") path)))
+  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md"]]
+    (is (str/includes? (slurp path) "## Sandboxed shells") path)))
+
+(deftest checkout-launcher-writes-no-temp-file
+  ;; bin/cj works in sandboxes because bb reads bb.edn directly and has no
+  ;; :deps to resolve into a temp file.
+  (is (str/includes? (slurp "bin/cj") "exec bb --config \"$root/bb.edn\" -m clajent.cli"))
+  (is (not (str/includes? (slurp "bin/cj") "$(readlink -f")))
+  (is (not (contains? (edn/read-string (slurp "bb.edn")) :deps))))
 
 (deftest evaluates-forms-with-aliases
   (is (= 3 (cli/eval-forms "/tmp" "(def x 1) (+ x 2)")))

@@ -1,6 +1,7 @@
 (ns clajent.git
-  "Git as plain data, extracted from Babagent. Every invocation has an explicit
-  cwd. NUL-delimited machine output preserves unusual path names."
+  "Git as plain data, extracted from Babagent. Every function that runs Git takes
+  a required cwd first: an absolute existing directory. NUL-delimited machine output
+  preserves unusual path names."
   (:refer-clojure :exclude [log])
   (:require [clajent.internal.tools :as tools]
             [clojure.string :as str]))
