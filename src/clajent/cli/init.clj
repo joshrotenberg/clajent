@@ -169,19 +169,52 @@
                                      (ex-data e) (assoc :data (ex-data e)))))]))
                  :next "Reload plugins or start a new host session."))))))
 
+(def sign-in-commands
+  "Each provider CLI's own login status command and the command that signs in.
+  Both status commands exit 0 only when signed in."
+  {"claude" {:status ["auth" "status"] :login "claude auth login"}
+   "codex" {:status ["login" "status"] :login "codex login"}})
+
+(defn signed-in?
+  "Whether the provider CLI at binary reports a sign-in: its login status command
+  exits 0. Starts no model work."
+  [binary status-args cwd]
+  (try (zero? (:exit (tools/run binary status-args {:cwd cwd :ok-exits (set (range 256))})))
+       (catch Exception _ false)))
+
+(defn- auth-report
+  "cj doctor's :auth for providers on PATH, and a warning for each not signed in."
+  [tools cwd]
+  (let [auth (into (sorted-map)
+                   (for [[provider {:keys [status login]}] sign-in-commands
+                         :let [binary (get tools provider)]
+                         :when binary]
+                     [provider {:signed-in? (signed-in? binary status cwd)
+                                :command (str/join " " (cons provider status))
+                                :login login}]))]
+    {:auth auth
+     :warnings (vec (for [[provider {:keys [signed-in? login]}] auth
+                          :when (not signed-in?)]
+                      {:kind :provider-not-signed-in :provider provider :hint login}))}))
+
 (defn doctor
-  "Report prerequisites, installation state, config layers, source roots and
-  their warnings as EDN."
+  "Report prerequisites, provider sign-in, installation state, config layers,
+  source roots and their warnings as EDN."
   [cwd]
-  (let [dir (data-dir)]
+  (let [dir (data-dir)
+        tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
+        auth (auth-report tools cwd)
+        src (src/report cwd)]
     (merge
      {:bb-version (System/getProperty "babashka.version")
       :source-root (some-> (skills/source-root) str)
-      :tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
+      :tools tools
+      :auth (:auth auth)
       :plugin {:dir (str dir) :copied? (.isFile (io/file dir marker))
                :hint "cj init registers it; claude plugin list and codex plugin list show host state"
                :hooks "The plugin runs cj hook at SessionStart, SubagentStart and Stop. Codex runs plugin hooks only after you approve them in /hooks."}
       :skills (mapv :name (skills/discover cwd :skills))
       :recipes (mapv :name (skills/discover cwd :recipes))
       :config (config/doctor cwd)}
-     (src/report cwd))))
+     src
+     {:warnings (into (:warnings src) (:warnings auth))})))

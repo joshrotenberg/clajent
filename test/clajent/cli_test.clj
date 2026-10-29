@@ -325,9 +325,10 @@
         (is (= "keep" (slurp (io/file dir "plain-file"))))))))
 
 (deftest doctor-reports-state
-  (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))]
+  (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                             init/signed-in? (constantly true)]
                  (init/doctor (System/getProperty "user.dir")))]
-    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :src :warnings} (set (keys report))))
+    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :src :warnings :auth} (set (keys report))))
     (is (= #{:built-in :user :project} (set (keys (get-in report [:config :layers])))))
     (is (get-in report [:config :layers :built-in :exists?]))
     (is (contains? (:config report) :default-provider))
@@ -335,6 +336,41 @@
     (is (every? #(contains? % :exists?) (vals (:src report))))
     (is (some #{"review-pr"} (:recipes report)))
     (is (some #{"run"} (:skills report)))))
+
+(deftest doctor-reports-provider-sign-in
+  (with-directory
+    (fn [dir]
+      (let [calls (atom [])
+            doctor (fn [tools signed-in]
+                     (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                                   init/which (fn [t] (get tools t))
+                                   init/signed-in? (fn [binary args _]
+                                                     (swap! calls conj (into [binary] args))
+                                                     (contains? signed-in binary))]
+                       (init/doctor dir)))
+            report (doctor {"claude" "/bin/claude" "codex" "/bin/codex"} #{"/bin/codex"})]
+        (is (= #{["/bin/claude" "auth" "status"] ["/bin/codex" "login" "status"]} (set @calls))
+            "each CLI's own login status command runs from the binary on PATH")
+        (is (= {"claude" {:signed-in? false :command "claude auth status" :login "claude auth login"}
+                "codex" {:signed-in? true :command "codex login status" :login "codex login"}}
+               (:auth report)))
+        (is (= [{:kind :provider-not-signed-in :provider "claude" :hint "claude auth login"}]
+               (filterv #(= :provider-not-signed-in (:kind %)) (:warnings report))))
+        (reset! calls [])
+        (let [report (doctor {"codex" "/bin/codex"} #{"/bin/codex"})]
+          (is (= ["codex"] (keys (:auth report))) "a provider not on PATH is not checked")
+          (is (= [["/bin/codex" "login" "status"]] @calls))
+          (is (not-any? #(= :provider-not-signed-in (:kind %)) (:warnings report))))))))
+
+(deftest signed-in-follows-the-status-exit
+  (with-directory
+    (fn [dir]
+      (write! dir "status" "#!/bin/sh\nexit \"$1\"\n")
+      (.setExecutable (io/file dir "status") true)
+      (let [bin (str dir "/status")]
+        (is (true? (init/signed-in? bin ["0"] dir)))
+        (is (false? (init/signed-in? bin ["1"] dir)))
+        (is (false? (init/signed-in? (str dir "/absent") ["0"] dir)) "a binary that cannot start is not signed in")))))
 
 (deftest built-in-recipe-helpers
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
