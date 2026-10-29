@@ -63,6 +63,7 @@ have to run outside it.
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up, with the `project.*` code it needs renamed to `user.*`; never deletes the source |
 | `cj copy NAME [--to project\|user] [--as NEW] [--dry-run]` | Copy a built-in or user recipe into `.cj/recipes/` (or `~/.config/cj/recipes/`) to edit, renaming its ns; never overwrites |
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased and `cwd` bound to the directory `cj` was run from |
+| `cj recall list\|show\|transcript\|search\|current` | Past Claude and Codex sessions for this project (`--all` for every project) as EDN, with `:complete?` and `:diagnostic-counts` |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config; never overwrites |
 | `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, and the source roots |
