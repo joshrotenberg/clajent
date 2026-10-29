@@ -308,6 +308,33 @@
           (is (= ["--resume" "synthetic-session"]
                  (take 2 (drop-while #(not= "--resume" %) (get (seen cwd) "argv"))))))))))
 
+(deftest a-resumed-agent-step-keeps-its-context
+  (fixture/with-fixture [cwd {"text" "finished"}]
+    (with-directory
+      (fn [root]
+        (let [rules (str (io/file root "house.md"))
+              session {:provider :claude :id "synthetic-session"}
+              _ (spit rules "House secret.\n")
+              _ (write-journal! root "job" (concat (dead-attempt 1 [:implement])
+                                                   [{:type :step/session :path [:implement] :session session}]))
+              result (durable/run! {:name "job" :id "job" :root root :on-interrupt :resume-session}
+                                   #(task/agent! % {:key :implement}
+                                                 {:provider :claude :cwd cwd :prompt "Implement the plan"
+                                                  :context {:mode :hermetic :house-rules [rules]}}
+                                                 {:binary fixture/fixture-binary}))
+              argv (get (seen cwd) "argv")
+              journal (slurp (io/file root "job" "journal.edn"))]
+          (is (= :completed (:status result)))
+          (is (= durable/resume-note (get (seen cwd) "stdin")))
+          (is (= ["--resume" "synthetic-session"] (take 2 (drop-while #(not= "--resume" %) argv))))
+          (is (= "" (second (drop-while #(not= "--setting-sources" %) argv))) "the resumed turn is still sealed")
+          (is (some #{"--append-system-prompt-file"} argv))
+          (is (= [{:path rules :bytes 14}] (get-in result [:value :context :house-rules])))
+          (is (clojure.string/includes? journal (pr-str rules)) "the journal records the context report")
+          (is (not (clojure.string/includes? journal "House secret.")) "but not the files' contents")
+          (is (not (clojure.string/includes? journal (pr-str (System/getenv "PATH"))))
+              "and variable names, never their values"))))))
+
 ;; Crash simulation: a separate host process runs the workflow and is killed
 ;; while an agent step is in flight.
 

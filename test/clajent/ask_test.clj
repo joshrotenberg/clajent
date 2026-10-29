@@ -75,7 +75,8 @@
             (is (= "dontAsk" (:permission-mode options)))
             (is (not (contains? options :allowed-tools)))
             (is (str/includes? (pr-str (:settings options)) "deny-writes"))
-            (is (= ["project" "local"] (:setting-sources options)))
+            (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)) "no instruction files in dir")
+            (is (not (contains? options :setting-sources)))
             (is (= (var-of 'schema) (:output-schema request)))
             (is (str/ends-with? (:prompt request) "Question: where is x"))
             (is (= :attached (:hooks result)))
@@ -87,10 +88,16 @@
                 options (:provider-options (first @requests))]
             (is (= "read-only" (:sandbox options)))
             (is (= "never" (:approval-policy options)))
-            (is (true? (:ignore-user-config options)))
+            (is (not (contains? options :ignore-user-config)))
             (is (true? (:skip-git-repo-check options)))
             (is (empty? (select-keys options [:tools :permission-mode :max-turns])))
             (is (= :unsupported (:hooks result)))))
+        (testing "--ambient keeps the user's settings out the way recipe turns did before :context"
+          (run {:provider :claude :ambient true})
+          (is (= {:mode :ambient} (:context (first @requests))))
+          (is (= ["project" "local"] (:setting-sources (:provider-options (first @requests)))))
+          (run {:provider :codex :ambient true})
+          (is (true? (:ignore-user-config (:provider-options (first @requests))))))
         (testing "--dir is resolved against the current directory, relative or absolute"
           (run {:provider :claude :dir "sub"})
           (is (= (.getCanonicalPath sub) (:cwd (first @requests))))

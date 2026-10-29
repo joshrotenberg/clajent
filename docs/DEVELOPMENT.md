@@ -45,7 +45,11 @@ it to both suites and reports it under `:pod`. Without one the tests are skipped
 and `:skipped` lists `:recall-index-pod`; `cj run check --require-pod` fails
 instead, and is the form [AGENTS.md](../AGENTS.md) asks for before pushing. A
 `CLAJENT_POD_SQLITE` that is not an absolute path or a name on PATH of an
-executable fails the check with or without the flag.
+executable fails the check with or without the flag. cj recipe turns are
+hermetic and do not pass `CLAJENT_POD_SQLITE` on; when pod-sqlite is not on
+PATH, add it to `:context :env-passthrough` in your `~/.config/cj/cj.edn` so a
+`work-issue` turn's `cj run check --require-pod` finds it (see
+[CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md#cj)).
 `cj run live` lists the opt-in live test groups and `cj run live --group NAME`
 runs one.
 
@@ -80,9 +84,11 @@ and its usage in the ns docstring rather than parsing arguments by hand;
 and `plan-issue` and `plan-issues` have `plan_issue_test.clj` and
 `plan_issues_test.clj`) check a built-in recipe's arguments and helpers
 without running a provider. The other `cli_*_test.clj` files are grouped by
-area (dispatch, eval, init, config, source roots, promote, the project's own
-`.cj` recipes), and `test/clajent/cli_support.clj` holds the helpers
-they share. Code more than one recipe needs goes in a library namespace, such as
+area (dispatch, eval, nrepl and the REPL API, init, config, source roots,
+promote, the project's own `.cj` recipes), and `test/clajent/cli_support.clj`
+holds the helpers they share. `cli_nrepl_test.clj` starts an nREPL server in
+the test process on a free 127.0.0.1 port: bb's built-in one under `bb test`,
+and `nrepl/nrepl` from the `:test` alias under the JVM suite. Code more than one recipe needs goes in a library namespace, such as
 `src/clajent/cli/turn.clj` (the editing turn of `work-issue`, `work-issues` and
 `address-review`) or `src/clajent/cli/diff.clj`, not in another recipe. A recipe
 that reuses an issue- or PR-specific part of another built-in requires its
@@ -90,10 +96,14 @@ namespace (`cj.recipes.work-issue`); `cj run` loads it first
 (`clajent.cli.recipes/load-recipe!`), and tests load such a recipe with
 `load-recipe!` rather than `load-file`.
 
-`cj run`, `cj eval` and `cj doc` add the user source root
+`cj run`, `cj eval`, `cj doc` and `cj nrepl` add the user source root
 (`~/.config/cj/src`, `user.*` namespaces) and the project source root
 (`.cj/src`, `project.*` namespaces) to the classpath; `src/clajent/cli/src.clj`
-holds the roots and the `cj doctor` checks over them.
+holds the roots and the `cj doctor` checks over them. `cj nrepl --jvm` runs
+`clojure -Srepro -Spath -M:nrepl` in the clajent root, so `~/.clojure/deps.edn`
+is not merged in, and starts `clajent.cli.nrepl`'s
+`-main` on that classpath in the caller's directory; `clojure -M:nrepl` in a
+checkout starts it there directly.
 
 ## Portability
 

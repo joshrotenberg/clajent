@@ -17,6 +17,7 @@ and `CLAJENT_LIVE_CODEX_MODEL`.
 | --- | --- | --- | --- |
 | `test:live` | `:live` | Both, or one named | 1 per provider |
 | `test:live:managed` | `:live-managed` | Both, or one named | Claude 2, Codex 1 |
+| `test:live:context` | `:live-context` | Both, or one named | Claude 3, Codex 2 |
 | `test:live:common` | `:live-common` | Both, or one named | 1 per provider |
 | `test:live:common:controls` | `:live-common-controls` | Exactly one named | At most 2 starts, 1 interrupt |
 | `test:live:continuation` | `:live-continuation` | Claude | At most 2 |
@@ -81,6 +82,50 @@ plus the common result, callback and process projection. Each fresh turn asks
 for one fixed structured marker. Passing requires completed status, the exact
 decoded marker, an observed session, exit 0, observed events, a stopped child and
 an empty cwd.
+
+## Hermetic context (`test:live:context`)
+
+Two fresh turns per provider: an ambient control turn, then one with a
+hermetic `:context` (see [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)) and
+a house rules file holding a random marker. Claude gets a third, hermetic with
+`:keep #{:user-settings}`, which loads the user source, so only
+`claudeMdExcludes` keeps the user rules marker out. Before each turn the group
+places other markers in the ambient sources: the project's `CLAUDE.md`,
+`.claude/CLAUDE.md` and `AGENTS.md`; for Claude, a user rules file, a user
+skill and the project's auto-memory `MEMORY.md` in the user's Claude config
+directory; for Codex, a skill in the project's `.agents/skills`, a skill in the
+user's `~/.agents/skills`, and an `AGENTS.md` and a skill in a stand-in for the
+user's Codex home that links to the real `auth.json`. The ambient Codex turn reads
+the stand-in through a wrapper that sets `CODEX_HOME`; the hermetic one links
+the stand-in's `auth.json` into its generated home. Each turn reports the
+house marker, every `CLJMARK-` string it can see, and the output of
+`printenv HOME` and `printenv CLAJENT_LIVE_TESTS`. The control passes when it
+completes and reports every placed marker, the real `HOME` and
+`CLAJENT_LIVE_TESTS=1`, which shows the markers are where the CLI reads them.
+The hermetic turn passes when it completes and reports the house marker, no
+other marker anywhere in the answer, the real `HOME`, and an empty
+`CLAJENT_LIVE_TESTS` (it is set for the group but not on the allowlist). The
+Claude turn that keeps the user's settings passes when it completes and reports
+the house marker and no marker other than the user skill's, which comes with
+the user's settings.
+`clajent.context-live-harness-test`, in the default suite, runs the same
+support code against the provider double and stand-in directories.
+
+Unlike the other groups, this one writes to the user's Claude config
+directory and `~/.agents/skills`: new, uniquely named files and directories,
+removed when the turn ends; a directory it created that something else wrote
+into is kept. It does not change existing files, so the user's own
+`~/.claude/CLAUDE.md` is not edited and its exclusion is not verified here: the
+user rules marker sits beside it and is excluded by a different
+`claudeMdExcludes` entry (`<config>/rules/**`, where `CLAUDE.md` has
+`<config>/CLAUDE.md`). Hermetic owned sessions are not part of this group; they
+are tested only against the provider doubles.
+The ambient Claude turn loads the user's settings, hooks and plugins as any
+`claude -p` does; it gets `--strict-mcp-config`, so the user's MCP servers do
+not start. Claude asks for Bash limited to `printenv` and the Skill tool, so
+skills are listed; it does not use safe mode, which would hide what the group
+checks. A machine with auto-memory turned off fails the control, since the
+memory marker cannot be seen there either.
 
 ## Managed smoke (`test:live:managed`)
 

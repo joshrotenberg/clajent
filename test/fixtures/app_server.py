@@ -9,6 +9,15 @@ import time
 config = json.loads(pathlib.Path("fixture.json").read_text())
 mode = config.get("mode", "normal")
 pathlib.Path("pid").write_text(str(os.getpid()))
+if config.get("record_context"):
+    # The environment and, when set, the CODEX_HOME the owner generated.
+    home = {}
+    if os.environ.get("CODEX_HOME"):
+        for entry in sorted(pathlib.Path(os.environ["CODEX_HOME"]).iterdir()):
+            home[entry.name] = ({"link": os.readlink(entry)} if entry.is_symlink()
+                                else {"text": entry.read_text()})
+    pathlib.Path("context.json").write_text(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ),
+                                                        "codex_home": home}))
 if mode == "broken-stdin":
     os.close(0)
     pathlib.Path("ready").touch()

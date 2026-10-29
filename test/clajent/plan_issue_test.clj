@@ -150,7 +150,8 @@
                 options (:provider-options (first @requests))]
             (is (= "read-only" (:sandbox options)))
             (is (= "never" (:approval-policy options)))
-            (is (true? (:ignore-user-config options)))
+            (is (= :hermetic (get-in @requests [0 :context :mode])))
+            (is (not (contains? options :ignore-user-config)) "the hermetic :context seals Codex")
             (is (empty? (select-keys options [:tools :permission-mode :max-turns :max-budget-usd])))
             (is (= :unsupported (:hooks result)))
             (is (not (contains? result :budget)))))

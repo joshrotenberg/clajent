@@ -13,8 +13,9 @@
   4. Runs the work-issue turn in each worktree, --concurrency at a time
      (default 2), through clajent.task/map!. Each turn has the same isolation,
      instructions, Stop gate and comments handling as work-issue (see cj doc
-     work-issue); :recipes work-issues {:user-settings true} in the user's
-     cj.edn loads the user's settings, and a turn that fails on provider
+     work-issue): hermetic unless --ambient, with the worktree's own
+     instruction files; :recipes work-issues {:user-settings true} in the
+     user's cj.edn loads the user's settings, and a turn that fails on provider
      capacity runs once more on the tier's :fallback the same way. A failed
      issue does not stop the others.
 
@@ -75,6 +76,7 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
+             {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
    :cj/tier :default
    :cj/examples ["cj run work-issues 17 18"
@@ -272,7 +274,7 @@
         rate (fn [k] (let [n (reduce + (map (comp count k) rows))] (when (pos? n) (double (/ hits n)))))]
     {:issues rows :hit-rate (rate :changed) :precision (rate :predicted)}))
 
-(defn -main [{:keys [repo provider model tier no-gate user-settings concurrency dir budget-usd] issues :issue plan-file :plan}]
+(defn -main [{:keys [repo provider model tier no-gate user-settings ambient concurrency dir budget-usd] issues :issue plan-file :plan}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         fallback (config/fallback tier {:provider provider :model model})
@@ -304,6 +306,7 @@
                           (run-all! items concurrency
                                     {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
                                      :user-settings (config/user-settings? "work-issues" user-settings)
+                                     :ambient ambient
                                      :budget budget})
                           (catch clojure.lang.ExceptionInfo e
                             (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))

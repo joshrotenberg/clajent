@@ -18,7 +18,11 @@ internal names remain implementation authorities.
 
 The closed ordinary-map envelope requires `:provider` (`:claude` or `:codex`) and an
 absolute, nonblank, NUL-free `:cwd` string. Optional `:provider-options` must be an
-ordinary map; absent and empty remain distinct in the retained request. Explicit nil,
+ordinary map; absent and empty remain distinct in the retained request. Optional
+`:context` is checked as data here; `plan` and `open!` read its files and seal
+the launch, so the plan's argv is the one launched (see
+[CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)), and the opening facts
+report it under `:context`. Explicit nil,
 records, wrong provider types and unknown opening fields reject without coercion.
 Cwd is lexical host-path validation only: it is not resolved, normalized, checked for
 existence, created or read. Real launch still requires an existing directory.
@@ -140,7 +144,11 @@ reference or an authorization boundary. Callers must close successful handles ex
 `close!` closes local admission and uses the cleanup budget supplied to `open!` to await
 native direct-child supervisor settlement. It is repeatable: `:closed` confirms the settled
 child is stopped; `:timeout`, `:incomplete` (settled but still alive), or `:failed` remains
-explicit. A close is host termination, not native turn interruption or descendant proof.
+explicit. A settled cleanup of a hermetic Codex session adds `:codex-home`, what happened
+to its generated home: `{:status :removed}`, `{:status :restored}` (a replaced `auth.json`
+was copied back first), `{:status :kept :path}` when that copy failed, or
+`{:status :pending :path}` when the child outlived termination (see
+[CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md#limits)). A close is host termination, not native turn interruption or descendant proof.
 Setup failure performs the same cleanup when a native connection was returned. Before
 an owned handle exists, known native input/launch refusal reports `:not-started`; an
 unexpected exception reports cleanup `:unavailable`, without claiming no process effects.

@@ -266,7 +266,11 @@ Clajent leaves these decisions to the explicit caller.
 
 ### Recipe turns without user settings
 
-cj recipes that run a Claude turn (`work-issue`, `review-pr`) pass
+cj recipe turns are hermetic by default and pass a `:context` instead of these
+options (see [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)). This section
+describes ambient turns (`--ambient`).
+
+cj recipes that run an ambient Claude turn (`work-issue`, `review-pr`) pass
 `:setting-sources ["project" "local"]`, leaving out the `user` source.
 `--user-settings`, or `:recipes NAME {:user-settings true}` in the user's own
 `cj.edn` (not a project's), passes

@@ -49,6 +49,22 @@ if mode == "broken-stdin-gated":
 else:
     prompt = sys.stdin.read()
 pathlib.Path("seen.json").write_text(json.dumps({"argv": args, "cwd": os.getcwd(), "stdin": prompt}))
+if config.get("record_context"):
+    # The environment, when set the CODEX_HOME the runner generated (each
+    # entry's link target, a directory's entry names, or a file's text), and
+    # the appended prompt file.
+    home = {}
+    if os.environ.get("CODEX_HOME"):
+        for entry in sorted(pathlib.Path(os.environ["CODEX_HOME"]).iterdir()):
+            home[entry.name] = ({"link": os.readlink(entry)} if entry.is_symlink()
+                                else {"dir": sorted(p.name for p in entry.iterdir())} if entry.is_dir()
+                                else {"text": entry.read_text()})
+    prompt_file = None
+    if "--append-system-prompt-file" in args:
+        path = args[args.index("--append-system-prompt-file") + 1]
+        prompt_file = {"path": path, "text": pathlib.Path(path).read_text()}
+    pathlib.Path("context.json").write_text(json.dumps({"env": dict(os.environ), "codex_home": home,
+                                                        "prompt_file": prompt_file}))
 claude = "--print" in args
 sid = config.get("session", "synthetic-session" if claude else
                  "c5bcce9c-3562-4d6f-b665-447d9b410333")

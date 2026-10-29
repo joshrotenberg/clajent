@@ -91,8 +91,9 @@ Git trust check also applies; initialize a disposable Git directory if needed.
 ## Reuse functions in a persistent REPL
 
 You can require the same namespace in an existing Babashka nREPL session or in a
-JVM REPL (`clojure -M:repl`). This project does not start or configure an nREPL or
-MCP server. An existing manager can evaluate these forms successively:
+JVM REPL (`clojure -M:repl`), or start one with `cj nrepl` (`--jvm` for the JVM).
+This project does not start or configure an MCP server. An existing manager can
+evaluate these forms successively:
 
 ```clojure
 (require '[clajent.toolbox :as toolbox]

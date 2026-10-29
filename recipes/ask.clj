@@ -10,9 +10,9 @@
      Read, Grep and Glob with dontAsk and the deny-writes PreToolUse hook;
      Codex gets the read-only sandbox with never approval and the git
      repository check skipped, so --dir need not be a checkout (:hooks
-     :unsupported). The user's personal provider setup is not loaded. The
-     tier comes from the cj config of the current directory, not --dir;
-     Claude's project and local settings come from --dir.
+     :unsupported). The turn is hermetic unless --ambient (see cj doc
+     work-issue), with the instruction files of --dir. The tier comes from the
+     cj config of the current directory, not --dir.
   3. Asks for structured output (see schema) and returns:
 
      {:question \"...\" :dir \"/abs/dir\"
@@ -22,6 +22,7 @@
                \"confidence\" \"high\"}   ; high, medium or low
       :hooks :attached              ; :unsupported for Codex
       :denied {:count 0 :last nil}  ; writes the hook denied
+      :context {:mode :hermetic ...}  ; what the turn was given
       :usage {...} :cost-usd 0.02}
 
      Without structured data the result has :text instead of :answer, and
@@ -31,7 +32,8 @@
   {:cj/args [{:name :question :positional true :rest true :required true :doc "The question; remaining words are joined"}
              {:name :dir :type :string :doc "Directory to ask about; default the current directory. The tier still comes from the current directory's config"}
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
-             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}]
+             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
+             {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}]
    :cj/tier :default
    :cj/examples ["cj run ask where are recipe arguments parsed"
                  "cj run ask what does the deny-writes hook block --dir ../other"
@@ -81,16 +83,18 @@
 
 (defn ask!
   "Run the question as one read-only turn in dir and return the result map.
-  fragment is the resolved tier."
-  [dir question {:keys [fragment tier]}]
+  fragment is the resolved tier; ambient is --ambient."
+  [dir question {:keys [fragment tier ambient]}]
   (let [provider (:provider fragment)
+        context (config/turn-context dir {:ambient ambient})
         options (merge (:provider-options fragment) (provider-options provider)
-                       (config/settings-options provider false))
+                       (:provider-options (config/isolation provider dir context false)))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd dir
                                                 :prompt (prompt question)
                                                 :output-schema schema
                                                 :timeout-ms 600000
+                                                :context context
                                                 :provider-options options})
                                         turn-handlers)]
     (cond-> {:question question :dir dir
@@ -100,11 +104,12 @@
       (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
+      (:context result) (assoc :context (:context result))
       (contains? result :data) (assoc :answer (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result)))))
 
-(defn -main [{:keys [question dir provider model tier]}]
+(defn -main [{:keys [question dir provider model tier ambient]}]
   (let [cwd (System/getProperty "user.dir")
         ;; --dir is relative to where cj ran; library calls get an absolute path.
         dir (.getCanonicalPath (cond (nil? dir) (io/file cwd)
@@ -114,4 +119,4 @@
     (turn/check-provider! (:provider fragment))
     (when-not (.isDirectory (io/file dir))
       (throw (ex-info (str "Not a directory: " dir) {:kind :invalid-input :dir dir})))
-    (ask! dir (str/join " " question) {:fragment fragment :tier tier})))
+    (ask! dir (str/join " " question) {:fragment fragment :tier tier :ambient ambient})))

@@ -32,3 +32,14 @@
                     init/sign-in-status (constantly {:signed-in? true})]
         (is (str/includes? (get-in (init/doctor (str dir "/work")) [:config :hint]) "cj config init")
             "doctor hints at cj config init without a user config")))))
+
+(deftest config-init-arguments
+  (let [seen (atom [])]
+    (with-redefs [clajent.cli.config/init! (fn [opts] (swap! seen conj opts) opts)]
+      (doseq [args [["init"] ["init" "--dry-run"] ["init" "--no-house-rules"] ["init" "--no-house-rules" "--dry-run"]]]
+        (cli/config-command "/tmp" args))
+      (is (= [{:dry-run? false :no-house-rules? false} {:dry-run? true :no-house-rules? false}
+              {:dry-run? false :no-house-rules? true} {:dry-run? true :no-house-rules? true}]
+             @seen))
+      (doseq [args [["init" "--force"] ["init" "--dry-run" "extra"] ["--no-house-rules"]]]
+        (is (= :invalid-input (:kind (error-data #(cli/config-command "/tmp" args)))) (pr-str args))))))
