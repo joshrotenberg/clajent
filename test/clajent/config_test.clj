@@ -97,6 +97,20 @@
     (is (= :declared (config/recipe-tier cfg "work-issue" nil :declared)) "then the recipe's :cj/tier")
     (is (= :default (config/recipe-tier cfg "work-issue" nil nil)) "then :default")))
 
+(deftest recipe-user-settings
+  (testing "off unless --user-settings or :recipes NAME :user-settings"
+    (is (false? (config/user-settings? {} "work-issue" nil)))
+    (is (true? (config/user-settings? {} "work-issue" true)))
+    (is (true? (config/user-settings? {:recipes {'work-issue {:user-settings true}}} "work-issue" nil)))
+    (is (true? (config/user-settings? {:recipes {"review-pr" {:user-settings true}}} "review-pr" nil)))
+    (is (false? (config/user-settings? {:recipes {'work-issue {:user-settings false}}} "work-issue" nil)))
+    (is (false? (config/user-settings? {:recipes {'review-pr {:user-settings true}}} "work-issue" nil))))
+  (testing "provider options"
+    (is (= {:setting-sources ["project" "local"]} (config/settings-options :claude false)))
+    (is (= {:setting-sources ["user" "project" "local"]} (config/settings-options :claude true)))
+    (is (= {:ignore-user-config true} (config/settings-options :codex false)))
+    (is (= {} (config/settings-options :codex true)))))
+
 (deftest recipes-with-a-tier-accept-tier
   (with-directory
     (fn [dir]
@@ -213,9 +227,23 @@
                   request @seen]
               (is (= :claude (:provider request)))
               (is (= "big" (:model request)))
-              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
+              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40
+                      :setting-sources ["project" "local"]}
                      (dissoc (:provider-options request) :settings :include-hook-events))
                   "tier tuning plus the recipe's own read-only options")
               (is (= :strong (:tier result)))
               (is (= :claude (:provider result)))))
           (finally (System/setProperty "user.dir" user-dir)))))))
+
+(deftest recipe-options-treat-nil-as-unset
+  (is (= :strong (config/recipe-tier {:recipes {'work-issue {:tier nil} "work-issue" {:tier :strong}}}
+                                     "work-issue" nil :default))))
+
+(deftest only-the-user-config-can-opt-in-to-user-settings
+  (with-directory
+    (fn [dir]
+      (write! dir "user/cj.edn" "{:recipes {review-pr {:user-settings true}}}")
+      (with-redefs [config/user-file (constantly (io/file dir "user/cj.edn"))]
+        (is (true? (config/user-settings? "review-pr" nil))))
+      (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))]
+        (is (false? (config/user-settings? "review-pr" nil)))))))

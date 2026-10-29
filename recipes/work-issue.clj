@@ -16,6 +16,13 @@
      in the foreground. Codex gets the workspace-write sandbox with never
      approval.
 
+     The turn runs without the user's personal provider setup: Claude gets
+     --setting-sources project,local, so ~/.claude/settings.json and the hooks,
+     plugins and MCP servers it enables do not load; Codex gets
+     --ignore-user-config, so $CODEX_HOME/config.toml, hooks.json and AGENTS.md
+     do not load. --user-settings, or :recipes work-issue {:user-settings true}
+     in the user's ~/.config/cj/cj.edn (not a project's), loads them.
+
      When the project's .cj/cj.edn has :stop {:recipe ...} (see cj skills cj),
      the Claude turn gets that check as its own Stop hook: the turn cannot
      finish while the check returns :ok? false, unless the hook already
@@ -31,6 +38,8 @@
       :diff-stat [...]               ; against the starting HEAD
       :hooks :attached               ; :off, or :unsupported for Codex
       :gate {:ran 2 :blocked 1 :last {}}  ; or :off / :unsupported
+      :user-settings false
+      :settings-sources [\"project\" \"local\"]  ; Claude only
       :hook-events [...]             ; hooks Claude reported firing
       :usage {...} :cost-usd 0.85}
 
@@ -44,11 +53,13 @@
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :branch :type :string :doc "Branch name (default issue-NUMBER-title-slug)"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
-             {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}]
+             {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
+             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}]
    :cj/tier :default
    :cj/examples ["cj run work-issue 17"
                  "cj run work-issue 17 --provider codex --branch fix-17"
-                 "cj run work-issue 17 --no-gate"]}
+                 "cj run work-issue 17 --no-gate"
+                 "cj run work-issue 17 --user-settings"]}
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.gh :as gh]
@@ -66,9 +77,10 @@
 
 (defn turn-options
   "Provider options for the turn: the tier's (model tuning only, so never
-  :settings), then the recipe's. Claude also gets claude-env through --settings."
-  [provider tier-options]
-  (cond-> (merge tier-options (provider-options provider))
+  :settings), then the recipe's, then config/settings-options. Claude also gets
+  claude-env through --settings."
+  [provider tier-options user-settings?]
+  (cond-> (merge tier-options (provider-options provider) (config/settings-options provider user-settings?))
     (= :claude provider) (assoc :settings {"env" claude-env})))
 
 (defn gate-handlers
@@ -144,10 +156,12 @@
          (get issue "body")
          (when text (str "\n\n" text)))))
 
-(defn -main [{:keys [issue repo provider branch model tier no-gate]}]
+(defn -main [{:keys [issue repo provider branch model tier no-gate user-settings]}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
-        provider (:provider fragment)]
+        provider (:provider fragment)
+        user-settings (config/user-settings? "work-issue" user-settings)
+        options (turn-options provider (:provider-options fragment) user-settings)]
     (when-not (provider-options provider)
       (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider})))
     (when-not (str/blank? (git/git cwd "status" "--porcelain"))
@@ -162,7 +176,7 @@
           [result turn-hooks] (hooks/run! (merge fragment
                                                  {:cwd cwd :prompt (prompt view)
                                                   :timeout-ms 3600000
-                                                  :provider-options (turn-options provider (:provider-options fragment))})
+                                                  :provider-options options})
                                           handlers
                                           {}
                                           {:timeouts (when-let [t (:timeout-s (:stop (config/read-file (java.io.File. (str cwd "/.cj") config/file-name))))]
@@ -175,6 +189,8 @@
                :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
                :hooks (:hooks turn-hooks)
                :gate (case (:hooks turn-hooks) :attached (:gate turn-hooks) :off :off :unsupported :unsupported)
+               :user-settings user-settings
                :usage (:usage result) :cost-usd (:cost-usd result)}
+        (:setting-sources options) (assoc :settings-sources (:setting-sources options))
         (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
         (:error result) (assoc :error (:error result))))))

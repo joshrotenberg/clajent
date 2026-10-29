@@ -256,6 +256,36 @@ skipping OAuth/keychain reads. Safe mode retains normal auth/model/permission
 behavior while disabling broad customizations; managed settings still apply.
 Clajent leaves these decisions to the explicit caller.
 
+### Recipe turns without user settings
+
+cj recipes that run a Claude turn (`work-issue`, `review-pr`) pass
+`:setting-sources ["project" "local"]`, leaving out the `user` source.
+`--user-settings`, or `:recipes NAME {:user-settings true}` in the user's own
+`cj.edn` (not a project's), passes
+`["user" "project" "local"]` instead. The result reports `:user-settings` and
+`:settings-sources`. `disableAllHooks` is not used because it also turns off the
+hooks a recipe passes through `--settings`; `--bare` is not used because it
+changes authentication.
+
+Observed with Claude Code on 2026-10-28, from the `init` event of a print-mode
+turn run with `--setting-sources project,local` against one with all three
+sources:
+
+- Not loaded without `user`: `~/.claude/settings.json` hooks (no `SessionStart`
+  hook ran), the plugins it enables and their skills and hooks, user skills
+  under `~/.claude/skills`, and MCP servers from user configuration and
+  claude.ai connectors (the `mcp_servers` list was empty).
+- `~/.claude/CLAUDE.md`: the turn reported no user memory without `user` and
+  quoted its first heading with it. This is the model's report, not an event
+  field. No separate exclusion was needed.
+- Still loaded: Claude Code's built-in skills and plugins bundled with the
+  installation (they appeared in both runs), the repository's project and local
+  settings, its `CLAUDE.md`, and settings passed through `--settings`. A
+  `deny-writes` turn hook passed through `--settings` still fired.
+
+Codex turns started by recipes get the equivalent through `:ignore-user-config`;
+see [CODEX-OPTIONS.md](CODEX-OPTIONS.md#recipe-turns-without-user-config).
+
 ## Sessions and output controls
 
 | Provider option | Type | Native mapping / behavior |

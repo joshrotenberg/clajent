@@ -506,6 +506,30 @@ Planning checks cwd existence, but does not read images, create a worktree,
 load or validate native configuration files, or discover session state. Native
 errors can still occur when an otherwise valid request is executed.
 
+## Recipe turns without user config
+
+cj recipes that run a Codex turn (`work-issue`, `review-pr`) pass
+`:ignore-user-config true` (`--ignore-user-config`). `--user-settings`, or
+`:recipes NAME {:user-settings true}` in the user's own `cj.edn` (not a
+project's), leaves it off. The result
+reports `:user-settings`.
+
+Observed with Codex 0.163.0 on 2026-10-28, comparing `codex exec` runs with and
+without the flag (the turn was asked what it could see):
+
+- Without the flag the turn quoted `~/.codex/AGENTS.md` and context added by a
+  `SessionStart` hook from `~/.codex/hooks.json`, and Codex connected to the
+  MCP servers from `config.toml`. With the flag it reported neither, and no MCP
+  server connection was attempted.
+- Authentication still came from `CODEX_HOME`.
+- `config.toml` also holds the user's `model`, reasoning effort and project
+  trust entries, so a recipe turn without a model from its tier uses Codex's
+  default model. Set the model in a cj tier, or opt in to user config.
+
+A managed `CODEX_HOME` would also isolate the turn, but it would need its own
+auth, so recipes do not use one. `:profile` cannot be combined with
+`:ignore-user-config` (see above), and tiers cannot set it.
+
 ## Per-run hooks
 
 cj recipes attach hooks to the Claude turns they drive (`clajent.cli.hooks`).

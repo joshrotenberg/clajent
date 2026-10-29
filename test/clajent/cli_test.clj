@@ -359,9 +359,9 @@
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
   (let [turn-options (ns-resolve 'cj.recipes.work-issue 'turn-options)
         env {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"}]
-    (is (= {"env" env} (:settings (turn-options :claude {:effort "high"}))))
-    (is (= "high" (:effort (turn-options :claude {:effort "high"}))))
-    (is (not (contains? (turn-options :codex {}) :settings)))))
+    (is (= {"env" env} (:settings (turn-options :claude {:effort "high"} false))))
+    (is (= "high" (:effort (turn-options :claude {:effort "high"} false))))
+    (is (not (contains? (turn-options :codex {} false) :settings)))))
 
 (deftest work-issue-main-reads-comments
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))

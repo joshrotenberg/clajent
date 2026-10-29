@@ -125,6 +125,12 @@ approval again.
 Recipes can also attach hooks to the provider turn they drive, without the
 plugin: `clajent.cli.hooks/run!` adds `cj hook --turn NAME` hooks to a Claude
 request's `--settings`, turns on `:include-hook-events`, and reports what fired.
+Recipe turns run without the user's personal provider setup: Claude gets
+`--setting-sources project,local` and Codex gets `--ignore-user-config`, so
+personal hooks, plugins, MCP servers and global instructions do not change an
+unattended run. `--user-settings`, or `:recipes NAME {:user-settings true}` in
+your user `~/.config/cj/cj.edn`, loads them (a project's `.cj/cj.edn` cannot); results report `:user-settings` and, for Claude,
+`:settings-sources` (see [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md#recipe-turns-without-user-settings)).
 `work-issue` attaches the project's `:stop` gate (`--no-gate` turns it off) and
 reports `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that
