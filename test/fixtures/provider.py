@@ -140,6 +140,11 @@ else:
         emit({"type": "turn.failed", "error": {"message": json.dumps(
             {"type": "error", "status": 503, "error": {"type": "server_error", "message": "overloaded"}})}})
         sys.exit(1)
+    if mode == "invalid-schema":
+        emit({"type": "turn.failed", "error": {"message": json.dumps(
+            {"type": "error", "status": 400,
+             "error": {"code": "invalid_json_schema", "message": "invalid schema"}})}})
+        sys.exit(1)
     if mode != "missing-final":
         path = pathlib.Path(args[args.index("--output-last-message") + 1])
         if "artifact_size" in config:

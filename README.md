@@ -330,6 +330,9 @@ gates; `clajent.task` runs and fans out steps; `clajent.schedule` repeats them.
 (run/events handle)
 ```
 
+`clajent.durable` journals a run's steps under a root you choose, so a rerun
+after a crash skips completed steps and human gates can be answered later.
+
 Schedules prevent overlap, coalesce missed occurrences, and pause after a
 failure. See [WORKFLOWS.md](docs/WORKFLOWS.md) and [RECOVERY.md](docs/RECOVERY.md);
 `bb -m clajent.workflow` runs a three-issue example without providers or GitHub.
