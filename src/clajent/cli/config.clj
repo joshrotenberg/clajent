@@ -171,6 +171,57 @@
   ([tier-name overrides]
    (resolve-tier (load-config (System/getProperty "user.dir")) tier-name overrides (path-env))))
 
+(defn fallback-name
+  "The :fallback tier name of the tier a name selects (the tier, else :default),
+  or nil when it names none."
+  [config tier-name]
+  (let [tiers (:tiers config)]
+    (:fallback (or (get tiers (or tier-name :default)) (get tiers :default)))))
+
+(defn fallback-problems
+  "Messages for configured tiers whose :fallback names no configured tier, and for
+  each cycle of fallbacks. Empty when every fallback is sound."
+  [config]
+  (let [tiers (:tiers config)
+        next-of #(when (map? (get tiers %)) (:fallback (get tiers %)))
+        unknown (for [[t v] (sort-by (comp str key) tiers)
+                      :let [f (when (map? v) (:fallback v))]
+                      :when (and (some? f) (not (contains? tiers f)))]
+                  (str "Tier " t " names fallback " (pr-str f) ", which is not a configured tier"))
+        cycles (distinct
+                (for [t (sort-by str (keys tiers))
+                      :let [path (loop [path [t] seen #{t}]
+                                   (let [f (next-of (peek path))]
+                                     (cond (nil? f) nil
+                                           (seen f) (subvec path (.indexOf ^java.util.List path f))
+                                           (not (contains? tiers f)) nil
+                                           :else (recur (conj path f) (conj seen f)))))]
+                      :when path]
+                  ;; Rotate so each cycle starts at its least tier and is reported once.
+                  (let [start (.indexOf ^java.util.List path (first (sort-by str path)))]
+                    (vec (concat (drop start path) (take start path))))))]
+    (vec (concat unknown
+                 (for [c cycles]
+                   (str "Tier fallbacks form a cycle: " (str/join " -> " (conj c (first c)))))))))
+
+(defn resolve-fallback
+  "{:tier name :fragment fragment} for the fallback of tier-name in config, or nil
+  when it names none or overrides set :provider or :model (an explicit choice is
+  not swapped). Throws :invalid-config when the fallback is not a configured tier."
+  [config tier-name overrides path]
+  (when-let [f (and (nil? (:provider overrides)) (nil? (:model overrides))
+                    (fallback-name config tier-name))]
+    (when-not (contains? (:tiers config) f)
+      (throw (ex-info (str "Tier " (or tier-name :default) " names fallback " (pr-str f)
+                           ", which is not a configured tier")
+                      {:kind :invalid-config :tier (or tier-name :default) :fallback f :hint "cj config"})))
+    {:tier f :fragment (resolve-tier config f {} path)}))
+
+(defn fallback
+  "resolve-fallback for the config visible from the current directory."
+  [tier-name overrides]
+  (resolve-fallback (load-config (System/getProperty "user.dir")) tier-name overrides (path-env)))
+
 (defn recipe-option
   "The value of k under :recipes NAME in config, with NAME a symbol, string or
   keyword; nil when none is set."
@@ -460,9 +511,11 @@
         default (try (:provider (resolve-tier (if (map? config) config (throw config)) :default {} (path-env)))
                      (catch clojure.lang.ExceptionInfo e
                        (select-keys (assoc (ex-data e) :message (ex-message e)) [:kind :message :path :hint])))
-        notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))]
+        notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))
+        problems (when (map? config) (fallback-problems config))]
     (cond-> {:layers (into (sorted-map) (for [[layer f] files] [layer {:path (some-> f str) :exists? (exists? f)}]))
              :default-provider default}
       (seq notes) (assoc :notes notes)
+      (seq problems) (assoc :problems problems)
       (not (exists? (user-file)))
       (assoc :hint "No user config. Run cj config init (--dry-run to preview) to choose providers and tiers."))))

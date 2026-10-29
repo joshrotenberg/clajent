@@ -91,10 +91,18 @@ Agents: start with `cj skills cj`.")
         (throw (ex-info (str "Unknown init option: " a) {:kind :invalid-input})))
       opts)))
 
+(defn- warn-config!
+  "Print config problems (see config/fallback-problems) to stderr, leaving the
+  EDN on stdout unchanged; returns report."
+  [cwd report]
+  (doseq [p (config/fallback-problems (config/load-config cwd))]
+    (binding [*out* *err*] (println "cj: config:" p)))
+  report)
+
 (defn config-command [cwd args]
   (case (vec args)
-    [] (config/report cwd false)
-    ["--origin"] (config/report cwd true)
+    [] (warn-config! cwd (config/report cwd false))
+    ["--origin"] (warn-config! cwd (config/report cwd true))
     ["init"] (config/init! {})
     ["init" "--dry-run"] (config/init! {:dry-run? true})
     (throw (ex-info (str "Unknown config arguments: " (str/join " " args))

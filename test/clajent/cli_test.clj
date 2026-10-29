@@ -8,6 +8,7 @@
             [clajent.gh]
             [clajent.git]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -511,6 +512,64 @@
         (is (= {"a.txt" [1 3]} (:overlap result)))
         (is (some #{(str "git worktree remove '" worktrees "/issue-1-fix-1'")} (:cleanup result)))
         (is (some #{"git branch -D 'issue-3-fix-3'"} (:cleanup result)))))))
+
+;; The provider double writes these into its working directory on every run.
+(def ^:private double-files "fixture.json\npid\nseen.json\nready\nartifact-info.json\n")
+
+(defn- work-with-double
+  "Run work-issue's work! in a fresh repository under dir/name with the provider
+  double, one fixture map per provider invocation. Returns [result providers]."
+  [dir name fixtures opts]
+  (let [repo (issues-repo! (str dir "/" name))
+        binary (.getCanonicalPath (io/file "test/fixtures/provider.py"))
+        work! (ns-resolve 'cj.recipes.work-issue 'work!)
+        real clajent.core/run!
+        calls (atom [])]
+    (.setExecutable (io/file binary) true)
+    (write! repo ".gitignore" double-files)
+    (let [result (with-redefs [clajent.core/run!
+                               (fn [request & [execution-options]]
+                                 (spit (str repo "/fixture.json") (json/write-str (nth fixtures (count @calls))))
+                                 (swap! calls conj (:provider request))
+                                 (real request (assoc execution-options :binary binary)))]
+                   (work! repo (fake-issue-view 9 nil)
+                          (merge {:issue 9 :branch "main" :base (str/trim (clajent.git/git repo "rev-parse" "HEAD"))
+                                  :fragment {:provider :codex :model "m"} :tier :default
+                                  :fallback {:tier :claude-default :fragment {:provider :claude}}
+                                  :no-gate true :user-settings false}
+                                 opts)))]
+      [result @calls])))
+
+(deftest work-issue-falls-back-on-capacity
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (testing "a capacity failure that changed nothing runs once more on the fallback tier"
+        (let [[result calls] (work-with-double dir "fallback" [{"mode" "capacity"} {"text" "fixed"}] {})]
+          (is (= [:codex :claude] calls))
+          (is (= :completed (:status result)))
+          (is (= "fixed" (:summary result)))
+          (is (= [:claude :claude-default] [(:provider result) (:tier result)]))
+          (is (= [{:tier :default :provider :codex :status :failed}
+                  {:tier :claude-default :provider :claude :status :completed}]
+                 (mapv #(dissoc % :error) (:attempts result))))
+          (is (= :capacity (get-in result [:attempts 0 :error :kind])))
+          (is (not (contains? result :error)))))
+      (testing "a turn that changed the checkout is not retried"
+        (let [[result calls] (work-with-double dir "changed" [{"mode" "capacity" "write_file" "half.txt"}] {})]
+          (is (= [:codex] calls))
+          (is (= :failed (:status result)))
+          (is (= :capacity (get-in result [:error :kind])))
+          (is (= [:codex :default] [(:provider result) (:tier result)]))
+          (is (= [:default] (mapv :tier (:attempts result))))
+          (is (str/includes? (pr-str (:changes result)) "half.txt"))))
+      (testing "other failures and tiers without a fallback are not retried"
+        (doseq [[name fixture opts] [["other" {"mode" "native-failure"} {}]
+                                     ["none" {"mode" "capacity"} {:fallback nil}]]]
+          (let [[result calls] (work-with-double dir name [fixture] opts)]
+            (is (= [:codex] calls) name)
+            (is (= :failed (:status result)) name)
+            (is (= 1 (count (:attempts result))) name)))))))
 
 (deftest work-issues-refuses-before-creating-anything
   (load-file (str (skills/source-root) "/recipes/work-issues.clj"))

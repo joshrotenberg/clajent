@@ -94,6 +94,23 @@ recipe declares as `:cj/tier`, then `:default`. Recipes call
 `(clajent.cli.config/tier name overrides)` for a fragment to merge into an
 `agent/run!` request.
 
+A tier may name a `:fallback` tier:
+
+```clojure
+{:tiers {:default {:provider :codex :model "MODEL" :fallback :claude-default}
+         :claude-default {:provider :claude}}}
+```
+
+When a `work-issue` or `work-issues` turn fails with error kind `:capacity` (see
+[API.md](docs/API.md)) and HEAD and `git status` are as they were when it
+started, the recipe runs the turn once more on the fallback tier. A turn that
+changed the checkout is never retried, and `--provider` or `--model` turns the
+fallback off. Results report every turn in `:attempts`
+(`[{:tier :provider :status :error}]`), the tier that finally ran in `:tier`,
+and the cost of all turns in `:cost-usd`. `cj config` prints a warning on stderr,
+and `cj doctor` lists `:problems` under `:config`, for a fallback that names no
+configured tier and for fallback cycles.
+
 The plugin carries one skill that points agents at `cj skills` and `cj run`, so
 new entries appear without reinstalling it. Re-run `cj init` after updating clajent.
 

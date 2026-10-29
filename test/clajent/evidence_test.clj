@@ -96,6 +96,42 @@
       (is (= kind (get-in result [:error :kind])) message)
       (is (= message (get-in result [:error :message]))))))
 
+(deftest claude-capacity-comes-only-from-structured-fields
+  (let [failure {"type" "result" "subtype" "success" "is_error" true
+                 "result" "API Error: 529 overloaded"}
+        assistant-error (fn [e] {"type" "assistant" "error" e
+                                 "message" {"content" [{"type" "text" "text" "API Error"}]}})]
+    (doseq [[events kind] [[[claude-init (assoc failure "api_error_status" 529)] :capacity]
+                           [[claude-init (assoc failure "api_error_status" 429)] :capacity]
+                           [[claude-init (assoc failure "api_error_status" 500)] :provider]
+                           [[claude-init (assistant-error "overloaded") failure] :capacity]
+                           [[claude-init (assistant-error "rate_limit") failure] :capacity]
+                           [[claude-init (assistant-error "server_error") failure] :provider]
+                           [[claude-init (assistant-error "overloaded") claude-narration failure] :provider]
+                           [[claude-init failure] :provider]
+                           [[claude-init (assoc failure "subtype" "error_max_turns" "api_error_status" 529)] :max-turns]]]
+      (let [result (project :claude events {:exit-code 1})]
+        (is (= :failed (:status result)))
+        (is (= kind (get-in result [:error :kind])) (pr-str (last events)))
+        (is (= "API Error: 529 overloaded" (get-in result [:error :message])))))
+    (is (= :completed (:status (project :claude [claude-init (assistant-error "overloaded") claude-success])))
+        "an error category without a failed result is not a failure")))
+
+(deftest codex-capacity-comes-only-from-a-decoded-error-document
+  (doseq [[message kind] [[(json/write-str {"type" "error" "status" 429 "error" {"type" "usage_limit_reached"}}) :capacity]
+                          [(json/write-str {"type" "error" "status" 503 "error" {"type" "server_error"}}) :capacity]
+                          [(json/write-str {"error" {"code" "server_is_overloaded"}}) :capacity]
+                          [(json/write-str {"error" {"code" "rate_limit_exceeded"}}) :capacity]
+                          [(json/write-str {"type" "error" "status" 500 "error" {"type" "server_error"}}) :provider]
+                          ["Selected model is at capacity. Please try a different model." :provider]
+                          ["429 Too Many Requests" :provider]]
+          events [[codex-init {"type" "turn.failed" "error" {"message" message}}]
+                  [codex-init {"type" "error" "message" message} codex-success]]]
+    (let [result (project :codex events {:last-message "Partial final" :exit-code 1})]
+      (is (= :failed (:status result)))
+      (is (= kind (get-in result [:error :kind])) message)
+      (is (= 1 (get-in result [:error :provider-exit-code]))))))
+
 (deftest nonzero-exit-cannot-complete
   (doseq [[provider events context] [[:claude [claude-success] {}]
                                      [:codex [codex-success] {:last-message "final"}]]]

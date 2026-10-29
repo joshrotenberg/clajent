@@ -98,6 +98,8 @@ if mode == "flood":
         emit({"type": "future.native.event", "payload": "y" * 1024})
     sys.stderr.flush()
 pathlib.Path("ready").touch()
+if "write_file" in config:
+    pathlib.Path(config["write_file"]).write_text("written by the double")
 if mode in ("gated", "malformed-gated", "broken-stdin-gated",
             "termination-handled", "termination-ignored",
             "interrupt-handled", "interrupt-spawns"):
@@ -112,6 +114,8 @@ if claude:
     if mode == "native-failure":
         terminal.update(subtype="error_during_execution", is_error=True,
                         result=config.get("error", "native failed"))
+    if mode == "capacity":
+        terminal.update(is_error=True, api_error_status=529, result="API Error: 529 overloaded")
     if mode == "continued":
         # A background task notification continues the invocation after a
         # first result. Usage is per segment; total_cost_usd is cumulative.
@@ -129,6 +133,10 @@ if claude:
 else:
     if mode == "standalone-error":
         emit({"type": "error", "message": "standalone native error", "details": {"code": "kept"}})
+        sys.exit(1)
+    if mode == "capacity":
+        emit({"type": "turn.failed", "error": {"message": json.dumps(
+            {"type": "error", "status": 503, "error": {"type": "server_error", "message": "overloaded"}})}})
         sys.exit(1)
     if mode != "missing-final":
         path = pathlib.Path(args[args.index("--output-last-message") + 1])
@@ -153,4 +161,4 @@ else:
         emit({"type": "turn.failed", "error": {"message": "native failed"}})
     elif mode != "missing-terminal":
         emit({"type": "turn.completed"})
-sys.exit(7 if mode == "nonzero" else 0)
+sys.exit(7 if mode == "nonzero" else 1 if mode == "capacity" else 0)

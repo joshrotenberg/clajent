@@ -21,9 +21,9 @@ Babashka and prints EDN.
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
-| `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from |
+| `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from; tier fallback problems go to stderr |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from that CLI's own config (`~/.claude/settings.json`, `$CODEX_HOME/config.toml`), a commented tier for each other installed CLI, and commented `:fast` and `:strong`; `--dry-run` shows the text and the values found; refuses to overwrite |
-| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, config layers and the resolved `:default` provider (`:config`, with `:notes` for Codex tiers that set no `:model` while `$CODEX_HOME/config.toml`, default `~/.codex/config.toml`, does), source roots (`:src`) and `:warnings` |
+| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, config layers and the resolved `:default` provider (`:config`, with `:notes` for Codex tiers that set no `:model` while `$CODEX_HOME/config.toml`, default `~/.codex/config.toml`, does, and `:problems` for unknown or cyclic tier fallbacks), source roots (`:src`) and `:warnings` |
 | `cj init [--dry-run] [--host claude\|codex]` | Install or refresh the Claude Code and Codex plugin |
 
 ## Skills and recipes
@@ -65,6 +65,17 @@ that is not configured falls back to `:default`. Recipes that declare
 `--provider` and `--model` override the tier's. In a recipe,
 `(clajent.cli.config/tier tier {:provider p :model m})` returns the fragment to
 merge into an `agent/run!` request.
+
+A tier may name a `:fallback` tier, for example
+`{:default {:provider :codex :model "m" :fallback :claude-default} :claude-default {:provider :claude}}`.
+`work-issue` and `work-issues` run a turn once more on the fallback when it
+fails with error kind `:capacity` and left HEAD and `git status` unchanged; a
+turn that changed the checkout is never retried, and `--provider` or `--model`
+turns the fallback off. Results list every turn in `:attempts` and report the
+tier that finally ran. `(clajent.cli.config/fallback tier overrides)` returns
+`{:tier :fragment}` or nil for other recipes. `cj config` (on stderr) and
+`cj doctor` (`:config :problems`) flag fallbacks that name no configured tier
+and fallback cycles.
 
 ## First use
 

@@ -14,7 +14,9 @@
      (default 2), through clajent.task/map!. Each turn has the same isolation,
      instructions, Stop gate and comments handling as work-issue (see cj doc
      work-issue); :recipes work-issues {:user-settings true} in the user's
-     cj.edn loads the user's settings. A failed issue does not stop the others.
+     cj.edn loads the user's settings, and a turn that fails on provider
+     capacity runs once more on the tier's :fallback the same way. A failed
+     issue does not stop the others.
   5. Returns, with :issues in input order:
 
      {:base \"<sha>\" :dir \"/abs/repo.worktrees\" :concurrency 2
@@ -151,8 +153,10 @@
 
 (defn -main [{:keys [repo provider model tier no-gate user-settings concurrency dir] issues :issue}]
   (let [cwd (System/getProperty "user.dir")
-        fragment (config/tier tier {:provider provider :model model})]
+        fragment (config/tier tier {:provider provider :model model})
+        fallback (config/fallback tier {:provider provider :model model})]
     (work-issue/check-provider! (:provider fragment))
+    (some-> fallback :fragment :provider work-issue/check-provider!)
     (when-not (<= 1 concurrency max-concurrency)
       (throw (ex-info (str "--concurrency must be from 1 to " max-concurrency)
                       {:kind :invalid-input :argument :concurrency :concurrency concurrency})))
@@ -165,7 +169,7 @@
       (add-worktrees! cwd base items)
       (let [results (try
                       (run-all! items concurrency
-                                {:base base :fragment fragment :tier tier :no-gate no-gate
+                                {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
                                  :user-settings (config/user-settings? "work-issues" user-settings)})
                       (catch clojure.lang.ExceptionInfo e
                         (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))]
