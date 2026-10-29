@@ -9,19 +9,24 @@
   "Run argv in cwd and return {:argv :exit :ok? :out :err :truncated?}. :out and
   :err keep the last tail characters of what was captured. Capture keeps the
   first 16 MiB of each stream; :truncated? is true when either stream exceeded it,
-  in which case the tail is not the end of the real output. :env overlays the
-  environment."
+  in which case the tail is not the end of the real output. :failures, present
+  when there are any, holds every clojure.test \"FAIL in (...)\" and
+  \"ERROR in (...)\" line from the whole capture, so failing tests are named even
+  when the tail does not reach them. :env overlays the environment."
   ([cwd argv] (command cwd argv {}))
   ([cwd argv {:keys [env tail] :or {env {} tail 4000}}]
    (let [r (proc/run! {:argv argv :cwd cwd :env env
                        :stdout-limit-bytes 16777216 :stderr-limit-bytes 16777216})
-         keep-tail #(let [s (or % "")] (subs s (max 0 (- (count s) tail))))]
-     {:argv argv
-      :exit (get-in r [:process :exit-code])
-      :ok? (= :completed (:status r))
-      :out (keep-tail (get-in r [:stdout :text]))
-      :err (keep-tail (str (get-in r [:stderr :text]) (some-> (:execution-error r) str)))
-      :truncated? (boolean (or (get-in r [:stdout :truncated?]) (get-in r [:stderr :truncated?])))})))
+         keep-tail #(let [s (or % "")] (subs s (max 0 (- (count s) tail))))
+         failures (vec (re-seq #"(?m)^(?:FAIL|ERROR) in \(.*$"
+                               (str (get-in r [:stdout :text]) "\n" (get-in r [:stderr :text]))))]
+     (cond-> {:argv argv
+              :exit (get-in r [:process :exit-code])
+              :ok? (= :completed (:status r))
+              :out (keep-tail (get-in r [:stdout :text]))
+              :err (keep-tail (str (get-in r [:stderr :text]) (some-> (:execution-error r) str)))
+              :truncated? (boolean (or (get-in r [:stdout :truncated?]) (get-in r [:stderr :truncated?])))}
+       (seq failures) (assoc :failures failures)))))
 
 (defn repo-root
   "The top level of the Git work tree containing cwd."

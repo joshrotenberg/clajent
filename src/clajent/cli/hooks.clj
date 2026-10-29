@@ -153,15 +153,17 @@
   "Run request with agent/run!, attaching the turn handlers to its provider
   options. Returns [result report]: report has :hooks (:attached, :unsupported or
   :off), :gate and :denied for the attached handlers, and :hook-events, the hook
-  lifecycle records Claude reported (observed through :on-event, so best effort)."
+  lifecycle records Claude reported (observed through :on-event, so best effort).
+  attach-options may give :log-dir, the directory for the handler log (default
+  the system temp directory); the log is deleted when the turn ends."
   ([request handlers] (run! request handlers {} {}))
   ([request handlers execution-options] (run! request handlers execution-options {}))
   ([request handlers execution-options attach-options]
-   (let [log (java.io.File/createTempFile "cj-turn-hooks" ".edn")]
+   (let [log (java.io.File/createTempFile "cj-turn-hooks" ".edn" (some-> (:log-dir attach-options) io/file))]
      (try
        (let [{:keys [provider-options hooks reason]}
              (attach (:provider request) (:provider-options request) handlers
-                     (assoc attach-options :log (.getPath log)))
+                     (-> attach-options (dissoc :log-dir) (assoc :log (.getPath log))))
              events (atom [])
              on-event (fn [event]
                         (when-let [e (hook-event (:native event))] (swap! events conj e))

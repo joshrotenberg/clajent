@@ -779,6 +779,16 @@
           (is (= {:ok? false :checked 3 :broken [{:file "b.md" :link "nope.md"}]} (links dir))))
         (testing "command reports truncation"
           (is (false? (:truncated? (command dir ["git" "status"])))))
+        (testing "command names failing tests from the whole output, not just the tail"
+          (let [script (write! dir "suite.sh" (str "#!/bin/sh\n"
+                                                    "echo 'FAIL in (a-test) (a_test.clj:3)'\n"
+                                                    "echo 'ERROR in (b-test) (b_test.clj:9)' >&2\n"
+                                                    "echo 'not FAIL in (x)'\n"
+                                                    "exit 1\n"))]
+            (.setExecutable (io/file script) true)
+            (is (= ["FAIL in (a-test) (a_test.clj:3)" "ERROR in (b-test) (b_test.clj:9)"]
+                   (:failures (command dir [script] {:tail 10}))))
+            (is (not (contains? (command dir ["git" "status"]) :failures)))))
         (testing "plugin validate passes, fails, or is skipped without claude"
           (let [validate (ns-resolve 'project.checks 'plugin-validate)
                 fake (fn [file-name exit]
