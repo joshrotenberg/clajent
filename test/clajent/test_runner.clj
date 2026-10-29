@@ -1,5 +1,6 @@
 (ns clajent.test-runner
   (:require [clojure.test :as test]
+            [clajent.python-fixtures :as python]
             clajent.git-test clajent.config-test clajent.hook-test clajent.turn-hooks-test
             clajent.gh-test
             clajent.cli-recipes-test
@@ -23,6 +24,7 @@
             clajent.ask-test
             clajent.context-test
             clajent.proc-test
+            clajent.python-fixtures-test
             clajent.recall-test
             clajent.recall-followup-test
             clajent.recall-index-test
@@ -101,10 +103,15 @@
             clajent.codex-options-test))
 
 (defn -main [& _]
-  (prn {:test-runtime (if (System/getProperty "babashka.version") :bb :jvm)
-        :runtime-version (or (System/getProperty "babashka.version") (clojure-version))
-        :java-version (System/getProperty "java.version")
-        :command-id (System/getProperty "clajent.test.command-id")})
+  (let [python (python/describe)]
+    (prn {:test-runtime (if (System/getProperty "babashka.version") :bb :jvm)
+          :runtime-version (or (System/getProperty "babashka.version") (clojure-version))
+          :java-version (System/getProperty "java.version")
+          :command-id (System/getProperty "clajent.test.command-id")
+          :python python})
+    (when (< 100 (:startup-ms python))
+      (println (str "Python startup took " (:startup-ms python) " ms, which several fixture deadlines of"
+                    " 300 ms cannot absorb; set CLAJENT_TEST_PYTHON to a faster interpreter."))))
   (let [result (test/run-tests 'clajent.checks-test 'clajent.durable-test 'clajent.plan-issue-test 'clajent.ask-test 'clajent.plan-issues-test 'clajent.work-issues-plan-test 'clajent.session-work-test 'clajent.common-control-live-harness-test 'clajent.public-session-test 'clajent.session-capabilities-test 'clajent.turn-snapshot-test 'clajent.session-observation-test 'clajent.common-live-harness-test 'clajent.session-control-test 'clajent.session-result-test 'clajent.session-turn-test 'clajent.turn-request-test 'clajent.session-data-test 'clajent.session-test 'clajent.codex-initialize-test 'clajent.session-request-test 'clajent.codex-structured-live-harness-test 'clajent.codex-queue-selection-test 'clajent.codex-queue-mutation-test 'clajent.codex-queue-control-test 'clajent.codex-queue-observe-test 'clajent.codex-queue-live-harness-test 'clajent.codex-interrupt-live-harness-test 'clajent.codex-steer-live-harness-test 'clajent.control-live-harness-test 'clajent.continuation-live-harness-test 'clajent.managed-live-harness-test 'clajent.live-harness-test 'clajent.request-test 'clajent.evidence-test
                                'clajent.jsonl-test 'clajent.artifact-test 'clajent.codex-rpc-test
                                'clajent.codex-connection-test
@@ -156,6 +163,6 @@
                                'clajent.cli-work-issue-test
                                'clajent.cli-review-pr-test
                                'clajent.cli-address-review-test
-                               'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.history-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
+                               'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.python-fixtures-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.history-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

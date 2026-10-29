@@ -5,9 +5,10 @@
             [clajent.internal.claude-duplex :as duplex]
             [clajent.internal.owned-stdio :as stdio]
             [clajent.internal.jsonl :as jsonl]
-            [clajent.process-test :as fixture]))
+            [clajent.process-test :as fixture]
+            [clajent.python-fixtures :as python]))
 
-(def binary (.getCanonicalPath (io/file "test/fixtures/claude_duplex.py")))
+(def binary (python/fixture "claude_duplex.py"))
 (defn cause [f] (try (f) nil (catch clojure.lang.ExceptionInfo e (ex-data e))))
 
 (defn wait-startup-frames!

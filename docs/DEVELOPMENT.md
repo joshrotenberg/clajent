@@ -53,7 +53,16 @@ New test namespaces must be added to `test/clajent/test_runner.clj` in both the
 `:require` list and the `run-tests` call.
 
 Tests use Python doubles for `claude`, `codex`, and `gh` and temporary Git
-repositories, so they need no network or login. When a change affects an
+repositories, so they need no network or login. The doubles need Python 3.
+`test/clajent/python_fixtures.clj` resolves one interpreter per run:
+`CLAJENT_TEST_PYTHON` when set, otherwise the `sys.executable` that `python3`
+on PATH reports. The tests start the doubles with that interpreter, not through
+their `#!/usr/bin/env python3` line, so a pyenv or asdf shim adds no startup
+time to the deadlines of a few hundred milliseconds that some tests assert.
+Each suite prints the interpreter and its measured startup on its first line,
+and stops with a message when there is no Python 3. A new test that launches a
+double gets its executable from `clajent.python-fixtures/fixture` or `script!`.
+When a change affects an
 example, run it (`bb -m clajent.NAME`; some take `"$PWD"`). Live tests against
 the real CLIs are opt-in and spend provider usage; see [LIVE-TESTS.md](LIVE-TESTS.md).
 
