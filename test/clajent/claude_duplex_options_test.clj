@@ -146,6 +146,7 @@
                                                       {"mode" "controlled"}]}
                 {:tools ["Read"] :allowed-tools ["Read"] :disallowed-tools ["Bash(*)"]
                  :permission-mode "plan" :permission-prompts? true}]
+    (peer/wait-startup-frames! conn 4)
     (let [op (controls/start! conn cwd)
           request (loop [n 0]
                     (when (< n 50)
@@ -1216,6 +1217,7 @@
                   (assoc launch :permission-prompts? true)]
       (is (= (duplex/argv (assoc launch :permission-prompts? true))
              (json/read-str (slurp (io/file cwd "argv.json")))))
+      (peer/wait-startup-frames! conn 4)
       (let [op (controls/start! conn cwd)]
         (permissions/wait-permissions! op 2)
         (is (= 2 (get-in (turn/snapshot op) [:permissions :pending-count])))

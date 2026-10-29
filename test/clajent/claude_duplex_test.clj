@@ -10,6 +10,17 @@
 (def binary (.getCanonicalPath (io/file "test/fixtures/claude_duplex.py")))
 (defn cause [f] (try (f) nil (catch clojure.lang.ExceptionInfo e (ex-data e))))
 
+(defn wait-startup-frames!
+  "The fixture touches `ready` after writing its startup frames, which can be
+  before the reader queues them. With prompts on it writes init, future_event,
+  permission-1 and an orphan control_response. A turn started before the reader
+  reaches permission-1 would observe it as its own pending request."
+  [conn n]
+  (loop [i 0]
+    (when (< (:queued-messages (stdio/snapshot conn)) n)
+      (when (> i 400) (throw (ex-info "Startup frames not queued" (stdio/snapshot conn))))
+      (Thread/sleep 5) (recur (inc i)))))
+
 (defmacro with-peer [[conn cwd settings permission?] & body]
   `(fixture/with-fixture [~cwd ~settings]
      (.setExecutable (io/file binary) true)
