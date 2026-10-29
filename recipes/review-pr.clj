@@ -155,16 +155,21 @@
      :deleted-files (count (remove nil? summaries))
      :truncated? (> (count text) max-diff)}))
 
-(defn prompt [pr {:keys [text truncated?]} focus]
+(defn prompt
+  ([pr diff focus] (prompt pr diff focus nil))
+  ([pr {:keys [text truncated?]} focus add-dirs]
   (str "Review this pull request for correctness bugs, regressions and missing tests. "
        "Report only issues you can point to in the code; read surrounding files when the diff is not enough. "
        "Do not modify anything.\n\n"
        (when focus (str "Focus: " focus "\n\n"))
+       (when (seq add-dirs)
+         (str "You may also read these directories outside the checkout, for example dependencies: "
+              (str/join ", " add-dirs) "\n\n"))
        "Title: " (get pr "title") "\n"
        "Branch: " (get pr "headRefName") " -> " (get pr "baseRefName") "\n\n"
        "Description:\n" (get pr "body") "\n\n"
        "Diff" (when truncated? " (truncated)") ":\n"
-       text))
+       text)))
 
 (defn -main [{:keys [pr repo provider focus model tier user-settings add-dir]}]
   (let [cwd (System/getProperty "user.dir")
@@ -186,7 +191,7 @@
           checks (gh/pr-checks pr ghopts)
           [result turn-hooks] (hooks/run! (merge fragment
                                                  {:cwd cwd
-                                                  :prompt (prompt view diff focus)
+                                                  :prompt (prompt view diff focus (when (= :claude provider) add-dir))
                                                   :output-schema schema
                                                   :timeout-ms 900000
                                                   :provider-options options})
