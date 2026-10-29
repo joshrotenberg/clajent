@@ -486,16 +486,21 @@
     (testing "an explicit provider or model turns the fallback off"
       (is (nil? (config/resolve-fallback cfg :default {:provider :claude} "")))
       (is (nil? (config/resolve-fallback cfg :default {:model "other"} ""))))
-    (testing "an unknown fallback is an error"
-      (is (= {:kind :invalid-config :tier :default :fallback :nope :hint "cj config"}
-             (error-data #(config/resolve-fallback (assoc-in cfg [:tiers :default :fallback] :nope) :default {} "")))))
-    (testing "problems name unknown fallbacks and each cycle once"
+    (testing "an unusable fallback is a warning, not an error, so the run goes ahead"
+      (let [r (config/resolve-fallback (assoc-in cfg [:tiers :default :fallback] :nope) :default {} "")]
+        (is (nil? (:tier r)))
+        (is (clojure.string/includes? (:warning r) "running without a fallback")))
+      (let [r (config/resolve-fallback {:tiers {:default {:provider :codex :fallback :spare}
+                                                :spare {:provider :auto}}}
+                                       :default {} "/nonexistent")]
+        (is (nil? (:tier r)) "a fallback whose provider cannot be resolved")
+        (is (string? (:warning r)))))
+    (testing "problems name unknown fallbacks and self-fallbacks; longer cycles are fine with one hop"
       (is (= [] (config/fallback-problems cfg)))
       (is (= ["Tier :default names fallback :nope, which is not a configured tier"]
              (config/fallback-problems (assoc-in cfg [:tiers :default :fallback] :nope))))
-      (is (= ["Tier fallbacks form a cycle: :claude-default -> :default -> :claude-default"]
-             (config/fallback-problems (assoc-in cfg [:tiers :claude-default :fallback] :default))))
-      (is (= ["Tier fallbacks form a cycle: :strong -> :strong"]
+      (is (= [] (config/fallback-problems (assoc-in cfg [:tiers :claude-default :fallback] :default))))
+      (is (= ["Tier :strong names itself as its fallback, which would rerun the same tier"]
              (config/fallback-problems (assoc-in cfg [:tiers :strong] {:provider :codex :fallback :strong})))))))
 
 (deftest doctor-and-config-flag-fallback-problems
@@ -504,8 +509,7 @@
       (write! dir "work/.cj/cj.edn" "{:tiers {:default {:provider :claude :fallback :spare} :spare {:provider :codex :fallback :default} :x {:provider :claude :fallback :gone}}}")
       (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
                     config/path-env (constantly "")]
-        (let [expected ["Tier :x names fallback :gone, which is not a configured tier"
-                        "Tier fallbacks form a cycle: :default -> :spare -> :default"]
+        (let [expected ["Tier :x names fallback :gone, which is not a configured tier"]
               err (java.io.StringWriter.)]
           (is (= expected (:problems (config/doctor (str dir "/work")))))
           (binding [*err* err]

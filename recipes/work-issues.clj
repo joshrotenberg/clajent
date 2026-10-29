@@ -177,4 +177,5 @@
          :issues results
          :cost-usd (total-cost results)
          :overlap (overlap results)
-         :cleanup (cleanup-commands items)}))))
+         :cleanup (cleanup-commands items)
+         :warnings (if-let [w (:warning fallback)] [w] [])}))))

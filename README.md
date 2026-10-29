@@ -106,10 +106,13 @@ When a `work-issue` or `work-issues` turn fails with error kind `:capacity` (see
 started, the recipe runs the turn once more on the fallback tier. A turn that
 changed the checkout is never retried, and `--provider` or `--model` turns the
 fallback off. Results report every turn in `:attempts`
-(`[{:tier :provider :status :error}]`), the tier that finally ran in `:tier`,
-and the cost of all turns in `:cost-usd`. `cj config` prints a warning on stderr,
-and `cj doctor` lists `:problems` under `:config`, for a fallback that names no
-configured tier and for fallback cycles.
+(`[{:tier :provider :status :error}]`, with each error's `:kind` and `:message`),
+the tier that finally ran in `:tier`, and the cost of all turns in `:cost-usd`.
+A fallback that cannot be used (it names no configured tier, or its provider is
+not on PATH) does not stop the run: the recipe goes ahead without one and reports
+it under `:warnings`. `cj config` prints a warning on stderr, and `cj doctor`
+lists `:problems` under `:config`, for a fallback that names no configured tier
+or names its own tier. Longer cycles are fine, since a recipe takes one hop.
 
 The plugin carries one skill that points agents at `cj skills` and `cj run`, so
 new entries appear without reinstalling it. Re-run `cj init` after updating clajent.

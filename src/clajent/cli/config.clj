@@ -179,8 +179,9 @@
     (:fallback (or (get tiers (or tier-name :default)) (get tiers :default)))))
 
 (defn fallback-problems
-  "Messages for configured tiers whose :fallback names no configured tier, and for
-  each cycle of fallbacks. Empty when every fallback is sound."
+  "Messages for configured tiers whose :fallback names no configured tier, or names
+  the tier itself. Empty when every fallback is sound. Recipes take at most one
+  fallback hop, so longer cycles are not problems."
   [config]
   (let [tiers (:tiers config)
         next-of #(when (map? (get tiers %)) (:fallback (get tiers %)))
@@ -188,34 +189,29 @@
                       :let [f (when (map? v) (:fallback v))]
                       :when (and (some? f) (not (contains? tiers f)))]
                   (str "Tier " t " names fallback " (pr-str f) ", which is not a configured tier"))
-        cycles (distinct
-                (for [t (sort-by str (keys tiers))
-                      :let [path (loop [path [t] seen #{t}]
-                                   (let [f (next-of (peek path))]
-                                     (cond (nil? f) nil
-                                           (seen f) (subvec path (.indexOf ^java.util.List path f))
-                                           (not (contains? tiers f)) nil
-                                           :else (recur (conj path f) (conj seen f)))))]
-                      :when path]
-                  ;; Rotate so each cycle starts at its least tier and is reported once.
-                  (let [start (.indexOf ^java.util.List path (first (sort-by str path)))]
-                    (vec (concat (drop start path) (take start path))))))]
-    (vec (concat unknown
-                 (for [c cycles]
-                   (str "Tier fallbacks form a cycle: " (str/join " -> " (conj c (first c)))))))))
+        ;; A recipe takes one fallback hop, so A -> B -> A is fine; only a tier
+        ;; that falls back to itself reruns the same tier.
+        selfs (for [[t v] (sort-by (comp str key) tiers)
+                    :when (and (map? v) (= t (:fallback v)))]
+                (str "Tier " t " names itself as its fallback, which would rerun the same tier"))]
+    (vec (concat unknown selfs))))
 
 (defn resolve-fallback
   "{:tier name :fragment fragment} for the fallback of tier-name in config, or nil
   when it names none or overrides set :provider or :model (an explicit choice is
-  not swapped). Throws :invalid-config when the fallback is not a configured tier."
+  not swapped). A fallback that cannot be used (not a configured tier, or its
+  provider cannot be resolved) gives {:warning message} instead, so the run goes
+  ahead without a fallback rather than failing before it starts."
   [config tier-name overrides path]
   (when-let [f (and (nil? (:provider overrides)) (nil? (:model overrides))
                     (fallback-name config tier-name))]
-    (when-not (contains? (:tiers config) f)
-      (throw (ex-info (str "Tier " (or tier-name :default) " names fallback " (pr-str f)
-                           ", which is not a configured tier")
-                      {:kind :invalid-config :tier (or tier-name :default) :fallback f :hint "cj config"})))
-    {:tier f :fragment (resolve-tier config f {} path)}))
+    (if-not (contains? (:tiers config) f)
+      {:warning (str "Tier " (or tier-name :default) " names fallback " (pr-str f)
+                     ", which is not a configured tier; running without a fallback (see cj config)")}
+      (try
+        {:tier f :fragment (resolve-tier config f {} path)}
+        (catch clojure.lang.ExceptionInfo e
+          {:warning (str "Fallback tier " f " cannot be used (" (ex-message e) "); running without a fallback")})))))
 
 (defn fallback
   "resolve-fallback for the config visible from the current directory."

@@ -874,3 +874,38 @@
   (is (= :invalid-recipe
          (:kind (error-data #(recipes/check-spec! [{:name :a :positional true :rest true} {:name :b :positional true}] "x")))))
   (is (vector? (recipes/check-spec! [{:name :a :positional true} {:name :b :positional true :rest true}] "x"))))
+
+(deftest work-issues-falls-back-on-capacity-through-main
+  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                      "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
+            _ (doseq [b ["claude" "codex"]] (doto (io/file (write! dir (str "bin/" b) "#!/bin/sh\n")) (.setExecutable true)))
+            _ (write! repo ".cj/cj.edn" "{:tiers {:default {:provider :codex :fallback :claude-default} :claude-default {:provider :claude}}}")
+            _ (g "add" ".cj")
+            _ (g "commit" "-q" "-m" "cfg")
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            calls (atom [])
+            result (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                                 clajent.cli.config/path-env (constantly (str dir "/bin"))
+                                 clajent.gh/issue-view fake-issue-view
+                                 clajent.core/run! (fn [request & _]
+                                                     (swap! calls conj (:provider request))
+                                                     (if (= :codex (:provider request))
+                                                       {:status :failed :error {:kind :capacity :message "overloaded" :native {:big "x"}} :cost-usd 0.01}
+                                                       {:status :completed :text "done" :cost-usd 0.5}))]
+                     (in-dir repo #(main {:issue [1] :concurrency 1 :no-gate true})))
+            issue (first (:issues result))]
+        (is (= [:codex :claude] @calls))
+        (is (= :completed (:status issue)))
+        (is (= :claude-default (:tier issue)))
+        (is (= [{:tier nil :provider :codex :status :failed :error {:kind :capacity :message "overloaded"} :cost-usd 0.01}
+                {:tier :claude-default :provider :claude :status :completed :cost-usd 0.5}]
+               (:attempts issue))
+            "attempts keep only the error's kind and message")
+        (is (== 0.51 (:cost-usd issue)))
+        (is (= [] (:warnings result)))
+        (doseq [c (:cleanup result)]
+          (apply clajent.git/git repo (drop 1 (re-seq #"'[^']*'|\S+" (clojure.string/replace c "'" "")))))))))

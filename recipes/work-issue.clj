@@ -216,7 +216,7 @@
 
 (defn- attempt-report [{:keys [tier provider result]}]
   (cond-> {:tier tier :provider provider :status (:status result)}
-    (:error result) (assoc :error (:error result))
+    (:error result) (assoc :error (select-keys (:error result) [:kind :message]))
     (:cost-usd result) (assoc :cost-usd (:cost-usd result))))
 
 (defn work!
@@ -229,7 +229,7 @@
   (let [opts {:no-gate no-gate :user-settings user-settings}
         before (tree-state cwd)
         first-try (assoc (turn! cwd view fragment opts) :tier tier)
-        retry? (and fallback
+        retry? (and (:tier fallback)
                     (= :capacity (get-in first-try [:result :error :kind]))
                     (= before (tree-state cwd)))
         attempts (cond-> [first-try]
@@ -264,7 +264,8 @@
           branch (or branch (default-branch issue view))
           base (str/trim (git/git cwd "rev-parse" "HEAD"))]
       (git/git cwd "switch" "-c" branch)
-      (work! cwd view {:issue issue :branch branch :base base :fragment fragment :tier tier
-                       :fallback fallback
-                       :no-gate no-gate
-                       :user-settings (config/user-settings? "work-issue" user-settings)}))))
+      (cond-> (work! cwd view {:issue issue :branch branch :base base :fragment fragment :tier tier
+                               :fallback fallback
+                               :no-gate no-gate
+                               :user-settings (config/user-settings? "work-issue" user-settings)})
+        (:warning fallback) (assoc :warnings [(:warning fallback)])))))
