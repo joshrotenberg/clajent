@@ -28,7 +28,7 @@ read along.
 | [03_agent_turns.clj](03_agent_turns.clj) | One agent turn: plan, start, observe, cancel, results, structured output |
 | [04_work_contracts.clj](04_work_contracts.clj) | Prompts and checks as data: prepare and check |
 | [05_workflows.clj](05_workflows.clj) | Runs, named tasks, fan-out, events, artifacts, gates |
-| [06_sessions.clj](06_sessions.clj) | Owned sessions: several turns over one connection |
+| [06_sessions.clj](06_sessions.clj) | Several turns over one connection, interrupts, and Codex sessions |
 | [07_memory.clj](07_memory.clj) | History, recall of past sessions, and scoped context |
 | [08_recipes_and_hooks.clj](08_recipes_and_hooks.clj) | Turning code into a cj recipe, and attaching hooks to a turn |
 
