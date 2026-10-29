@@ -14,7 +14,9 @@
   3. Reads the PR (title, body, branches, head commit) and its diff with gh.
      Refuses to start when the current branch is not the PR's head branch, HEAD
      is not the PR's head commit, the worktree has uncommitted changes, or the
-     diff is empty.
+     diff is empty. On a commit mismatch, fetches the configured upstream
+     branch; if it matches HEAD, retries the PR view once a second up to ten
+     times to allow GitHub to catch up after a push.
   4. Runs one turn with the same isolation, instructions, Stop gate and
      capacity fallback as work-issue (see cj doc work-issue), and the same
      --budget-usd, or :budget-usd under :recipes address-review or on the tier
@@ -180,21 +182,41 @@
               {:finding f :status :unclear :note "The turn did not report on this finding."}))
           findings))))
 
+(defn- pushed-head? [cwd branch sha]
+  (let [[remote remote-ref tracking-ref]
+        (str/split (str/trim (git/git cwd "for-each-ref"
+                                     "--format=%(upstream:remotename) %(upstream:remoteref) %(upstream)"
+                                     (str "refs/heads/" branch))) #" ")]
+    (when (and (not (str/blank? remote)) (not= "." remote)
+               (= (str "refs/heads/" branch) remote-ref)
+               (not (str/blank? tracking-ref)))
+      ;; An explicit refspec refreshes even a stale cached tracking ref.
+      ;; Fetch failures must propagate: the cache is not evidence of a push.
+      (git/git cwd "fetch" "--no-tags" "--" remote (str "+" remote-ref ":" tracking-ref))
+      (= sha (git/resolve-commit cwd tracking-ref)))))
+
+(defn- sleep! [ms] (Thread/sleep ms))
+
 (defn check-branch!
-  "Refuse a checkout that is not the PR's head branch at the PR's head commit,
-  since the prompt's diff and line numbers come from GitHub."
-  [cwd view]
+  "Return the validated PR view. Allow up to ten one-second retries only when
+  a freshly fetched upstream branch matches HEAD."
+  [cwd view pr ghopts]
   (let [branch (str/trim (git/git cwd "branch" "--show-current"))
-        head (get view "headRefName")
-        sha (str/trim (git/git cwd "rev-parse" "HEAD"))
-        head-sha (get view "headRefOid")]
-    (when (not= branch head)
-      (throw (ex-info (str "Current branch is " (pr-str branch) ", not the PR's head branch " (pr-str head))
-                      {:kind :wrong-branch :branch branch :head head})))
-    (when (not= sha head-sha)
-      (throw (ex-info (str "HEAD is " sha " but the PR's head is " head-sha "; pull or push so they match")
-                      {:kind :stale-branch :branch branch :sha sha :head-sha head-sha})))
-    branch))
+        sha (git/resolve-commit cwd "HEAD")]
+    (loop [view view remaining nil]
+      (let [head (get view "headRefName")
+            head-sha (get view "headRefOid")]
+        (when (not= branch head)
+          (throw (ex-info (str "Current branch is " (pr-str branch) ", not the PR's head branch " (pr-str head))
+                          {:kind :wrong-branch :branch branch :head head})))
+        (if (= sha head-sha)
+          view
+          (let [remaining (or remaining (if (pushed-head? cwd branch sha) 10 0))]
+            (if (pos? remaining)
+              (do (sleep! 1000)
+                  (recur (gh/pr-view pr ghopts) (dec remaining)))
+              (throw (ex-info (str "HEAD is " sha " but the PR's head is " head-sha "; pull or push so they match")
+                              {:kind :stale-branch :branch branch :sha sha :head-sha head-sha})))))))))
 
 (defn address!
   "Run the findings' turn in cwd, a clean checkout of the PR's head branch, and
@@ -229,8 +251,8 @@
         (turn/check-provider! (:provider fragment))
         (some-> fallback :fragment :provider turn/check-provider!)
         (turn/check-clean! cwd)
-        (let [view (gh/pr-view pr (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid")))
-              _ (check-branch! cwd view)
+        (let [view-opts (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid"))
+              view (check-branch! cwd (gh/pr-view pr view-opts) pr view-opts)
               diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
               _ (diff/check-diff! pr diff)]
           (let [result (cond-> (address! cwd view {:pr pr :findings selected :selection selection

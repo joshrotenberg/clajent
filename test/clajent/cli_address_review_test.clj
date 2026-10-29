@@ -3,6 +3,7 @@
             [clajent.cli.config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
+            [clajent.cli.turn]
             [clajent.core]
             [clajent.gh]
             [clajent.git]
@@ -180,3 +181,88 @@
           (let [result (run {:budget-usd 1.0})]
             (is (= {:limit 1M :spent 0M} (:budget result)))
             (is (some #(clojure.string/includes? % "Codex reports no cost") (:warnings result)))))))))
+
+(deftest address-review-waits-only-for-a-freshly-confirmed-push
+  (load-file (str (skills/source-root) "/recipes/address-review.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply clajent.git/git repo %&)
+            remote (str (io/file dir "remote.git"))
+            review (str (write! dir "review.edn" (pr-str saved-review)))
+            main (ns-resolve 'cj.recipes.address-review '-main)
+            sleep-var (ns-resolve 'cj.recipes.address-review 'sleep!)
+            events (atom [])
+            views (atom [])
+            run (fn [responses]
+                  (reset! events [])
+                  (reset! views responses)
+                  (with-redefs-fn
+                    {sleep-var #(swap! events conj [:sleep %])
+                     #'skills/config-dir (constantly (io/file dir "no-user"))
+                     #'clajent.cli.turn/check-provider! (constantly nil)
+                     #'clajent.cli.config/fallback (constantly nil)
+                     #'clajent.gh/pr-view
+                     (fn [pr opts]
+                       (swap! events conj [:view pr opts])
+                       (let [view (first @views)]
+                         (swap! views #(if (next %) (next %) %))
+                         view))
+                     #'clajent.gh/run
+                     (fn [args opts]
+                       (swap! events conj [:diff args opts])
+                       {:out "diff --git a/a.txt b/a.txt\n"})
+                     #'clajent.cli.turn/run-turn!
+                     (fn [_ request _]
+                       (swap! events conj [:turn (:prompt request)])
+                       {:status :completed :data {"addressed" []}})}
+                    #(in-dir repo (fn [] (main {:pr 42 :review review :findings "high"
+                                               :provider :codex :repo "o/r" :no-gate true})))))]
+        (g "switch" "-q" "-c" "issue-1-fix")
+        (g "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+           "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null"
+           "commit" "--allow-empty" "-m" "second")
+        (let [sha (clajent.git/resolve-commit repo "HEAD")
+              view {"title" "Old title" "headRefName" "issue-1-fix" "headRefOid" "old"}
+              current (assoc view "headRefOid" sha "title" "Fresh title")]
+          (testing "missing upstream rejects immediately"
+            (is (= :stale-branch (:kind (error-data #(run [view])))))
+            (is (= [:view] (mapv first @events))))
+          (g "init" "--bare" remote)
+          (g "remote" "add" "upstream" remote)
+          (g "push" "-u" "upstream" "HEAD")
+          (testing "a matching PR needs no fetch, even with an unavailable remote"
+            (g "remote" "set-url" "upstream" (str remote "-missing"))
+            (is (= :completed (:status (run [current]))))
+            (is (= [:view :diff :turn] (mapv first @events)))
+            (testing "fetch failure propagates without polling"
+              (is (some? (error-data #(run [view]))))
+              (is (= [:view] (mapv first @events))))
+            (testing "wrong branch does not fetch"
+              (is (= :wrong-branch (:kind (error-data #(run [(assoc view "headRefName" "other")])))))
+              (is (= [:view] (mapv first @events))))
+            (g "remote" "set-url" "upstream" remote))
+          (testing "the second PR read catches up and supplies the prompt"
+            ;; The cached ref differs, but a fresh fetch repairs it.
+            (g "update-ref" "refs/remotes/upstream/issue-1-fix" (clajent.git/resolve-commit repo "HEAD~1"))
+            (is (= :completed (:status (run [view current]))))
+            (is (= [:view :sleep :view :diff :turn] (mapv first @events)))
+            (is (= [:sleep 1000] (second @events)))
+            (is (= (first @events) (nth @events 2)) "PR number and every gh option survive retry")
+            (is (= {:cwd repo :repo "o/r" :fields (conj clajent.gh/pr-view-fields "headRefOid")}
+                   (nth (first @events) 2)))
+            (is (str/includes? (second (last @events)) "Title: Fresh title")))
+          (testing "exhaustion reports the latest SHA without a diff or turn"
+            (is (= {:kind :stale-branch :branch "issue-1-fix" :sha sha :head-sha "latest"}
+                   (error-data #(run [view (assoc view "headRefOid" "latest")]))))
+            (is (= (vec (concat [:view] (mapcat identity (repeat 10 [:sleep :view]))))
+                   (mapv first @events))))
+          (testing "refreshed views must still name the checked-out branch"
+            (is (= :wrong-branch (:kind (error-data #(run [view (assoc current "headRefName" "other")])))))
+            (is (= [:view :sleep :view] (mapv first @events))))
+          (testing "a stale cached match cannot hide a different remote commit"
+            (clajent.git/git remote "update-ref" "refs/heads/issue-1-fix"
+                             (clajent.git/resolve-commit repo "HEAD~1"))
+            (is (= sha (clajent.git/resolve-commit repo "refs/remotes/upstream/issue-1-fix")))
+            (is (= :stale-branch (:kind (error-data #(run [view current])))))
+            (is (= [:view] (mapv first @events)))))))))
