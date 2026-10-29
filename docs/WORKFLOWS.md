@@ -126,6 +126,102 @@ artifact writes and event appends are not one transaction. Event/result retentio
 is currently in memory for the life of the handle, without an eviction policy.
 No effect is automatically replayed after restart or an unknown outcome.
 
+## Durable runs
+
+`clajent.durable` keeps a run's progress across host processes. It is optional;
+nothing in `run` or `task` changes unless a workflow runs under `durable/run!`.
+
+```clojure
+(require '[clajent.durable :as durable] '[clajent.task :as task])
+(defn ship [ctx]
+  (let [plan (task/run! ctx {:key :plan} (fn [_] {:steps ["change" "test"]}))
+        turn (task/agent! ctx {:key :implement}
+               {:provider :claude :cwd "/absolute/worktree" :prompt "Implement the plan."})]
+    (when (= "merge" (durable/gate! ctx {:key :approve-merge :message "Approve merge?"
+                                         :choices ["merge" "close"]}))
+      (task/run! ctx {:key :merge} (fn [_] {:merged (:status turn)})))))
+(def options {:name "ship" :id "pr-42" :root "/absolute/durable-runs"})
+(durable/run! options ship)                     ; => {:status :waiting ...}
+(durable/respond! options [:approve-merge] "merge") ; from any process
+(durable/run! options ship)                     ; => {:status :completed ...}
+```
+
+`durable/run!` takes `:name`, `:id` and an absolute `:root`, plus optional
+`:input`, `:on-interrupt`, `:on-failure` and `:restart-limit`. It runs `f(ctx)` through
+`clajent.run` and appends EDN records to `ROOT/ID/journal.edn`; each attempt's
+`clajent.run` journal is kept under `ROOT/ID/runs/`. It returns the durable
+status with `:run`, the attempt's terminal run record.
+
+Under a durable context, `task/run!`, `task/process!`, `task/agent!` and the
+tasks inside `task/map!` are steps. A step is identified by its task path, so a
+key may appear only once per run (`:durable-duplicate-key`). Each step records
+`:step/started`, then `:step/completed` with its value, or `:step/failed`. On a
+rerun with the same `:id`, a completed step returns its stored value without
+running its body. Steps that never completed run again. The code between steps
+runs again on every rerun and must be safe to repeat: read state, make
+decisions, and put effects inside steps.
+
+An agent step whose provider result did not complete follows `:on-failure`
+from the step options or the run options:
+
+- `:keep` stores the failed result like a completed step.
+- `:retry` records `:step/failed` with the result's error and does not store
+  it, so the next rerun runs the step again.
+- A set of statuses and error kinds retries when it contains the result's
+  `:status` or its error `:kind`, and keeps the result otherwise.
+
+The default is `durable/default-on-failure`, `#{:timed-out :cancelled :capacity
+:timeout :protocol}`: temporary failures are retried, and `:invalid-schema`,
+`:max-turns`, `:max-budget` and `:provider` failures are kept. A cancelled or
+timed-out turn is retried like any other, so it counts against
+`:restart-limit`. Either way the
+step returns the result to the body in the current attempt. A step that throws
+is never stored and always reruns.
+
+A step started by an attempt whose process died is interrupted. Its policy is
+`:on-interrupt` from the step options or the run options:
+
+- `:retry` (default) runs the step again; an agent step starts a fresh turn.
+- `:resume-session` continues the native session recorded for an agent step,
+  sending `durable/resume-note` as the prompt. With no recorded session, or for
+  a step that is not an agent turn, it reruns like `:retry`.
+- `:fail` throws `:durable-interrupted` every rerun until the policy changes.
+
+Agent steps record the native session ID (`:step/session`) as soon as the turn
+reports it. Interrupted restarts and retried failures share `:restart-limit`
+(default 3, per step or per run): a step whose count of both exceeds it throws
+`:durable-restart-limit` without running.
+
+`durable/forget!` takes `{:root :id}` and a step path and appends
+`:step/forgotten`, which clears that step's stored value and its restart counts
+so the next run runs it again. It also clears every step and gate recorded
+under that path, so the step's body reruns in full and its gates are asked
+again. It returns nil for an unknown run or step and
+throws `:durable-running` while a live process owns the run.
+
+`durable/gate!` takes `:key`, `:message`, `:choices`, optional `:data` and
+`:wait-ms` (default 0). An answered gate returns its choice. Otherwise it
+records the request, polls the journal up to `:wait-ms`, and then stops the run
+with status `:waiting`. `durable/respond!` answers a pending gate by path from
+any process; run again to continue. These gates are separate from `run/gate!`,
+whose answers live only in the owning process.
+
+`durable/status` summarizes one journal: `:status` (`:running`, `:interrupted`,
+`:waiting`, `:completed`, `:failed` or `:cancelled`), `:attempts`, `:steps` and
+`:gates` by path, and the last `:value` or `:error`. `:interrupted` means the
+last attempt never finished and its process is gone; liveness is a check of the
+recorded PID and its start time on this host. `durable/runs` lists every run
+under a root, and `durable/journal` returns the raw records. `durable/run!`
+holds an exclusive lock on `ROOT/ID/owner.lock` for the whole attempt and
+refuses a run another process or attempt holds (`:durable-running`).
+
+Records are single EDN lines, each appended in one write under a lock on
+`ROOT/ID/journal.lock` and without fsync. A line torn by a crash is
+skipped and counted in `:skipped-lines`; losing a record can only make a step
+run again. Not implemented: stored sleeps tied to `clajent.schedule`, child-task
+ownership with bottom-up abort, deterministic replay of code between steps, and
+locking across hosts.
+
 ## Schedules
 
 ```clojure
