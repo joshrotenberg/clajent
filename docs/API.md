@@ -128,6 +128,16 @@ missing/invalid requested structured output are explicit failures. Unknown
 valid events remain observable. Unknown usage/cost is nil; no estimated prices
 or universal token totals are invented.
 
+A Claude print invocation that continues after a background task emits more
+than one root `result`. The last one is terminal; earlier ones are kept in
+`:native :intermediate-results`, and `:usage` sums each count that every
+result reports (a count any segment leaves out is unknown and omitted). Event
+callbacks see each result as it arrives, so a continued invocation produces a
+`:run-state` of `:completed` or `:failed`, then `:running` again, then the final
+state. The handle's result is authoritative; do not treat the first terminal
+`:run-state` as the end. See
+[CLAUDE-OPTIONS.md](CLAUDE-OPTIONS.md#continuation-after-background-tasks).
+
 Codex continuation additionally requires `thread.started` to report the requested
 UUID, compared case-insensitively. Missing or mismatched identity makes an
 otherwise successful turn fail with `:protocol`; raw evidence and any observed

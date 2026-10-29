@@ -72,6 +72,19 @@
     (protocol-problem evidence "Multiple terminal events for one invocation")
     (assoc evidence :terminal native)))
 
+(defn- observe-claude-result
+  ;; Claude print mode continues the same invocation after a background task
+  ;; notification, emitting a later root result. Root events between the two
+  ;; mark a continuation; adjacent results remain a protocol error.
+  [evidence native]
+  (cond
+    (not (:terminal evidence)) (assoc evidence :terminal native)
+    (:continued? evidence) (-> evidence
+                               (update :intermediate-results (fnil conj []) (:terminal evidence))
+                               (assoc :terminal native)
+                               (dissoc :continued?))
+    :else (observe-terminal evidence native)))
+
 (defn initial
   "Empty evidence for one invocation. :retain-events opts into a bounded event copy."
   [execution-options]
@@ -141,7 +154,8 @@
             message-start? (assoc :partial-text "")
             (some? message) (assoc :partial-text (compact-text message))
             (some? delta) (update :partial-text #(compact-text (str % delta)))
-            (= type "result") (observe-terminal native))))
+            (and (not= type "result") (:terminal evidence)) (assoc :continued? true)
+            (= type "result") (observe-claude-result native))))
       :codex
       (let [evidence (if (= type "thread.started")
                        (observe-session evidence (get native "thread_id") true)
@@ -269,7 +283,8 @@
             (not (or (string? (get terminal "result")) (contains? terminal "structured_output")))
             {:kind :protocol :message "Claude result has no final output"}
             (and (contains? request :output-schema) (not (contains? terminal "structured_output")))
-            {:kind :decode :message "Claude returned no requested structured_output"})
+            {:kind :decode :message "Claude returned no requested structured_output"}
+            :else (some #(accounting-error provider %) (:intermediate-results evidence)))
           :codex
           (cond
             (= "turn.failed" (get terminal "type"))
@@ -314,6 +329,19 @@
                             :invalid-fork-session "Codex fork reported an invalid child UUID"
                             :fork-source-reused "Codex fork reported the source thread as its child")}
           (some? observed) (assoc :observed-session-id observed))))))
+
+(defn- summed-usage
+  ;; Claude result usage covers only its own segment of a continued invocation,
+  ;; while total_cost_usd is cumulative, so usage is summed and cost is not. A
+  ;; count is summed only when every segment reports it; otherwise it is unknown
+  ;; and left out, and a segment with no usage makes the whole usage unknown.
+  [provider results]
+  (let [counts (map #(usage provider (get % "usage")) results)]
+    (when (and (seq counts) (every? some? counts))
+      (not-empty
+       (into {} (for [k (keys (first counts))
+                      :when (every? #(contains? % k) counts)]
+                  [k (reduce + (map k counts))]))))))
 
 (defn retention
   "Retained events and their accounting for :native, or nil when not requested."
@@ -363,13 +391,14 @@
                                :usage raw-usage}
                               (retention evidence))
                  (= provider :codex) (assoc :last-message last-message)
+                 (:intermediate-results evidence) (assoc :intermediate-results (:intermediate-results evidence))
                  session-error (assoc :session-error session-error)
                  (:native-error evidence) (assoc :error-event (:native-error evidence))
                  (:protocol-error evidence) (assoc :protocol-error (:protocol-error evidence)))
         result {:status (if error :failed :completed)
                 :text (or native-text (when error (:partial-text evidence)) "")
                 :session (when (:session-id evidence) {:provider provider :id (:session-id evidence)})
-                :usage (usage provider raw-usage)
+                :usage (summed-usage provider (conj (vec (:intermediate-results evidence)) terminal))
                 :cost-usd cost
                 :schema-validation (if schema? :not-performed :not-requested)
                 :error (cond-> error

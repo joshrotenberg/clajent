@@ -54,6 +54,18 @@ does not establish feature behavior, account access, local file availability,
 model support, worktree creation, or successful continuation. Opt-in live checks
 are described in [LIVE-TESTS.md](LIVE-TESTS.md).
 
+## No continuation after the turn
+
+`codex exec` runs one turn and exits after `turn.completed`. It has no
+equivalent of Claude print mode's background-task continuation, which emits a
+second terminal event in the same invocation (see
+[CLAUDE-OPTIONS.md](CLAUDE-OPTIONS.md#continuation-after-background-tasks)).
+This was checked live with Codex CLI 0.163.0. The turn started a detached shell
+command and ended without waiting. The JSONL had one `turn.completed`, the
+process exited 0, and no later events arrived. The command's output file was
+never written. Clajent still treats a second `turn.completed` or `turn.failed`
+as a `:protocol` error.
+
 ## Inspecting a request
 
 This example only inspects a plan. It launches no provider and creates no

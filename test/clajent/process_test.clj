@@ -950,6 +950,21 @@
         (is (= 1 (get-in (core/snapshot handle) [:progress :callback-error-count])))
         (is (= :callback-error (get-in result [:native :diagnostics 0 :kind])))))))
 
+(deftest claude-continuation-after-background-task-completes-with-the-last-result
+  (with-fixture [cwd {"mode" "continued" "text" "Checks passed"}]
+    (let [result @(core/start! (request :claude cwd) {:binary fixture-binary})
+          native (claude/query! (dissoc (request :claude cwd) :provider) {:binary fixture-binary})]
+      (is (= :completed (:status result)) (pr-str (:error result)))
+      (is (= "Checks passed" (:text result)))
+      (is (= {:input-tokens 11 :output-tokens 22} (:usage result)))
+      (is (== 0.75M (:cost-usd result)))
+      (is (= 1 (get-in result [:native :terminal "result_index"])))
+      (is (= ["Waiting for the background task"]
+             (mapv #(get % "result") (get-in result [:native :intermediate-results]))))
+      (is (= :completed (:status native)))
+      (is (= "Checks passed" (get-in native [:result "result"])))
+      (is (= 1 (count (:intermediate-results native)))))))
+
 (deftest snapshots-remain-compact-on-native-failure
   (with-fixture [cwd {"mode" "native-failure" "error" (apply str (repeat 20000 "x"))}]
     (let [handle (core/start! (request :claude cwd) {:binary fixture-binary})

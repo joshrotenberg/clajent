@@ -11,8 +11,10 @@
   3. Runs one turn in the checkout with the provider and model of the recipe's
      tier (:default unless configured; see cj config). The turn may edit files
      and run commands. Claude gets acceptEdits with Bash allowed, so it can run
-     builds and tests without prompts. Codex gets the workspace-write sandbox
-     with never approval.
+     builds and tests without prompts, and runs with background tasks disabled
+     (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS through --settings env) so checks run
+     in the foreground. Codex gets the workspace-write sandbox with never
+     approval.
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"
@@ -45,6 +47,18 @@
 (def provider-options
   {:claude {:permission-mode "acceptEdits" :allowed-tools ["Bash"] :max-turns 200}
    :codex {:sandbox "workspace-write" :approval-policy "never"}})
+
+(def claude-env
+  "Disables background Bash tasks, so print mode cannot end a turn waiting on a
+  task and then continue the invocation when it finishes."
+  {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"})
+
+(defn turn-options
+  "Provider options for the turn: the tier's (model tuning only, so never
+  :settings), then the recipe's. Claude also gets claude-env through --settings."
+  [provider tier-options]
+  (cond-> (merge tier-options (provider-options provider))
+    (= :claude provider) (assoc :settings {"env" claude-env})))
 
 (defn slug
   "Lowercase words of title joined by -, keeping whole words up to 40 characters."
@@ -104,6 +118,8 @@
   (let [{:keys [text]} (comments-section (get issue "comments"))]
     (str "Resolve this GitHub issue in the current repository. Read the code first, make the "
          "smallest complete change, add or update tests, and run the project's checks. "
+         "Run the checks in the foreground and finish only after they complete; do not "
+         "start them as background tasks. "
          "Do not commit, push, or open a pull request. End with a short summary of what "
          "changed and the result of the checks.\n\n"
          "Issue #" (get issue "number") ": " (get issue "title") "\n\n"
@@ -127,7 +143,7 @@
           result (agent/run! (merge fragment
                                     {:cwd cwd :prompt (prompt view)
                                      :timeout-ms 3600000
-                                     :provider-options (merge (:provider-options fragment) (provider-options provider))}))]
+                                     :provider-options (turn-options provider (:provider-options fragment))}))]
       (when (= :completed (:status result))
         (git/git cwd "add" "--intent-to-add" "."))
       (cond-> {:issue issue :title (get view "title") :branch branch :base base
