@@ -105,5 +105,8 @@ work is correct.
   defines it: provider streams, `gh --json` fields, JSON Schema for structured
   output, and plugin manifests.
 - Failures print `cj: MESSAGE` and an EDN map with `:kind` to stderr and exit 1.
+- `cj run` also exits 1, after printing the result, when a recipe returns a map
+  with `:status` in `#{:failed :cancelled :timed-out}` or `:ok? false`; stderr
+  then says `cj: recipe reported :status :failed` (or `:ok? false`).
 - Recipes that change things (branches, files) say so in their description.
   Nothing built in pushes, posts or merges.
