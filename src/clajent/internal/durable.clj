@@ -16,7 +16,9 @@
 (def ^:private policies #{:retry :resume-session :fail})
 (def default-restart-limit 3)
 (def default-on-failure
-  "Failed agent result statuses and error kinds a rerun retries by default."
+  "Failed agent result statuses and error kinds a rerun retries by default.
+  Each retried result, including a :cancelled or :timed-out turn, counts
+  against the restart limit."
   #{:timed-out :cancelled :capacity :timeout :protocol})
 (def resume-note
   "Your previous turn in this session was interrupted before it finished. Check the current state of the work and complete the original task.")
@@ -144,6 +146,13 @@
       :step/suspended (assoc step :open? false :status :waiting)
       step)))
 
+(defn- under?
+  "True when path is prefix or below it; strictly below when strict?."
+  [prefix path strict?]
+  (and (vector? prefix) (vector? path)
+       ((if strict? < <=) (count prefix) (count path))
+       (= prefix (subvec path 0 (count prefix)))))
+
 (defn- apply-record [state {:keys [type path] :as record}]
   (case type
     :durable/attempt (-> state
@@ -160,8 +169,11 @@
                               (assoc (select-keys record [:path :message :choices :data])
                                      :status :pending))
     :gate/answered (update-in state [:gates path] assoc :status :answered :choice (:choice record))
-    ;; Forgetting clears the step's stored value and its restart counts.
-    :step/forgotten (update state :steps dissoc path)
+    ;; Forgetting clears the step and every step and gate under it, so its
+    ;; body reruns in full.
+    :step/forgotten (-> state
+                        (update :steps #(into {} (remove (fn [[k _]] (under? path k false))) %))
+                        (update :gates #(into {} (remove (fn [[k _]] (under? path k true))) %)))
     (if (= "step" (namespace type))
       (update-in state [:steps path] apply-step record)
       state)))
@@ -293,6 +305,8 @@
                  (try
                    (let [value (t/data! (f child resume))
                          failure (when failure-of (failure-of value))]
+                     ;; Stored before runner/task! re-checks the run: the body's
+                     ;; effects happened, so a later cancel must not repeat them.
                      (if (and failure (retry-failure? on-failure failure))
                        (record! drt (cond-> {:type :step/failed :path path :retry? true
                                              :result-status (:status failure)}
@@ -332,8 +346,10 @@
   (let [wait-ms (get request :wait-ms 0)
         drt (or (runtime ctx) (t/invalid! "durable/gate! requires a durable run context" {}))
         path (conj (:path ctx) (:key request))
-        deadline (do (t/integer! wait-ms 0 Long/MAX_VALUE :wait-ms)
-                     (+ (System/currentTimeMillis) wait-ms))]
+        deadline (let [now (System/currentTimeMillis)]
+                   (t/integer! wait-ms 0 Long/MAX_VALUE :wait-ms)
+                   ;; Saturate rather than overflow for very long waits.
+                   (if (> wait-ms (- Long/MAX_VALUE now)) Long/MAX_VALUE (+ now wait-ms)))]
     (runner/check! ctx)
     (claim! drt [:gate path])
     (when-not (get-in @(:state drt) [:gates path])
@@ -374,33 +390,34 @@
 (defn- acquire-owner!
   "Take the run's owner lock, or throw :durable-running. The lock is released by
   the OS if this process dies, so no second process can start the run before an
-  attempt's record is written."
+  attempt's record is written. Within this process the lock throws
+  OverlappingFileLockException (an IllegalStateException) while another holder
+  has it; any other error, such as an IOException, propagates."
   ^FileChannel [file id]
   (let [path (path-of file)]
     (locking (lock-for path)
       (when (contains? @active path) (throw (busy id)))
       (io/make-parents file)
-      (let [channel (open-channel (sidecar file "owner.lock"))]
-        (if (try (.tryLock channel) (catch Exception _ nil))
-          (do (swap! active conj path) channel)
+      (let [channel (open-channel (sidecar file "owner.lock"))
+            lock (try (.tryLock channel)
+                      (catch IllegalStateException _ nil)
+                      (catch Throwable error (.close channel) (throw error)))]
+        (if lock
+          channel
           (do (.close channel) (throw (busy id))))))))
-
-(defn- release-owner! [file ^FileChannel channel]
-  (swap! active disj (path-of file))
-  (.close channel))
 
 (defn forget! [options path]
   (let [file (journal-file options)]
     (when-not (vector? path) (t/invalid! "Step path must be a vector" {:argument :path}))
     (when (.exists file)
-      (let [owner (acquire-owner! file (:id options))]
-        (try
-          (with-journal-lock file
-            (fn []
-              (when (get-in (fold (:records (read-journal file))) [:steps path])
-                (append-locked! file {:type :step/forgotten :path path})
-                true)))
-          (finally (release-owner! file owner)))))))
+      ;; Holding the owner lock without joining active, so status does not
+      ;; read this process as a running owner.
+      (with-open [_ (acquire-owner! file (:id options))]
+        (with-journal-lock file
+          (fn []
+            (when (get-in (fold (:records (read-journal file))) [:steps path])
+              (append-locked! file {:type :step/forgotten :path path})
+              true)))))))
 
 (defn- outcome [terminal]
   (let [error (:error terminal)]
@@ -425,10 +442,11 @@
     (on-failure! on-failure)
     (limit! limit)
     ;; The owner lock is held until the attempt finishes.
-    (let [owner (acquire-owner! file (:id options))
-          state (fold (:records (read-journal file)))]
+    (let [^FileChannel owner (acquire-owner! file (:id options))]
+      (swap! active conj path)
       (try
-        (let [drt {:file file :state (atom state) :policy policy :limit limit :on-failure on-failure
+        (let [state (fold (:records (read-journal file)))
+              drt {:file file :state (atom state) :policy policy :limit limit :on-failure on-failure
                    :attempt (inc (:attempts state)) :seen (atom #{})}
               terminal (deref
                         (runner/start!
@@ -444,4 +462,6 @@
           (record! drt (assoc (outcome terminal) :type :durable/finished :run-id (:id terminal)))
           (swap! active disj path)
           (assoc (status options) :run terminal))
-        (finally (release-owner! file owner))))))
+        (finally
+          (swap! active disj path)
+          (.close owner))))))

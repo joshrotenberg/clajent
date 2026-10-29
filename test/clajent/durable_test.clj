@@ -165,7 +165,7 @@
       (let [options {:name "live" :id "live" :root root}
             result (future (durable/run! options
                                          #(durable/gate! % {:key :go :message "Go?" :choices ["yes" "no"]
-                                                            :wait-ms 30000})))]
+                                                            :wait-ms Long/MAX_VALUE})))]
         (wait-for #(= :pending (get-in (durable/status options) [:gates [:go] :status])))
         (is (= :running (:status (durable/status options))))
         (is (= :durable-running
@@ -535,3 +535,39 @@
             (is (= :durable-running (:kind (error-data #(durable/forget! options [:work])))))
             (is (true? (durable/respond! options [:go] "yes")))
             (is (= "yes" (:value (deref held 10000 ::timeout))))))))))
+
+(deftest forgetting-a-step-clears-its-children-and-gates
+  (with-directory
+    (fn [root]
+      (let [calls (atom [])
+            options {:name "job" :id "job" :root root}
+            body (fn [ctx]
+                   (task/run! ctx {:key :outer}
+                              (fn [child]
+                                (swap! calls conj :outer)
+                                (let [inner (task/run! child {:key :inner}
+                                                       (fn [_] (swap! calls conj :inner) 1))]
+                                  {:inner inner
+                                   :choice (durable/gate! child {:key :approve :message "Approve?"
+                                                                 :choices ["yes" "no"]})}))))]
+        (is (= :waiting (:status (durable/run! options body))))
+        (is (true? (durable/respond! options [:outer :approve] "yes")))
+        (is (= {:inner 1 :choice "yes"} (:value (durable/run! options body))))
+        (reset! calls [])
+        (is (true? (durable/forget! options [:outer])))
+        (let [status (durable/status options)]
+          (is (= {} (:steps status)))
+          (is (= {} (:gates status))))
+        (is (= :waiting (:status (durable/run! options body))))
+        (is (= [:outer :inner] @calls))))))
+
+(deftest a-journal-read-failure-releases-the-run
+  (with-directory
+    (fn [root]
+      (let [options {:name "job" :id "job" :root root}
+            journal (io/file root "job" "journal.edn")]
+        ;; A directory in place of the journal makes the read throw.
+        (.mkdirs journal)
+        (is (thrown? Exception (durable/run! options (fn [_] :never))))
+        (.delete journal)
+        (is (= :completed (:status (durable/run! options (fn [_] :ok)))))))))

@@ -172,7 +172,9 @@ from the step options or the run options:
 
 The default is `durable/default-on-failure`, `#{:timed-out :cancelled :capacity
 :timeout :protocol}`: temporary failures are retried, and `:invalid-schema`,
-`:max-turns`, `:max-budget` and `:provider` failures are kept. Either way the
+`:max-turns`, `:max-budget` and `:provider` failures are kept. A cancelled or
+timed-out turn is retried like any other, so it counts against
+`:restart-limit`. Either way the
 step returns the result to the body in the current attempt. A step that throws
 is never stored and always reruns.
 
@@ -192,7 +194,9 @@ reports it. Interrupted restarts and retried failures share `:restart-limit`
 
 `durable/forget!` takes `{:root :id}` and a step path and appends
 `:step/forgotten`, which clears that step's stored value and its restart counts
-so the next run runs it again. It returns nil for an unknown run or step and
+so the next run runs it again. It also clears every step and gate recorded
+under that path, so the step's body reruns in full and its gates are asked
+again. It returns nil for an unknown run or step and
 throws `:durable-running` while a live process owns the run.
 
 `durable/gate!` takes `:key`, `:message`, `:choices`, optional `:data` and

@@ -8,12 +8,15 @@
   (:require [clajent.internal.durable :as durable]))
 
 (def default-restart-limit
-  "Interrupted starts a step may be restarted after, unless overridden."
+  "How many times a step may run again after an interrupted start or a retried
+  failure, counted together, unless :restart-limit overrides it."
   durable/default-restart-limit)
 
 (def default-on-failure
   "Failed agent result statuses and error kinds a rerun retries unless
-  :on-failure is given: #{:timed-out :cancelled :capacity :timeout :protocol}."
+  :on-failure is given: #{:timed-out :cancelled :capacity :timeout :protocol}.
+  Each retried result, including a cancelled or timed-out turn, counts against
+  :restart-limit."
   durable/default-on-failure)
 
 (def resume-note
@@ -27,15 +30,15 @@
   task/process! and task/agent! are memoized by task path, and gate! survives a
   restart. A step started by an attempt that died applies :on-interrupt
   (:retry, the default, :resume-session or :fail); agent steps resume their
-  recorded native session, other steps rerun. A step interrupted more than
-  :restart-limit times (default 3) throws :durable-restart-limit.
+  recorded native session, other steps rerun. A step whose interrupted
+  restarts and retried failures together exceed :restart-limit (default 3)
+  throws :durable-restart-limit.
   An agent step whose provider result did not complete applies :on-failure:
   :keep stores it like a completed step; :retry journals it as :step/failed
   without storing it, so the next rerun runs the step again; a set retries
   when it contains the result's :status or its error :kind (default
   default-on-failure, so :invalid-schema, :max-turns, :max-budget and :provider
-  failures are kept). Retried failures and interrupted restarts share
-  :restart-limit. Per-step :on-interrupt, :on-failure and :restart-limit may be
+  failures are kept). Per-step :on-interrupt, :on-failure and :restart-limit may be
   passed in the task options.
   Return status with :run, the underlying run's terminal record. Status is
   :completed, :failed, :cancelled or :waiting (stopped at an unanswered gate).
@@ -57,8 +60,9 @@
   [options path choice] (durable/respond! options path choice))
 
 (defn forget!
-  "Clear the step at path of the durable run {:root :id}: its stored value and
-  its restart counts, so the next run! runs it again. Return true when
+  "Clear the step at path of the durable run {:root :id}: its stored value, its
+  restart counts, and every step and gate recorded under its path, so the next
+  run! runs its body again in full and asks its gates again. Return true when
   recorded; nil when the run or step is unknown. Throws :durable-running while
   a live process owns the run."
   [options path] (durable/forget! options path))
