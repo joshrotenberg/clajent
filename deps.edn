@@ -2,6 +2,7 @@
  :deps {org.clojure/clojure {:mvn/version "1.12.5"}
         org.clojure/data.json {:mvn/version "2.5.2"}}
  :aliases {:test {:extra-paths ["test" "examples"]
+                  :extra-deps {babashka/babashka.pods {:mvn/version "0.2.0"}}
                   :main-opts ["-m" "clajent.test-runner"]}
            :repl {:extra-paths ["examples"]}
            :live-common-controls {:extra-paths ["test"] :main-opts ["-m" "clajent.common-control-live-test-runner"]}
