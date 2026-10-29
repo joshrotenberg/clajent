@@ -21,6 +21,7 @@ Babashka and prints EDN.
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up from where it is active and print the plan as EDN; see `cj skills run` |
+| `cj copy NAME [--to project\|user] [--as NEW] [--dry-run]` | Copy a built-in or user recipe into `.cj/recipes/` (default) or `~/.config/cj/recipes/` to edit, and print the plan as EDN; see `cj skills run` |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from; tier fallback problems go to stderr |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from that CLI's own config (`~/.claude/settings.json`, `$CODEX_HOME/config.toml`), a commented tier for each other installed CLI, and commented `:fast` and `:strong`; `--dry-run` shows the text and the values found; refuses to overwrite |
@@ -50,6 +51,27 @@ library code for recipes and `cj eval`; `cj skills run` covers it.
 
 Built-in skills: `cj` (this guide), `run` (writing recipes), `examples`
 (example recipes). Read `cj skills run` before writing a recipe.
+
+## Fit recipes to the project
+
+The built-in recipes (`review-pr`, `work-issue`, `work-issues`,
+`address-review`) are generic starting points. Before using one for recurring
+work in a repository:
+
+- Check `cj run --all` for a project or user version of it.
+- Adjust it with its flags first (`--focus`, `--findings`, `--tier`; `cj doc
+  NAME` lists them), then with `:recipes NAME` in `cj.edn`.
+- Put review rules and checks in the project's `AGENTS.md` (or `CLAUDE.md`).
+  Recipe turns already read them, so every recipe gets them.
+- When the project needs behavior a built-in lacks, `cj copy NAME` puts an
+  editable copy in `.cj/recipes/` that shadows the built-in, or
+  `cj copy NAME --as NEW` adds one under a new name. A project recipe can also
+  require a built-in's namespace and wrap it (`cj skills run`). Commit
+  `.cj/recipes/` so the team gets the same behavior. Personal habits across
+  repositories go in `~/.config/cj/recipes/` (`cj copy NAME --to user`);
+  `cj promote` moves a project recipe there.
+- When the user repeats a workflow by hand, offer to save it as a recipe. Ask
+  before writing one into the project, since it is code they will run.
 
 ## Config and tiers
 

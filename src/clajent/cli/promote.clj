@@ -5,7 +5,12 @@
   <config>/src/user/, renaming project.X to user.X in every copied file. User to
   built-in copies the recipe to recipes/ of the clajent checkout containing the
   working directory. Nothing is deleted, and nothing is written when any target
-  already exists with different content."
+  already exists with different content.
+
+  cj copy goes the other way: it copies a built-in or user recipe into the
+  project's .cj/recipes/ or the user recipes directory, under its own name (so
+  the copy shadows the original) or a new one, renaming its ns to
+  cj.project.NAME or cj.user.NAME."
   (:require [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
             [clojure.java.io :as io]
@@ -163,6 +168,21 @@
               :content (slurp recipe) :unrewritten (unrewritten (.getPath to) (slurp recipe) ["project" "user"])}]
      :next [(str "Add a test for " (:name entry) " in test/clajent/cli_test.clj")]}))
 
+(defn- with-status
+  "files with :status :new, or :same when the target already holds the planned
+  content. Throws :target-exists with message when a target holds anything else
+  or is not a file."
+  [files message]
+  (let [files (mapv #(let [target (io/file (:to %))]
+                       (assoc % :status (cond (not (.exists target)) :new
+                                              (and (.isFile target) (= (:content %) (slurp target))) :same
+                                              :else :exists)))
+                    files)
+        existing (filterv #(= :exists (:status %)) files)]
+    (when (seq existing)
+      (throw (ex-info message {:kind :target-exists :paths (mapv :to existing)})))
+    files))
+
 (defn plan
   "The promotion of recipe-name visible from cwd, without writing anything.
   to is :user or :built-in; nil means one layer above where the recipe is
@@ -173,14 +193,7 @@
   [cwd recipe-name to]
   (let [[entry to] (source-entry cwd recipe-name to)
         {:keys [files] :as p} (if (= :user to) (to-user cwd entry) (to-built-in cwd entry))
-        files (mapv #(let [target (io/file (:to %))]
-                       (assoc % :status (cond (not (.exists target)) :new
-                                              (and (.isFile target) (= (:content %) (slurp target))) :same
-                                              :else :exists)))
-                    files)
-        existing (filterv #(= :exists (:status %)) files)]
-    (when (seq existing)
-      (throw (ex-info "Promotion target already exists" {:kind :target-exists :paths (mapv :to existing)})))
+        files (with-status files "Promotion target already exists")]
     (cond-> {:recipe recipe-name
              :from (:layer entry)
              :to to
@@ -191,13 +204,12 @@
              ::contents (into {} (map (juxt :to :content)) files)}
       (:next p) (assoc :next (:next p)))))
 
-(defn promote!
-  "Plan the promotion (see plan) and, unless dry-run?, write the :new files.
-  Returns the plan with :dry-run? or :written. Throws :write-failed, with the
-  :written paths, when a write fails partway."
-  [cwd recipe-name {:keys [to dry-run?]}]
-  (let [p (plan cwd recipe-name to)
-        contents (::contents p)
+(defn- write-plan!
+  "Write the :new files of a plan holding ::contents, unless dry-run?. Returns
+  the plan with :dry-run? or :written. Throws :write-failed, with the :written
+  paths, when a write fails partway."
+  [p dry-run?]
+  (let [contents (::contents p)
         p (dissoc p ::contents)]
     (if dry-run?
       (assoc p :dry-run? true)
@@ -212,6 +224,13 @@
                              (throw (ex-info (str "Could not write " to ": " (ex-message e))
                                              {:kind :write-failed :path to :written written} e)))))
                        [] new-files))))))
+
+(defn promote!
+  "Plan the promotion (see plan) and, unless dry-run?, write the :new files.
+  Returns the plan with :dry-run? or :written. Throws :write-failed, with the
+  :written paths, when a write fails partway."
+  [cwd recipe-name {:keys [to dry-run?]}]
+  (write-plan! (plan cwd recipe-name to) dry-run?))
 
 (defn parse-args
   "[NAME & options] to [name {:to :dry-run?}]."
@@ -232,3 +251,99 @@
         [recipe-name opts]
         (throw (ex-info "cj promote needs a recipe name"
                         {:kind :invalid-input :hint "cj promote NAME [--to user|built-in] [--dry-run]"}))))))
+
+;; cj copy
+
+(def ^:private layer-order [:built-in :user :project])
+
+(defn- below? [a b] (< (.indexOf ^java.util.List layer-order a) (.indexOf ^java.util.List layer-order b)))
+
+(def copy-prefixes
+  "The ns prefix cj copy gives a recipe in each target layer."
+  {:project "cj.project." :user "cj.user."})
+
+(defn- recipe-dir [cwd to]
+  (case to
+    :project (io/file cwd ".cj" "recipes")
+    :user (io/file (skills/config-dir) "recipes")))
+
+(defn- rename-ns
+  "text with the recipe's ns symbol from renamed to to. A dotted name is
+  renamed wherever it appears, as promote renames namespaces; a single-segment
+  name only in the ns form, since it may also be a word in the docstring."
+  [text from to]
+  (if (str/includes? (str from) ".")
+    (rewrite text {from to})
+    (str/replace-first text (re-pattern (str "(\\(ns\\s+)" (java.util.regex.Pattern/quote (str from)) "(?![" constituent "])"))
+                       (str "$1" (str/re-quote-replacement (str to))))))
+
+(defn copy-plan
+  "The copy of recipe-name into layer to (:project or :user) as new-name
+  (default recipe-name), without writing anything. The source is the highest
+  layer below to that has the recipe. Returns {:recipe :as :from :to :renames
+  :files :unrewritten}, plus :shadows and :note when the copy hides a recipe of
+  the same name in a lower layer. Throws :target-exists when the target holds
+  anything else."
+  [cwd recipe-name to new-name]
+  (let [new-name (or new-name recipe-name)
+        _ (when-not (re-matches #"[A-Za-z0-9][A-Za-z0-9_-]*" new-name)
+            (throw (ex-info (str "--as must be a recipe name (letters, digits, - and _), got " (pr-str new-name))
+                            {:kind :invalid-input :argument :as})))
+        entries (skills/discover-all cwd :recipes)
+        entry (or (last (filter #(and (= recipe-name (:name %)) (below? (:layer %) to)) entries))
+                  (throw (ex-info (str "No built-in" (when (= :project to) " or user") " recipe named " (pr-str recipe-name))
+                                  {:kind :not-found :to to :hint "cj run --all"})))
+        recipe (io/file (:path entry))
+        from-ns (second (skills/ns-form recipe))
+        _ (when-not from-ns
+            (throw (ex-info "A recipe must start with an ns form" {:kind :invalid-recipe :path (:path entry)})))
+        to-ns (symbol (str (copy-prefixes to) new-name))
+        target (io/file (recipe-dir cwd to) (str new-name ".clj"))
+        text (rename-ns (slurp recipe) from-ns to-ns)
+        layers (if (= :user (:layer entry)) ["user"] [])
+        [file] (with-status [{:from (.getCanonicalPath recipe) :to (.getPath target) :content text}]
+                 "Copy target already exists")
+        shadows (vec (for [e entries :when (and (= new-name (:name e)) (below? (:layer e) to))]
+                       (select-keys e [:layer :path])))]
+    (cond-> {:recipe recipe-name
+             :as new-name
+             :from (:layer entry)
+             :to to
+             :renames {from-ns to-ns}
+             :files [(select-keys file [:from :to :status])]
+             :unrewritten (unrewritten (.getPath target) text layers)
+             ::contents {(:to file) text}}
+      (seq shadows)
+      (assoc :shadows shadows
+             :note (str "cj run " new-name " now runs the copy; it shadows the "
+                        (str/join " and " (map (comp name :layer) shadows)) " recipe (see cj run --all)")))))
+
+(defn copy!
+  "Plan the copy (see copy-plan) and, unless dry-run?, write it. Returns the
+  plan with :dry-run? or :written."
+  [cwd recipe-name {:keys [to as dry-run?]}]
+  (write-plan! (copy-plan cwd recipe-name (or to :project) as) dry-run?))
+
+(def ^:private copy-usage "cj copy NAME [--to project|user] [--as NEW] [--dry-run]")
+
+(defn parse-copy-args
+  "[NAME & options] to [name {:to :as :dry-run?}]."
+  [args]
+  (loop [args args recipe-name nil opts {}]
+    (if-let [[a & more] (seq args)]
+      (case a
+        "--dry-run" (recur more recipe-name (assoc opts :dry-run? true))
+        "--to" (let [v (first more)]
+                 (when-not (#{"project" "user"} v)
+                   (throw (ex-info "--to needs project or user" {:kind :invalid-input :hint copy-usage})))
+                 (recur (rest more) recipe-name (assoc opts :to (keyword v))))
+        "--as" (let [v (first more)]
+                 (when (or (nil? v) (str/starts-with? v "-"))
+                   (throw (ex-info "--as needs a recipe name" {:kind :invalid-input :hint copy-usage})))
+                 (recur (rest more) recipe-name (assoc opts :as v)))
+        (if (or recipe-name (str/starts-with? a "-"))
+          (throw (ex-info (str "Unknown copy argument: " a) {:kind :invalid-input :hint copy-usage}))
+          (recur more a opts)))
+      (if recipe-name
+        [recipe-name opts]
+        (throw (ex-info "cj copy needs a recipe name" {:kind :invalid-input :hint copy-usage}))))))

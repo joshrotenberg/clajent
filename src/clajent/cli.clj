@@ -22,6 +22,9 @@ Usage:
   cj run NAME [ARGS...]     run a recipe; --help prints its docs
   cj promote NAME [--to user|built-in] [--dry-run]
                             copy a recipe one layer up; prints the plan as EDN
+  cj copy NAME [--to project|user] [--as NEW] [--dry-run]
+                            copy a built-in or user recipe into .cj/recipes (or
+                            ~/.config/cj/recipes) to edit; prints the plan as EDN
   cj doc NAME               document a recipe, a namespace, or ns/var
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
@@ -198,7 +201,7 @@ Agents: start with `cj skills cj`.")
   [[command & args]]
   (when (#{"run" "eval" "doc"} command)
     (src/add-to-classpath! (src/roots (cwd))))
-  (if (and (#{"skills" "skill" "run" "doc" "config" "promote"} command) (#{"--help" "-h"} (first args)))
+  (if (and (#{"skills" "skill" "run" "doc" "config" "promote" "copy"} command) (#{"--help" "-h"} (first args)))
     (println usage)
     (case command
       (nil "help" "-h" "--help") (println usage)
@@ -224,6 +227,8 @@ Agents: start with `cj skills cj`.")
               (throw (ex-info "cj doc needs a recipe, namespace, or ns/var" {:kind :invalid-input :hint "cj doc review-pr"})))
       "promote" (let [[n opts] (promote/parse-args args)]
                   (out! (promote/promote! (cwd) n opts)))
+      "copy" (let [[n opts] (promote/parse-copy-args args)]
+               (out! (promote/copy! (cwd) n opts)))
       "eval" (out! (eval-forms (cwd) (str/join " " args)))
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}
