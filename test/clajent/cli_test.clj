@@ -243,6 +243,44 @@
             (is (= :failed (:status result)))
             (is (= :host-conflict (get-in result [:data :kind])))))))))
 
+(defn- bbin-launcher [root]
+  (str "#!/usr/bin/env bb\n\n; :bbin/start\n;\n; {:coords {:bbin/url \"file://" root "\"}}\n;\n; :bbin/end\n\n"
+       "(def script-root " (pr-str root) ")\n"
+       "(def tmp-edn (doto (fs/file (fs/temp-dir) (str (gensym \"bbin\")))))\n"))
+
+(deftest init-replaces-bbin-launcher
+  (with-directory
+    (fn [dir]
+      (let [root (str (skills/source-root))
+            launcher (str dir "/bin/cj")
+            opts {:dir (str dir "/data") :hosts #{} :launcher launcher}]
+        (write! dir "bin/cj" (bbin-launcher root))
+        (testing "dry run reports the replacement without writing"
+          (is (= {:path launcher :source-root root :previous :bbin :action :would-replace}
+                 (:launcher (init/init! (assoc opts :dry-run? true)))))
+          (is (= (bbin-launcher root) (slurp launcher))))
+        (testing "bbin's launcher for this source root is replaced"
+          (is (= :replaced (:action (:launcher (init/init! opts)))))
+          (is (= (init/launcher-script root) (slurp launcher)))
+          (is (str/includes? (slurp launcher) (str "exec bb --config '" root "/bb.edn' -m clajent.cli \"$@\"")))
+          (is (.canExecute (io/file launcher))))
+        (testing "an already replaced launcher is kept"
+          (is (= {:path launcher :source-root root :kind :cj :action :kept}
+                 (:launcher (init/init! opts)))))
+        (testing "other launchers are left alone"
+          (write! dir "bin/cj" (bbin-launcher "/elsewhere"))
+          (is (= :bbin-other-root (:kind (:launcher (init/init! opts)))))
+          (is (= (bbin-launcher "/elsewhere") (slurp launcher)))
+          (write! dir "bin/cj" "#!/bin/sh\necho mine\n")
+          (is (= :other (:kind (:launcher (init/init! opts)))))
+          (io/delete-file launcher)
+          (write! dir "checkout/bin/cj" (bbin-launcher root))
+          (java.nio.file.Files/createSymbolicLink (.toPath (io/file launcher))
+                                                  (.toPath (io/file dir "checkout/bin/cj"))
+                                                  (make-array java.nio.file.attribute.FileAttribute 0))
+          (is (= :symlink (:kind (:launcher (init/init! opts)))))
+          (is (= (bbin-launcher root) (slurp launcher))))))))
+
 (deftest init-refuses-unmanaged-directories
   (with-directory
     (fn [dir]

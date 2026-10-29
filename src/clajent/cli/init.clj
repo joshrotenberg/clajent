@@ -7,6 +7,7 @@
             [clajent.cli.src :as src]
             [clajent.internal.strict-json :as json]
             [clojure.data.json :as data.json]
+            [clojure.edn :as edn]
             [clajent.internal.tools :as tools]
             [clojure.java.io :as io]
             [clojure.string :as str]))
@@ -121,14 +122,73 @@
 
 (def host-fns {:claude claude! :codex codex!})
 
+(defn on-path
+  "Absolute path of the first executable named command on PATH, symlinks not
+  resolved, or nil."
+  [command]
+  (some (fn [dir]
+          (let [f (io/file dir command)]
+            (when (and (.isFile f) (.canExecute f)) (.getAbsolutePath f))))
+        (str/split (or (System/getenv "PATH") "") (re-pattern java.io.File/pathSeparator))))
+
+(defn- shell-quote [s] (str "'" (str/replace s "'" "'\\''") "'"))
+
+(defn launcher-script
+  "A bash launcher that runs cj from root, as bin/cj does. It writes no temporary
+  file, unlike bbin's launcher, so it works in sandboxed shells."
+  [root]
+  (str "#!/usr/bin/env bash\n"
+       "# Written by cj init in place of bbin's launcher; writes no temporary file.\n"
+       "exec bb --config " (shell-quote (str root "/bb.edn")) " -m clajent.cli \"$@\"\n"))
+
+(defn- canonical [path] (.getCanonicalPath (io/file path)))
+
+(defn launcher-kind
+  "Classify the cj launcher at path for source root: :bbin (bbin's launcher for
+  root), :bbin-other-root, :cj (already a launcher from launcher-script for root),
+  :symlink, or :other."
+  [path root]
+  (let [f (io/file path)]
+    (if (java.nio.file.Files/isSymbolicLink (.toPath f))
+      :symlink
+      (let [text (slurp f)
+            script-root (some->> text (re-find #"\(def script-root (\"(?:[^\"\\]|\\.)*\")\)") second edn/read-string)]
+        (cond
+          (= text (launcher-script root)) :cj
+          (not (and (str/includes? text "; :bbin/start") script-root)) :other
+          (= (canonical script-root) (canonical root)) :bbin
+          :else :bbin-other-root)))))
+
+(defn- replace-launcher!
+  "Overwrite bbin's launcher at path with launcher-script when it runs this source
+  root; leave any other launcher alone. Returns a report, or nil without a path."
+  [path root dry-run?]
+  (when (and path root (.isFile (io/file path)))
+    (let [kind (launcher-kind path root)
+          report {:path (str path) :source-root (str root)}]
+      (if (not= :bbin kind)
+        (assoc report :kind kind :action :kept)
+        (let [report (assoc report :previous :bbin)]
+          (if dry-run?
+            (assoc report :action :would-replace)
+            (try
+              (spit (io/file path) (launcher-script root))
+              (.setExecutable (io/file path) true)
+              (assoc report :action :replaced
+                     :note "A later bbin install or upgrade restores bbin's launcher until cj init runs again; bbin ls may no longer list cj.")
+              (catch Exception e
+                (assoc report :action :failed :error (or (ex-message e) (str (class e))))))))))))
+
 (defn init!
   "Install or refresh the plugin. Options: :dir (managed directory), :hosts (set of
   :claude/:codex; default those on PATH), :binaries ({host path}), :dry-run?,
-  :stop-timeout-s (default default-stop-timeout-s).
+  :stop-timeout-s (default default-stop-timeout-s), :launcher (path of the cj
+  launcher; when it is bbin's launcher for this source root it is replaced by
+  launcher-script, see :launcher in the report).
   Returns an EDN report; host failures are reported per host, not thrown.
   :hooks-changed? is true when the installed hooks.json differs from the one
   before, which makes Codex ask to approve the hooks again."
-  [{:keys [dir hosts binaries dry-run? stop-timeout-s]}]
+  [{:keys [dir hosts binaries dry-run? stop-timeout-s launcher]}]
   (let [root (skills/source-root)
         source (some-> root (io/file "plugin"))
         dir (.getCanonicalFile (io/file (or dir (data-dir))))
@@ -146,7 +206,8 @@
     (when (and (.exists dir) (seq (.list dir)) (not (.isFile (io/file dir marker))))
       (throw (ex-info "Install directory is not empty and not managed by cj" {:kind :unmanaged-dir :dir (str dir)})))
     (let [files (relative-files source)
-          report {:dir (str dir) :source (str source) :files files :hosts (vec (sort hosts)) :dry-run? (boolean dry-run?)}]
+          report (cond-> {:dir (str dir) :source (str source) :files files :hosts (vec (sort hosts)) :dry-run? (boolean dry-run?)}
+                   launcher (assoc :launcher (replace-launcher! launcher root dry-run?)))]
       (if dry-run?
         report
         (let [hooks-before (file-bytes (hooks-file dir))

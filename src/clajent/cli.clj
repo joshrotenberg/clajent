@@ -154,7 +154,7 @@ Agents: start with `cj skills cj`.")
     (println usage)
     (case command
       (nil "help" "-h" "--help") (println usage)
-      "init" (out! (init/init! (parse-init-args args)))
+      "init" (out! (init/init! (assoc (parse-init-args args) :launcher (init/on-path "cj"))))
       "doctor" (out! (init/doctor (cwd)))
       "config" (out! (config-command (cwd) args))
       ("skills" "skill") (cond
