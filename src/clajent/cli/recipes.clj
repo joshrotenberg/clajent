@@ -5,9 +5,13 @@
   -main receives one keyword map; without it, -main receives the raw strings.
   :cj/tier names the model tier the recipe wants; such a recipe also accepts
   --tier, and -main receives :tier resolved from --tier, the config's
-  :recipes NAME :tier, then :cj/tier."
+  :recipes NAME :tier, then :cj/tier.
+
+  A recipe may require a built-in recipe's namespace, cj.recipes.NAME, to reuse
+  its functions: load-recipe! loads the built-ins it requires first."
   (:require [clajent.cli.config :as config]
             [clajent.cli.skills :as skills]
+            [clajent.cli.src :as src]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -108,6 +112,39 @@
             (invalid! (str "Unexpected argument " (pr-str a)) {:argument a}))
           (recur more (if (:rest spec) positionals rest-positionals) (put opts spec (coerce spec a))))))))
 
+(def built-in-prefix "The namespace prefix of built-in recipes." "cj.recipes.")
+
+(defn built-in-file
+  "The file of built-in recipe namespace cj.recipes.NAME, recipes/NAME.clj in
+  the clajent installation, or nil."
+  [ns-sym]
+  (let [n (str ns-sym)]
+    (when (str/starts-with? n built-in-prefix)
+      (let [f (some-> (skills/source-root) (io/file "recipes" (str (subs n (count built-in-prefix)) ".clj")))]
+        (when (and f (.isFile ^java.io.File f)) f)))))
+
+(defn load-built-ins!
+  "Load each built-in recipe namespace that the ns form requires and that is
+  not loaded yet, after the built-ins it requires in turn. Built-in recipes are
+  not on the classpath, so this is what lets (:require [cj.recipes.review-pr
+  :as review-pr]) in another recipe resolve. A cj.recipes.* name with no
+  built-in file is left for require to report."
+  ([form] (load-built-ins! form (atom #{})))
+  ([form seen]
+   (doseq [lib (sort (src/ns-requires form))
+           :let [f (built-in-file lib)]
+           :when (and f (not (find-ns lib)) (not (@seen lib)))]
+     (swap! seen conj lib)
+     (load-built-ins! (skills/ns-form f) seen)
+     (load-file (.getPath ^java.io.File f)))))
+
+(defn load-recipe!
+  "Load the recipe file at path after the built-in recipes it requires (see
+  load-built-ins!)."
+  [path]
+  (load-built-ins! (skills/ns-form (io/file path)))
+  (load-file (str path)))
+
 (defn- recipe-ns [entry]
   (let [form (skills/ns-form (io/file (:path entry)))]
     (when-not form
@@ -145,7 +182,7 @@
                      explicit (when given? (config/check-tier-name! cfg (:tier opts)))]
                  (assoc opts :tier (config/recipe-tier cfg (:name entry) explicit (:cj/tier attrs))))
                opts)]
-    (load-file (:path entry))
+    (load-recipe! (:path entry))
     (if-let [main (ns-resolve (the-ns (second form)) '-main)]
       (if specs (main opts) (apply main args))
       (throw (ex-info "The recipe defines no -main" {:kind :invalid-recipe :path (:path entry)})))))

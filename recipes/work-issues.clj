@@ -55,16 +55,14 @@
                  "cj run work-issues 17 18 19 --concurrency 3 --provider codex"
                  "cj run work-issues 17 18 --dir /tmp/worktrees"
                  "cj run work-issues 17 18 19 --budget-usd 5"]}
-  (:require [clajent.cli.config :as config]
-            [clajent.cli.skills :as skills]
+  (:require [cj.recipes.work-issue :as work-issue]
+            [clajent.cli.config :as config]
+            [clajent.cli.turn :as turn]
             [clajent.git :as git]
             [clajent.run :as run]
             [clajent.task :as task]
             [clojure.java.io :as io]
             [clojure.string :as str]))
-
-(load-file (str (skills/source-root) "/recipes/work-issue.clj"))
-(alias 'work-issue 'cj.recipes.work-issue)
 
 (defn default-dir
   "REPO.worktrees next to the checkout's top level."
@@ -143,8 +141,8 @@
 (defn- work-one [opts ctx {:keys [issue view branch worktree]}]
   (let [where {:issue issue :worktree worktree :branch branch}]
     (try
-      (if (work-issue/exhausted? (:budget opts))
-        (assoc where :status :failed :error (work-issue/budget-error (:budget opts)))
+      (if (turn/exhausted? (:budget opts))
+        (assoc where :status :failed :error (turn/budget-error (:budget opts)))
         (merge where
                (task/run! ctx {:key [:issue issue] :input where}
                           (fn [_] (work-issue/work! worktree view (assoc opts :issue issue :branch branch))))))
@@ -167,13 +165,13 @@
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         fallback (config/fallback tier {:provider provider :model model})
-        budget (work-issue/budget (config/budget-usd "work-issues" tier budget-usd))]
-    (work-issue/check-provider! (:provider fragment))
-    (some-> fallback :fragment :provider work-issue/check-provider!)
+        budget (turn/budget (config/budget-usd "work-issues" tier budget-usd))]
+    (turn/check-provider! (:provider fragment))
+    (some-> fallback :fragment :provider turn/check-provider!)
     (when-not (<= 1 concurrency max-concurrency)
       (throw (ex-info (str "--concurrency must be from 1 to " max-concurrency)
                       {:kind :invalid-input :argument :concurrency :concurrency concurrency})))
-    (work-issue/check-clean! cwd)
+    (turn/check-clean! cwd)
     (let [top (str/trim (git/git cwd "rev-parse" "--show-toplevel"))
           dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
                                      (io/file (default-dir top))))
@@ -187,7 +185,7 @@
                                  :budget budget})
                       (catch clojure.lang.ExceptionInfo e
                         (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))]
-        (work-issue/with-budget
+        (turn/with-budget
          {:base base :dir dir :concurrency concurrency
           :issues results
           :cost-usd (total-cost results)

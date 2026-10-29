@@ -76,7 +76,9 @@
                  "cj run review-pr 42 --repo owner/name --focus \"error handling\""
                  "cj run review-pr 42 --add-dir /home/me/src/dep --add-dir /home/me/src/sibling"]}
   (:require [clajent.cli.config :as config]
+            [clajent.cli.diff :as diff]
             [clajent.cli.hooks :as hooks]
+            [clajent.cli.turn :as turn]
             [clajent.gh :as gh]
             [clojure.java.io :as io]
             [clojure.string :as str]))
@@ -117,12 +119,6 @@
 
 (def turn-handlers "Turn hooks for the review turn." [:deny-writes])
 
-(def max-diff 200000)
-
-(defn- check-provider! [provider]
-  (when-not (provider-options provider)
-    (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider}))))
-
 (defn check-add-dirs!
   "Throw :invalid-input unless every path is an absolute, existing directory."
   [paths]
@@ -139,46 +135,18 @@
   (when (and (seq paths) (= :claude provider))
     {:add-dir (vec paths)}))
 
-(defn check-diff! [pr diff]
-  (when (str/blank? diff)
-    (throw (ex-info (str "PR " pr " has an empty diff; if it was just pushed, wait and re-run")
-                    {:kind :empty-diff :pr pr}))))
+(def max-diff "See clajent.cli.diff." diff/max-diff)
 
-(defn- old-path
-  "The a/ path from a --- line or the diff --git line. Git appends a tab to paths
-  with spaces and quotes paths with special characters (keeping C escapes); the tab
-  and quotes are removed, escapes are kept."
-  [header]
-  (let [unquote #(if (and (str/starts-with? % "\"") (str/ends-with? % "\"")) (subs % 1 (dec (count %))) %)
-        strip-a #(str/replace-first % #"^a/" "")]
-    (or (some #(when (str/starts-with? % "--- ") (-> (subs % 4) (str/replace #"\t$" "") unquote strip-a)) header)
-        (let [line (first header)]
-          (or (some-> (re-find #"^diff --git (\"a/(?:[^\"\\]|\\.)*\") " line) second unquote strip-a)
-              (second (re-find #"^diff --git a/(.+) b/\1$" line))
-              (subs line (count "diff --git ")))))))
-
-(defn- deleted-file-summary
-  "One line for a file section deleted in full, or nil for any other section."
-  [section]
-  (let [lines (str/split-lines section)
-        [header body] (split-with #(not (str/starts-with? % "+++ ")) lines)]
-    (when (some #(str/starts-with? % "deleted file mode") header)
-      (let [size (if (some #(str/starts-with? % "Binary files ") header)
-                   "binary"
-                   (str (count (filter #(str/starts-with? % "-") (rest body))) " lines"))]
-        (str "deleted: " (old-path header) " (" size ")\n")))))
+(defn check-diff!
+  "Throw :empty-diff when the PR's diff is blank (see clajent.cli.diff)."
+  [pr diff]
+  (diff/check-diff! pr diff))
 
 (defn prepare-diff
-  "Replace each fully deleted file with one summary line, then truncate at
-  max-diff. :chars is the length after summarizing and before truncation."
+  "The diff for a prompt as {:text :chars :deleted-files :truncated?}: fully
+  deleted files summarized, truncated at max-diff (see clajent.cli.diff)."
   [diff]
-  (let [sections (str/split diff #"(?m)^(?=diff --git )")
-        summaries (map deleted-file-summary sections)
-        text (apply str (map #(or %2 %1) sections summaries))]
-    {:text (subs text 0 (min (count text) max-diff))
-     :chars (count text)
-     :deleted-files (count (remove nil? summaries))
-     :truncated? (> (count text) max-diff)}))
+  (diff/prepare-diff diff))
 
 (defn prompt
   ([pr diff focus] (prompt pr diff focus nil))
@@ -198,13 +166,13 @@
 
 (defn budget-options
   "Provider options for a budget in US dollars: Claude's :max-budget-usd, nothing
-  for Codex (see work-issue/budget-options)."
+  for Codex (see clajent.cli.turn/budget-options)."
   [provider budget-usd]
   (if (and budget-usd (= :claude provider)) {:max-budget-usd budget-usd} {}))
 
 (defn budget-report
   "The result's :budget and warnings for a run with budget-usd, with BigDecimal
-  :limit and :spent as in work-issue/budget-report."
+  :limit and :spent as in clajent.cli.turn/budget-report."
   [provider budget-usd result]
   (when budget-usd
     (cond-> {:budget {:limit (bigdec budget-usd) :spent (bigdec (or (:cost-usd result) 0))}}
@@ -216,7 +184,7 @@
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
         fragment (config/tier tier {:provider provider :model model})
         provider (:provider fragment)]
-    (check-provider! provider)
+    (turn/check-provider! provider)
     (check-add-dirs! add-dir)
     (let [user-settings (config/user-settings? "review-pr" user-settings)
           budget-usd (config/budget-usd "review-pr" tier budget-usd)

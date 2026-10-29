@@ -4,6 +4,7 @@
             [clajent.cli.hooks :as hooks]
             [clajent.cli.recipes]
             [clajent.cli.skills :as skills]
+            [clajent.cli.turn :as turn]
             [clajent.core]
             [clajent.gh]
             [clajent.git]
@@ -147,7 +148,7 @@
 (deftest work-issue-attaches-the-gate
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
   (let [main (ns-resolve 'cj.recipes.work-issue '-main)
-        gate-handlers (ns-resolve 'cj.recipes.work-issue 'gate-handlers)
+        gate-handlers turn/gate-handlers
         run (fn [dir opts]
               (let [seen (atom nil)
                     result (with-redefs [clajent.gh/issue-view (fn [n _] {"number" n "title" "Fix it" "body" "B"})

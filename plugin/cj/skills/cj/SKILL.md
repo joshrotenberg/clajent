@@ -20,6 +20,20 @@ checks the rest).
    `cj doc clajent.gh` lists a namespace's functions and `cj doc clajent.gh/pr-view`
    shows one.
 
+## Fit recipes to the project
+
+The built-in recipes (`review-pr`, `work-issue`, ...) are generic starting
+points. Before using one for recurring work, check `cj run --all` for a project
+or user version. Adjust with flags first (`--focus`, `--findings`, `--tier`),
+then `:recipes NAME` in `cj.edn`. Review rules and checks belong in the
+project's `AGENTS.md` (or `CLAUDE.md`), which recipe turns already read. To
+change what a built-in does, `cj copy NAME` puts an editable copy in
+`.cj/recipes/` that shadows it (`--as NEW` for a new name); commit it so the
+team gets the same behavior. Personal recipes go in `~/.config/cj/recipes/`
+(`cj copy NAME --to user`, or `cj promote` from the project). When the user
+repeats a workflow by hand, offer to save it as a recipe, and ask before
+writing one into the project. `cj skills cj` has the details.
+
 ## Sandboxed shells
 
 If `cj` fails before it starts with `java.io.FileNotFoundException` and
