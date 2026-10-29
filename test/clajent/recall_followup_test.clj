@@ -174,7 +174,9 @@
         (is (= ["known" "reason"] (mapv :text (:items result))))
         (is (= 3 (get-in result [:diagnostic-counts :unknown-record])))
         (is (:complete? result))
-        (is (not-any? #(contains? % :clajent.recall/unknown) (:items result)))))))
+        (is (not-any? #(or (contains? % :clajent.internal.recall-projection/unknown)
+                              (contains? % :clajent.internal.recall-projection/omit?))
+                         (:items result)))))))
 
 (deftest uncertain-decompressor-cleanup-blocks-further-native-launches
   (with-directory

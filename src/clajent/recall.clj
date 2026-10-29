@@ -4,7 +4,8 @@
   (:require [clajent.internal.toolkit :as t]
             [clajent.proc :as proc]
             [clajent.internal.strict-json :as json]
-            [clojure.data.json :as writer]
+            [clajent.internal.recall-projection :as p
+             :refer [end-boundary cut project claude-child-marker? metadata initial-session]]
             [clojure.java.io :as io] [clojure.string :as str])
   (:import [java.io ByteArrayOutputStream]
            [java.nio ByteBuffer]
@@ -83,59 +84,6 @@
                             {:kind :unsupported-case-fold :code-point point :mapped-code-point folded})))
           (.appendCodePoint out (int folded))
           (recur (+ offset (Character/charCount (int point)))))))))
-(defn- end-boundary [^String value n]
-  (let [end (min n (count value))]
-    (if (and (pos? end) (< end (count value)) (Character/isHighSurrogate (.charAt value (dec end)))
-             (Character/isLowSurrogate (.charAt value end))) (dec end) end)))
-(defn- cut [value n] (when (string? value) (subs value 0 (end-boundary value n))))
-(defn- text-content [value]
-  (cond
-    (string? value) {:text value ::unknown 0}
-    (vector? value)
-    (let [parts (mapv (fn [part]
-                        (let [s (when (map? part)
-                                  (or (when (string? (get part "text")) (get part "text"))
-                                      (when (string? (get part "content")) (get part "content"))))
-                              kind (when (map? part) (get part "type"))]
-                          {:text s ::unknown (if (and s (or (nil? kind)
-                                                          (#{"text" "input_text" "output_text" "summary_text"} kind))) 0 1)})) value)]
-      {:text (when-let [strings (seq (keep :text parts))] (str/join "\n" strings))
-       ::unknown (reduce + 0 (map ::unknown parts)) ::omit? (empty? value)})
-    :else {:text nil ::unknown (if (nil? value) 0 1)}))
-(defn- text-item [item value] (merge item (text-content value)))
-(defn- json-text [value] (if (string? value) value (writer/write-str value)))
-(defn- block [role b]
-  (when (map? b)
-    (case (get b "type")
-      "text" {:type role :text (get b "text")}
-      "thinking" {:type :reasoning :text (get b "thinking")}
-      "tool_use" {:type :tool-call :name (get b "name") :text (json-text (get b "input"))}
-      "tool_result" (text-item {:type :tool-result} (get b "content"))
-      {:type :unknown})))
-(defn- project [provider m]
-  (if (= provider :claude)
-    (if (#{"user" "assistant"} (get m "type"))
-      (let [content (get-in m ["message" "content"]) role ({"user" :user "assistant" :assistant} (get m "type"))]
-        (cond (string? content) [{:type role :text content}]
-              (vector? content) (map #(block role %) content)
-              :else [{:type :unknown}]))
-      (when-not (#{"summary" "system" "progress" "file-history-snapshot" "queue-operation"
-                   "last-prompt" "mode" "custom-title" "agent-name"} (get m "type"))
-        [{:type :unknown}]))
-    (let [p (get m "payload")]
-      (case (get m "type")
-        "response_item"
-        (case (get p "type")
-          "message" (if-let [role ({"user" :user "assistant" :assistant} (get p "role"))]
-                      [(text-item {:type role} (get p "content"))] [])
-          "reasoning" [(text-item {:type :reasoning} (get p "summary"))]
-          ("function_call" "custom_tool_call")
-          [{:type :tool-call :name (get p "name") :text (or (get p "arguments") (get p "input"))}]
-          ("function_call_output" "custom_tool_call_output")
-          [{:type :tool-result :text (json-text (get p "output"))}]
-          [{:type :unknown}])
-        ("session_meta" "turn_context" "event_msg" "compacted") []
-        [{:type :unknown}]))))
 
 (defn- attrs [path]
   (Files/readAttributes path BasicFileAttributes (into-array LinkOption [LinkOption/NOFOLLOW_LINKS])))
@@ -205,40 +153,6 @@
   (str (.decode (doto (.newDecoder StandardCharsets/UTF_8)
                   (.onMalformedInput CodingErrorAction/REPORT) (.onUnmappableCharacter CodingErrorAction/REPORT))
                 (ByteBuffer/wrap bytes start (- end start)))))
-(defn- claude-child-marker? [m]
-  (or (true? (get m "isSidechain"))
-      (let [id (get m "agentId")] (and (string? id) (not (str/blank? id))))))
-(defn- metadata [session m]
-  (let [claude? (= :claude (:provider session)) p (if claude? m (get m "payload"))
-        meta? (or claude? (= "session_meta" (get m "type")))
-        native-id (when meta? (get p (if claude? "sessionId" "id")))
-        parent (when (and (not claude?) meta?) (get-in p ["source" "subagent" "thread_spawn" "parent_thread_id"]))
-        agent-id (when claude? (get m "agentId"))
-        child? (and claude? (or (:subagent? session) (claude-child-marker? m)))
-        refined? (and child? (not (:subagent? session)))
-        prior-conversation (when refined? (:id session))
-        session (cond-> session
-                  refined? (assoc :subagent? true :id nil :identity-source nil)
-                  (and prior-conversation (string? native-id) (not= prior-conversation native-id))
-                  (assoc :lineage-conflict? true))
-        id (if (:subagent? session) (or agent-id (when-not claude? native-id)) native-id)
-        observed-parent (cond (string? parent) {:id (cut parent 512) :basis :native}
-                              (and claude? (:subagent? session) (string? (or prior-conversation native-id)))
-                              {:id (cut (or prior-conversation native-id) 512) :basis :native-session-id})
-        timestamp (get m "timestamp")]
-    (cond-> session
-      (and (string? id) (:id session) (not= id (:id session))) (assoc :identity-conflict? true)
-      (and (string? id) (<= 1 (count id) 512) (nil? (:id session))) (assoc :id id :identity-source :native)
-      (and meta? (string? (get p "cwd")) (nil? (:cwd session))) (assoc :cwd (cut (get p "cwd") 4096))
-      (and (string? timestamp) (nil? (:started-at session))) (assoc :started-at (cut timestamp 128))
-      (string? timestamp) (assoc :last-event-at (cut timestamp 128))
-      (and observed-parent (nil? (:parent session))) (assoc :parent observed-parent :subagent? true)
-      (and observed-parent (:parent session) (not= observed-parent (:parent session)))
-      (assoc :lineage-conflict? true))))
-(defn- initial-session [source]
-  (let [relative (.relativize (.toPath (io/file (:root source))) (.toPath (io/file (:path source))))
-        sub? (and (= :claude (:provider source)) (some #{"subagents"} (map str relative)))]
-    (merge source {:id nil :identity-source nil :cwd nil :title nil :parent nil :subagent? (boolean sub?)})))
 (defn- plain-prefix [source path before opts state]
   (let [available (- (:max-scan-bytes opts) (:bytes @state))
         length (min (.size ^BasicFileAttributes before) (:max-file-bytes opts) available)
@@ -315,18 +229,18 @@
       (let [projected (vec (take 129 (project (:provider source) m)))]
         (when (> (count projected) 128) (note! state :item-budget location true))
         (doseq [[index item] (map-indexed vector (take 128 projected))]
-          (when (pos? (::unknown item 0))
-            (note! state :unknown-record (assoc location :item index) false (::unknown item)))
+          (when (pos? (::p/unknown item 0))
+            (note! state :unknown-record (assoc location :item index) false (::p/unknown item)))
           (cond
             (or (nil? item) (= :unknown (:type item))) (note! state :unknown-record location false)
-            (and (nil? (:text item)) (nil? (:name item)) (or (::omit? item) (pos? (::unknown item 0)))) nil
+            (and (nil? (:text item)) (nil? (:name item)) (or (::p/omit? item) (pos? (::p/unknown item 0)))) nil
             (not (or (string? (:text item)) (string? (:name item))))
             (note! state :unsupported-content location true)
             :else
             (let [_ (when (or (and (some? (:text item)) (not (string? (:text item))))
                               (and (some? (:name item)) (not (string? (:name item)))))
                       (note! state :unsupported-content location true))
-                  item (-> (dissoc item ::unknown ::omit?)
+                  item (-> (dissoc item ::p/unknown ::p/omit?)
                            (update :text #(when (string? %) %))
                            (update :name #(cut % 512))
                            (assoc :source (assoc location :item index)

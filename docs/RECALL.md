@@ -205,3 +205,51 @@ Run the invented search-to-reference example with:
 bb -m clajent.recall-example /absolute/clajent-checkout
 clojure -Srepro -M:repl -m clajent.recall-example /absolute/clajent-checkout
 ```
+
+## Index
+
+`clajent.recall-index` keeps a persistent full-text index of the same archives
+in a SQLite file, through
+[pod-sqlite](https://github.com/joshrotenberg/babashka-pod/tree/main/pods/sqlite)
+(SQLite with FTS5 compiled in). The caller passes the index file and the pod
+binary, both absolute. Under Babashka the pod loads directly; on the JVM the
+`babashka/babashka.pods` library must be on the classpath (the `:test` alias
+includes it). One pod binary is loaded per process and unloaded when its last
+index closes.
+
+```clojure
+(require '[clajent.recall-index :as index])
+(def ix (index/open {:path "/home/me/.local/state/cj/recall/index.sqlite"
+                     :pod "/usr/local/bin/pod-sqlite"
+                     :roots [{:provider :claude :path "/home/me/.claude/projects"}
+                             {:provider :codex :path "/home/me/.codex/sessions"}]}))
+(index/refresh! ix {:max-files 100 :max-bytes 67108864})
+;; => {:fresh? true :pending 0 :indexed 33 :items 1397 :removed 0 :files 33 :diagnostics []}
+(index/search ix "work-issues \"parser tests\"" {:cwd "/home/me/project" :limit 10})
+(index/sessions ix {:cwd "/home/me/project"})
+(index/close! ix)
+```
+
+- `refresh!` stats every plain `.jsonl` file under the roots (symlinks are not
+  followed; `.jsonl.zst` is not indexed). Rows for files that are gone are
+  dropped. New and changed files (by size, mtime and file key) are read in full,
+  line by line, and replace that file's rows, in path order until `:max-files`
+  or `:max-bytes` is reached; at least one file is read per call. `:pending`
+  counts the files left, and `:fresh?` is false while any remain or a file
+  could not be read (see `:diagnostics`).
+- `search` reads only the index. Each word or quoted phrase of the query
+  becomes an FTS5 phrase, so `work-issues` is text rather than query syntax,
+  and every phrase must match the same item. Hits are ordered by `bm25`, carry
+  the session reference and source line and item, and a snippet with matches in
+  `[brackets]`. Options: `:limit`, `:provider`, `:cwd`, `:include-subagents`,
+  `:snippet-tokens`.
+- `sessions` lists indexed sessions, most recent event first, with the same
+  filters except `:snippet-tokens`.
+- `:cwd` selects sessions whose recorded working directory is that directory or
+  below it.
+- `rebuild!` drops every row and refreshes from scratch. An index written by
+  another schema version is recreated empty on `open`. The file can be deleted
+  at any time.
+
+The pod tests read the binary from `CLAJENT_POD_SQLITE` and print a skip
+message when it is unset.

@@ -19,6 +19,7 @@
             clajent.proc-test
             clajent.recall-test
             clajent.recall-followup-test
+            clajent.recall-index-test
             clajent.history-test
             clajent.schedule-test
             clajent.schedule-recovery-test
@@ -148,6 +149,6 @@
                                'clajent.cli-work-issue-test
                                'clajent.cli-review-pr-test
                                'clajent.cli-address-review-test
-                               'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.history-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
+                               'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.history-test 'clajent.schedule-test 'clajent.schedule-recovery-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))
