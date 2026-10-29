@@ -160,6 +160,18 @@ Public error kinds include `:invalid-input` and `:unsupported-configuration`
 `:decode`, `:output-limit`, `:timeout`, `:cancelled` in runtime results. Native failure details
 remain in `:native`; arbitrary prose is not classified into authentication codes.
 
+Three runtime kinds narrow `:provider` from structured native fields only, never
+from message text. Each is a failure: the result has `:status :failed`.
+
+- `:max-turns`: Claude result subtype `error_max_turns`.
+- `:max-budget`: Claude result subtype `error_max_budget_usd`.
+- `:invalid-schema`: a Codex `turn.failed` or `error` event whose message
+  decodes as a JSON API error with `error.code` `invalid_json_schema`.
+
+Claude failures keep `:native-subtype`, and the native terminal or error event
+stays in `:native`. Other subtypes and codes remain `:provider`. Claude duplex
+session turns are unchanged and still report `:provider` with `:native-subtype`.
+
 Common callbacks receive `{:run-id ... :provider ... :type ... :data ...
 :native ...}`. Types are `:run-state`, `:message`, `:tool`, and `:unknown`; this
 is intentionally loose correspondence between native event systems. Provider

@@ -264,6 +264,30 @@
         (str/join "; " (get terminal "errors")))
       fallback))
 
+(def ^:private claude-subtype-kinds
+  {"error_max_turns" :max-turns "error_max_budget_usd" :max-budget})
+
+(def ^:private codex-code-kinds
+  {"invalid_json_schema" :invalid-schema})
+
+(def ^:private provider-kinds
+  #{:provider :max-turns :max-budget :invalid-schema})
+
+(defn- codex-api-error-code
+  ;; Codex carries the API error as a JSON document in its message. Only a
+  ;; decoded error.code is read; plain message text is never classified.
+  [native]
+  (let [message (if (map? (get native "error"))
+                  (get-in native ["error" "message"])
+                  (get native "message"))
+        document (when (string? message)
+                   (try (strict-json/read-document message) (catch Exception _ nil)))
+        code (when (map? document) (get-in document ["error" "code"]))]
+    (when (string? code) code)))
+
+(defn- codex-error-kind [native]
+  (get codex-code-kinds (codex-api-error-code native) :provider))
+
 (defn- terminal-error [provider evidence request last-message]
   (let [terminal (:terminal evidence)]
     (or (:protocol-error evidence)
@@ -276,7 +300,8 @@
             (not (boolean? (get terminal "is_error")))
             {:kind :protocol :message "Claude result is missing a valid is_error flag"}
             (or (true? (get terminal "is_error")) (not= "success" (get terminal "subtype")))
-            {:kind :provider :message (provider-error-message terminal "Claude turn failed")
+            {:kind (get claude-subtype-kinds (get terminal "subtype") :provider)
+             :message (provider-error-message terminal "Claude turn failed")
              :native-subtype (get terminal "subtype")}
             (and (contains? terminal "result") (not (string? (get terminal "result"))))
             {:kind :protocol :message "Claude terminal result is not text"}
@@ -288,9 +313,11 @@
           :codex
           (cond
             (= "turn.failed" (get terminal "type"))
-            {:kind :provider :message (provider-error-message terminal "Codex turn failed")}
+            {:kind (codex-error-kind terminal)
+             :message (provider-error-message terminal "Codex turn failed")}
             (:native-error evidence)
-            {:kind :provider :message (provider-error-message (:native-error evidence) "Codex reported an error")}
+            {:kind (codex-error-kind (:native-error evidence))
+             :message (provider-error-message (:native-error evidence) "Codex reported an error")}
             (not= "turn.completed" (get terminal "type"))
             {:kind :protocol :message "Codex has no completed turn"}
             (not (nonblank-string? last-message))
@@ -369,9 +396,10 @@
                           (fork-session-error provider evidence request))
         base-error (terminal-error provider evidence request last-message)
         error (or (when (and (integer? exit-code) (not (zero? exit-code)))
-                    {:kind :provider :message (if (= :provider (:kind base-error))
-                                                (:message base-error) "Provider exited unsuccessfully")
-                     :provider-exit-code exit-code})
+                    (assoc (if (provider-kinds (:kind base-error))
+                             base-error
+                             {:kind :provider :message "Provider exited unsuccessfully"})
+                           :provider-exit-code exit-code))
                   base-error
                   (when-not (integer? exit-code)
                     {:kind :transport :message "Provider exit status is unavailable"}))
