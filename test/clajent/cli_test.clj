@@ -267,7 +267,7 @@
                                         "timed-out" ":status :timed-out" "not-ok" ":ok? false"}]
           (let [{:keys [status out err]} (main recipe-name)]
             (is (= 1 status) recipe-name)
-            (is (str/includes? out ":") "the result still prints")
+            (is (str/includes? out reported) "the result still prints before the failure exit")
             (is (= (str "cj: recipe reported " reported "\n") err) recipe-name)))
         (doseq [recipe-name ["done" "empty" "vector"]]
           (is (= {:status 0 :err ""} (select-keys (main recipe-name) [:status :err])) recipe-name))

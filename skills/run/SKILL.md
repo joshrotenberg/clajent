@@ -35,7 +35,9 @@ directory is the directory `cj` was run from.
 A recipe whose work ran but failed signals it in its returned map. `cj run`
 prints the result, then exits 1 with `cj: recipe reported :status :failed` (or
 `:ok? false`) on stderr when the result is a map with `:status` in
-`#{:failed :cancelled :timed-out}` or `:ok? false`. Any other result, including
+`#{:failed :cancelled :timed-out}` or `:ok? false`. Other failure-like statuses
+some library results carry (`:error`, `:rejected`) do not count; map them to
+`:status :failed` or `:ok? false` in the recipe. Any other result, including
 nil and non-map values, exits 0. An exception also exits 1 but prints its
 message instead, so callers can tell the two apart.
 
