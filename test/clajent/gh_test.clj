@@ -145,3 +145,14 @@
                  #(gh/api "repos/o/r" (assoc execution :env {"X" nil}))]]
         (is (= :invalid-input (:kind (error-data f)))))
       (is (nil? (invocation))))))
+
+(deftest missing-cwd-is-reported-as-required
+  (with-gh {:out "[]"}
+    (fn [execution invocation]
+      (doseq [f [#(gh/pr-list (dissoc execution :cwd))
+                 #(gh/pr-view 1 (dissoc execution :cwd))
+                 #(gh/api "repos/o/r" (dissoc execution :cwd))]]
+        (let [error (try (f) nil (catch clojure.lang.ExceptionInfo e e))]
+          (is (= ":cwd is required: an absolute directory" (ex-message error)))
+          (is (= {:argument :cwd :kind :invalid-input} (ex-data error)))))
+      (is (nil? (invocation))))))
