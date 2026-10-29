@@ -8,8 +8,11 @@
   2. Runs one turn in --dir (default: the current directory) with the
      provider and model of the recipe's tier, with read-only tools: Claude gets
      Read, Grep and Glob with dontAsk and the deny-writes PreToolUse hook;
-     Codex gets the read-only sandbox with never approval (:hooks
-     :unsupported). The user's personal provider setup is not loaded.
+     Codex gets the read-only sandbox with never approval and the git
+     repository check skipped, so --dir need not be a checkout (:hooks
+     :unsupported). The user's personal provider setup is not loaded. The
+     tier comes from the cj config of the current directory, not --dir;
+     Claude's project and local settings come from --dir.
   3. Asks for structured output (see schema) and returns:
 
      {:question \"...\" :dir \"/abs/dir\"
@@ -17,11 +20,16 @@
       :answer {\"answer\" \"...\"
                \"sources\" [{\"path\" \"src/a.clj\" \"line\" 12 \"quote\" \"...\"}]
                \"confidence\" \"high\"}   ; high, medium or low
-      :hooks :attached :usage {...} :cost-usd 0.02}
+      :hooks :attached              ; :unsupported for Codex
+      :denied {:count 0 :last nil}  ; writes the hook denied
+      :usage {...} :cost-usd 0.02}
+
+     Without structured data the result has :text instead of :answer, and
+     :error when the turn failed. :hooks-reason says why hooks were :skipped.
 
   The answer is provider output. Check the sources before relying on it."
   {:cj/args [{:name :question :positional true :rest true :required true :doc "The question; remaining words are joined"}
-             {:name :dir :type :string :doc "Directory to ask about; default the current directory"}
+             {:name :dir :type :string :doc "Directory to ask about; default the current directory. The tier still comes from the current directory's config"}
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}]
    :cj/tier :default
@@ -62,9 +70,11 @@
        "Question: " question))
 
 ;; Read and search only. Tiers may tune the model but not loosen these.
+;; Codex refuses to run outside a git repository without the skip; the
+;; sandbox is read-only, so skipping the check is safe.
 (def provider-options
   {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 30}
-   :codex {:sandbox "read-only" :approval-policy "never"}})
+   :codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
 
 ;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
 (def turn-handlers [:deny-writes])
@@ -87,6 +97,9 @@
              :status (:status result) :provider provider :tier tier
              :hooks (:hooks turn-hooks)
              :usage (:usage result) :cost-usd (:cost-usd result)}
+      (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
+      (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
+      (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (contains? result :data) (assoc :answer (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result)))))

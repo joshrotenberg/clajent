@@ -79,6 +79,7 @@
             (is (= (var-of 'schema) (:output-schema request)))
             (is (str/ends-with? (:prompt request) "Question: where is x"))
             (is (= :attached (:hooks result)))
+            (is (= {:count 0 :last nil} (:denied result)))
             (is (= answer (:answer result)))
             (is (= "where is x" (:question result)))))
         (testing "Codex gets the read-only sandbox"
@@ -87,6 +88,7 @@
             (is (= "read-only" (:sandbox options)))
             (is (= "never" (:approval-policy options)))
             (is (true? (:ignore-user-config options)))
+            (is (true? (:skip-git-repo-check options)))
             (is (empty? (select-keys options [:tools :permission-mode :max-turns])))
             (is (= :unsupported (:hooks result)))))
         (testing "--dir is resolved against the current directory, relative or absolute"
@@ -97,3 +99,20 @@
         (testing "a missing --dir fails before any turn"
           (is (= :invalid-input (:kind (error-data #(run {:provider :claude :dir "nope"})))))
           (is (empty? @requests)))))))
+
+(deftest ask-without-data-keeps-text-error-and-hooks-reason
+  (load!)
+  (with-directory
+    (fn [dir]
+      (with-redefs [clajent.core/run! (fn [_ & _]
+                                        {:status :failed :text "partial" :error {:kind :timeout}})]
+        (let [result ((var-of 'ask!) dir "why"
+                      {:fragment {:provider :claude :provider-options {:settings "/tmp/settings.json"}}
+                       :tier :default})]
+          (is (= :failed (:status result)))
+          (is (= "partial" (:text result)))
+          (is (not (contains? result :answer)))
+          (is (= {:kind :timeout} (:error result)))
+          (is (= :skipped (:hooks result)))
+          (is (string? (:hooks-reason result)))
+          (is (not (contains? result :denied))))))))
