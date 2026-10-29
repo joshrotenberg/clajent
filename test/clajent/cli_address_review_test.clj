@@ -6,6 +6,7 @@
             [clajent.core]
             [clajent.gh]
             [clajent.git]
+            [clajent.python-fixtures :as python]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
@@ -71,7 +72,7 @@
       (let [repo (issues-repo! dir)
             g #(apply clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
                       "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
-            binary (.getCanonicalPath (io/file "test/fixtures/provider.py"))
+            binary (python/fixture "provider.py")
             review (str (write! dir "review.edn" (pr-str saved-review)))
             main (ns-resolve 'cj.recipes.address-review '-main)
             real clajent.core/run!

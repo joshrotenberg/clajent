@@ -10,12 +10,13 @@
             [clajent.internal.jsonl :as jsonl]
             [clajent.internal.evidence :as evidence]
             [clajent.internal.process :as process]
+            [clajent.python-fixtures :as python]
             [clajent.tools-test-support :refer [with-directory]])
   (:import (java.nio.file Files)
            (java.lang ProcessHandle)
            (java.nio.file.attribute FileAttribute)))
 
-(def fixture-binary (.getCanonicalPath (io/file "test/fixtures/provider.py")))
+(def fixture-binary (python/fixture "provider.py"))
 (def codex-session-id "c5bcce9c-3562-4d6f-b665-447d9b410333")
 
 (defn fixture! [settings]
@@ -1158,7 +1159,7 @@
                         "signal.signal(signal.SIGINT, lambda *_: pathlib.Path(" (pr-str (str marker)) ").write_text('x'))\n"
                         "print('ready', flush=True)\n"
                         "time.sleep(30)\n")
-            child (.start (ProcessBuilder. ^java.util.List ["python3" "-c" script]))]
+            child (.start (ProcessBuilder. ^java.util.List [(python/interpreter) "-c" script]))]
         (.readLine (java.io.BufferedReader. (java.io.InputStreamReader. (.getInputStream child))))
         (let [facts (process/terminate! child (fn [_] nil) {:interrupt-grace-ms 0})]
           (is (false? (:interrupted? facts)))
