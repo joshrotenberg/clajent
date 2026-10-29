@@ -1,0 +1,41 @@
+# clajent tutorial
+
+A REPL walk through the clajent library, from reading a repository as data to
+running agent turns in workflows. Each chapter is a Clojure file. Prose is in
+comments; the code is in `(comment ...)` blocks that you evaluate one form at a
+time. Loading a chapter runs nothing.
+
+Start a REPL from the clajent repository root, so relative paths such as
+`test/fixtures/provider.py` resolve:
+
+```sh
+bb nrepl-server        # then connect your editor, or
+bb repl                # and paste forms
+```
+
+The JVM works too (`clojure -M:repl`), except where a chapter says otherwise.
+
+Most chapters run offline. Agent turns use the provider double the test suite
+uses (`test/fixtures/provider.py`), which prints invented events shaped like the
+real CLIs' output and costs nothing. Blocks that start with `:spends-usage`
+start a real `claude` or `codex` turn instead; skip them if you only want to
+read along.
+
+| Chapter | Covers |
+|---|---|
+| [01_data.clj](01_data.clj) | Requiring namespaces, an explicit cwd, git and GitHub as data |
+| [02_processes.clj](02_processes.clj) | Owned subprocesses: plan, run, deadlines, bounded output |
+| [03_agent_turns.clj](03_agent_turns.clj) | One agent turn: plan, start, observe, cancel, results, structured output |
+| [04_work_contracts.clj](04_work_contracts.clj) | Prompts and checks as data: prepare and check |
+| [05_workflows.clj](05_workflows.clj) | Runs, named tasks, fan-out, events, artifacts, gates |
+| [06_sessions.clj](06_sessions.clj) | Owned sessions: several turns over one connection |
+| [07_memory.clj](07_memory.clj) | History, recall of past sessions, and scoped context |
+| [08_recipes_and_hooks.clj](08_recipes_and_hooks.clj) | Turning code into a cj recipe, and attaching hooks to a turn |
+
+Each chapter builds on the ones before it, but each also starts with its own
+`require`, so you can open any chapter directly. Reference docs live one
+directory up: [API.md](../API.md), [WORKFLOWS.md](../WORKFLOWS.md),
+[UNIFIED-SESSIONS.md](../UNIFIED-SESSIONS.md), and the option tables in
+[CLAUDE-OPTIONS.md](../CLAUDE-OPTIONS.md) and [CODEX-OPTIONS.md](../CODEX-OPTIONS.md).
+From the shell, `cj doc NAMESPACE` or `cj doc NAMESPACE/VAR` prints any
+docstring used here.
