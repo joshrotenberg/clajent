@@ -99,7 +99,7 @@
                       {:file file :link link}))]
     {:ok? (empty? broken) :checked (count files) :broken broken}))
 
-(def ^:private em-dash "U+2014, spelled as an escape so this file does not match." "—")
+(def ^:private em-dash "U+2014, spelled as an escape so this file does not match." "\u2014")
 
 (def text-files "The pathspecs em-dashes reads by default." ["*.md" "*.clj" "*.edn" "*.json"])
 
