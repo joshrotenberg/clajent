@@ -84,7 +84,15 @@
                  {:name :repo :type :string}]]
       (is (= :pr (:argument (error-data #(recipes/parse-args specs ["42" "--pr" "43"])))))
       (is (= :repo (:argument (error-data #(recipes/parse-args specs ["42" "--repo" "a" "--repo=b"])))))
-      (is (= :invalid-input (:kind (error-data #(recipes/parse-args specs ["--pr" "43" "42"]))))))))
+      (is (= :invalid-input (:kind (error-data #(recipes/parse-args specs ["--pr" "43" "42"])))))))
+  (testing "a :rest positional collects the remaining positionals"
+    (let [specs [{:name :issue :type :int :positional true :required true :rest true}
+                 {:name :concurrency :type :int :default 2}]]
+      (is (= {:issue [1 2 3] :concurrency 2} (recipes/parse-args specs ["1" "2" "--issue" "3"])))
+      (is (= {:issue [4] :concurrency 3} (recipes/parse-args specs ["4" "--concurrency" "3"])))
+      (is (= :issue (:argument (error-data #(recipes/parse-args specs ["--concurrency" "3"])))))
+      (is (= :issue (:argument (error-data #(recipes/parse-args specs ["1" "x"])))))
+      (is (str/includes? (with-out-str (cli/dispatch ["doc" "work-issues"])) "Usage: cj run work-issues ISSUE...")))))
 
 (deftest runs-recipes-by-arity
   (with-directory
@@ -148,7 +156,7 @@
         found-skills (skills/winners (skills/all-entries :skills root))
         found-recipes (skills/winners (skills/all-entries :recipes root))]
     (is (= ["cj" "examples" "run"] (mapv :name found-skills)))
-    (is (= ["review-pr" "work-issue"] (mapv :name found-recipes)))
+    (is (= ["review-pr" "work-issue" "work-issues"] (mapv :name found-recipes)))
     (is (every? :description (concat found-skills found-recipes)))))
 
 (deftest evaluates-forms-with-aliases
@@ -431,6 +439,109 @@
                 (is (= [agents] (:instructions result)))))
             (is (= "issue-7-fix-it" (:branch result))))
           (finally (System/setProperty "user.dir" user-dir)))))))
+
+(defn- issues-repo!
+  "A git repository at dir/repo with one commit; returns its path."
+  [dir]
+  (let [repo (str dir "/repo")
+        g #(apply clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                  "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)]
+    (write! repo "a.txt" "a")
+    (g "init" "-q" "--initial-branch=main")
+    (g "add" "a.txt")
+    (g "commit" "-q" "-m" "init")
+    repo))
+
+(defn- issue-of [prompt]
+  (parse-long (second (re-find #"Issue #(\d+):" prompt))))
+
+(defn- in-dir [dir f]
+  (let [user-dir (System/getProperty "user.dir")]
+    (try (System/setProperty "user.dir" dir) (f)
+         (finally (System/setProperty "user.dir" user-dir)))))
+
+(def ^:private fake-issue-view
+  (fn [n _] {"number" n "title" (str "Fix " n) "body" "Body." "comments" []}))
+
+(deftest work-issues-runs-concurrently-in-worktrees
+  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            active (atom 0) peak (atom 0) cwds (atom {})
+            both (java.util.concurrent.CountDownLatch. 2)
+            overlapped (atom [])
+            result (with-redefs [clajent.gh/issue-view fake-issue-view
+                                 clajent.core/run!
+                                 (fn [request & _]
+                                   (let [n (issue-of (:prompt request))]
+                                     (swap! cwds assoc n (:cwd request))
+                                     (when (= 2 n) (throw (ex-info "provider broke" {:kind :provider})))
+                                     (swap! peak max (swap! active inc))
+                                     (try
+                                       (.countDown both)
+                                       (swap! overlapped conj (.await both 10 java.util.concurrent.TimeUnit/SECONDS))
+                                       (spit (str (:cwd request) "/a.txt") (str "changed by " n))
+                                       (spit (str (:cwd request) "/new-" n ".txt") "new")
+                                       {:status :completed :text (str "done " n) :cost-usd 0.25}
+                                       (finally (swap! active dec)))))]
+                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 2})))
+            worktrees (str dir "/repo.worktrees")]
+        (testing "turns overlap and results keep input order"
+          (is (= [true true] @overlapped))
+          (is (= 2 @peak))
+          (is (= [1 2 3] (mapv :issue (:issues result)))))
+        (testing "each issue runs in its own worktree on a new branch"
+          (is (= worktrees (:dir result)))
+          (doseq [n [1 2 3]]
+            (let [branch (str "issue-" n "-fix-" n)
+                  path (str worktrees "/" branch)
+                  r (nth (:issues result) (dec n))]
+              (is (= path (:worktree r) (get @cwds n)))
+              (is (= branch (:branch r)))
+              (is (= branch (str/trim (clajent.git/git path "branch" "--show-current"))))))
+          (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))
+          (is (= "a" (slurp (str repo "/a.txt"))) "the main checkout is untouched"))
+        (testing "a failure is reported without stopping the others"
+          (is (= [:completed :failed :completed] (mapv :status (:issues result))))
+          (is (= "provider broke" (get-in result [:issues 1 :error :message])))
+          (is (= #{"a.txt" "new-1.txt"} (set (map :path (get-in result [:issues 0 :diff-stat]))))))
+        (is (= 0.5 (:cost-usd result)))
+        (is (= {"a.txt" [1 3]} (:overlap result)))
+        (is (some #{(str "git worktree remove " worktrees "/issue-1-fix-1")} (:cleanup result)))
+        (is (some #{"git branch -D issue-3-fix-3"} (:cleanup result)))))))
+
+(deftest work-issues-refuses-before-creating-anything
+  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom 0)
+            attempt #(with-redefs [clajent.gh/issue-view fake-issue-view
+                                   clajent.core/run! (fn [& _] (swap! ran inc) {:status :completed})]
+                       (in-dir repo (fn [] (error-data (fn [] (main (merge {:provider :claude :concurrency 2} %)))))))
+            worktrees (io/file dir "repo.worktrees")]
+        (testing "an existing branch"
+          (clajent.git/git repo "branch" "issue-2-fix-2")
+          (let [data (attempt {:issue [1 2]})]
+            (is (= :already-exists (:kind data)))
+            (is (= [{:branch "issue-2-fix-2"}] (:existing data))))
+          (clajent.git/git repo "branch" "-D" "issue-2-fix-2"))
+        (testing "an existing worktree path"
+          (.mkdirs (io/file worktrees "issue-1-fix-1"))
+          (is (= [{:worktree (str worktrees "/issue-1-fix-1")}] (:existing (attempt {:issue [1 2]}))))
+          (.delete (io/file worktrees "issue-1-fix-1")))
+        (testing "a repeated issue"
+          (is (= :invalid-input (:kind (attempt {:issue [1 1]})))))
+        (testing "a dirty checkout"
+          (write! repo "a.txt" "dirty")
+          (is (= :dirty-worktree (:kind (attempt {:issue [1]}))))
+          (clajent.git/git repo "checkout" "--" "a.txt"))
+        (is (zero? @ran))
+        (is (str/blank? (clajent.git/git repo "branch" "--list" "issue-*")))
+        (is (not (.exists (io/file worktrees "issue-2-fix-2"))))))))
 
 (deftest review-pr-diff-preparation
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))

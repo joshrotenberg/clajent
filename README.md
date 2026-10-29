@@ -59,6 +59,7 @@ Built-ins:
   `examples` (example recipes for common patterns)
 - `review-pr` (recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
 - `work-issue` (recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
+- `work-issues` (recipe): `cj run work-issues NUMBER... [--concurrency N]` runs the `work-issue` turn for each issue concurrently, each in a new git worktree and branch under `../REPO.worktrees`; reports each issue's result, the summed cost and paths changed by more than one issue; commits, pushes and removes nothing
 
 Shared library code goes in two source roots that `cj run`, `cj eval` and
 `cj doc` add to the classpath when they exist: `~/.config/cj/src` holds `user.*`
@@ -139,8 +140,8 @@ personal hooks, plugins, MCP servers and global instructions do not change an
 unattended run. `--user-settings`, or `:recipes NAME {:user-settings true}` in
 your user `~/.config/cj/cj.edn`, loads them (a project's `.cj/cj.edn` cannot); results report `:user-settings` and, for Claude,
 `:settings-sources` (see [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md#recipe-turns-without-user-settings)).
-`work-issue` attaches the project's `:stop` gate (`--no-gate` turns it off) and
-reports `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
+`work-issue` and `work-issues` attach the project's `:stop` gate (`--no-gate` turns it off) and
+report `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that
 write (a second guard, not a sandbox). A turn's Stop hook uses the project's
 `:stop :timeout-s` when set, else 600 seconds. Existing Claude `:settings` are
