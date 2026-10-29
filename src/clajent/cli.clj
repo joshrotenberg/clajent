@@ -40,9 +40,36 @@ Agents: start with `cj skills cj`.")
 
 (defn- out! [value] (when (some? value) (pprint/pprint value)))
 
-(defn- fail! [message data]
-  (binding [*out* *err*] (println "cj:" message) (when (seq data) (pprint/pprint data)))
-  (System/exit 1))
+(defn- report! [message data]
+  (binding [*out* *err*] (println "cj:" message) (when (seq data) (pprint/pprint data))))
+
+(defn- exit!
+  "End the process: flush, stop agent threads, and exit with status when it is nonzero."
+  [status]
+  (flush)
+  (shutdown-agents)
+  (when (pos? status) (System/exit status)))
+
+(def ^:private failed-statuses #{:failed :cancelled :timed-out})
+
+(defn result-status
+  "Exit status for a recipe result: 1 when a map result has :status in
+  #{:failed :cancelled :timed-out} or :ok? false, 0 otherwise."
+  [result]
+  (if (and (map? result)
+           (or (failed-statuses (:status result)) (false? (:ok? result))))
+    1
+    0))
+
+(defn- recipe-result! [result]
+  (out! result)
+  (let [status (result-status result)]
+    (when (pos? status)
+      (report! (if (failed-statuses (:status result))
+                 (str "recipe reported :status " (:status result))
+                 "recipe reported :ok? false")
+               nil))
+    status))
 
 (defn- value! [flag more]
   (or (first more) (throw (ex-info (str flag " needs a value") {:kind :invalid-input}))))
@@ -107,7 +134,9 @@ Agents: start with `cj skills cj`.")
     (recipes/recipe-doc recipe)
     (doc/library-doc target)))
 
-(defn dispatch [[command & args]]
+(defn dispatch
+  "Run one cj command. Returns the exit status for a recipe run, nil otherwise."
+  [[command & args]]
   (when (#{"run" "eval" "doc"} command)
     (src/add-to-classpath! (src/roots (cwd))))
   (if (and (#{"skills" "skill" "run" "doc" "config"} command) (#{"--help" "-h"} (first args)))
@@ -129,7 +158,7 @@ Agents: start with `cj skills cj`.")
                                  recipe (or (skills/find-entry (skills/discover (cwd) :recipes) n) (unknown! :recipe n))]
                              (if (#{["--help"] ["-h"]} (vec (rest args)))
                                (println (recipes/recipe-doc recipe))
-                               (out! (recipes/run-recipe recipe (rest args)))))
+                               (recipe-result! (recipes/run-recipe recipe (rest args)))))
               :else (out! (listing (skills/discover (cwd) :recipes))))
       "doc" (if-let [target (first args)]
               (println (doc-text (cwd) target))
@@ -141,11 +170,10 @@ Agents: start with `cj skills cj`.")
                         (assoc :hint (str "cj run " command))))))))
 
 (defn -main [& args]
-  ;; A hook always exits 0 and reports its own errors, so it bypasses fail!.
+  ;; A hook always exits 0 and reports its own errors, so it bypasses exit!.
   (when (= "hook" (first args)) (hook/main! (rest args)))
-  (try
-    (dispatch args)
-    (flush)
-    (shutdown-agents)
-    (catch Exception e
-      (fail! (or (ex-message e) (str (class e))) (ex-data e)))))
+  (exit! (try
+           (or (dispatch args) 0)
+           (catch Exception e
+             (report! (or (ex-message e) (str (class e))) (ex-data e))
+             1))))

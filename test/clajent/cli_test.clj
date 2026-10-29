@@ -247,6 +247,34 @@
   (is (str/includes? (with-out-str (cli/dispatch ["config" "--help"])) "Usage:"))
   (is (= :invalid-input (:kind (error-data #(cli/dispatch ["config" "nope"]))))))
 
+(deftest run-exit-status-follows-the-result
+  (with-directory
+    (fn [dir]
+      (doseq [[recipe-name value] {"failed" {:status :failed} "cancelled" {:status :cancelled}
+                                   "timed-out" {:status :timed-out} "not-ok" {:ok? false}
+                                   "done" {:status :completed :ok? true} "empty" nil "vector" [:failed]}]
+        (recipe! dir recipe-name (str "(ns t.exit-" recipe-name " \"Exit.\")\n(defn -main [& _] " (pr-str value) ")")))
+      (recipe! dir "throws" "(ns t.exit-throws \"Exit.\")\n(defn -main [& _] (throw (ex-info \"boom\" {:kind :boom})))")
+      (let [main (fn [recipe-name]
+                   (let [status (atom nil)
+                         err (java.io.StringWriter.)
+                         out (with-redefs [skills/discover (fn [_ kind] (skills/winners (skills/all-entries kind [[:project (io/file dir)]])))
+                                           cli/exit! (fn [s] (reset! status s))]
+                               (binding [*err* err]
+                                 (with-out-str (cli/-main "run" recipe-name))))]
+                     {:status @status :out out :err (str err)}))]
+        (doseq [[recipe-name reported] {"failed" ":status :failed" "cancelled" ":status :cancelled"
+                                        "timed-out" ":status :timed-out" "not-ok" ":ok? false"}]
+          (let [{:keys [status out err]} (main recipe-name)]
+            (is (= 1 status) recipe-name)
+            (is (str/includes? out ":") "the result still prints")
+            (is (= (str "cj: recipe reported " reported "\n") err) recipe-name)))
+        (doseq [recipe-name ["done" "empty" "vector"]]
+          (is (= {:status 0 :err ""} (select-keys (main recipe-name) [:status :err])) recipe-name))
+        (let [{:keys [status err]} (main "throws")]
+          (is (= 1 status))
+          (is (str/starts-with? err "cj: boom\n") "an exception reports its message, not a result"))))))
+
 (deftest config-command
   (with-directory
     (fn [dir]
