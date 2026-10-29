@@ -86,14 +86,21 @@
                                :reason (or (:reason (ex-data e)) :invalid-native-options)}
                         (:provider (ex-data e)) (assoc :provider (:provider (ex-data e)))))))))
 (defn plan
-  "No binary resolution/launch/files/config/auth/handshake. Common cwd is explicit
+  "No binary resolution/launch/config/auth/handshake. Common cwd is explicit
   process cwd and Codex thread cwd. No policy/model/persistence/experimental defaults.
-  A planned transport is not native capability negotiation or an observed session."
+  A planned transport is not native capability negotiation or an observed session.
+  A :context reads its house rules and instruction files, as clajent.core/plan
+  does: the plan reports it under :context and, when hermetic, the sealed argv
+  and :launch (see clajent.internal.hermetic/session-launch)."
   [request]
   (validate-envelope! request)
   (when (and (= :claude (:provider request)) (contains? request :thread-timeout-ms))
     (invalid! [:thread-timeout-ms] :unsupported-provider-option))
-  (let [{:keys [provider cwd]} request options (get request :provider-options {})
+  (let [{:keys [provider cwd]} request
+        prepared (hermetic/prepare request (System/getenv))
+        launch (when (:env prepared)
+                 (hermetic/session-launch provider (get request :provider-options {}) prepared))
+        options (or (:options launch) (get request :provider-options {}))
         native (cond-> (native-plan provider cwd options)
                  (contains? request :thread-timeout-ms)
                  (assoc :timeout-ms (:thread-timeout-ms request)))
@@ -102,9 +109,13 @@
     (cond-> {:status :planned :request request :provider provider
      :transport (case provider :claude :claude-duplex :codex :codex-app-server)
      :process {:binary (get request :binary (name provider)) :cwd cwd
-               :argv (if (= provider :claude) (:argv native) ["app-server" "--listen" "stdio://"])}
+               :argv (if (= provider :claude)
+                       (:argv native)
+                       (into ["app-server" "--listen" "stdio://"] (:argv launch)))}
      :native-options native}
-      (contains? request :initialization) (assoc :initialization initialization))))
+      (contains? request :initialization) (assoc :initialization initialization)
+      prepared (assoc :context (:report prepared))
+      launch (assoc :launch (dissoc launch :argv)))))
 
 (defn open-plan
   "Pure complete setup intent for a future opener. Does not admit filesystem/process

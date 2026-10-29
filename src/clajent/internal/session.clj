@@ -58,22 +58,23 @@
   (when-not (initialize/timeout? cleanup-timeout-ms)
     (throw (ex-info "A positive bounded cleanup wait is required"
                     {:kind :invalid-input :path [:cleanup-timeout-ms] :reason :invalid-value})))
+  ;; The plan reads a :context's files and seals the launch before anything starts.
   (let [p (request/open-plan opening-request)
-        {:keys [provider transport process]} p
-        ;; A :context reads its files and seals the launch before anything starts.
-        prepared (hermetic/prepare opening-request (System/getenv))
-        launch (when (:env prepared)
-                 (cond-> {:env (:env prepared)}
-                   (= provider :codex) (assoc :codex-home (:codex-home prepared))))
-        options (cond-> (get opening-request :provider-options {})
-                  (and launch (= provider :claude)) (hermetic/claude-options prepared))
-        _ (when (= provider :claude) (claude/argv options))
-        owner (atom nil) stage (atom :launch)]
+        {:keys [provider transport process launch]} p
+        options (get opening-request :provider-options {})
+        owner (atom nil) stage (atom :launch) prompt-dir (atom nil)]
     (try
       (let [conn (case provider
-                   :claude (claude/open! (merge (assoc options :binary (:binary process) :cwd (:cwd process)) launch))
-                   :codex (codex/open! (cond-> (merge process launch)
-                                         launch (update :argv into ["-c" hermetic/codex-project-docs-off]))))]
+                   :claude (let [options (cond-> (or (:options launch) options)
+                                           (:prompt launch)
+                                           (assoc :append-system-prompt-file
+                                                  (str (reset! prompt-dir (hermetic/prompt-dir! (:prompt launch)))
+                                                       "/" hermetic/prompt-file-name)))]
+                             (claude/open! (cond-> (assoc options :binary (:binary process) :cwd (:cwd process))
+                                             launch (assoc :env (:env launch))
+                                             @prompt-dir (assoc :context-dir @prompt-dir))))
+                   :codex (codex/open! (cond-> process
+                                         launch (assoc :env (:env launch) :codex-home (:codex-home launch)))))]
         (reset! owner conn)
         (let [owned-thread
               (when (= provider :codex)
@@ -93,8 +94,11 @@
                                           (cond-> {:provider provider :transport transport :connection facts}
                                             (= provider :codex) (assoc :initialization :completed
                                                                       :thread (assoc owned-thread :status :created))
-                                            prepared (assoc :context (:report prepared))))}))
+                                            (:context p) (assoc :context (:context p))))}))
       (catch Throwable t
+        ;; Once launched, the connection owns the prompt file; before that, nothing does.
+        (when-let [dir (when-not @owner @prompt-dir)]
+          (hermetic/delete-tree! (java.io.File. ^String dir)))
         {:status :failed :stage @stage
          :error (error-summary (ex-data t) transport :setup)
          :cleanup (if-let [conn @owner] (cleanup! conn cleanup-timeout-ms)

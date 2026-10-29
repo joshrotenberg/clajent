@@ -169,8 +169,8 @@
       (try
         {:dir dir
          :files (into {}
-                      (for [{:keys [id placeholder content]} (:artifacts plan)
-                            :let [path (.resolve dir (str (name id) ".json"))]]
+                      (for [{:keys [id placeholder content file]} (:artifacts plan)
+                            :let [path (.resolve dir ^String (or file (str (name id) ".json")))]]
                         (do (when (some? content) (spit (.toFile path) content :encoding "UTF-8"))
                             [placeholder path])))}
         (catch Throwable t
@@ -321,7 +321,7 @@
          (when-not (:stop @control)
            (let [argv (mapv (fn [index arg]
                               (if (and (pos? index)
-                                       (#{"--output-last-message" "--output-schema"}
+                                       (#{"--output-last-message" "--output-schema" "--append-system-prompt-file"}
                                         (nth (:argv plan) (dec index))))
                                 (str (get (:files @artifacts) arg arg))
                                 arg))
@@ -419,8 +419,17 @@
          (finally
            (try (clean! @artifacts)
                 (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))
-           (try (some-> @codex-home io/file hermetic/delete-tree!)
-                (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))))
+           (when-let [home @codex-home]
+             (let [source (get-in plan [:codex-home :source])
+                   ^Process child @process]
+               (if (and child (.isAlive child))
+                 ;; A child that outlived termination may still write in its home.
+                 (daemon! (str "clajent-codex-home-" run-id)
+                          #(do (.waitFor child) (hermetic/release-codex-home! home source)))
+                 (try (when (hermetic/release-codex-home! home source)
+                        (diagnostic! {:kind :codex-auth-restored
+                                      :message "Codex replaced the linked auth.json; it was copied back to the Codex home"}))
+                      (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)}))))))))
        (locking lock
          (deadline!)
          (swap! control assoc :evidence-closed? true))

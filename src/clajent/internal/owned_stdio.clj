@@ -110,23 +110,28 @@
 (defn open!
   "Launch one explicitly selected binary/argv in cwd; raw internal transport only.
   :env, when given, names the only variables the child keeps from this process;
-  :codex-home is a home to generate for it (see clajent.internal.hermetic) and
-  delete once the child is gone."
-  [{:keys [binary argv cwd env codex-home] :or {argv []}}
+  :codex-home is a home to generate for it (see clajent.internal.hermetic), and
+  :context-dir a directory of generated context files (a Claude prompt file);
+  both are deleted once the child is gone."
+  [{:keys [binary argv cwd env codex-home context-dir] :or {argv []}}
    {:keys [transport receive! message? on-close! initial-phase]
     :or {initial-phase :open}}]
   (when-not (and (string? binary) (not (str/blank? binary)) (not (str/includes? binary "\u0000"))
                  (vector? argv) (every? #(and (string? %) (not (str/includes? % "\u0000"))) argv)
                  (string? cwd) (.isAbsolute (io/file cwd)) (.isDirectory (io/file cwd)))
     (throw (ex-info "Explicit binary, argv and absolute existing cwd required" {:kind :invalid-input})))
-  (let [home (try (some-> codex-home hermetic/codex-home!)
-                  (catch Exception _ (throw (ex-info "Cannot create the Codex home" (error {:transport transport} :executable :launch)))))
-        remove-home! #(try (some-> home io/file hermetic/delete-tree!) (catch Throwable _ nil))
+  (let [remove-dir! #(try (some-> context-dir io/file hermetic/delete-tree!) (catch Throwable _ nil))
+        home (try (some-> codex-home hermetic/codex-home!)
+                  (catch Exception _
+                    (remove-dir!)
+                    (throw (ex-info "Cannot create the Codex home" (error {:transport transport} :executable :launch)))))
+        release! #(do (try (some-> home (hermetic/release-codex-home! (:source codex-home))) (catch Throwable _ nil))
+                      (remove-dir!))
         child (try (.start (cond-> (doto (ProcessBuilder. ^java.util.List (into [binary] argv))
                                      (.directory (io/file cwd)))
                              env (hermetic/environment! env home)))
                    (catch Exception _
-                     (remove-home!)
+                     (release!)
                      (throw (ex-info "Cannot launch stdio process" (error {:transport transport} :executable :launch)))))
         lock (Object.)
         state (atom {:connection-id (str (UUID/randomUUID))
@@ -207,7 +212,10 @@
                                (catch Throwable _))
                           {:termination (if (.isAlive child) :still-alive :forced)}))]
          (doseq [task [out err writer]] (deref task 100 nil))
-         (remove-home!)
+         (if (.isAlive child)
+           ;; A child that outlived termination may still write in its home.
+           (process/daemon! "clajent-stdio-release" #(do (.waitFor child) (release!)))
+           (release!))
          (locking lock
            (swap! state assoc :phase :closed :alive? (.isAlive child)
                   :exit-code (when-not (.isAlive child) (.exitValue child))

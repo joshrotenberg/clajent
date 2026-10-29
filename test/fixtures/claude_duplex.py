@@ -25,14 +25,19 @@ pathlib.Path("pid").write_text(str(os.getpid()))
 pathlib.Path("argv.json").write_text(json.dumps(sys.argv[1:]))
 pathlib.Path("cwd.txt").write_text(str(pathlib.Path.cwd()))
 if config.get("record_context"):
-    # The environment and, when set, the CODEX_HOME the owner generated.
+    # The environment, when set the CODEX_HOME the owner generated, and the
+    # appended prompt file.
     home = {}
     if os.environ.get("CODEX_HOME"):
         for entry in sorted(pathlib.Path(os.environ["CODEX_HOME"]).iterdir()):
             home[entry.name] = ({"link": os.readlink(entry)} if entry.is_symlink()
                                 else {"text": entry.read_text()})
+    prompt_file = None
+    if "--append-system-prompt-file" in sys.argv:
+        path = sys.argv[sys.argv.index("--append-system-prompt-file") + 1]
+        prompt_file = {"path": path, "text": pathlib.Path(path).read_text()}
     pathlib.Path("context.json").write_text(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ),
-                                                        "codex_home": home}))
+                                                        "codex_home": home, "prompt_file": prompt_file}))
 if config.get("mode") == "broken-stdin":
     os.close(0)
     pathlib.Path("ready").touch()

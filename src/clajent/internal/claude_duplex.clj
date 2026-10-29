@@ -109,10 +109,10 @@
 (defn open!
   "Launch an explicit binary/cwd with open stdin. Ready is local process ownership,
   not native handshake, provider readiness or permission delivery. No auto-response.
-  :env and :codex-home are owned-stdio launch settings, not CLI options."
+  :env, :codex-home and :context-dir are owned-stdio launch settings, not CLI options."
   [options]
-  (let [args (argv (dissoc options :env :codex-home)) controls (control/router) permission-owner (atom nil)]
-    (assoc (stdio/open! (assoc (select-keys options [:binary :cwd :env :codex-home]) :argv args)
+  (let [args (argv (dissoc options :env :codex-home :context-dir)) controls (control/router) permission-owner (atom nil)]
+    (assoc (stdio/open! (assoc (select-keys options [:binary :cwd :env :codex-home :context-dir]) :argv args)
                         {:transport :claude-duplex :initial-phase :ready
                          :receive! #(control/receive! controls (parse-frame %))
                          :message? #(not= :matched-control (:type %))

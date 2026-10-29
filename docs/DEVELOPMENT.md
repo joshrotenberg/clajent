@@ -43,7 +43,11 @@ it to both suites and reports it under `:pod`. Without one the tests are skipped
 and `:skipped` lists `:recall-index-pod`; `cj run check --require-pod` fails
 instead, and is the form [AGENTS.md](../AGENTS.md) asks for before pushing. A
 `CLAJENT_POD_SQLITE` that is not an absolute path or a name on PATH of an
-executable fails the check with or without the flag.
+executable fails the check with or without the flag. cj recipe turns are
+hermetic and do not pass `CLAJENT_POD_SQLITE` on; when pod-sqlite is not on
+PATH, add it to `:context :env-passthrough` in your `~/.config/cj/cj.edn` so a
+`work-issue` turn's `cj run check --require-pod` finds it (see
+[CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md#cj)).
 `cj run live` lists the opt-in live test groups and `cj run live --group NAME`
 runs one.
 

@@ -152,7 +152,7 @@
             (is (= {:count 1 :truncated? false} (:comments result)))
             (testing "the hermetic turn is given the checkout's AGENTS.md through :context"
               (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))]
-                (is (= {:mode :hermetic :instructions [agents]} (:context @seen)))
+                (is (= {:mode :hermetic :instructions [agents] :env-passthrough config/cj-env} (:context @seen)))
                 (is (not (contains? (:provider-options @seen) :append-system-prompt-file)))
                 (is (= [agents] (:instructions result)))))
             (is (= "issue-7-fix-it" (:branch result)))

@@ -216,7 +216,20 @@
           (spit house "kept")
           (let [r (config/init! opts)]
             (is (= {:path house :written? false} (:house-rules r)))
-            (is (= "kept" (slurp house)))))))))
+            (is (= "kept" (slurp house)))))
+        (testing "an import that names a file beside CLAUDE.md but not beside house-rules.md is a note"
+          (let [rtk (write! dir "claude/RTK.md" "rtk")
+                _ (write! dir "config/cj/LOCAL.md" "local")
+                _ (spit claude-md "@RTK.md\n@LOCAL.md\n@missing.md\n`@RTK.md`\n")
+                named (str/replace rtk (System/getProperty "user.home") "~")
+                r (config/init! (assoc opts :file (io/file dir "config/cj/other.edn") :dry-run? true
+                                       :claude-md claude-md))]
+            (is (= [] (:notes r)) "nothing is copied while house-rules.md exists")
+            (.delete (io/file house))
+            (is (= [(str "house-rules.md imports @RTK.md, which is " named " beside "
+                         (str/replace claude-md (System/getProperty "user.home") "~")
+                         " but nothing beside house-rules.md; write it as @" named " or copy the file there")]
+                   (:notes (config/init! (assoc opts :file (io/file dir "config/cj/other.edn") :dry-run? true)))))))))))
 
 (deftest reads-codex-config-top-level
   (with-directory
@@ -380,7 +393,7 @@
               (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
                      (dissoc (:provider-options request) :settings :include-hook-events))
                   "tier tuning plus the recipe's own read-only options")
-              (is (= {:mode :hermetic} (:context request)))
+              (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)))
               (is (= :strong (:tier result)))
               (is (= :claude (:provider result)))))
           (finally (System/setProperty "user.dir" user-dir)))))))
@@ -603,13 +616,19 @@
             ctx (fn [config & [opts]]
                   (with-redefs [skills/config-dir (constantly (io/file dir "user"))]
                     (config/turn-context config repo (or opts {}))))]
-        (testing "no :context in the user's cj.edn: hermetic, with the project's instruction files"
-          (is (= {:mode :hermetic :instructions [agents claude-md]} (ctx {}))))
+        (testing "no :context in the user's cj.edn: hermetic, with the project's instruction files and cj's variables"
+          (is (= {:mode :hermetic :instructions [agents] :env-passthrough config/cj-env} (ctx {}))
+              "a CLAUDE.md that only imports AGENTS.md is left out"))
         (testing "house rules, ~ and relative paths, passthrough and keep"
           (is (= {:mode :hermetic :house-rules [house (str (System/getProperty "user.home") "/rules.md")]
-                  :env-passthrough ["HTTPS_PROXY"] :keep #{:cwd}}
+                  :env-passthrough ["HTTPS_PROXY" "CJ_BIN" "XDG_CONFIG_HOME" "XDG_DATA_HOME" "CJ_HOME"] :keep #{:cwd}}
                  (ctx {:context {:house-rules ["house-rules.md" "~/rules.md"] :project-instructions false
-                                 :env-passthrough ["HTTPS_PROXY"] :keep #{:cwd}}}))))
+                                 :env-passthrough ["HTTPS_PROXY" "CJ_BIN"] :keep #{:cwd}}}))))
+        (testing "cj's variables reach the turn"
+          (is (= ["CJ_BIN" "XDG_CONFIG_HOME"]
+                 (filterv #{"CJ_BIN" "XDG_CONFIG_HOME"}
+                          (clajent.internal.hermetic/env-names {"CJ_BIN" "/bin/cj" "XDG_CONFIG_HOME" "/c" "OTHER" "x"}
+                                                               :claude (:env-passthrough (ctx {})))))))
         (testing "--user-settings keeps the user's settings"
           (is (= #{:user-settings} (:keep (ctx {:context {:project-instructions false}} {:user-settings true})))))
         (testing "--ambient or :mode :ambient"
@@ -632,7 +651,21 @@
         (testing "a CLAUDE.md that links to AGENTS.md is the same file"
           (java.nio.file.Files/createSymbolicLink (.toPath (io/file dir "CLAUDE.md")) (.toPath (io/file agents))
                                                   (make-array java.nio.file.attribute.FileAttribute 0))
-          (is (= [agents nested] (config/project-instruction-files (str dir)))))))))
+          (is (= [agents nested] (config/project-instruction-files (str dir)))))
+        (testing "rules files are given; a file that only imports given files is not"
+          (let [b (write! dir ".claude/rules/b.md" "b")
+                a (write! dir ".claude/rules/topic/a.md" "a")
+                _ (write! dir ".claude/rules/notes.txt" "not markdown")
+                sub-claude (write! dir "sub/CLAUDE.md" "```\nexample\n```\n@../AGENTS.md\n")
+                sub-agents (write! dir "sub/AGENTS.md" "s")]
+            (is (= [agents nested b a sub-agents] (config/project-instruction-files (str dir "/sub"))))
+            (spit sub-claude "@../AGENTS.md\nAlso this.\n")
+            (is (= [agents nested b a sub-agents sub-claude] (config/project-instruction-files (str dir "/sub")))
+                "a file with its own text is given")
+            (spit sub-claude "@../README.md\n")
+            (write! dir "README.md" "r")
+            (is (= [agents nested b a sub-agents sub-claude] (config/project-instruction-files (str dir "/sub")))
+                "a file that imports a file not given is given")))))))
 
 (deftest isolation-by-mode
   (with-directory

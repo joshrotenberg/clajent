@@ -217,7 +217,7 @@
                     (testing "by default the Claude turn is hermetic: no setting sources"
                       (let [[request result] (run {:provider :claude :branch "b1"})
                             argv (:argv (clajent.core/plan request))]
-                        (is (= {:mode :hermetic} (:context request)))
+                        (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)))
                         (is (not (contains? (:provider-options request) :setting-sources)))
                         (is (= "" (flag-value argv "--setting-sources")))
                         (is (some #{"--strict-mcp-config"} argv))
@@ -226,19 +226,21 @@
                     (testing "--user-settings keeps the user's settings within the hermetic turn"
                       (let [[request result] (run {:provider :claude :branch "b2" :user-settings true})
                             argv (:argv (clajent.core/plan request))]
-                        (is (= {:mode :hermetic :keep #{:user-settings}} (:context request)))
+                        (is (= {:mode :hermetic :keep #{:user-settings} :env-passthrough config/cj-env} (:context request)))
                         (is (= "user" (flag-value argv "--setting-sources")))
                         (is (not (some #{"--strict-mcp-config"} argv)))
                         (is (true? (:user-settings result)))))
-                    (testing "the Codex turn ignores the user config and rules unless opted in"
+                    (testing "the Codex turn gets a generated home with the user config only when opted in"
                       (let [[request result] (run {:provider :codex :branch "b3"})
-                            argv (:argv (clajent.core/plan request))]
+                            plan (clajent.core/plan request)]
                         (is (not (contains? (:provider-options request) :ignore-user-config)))
-                        (is (some #{"--ignore-user-config"} argv))
-                        (is (some #{"--ignore-rules"} argv))
+                        (is (not (some #{"--ignore-user-config" "--ignore-rules"} (:argv plan)))
+                            "the home AGENTS.md and the project's rules still load")
+                        (is (= ["auth.json" "sessions"] (get-in plan [:codex-home :links])))
                         (is (false? (:user-settings result))))
                       (let [[request result] (run {:provider :codex :branch "b4" :user-settings true})]
-                        (is (not (some #{"--ignore-user-config"} (:argv (clajent.core/plan request)))))
+                        (is (= ["auth.json" "sessions" "config.toml"]
+                               (get-in (clajent.core/plan request) [:codex-home :links])))
                         (is (true? (:user-settings result)))))
                     (testing "--ambient runs as recipe turns did before :context"
                       (let [[request result] (run {:provider :claude :branch "b5" :ambient true})]
@@ -254,14 +256,14 @@
                       (write! dir ".cj/cj.edn" "{:recipes {work-issue {:user-settings true}} :context {:mode :ambient}}")
                       (commit! dir ".cj")
                       (let [[request result] (run {:provider :claude :branch "b8"})]
-                        (is (= {:mode :hermetic} (:context request)))
+                        (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)))
                         (is (false? (:user-settings result)))))
                     (testing "the user's cj.edn opts in to user settings, house rules and ambient turns"
                       (write! dir "no-user/house.md" "Rules.\n")
                       (write! dir "no-user/cj.edn" "{:recipes {work-issue {:user-settings true}} :context {:house-rules [\"house.md\"]}}")
                       (commit! dir "no-user")
                       (let [[request result] (run {:provider :claude :branch "b9"})]
-                        (is (= {:mode :hermetic :keep #{:user-settings}
+                        (is (= {:mode :hermetic :keep #{:user-settings} :env-passthrough config/cj-env
                                 :house-rules [(.getAbsolutePath (io/file dir "no-user" "house.md"))]}
                                (:context request)))
                         (is (true? (:user-settings result))))

@@ -10,6 +10,7 @@
   (tier name) or (tier name overrides) and merge the result into an agent/run!
   request."
   (:require [clajent.cli.skills :as skills]
+            [clajent.internal.hermetic :as hermetic]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -374,29 +375,61 @@
         (bad! ":keep must be a set of :cwd and :git-status"))
       s)))
 
+(defn- rules-files
+  "The Markdown files under dir/.claude/rules, which Claude loads as project
+  instructions, sorted by path."
+  [dir]
+  (let [rules (io/file dir ".claude" "rules")]
+    (when (.isDirectory rules)
+      (sort-by str (filter #(and (.isFile ^java.io.File %) (str/ends-with? (.getName ^java.io.File %) ".md"))
+                           (file-seq rules))))))
+
+(defn- imports-only?
+  "Whether f holds nothing but @path imports outside code, each of a file whose
+  canonical path is in canonical, such as a CLAUDE.md that is only @AGENTS.md."
+  [^java.io.File f canonical]
+  (let [text (slurp f)
+        paths (hermetic/import-paths text)]
+    (and (seq paths)
+         (str/blank? (str/replace (without-fences text) #"(?:^|\s)@\S+" ""))
+         (every? #(contains? canonical (.getCanonicalPath (hermetic/import-file (.getParentFile f) %
+                                                                                (System/getProperty "user.home"))))
+                 paths))))
+
 (defn project-instruction-files
   "The project's instruction files a hermetic turn in cwd is given in place of
-  the CLI's own discovery, as absolute paths: AGENTS.md, CLAUDE.md and
-  .claude/CLAUDE.md at the repository root, then in cwd, each file once."
+  the CLI's own discovery, as absolute paths: AGENTS.md, CLAUDE.md,
+  .claude/CLAUDE.md and the .claude/rules Markdown files at the repository
+  root, then in cwd, each file once. A file that only imports files already
+  given (a CLAUDE.md holding @AGENTS.md) is left out."
   [cwd]
   (let [cwd (io/file cwd)]
-    (->> (for [d (distinct [(repo-root cwd) cwd]) n ["AGENTS.md" "CLAUDE.md" ".claude/CLAUDE.md"]] (io/file d n))
+    (->> (for [d (distinct [(repo-root cwd) cwd])
+               f (concat (map #(io/file d %) ["AGENTS.md" "CLAUDE.md" ".claude/CLAUDE.md"]) (rules-files d))]
+           f)
          (filter #(.isFile ^java.io.File %))
          (reduce (fn [acc ^java.io.File f]
-                   (let [c (.getCanonicalPath f)]
-                     (if (some #(= c (first %)) acc) acc (conj acc [c (.getAbsolutePath f)]))))
+                   (let [c (.getCanonicalPath f)
+                         given (set (map first acc))]
+                     (if (or (given c) (imports-only? f given)) acc (conj acc [c (.getAbsolutePath f)]))))
                  [])
          (mapv second))))
+
+(def cj-env
+  "Variables cj itself reads. Hermetic recipe turns pass them, so a cj command
+  the turn runs (cj run check, the Stop gate's cj hook --turn) finds the same
+  config, data, source root and binary as the run that started it."
+  ["XDG_CONFIG_HOME" "XDG_DATA_HOME" "CJ_HOME" "CJ_BIN"])
 
 (defn turn-context
   "The clajent :context for a recipe turn in cwd (see
   docs/CONTEXT-HERMETICITY.md). :ambient (--ambient) or :mode :ambient in the
   user's cj.edn gives {:mode :ambient}. Otherwise the turn is hermetic, with
   the :house-rules files, the project-instruction-files when
-  :project-instructions is true, :env-passthrough, and :keep, plus
-  :user-settings when user-settings is true. Only the user's own cj.edn sets
-  :context: config can come from a checked-out branch, and it must not widen
-  what an unattended turn loads."
+  :project-instructions is true, :env-passthrough followed by cj-env, and
+  :keep, plus :user-settings when user-settings is true. Only the user's own
+  cj.edn sets :context: config can come from a checked-out branch, and it must
+  not widen what an unattended turn loads."
   ([cwd opts] (turn-context (read-file (user-file)) cwd opts))
   ([config cwd {:keys [ambient user-settings]}]
    (let [{:keys [mode house-rules project-instructions env-passthrough keep]} (context-settings config)]
@@ -404,10 +437,10 @@
        {:mode :ambient}
        (let [instructions (when project-instructions (project-instruction-files cwd))
              kept (cond-> (set keep) user-settings (conj :user-settings))]
-         (cond-> {:mode :hermetic}
+         (cond-> {:mode :hermetic
+                  :env-passthrough (vec (distinct (concat env-passthrough cj-env)))}
            (seq house-rules) (assoc :house-rules (mapv config-path house-rules))
            (seq instructions) (assoc :instructions instructions)
-           (seq env-passthrough) (assoc :env-passthrough (vec env-passthrough))
            (seq kept) (assoc :keep kept)))))))
 
 (defn context-problems
@@ -614,6 +647,20 @@
 (defn claude-md-file "~/.claude/CLAUDE.md." []
   (io/file (System/getProperty "user.home") ".claude" "CLAUDE.md"))
 
+(defn- import-notes
+  "Notes for the @path imports in source (a CLAUDE.md copied to house) that name
+  a file from source's directory but none from house's, where a hermetic turn
+  resolves them."
+  [^java.io.File source ^java.io.File house]
+  (let [home (System/getProperty "user.home")]
+    (vec (for [p (distinct (hermetic/import-paths (slurp source)))
+               :let [from (hermetic/import-file (.getParentFile (.getAbsoluteFile source)) p home)
+                     named (home-relative (str (.normalize (.toPath (.getAbsoluteFile ^java.io.File from)))))]
+               :when (and (.isFile ^java.io.File from)
+                          (not (.isFile ^java.io.File (hermetic/import-file (.getParentFile house) p home))))]
+           (str (.getName house) " imports @" p ", which is " named " beside " (home-relative (str source))
+                " but nothing beside " (.getName house) "; write it as @" named " or copy the file there")))))
+
 (defn init!
   "Write the user cj.edn when it does not exist, with a :default tier for the first
   provider on path seeded from that provider's own config, and a commented tier for
@@ -622,7 +669,9 @@
   It also offers house rules for hermetic recipe turns (see turn-context): when
   house-rules.md beside the config does not exist and the user's CLAUDE.md
   does, it is copied there, and the config's :context names it. An existing
-  house-rules.md is named and left as it is. :no-house-rules? skips both.
+  house-rules.md is named and left as it is. :no-house-rules? skips both. An
+  @path import in the copy that names a file beside CLAUDE.md but not beside
+  house-rules.md is listed under :notes.
 
   Options: :file (default the user file), :path (PATH string), :codex-config,
   :claude-settings and :claude-md (default codex-config-file,
@@ -647,7 +696,7 @@
       (when copy? (spit house-file (slurp source))))
     (cond-> {:path (str file) :detected detected :written? (not dry-run?) :dry-run? (boolean dry-run?)
              :found (update-vals found #(select-keys % [:path :values]))
-             :notes (vec (mapcat :notes (vals found)))
+             :notes (into (vec (mapcat :notes (vals found))) (when copy? (import-notes source house-file)))
              :text text}
       house? (assoc :house-rules (cond-> {:path (str house-file) :written? (and copy? (not dry-run?))}
                                    copy? (assoc :from (str source)))))))

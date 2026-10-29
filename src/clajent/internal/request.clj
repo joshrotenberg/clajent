@@ -144,13 +144,18 @@
   "Describe an invocation. Does not launch a process or create temporary files.
   A :context request reads its house rules and instruction files; a hermetic
   one adds :env (the variable names the child keeps from this process) and, for
-  Codex, :codex-home (the home to generate at launch)."
+  Codex, :codex-home (the home to generate at launch). A hermetic Claude turn's
+  appended system prompt is a :context-prompt artifact, a file at launch."
   ([request] (plan request {}))
   ([request execution-options]
    (validate request execution-options)
    (let [{:keys [provider model session output-schema]} request
          prepared (hermetic/prepare request (System/getenv))
-         provider-options (hermetic/provider-options provider (or (:provider-options request) {}) prepared)
+         raw-options (or (:provider-options request) {})
+         context-prompt (when (and (:env prepared) (= provider :claude))
+                          (hermetic/claude-prompt raw-options prepared))
+         provider-options (hermetic/provider-options provider raw-options prepared
+                                                     hermetic/context-prompt-placeholder)
          schema? (contains? request :output-schema)
          last-placeholder "{clajent:last-message}"
          schema-placeholder "{clajent:output-schema}"
@@ -182,7 +187,10 @@
                      (conj {:id :last-message :placeholder last-placeholder})
                      (and (= provider :codex) schema?)
                      (conj {:id :output-schema :placeholder schema-placeholder
-                            :content (json/write-str output-schema)}))]
+                            :content (json/write-str output-schema)})
+                     context-prompt
+                     (conj {:id :context-prompt :placeholder hermetic/context-prompt-placeholder
+                            :file hermetic/prompt-file-name :content context-prompt}))]
      (cond-> {:provider provider
               :executable (or (:binary execution-options) (name provider))
               :argv argv :cwd (:cwd request) :stdin (:prompt request) :artifacts artifacts}

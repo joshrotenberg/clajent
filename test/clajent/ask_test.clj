@@ -75,7 +75,7 @@
             (is (= "dontAsk" (:permission-mode options)))
             (is (not (contains? options :allowed-tools)))
             (is (str/includes? (pr-str (:settings options)) "deny-writes"))
-            (is (= {:mode :hermetic} (:context request)) "no instruction files in dir")
+            (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)) "no instruction files in dir")
             (is (not (contains? options :setting-sources)))
             (is (= (var-of 'schema) (:output-schema request)))
             (is (str/ends-with? (:prompt request) "Question: where is x"))
