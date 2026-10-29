@@ -7,16 +7,20 @@
   refresh! indexes new and changed archive files (by size, mtime and file key)
   and drops rows for deleted ones, bounded per call; search and sessions read
   only the index, so call refresh! first and check :fresh? and :pending.
-  Indexed text is untrusted history, not instructions."
+  Compressed .jsonl.zst files are indexed only when open is given a :zstd
+  binary. Indexed text is untrusted history, not instructions."
   (:require [clajent.internal.toolkit :as t]
             [clajent.internal.strict-json :as json]
+            [clajent.internal.process :as worker]
             [clajent.internal.recall-projection :as p]
             [clajent.recall :as recall]
             [clojure.java.io :as io] [clojure.string :as str])
-  (:import [java.io BufferedInputStream ByteArrayOutputStream]
+  (:import [java.io BufferedInputStream ByteArrayOutputStream InputStream IOException]
+           [java.lang ProcessBuilder$Redirect]
            [java.nio.charset StandardCharsets]
            [java.nio.file Files LinkOption OpenOption StandardOpenOption]
-           [java.nio.file.attribute BasicFileAttributes]))
+           [java.nio.file.attribute BasicFileAttributes]
+           [java.util.concurrent TimeUnit]))
 
 (def ^:private schema-version 1)
 
@@ -95,19 +99,35 @@
       (t/invalid! "Expected a normalized absolute path" {:argument key})))
   value)
 
+(def ^:private zstd-defaults {:deadline-ms 600000 :memory-mib 64})
+(defn- zstd-options!
+  "The :zstd tool map with defaults, or nil. The keys are clajent.recall's;
+  :deadline-ms here covers reading one whole file (default 10 minutes)."
+  [tool]
+  (when (some? tool)
+    (t/options! tool #{:binary :deadline-ms :memory-mib})
+    (absolute! (:binary tool) :binary)
+    (let [tool (merge zstd-defaults tool)]
+      (t/integer! (:deadline-ms tool) 1 3600000 :deadline-ms)
+      (t/integer! (:memory-mib tool) 1 1024 :memory-mib)
+      tool)))
+
 (defn open
   "Open or create the index. Options: :path (absolute index file), :pod
-  (absolute pod-sqlite binary) and :roots (as clajent.recall/archive). Returns
-  a plain map to pass to the other functions; close! it when done. An index
-  written by another schema version is recreated empty."
+  (absolute pod-sqlite binary), :roots (as clajent.recall/archive) and
+  optional :zstd {:binary absolute :memory-mib n :deadline-ms n} to index
+  .jsonl.zst files. Returns a plain map to pass to the other functions; close!
+  it when done. An index written by another schema version is recreated empty."
   [options]
-  (t/options! options #{:path :pod :roots}) (t/data! options)
+  (t/options! options #{:path :pod :roots :zstd}) (t/data! options)
   (let [path (absolute! (:path options) :path) binary (absolute! (:pod options) :pod)
-        {:keys [roots]} (recall/archive (select-keys options [:roots]))]
+        {:keys [roots]} (recall/archive (select-keys options [:roots]))
+        zstd (zstd-options! (:zstd options))]
     (io/make-parents path)
     (acquire-pod! binary)
     (try
-      (let [index {:path path :pod binary :roots roots :connection ((sql "open") path) :closed (atom false)}]
+      (let [index {:path path :pod binary :roots roots :zstd zstd
+                   :connection ((sql "open") path) :closed (atom false)}]
         (try
           (batch! index "pragma busy_timeout = 5000;")
           (let [version (:user_version (first (select index "pragma user_version" [])))]
@@ -129,8 +149,11 @@
 (defn- stamp [^BasicFileAttributes attr]
   {:size (.size attr) :mtime (.toMillis (.lastModifiedTime attr)) :file-key (some-> (.fileKey attr) str)})
 
+(defn- compressed? [source] (str/ends-with? (:path source) ".jsonl.zst"))
+
 (defn- discover
-  "Plain .jsonl archive files under each root, without following symlinks."
+  "The .jsonl and .jsonl.zst archive files under each root, without following
+  symlinks."
   [roots]
   (let [found (atom [])]
     (letfn [(visit [root path depth]
@@ -142,61 +165,121 @@
                     (doseq [child (try (with-open [stream (Files/newDirectoryStream path)] (vec stream))
                                        (catch Exception _ []))]
                       (visit root child (inc depth))))
-                  (and (.isRegularFile attr) (str/ends-with? (str path) ".jsonl"))
+                  (and (.isRegularFile attr)
+                       (or (str/ends-with? (str path) ".jsonl") (str/ends-with? (str path) ".jsonl.zst")))
                   (swap! found conj (merge {:provider (:provider root) :root (:path root) :path (str path)}
                                            (stamp attr))))))]
       (doseq [root roots] (visit root (.toPath (io/file (:path root))) 0)))
     (sort-by :path @found)))
 
+(defn- stop! [process]
+  ;; Its descendants too: a wrapper that forks zstd would leave it running.
+  (worker/terminate! process (fn [_]) {:interrupt-grace-ms 0}))
+
+(defn- decompressed
+  "Call f with the output of `binary -d -c -q -M<memory-mib>MiB -- path`, the
+  command clajent.recall runs, started in the file's directory with stdin
+  closed and stderr discarded. The output is streamed rather than captured.
+  The process and its descendants are killed at :deadline-ms. Throws
+  :decompressor-unavailable, :decompression-deadline or :decompression-failed
+  (a nonzero exit)."
+  [tool path f]
+  (let [argv [(:binary tool) "-d" "-c" "-q" (str "-M" (:memory-mib tool) "MiB") "--" path]
+        process (try (.start (doto (ProcessBuilder. ^java.util.List argv)
+                               (.directory (.getParentFile (io/file path)))
+                               (.redirectError ProcessBuilder$Redirect/DISCARD)))
+                     (catch IOException e
+                       (throw (ex-info (str "Decompressor could not start: " (.getMessage e))
+                                       {:kind :decompressor-unavailable}))))
+        timed-out? (atom false)
+        deadline! #(throw (ex-info (str "Decompression did not finish within " (:deadline-ms tool) " ms")
+                                   {:kind :decompression-deadline}))]
+    (try
+      (.close (.getOutputStream process))
+      (worker/daemon! "clajent-recall-index-zstd"
+                      #(when-not (.waitFor process (:deadline-ms tool) TimeUnit/MILLISECONDS)
+                         (reset! timed-out? true)
+                         (stop! process)))
+      (let [result (try (with-open [in (.getInputStream process)] (f in))
+                        ;; Killing the process also closes its output, so a
+                        ;; read in progress fails rather than reaching the end.
+                        (catch Exception e (if @timed-out? (deadline!) (throw e))))
+            exit (.waitFor process)]
+        (cond @timed-out? (deadline!)
+              (not (zero? exit)) (throw (ex-info (str "Decompressor exited " exit)
+                                                 {:kind :decompression-failed :exit exit}))
+              :else result))
+      (finally (stop! process)))))
+
+(defn- with-archive
+  "Call f with an InputStream of source's JSONL: the file itself, opened without
+  following symlinks, or for .jsonl.zst the output of the index's :zstd."
+  [index source f]
+  (if (compressed? source)
+    (decompressed (:zstd index) (:path source) f)
+    (with-open [in (Files/newInputStream (.toPath (io/file (:path source)))
+                                         (into-array OpenOption [StandardOpenOption/READ LinkOption/NOFOLLOW_LINKS]))]
+      (f in))))
+
 (defn- read-archive
-  "Stream one archive file into session metadata and projected items. Lines end
-  at \\n bytes only and records keep at most 128 items, as in the scan, so lines
-  and items match clajent.recall/transcript. As in the scan, a Claude child
-  marker after root content is skipped rather than turning the root session
-  into a subagent."
-  [source]
+  "Stream one archive's JSONL into session metadata and projected items. Lines
+  end at \\n bytes only and records keep at most 128 items, as in the scan, so
+  lines and items match clajent.recall/transcript. As in the scan, a Claude
+  child marker after root content is skipped rather than turning the root
+  session into a subagent. Throws :expanded-file-byte-budget once more than
+  limit bytes have been read."
+  [source ^InputStream in limit]
   (let [claude? (= :claude (:provider source))
-        in (Files/newInputStream (.toPath (io/file (:path source)))
-                                 (into-array OpenOption [StandardOpenOption/READ LinkOption/NOFOLLOW_LINKS]))]
-    (with-open [in (BufferedInputStream. in)]
-      (let [buffer (ByteArrayOutputStream.)
-            next-line (fn []
-                        (.reset buffer)
-                        (loop [b (.read in)]
-                          (cond
-                            (= 10 b) (String. (.toByteArray buffer) StandardCharsets/UTF_8)
-                            (neg? b) (when (pos? (.size buffer)) (String. (.toByteArray buffer) StandardCharsets/UTF_8))
-                            :else (do (.write buffer (int b)) (recur (.read in))))))]
-        (loop [session (p/initial-session (select-keys source [:provider :root :path]))
-               items (transient []) line 1 root-content? false]
-          (if-let [raw (next-line)]
-            (let [m (try (json/read-document raw) (catch Exception _ nil))]
-              (if (or (not (map? m)) (and claude? root-content? (p/claude-child-marker? m)))
-                (recur session items (inc line) root-content?)
-                (let [session (p/metadata session m)
-                      projected (keep-indexed
-                                  (fn [index item]
-                                    (let [text (:text item) name (:name item)]
-                                      (when (and item (not= :unknown (:type item))
-                                                 (or (string? text) (string? name)))
-                                        [line index (clojure.core/name (:type item)) (p/cut name 512)
-                                         (p/cut (get m "timestamp") 128) (when (string? text) text)])))
-                                  (take 128 (p/project (:provider source) m)))
-                      title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
-                                  projected)]
-                  (recur (cond-> session (and title (nil? (:title session))) (assoc :title title))
-                         (reduce conj! items projected) (inc line)
-                         (or root-content?
-                             (boolean (and claude? (seq projected) (not (:subagent? session))
-                                           (#{"user" "assistant"} (get m "type")))))))))
-            {:session session :items (persistent! items)}))))))
+        in (BufferedInputStream. in)
+        buffer (ByteArrayOutputStream.)
+        seen (volatile! 0)
+        next-line (fn []
+                    (.reset buffer)
+                    (let [room (- limit @seen)]
+                      (loop [b (.read in) n 0]
+                        (cond
+                          (neg? b) (when (pos? n)
+                                     (vswap! seen + n)
+                                     (String. (.toByteArray buffer) StandardCharsets/UTF_8))
+                          (>= n room) (throw (ex-info (str "Expanded output exceeded " limit " bytes")
+                                                      {:kind :expanded-file-byte-budget}))
+                          (= 10 b) (do (vswap! seen + n 1)
+                                       (String. (.toByteArray buffer) StandardCharsets/UTF_8))
+                          :else (do (.write buffer (int b)) (recur (.read in) (inc n)))))))]
+    (loop [session (p/initial-session (select-keys source [:provider :root :path]))
+           items (transient []) line 1 root-content? false]
+      (if-let [raw (next-line)]
+        (let [m (try (json/read-document raw) (catch Exception _ nil))]
+          (if (or (not (map? m)) (and claude? root-content? (p/claude-child-marker? m)))
+            (recur session items (inc line) root-content?)
+            (let [session (p/metadata session m)
+                  projected (keep-indexed
+                              (fn [index item]
+                                (let [text (:text item) name (:name item)]
+                                  (when (and item (not= :unknown (:type item))
+                                             (or (string? text) (string? name)))
+                                    [line index (clojure.core/name (:type item)) (p/cut name 512)
+                                     (p/cut (get m "timestamp") 128) (when (string? text) text)])))
+                              (take 128 (p/project (:provider source) m)))
+                  title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
+                              projected)]
+              (recur (cond-> session (and title (nil? (:title session))) (assoc :title title))
+                     (reduce conj! items projected) (inc line)
+                     (or root-content?
+                         (boolean (and claude? (seq projected) (not (:subagent? session))
+                                       (#{"user" "assistant"} (get m "type")))))))))
+        {:session session :items (persistent! items)}))))
 
 (defn- remove-session! [index id]
   (execute! index "delete from items where session = ?" [id])
   (execute! index "delete from sessions where id = ?" [id]))
 
-(defn- index-file! [index source]
-  (let [{:keys [session items]} (read-archive source)]
+(defn- index-file!
+  "Index source, reading at most expanded-limit bytes of a compressed file's
+  output; a plain file is read in full."
+  [index source expanded-limit]
+  (let [limit (if (compressed? source) expanded-limit Long/MAX_VALUE)
+        {:keys [session items]} (with-archive index source #(read-archive source % limit))]
     (transact! index
       (fn []
         (when-let [old (first (select index "select id from sessions where path = ?" [(:path source)]))]
@@ -216,19 +299,27 @@
                  (mapv #(into [id] %) items)))))
     (count items)))
 
-(def ^:private refresh-defaults {:max-files 100 :max-bytes 67108864})
+(def ^:private refresh-defaults {:max-files 100 :max-bytes 67108864 :max-expanded-file-bytes 268435456})
 (defn- refresh-options! [options]
   (t/options! options (set (keys refresh-defaults))) (t/data! options)
   (let [opts (merge refresh-defaults options)]
     (t/integer! (:max-files opts) 1 1000000 :max-files)
     (t/integer! (:max-bytes opts) 1 1099511627776 :max-bytes)
+    (t/integer! (:max-expanded-file-bytes opts) 1 1073741824 :max-expanded-file-bytes)
     opts))
+
+(def compressed-hint
+  "Said when .jsonl.zst files were skipped for want of a decompressor."
+  "Compressed .jsonl.zst files were not indexed; pass :zstd {:binary \"/absolute/path/to/zstd\"} to open to index them.")
 
 (defn refresh!
   "Bring the index up to date with the archive roots: drop rows for files that
   are gone, then index new and changed files in path order until :max-files or
-  :max-bytes (at least one file per call). Returns {:fresh? :pending :indexed
-  :items :removed :files :diagnostics}; :pending counts files still to index."
+  :max-bytes (at least one file per call). A .jsonl.zst file whose output
+  passes :max-expanded-file-bytes (default 256 MiB) is not indexed. Returns
+  {:fresh? :pending :indexed :items :removed :files :skipped :diagnostics};
+  :pending counts files still to index and :skipped the new or changed
+  .jsonl.zst files left unindexed because the index has no :zstd."
   ([index] (refresh! index {}))
   ([index options]
    (let [opts (refresh-options! options)
@@ -237,11 +328,13 @@
          rows (select index "select id, path, size, mtime, file_key from sessions" [])
          gone (remove #(contains? by-path (:path %)) rows)
          current (into {} (map (juxt :path identity)) rows)
-         stale (filterv (fn [{:keys [path] :as source}]
-                          (let [row (current path)]
-                            (not (and row (= (:size source) (:size row)) (= (:mtime source) (:mtime row))
-                                      (= (:file-key source) (:file_key row))))))
-                        found)
+         changed (filterv (fn [{:keys [path] :as source}]
+                            (let [row (current path)]
+                              (not (and row (= (:size source) (:size row)) (= (:mtime source) (:mtime row))
+                                        (= (:file-key source) (:file_key row))))))
+                          found)
+         skipped (if (:zstd index) 0 (count (filter compressed? changed)))
+         stale (if (:zstd index) changed (filterv (complement compressed?) changed))
          _ (when (seq gone) (transact! index #(doseq [row gone] (remove-session! index (:id row)))))
          batch (loop [left stale taken [] bytes 0]
                  (let [source (first left)]
@@ -250,15 +343,18 @@
                      (recur (rest left) (conj taken source) (+ bytes (:size source)))
                      taken)))
          results (mapv (fn [source]
-                         (try {:items (index-file! index source)}
+                         (try {:items (index-file! index source (:max-expanded-file-bytes opts))}
                               (catch Exception e
-                                {:diagnostic {:kind :unreadable-file :path (:path source)
-                                              :message (.getMessage e)}})))
+                                {:diagnostic (merge {:kind :unreadable-file}
+                                                    (select-keys (ex-data e) [:kind :exit])
+                                                    {:path (:path source) :message (.getMessage e)})})))
                        batch)
-         pending (- (count stale) (count batch))]
-     {:fresh? (and (zero? pending) (not-any? :diagnostic results)) :pending pending
+         pending (- (count stale) (count batch))
+         diagnostics (cond-> (vec (keep :diagnostic results))
+                       (pos? skipped) (conj {:kind :compressed-unsupported :count skipped :hint compressed-hint}))]
+     {:fresh? (and (zero? pending) (empty? diagnostics)) :pending pending
       :indexed (count (remove :diagnostic results)) :items (reduce + 0 (keep :items results))
-      :removed (count gone) :files (count found) :diagnostics (vec (keep :diagnostic results))})))
+      :removed (count gone) :files (count found) :skipped skipped :diagnostics diagnostics})))
 
 (defn rebuild!
   "Drop every indexed row and refresh! from scratch with the same options."

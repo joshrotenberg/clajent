@@ -4,7 +4,7 @@
             [clojure.data.json :as json] [clojure.java.io :as io] [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
-(defn- pod-binary
+(defn pod-binary
   "The pod-sqlite binary from CLAJENT_POD_SQLITE, or nil after printing why
   the pod tests are skipped."
   []
@@ -62,8 +62,8 @@
   (with-index
     (fn [root ix]
       (let [built (index/refresh! ix)]
-        (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :diagnostics []} built))
-        (is (= {:fresh? true :pending 0 :indexed 0 :items 0 :removed 0 :files 3 :diagnostics []}
+        (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :diagnostics []} built))
+        (is (= {:fresh? true :pending 0 :indexed 0 :items 0 :removed 0 :files 3 :skipped 0 :diagnostics []}
                (index/refresh! ix))))
       (testing "search returns refs, line and item provenance, and snippets"
         (let [result (index/search ix "count parser")
@@ -147,7 +147,7 @@
   (with-index
     (fn [root ix]
       (index/refresh! ix)
-      (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :diagnostics []}
+      (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :diagnostics []}
              (index/rebuild! ix)))
       (is (= 0 (:indexed (index/refresh! ix))))
       (is (= 4 (count (:items (index/search ix "parser")))))
