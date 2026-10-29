@@ -7,6 +7,7 @@
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
+            [clojure.java.shell]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -393,3 +394,28 @@
             (is (str/includes? (first notes) "\"gpt-x\""))))
         (with-redefs [config/codex-config-file (constantly (io/file dir "none.toml"))]
           (is (not (contains? (config/doctor (str dir "/work")) :notes)) ":notes only when there is one"))))))
+
+(deftest instruction-files-follow-the-repository
+  (with-directory
+    (fn [dir]
+      (let [sh #(apply clojure.java.shell/sh (concat %& [:dir dir]))]
+        (sh "git" "init" "-q")
+        (write! dir "AGENTS.md" "# rules\n")
+        (.mkdirs (io/file dir "sub"))
+        (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))]
+          (testing "a subdirectory finds the root AGENTS.md"
+            (is (= [agents] (config/instruction-files :claude (str dir "/sub")))))
+          (testing "an import inside a code fence does not count"
+            (write! dir "CLAUDE.md" "Example:\n```\n@AGENTS.md\n```\n")
+            (is (= [agents] (config/instruction-files :claude dir))))
+          (testing "a symlinked CLAUDE.md already loads it"
+            (io/delete-file (io/file dir "CLAUDE.md"))
+            (java.nio.file.Files/createSymbolicLink (.toPath (io/file dir "CLAUDE.md")) (.toPath (io/file "AGENTS.md"))
+                                                    (make-array java.nio.file.attribute.FileAttribute 0))
+            (is (= [] (config/instruction-files :claude dir))))
+          (testing "an import in .claude/CLAUDE.md counts"
+            (io/delete-file (io/file dir "CLAUDE.md"))
+            (write! dir ".claude/CLAUDE.md" "@AGENTS.md\n")
+            (is (= [] (config/instruction-files :claude dir))))
+          (testing "Codex gets none"
+            (is (= [] (config/instruction-files :codex dir)))))))))

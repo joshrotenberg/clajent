@@ -638,4 +638,13 @@
                        :line "Co-Authored-By: Someone <a@b.c>"}
                       {:commit (sha "HEAD") :subject "test: cover" :problem :attribution
                        :line "Generated with a tool"}]
-                     (:problems r))))))))))
+                     (:problems r)))))
+          (g "branch" "-f" "base2")
+          (commit! "f6" "docs: note files generated with bb\n\nThe fixtures are generated with protoc.")
+          (commit! "f7" "Revert \"feat(cli): add a thing\"\n\nThis reverts commit abc.")
+          (commit! "f8" (str "chore: release\n\n" (String. (Character/toChars 0x1F916)) " Generated with [Claude Code](https://example.invalid)"))
+          (testing "prose saying generated with passes; git's default revert subject passes; a footer still fails"
+            (let [r (commit-messages dir "base2")]
+              (is (= 3 (:checked r)))
+              (is (= [:attribution] (mapv :problem (:problems r))))
+              (is (str/starts-with? (:subject (first (:problems r))) "chore: release")))))))))

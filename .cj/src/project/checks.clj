@@ -107,12 +107,12 @@
 
 (def conventional-subject
   "A conventional-commit subject: type, optional (scope), optional !, colon, text."
-  #"^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)\s]+\))?!?: \S")
+  #"^(?:(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)\s]+\))?!?: \S|Revert \")")
 
 (def attribution
   "Commit message lines that attribute the work to someone other than its author
   or to a tool."
-  #"(?i)^\s*(co-authored-by|assisted-by|generated-by)\s*:|generated with")
+  #"(?i)^\s*(?:(?:co-authored-by|assisted-by|generated-by)\s*:|\W*generated with\b)")
 
 (defn- commits
   "Non-merge commits in base..HEAD as [{:commit :subject :body}], oldest first,
@@ -120,9 +120,12 @@
   [root base]
   (when (:ok? (command root ["git" "rev-parse" "--verify" "--quiet" (str base "^{commit}")]))
     (let [r (command root ["git" "log" "--no-merges" "--reverse" "--format=%H%x00%B%x1e" (str base "..HEAD")]
-                     {:tail 1000000})]
+                     {:tail 16777216})]
       (when-not (:ok? r)
         (throw (ex-info "git log failed" {:kind :command-failed :result r})))
+      (when (:truncated? r)
+        (throw (ex-info "git log output was cut off; the branch is too long to check whole"
+                        {:kind :output-limit :base base})))
       (vec (for [entry (str/split (:out r) #"\u001e")
                  :let [[sha body] (str/split (str/triml entry) #"\u0000" 2)]
                  :when (not (str/blank? sha))]
