@@ -58,8 +58,9 @@
   "Parse argument strings against :cj/args specs into a keyword map. Positional
   arguments fill in spec order; any argument may also be given as --name VALUE or
   --name=VALUE. :boolean arguments are flags. A last positional with :rest true
-  collects every remaining positional (and each --name VALUE) into a vector.
-  Defaults are applied after parsing. Giving any other argument twice is an
+  collects every remaining positional (and each --name VALUE) into a vector; a
+  non-positional argument with :rest true may be repeated and collects each
+  --name VALUE into a vector. Defaults are applied after parsing. Giving any other argument twice is an
   error. Errors are :invalid-input naming the argument."
   [specs args]
   (let [by-flag (into {} (map (juxt flag identity)) specs)

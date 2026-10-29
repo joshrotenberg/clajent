@@ -26,6 +26,14 @@
      checkout has an AGENTS.md that its CLAUDE.md does not import with
      @AGENTS.md, the Claude turn gets it through --append-system-prompt-file.
      Codex reads AGENTS.md itself.
+
+     --add-dir PATH (repeatable) lets the Claude turn read a directory outside
+     the checkout, such as a dependency's source or a sibling checkout. Each
+     PATH must be absolute and exist. It is passed as Claude's --add-dir; the
+     tools stay read-only and the deny-writes hook stays attached. Codex has
+     no read-only equivalent (its --add-dir adds writable roots), so it is not
+     passed and the result has :add-dir :unsupported; Codex's read-only
+     sandbox does not confine reads to the checkout.
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
@@ -37,6 +45,7 @@
       :hooks :attached              ; :unsupported for Codex
       :denied {:count 0 :last nil}  ; edits the hook denied
       :user-settings false
+      :add-dir [\"/abs/dep\"]           ; with --add-dir; :unsupported for Codex
       :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
       :settings-sources [\"project\" \"local\"]  ; Claude only
       :usage {...} :cost-usd 0.12}
@@ -48,15 +57,19 @@
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :focus :type :string :doc "What the review should focus on"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
-             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}]
+             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
+             {:name :add-dir :type :string :rest true
+              :doc "Absolute existing directory the Claude turn may also read; repeatable"}]
    :cj/tier :strong
    :cj/examples ["cj run review-pr 42"
                  "cj run review-pr 42 --provider codex"
                  "cj run review-pr 42 --tier fast"
-                 "cj run review-pr 42 --repo owner/name --focus \"error handling\""]}
+                 "cj run review-pr 42 --repo owner/name --focus \"error handling\""
+                 "cj run review-pr 42 --add-dir /home/me/src/dep --add-dir /home/me/src/sibling"]}
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.gh :as gh]
+            [clojure.java.io :as io]
             [clojure.string :as str]))
 
 (def schema
@@ -84,6 +97,22 @@
 (defn- check-provider! [provider]
   (when-not (provider-options provider)
     (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider}))))
+
+(defn check-add-dirs!
+  "Throw :invalid-input unless every path is an absolute, existing directory."
+  [paths]
+  (doseq [path paths
+          :let [file (io/file path)]]
+    (when-not (and (.isAbsolute file) (.isDirectory file))
+      (throw (ex-info (str "--add-dir must be an absolute, existing directory, got " (pr-str path))
+                      {:kind :invalid-input :argument :add-dir :path path}))))
+  paths)
+
+(defn add-dir-options
+  "Provider options for --add-dir paths: Claude's :add-dir, nothing for Codex."
+  [provider paths]
+  (when (and (seq paths) (= :claude provider))
+    {:add-dir (vec paths)}))
 
 (defn check-diff! [pr diff]
   (when (str/blank? diff)
@@ -137,17 +166,19 @@
        "Diff" (when truncated? " (truncated)") ":\n"
        text))
 
-(defn -main [{:keys [pr repo provider focus model tier user-settings]}]
+(defn -main [{:keys [pr repo provider focus model tier user-settings add-dir]}]
   (let [cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
         fragment (config/tier tier {:provider provider :model model})
         provider (:provider fragment)]
     (check-provider! provider)
+    (check-add-dirs! add-dir)
     (let [user-settings (config/user-settings? "review-pr" user-settings)
           instructions (config/instruction-files provider cwd)
           options (merge (:provider-options fragment) (provider-options provider)
                          (config/settings-options provider user-settings)
-                         (config/instruction-options instructions))
+                         (config/instruction-options instructions)
+                         (add-dir-options provider add-dir))
           view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))
           _ (check-diff! pr diff)
@@ -167,6 +198,7 @@
                :user-settings user-settings
                :instructions instructions
                :usage (:usage result) :cost-usd (:cost-usd result)}
+        (seq add-dir) (assoc :add-dir (if (= :claude provider) (vec add-dir) :unsupported))
         (:setting-sources options) (assoc :settings-sources (:setting-sources options))
         (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
         (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))

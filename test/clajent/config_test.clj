@@ -351,6 +351,58 @@
               (is (= :claude (:provider result)))))
           (finally (System/setProperty "user.dir" user-dir)))))))
 
+(deftest review-pr-passes-add-dir-to-claude-only
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (with-directory
+    (fn [dir]
+      (executable! dir "bin/claude")
+      (executable! dir "bin/codex")
+      (write! dir "dep/x" "")
+      (write! dir "sibling/y" "")
+      (let [seen (atom nil)
+            main (ns-resolve 'cj.recipes.review-pr '-main)
+            user-dir (System/getProperty "user.dir")
+            dirs [(str dir "/dep") (str dir "/sibling")]]
+        (try
+          (System/setProperty "user.dir" (str dir))
+          (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                        config/path-env (constantly (str dir "/bin"))
+                        clajent.gh/pr-view (fn [_ _] {"title" "T" "headRefName" "h" "baseRefName" "main" "body" ""})
+                        clajent.gh/run (fn [_ _] {:out "diff --git a/x b/x\n+y\n"})
+                        clajent.gh/pr-checks (fn [_ _] {:state :none :counts {}})
+                        clajent.core/run! (fn [request & _] (reset! seen request) {:status :completed :data {}})]
+            (testing "claude with --add-dir keeps read-only tools and the hook"
+              (let [result (main {:pr 1 :tier :strong :provider :claude :add-dir dirs})
+                    options (:provider-options @seen)]
+                (is (= dirs (:add-dir options)))
+                (is (= ["Read" "Grep" "Glob"] (:tools options)))
+                (is (= "dontAsk" (:permission-mode options)))
+                (is (= :attached (:hooks result)))
+                (is (= dirs (:add-dir result)))))
+            (testing "claude without --add-dir"
+              (let [result (main {:pr 1 :tier :strong :provider :claude})]
+                (is (not (contains? (:provider-options @seen) :add-dir)))
+                (is (not (contains? result :add-dir)))))
+            (testing "codex with --add-dir is reported unsupported and not passed"
+              (let [result (main {:pr 1 :tier :strong :provider :codex :add-dir dirs})
+                    options (:provider-options @seen)]
+                (is (= :codex (:provider @seen)))
+                (is (not-any? #(contains? options %) [:add-dir :add-dirs]))
+                (is (= "read-only" (:sandbox options)))
+                (is (= :unsupported (:add-dir result)))))
+            (testing "codex without --add-dir"
+              (let [result (main {:pr 1 :tier :strong :provider :codex})]
+                (is (not-any? #(contains? (:provider-options @seen) %) [:add-dir :add-dirs]))
+                (is (not (contains? result :add-dir)))))
+            (testing "each path must be absolute and exist"
+              (reset! seen nil)
+              (doseq [bad ["dep" (str dir "/missing") (str dir "/dep/x")]]
+                (let [data (error-data #(main {:pr 1 :tier :strong :provider :claude :add-dir [(first dirs) bad]}))]
+                  (is (= :invalid-input (:kind data)) bad)
+                  (is (= bad (:path data)))))
+              (is (nil? @seen) "no turn runs")))
+          (finally (System/setProperty "user.dir" user-dir)))))))
+
 (deftest recipe-options-treat-nil-as-unset
   (is (= :strong (config/recipe-tier {:recipes {'work-issue {:tier nil} "work-issue" {:tier :strong}}}
                                      "work-issue" nil :default))))

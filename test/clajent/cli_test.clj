@@ -343,6 +343,7 @@
         slug (ns-resolve 'cj.recipes.work-issue 'slug)]
     (is (= {:provider :codex :pr 42 :focus "tests"} (review-args ["42" "--provider" "codex" "--focus" "tests"])))
     (is (= {:pr 42} (review-args ["42"])) "the provider comes from the tier unless given")
+    (is (= {:pr 42 :add-dir ["/a" "/b"]} (review-args ["42" "--add-dir" "/a" "--add-dir=/b"])) "--add-dir repeats")
     (is (= :invalid-input (:kind (error-data #(review-args ["42" "--provider"])))))
     (is (= {:issue 7 :branch "b"} (work-args ["7" "--branch" "b"])))
     (is (= "fix-the-thing" (slug "Fix: the thing!")))
