@@ -40,8 +40,25 @@
   :overlap lists the merges to watch. Review each worktree and run the checks
   there before committing. :cleanup lists the commands that remove the
   worktrees and branches; run them yourself when you are done (remove a
-  worktree before deleting its branch)."
-  {:cj/args [{:name :issue :type :int :positional true :required true :rest true :doc "Issue numbers"}
+  worktree before deleting its branch).
+
+  --plan FILE, a saved cj run plan-issues result, takes the place of issue
+  numbers and runs the plan's next wave not yet done. An issue is done when
+  it is closed or a local branch issue-NUMBER-... exists; the wave's issues
+  not yet done run. The result adds:
+
+     :plan {:file \"/abs/plan.edn\" :wave 1 :waves 3}  ; :wave counts from 0
+     :calibration {:issues [{:issue 17 :predicted [...] :changed [...]
+                             :hits [...] :missed [...] :unused [...]}]
+                   :hit-rate 0.75    ; changed paths the plans predicted
+                   :precision 0.6}   ; predicted paths that changed
+
+  and each issue's :pr-body, its plan as a draft pull request body (see
+  plan-issue --markdown). :calibration covers the completed issues with a
+  plan; its rates are nil when there is nothing to divide by. When every wave
+  is done the result is {:plan {... :wave nil} :issues []}."
+  {:cj/args [{:name :issue :type :int :positional true :rest true :doc "Issue numbers"}
+             {:name :plan :type :string :doc "A plan-issues result file; run its next wave not yet done"}
              {:name :concurrency :type :int :default 2 :doc "Turns run at once"}
              {:name :dir :type :string :doc "Directory for the worktrees (default ../REPO.worktrees)"}
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
@@ -54,13 +71,16 @@
    :cj/examples ["cj run work-issues 17 18"
                  "cj run work-issues 17 18 19 --concurrency 3 --provider codex"
                  "cj run work-issues 17 18 --dir /tmp/worktrees"
-                 "cj run work-issues 17 18 19 --budget-usd 5"]}
-  (:require [cj.recipes.work-issue :as work-issue]
+                 "cj run work-issues 17 18 19 --budget-usd 5"
+                 "cj run work-issues --plan plan.edn"]}
+  (:require [cj.recipes.plan-issue :as plan-issue]
+            [cj.recipes.work-issue :as work-issue]
             [clajent.cli.config :as config]
             [clajent.cli.turn :as turn]
             [clajent.git :as git]
             [clajent.run :as run]
             [clajent.task :as task]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -161,7 +181,56 @@
       (throw (ex-info "work-issues run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
     (:value record)))
 
-(defn -main [{:keys [repo provider model tier no-gate user-settings concurrency dir budget-usd] issues :issue}]
+(defn read-plan
+  "The plan-issues result in file (relative to cwd): {:file absolute :data}.
+  Throws :invalid-input when it is missing or has no :waves."
+  [cwd file]
+  (let [f (let [f (io/file file)] (if (.isAbsolute f) f (io/file cwd file)))]
+    (when-not (.isFile f)
+      (throw (ex-info (str "Plan file not found: " file) {:kind :invalid-input :argument :plan :file file})))
+    (let [data (edn/read-string (slurp f))]
+      (when-not (and (map? data) (vector? (:waves data)) (every? sequential? (:waves data)))
+        (throw (ex-info "Plan file is not a plan-issues result with :waves" {:kind :invalid-input :argument :plan :file file})))
+      {:file (.getCanonicalPath f) :data data})))
+
+(defn next-wave
+  "The first of waves with an issue not done?: {:wave index :issues not-done},
+  or nil when every wave is done."
+  [waves done?]
+  (first (keep-indexed (fn [i wave]
+                         (let [todo (vec (remove done? wave))]
+                           (when (seq todo) {:wave i :issues todo})))
+                       waves)))
+
+(defn- started? [cwd issue]
+  (not (str/blank? (git/git cwd "branch" "--list" (str "issue-" issue "-*")))))
+
+(defn pr-body
+  "The issue's plan from plans (issue -> plan-issue result) as a draft pull
+  request body, or nil without one."
+  [plans issue]
+  (let [p (get-in plans [issue :plan])]
+    (when (map? p) (plan-issue/markdown issue p))))
+
+(defn calibration
+  "Predicted paths of each completed issue's plan against its :changed-paths:
+  :hits, :missed (changed, not predicted) and :unused (predicted, unchanged),
+  with :hit-rate (hits over changed paths) and :precision (hits over predicted
+  paths) over all of them; nil rates when there is nothing to divide by."
+  [plans results]
+  (let [rows (vec (for [{:keys [issue status changed-paths]} results
+                        :let [predicted (get-in plans [issue :plan "files"])]
+                        :when (and (= :completed status) (sequential? predicted))
+                        :let [changed (vec changed-paths) cs (set changed) ps (set predicted)]]
+                    {:issue issue :predicted (vec predicted) :changed changed
+                     :hits (filterv cs predicted)
+                     :missed (filterv (complement ps) changed)
+                     :unused (filterv (complement cs) predicted)}))
+        hits (reduce + (map (comp count :hits) rows))
+        rate (fn [k] (let [n (reduce + (map (comp count k) rows))] (when (pos? n) (double (/ hits n)))))]
+    {:issues rows :hit-rate (rate :changed) :precision (rate :predicted)}))
+
+(defn -main [{:keys [repo provider model tier no-gate user-settings concurrency dir budget-usd] issues :issue plan-file :plan}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         fallback (config/fallback tier {:provider provider :model model})
@@ -171,25 +240,41 @@
     (when-not (<= 1 concurrency max-concurrency)
       (throw (ex-info (str "--concurrency must be from 1 to " max-concurrency)
                       {:kind :invalid-input :argument :concurrency :concurrency concurrency})))
+    (when (= (boolean plan-file) (boolean (seq issues)))
+      (throw (ex-info "Give issue numbers or --plan FILE, not both" {:kind :invalid-input :argument :issue})))
     (turn/check-clean! cwd)
-    (let [top (str/trim (git/git cwd "rev-parse" "--show-toplevel"))
-          dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
-                                     (io/file (default-dir top))))
-          items (plan cwd dir (mapv (fn [n] [n (work-issue/issue-view n cwd repo)]) issues))
-          base (str/trim (git/git cwd "rev-parse" "HEAD"))]
-      (add-worktrees! cwd base items)
-      (let [results (try
-                      (run-all! items concurrency
-                                {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
-                                 :user-settings (config/user-settings? "work-issues" user-settings)
-                                 :budget budget})
-                      (catch clojure.lang.ExceptionInfo e
-                        (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))]
-        (turn/with-budget
-         {:base base :dir dir :concurrency concurrency
-          :issues results
-          :cost-usd (total-cost results)
-          :overlap (overlap results)
-          :cleanup (cleanup-commands items)
-          :warnings (if-let [w (:warning fallback)] [w] [])}
-         budget (mapcat #(map :provider (:attempts %)) results))))))
+    (let [view (memoize #(work-issue/issue-view % cwd repo))
+          {plan-data :data :as saved} (when plan-file (read-plan cwd plan-file))
+          plans (:plans plan-data)
+          wave (when saved
+                 (next-wave (:waves plan-data) #(or (started? cwd %) (= "CLOSED" (get (view %) "state")))))
+          plan-report (when saved {:file (:file saved) :wave (:wave wave) :waves (count (:waves plan-data))})
+          issues (if saved (:issues wave) issues)]
+      (if (and saved (nil? wave))
+        {:plan plan-report :issues []}
+        (let [top (str/trim (git/git cwd "rev-parse" "--show-toplevel"))
+              dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
+                                         (io/file (default-dir top))))
+              items (plan cwd dir (mapv (fn [n] [n (view n)]) issues))
+              base (str/trim (git/git cwd "rev-parse" "HEAD"))]
+          (add-worktrees! cwd base items)
+          (let [results (try
+                          (run-all! items concurrency
+                                    {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
+                                     :user-settings (config/user-settings? "work-issues" user-settings)
+                                     :budget budget})
+                          (catch clojure.lang.ExceptionInfo e
+                            (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))
+                results (if saved
+                          (mapv #(cond-> % (pr-body plans (:issue %)) (assoc :pr-body (pr-body plans (:issue %)))) results)
+                          results)]
+            (turn/with-budget
+             (cond-> {:base base :dir dir :concurrency concurrency
+                      :issues results
+                      :cost-usd (total-cost results)
+                      :overlap (overlap results)
+                      :cleanup (cleanup-commands items)
+                      :warnings (if-let [w (:warning fallback)] [w] [])}
+               saved (assoc :plan plan-report
+                            :calibration (calibration plans (map #(assoc % :changed-paths (changed-paths %)) results))))
+             budget (mapcat #(map :provider (:attempts %)) results))))))))

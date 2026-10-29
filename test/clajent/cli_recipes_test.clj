@@ -84,7 +84,7 @@
       (is (= {:issue [4] :concurrency 3} (recipes/parse-args specs ["4" "--concurrency" "3"])))
       (is (= :issue (:argument (error-data #(recipes/parse-args specs ["--concurrency" "3"])))))
       (is (= :issue (:argument (error-data #(recipes/parse-args specs ["1" "x"])))))
-      (is (str/includes? (with-out-str (cli/dispatch ["doc" "work-issues"])) "Usage: cj run work-issues ISSUE...")))))
+      (is (str/includes? (with-out-str (cli/dispatch ["doc" "work-issues"])) "Usage: cj run work-issues [ISSUE...]")))))
 
 (deftest runs-recipes-by-arity
   (with-directory
@@ -127,7 +127,7 @@
         found-skills (skills/winners (skills/all-entries :skills root))
         found-recipes (skills/winners (skills/all-entries :recipes root))]
     (is (= ["cj" "examples" "run"] (mapv :name found-skills)))
-    (is (= ["address-review" "plan-issue" "review-pr" "work-issue" "work-issues"] (mapv :name found-recipes)))
+    (is (= ["address-review" "plan-issue" "plan-issues" "review-pr" "work-issue" "work-issues"] (mapv :name found-recipes)))
     (is (every? :description (concat found-skills found-recipes)))))
 
 (deftest rest-only-on-the-last-positional
