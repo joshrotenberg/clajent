@@ -77,7 +77,8 @@ The current host uses Git 2.54.0 (Apple Git-157); older binaries were not execut
 
 `pr-view` and `pr-checks` accept `nil` to select the working directory's current
 branch. Issue views require an explicit number or URL. List operations accept
-`:state`, `:limit`, `:labels` and `:fields`; view operations accept `:fields`.
+`:state`, `:limit`, `:labels` and `:fields`, and `pr-list` also `:head` for the
+pull requests whose head is one branch; view operations accept `:fields`.
 Fields can be comma-separated text or a vector of string/keyword names. Omitting
 `:repo` uses the native CLI's repository resolution from the explicit `:cwd`.
 Label strings retain gh's comma-separated flag semantics; a literal label name
@@ -116,6 +117,51 @@ The current host uses gh 2.102.0.
 `gh/run` accepts explicit gh argv and execution options, including an optional
 `:ok-exits` set. Both it and `api` can perform mutations. Calls run exactly once;
 the caller owns any decision to reconcile or repeat an external action.
+
+## Worktrees
+
+Two workers in one checkout switch branches under each other. `clajent.worktree`
+gives each worker its own git worktree and records which process is using it.
+
+```clojure
+(require '[clajent.worktree :as worktree])
+(def repo "/absolute/repository")             ; the main checkout or any worktree
+(worktree/create! repo {:branch "fix-17"})     ; ../repository.worktrees/fix-17 from HEAD
+(worktree/list repo)
+;; [{:path "/absolute/repository" :branch "main" :main? true :dirty? false :claimed? false ...}
+;;  {:path "/absolute/repository.worktrees/fix-17" :branch "fix-17" :head "<sha>"
+;;   :dirty? false :claimed? true
+;;   :owner {:pid 123 :started "2026-..." :what "work-issue 17" :live? true}}]
+(worktree/find repo {:branch "fix-17"})       ; or {:path "/absolute/..."}
+(worktree/with-worktree repo {:branch "fix-17" :what "my job"}
+  (fn [{:keys [path]}] (git/status path)))     ; create or reuse, claim, run, release
+(worktree/remove! repo "/absolute/repository.worktrees/fix-17" {:delete-branch :merged})
+(worktree/prune! repo)                         ; records of worktrees whose directory is gone
+```
+
+`create!` checks out an existing local branch, or makes the branch from `:base`
+(default `HEAD`); the default location is `REPO.worktrees/BRANCH` beside the main
+checkout. `claim!` runs `git worktree lock --reason "cj pid=PID started=INSTANT
+what=WHAT"`, and for the main checkout, which git cannot lock, writes the same
+text to `cj-claim` in the common git directory. A claim whose process is gone,
+by pid and start instant (the check `clajent.durable` makes for run owners), is
+stale: `list` reports `:claimed? false` with the old `:owner` and `claim!` takes
+it over. A live claim, or a lock cj did not write, makes `claim!` throw
+`:worktree-claimed` naming the owner, unless `:force?`. Before taking a stale
+claim over, `claim!` reads it again, and after locking it checks that the lock
+is its own, so of two processes taking over one stale claim the one that loses
+stops with `:worktree-claimed`. `release!` removes only this process's claim.
+`find` leaves out a worktree whose directory is gone; `list` reports it with
+`:prunable? true`. `remove!` refuses the main checkout, a dirty worktree
+(`:dirty-worktree`) and a claimed one unless `:force?`; `:delete-branch :merged`
+runs `git branch -d`, `:force` runs `-D`. `prune!` with `:merged?`, a predicate
+over `{:branch :head :path}`, also removes the clean, unclaimed worktrees it
+accepts, with their branches, but never the worktree containing `cwd` or one on
+a remote's default branch, and leaves local branches without a worktree alone;
+a candidate that fails is reported under `:errors` and the rest still go.
+`cj worktree prune --merged` passes a predicate that asks `gh pr list --head`
+for a merged pull request containing the branch's tip, so squash merges count. `prepare!` creates a worktree on a new branch, makes an empty
+kickoff commit, pushes it with its upstream set, and opens a draft pull request.
 
 ## Errors and execution limits
 

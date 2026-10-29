@@ -56,7 +56,13 @@
              (gh/pr-list (merge execution {:repo "o/r" :state "all" :limit 5 :labels ["bug" "ui"]}))))
       (is (= ["pr" "list" "--repo" "o/r" "--state" "all" "--limit" "5"
               "--label" "bug" "--label" "ui" "--json" (str/join "," gh/pr-list-fields)]
-             (get (invocation) "argv")))))
+             (get (invocation) "argv")))
+      (gh/pr-list (merge execution {:head "issue-7-fix" :state "merged" :fields ["number"]}))
+      (is (= ["pr" "list" "--head" "issue-7-fix" "--state" "merged" "--json" "number"]
+             (get (invocation) "argv")))
+      (is (= :invalid-input (:kind (error-data #(gh/pr-list (assoc execution :head "--web"))))))
+      (is (= :invalid-input (:kind (error-data #(gh/issue-list (assoc execution :head "b")))))
+          "issue lists take no :head")))
   (with-gh {:out "{}"}
     (fn [execution invocation]
       (gh/pr-view nil (assoc execution :fields [:number :title]))

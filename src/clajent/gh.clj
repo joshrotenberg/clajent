@@ -99,17 +99,18 @@
   ["--json" (str/join "," (or (seq (field-names fields)) defaults))])
 (defn- repo-args [repo] (when repo ["--repo" repo]))
 
-(defn- list-args [{:keys [state limit labels] :as options}]
+(defn- list-args [{:keys [head state limit labels] :as options}]
+  (when (contains? options :head) (tools/operand! head :head))
   (when (contains? options :state) (tools/operand! state :state))
   (when (contains? options :limit) (tools/integer! limit 1 10000 :limit))
   (when (contains? options :labels)
     (when-not (and (vector? labels) (every? string? labels))
       (tools/invalid! "labels must be a vector of strings" {})))
-  (concat (when state ["--state" state]) (when limit ["--limit" (str limit)])
+  (concat (when head ["--head" head]) (when state ["--state" state]) (when limit ["--limit" (str limit)])
           (mapcat #(vector "--label" %) labels)))
 
-(defn- list-items [kind defaults {:keys [repo fields] :as options}]
-  (let [execution (options! options #{:repo :fields :state :limit :labels})
+(defn- list-items [kind defaults allowed {:keys [repo fields] :as options}]
+  (let [execution (options! options (into #{:repo :fields :state :limit :labels} allowed))
         args (vec (concat [kind "list"] (repo-args repo) (list-args options)
                           (json-args fields defaults)))]
     (parse (:out (run args execution)))))
@@ -122,12 +123,14 @@
     (parse (:out (run (vec (concat [kind "view"] (when (some? item) [(str item)])
                                    (repo-args repo) (json-args fields defaults))) execution)))))
 
-(defn pr-list "List PRs. Required :cwd; optional :repo/:fields/:state/:limit/:labels."
-  [options] (list-items "pr" pr-list-fields options))
+(defn pr-list
+  "List PRs. Required :cwd; optional :repo/:fields/:state/:limit/:labels, and
+  :head for the PRs whose head is that branch."
+  [options] (list-items "pr" pr-list-fields #{:head} options))
 (defn pr-view "Read a PR by number, URL or branch; nil selects cwd's branch. Required :cwd."
   [pr options] (view-item "pr" pr-view-fields pr options))
 (defn issue-list "List issues. Required :cwd; optional :repo/:fields/:state/:limit/:labels."
-  [options] (list-items "issue" issue-list-fields options))
+  [options] (list-items "issue" issue-list-fields #{} options))
 (defn issue-view "Read an explicit issue number or URL. Required :cwd."
   [issue options]
   (when (nil? issue) (tools/invalid! "Issue identity is required" {}))
