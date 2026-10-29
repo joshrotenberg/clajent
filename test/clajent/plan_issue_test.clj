@@ -69,7 +69,30 @@
     (is (= ["src/a.clj" "src/b.clj" "test/c.clj"] (get result "files")))
     (is (= ["src/a.clj" "test/c.clj"] (get-in result ["steps" 0 "files"])))
     (is (= "/other/x.clj" ((var-of 'relative-path) "/repo" "/other/x.clj")))
-    (is (nil? (normalize "/repo" nil)))))
+    (is (= "src/a.clj" ((var-of 'relative-path) "/repo" "././src/a.clj")) "repeated ./")
+    (is (= "" ((var-of 'relative-path) "/repo" "/repo")) "the checkout itself")
+    (is (nil? (normalize "/repo" nil))))
+  (testing "steps without files, non-map steps, string and non-string files, blanks"
+    (let [result ((var-of 'normalize-plan) "/repo"
+                  {"files" "src/x.clj"
+                   "steps" [{"title" "no files" "detail" ""}
+                            "not a step"
+                            {"title" "string" "files" "src/a.clj" "detail" ""}
+                            {"title" "mixed" "files" ["/repo" "./" nil 5 " src/b.clj "] "detail" ""}]})]
+      (is (= ["src/b.clj"] (get result "files")))
+      (is (= ["no files" "string" "mixed"] (mapv #(get % "title") (get result "steps"))))
+      (is (not (contains? (get-in result ["steps" 0]) "files")))
+      (is (= ["src/b.clj"] (get-in result ["steps" 2 "files"])))))
+  (testing "the canonical checkout path is removed too"
+    (with-directory
+      (fn [dir]
+        (let [canonical (.getCanonicalPath (io/file dir))
+              link (io/file (System/getProperty "java.io.tmpdir") (str "plan-issue-link-" (System/nanoTime)))]
+          (java.nio.file.Files/createSymbolicLink (.toPath link) (.toPath (io/file canonical))
+                                                  (make-array java.nio.file.attribute.FileAttribute 0))
+          (try
+            (is (= "src/a.clj" ((var-of 'relative-path) (.getPath link) (str canonical "/src/a.clj"))))
+            (finally (.delete link))))))))
 
 (deftest markdown-renders-a-pull-request-body
   (load!)
@@ -79,7 +102,17 @@
     (is (str/includes? text "## Tests\n\n- a-test covers the thing"))
     (is (not (str/includes? text "## Risks")) "empty sections are left out")
     (is (str/includes? text "## Open questions\n\n- Which name?"))
-    (is (str/ends-with? text "Closes #17.\n"))))
+    (is (str/ends-with? text "Closes #17.\n")))
+  (testing "steps without a title, detail or files and multi-line items"
+    (let [text ((var-of 'markdown) 17 {"summary" "S."
+                                      "steps" [{"title" "" "files" [] "detail" "Only detail.\nMore."}
+                                               {"title" "Only title" "files" [] "detail" ""}]
+                                      "risks" ["One.\nTwo."]})]
+      (is (str/includes? text "## Plan\n\n1. Only detail.\n   More.\n\n2. **Only title**\n\n## Risks"))
+      (is (not (str/includes? text "****")))
+      (is (str/includes? text "## Risks\n\n- One.\n  Two.\n"))))
+  (testing "an empty plan is only the Closes line"
+    (is (= "Closes #17.\n" ((var-of 'markdown) 17 {"summary" "" "files" [] "steps" [] "tests" [] "risks" [] "open_questions" []})))))
 
 (deftest main-runs-one-read-only-turn
   (load!)
@@ -117,6 +150,8 @@
                 options (:provider-options (first @requests))]
             (is (= "read-only" (:sandbox options)))
             (is (= "never" (:approval-policy options)))
+            (is (true? (:ignore-user-config options)))
+            (is (empty? (select-keys options [:tools :permission-mode :max-turns :max-budget-usd])))
             (is (= :unsupported (:hooks result)))
             (is (not (contains? result :budget)))))
         (testing "--markdown prints the body and returns nil"
@@ -129,4 +164,14 @@
                                        clajent.gh/issue-view (fn [n _] (assoc issue "number" n))]
                            (in-dir dir #(main {:issue 17 :tier :default :provider :claude :markdown true})))]
               (is (= :failed (:status result)))
-              (is (= "no" (:text result))))))))))
+              (is (= "no" (:text result))))))
+        (testing "--markdown with a plan from a failed turn returns the result"
+          (with-redefs [clajent.core/run! (fn [& _] {:status :failed :data plan :error {:kind :provider-failed}})]
+            (let [out (with-out-str
+                        (let [result (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                                                   clajent.gh/issue-view (fn [n _] (assoc issue "number" n))]
+                                       (in-dir dir #(main {:issue 17 :tier :default :provider :claude :markdown true})))]
+                          (is (= :failed (:status result)))
+                          (is (= {:kind :provider-failed} (:error result)))
+                          (is (= ["src/a.clj" "test/a_test.clj"] (get-in result [:plan "files"])))))]
+              (is (= "" out)))))))))

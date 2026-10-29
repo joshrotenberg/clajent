@@ -46,7 +46,8 @@
      top-level list when the turn left them out.
 
   --markdown prints the plan as a pull request body (see markdown) instead of
-  EDN. When the turn returned no plan the EDN result is printed as usual.
+  EDN. When the turn did not complete or returned no plan the EDN result is
+  printed as usual.
 
   The plan is provider output. Check it against the code before working from it."
   {:cj/args [{:name :issue :type :int :positional true :required true :doc "Issue number"}
@@ -65,6 +66,7 @@
             [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.turn :as turn]
+            [clojure.java.io :as io]
             [clojure.string :as str]))
 
 (def schema
@@ -113,30 +115,35 @@
 (def turn-handlers "Turn hooks for the planning turn." [:deny-writes])
 
 (defn relative-path
-  "path relative to the checkout at cwd: without a leading ./ or cwd/."
+  "path relative to the checkout at cwd: without a leading ./ or cwd/, tried
+  with cwd as given and canonical. A path equal to the checkout is \"\"."
   [cwd path]
-  (let [prefix (str (str/replace cwd #"/+$" "") "/")
-        path (str/trim (str path))]
-    (cond (str/starts-with? path prefix) (subs path (count prefix))
-          (str/starts-with? path "./") (recur cwd (subs path 2))
-          :else path)))
+  (let [roots (distinct (map #(str/replace % #"/+$" "") [cwd (.getCanonicalPath (io/file cwd))]))
+        path (str/trim path)]
+    (if-let [root (some #(when (or (= path %) (str/starts-with? path (str % "/"))) %) roots)]
+      (recur cwd (subs path (min (count path) (inc (count root)))))
+      (if (str/starts-with? path "./") (recur cwd (subs path 2)) path))))
 
 (defn normalize-plan
   "Make the plan's paths relative to cwd and add every step's files to the
-  top-level \"files\", keeping its order and dropping duplicates."
+  top-level \"files\", keeping its order and dropping duplicates, blanks and
+  entries that are not strings."
   [cwd plan]
   (if (map? plan)
-    (let [rel (fn [paths] (vec (distinct (map #(relative-path cwd %) paths))))
+    (let [paths (fn [v] (when (sequential? v) (filter string? v)))
+          rel (fn [v] (vec (distinct (remove str/blank? (map #(relative-path cwd %) (paths v))))))
           steps (mapv #(cond-> % (sequential? (get % "files")) (update "files" rel))
                       (filter map? (get plan "steps")))]
       (assoc plan
              "steps" steps
-             "files" (rel (concat (get plan "files") (mapcat #(get % "files") steps)))))
+             "files" (rel (concat (paths (get plan "files")) (mapcat #(paths (get % "files")) steps)))))
     plan))
 
 (defn- code [path] (str "`" path "`"))
 
-(defn- bullets [items] (str/join "\n" (map #(str "- " %) items)))
+(defn- indent [text] (str/replace (str/trim text) "\n" "\n   "))
+
+(defn- bullets [items] (str/join "\n" (map #(str "- " (str/replace (str/trim (str %)) "\n" "\n  ")) items)))
 
 (defn markdown
   "The plan as a pull request body for issue: Summary, Plan, Files, Tests,
@@ -144,9 +151,9 @@
   [issue plan]
   (let [section (fn [title body] (when-not (str/blank? body) (str "## " title "\n\n" body)))
         step (fn [i {:strs [title files detail]}]
-               (str (inc i) ". **" title "**"
-                    (when-not (str/blank? detail) (str "\n\n   " (str/replace (str/trim detail) "\n" "\n   ")))
-                    (when (seq files) (str "\n\n   Files: " (str/join ", " (map code files))))))]
+               (str (inc i) "." (when-not (str/blank? title) (str " **" (str/trim title) "**"))
+                    (when-not (str/blank? detail) (str (if (str/blank? title) " " "\n\n   ") (indent detail)))
+                    (when (and (sequential? files) (seq files)) (str "\n\n   Files: " (str/join ", " (map code files))))))]
     (str (str/join "\n\n"
                    (remove nil?
                            [(section "Summary" (get plan "summary"))
@@ -200,6 +207,6 @@
                         {:issue issue :fragment fragment :tier tier
                          :user-settings (config/user-settings? "plan-issue" user-settings)
                          :budget (turn/budget (config/budget-usd "plan-issue" tier budget-usd))})]
-      (if (and markdown? (map? (:plan result)))
+      (if (and markdown? (= :completed (:status result)) (map? (:plan result)))
         (print (markdown issue (:plan result)))
         result))))
