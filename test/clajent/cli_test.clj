@@ -482,6 +482,12 @@
     (try (System/setProperty "user.dir" dir) (f)
          (finally (System/setProperty "user.dir" user-dir)))))
 
+(deftest eval-command-binds-the-run-directory
+  (with-directory
+    (fn [dir]
+      (is (= (.getAbsolutePath (io/file dir))
+             (edn/read-string (in-dir dir #(with-out-str (cli/dispatch ["eval" "cwd"])))))))))
+
 (def ^:private fake-issue-view
   (fn [n _] {"number" n "title" (str "Fix " n) "body" "Body." "comments" []}))
 
