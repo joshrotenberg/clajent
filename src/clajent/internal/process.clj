@@ -1,6 +1,7 @@
 (ns clajent.internal.process
   "Minimal per-invocation process ownership. No shell, registry, or global executor."
   (:require [clajent.internal.evidence :as evidence]
+            [clajent.internal.request :as request]
             [clajent.internal.artifact :as artifact]
             [clajent.internal.jsonl :as jsonl]
             [clojure.java.io :as io])
@@ -54,7 +55,7 @@
             true)))))
 
 (def interrupt-grace-ms 2000)
-(def interrupt-grace-max-ms 60000)
+(def interrupt-grace-max-ms request/interrupt-grace-max-ms)
 (def ^:private termination-grace-ms 500)
 (def ^:private forced-wait-ms 1000)
 (def ^:private observer-capacity 64)
@@ -102,7 +103,9 @@
 
   Sends SIGINT to the child and its visible descendants, waits up to
   :interrupt-grace-ms, lists descendants again, sends SIGTERM to what remains,
-  waits briefly, then sends SIGKILL. This is not process-group ownership."
+  waits briefly, then sends SIGKILL. An :interrupt-grace-ms of 0 skips SIGINT and
+  starts with SIGTERM, which is how owned stdio sessions close. This is not
+  process-group ownership."
   ([process] (terminate! process (fn [_] nil)))
   ([process diagnostic!] (terminate! process diagnostic! {}))
   ([^Process process diagnostic! {:keys [interrupt-grace-ms] :or {interrupt-grace-ms interrupt-grace-ms}}]
@@ -113,8 +116,9 @@
                            (catch Throwable t
                              (diagnostic! {:kind :cleanup-error :message (message t)}))))
             initial (descendants-of process)
-            interrupted? (interrupt! (cons (.pid process) (map #(.pid ^ProcessHandle %) initial))
-                                     diagnostic!)
+            interrupted? (when (pos? interrupt-grace-ms)
+                           (interrupt! (cons (.pid process) (map #(.pid ^ProcessHandle %) initial))
+                                       diagnostic!))
             exited-on-interrupt? (and interrupted?
                                       (.waitFor process interrupt-grace-ms TimeUnit/MILLISECONDS))
             ;; Descendants started during the grace are only visible while the child lives.
@@ -227,7 +231,9 @@
                         (deref stop-done (+ interrupt-grace-max-ms 5000) nil)))
         host-stop! (fn []
                      (locking lock
-                       (when-not (or (:finished? @control) (:stop @control))
+                       ;; A child that already exited is finishing normally; do not relabel it.
+                       (when-not (or (:finished? @control) (:stop @control)
+                                     (some-> ^Process @process (.isAlive) not))
                          (swap! control assoc :stop :cancelled)
                          (swap! state assoc :status :stopping)
                          (swap! state update :process assoc :stop-reason :host-shutdown)))

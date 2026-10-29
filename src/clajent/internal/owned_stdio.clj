@@ -187,8 +187,10 @@
      (fn []
        (loop [] (when-not (:closed? @state) (Thread/sleep 10) (recur)))
        (let [diagnostics (atom [])
+             ;; Closing a session is host termination, not a native interrupt: no SIGINT.
              facts (try (process/terminate! child
-                                           (fn [item] (swap! diagnostics #(vec (take-last 16 (conj % item))))))
+                                           (fn [item] (swap! diagnostics #(vec (take-last 16 (conj % item)))))
+                                           {:interrupt-grace-ms 0})
                         (catch Throwable _
                           (swap! diagnostics conj (error connection :transport :cleanup))
                           (try (.destroyForcibly child) (.waitFor child 1000 TimeUnit/MILLISECONDS)

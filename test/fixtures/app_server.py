@@ -5,10 +5,6 @@ import os
 import pathlib
 import sys
 import time
-import signal
-
-# Exit on SIGINT like the real CLIs, without a Python traceback on stderr.
-signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 config = json.loads(pathlib.Path("fixture.json").read_text())
 mode = config.get("mode", "normal")

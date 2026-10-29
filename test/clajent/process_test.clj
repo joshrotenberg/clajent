@@ -8,7 +8,9 @@
             [clajent.codex :as codex]
             [clajent.internal.artifact :as artifact]
             [clajent.internal.jsonl :as jsonl]
-            [clajent.internal.evidence :as evidence])
+            [clajent.internal.evidence :as evidence]
+            [clajent.internal.process :as process]
+            [clajent.tools-test-support :refer [with-directory]])
   (:import (java.nio.file Files)
            (java.lang ProcessHandle)
            (java.nio.file.attribute FileAttribute)))
@@ -1147,3 +1149,19 @@
                    (core/start! (assoc (request :codex cwd) :provider-options options)
                                 {:binary fixture-binary})))
       (is (not (.exists (io/file cwd "seen.json")))))))
+
+(deftest terminate-without-interrupt-skips-sigint
+  (with-directory
+    (fn [dir]
+      (let [marker (io/file dir "got-sigint")
+            script (str "import signal, time, pathlib\n"
+                        "signal.signal(signal.SIGINT, lambda *_: pathlib.Path(" (pr-str (str marker)) ").write_text('x'))\n"
+                        "print('ready', flush=True)\n"
+                        "time.sleep(30)\n")
+            child (.start (ProcessBuilder. ^java.util.List ["python3" "-c" script]))]
+        (.readLine (java.io.BufferedReader. (java.io.InputStreamReader. (.getInputStream child))))
+        (let [facts (process/terminate! child (fn [_] nil) {:interrupt-grace-ms 0})]
+          (is (false? (:interrupted? facts)))
+          (is (= 0 (:interrupt-grace-ms facts)))
+          (is (not (.isAlive child)))
+          (is (not (.exists marker)) "the child never received SIGINT"))))))
