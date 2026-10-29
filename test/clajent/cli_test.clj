@@ -985,11 +985,16 @@
             real clajent.core/run!
             seen (atom [])
             fixture (atom nil)
+            head-oid (atom nil)
+            diff-out (atom "diff --git a/a.txt b/a.txt\n")
             view {"number" 42 "title" "Fix it" "headRefName" "issue-1-fix" "baseRefName" "main" "body" "Body."}
             run (fn [opts]
                   (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
-                                clajent.gh/pr-view (fn [n _] (assoc view "number" n))
-                                clajent.gh/run (fn [args _] (swap! seen conj [:gh args]) {:out "diff --git a/a.txt b/a.txt\n"})
+                                clajent.gh/pr-view (fn [n {:keys [fields]}]
+                                                     (swap! seen conj [:view fields])
+                                                     (assoc view "number" n
+                                                            "headRefOid" (or @head-oid (clojure.string/trim (g "rev-parse" "HEAD")))))
+                                clajent.gh/run (fn [args _] (swap! seen conj [:gh args]) {:out @diff-out})
                                 clajent.core/run! (fn [request & [execution-options]]
                                                     (swap! seen conj [:request (select-keys request [:provider :output-schema :prompt])])
                                                     (spit (str repo "/fixture.json") (json/write-str @fixture))
@@ -1003,6 +1008,29 @@
           (is (= :wrong-branch (:kind (error-data #(run {})))))
           (is (not-any? #(= :request (first %)) @seen)))
         (g "switch" "-q" "-c" "issue-1-fix")
+        (testing "a HEAD that is not the PR's head commit is refused before any turn"
+          (reset! seen [])
+          (reset! head-oid "0000000000000000000000000000000000000000")
+          (is (= :stale-branch (:kind (error-data #(run {})))))
+          (is (some #(= :view (first %)) @seen))
+          (is (some #(= "headRefOid" %) (some #(when (= :view (first %)) (second %)) @seen)))
+          (is (not-any? #(= :request (first %)) @seen))
+          (reset! head-oid nil))
+        (testing "an empty PR diff is refused before any turn"
+          (reset! seen [])
+          (reset! diff-out "  \n")
+          (is (= :empty-diff (:kind (error-data #(run {})))))
+          (is (not-any? #(= :request (first %)) @seen))
+          (reset! diff-out "diff --git a/a.txt b/a.txt\n"))
+        (testing "a dirty worktree is refused before reading the PR"
+          (reset! seen [])
+          (write! repo "dirty.txt" "x")
+          (is (= :dirty-worktree (:kind (error-data #(run {})))))
+          (is (empty? @seen))
+          (io/delete-file (io/file repo "dirty.txt")))
+        (testing "a blank --skip is refused rather than skipping every finding"
+          (is (= :invalid-input (:kind (error-data #(run {:skip [""]})))))
+          (is (= :invalid-input (:kind (error-data #(run {:skip ["naming" " "]}))))))
         (testing "nothing selected runs no turn"
           (reset! seen [])
           (let [result (run {:findings "low" :skip ["Rename"]})]
@@ -1033,4 +1061,16 @@
           (g "checkout" "--" "a.txt")
           (reset! fixture {"data" {"summary" "Ran out of time."
                                    "addressed" [{"finding" 1 "status" "maybe" "note" "?"}]}})
-          (is (= [:unclear :unclear :unclear] (mapv :status (:addressed (run {}))))))))))
+          (is (= [:unclear :unclear :unclear] (mapv :status (:addressed (run {}))))))
+        (testing "no structured output warns, alongside a fallback warning, and --repo reaches gh pr diff"
+          (reset! seen [])
+          ;; A Claude turn without structured_output fails; a null one completes with nil :data.
+          (reset! fixture {"text" "Done." "data" nil})
+          (let [result (with-redefs [clajent.cli.config/fallback (constantly {:warning "Fallback tier unusable."})]
+                         (run {:provider :claude :repo "o/r"}))]
+            (is (= :completed (:status result)))
+            (is (= [:unclear :unclear :unclear] (mapv :status (:addressed result))))
+            (is (= ["The turn returned no structured output; every finding is :unclear."
+                    "Fallback tier unusable."]
+                   (:warnings result)))
+            (is (some #(= [:gh ["pr" "diff" "42" "--repo" "o/r"]] %) @seen))))))))

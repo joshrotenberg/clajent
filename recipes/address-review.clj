@@ -11,9 +11,10 @@
      add low to include lows) and drops those whose file or summary contains a
      --skip TEXT. When no finding is left, no turn runs and :status is
      :nothing-to-do.
-  3. Reads the PR (title, body, branches) and its diff with gh. Refuses to
-     start when the current branch is not the PR's head branch or the worktree
-     has uncommitted changes.
+  3. Reads the PR (title, body, branches, head commit) and its diff with gh.
+     Refuses to start when the current branch is not the PR's head branch, HEAD
+     is not the PR's head commit, the worktree has uncommitted changes, or the
+     diff is empty.
   4. Runs one turn with the same isolation, instructions, Stop gate and
      capacity fallback as work-issue (see cj doc work-issue). The prompt lists
      the findings with their file and line and asks the provider to fix each
@@ -74,8 +75,10 @@
                           "required" ["finding" "status" "note"]
                           "properties" {"finding" {"type" "integer"}
                                         "status" {"type" "string" "enum" (vec (sort statuses))}
-                                        "note" {"type" "string"}}}}
-    "summary" {"type" "string"}}})
+                                        "note" {"type" "string"}}
+                          "additionalProperties" false}}
+    "summary" {"type" "string"}}
+   "additionalProperties" false})
 
 (defn- invalid! [message data]
   (throw (ex-info message (assoc data :kind :invalid-input))))
@@ -106,6 +109,12 @@
         (invalid! (str path " is a review of PR " (:pr result) ", not PR " pr)
                   {:argument :review :path path :review-pr (:pr result) :pr pr}))
       result)))
+
+(defn check-skip!
+  "Refuse a blank --skip TEXT, which every file and summary contains."
+  [skip]
+  (when (some str/blank? skip)
+    (invalid! "--skip takes non-empty text" {:argument :skip :value skip})))
 
 (defn select-findings
   "Findings with a severity in severities and no skip text in their file or
@@ -166,12 +175,20 @@
               {:finding f :status :unclear :note "The turn did not report on this finding."}))
           findings))))
 
-(defn check-branch! [cwd view]
+(defn check-branch!
+  "Refuse a checkout that is not the PR's head branch at the PR's head commit,
+  since the prompt's diff and line numbers come from GitHub."
+  [cwd view]
   (let [branch (str/trim (git/git cwd "branch" "--show-current"))
-        head (get view "headRefName")]
+        head (get view "headRefName")
+        sha (str/trim (git/git cwd "rev-parse" "HEAD"))
+        head-sha (get view "headRefOid")]
     (when (not= branch head)
       (throw (ex-info (str "Current branch is " (pr-str branch) ", not the PR's head branch " (pr-str head))
                       {:kind :wrong-branch :branch branch :head head})))
+    (when (not= sha head-sha)
+      (throw (ex-info (str "HEAD is " sha " but the PR's head is " head-sha "; pull or push so they match")
+                      {:kind :stale-branch :branch branch :sha sha :head-sha head-sha})))
     branch))
 
 (defn address!
@@ -191,6 +208,7 @@
       (assoc :warnings ["The turn returned no structured output; every finding is :unclear."]))))
 
 (defn -main [{:keys [pr review findings skip repo provider model tier no-gate user-settings]}]
+  (check-skip! skip)
   (let [cwd (System/getProperty "user.dir")
         wanted (parse-severities findings)
         saved (read-review review pr)
@@ -205,11 +223,12 @@
         (work-issue/check-provider! (:provider fragment))
         (some-> fallback :fragment :provider work-issue/check-provider!)
         (work-issue/check-clean! cwd)
-        (let [view (gh/pr-view pr ghopts)
+        (let [view (gh/pr-view pr (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid")))
               _ (check-branch! cwd view)
-              diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))]
+              diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
+              _ (review-pr/check-diff! pr diff)]
           (cond-> (address! cwd view {:pr pr :findings selected :selection selection
-                                      :diff (review-pr/prepare-diff (str diff))
+                                      :diff (review-pr/prepare-diff diff)
                                       :fragment fragment :tier tier :fallback fallback
                                       :no-gate no-gate
                                       :user-settings (config/user-settings? "address-review" user-settings)})
