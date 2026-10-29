@@ -7,7 +7,11 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str])
-  (:import (java.lang ProcessHandle)))
+  (:import (java.io RandomAccessFile)
+           (java.lang ProcessHandle)
+           (java.nio ByteBuffer)
+           (java.nio.channels FileChannel)
+           (java.nio.file OpenOption StandardOpenOption)))
 
 (def ^:private policies #{:retry :resume-session :fail})
 (def default-restart-limit 3)
@@ -16,8 +20,10 @@
 (def ^:private id-pattern #"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 (def ^:private gate-poll-ms 50)
 
-;; One lock per journal file so in-process appenders (steps, respond!) never
-;; interleave. Other processes rely on O_APPEND for small single-line records.
+;; Appends hold an in-process monitor and then an exclusive lock on ID/journal.lock,
+;; so writers in this and other processes never interleave. A run holds an
+;; exclusive lock on ID/owner.lock for its whole life. Both are keyed by the
+;; journal's canonical path (FileChannel locks are per process, not per thread).
 (defonce ^:private locks (atom {}))
 ;; Journals owned by a durable run in this process.
 (defonce ^:private active (atom #{}))
@@ -48,7 +54,22 @@
   (id! id)
   (io/file root id "journal.edn"))
 
-(defn- path-of ^String [file] (.getAbsolutePath (io/file file)))
+(defn- path-of ^String [file] (.getCanonicalPath (io/file file)))
+
+(defn- sidecar [file name] (io/file (.getParentFile (io/file file)) name))
+
+(defn- open-channel ^FileChannel [file & options]
+  (FileChannel/open (.toPath (io/file file))
+                    (into-array OpenOption (into [StandardOpenOption/CREATE StandardOpenOption/WRITE] options))))
+
+(defn- with-journal-lock
+  "Call f while holding this journal's in-process monitor and its file lock."
+  [file f]
+  (locking (lock-for (path-of file))
+    (io/make-parents (io/file file))
+    (with-open [channel (open-channel (sidecar file "journal.lock"))]
+      (.lock channel)
+      (f))))
 
 ;; Journal I/O
 
@@ -72,17 +93,26 @@
                       (mapv parse-line))]
       {:records (filterv some? parsed) :skipped (count (remove some? parsed))})))
 
-(defn- append! [file record]
+(defn- torn? [file]
+  (let [f (io/file file)]
+    (and (.exists f) (pos? (.length f))
+         (with-open [in (RandomAccessFile. f "r")]
+           (.seek in (dec (.length in)))
+           (not= (int \newline) (.read in))))))
+
+(defn- append-locked!
+  "Append record as one write. The caller holds the journal lock."
+  [file record]
   (let [record (assoc (t/data! record) :at (t/now))
-        line (str (t/encode record) "\n")
-        f (io/file file)]
-    (locking (lock-for (path-of f))
-      (io/make-parents f)
-      ;; Start on a fresh line if a crash left a torn final record.
-      (let [torn? (and (.exists f) (pos? (.length f))
-                       (not (str/ends-with? (slurp f :encoding "UTF-8") "\n")))]
-        (spit f (str (when torn? "\n") line) :append true :encoding "UTF-8")))
+        ;; Start on a fresh line if a crash left a torn final record.
+        line (str (when (torn? file) "\n") (t/encode record) "\n")
+        buffer (ByteBuffer/wrap (.getBytes line "UTF-8"))]
+    (with-open [channel (open-channel file StandardOpenOption/APPEND)]
+      (while (.hasRemaining buffer) (.write channel buffer)))
     record))
+
+(defn- append! [file record]
+  (with-journal-lock file #(append-locked! file record)))
 
 ;; Folding records into state
 
@@ -92,7 +122,9 @@
       ;; A start that finds the previous start still open means that attempt died.
       :step/started (cond-> (-> step (update :starts inc)
                                 (assoc :open? true :status :running)
-                                (dissoc :session :error :value))
+                                (dissoc :session :error :value)
+                                ;; A resumed session stays current until the turn reports one.
+                                (cond-> (:resumed-session record) (assoc :session (:resumed-session record))))
                       (:open? step) (update :interrupted inc))
       :step/session (assoc step :session (:session record))
       :step/completed (assoc step :open? false :status :completed :value (:value record))
@@ -105,7 +137,7 @@
     :durable/attempt (-> state
                          (merge (select-keys record [:name :input]))
                          (assoc :attempts (:attempt record) :status :running
-                                :owner (select-keys record [:pid :run-id])
+                                :owner (select-keys record [:pid :pid-started :run-id])
                                 :started-at (or (:started-at state) (:at record)))
                          (dissoc :value :error :gate))
     :durable/finished (-> state
@@ -123,16 +155,27 @@
 (defn- fold [records]
   (reduce apply-record {:attempts 0 :steps {} :gates {}} records))
 
-(defn- alive? [pid]
-  (boolean (some-> (ProcessHandle/of pid) (.orElse nil) .isAlive)))
+(defn- started-at
+  "The start instant of a process as text, or nil when the OS does not report it."
+  [^ProcessHandle handle]
+  (some-> (.orElse (.startInstant (.info handle)) nil) str))
+
+(defn- alive?
+  "True when pid is a live process that started at started (when recorded), so
+  a reused PID does not read as the owner."
+  [pid started]
+  (let [^ProcessHandle handle (.orElse (ProcessHandle/of pid) nil)]
+    (boolean (and handle (.isAlive handle)
+                  (or (nil? started) (nil? (started-at handle))
+                      (= started (started-at handle)))))))
 
 (defn- live-owner? [file state]
-  (let [pid (get-in state [:owner :pid])]
+  (let [{:keys [pid pid-started]} (:owner state)]
     (boolean
      (and (= :running (:status state)) (integer? pid)
           (if (= pid (.pid (ProcessHandle/current)))
             (contains? @active (path-of file))
-            (alive? pid))))))
+            (alive? pid pid-started))))))
 
 (defn status [options]
   (let [file (journal-file options)]
@@ -237,6 +280,8 @@
   (let [gate (get-in (fold (:records (read-journal file))) [:gates path])]
     (when (= :answered (:status gate)) gate)))
 
+(defn- file-length [file] (.length (io/file file)))
+
 (defn gate! [ctx request]
   (t/options! request #{:key :message :choices :data :wait-ms})
   (when-not (contains? request :key) (t/invalid! "Durable gate requires a :key" {}))
@@ -256,27 +301,34 @@
     (when-not (get-in @(:state drt) [:gates path])
       (record! drt (assoc (select-keys request [:message :choices :data])
                           :type :gate/requested :path path)))
-    (loop []
+    ;; Re-read the journal only when it has grown since the last look.
+    (loop [length -1]
       (runner/check! ctx)
-      (if-let [gate (answer (:file drt) path)]
-        (do (swap! (:state drt) assoc-in [:gates path :status] :answered)
-            (:choice gate))
-        (if (< (System/currentTimeMillis) deadline)
-          (do (Thread/sleep (long (min gate-poll-ms (max 1 (- deadline (System/currentTimeMillis))))))
-              (recur))
-          (throw (ex-info "Waiting for a durable gate response"
-                          {:kind :durable-waiting :gate path :message (:message request)})))))))
+      (let [now-length (file-length (:file drt))
+            gate (when (not= length now-length) (answer (:file drt) path))]
+        (if gate
+          (do (swap! (:state drt) assoc-in [:gates path :status] :answered)
+              (:choice gate))
+          (if (< (System/currentTimeMillis) deadline)
+            (do (Thread/sleep (long (min gate-poll-ms (max 1 (- deadline (System/currentTimeMillis))))))
+                (recur now-length))
+            (throw (ex-info "Waiting for a durable gate response"
+                            {:kind :durable-waiting :gate path :message (:message request)}))))))))
 
 (defn respond! [options path choice]
   (let [file (journal-file options)]
     (when-not (vector? path) (t/invalid! "Gate path must be a vector" {:argument :path}))
-    (locking (lock-for (path-of file))
-      (let [gate (get-in (fold (:records (read-journal file))) [:gates path])]
-        (when (= :pending (:status gate))
-          (when-not (some #{choice} (:choices gate))
-            (t/invalid! "Response must match an offered choice exactly" {:path path}))
-          (append! file {:type :gate/answered :path path :choice choice})
-          true)))))
+    (when (.exists file)
+      ;; Check and answer under the file lock so concurrent responders, in any
+      ;; process, record at most one answer.
+      (with-journal-lock file
+        (fn []
+          (let [gate (get-in (fold (:records (read-journal file))) [:gates path])]
+            (when (= :pending (:status gate))
+              (when-not (some #{choice} (:choices gate))
+                (t/invalid! "Response must match an offered choice exactly" {:path path}))
+              (append-locked! file {:type :gate/answered :path path :choice choice})
+              true)))))))
 
 (defn- outcome [terminal]
   (let [error (:error terminal)]
@@ -298,13 +350,18 @@
         path (path-of file)]
     (policy! policy)
     (limit! limit)
-    (let [state (locking (lock-for path)
-                  (let [state (fold (:records (read-journal file)))]
-                    (when (or (contains? @active path) (live-owner? file state))
-                      (throw (ex-info "Durable run is already running"
-                                      {:kind :durable-running :id (:id options)})))
-                    (swap! active conj path)
-                    state))]
+    (let [busy #(ex-info "Durable run is already running" {:kind :durable-running :id (:id options)})
+          ;; The owner lock is held until the attempt finishes and is released
+          ;; by the OS if this process dies, so no second process can start the
+          ;; run before this attempt's record is written.
+          owner (locking (lock-for path)
+                  (when (contains? @active path) (throw (busy)))
+                  (io/make-parents file)
+                  (let [channel (open-channel (sidecar file "owner.lock"))]
+                    (if (try (.tryLock channel) (catch Exception _ nil))
+                      (do (swap! active conj path) channel)
+                      (do (.close channel) (throw (busy))))))
+          state (fold (:records (read-journal file)))]
       (try
         (let [drt {:file file :state (atom state) :policy policy :limit limit
                    :attempt (inc (:attempts state)) :seen (atom #{})}
@@ -316,9 +373,12 @@
                            (record! drt {:type :durable/attempt :id (:id options)
                                          :name (:name options) :input (:input options)
                                          :attempt (:attempt drt) :run-id (:run-id ctx)
-                                         :pid (.pid (ProcessHandle/current))})
+                                         :pid (.pid (ProcessHandle/current))
+                                         :pid-started (started-at (ProcessHandle/current))})
                            (f (vary-meta ctx assoc ::runtime drt)))))]
           (record! drt (assoc (outcome terminal) :type :durable/finished :run-id (:id terminal)))
           (swap! active disj path)
           (assoc (status options) :run terminal))
-        (finally (swap! active disj path))))))
+        (finally
+          (swap! active disj path)
+          (.close owner))))))

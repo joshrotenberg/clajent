@@ -198,6 +198,116 @@
           (is (= {:provider :claude :id "synthetic-session"}
                  (get-in result [:steps [:implement] :session]))))))))
 
+(deftest a-rerun-parent-serves-its-completed-child-from-the-journal
+  (with-directory
+    (fn [root]
+      (let [calls (atom [])
+            fail? (atom true)
+            body (fn [ctx]
+                   (task/run! ctx {:key :outer}
+                              (fn [child]
+                                (swap! calls conj :outer)
+                                (let [inner (task/run! child {:key :inner}
+                                                       (fn [_] (swap! calls conj :inner) 7))]
+                                  (when @fail? (throw (ex-info "outer failed" {:kind :test})))
+                                  (inc inner)))))
+            options {:name "nested" :id "nested" :root root}]
+        (is (= :failed (:status (durable/run! options body))))
+        (reset! fail? false)
+        (let [result (durable/run! options body)]
+          (is (= :completed (:status result)))
+          (is (= 8 (:value result)))
+          (is (= [:outer :inner :outer] @calls))
+          (is (= :completed (get-in result [:steps [:outer :inner] :status]))))))))
+
+(deftest a-gate-inside-a-step-suspends-and-completes-on-the-rerun
+  (with-directory
+    (fn [root]
+      (let [options {:name "inner-gate" :id "inner-gate" :root root}
+            body (fn [ctx]
+                   (task/run! ctx {:key :review}
+                              (fn [child]
+                                {:choice (durable/gate! child {:key :approve :message "Approve?"
+                                                               :choices ["yes" "no"]})})))
+            waiting (durable/run! options body)]
+        (is (= :waiting (:status waiting)))
+        (is (= [:review :approve] (:gate waiting)))
+        (is (= :waiting (get-in waiting [:steps [:review] :status])))
+        (is (true? (durable/respond! options [:review :approve] "yes")))
+        (let [result (durable/run! options body)]
+          (is (= :completed (:status result)))
+          (is (= {:choice "yes"} (:value result)))
+          (is (= :completed (get-in result [:steps [:review] :status])))
+          (is (= 2 (get-in result [:steps [:review] :starts]))))))))
+
+(deftest process-steps-are-memoized
+  (with-directory
+    (fn [root]
+      (let [log (io/file root "process-runs")
+            fail? (atom true)
+            body (fn [ctx]
+                   (let [result (task/process! ctx {:key :check}
+                                               {:argv ["sh" "-c" (str "echo run >> " (pr-str (str log)))]
+                                                :cwd root})]
+                     (task/run! ctx {:key :after}
+                                (fn [_]
+                                  (when @fail? (throw (ex-info "after failed" {:kind :test})))
+                                  (:status result)))))
+            options {:name "proc" :id "proc" :root root}]
+        (is (= :failed (:status (durable/run! options body))))
+        (reset! fail? false)
+        (let [result (durable/run! options body)]
+          (is (= :completed (:status result)))
+          (is (= :completed (:value result)))
+          (is (= "run\n" (slurp log))))))))
+
+(deftest a-reused-pid-is-not-the-owner
+  (with-directory
+    (fn [root]
+      (let [parent (.orElse (.parent (java.lang.ProcessHandle/current)) nil)
+            attempt {:type :durable/attempt :id "job" :name "job" :attempt 1 :run-id "run-1"
+                     :pid (.pid parent)}]
+        (write-journal! root "job" [(assoc attempt :pid-started "2000-01-01T00:00:00Z")])
+        (is (= :interrupted (:status (durable/status {:root root :id "job"}))))
+        (when (.isPresent (.startInstant (.info parent)))
+          (write-journal! root "own" [(assoc attempt :id "own"
+                                             :pid-started (str (.get (.startInstant (.info parent)))))])
+          (is (= :running (:status (durable/status {:root root :id "own"})))))))))
+
+(defn- resume-run [root cwd]
+  (durable/run! {:name "job" :id "job" :root root :on-interrupt :resume-session}
+                #(task/agent! % {:key :implement}
+                              {:provider :claude :cwd cwd :prompt "Implement the plan"}
+                              {:binary fixture/fixture-binary})))
+
+(defn- seen [cwd] (json/read-str (slurp (io/file cwd "seen.json"))))
+
+(deftest resume-session-without-a-session-retries
+  (fixture/with-fixture [cwd {"text" "finished"}]
+    (with-directory
+      (fn [root]
+        (write-journal! root "job" (dead-attempt 1 [:implement]))
+        (is (= :completed (:status (resume-run root cwd))))
+        (is (= "Implement the plan" (get (seen cwd) "stdin")))
+        (is (not (some #{"--resume"} (get (seen cwd) "argv"))))))))
+
+(deftest a-resumed-session-survives-another-interruption
+  (fixture/with-fixture [cwd {"text" "finished"}]
+    (with-directory
+      (fn [root]
+        (let [session {:provider :claude :id "synthetic-session"}]
+          (write-journal! root "job"
+                          (concat (dead-attempt 1 [:implement])
+                                  [{:type :step/session :path [:implement] :session session}]
+                                  [(first (dead-attempt 2))
+                                   {:type :step/started :path [:implement] :attempt 2
+                                    :resumed-session session}]))
+          (is (= session (get-in (durable/status {:root root :id "job"}) [:steps [:implement] :session])))
+          (is (= :completed (:status (resume-run root cwd))))
+          (is (= durable/resume-note (get (seen cwd) "stdin")))
+          (is (= ["--resume" "synthetic-session"]
+                 (take 2 (drop-while #(not= "--resume" %) (get (seen cwd) "argv"))))))))))
+
 ;; Crash simulation: a separate host process runs the workflow and is killed
 ;; while an agent step is in flight.
 
@@ -281,3 +391,32 @@
                                     :session {:provider :claude :id "synthetic-session"}}
                                    (get-in result [:error :data])))
                             (is (nil? seen)))))))))))))))
+
+(defn- holder-code [root ready release]
+  (format "(require '[clajent.durable :as durable])
+(durable/run! {:name \"held\" :id \"job\" :root %s}
+  (fn [_]
+    (spit %s \"\")
+    (while (not (.exists (java.io.File. %s))) (Thread/sleep 20))
+    :held))"
+          (pr-str root) (pr-str ready) (pr-str release)))
+
+(deftest another-process-cannot-start-a-held-run
+  (with-directory
+    (fn [root]
+      (let [ready (str (io/file root "ready"))
+            release (str (io/file root "release"))
+            host (.start (doto (ProcessBuilder. ^java.util.List (host-command (holder-code root ready release)))
+                           (.redirectErrorStream true)
+                           (.redirectOutput (io/file root "host.log"))))
+            options {:name "held" :id "job" :root root}]
+        (try
+          (wait-for #(.exists (io/file ready)))
+          (is (= :running (:status (durable/status options))))
+          (testing "the owner lock refuses even before the attempt record is visible"
+            (spit (io/file root "job" "journal.edn") "")
+            (is (= :durable-running (:kind (error-data #(durable/run! options (fn [_] :second)))))))
+          (finally
+            (spit release "")
+            (.waitFor host)))
+        (is (= :completed (:status (durable/run! options (fn [_] :second)))))))))

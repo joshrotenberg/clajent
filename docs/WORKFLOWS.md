@@ -185,12 +185,14 @@ whose answers live only in the owning process.
 `durable/status` summarizes one journal: `:status` (`:running`, `:interrupted`,
 `:waiting`, `:completed`, `:failed` or `:cancelled`), `:attempts`, `:steps` and
 `:gates` by path, and the last `:value` or `:error`. `:interrupted` means the
-last attempt never finished and its process is gone; liveness is a PID check on
-this host. `durable/runs` lists every run under a root, and `durable/journal`
-returns the raw records. `durable/run!` refuses a run another live process or
-attempt owns (`:durable-running`).
+last attempt never finished and its process is gone; liveness is a check of the
+recorded PID and its start time on this host. `durable/runs` lists every run
+under a root, and `durable/journal` returns the raw records. `durable/run!`
+holds an exclusive lock on `ROOT/ID/owner.lock` for the whole attempt and
+refuses a run another process or attempt holds (`:durable-running`).
 
-Records are single EDN lines appended without fsync. A line torn by a crash is
+Records are single EDN lines, each appended in one write under a lock on
+`ROOT/ID/journal.lock` and without fsync. A line torn by a crash is
 skipped and counted in `:skipped-lines`; losing a record can only make a step
 run again. Not implemented: stored sleeps tied to `clajent.schedule`, child-task
 ownership with bottom-up abort, deterministic replay of code between steps, and
