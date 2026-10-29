@@ -24,8 +24,12 @@ Each file is followed by the files it imports with Claude's `@path` syntax, for
 either provider: outside code blocks and inline code, relative to the importing
 file, `~/` under the home directory, or absolute, at most five hops deep. An
 import that names no file is ignored, and a file already given or imported is
-not repeated. The files and their imports together may hold at most 1,000,000
-bytes.
+not repeated. Instruction files come from the project, which a checked-out
+branch can change, so their imports must be inside the cwd or the directory of
+a given instruction file, by real path: an import elsewhere, or a link to a
+file elsewhere, is ignored. House rules may import any file. The files and their
+imports together may hold at most 1,000,000 bytes; reading stops with
+`:invalid-input` once they hold more.
 
 ## What a hermetic turn gets
 
@@ -33,7 +37,7 @@ bytes.
 
 | Ambient source | How it is sealed |
 |---|---|
-| user, project and local settings, with their hooks, plugins and MCP servers | `--setting-sources ""` and `--strict-mcp-config`; the `permissions.deny` rules of the project's and local settings in the cwd are kept, in `--settings` |
+| user, project and local settings, with their hooks, plugins and MCP servers | `--setting-sources ""` and `--strict-mcp-config`; the `permissions.deny` and `permissions.ask` rules of the project's and local settings in the cwd are kept, in `--settings` |
 | `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, rules files | `claudeMdExcludes` in `--settings`: globs for each name, and absolute paths in the user's config directory and in the cwd and every directory above it (lexical and canonical) |
 | auto-memory | `autoMemoryEnabled false` in `--settings` |
 | per-machine prompt sections (cwd, environment, memory paths, git status) | `--exclude-dynamic-system-prompt-sections`, unless `:keep` has `:cwd` or `:git-status`, or the request sets its own system prompt |
@@ -43,10 +47,12 @@ The CLI describes `--exclude-dynamic-system-prompt-sections` as moving those
 sections from the system prompt into the first user message, not removing them.
 Settings passed through `--settings` still apply, so turn hooks keep working;
 the request's `:settings` must be a map for that reason. The project's and local
-`.claude/settings.json` deny rules are added to its `permissions.deny`, since
-they restrict the turn without giving it context; their hooks, allow rules and
-other settings do not apply (`--ambient` in cj loads them). A settings file
-that does not parse is skipped, as Claude skips it.
+`.claude/settings.json` deny and ask rules are added to its `permissions.deny`
+and `permissions.ask`, since they restrict the turn without giving it context
+(print mode refuses a call an ask rule matches, and ask rules take precedence
+over allow rules); their hooks, allow rules, sandbox and other settings do not
+apply (`--ambient` in cj loads them). A settings file that does not parse is
+skipped, as Claude skips it.
 
 House rules and then instructions are appended to the system prompt from a
 private temporary file (`--append-system-prompt-file`, so they are not in the
@@ -65,24 +71,28 @@ rather than overridden.
 
 | Ambient source | How it is sealed |
 |---|---|
-| `config.toml`, `hooks.json`, `AGENTS.md`, skills, rules, plugins in the user's `CODEX_HOME` | a generated `CODEX_HOME` per turn or session |
+| `config.toml`, `hooks.json`, `AGENTS.md`, skills, plugins in the user's `CODEX_HOME` | a generated `CODEX_HOME` per turn or session |
 | the project's `AGENTS.md` | `-c project_doc_max_bytes=0` |
 | environment | the allowlist below |
 
 The generated home is a temporary directory holding links to the user's
-`auth.json` and `sessions/` (created when missing, so transcripts land where
-`clajent.recall` reads them) and an `AGENTS.md` with the house rules and then
-the instructions. It is deleted, without following links, when the turn ends
-or the session closes, or once the child exits when it outlives termination.
-Codex writes its other state (logs, caches) inside it, and that is deleted too.
+`auth.json`, `sessions/` (created when missing, so transcripts land where
+`clajent.recall` reads them) and `rules/` (when it exists, so the user's
+execpolicy rules still restrict commands, as they did with
+`--ignore-user-config`), and an `AGENTS.md` with the house rules and then the
+instructions. It is deleted, without following links, when the turn ends or the
+session closes, or once the child exits when it outlives termination. Codex
+writes its other state (logs, caches) inside it, and that is deleted too.
 
 `--ignore-user-config` and `--ignore-rules` are not given: the generated home
-has no `config.toml` or rules to ignore, Codex 0.163.0 did not load the home
+has no `config.toml` to ignore, Codex 0.163.0 did not load the home
 `AGENTS.md` with `--ignore-user-config` (see
 [CODEX-OPTIONS.md](CODEX-OPTIONS.md#recipe-turns-without-user-config)), and
-`--ignore-rules` would also drop the project's own execpolicy rules. `codex
-exec` and `codex app-server` sessions get the same sealing. `:profile` is
-refused, and so is a session thread `:config` that sets
+`--ignore-rules` would drop the user's and the project's execpolicy rules.
+`codex exec` and `codex app-server` sessions get the same sealing. `:profile`
+and `:ignore-user-config true` are refused, and so are `:worktree true`, since
+Codex keeps managed worktrees in `CODEX_HOME` and the generated home is deleted
+after the turn, and a session thread `:config` that sets
 `project_doc_max_bytes`. Codex still names the cwd and time zone in its prompt;
 `:keep` does not change Codex.
 
@@ -91,7 +101,9 @@ variables copied from the parent when set: `PATH`, `HOME`, `USER`, `LOGNAME`,
 `SHELL`, `LANG`, every `LC_*`, `TERM`, `TMPDIR`; the network transport
 variables `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `ALL_PROXY` (and their
 lowercase forms), `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and
-`SSH_AUTH_SOCK`; the provider's credential variables (Claude:
+`SSH_AUTH_SOCK`; the telemetry and traffic opt-outs `DO_NOT_TRACK`,
+`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` and
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`; the provider's credential variables (Claude:
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
 `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`; Codex: `OPENAI_API_KEY`,
 `OPENAI_BASE_URL`, `CODEX_API_KEY`, `CODEX_CA_CERTIFICATE`); and the names in
@@ -141,17 +153,24 @@ same `:context`, and the launch it will make under `:launch`.
 - Codex authentication comes through the linked `auth.json`. Whether Codex
   writes a refreshed token through the link or replaces the link with a new
   file has not been observed. When the home's `auth.json` is a file at cleanup
-  and is newer than the user's, it is copied over the user's `auth.json`
-  atomically, with owner-only permissions, and a one-shot result lists a
-  `:codex-auth-restored` diagnostic. If that copy fails, the home is kept.
+  and is newer than the user's, it is written to disk beside the user's
+  `auth.json` with owner-only permissions and its own modification time, then
+  renamed over it, so of two turns that both replaced the link the newer token
+  is kept in either order of cleanup. A one-shot result then lists a
+  `:codex-auth-restored` diagnostic, and a session's `close!` reports
+  `:codex-home {:status :restored}` (otherwise `{:status :removed}`). If that
+  copy fails, the home is kept and named: a `:cleanup-error` diagnostic with
+  `:codex-home`, or `{:status :kept :path}` for a session. When the child
+  outlives termination the home is removed once it exits, and the result names
+  it in a `:codex-home-pending` diagnostic, or `{:status :pending :path}`.
   Credentials kept in a keyring by `config.toml` are not reachable from the
   generated home.
 - Resuming a Codex session in a hermetic turn finds its transcript through the
   linked `sessions/`; the thread index Codex keeps in its home is not linked.
 
 The opt-in `test:live:context` group (see [LIVE-TESTS.md](LIVE-TESTS.md))
-places a marker in each ambient source and checks that only the house rules
-marker reaches a real turn.
+places a marker in each ambient source and checks that an ambient turn sees
+every one and a hermetic turn only the house rules marker.
 
 ## cj
 
@@ -170,10 +189,11 @@ it can come from a checked-out branch:
 House rules paths may start with `~/`; relative ones are under the user config
 directory (`~/.config/cj`, or `$XDG_CONFIG_HOME/cj`). With `:project-instructions true` a turn is given the
 repository's `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md` and the Markdown
-files under `.claude/rules` (at the repository root, then in the turn's
-directory, each file once) as `:instructions`, for either provider. A file
-whose only content is `@` imports of files already given, such as a
-`CLAUDE.md` holding `@AGENTS.md`, is left out. A turn's `:env-passthrough` is
+files under `.claude/rules` (at the repository root, then in each directory
+down to the turn's, each file once) as `:instructions`, for either provider. A
+file whose real path is outside the repository, such as a link to a file
+elsewhere, is left out, and so is a file whose only content is `@` imports of
+files already given, such as a `CLAUDE.md` holding `@AGENTS.md`. A turn's `:env-passthrough` is
 the configured list followed by the variables cj reads (`XDG_CONFIG_HOME`,
 `XDG_DATA_HOME`, `CJ_HOME`, `CJ_BIN`), so a `cj` command the turn runs finds
 the same config and source root. `--ambient` on a recipe run, or `:mode

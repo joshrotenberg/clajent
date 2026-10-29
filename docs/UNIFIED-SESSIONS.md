@@ -144,7 +144,11 @@ reference or an authorization boundary. Callers must close successful handles ex
 `close!` closes local admission and uses the cleanup budget supplied to `open!` to await
 native direct-child supervisor settlement. It is repeatable: `:closed` confirms the settled
 child is stopped; `:timeout`, `:incomplete` (settled but still alive), or `:failed` remains
-explicit. A close is host termination, not native turn interruption or descendant proof.
+explicit. A settled cleanup of a hermetic Codex session adds `:codex-home`, what happened
+to its generated home: `{:status :removed}`, `{:status :restored}` (a replaced `auth.json`
+was copied back first), `{:status :kept :path}` when that copy failed, or
+`{:status :pending :path}` when the child outlived termination (see
+[CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md#limits)). A close is host termination, not native turn interruption or descendant proof.
 Setup failure performs the same cleanup when a native connection was returned. Before
 an owned handle exists, known native input/launch refusal reports `:not-started`; an
 unexpected exception reports cleanup `:unavailable`, without claiming no process effects.

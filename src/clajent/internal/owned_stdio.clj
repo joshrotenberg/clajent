@@ -112,7 +112,10 @@
   :env, when given, names the only variables the child keeps from this process;
   :codex-home is a home to generate for it (see clajent.internal.hermetic), and
   :context-dir a directory of generated context files (a Claude prompt file);
-  both are deleted once the child is gone."
+  both are deleted once the child is gone. The settled state's :codex-home says
+  what happened to the home: {:status :removed}, :restored (a replaced
+  auth.json was copied back first), {:status :kept :path} when copying it back
+  failed, or {:status :pending :path} when the child outlived termination."
   [{:keys [binary argv cwd env codex-home context-dir] :or {argv []}}
    {:keys [transport receive! message? on-close! initial-phase]
     :or {initial-phase :open}}]
@@ -125,8 +128,12 @@
                   (catch Exception _
                     (remove-dir!)
                     (throw (ex-info "Cannot create the Codex home" (error {:transport transport} :executable :launch)))))
-        release! #(do (try (some-> home (hermetic/release-codex-home! (:source codex-home))) (catch Throwable _ nil))
-                      (remove-dir!))
+        release! #(let [outcome (when home
+                                  (try {:status (if (hermetic/release-codex-home! home (:source codex-home))
+                                                  :restored :removed)}
+                                       (catch Throwable _ {:status :kept :path home})))]
+                    (remove-dir!)
+                    outcome)
         child (try (.start (cond-> (doto (ProcessBuilder. ^java.util.List (into [binary] argv))
                                      (.directory (io/file cwd)))
                              env (hermetic/environment! env home)))
@@ -212,13 +219,15 @@
                                (catch Throwable _))
                           {:termination (if (.isAlive child) :still-alive :forced)}))]
          (doseq [task [out err writer]] (deref task 100 nil))
-         (if (.isAlive child)
-           ;; A child that outlived termination may still write in its home.
-           (process/daemon! "clajent-stdio-release" #(do (.waitFor child) (release!)))
-           (release!))
-         (locking lock
-           (swap! state assoc :phase :closed :alive? (.isAlive child)
-                  :exit-code (when-not (.isAlive child) (.exitValue child))
-                  :termination facts :diagnostics @diagnostics)
-           (deliver (:done connection) (dissoc @state :pending-writes))))))
+         (let [home-outcome (if (.isAlive child)
+                              ;; A child that outlived termination may still write in its home.
+                              (do (process/daemon! "clajent-stdio-release" #(do (.waitFor child) (release!)))
+                                  (when home {:status :pending :path home}))
+                              (release!))]
+           (locking lock
+             (swap! state assoc :phase :closed :alive? (.isAlive child)
+                    :exit-code (when-not (.isAlive child) (.exitValue child))
+                    :termination facts :diagnostics @diagnostics)
+             (when home-outcome (swap! state assoc :codex-home home-outcome))
+             (deliver (:done connection) (dissoc @state :pending-writes)))))))
     connection))

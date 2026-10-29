@@ -61,6 +61,13 @@
                                            "GOOGLE_APPLICATION_CREDENTIALS"]))
              (hermetic/env-names (assoc env "CLAUDE_CODE_USE_VERTEX" "1" "CLOUD_ML_REGION" "us") :claude [])))
       (is (not (some #{"AWS_PROFILE"} (hermetic/env-names (assoc env "CLAUDE_CODE_USE_BEDROCK" "1") :codex [])))))
+    (testing "the user's telemetry and traffic opt-outs, for either provider"
+      (let [opt-outs {"DO_NOT_TRACK" "1" "DISABLE_TELEMETRY" "1" "DISABLE_ERROR_REPORTING" "1"
+                      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" "1"}]
+        (doseq [provider [:claude :codex]]
+          (is (= (sort (keys opt-outs))
+                 (filterv (set (keys opt-outs)) (hermetic/env-names (merge env opt-outs) provider [])))
+              (name provider)))))
     (is (= {"PATH" "/bin" "CODEX_HOME" "/gen"} (hermetic/child-env env ["PATH" "ABSENT"] "/gen")))))
 
 (deftest claude-hermetic-plan
@@ -146,18 +153,31 @@
             (is (not (contains? ambient :env)))
             (is (not (contains? plain :context)))))))))
 
-(deftest claude-hermetic-keeps-the-project-deny-rules
+(deftest claude-hermetic-keeps-the-project-deny-and-ask-rules
   (with-directory
     (fn [dir]
       (write! dir ".claude/settings.json"
-              "{\"permissions\": {\"deny\": [\"Bash(git push:*)\"], \"allow\": [\"Bash\"]}, \"hooks\": {\"Stop\": []}}")
-      (write! dir ".claude/settings.local.json" "{\"permissions\": {\"deny\": [\"Read(./.env)\", \"Bash(git push:*)\"]}}")
+              (str "{\"permissions\": {\"deny\": [\"Bash(git push:*)\"], \"ask\": [\"Bash(gh pr merge:*)\"],"
+                   " \"allow\": [\"Bash\"]}, \"hooks\": {\"Stop\": []}}"))
+      (write! dir ".claude/settings.local.json"
+              "{\"permissions\": {\"deny\": [\"Read(./.env)\", \"Bash(git push:*)\"], \"ask\": [\"Write\", 3]}}")
       (let [request {:provider :claude :cwd dir :prompt "p" :context {:mode :hermetic}
                      :provider-options {:settings {"permissions" {"deny" ["Edit"] "ask" ["Write"]}}}}
             settings (settings-of (:argv (core/plan request)))]
-        (is (= {"deny" ["Edit" "Bash(git push:*)" "Read(./.env)"] "ask" ["Write"]} (get settings "permissions"))
-            "deny rules are added to the caller's; allow rules and hooks are not loaded")
+        (is (= {"deny" ["Edit" "Bash(git push:*)" "Read(./.env)"] "ask" ["Write" "Bash(gh pr merge:*)"]}
+               (get settings "permissions"))
+            "deny and ask rules are added to the caller's; allow rules and hooks are not loaded")
         (is (not (contains? settings "hooks"))))
+      (testing "ask rules alone are kept, over caller settings without permissions"
+        (write! dir ".claude/settings.local.json" "{\"permissions\": {\"ask\": [\"Bash(git push:*)\"]}}")
+        (write! dir ".claude/settings.json" "{}")
+        (is (= {"ask" ["Bash(git push:*)"]}
+               (get (settings-of (:argv (core/plan {:provider :claude :cwd dir :prompt "p" :context {:mode :hermetic}})))
+                    "permissions")))
+        (write! dir ".claude/settings.json"
+                "{\"permissions\": {\"deny\": [\"Bash(git push:*)\"]}}")
+        (write! dir ".claude/settings.local.json"
+                "{\"permissions\": {\"deny\": [\"Read(./.env)\", \"Bash(git push:*)\"]}}"))
       (testing "a settings file that does not parse is skipped"
         (write! dir ".claude/settings.json" "{not json")
         (is (= ["Read(./.env)" "Bash(git push:*)"]
@@ -191,6 +211,51 @@
         (is (not-any? #(str/includes? text %) ["Fenced marker." "Inline marker."])
             "imports inside code are not followed")))))
 
+(deftest instruction-imports-stay-in-the-project
+  (with-directory
+    (fn [dir]
+      (let [home (str dir "/home")
+            secret (write! home ".aws/credentials" "Secret marker.")
+            shared (write! dir "shared/rules.md" "Shared marker.")
+            repo (str dir "/repo")
+            guide (write! repo "docs/guide.md" "Guide marker.")
+            _ (java.nio.file.Files/createSymbolicLink (.toPath (io/file repo "docs/link.md")) (.toPath (io/file secret))
+                                                      (make-array java.nio.file.attribute.FileAttribute 0))
+            agents (write! repo "AGENTS.md" (str "@docs/guide.md\n@~/.aws/credentials\n@" secret "\n"
+                                                 "@../shared/rules.md\n@docs/link.md\n"))
+            team (write! dir "team/AGENTS.md" "@notes.md\n@../home/.aws/credentials\n")
+            notes (write! dir "team/notes.md" "Team notes.")
+            house (write! dir "house.md" (str "@" shared "\n@~/.aws/credentials\n"))
+            prepare #(hermetic/prepare {:provider :claude :cwd repo :context (assoc % :mode :hermetic)} {"HOME" home})]
+        (testing "an instruction file imports only files in cwd or beside a given instruction file"
+          (let [prepared (prepare {:instructions [agents team]})]
+            (is (= [{:path agents :bytes (.length (io/file agents))}
+                    {:path guide :bytes 13 :imported-by agents}
+                    {:path team :bytes (.length (io/file team))}
+                    {:path notes :bytes 11 :imported-by team}]
+                   (get-in prepared [:report :instructions])))
+            (is (not-any? #(str/includes? (:text prepared) %) ["Secret marker." "Shared marker."])
+                "~/, absolute, ../ and linked paths outside the project are not read")))
+        (testing "house rules may import any file"
+          (is (= [house shared secret] (mapv :path (get-in (prepare {:house-rules [house]}) [:report :house-rules])))))))))
+
+(deftest context-files-are-bounded-while-read
+  (with-directory
+    (fn [dir]
+      (let [big (fn [path n] (write! dir path (String. (char-array n \x))))
+            at-limit (big "at.md" hermetic/max-text-bytes)
+            over (big "over.md" (inc hermetic/max-text-bytes))
+            half (big "half.md" 600000)
+            other (big "other.md" 500000)
+            prepare #(hermetic/prepare {:provider :claude :cwd dir :context (assoc % :mode :hermetic)} {})
+            too-large? #(= {:kind :invalid-input :path [:context]} (select-keys (error-data (fn [] (prepare %))) [:kind :path]))]
+        (is (= [{:path at-limit :bytes hermetic/max-text-bytes}]
+               (get-in (prepare {:house-rules [at-limit]}) [:report :house-rules])))
+        (is (too-large? {:house-rules [over]}))
+        (is (too-large? {:house-rules [half] :instructions [other]}) "the limit is on all the files together")
+        (spit (io/file half) (str "@other.md\n" (String. (char-array 600000 \x))))
+        (is (too-large? {:house-rules [half]}) "imports count toward it")))))
+
 (deftest codex-hermetic-plan
   (with-directory
     (fn [dir]
@@ -203,34 +268,46 @@
                   or the project's rules are not given"
           (is (not (some #{"--ignore-user-config" "--ignore-rules"} argv)))
           (is (= hermetic/codex-project-docs-off (flag-value argv "-c"))))
-        (is (= {:source (hermetic/codex-source-home (System/getenv)) :links ["auth.json" "sessions"]
+        (is (= {:source (hermetic/codex-source-home (System/getenv)) :links ["auth.json" "sessions" "rules"]
                 :agents-md (str "Contents of " rules " (house rules):\n\nHouse marker.")}
-               (:codex-home plan)))
+               (:codex-home plan))
+            "the user's execpolicy rules are linked, so they still apply")
         (testing ":keep :user-settings links config.toml"
           (let [plan (core/plan (assoc-in request [:context :keep] #{:user-settings}))]
             (is (not (some #{"--ignore-user-config"} (:argv plan))))
-            (is (= ["auth.json" "sessions" "config.toml"] (get-in plan [:codex-home :links])))))
-        (testing "profiles conflict"
-          (is (= [:context :profile]
-                 (:keys (error-data #(core/plan (assoc request :provider-options {:profile "p"})))))))))))
+            (is (= ["auth.json" "sessions" "rules" "config.toml"] (get-in plan [:codex-home :links])))))
+        (testing "profiles, ignoring user config (which drops the home AGENTS.md) and worktrees (kept in the home) conflict"
+          (doseq [[options k] [[{:profile "p"} [:context :profile]]
+                               [{:ignore-user-config true} [:context :ignore-user-config]]
+                               [{:worktree true} [:context :worktree]]]]
+            (let [data (error-data #(core/plan (assoc request :provider-options options)))]
+              (is (= :unsupported-configuration (:kind data)) (pr-str options))
+              (is (= k (:keys data)) (pr-str options))))
+          (is (not (some #{"--ignore-user-config" "--worktree"}
+                         (:argv (core/plan (assoc request :provider-options {:ignore-user-config false :worktree false})))))
+              "false values emit nothing and are accepted"))))))
 
 (deftest codex-home-links-and-cleanup
   (with-directory
     (fn [dir]
       (let [source (str dir "/source")
             auth (write! source "auth.json" "{}")
-            home (hermetic/codex-home! {:source source :links ["auth.json" "sessions" "config.toml"]
+            policy (write! source "rules/default.rules" "prefix_rule(pattern=[\"rm\"], decision=\"forbidden\")\n")
+            home (hermetic/codex-home! {:source source :links ["auth.json" "sessions" "rules" "config.toml"]
                                         :agents-md "Rules."})]
         (try
           (is (= auth (str (java.nio.file.Files/readSymbolicLink (.toPath (io/file home "auth.json"))))))
           (is (.isDirectory (io/file source "sessions")) "a missing sessions directory is created in the source")
           (is (java.nio.file.Files/isSymbolicLink (.toPath (io/file home "sessions"))))
+          (is (java.nio.file.Files/isSymbolicLink (.toPath (io/file home "rules"))))
+          (is (.isFile (io/file home "rules" "default.rules")))
           (is (not (.exists (io/file home "config.toml"))) "a missing link target is skipped")
           (is (= "Rules.\n" (slurp (io/file home "AGENTS.md"))))
           (spit (io/file home "sessions" "rollout.jsonl") "{}")
           (finally (hermetic/delete-tree! (io/file home))))
         (is (not (.exists (io/file home))))
         (is (= "{}" (slurp auth)) "links are deleted, not followed")
+        (is (.isFile (io/file policy)))
         (is (.isFile (io/file source "sessions" "rollout.jsonl")))))))
 
 (deftest a-replaced-auth-json-is-copied-back
@@ -281,7 +358,31 @@
                                         {:binary fixture/fixture-binary}))]
                 (is (= :completed (:status result)))
                 (is (= "{\"refresh\": \"turn\"}" (slurp auth)))
-                (is (some #(= :codex-auth-restored (:kind %)) (get-in result [:native :diagnostics])))))))))))
+                (is (some #(= :codex-auth-restored (:kind %)) (get-in result [:native :diagnostics])))))))
+        (testing "of two turns' replaced files, the newer token wins in either order of cleanup"
+          (doseq [order [[:a :b] [:b :a]]]
+            (let [now (* 1000 (quot (System/currentTimeMillis) 1000))
+                  homes {:a (make-home) :b (make-home)}]
+              (.setLastModified (io/file auth) (- now 600000))
+              (replace! (:a homes) "{\"refresh\": \"a\"}")
+              (replace! (:b homes) "{\"refresh\": \"b\"}")
+              (.setLastModified (io/file (:a homes) "auth.json") (- now 300000))
+              (.setLastModified (io/file (:b homes) "auth.json") (- now 200000))
+              (doseq [k order] (hermetic/release-codex-home! (homes k) source))
+              (is (= "{\"refresh\": \"b\"}" (slurp auth)) (pr-str order))
+              (is (= (- now 200000) (.lastModified (io/file auth))) "the copy keeps the token's write time"))))
+        (testing "a copy-back that fails keeps the home, and the result names it"
+          (with-redefs [hermetic/codex-source-home (constantly source)
+                        hermetic/restore-auth! (fn [& _] (throw (java.io.IOException. "disk full")))]
+            (fixture/with-fixture [cwd {}]
+              (let [result (core/run! {:provider :codex :cwd cwd :prompt "p" :context {:mode :hermetic}}
+                                      {:binary fixture/fixture-binary})
+                    diagnostic (some #(when (= :cleanup-error (:kind %)) %) (get-in result [:native :diagnostics]))]
+                (try
+                  (is (= :completed (:status result)))
+                  (is (str/includes? (str (:message diagnostic)) "copying it back failed"))
+                  (is (.isDirectory (io/file (str (:codex-home diagnostic)))) "the home holds the only copy of the token")
+                  (finally (some-> (:codex-home diagnostic) io/file hermetic/delete-tree!)))))))))))
 
 (defn- recorded [cwd]
   (json/read-str (slurp (io/file cwd "context.json"))))
@@ -362,7 +463,7 @@
           (let [p (session-request/plan {:provider :codex :cwd dir :context context})]
             (is (= ["app-server" "--listen" "stdio://" "-c" hermetic/codex-project-docs-off]
                    (get-in p [:process :argv])))
-            (is (= ["auth.json" "sessions"] (get-in p [:launch :codex-home :links]))))
+            (is (= ["auth.json" "sessions" "rules"] (get-in p [:launch :codex-home :links]))))
           (let [p (session-request/plan {:provider :claude :cwd dir :context {:mode :ambient}})]
             (is (= {:mode :ambient} (:context p)))
             (is (not (contains? p :launch)))
@@ -394,14 +495,30 @@
                           (is (false? (get (settings-of argv) "autoMemoryEnabled")))
                           (is (not (some #{"--append-system-prompt"} argv)))
                           (is (str/includes? (get prompt_file "text") "House marker."))
-                          (session/close! (:handle r))
+                          (is (not (contains? (session/close! (:handle r)) :codex-home)))
                           (is (not (.exists (.getParentFile (io/file (get prompt_file "path")))))
                               "the prompt file's directory is gone after close"))
                       (do (is (= hermetic/codex-project-docs-off (flag-value argv "-c")))
                           (is (str/includes? (get-in codex_home ["AGENTS.md" "text"]) "House marker."))
-                          (session/close! (:handle r))
+                          (is (= {:status :removed} (:codex-home (session/close! (:handle r))))
+                              "close reports what it did with the home")
                           (is (not (.exists (io/file (get env "CODEX_HOME"))))))))
-                  (finally (when-let [h (:handle r)] (session/close! h))))))))))))
+                  (finally (when-let [h (:handle r)] (session/close! h)))))))
+          (testing "a copy-back that fails on close keeps the home and names it"
+            (with-redefs [hermetic/restore-auth! (fn [& _] (throw (java.io.IOException. "disk full")))]
+              (fixture/with-fixture [cwd {"record_context" true}]
+                (let [req (assoc (opening/opening :codex cwd) :context {:mode :hermetic})
+                      _ (.setExecutable (io/file (:binary req)) true)
+                      r (session/open! req 5000)
+                      closed (session/close! (:handle r))
+                      home (get-in closed [:codex-home :path])]
+                  (try
+                    (is (= :closed (:status closed)) (pr-str closed))
+                    (is (= :kept (get-in closed [:codex-home :status])))
+                    (is (= (get-in (recorded cwd) ["env" "CODEX_HOME"]) home))
+                    (is (.isDirectory (io/file (str home))))
+                    (finally (some-> home io/file hermetic/delete-tree!)))))))
+          (is (.isFile (io/file source "auth.json")) "the source home is untouched"))))))
 
 (deftest a-failed-session-open-removes-what-it-generated
   (with-directory
@@ -434,6 +551,7 @@
                     r (session/open! req 5000)]
                 (is (= :failed (:status r)))
                 (is (= :closed (get-in r [:cleanup :status])))
+                (is (= {:status :removed} (get-in r [:cleanup :codex-home])))
                 (is (= 1 (count @made)))
                 (is (not-any? #(.exists (io/file %)) @made)))))
           (is (.isFile (io/file source "auth.json")) "the source home is untouched"))))))

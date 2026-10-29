@@ -396,18 +396,33 @@
                                                                                 (System/getProperty "user.home"))))
                  paths))))
 
+(defn- instruction-dirs
+  "The directories from root down to cwd, in order, each of which Claude and
+  Codex read instruction files from; [root cwd] when cwd is not under root."
+  [^java.io.File root ^java.io.File cwd]
+  (let [rel (try (.relativize (.toPath (.getCanonicalFile root)) (.toPath (.getCanonicalFile cwd)))
+                 (catch Exception _ nil))
+        steps (when rel (vec (remove str/blank? (map str (iterator-seq (.iterator ^java.nio.file.Path rel))))))]
+    (if (or (nil? rel) (some #{".."} steps))
+      (distinct [root cwd])
+      (distinct (concat (reductions io/file root (butlast steps)) [cwd])))))
+
 (defn project-instruction-files
   "The project's instruction files a hermetic turn in cwd is given in place of
   the CLI's own discovery, as absolute paths: AGENTS.md, CLAUDE.md,
   .claude/CLAUDE.md and the .claude/rules Markdown files at the repository
-  root, then in cwd, each file once. A file that only imports files already
-  given (a CLAUDE.md holding @AGENTS.md) is left out."
+  root, then in each directory down to cwd, each file once. A file whose real
+  path is outside the repository (a link to a file elsewhere) is left out, since
+  a checked-out branch chooses these files; so is a file that only imports
+  files already given (a CLAUDE.md holding @AGENTS.md)."
   [cwd]
-  (let [cwd (io/file cwd)]
-    (->> (for [d (distinct [(repo-root cwd) cwd])
+  (let [cwd (io/file cwd)
+        root (repo-root cwd)
+        inside #{(.getCanonicalPath root)}]
+    (->> (for [d (instruction-dirs root cwd)
                f (concat (map #(io/file d %) ["AGENTS.md" "CLAUDE.md" ".claude/CLAUDE.md"]) (rules-files d))]
            f)
-         (filter #(.isFile ^java.io.File %))
+         (filter #(and (.isFile ^java.io.File %) (hermetic/within? inside (.getCanonicalPath ^java.io.File %))))
          (reduce (fn [acc ^java.io.File f]
                    (let [c (.getCanonicalPath f)
                          given (set (map first acc))]

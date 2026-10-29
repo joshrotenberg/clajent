@@ -236,10 +236,10 @@
                         (is (not (contains? (:provider-options request) :ignore-user-config)))
                         (is (not (some #{"--ignore-user-config" "--ignore-rules"} (:argv plan)))
                             "the home AGENTS.md and the project's rules still load")
-                        (is (= ["auth.json" "sessions"] (get-in plan [:codex-home :links])))
+                        (is (= ["auth.json" "sessions" "rules"] (get-in plan [:codex-home :links])))
                         (is (false? (:user-settings result))))
                       (let [[request result] (run {:provider :codex :branch "b4" :user-settings true})]
-                        (is (= ["auth.json" "sessions" "config.toml"]
+                        (is (= ["auth.json" "sessions" "rules" "config.toml"]
                                (get-in (clajent.core/plan request) [:codex-home :links])))
                         (is (true? (:user-settings result)))))
                     (testing "--ambient runs as recipe turns did before :context"

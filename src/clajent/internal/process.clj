@@ -424,12 +424,16 @@
                    ^Process child @process]
                (if (and child (.isAlive child))
                  ;; A child that outlived termination may still write in its home.
-                 (daemon! (str "clajent-codex-home-" run-id)
-                          #(do (.waitFor child) (hermetic/release-codex-home! home source)))
+                 ;; The result is delivered first, so it names the home instead.
+                 (do (diagnostic! {:kind :codex-home-pending :codex-home home
+                                   :message "The child outlived termination; its Codex home is released when it exits"})
+                     (daemon! (str "clajent-codex-home-" run-id)
+                              #(do (.waitFor child) (hermetic/release-codex-home! home source))))
                  (try (when (hermetic/release-codex-home! home source)
                         (diagnostic! {:kind :codex-auth-restored
                                       :message "Codex replaced the linked auth.json; it was copied back to the Codex home"}))
-                      (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)}))))))))
+                      (catch Throwable t
+                        (diagnostic! {:kind :cleanup-error :message (message t) :codex-home home}))))))))
        (locking lock
          (deadline!)
          (swap! control assoc :evidence-closed? true))

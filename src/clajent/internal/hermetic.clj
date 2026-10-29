@@ -12,7 +12,9 @@
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str])
-  (:import (java.nio.file CopyOption Files LinkOption OpenOption StandardCopyOption)
+  (:import (java.nio ByteBuffer)
+           (java.nio.channels FileChannel)
+           (java.nio.file CopyOption Files LinkOption OpenOption StandardCopyOption StandardOpenOption)
            (java.nio.file.attribute FileAttribute)))
 
 (def context-keys #{:mode :house-rules :instructions :keep :env-passthrough})
@@ -35,6 +37,12 @@
   ["PATH" "HOME" "USER" "LOGNAME" "SHELL" "LANG" "TERM" "TMPDIR"
    "HTTPS_PROXY" "HTTP_PROXY" "NO_PROXY" "ALL_PROXY" "https_proxy" "http_proxy" "no_proxy" "all_proxy"
    "NODE_EXTRA_CA_CERTS" "SSL_CERT_FILE" "SSL_CERT_DIR" "SSH_AUTH_SOCK"])
+
+(def opt-out-env
+  "The user's telemetry, error reporting and nonessential traffic opt-outs,
+  which a hermetic child keeps. They restrict what the CLI sends and carry no
+  instructions."
+  ["DO_NOT_TRACK" "DISABLE_TELEMETRY" "DISABLE_ERROR_REPORTING" "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"])
 
 (def credential-env
   "Provider credential and connection variables a hermetic child keeps.
@@ -108,11 +116,12 @@
 
 (defn env-names
   "Sorted names of the variables in env (the parent environment) a hermetic
-  child of provider keeps: base-env, LC_*, the provider's credential-env, the
-  cloud-env of a cloud env selects (Claude), and passthrough."
+  child of provider keeps: base-env, LC_*, opt-out-env, the provider's
+  credential-env, the cloud-env of a cloud env selects (Claude), and
+  passthrough."
   [env provider passthrough]
   (let [clouds (when (= :claude provider) (filter #(not-empty (get env (first %))) cloud-env))
-        allowed (into (set base-env) (concat (credential-env provider) passthrough (mapcat second clouds)))
+        allowed (into (set base-env) (concat opt-out-env (credential-env provider) passthrough (mapcat second clouds)))
         prefixes (into ["LC_"] (mapcat #(nth % 2)) clouds)]
     (vec (sort (filter (fn [k] (or (allowed k) (some #(str/starts-with? k %) prefixes))) (keys env))))))
 
@@ -173,30 +182,53 @@
         (.isAbsolute (io/file path)) (io/file path)
         :else (io/file dir path)))
 
+(defn within?
+  "Whether the canonical path is one of roots (canonical directories) or under one."
+  [roots path]
+  (boolean (some #(or (= path %) (str/starts-with? path (str (str/replace % #"/$" "") "/"))) roots)))
+
+(defn- read-bounded
+  "f's bytes, reading at most one more than remaining; throws :invalid-input
+  when it holds more than remaining."
+  ^bytes [^java.io.File f remaining]
+  (let [bytes (with-open [in (io/input-stream f)] (.readNBytes ^java.io.InputStream in (int (inc remaining))))]
+    (when (> (alength bytes) remaining)
+      (invalid! (str "House rules and instructions exceed " max-text-bytes " bytes") [:context]))
+    bytes))
+
 (defn- read-layers
   "The house rules and instruction files in context, in order, each followed by
   the files it imports (Claude's @path syntax outside code, at most
   import-depth hops), with :kind, :path, :bytes, :text and, for an import,
   :imported-by. An import of a file already given or imported is skipped, as is
-  one that names no file."
-  [context home]
+  one that names no file. Instruction files come from the project, so their
+  imports must be inside cwd or the directory of an instruction file (by
+  canonical path); others are skipped. House rules may import any file.
+  Reading stops with :invalid-input once the files hold more than
+  max-text-bytes."
+  [context home cwd]
   (let [listed (vec (for [k [:house-rules :instructions] path (get context k [])] {:kind k :path path}))
         _ (doseq [k [:house-rules :instructions] [i path] (map-indexed vector (get context k []))]
             (when-not (.isFile (io/file path))
               (invalid! (str "Context file is not a readable file: " path) [:context k i])))
+        project (set (map canonical (cons cwd (map #(.getParentFile (io/file %)) (:instructions context)))))
         seen (atom (set (map (comp canonical :path) listed)))
+        total (atom 0)
         add (fn add [acc {:keys [kind path] :as entry} depth]
               (let [f (io/file path)
-                    text (slurp f :encoding "UTF-8")]
+                    bytes (read-bounded f (- max-text-bytes @total))
+                    text (String. bytes "UTF-8")]
+                (swap! total + (alength bytes))
                 (reduce (fn [acc ^java.io.File imported]
                           (let [c (canonical imported)]
-                            (if (or (>= depth import-depth) (not (.isFile imported)) (@seen c))
+                            (if (or (>= depth import-depth) (not (.isFile imported)) (@seen c)
+                                    (and (= :instructions kind) (not (within? project c))))
                               acc
                               (do (swap! seen conj c)
                                   (add acc {:kind kind :imported-by path
                                             :path (str (.normalize (.toAbsolutePath (.toPath imported))))}
                                        (inc depth))))))
-                        (conj acc (assoc entry :bytes (.length f) :text text))
+                        (conj acc (assoc entry :bytes (alength bytes) :text text))
                         (map #(import-file (.getParentFile f) % home) (import-paths text)))))]
     (reduce #(add %1 %2 0) [] listed)))
 
@@ -208,44 +240,57 @@
                           (when imported-by (str ", imported by " imported-by)) "):\n\n"
                           (str/trim text)))))
 
-(defn- project-deny
-  "permissions.deny from the project's and local Claude settings in cwd, which a
-  hermetic turn does not load. Restrictions carry no context, so they are kept.
-  A file that does not parse is skipped, as Claude skips it."
+(def kept-permissions
+  "The permission rule lists a hermetic Claude turn keeps from the project's and
+  local settings: deny, and ask, which print mode treats as a denial and which
+  takes precedence over allow rules."
+  ["deny" "ask"])
+
+(defn- project-permissions
+  "The kept-permissions rules from the project's and local Claude settings in
+  cwd, which a hermetic turn does not load, as {list [rule]}. Restrictions
+  carry no context, so they are kept. A file that does not parse is skipped, as
+  Claude skips it."
   [cwd]
-  (vec (distinct (for [n ["settings.json" "settings.local.json"]
-                       :let [f (io/file cwd ".claude" n)
-                             deny (when (.isFile f)
-                                    (try (get-in (json/read-str (slurp f)) ["permissions" "deny"])
-                                         (catch Exception _ nil)))]
-                       :when (sequential? deny)
-                       rule deny
-                       :when (string? rule)]
-                   rule))))
+  (let [permissions (for [n ["settings.json" "settings.local.json"]
+                          :let [f (io/file cwd ".claude" n)
+                                settings (when (.isFile f) (try (json/read-str (slurp f)) (catch Exception _ nil)))
+                                p (when (map? settings) (get settings "permissions"))]
+                          :when (map? p)]
+                      p)]
+    (into {} (for [k kept-permissions
+                   :let [rules (vec (distinct (for [p permissions
+                                                    :let [rs (get p k)]
+                                                    :when (sequential? rs)
+                                                    rule rs
+                                                    :when (string? rule)]
+                                                rule)))]
+                   :when (seq rules)]
+               [k rules]))))
 
 (defn prepare
   "What a launch needs for request's :context (:provider, :cwd, :context), or
   nil when it has none. env is the parent environment. Reads the house rules and
   instruction files and the files they import, and for Claude the project's
   permission rules. For :hermetic, returns {:report :keep :text :env
-  :codex-home}, and for Claude :claude-md-excludes and :deny; :report is the
-  result's :context."
+  :codex-home}, and for Claude :claude-md-excludes and :permissions; :report is
+  the result's :context."
   [request env]
   (when-let [context (:context request)]
     (validate! context)
     (if (= :ambient (:mode context))
       {:report {:mode :ambient}}
       (let [provider (:provider request)
-            files (read-layers context (home-dir env))
+            files (read-layers context (home-dir env) (:cwd request))
             text (layer-text files)
             kept (set (:keep context))
             names (env-names env provider (:env-passthrough context))
             report (fn [kind] (mapv #(select-keys % [:path :bytes :imported-by]) (filter #(= kind (:kind %)) files)))]
-        (when (> (alength (.getBytes ^String text "UTF-8")) max-text-bytes)
-          (invalid! (str "House rules and instructions exceed " max-text-bytes " bytes") [:context]))
         (cond-> {:keep kept :text text :env names
+                 ;; rules/ holds the user's execpolicy rules, which restrict
+                 ;; commands and carry no instructions.
                  :codex-home {:source (codex-source-home env)
-                              :links (cond-> ["auth.json" "sessions"] (kept :user-settings) (conj "config.toml"))
+                              :links (cond-> ["auth.json" "sessions" "rules"] (kept :user-settings) (conj "config.toml"))
                               :agents-md text}
                  :report {:mode :hermetic
                           :house-rules (report :house-rules)
@@ -255,7 +300,7 @@
           (= :claude provider)
           (assoc :claude-md-excludes (claude-md-excludes (with-canonical (:cwd request))
                                                          (with-canonical (claude-config-dir env)))
-                 :deny (project-deny (:cwd request))))))))
+                 :permissions (project-permissions (:cwd request))))))))
 
 (defn claude-prompt
   "What a hermetic Claude turn appends to its system prompt, from a file: the
@@ -270,11 +315,11 @@
   \"user\" with :keep :user-settings), strict MCP config (not with
   :user-settings), dynamic prompt sections moved out of the system prompt
   (unless :keep has :cwd or :git-status), and --settings with auto-memory off,
-  claudeMdExcludes and the project's permissions.deny rules. With house rules
-  or instructions, claude-prompt goes to --append-system-prompt-file
-  prompt-file in place of :append-system-prompt. Settings must be a map so
-  turn hooks and these keys can share them."
-  [options {kept :keep :keys [claude-md-excludes deny] :as prepared} prompt-file]
+  claudeMdExcludes and the project's permissions.deny and permissions.ask
+  rules. With house rules or instructions, claude-prompt goes to
+  --append-system-prompt-file prompt-file in place of :append-system-prompt.
+  Settings must be a map so turn hooks and these keys can share them."
+  [options {kept :keep :keys [claude-md-excludes] project-rules :permissions :as prepared} prompt-file]
   (let [user? (contains? kept :user-settings)
         settings (:settings options)
         permissions (get settings "permissions")
@@ -300,12 +345,14 @@
                                             "autoMemoryEnabled" false
                                             "claudeMdExcludes" (into (vec (get settings "claudeMdExcludes"))
                                                                      claude-md-excludes))
-                               (seq deny)
+                               (seq project-rules)
                                (assoc "permissions"
-                                      (assoc (if (map? permissions) permissions {})
-                                             "deny" (vec (distinct (concat (let [d (get permissions "deny")]
-                                                                             (when (sequential? d) d))
-                                                                           deny)))))))
+                                      (reduce-kv (fn [p k rules]
+                                                   (assoc p k (vec (distinct (concat (let [r (get p k)]
+                                                                                       (when (sequential? r) r))
+                                                                                     rules)))))
+                                                 (if (map? permissions) permissions {})
+                                                 project-rules))))
       (not user?) (assoc :strict-mcp-config true)
       (not (or (kept :cwd) (kept :git-status) (some #(contains? options %)
                                                     [:system-prompt :system-prompt-file
@@ -316,12 +363,21 @@
 (defn codex-options
   "Codex exec provider options sealed for prepared: project AGENTS.md discovery
   off. The generated home (codex-home!) does the rest: it holds no config.toml
-  (unless :keep has :user-settings), rules or skills, so --ignore-user-config
-  and --ignore-rules are not given; the first would also skip the home
-  AGENTS.md, and the second the project's own execpolicy rules."
+  (unless :keep has :user-settings) or skills, and links the user's execpolicy
+  rules, so --ignore-user-config and --ignore-rules are not given; the first
+  would also skip the home AGENTS.md, and the second the user's and project's
+  execpolicy rules. A caller's :ignore-user-config is refused for the same
+  reason, and :worktree because Codex keeps managed worktrees in CODEX_HOME,
+  which is deleted after the turn."
   [options _prepared]
   (when (contains? options :profile)
     (conflict! [:context :profile] "A hermetic :context does not load Codex profiles"))
+  (when (:ignore-user-config options)
+    (conflict! [:context :ignore-user-config]
+               "Codex does not load the generated home's AGENTS.md with ignore-user-config, so the house rules and instructions would not reach the turn"))
+  (when (:worktree options)
+    (conflict! [:context :worktree]
+               "Codex keeps managed worktrees in CODEX_HOME, and a hermetic turn's generated home is deleted after the turn"))
   (update options :config-overrides (fnil conj []) codex-project-docs-off))
 
 (defn provider-options
@@ -376,8 +432,9 @@
 (defn codex-home!
   "Create a Codex home for spec (prepare's :codex-home) in the temp directory:
   links to the user's auth.json and sessions/ (created when missing, so
-  transcripts land where recall reads them), config.toml when linked, and an
-  AGENTS.md with the house rules and instructions. Returns its absolute path."
+  transcripts land where recall reads them), rules/ and config.toml when they
+  exist and are linked, and an AGENTS.md with the house rules and instructions.
+  Returns its absolute path."
   [{:keys [source links agents-md]}]
   (let [dir (Files/createTempDirectory "clajent-codex-home-" (make-array FileAttribute 0))]
     (try
@@ -397,7 +454,10 @@
   "When auth.json in home is no longer the link codex-home! made but a file (Codex
   replaced the link, as a token refresh written by rename would) that is newer
   than source's auth.json, copy it over source's auth.json atomically, so the
-  rotated token is not lost. Returns true when it copied."
+  rotated token is not lost. The copy keeps the home file's modification time,
+  so the next cleanup compares against when its token was written, not when it
+  was copied: of two turns' replaced files, the newer token wins in either
+  order. Returns true when it copied."
   [home source]
   (let [nofollow (into-array LinkOption [LinkOption/NOFOLLOW_LINKS])
         file (.toPath (io/file home "auth.json"))
@@ -409,19 +469,30 @@
        ;; The temporary file is private (0600) and beside the real target, so the
        ;; rename is atomic and keeps the permissions.
        (let [real (.toRealPath (.toPath target) (make-array LinkOption 0))
+             written (Files/getLastModifiedTime file nofollow)
              tmp (Files/createTempFile (.getParent real) ".auth.json." ".tmp" (make-array FileAttribute 0))]
          (try
-           (Files/write tmp (Files/readAllBytes file) (make-array OpenOption 0))
+           (with-open [channel (FileChannel/open tmp (into-array OpenOption [StandardOpenOption/WRITE]))]
+             (let [buffer (ByteBuffer/wrap (Files/readAllBytes file))]
+               (while (.hasRemaining buffer) (.write channel buffer)))
+             ;; On disk before the rename, so a crash cannot leave an empty auth.json.
+             (.force channel true))
+           (Files/setLastModifiedTime tmp written)
            (Files/move tmp real (into-array CopyOption [StandardCopyOption/ATOMIC_MOVE]))
            true
            (finally (Files/deleteIfExists tmp))))))))
 
 (defn release-codex-home!
-  "restore-auth! for home, then delete home without following links. A failed
-  restore throws and keeps home, which holds the only copy of the token.
-  Returns true when auth.json was copied back."
+  "restore-auth! for home, then delete home without following links. Returns
+  true when auth.json was copied back. A failed restore keeps home, which holds
+  the only copy of the token, and throws ex-info with :codex-home naming it."
   [home source]
-  (let [restored? (restore-auth! home source)]
+  (let [restored? (try (restore-auth! home source)
+                       (catch Throwable t
+                         (throw (ex-info (str "Codex replaced the linked auth.json and copying it back failed; "
+                                              home " keeps the replaced file")
+                                         {:kind :codex-auth-kept :codex-home home}
+                                         t))))]
     (delete-tree! (io/file home))
     restored?))
 

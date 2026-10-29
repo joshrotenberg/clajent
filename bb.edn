@@ -28,7 +28,7 @@
                      :task (apply (requiring-resolve 'clajent.control-live-test-runner/-main) *command-line-args*)}
   test:live:continuation {:doc "Opt-in Claude close/resume token recall: at most two paid turns."
                           :task (apply (requiring-resolve 'clajent.continuation-live-test-runner/-main) *command-line-args*)}
-  test:live:context {:doc "Opt-in hermetic :context proof: one fresh turn per provider with ambient markers."
+  test:live:context {:doc "Opt-in hermetic :context proof: an ambient control and a hermetic turn per provider, with ambient markers."
                      :task (apply (requiring-resolve 'clajent.context-live-test-runner/-main) *command-line-args*)}
   test:live:managed {:doc "Opt-in owned duplex/app-server smoke: at most three paid turns."
                      :task (apply (requiring-resolve 'clajent.managed-live-test-runner/-main) *command-line-args*)}

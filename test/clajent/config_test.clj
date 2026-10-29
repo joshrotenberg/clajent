@@ -665,7 +665,27 @@
             (spit sub-claude "@../README.md\n")
             (write! dir "README.md" "r")
             (is (= [agents nested b a sub-agents sub-claude] (config/project-instruction-files (str dir "/sub")))
-                "a file that imports a file not given is given")))))))
+                "a file that imports a file not given is given")
+            (testing "every directory from the root down to cwd, as Claude and Codex read them"
+              (let [mid-agents (write! dir "sub/mid/AGENTS.md" "m")
+                    deep-claude (write! dir "sub/mid/deep/CLAUDE.md" "d")]
+                (is (= [agents nested b a sub-agents sub-claude mid-agents deep-claude]
+                       (config/project-instruction-files (str dir "/sub/mid/deep"))))))))))))
+
+(deftest project-instruction-files-stay-in-the-repository
+  (with-directory
+    (fn [dir]
+      (let [repo (str dir "/repo")
+            outside (write! dir "home/.aws/credentials" "secret")
+            agents (write! repo "AGENTS.md" "a")
+            link! #(java.nio.file.Files/createSymbolicLink (.toPath (io/file repo %)) (.toPath (io/file outside))
+                                                           (make-array java.nio.file.attribute.FileAttribute 0))]
+        (clojure.java.shell/sh "git" "init" "-q" :dir repo)
+        (io/make-parents (io/file repo ".claude/rules/x.md"))
+        (link! "CLAUDE.md")
+        (link! ".claude/rules/x.md")
+        (is (= [agents] (config/project-instruction-files repo))
+            "links to files outside the repository, which a checked-out branch can add, are left out")))))
 
 (deftest isolation-by-mode
   (with-directory

@@ -37,8 +37,9 @@
       (data/validate! data/cleanup
                       (if (= ::timeout finished)
                         {:status :timeout :connection (connection-facts connection)}
-                        {:status (if (false? (:alive? finished)) :closed :incomplete)
-                         :connection (project-connection finished (:transport connection))})))
+                        (cond-> {:status (if (false? (:alive? finished)) :closed :incomplete)
+                                 :connection (project-connection finished (:transport connection))}
+                          (:codex-home finished) (assoc :codex-home (:codex-home finished))))))
     (catch Throwable _ {:status :failed :error {:kind :transport :reason :cleanup}})))
 (defn- wait-for-thread! [operation wait-ms transport]
   (let [result (deref (:result operation) wait-ms ::timeout)]
