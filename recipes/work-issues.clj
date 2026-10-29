@@ -1,0 +1,176 @@
+(ns cj.recipes.work-issues
+  "Work several GitHub issues concurrently, each in its own git worktree; print the results as EDN. Does not commit, push, open PRs or remove worktrees.
+
+  Run from a clean checkout of the repository. The recipe:
+
+  1. Reads each issue and its comments with gh.
+  2. Refuses to start when the checkout has uncommitted changes, an issue is
+     given twice, or any worktree path or branch already exists. Nothing is
+     created until every issue passes these checks.
+  3. Creates one worktree per issue under --dir (default
+     ../REPO.worktrees, next to the checkout), at DIR/BRANCH on a new branch
+     issue-NUMBER-title-slug from the current HEAD.
+  4. Runs the work-issue turn in each worktree, --concurrency at a time
+     (default 2), through clajent.task/map!. Each turn has the same isolation,
+     instructions, Stop gate and comments handling as work-issue (see cj doc
+     work-issue); :recipes work-issues {:user-settings true} in the user's
+     cj.edn loads the user's settings. A failed issue does not stop the others.
+  5. Returns, with :issues in input order:
+
+     {:base \"<sha>\" :dir \"/abs/repo.worktrees\" :concurrency 2
+      :issues [{:issue 17 :worktree \"/abs/...\" :branch \"issue-17-...\"
+                :status :completed :changes {...} :diff-stat [...]
+                :gate {...} :cost-usd 0.85 ...}   ; work-issue's result
+               {:issue 18 :worktree \"...\" :branch \"...\"
+                :status :failed :error {:class ... :message ...}}]
+      :cost-usd 1.70                  ; sum of the issues' :cost-usd
+      :overlap {\"docs/API.md\" [17 18]} ; paths changed by more than one issue
+      :cleanup [\"git worktree remove /abs/...\" \"git branch -D issue-17-...\"]}
+
+  :overlap lists the merges to watch. Review each worktree and run the checks
+  there before committing. :cleanup lists the commands that remove the
+  worktrees and branches; run them yourself when you are done (remove a
+  worktree before deleting its branch)."
+  {:cj/args [{:name :issue :type :int :positional true :required true :rest true :doc "Issue numbers"}
+             {:name :concurrency :type :int :default 2 :doc "Turns run at once"}
+             {:name :dir :type :string :doc "Directory for the worktrees (default ../REPO.worktrees)"}
+             {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
+             {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
+             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
+             {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
+             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}]
+   :cj/tier :default
+   :cj/examples ["cj run work-issues 17 18"
+                 "cj run work-issues 17 18 19 --concurrency 3 --provider codex"
+                 "cj run work-issues 17 18 --dir /tmp/worktrees"]}
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.skills :as skills]
+            [clajent.git :as git]
+            [clajent.run :as run]
+            [clajent.task :as task]
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
+
+(load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+(alias 'work-issue 'cj.recipes.work-issue)
+
+(defn default-dir
+  "REPO.worktrees next to the checkout's top level."
+  [top]
+  (let [f (io/file top)]
+    (.getPath (io/file (.getParentFile f) (str (.getName f) ".worktrees")))))
+
+(defn plan
+  "One {:issue :view :branch :worktree} per issue, or throw :invalid-input /
+  :already-exists before anything is created."
+  [cwd dir views]
+  (let [issues (map first views)
+        repeated (keys (filter #(< 1 (val %)) (frequencies issues)))]
+    (when (seq repeated)
+      (throw (ex-info "Issue given more than once" {:kind :invalid-input :issues (vec (sort repeated))})))
+    (let [items (mapv (fn [[issue view]]
+                        (let [branch (work-issue/default-branch issue view)]
+                          {:issue issue :view view :branch branch
+                           :worktree (.getPath (io/file dir branch))}))
+                      views)
+          taken (vec (concat (for [{:keys [worktree]} items :when (.exists (io/file worktree))] {:worktree worktree})
+                             (for [{:keys [branch]} items
+                                   :when (not (str/blank? (git/git cwd "branch" "--list" branch)))]
+                               {:branch branch})))]
+      (when (seq taken)
+        (throw (ex-info "Worktree path or branch already exists" {:kind :already-exists :existing taken})))
+      items)))
+
+(def max-concurrency "task/map!'s limit." 256)
+
+(defn- shell-quote [s] (str "'" (str/replace (str s) "'" "'\\''") "'"))
+
+(defn cleanup-commands
+  "Commands that remove items' worktrees, then their branches (a branch checked
+  out in a worktree cannot be deleted first). Paths are shell-quoted."
+  [items]
+  (vec (concat (map #(str "git worktree remove " (shell-quote (:worktree %))) items)
+               (map #(str "git branch -D " (shell-quote (:branch %))) items))))
+
+(defn add-worktrees!
+  "Create each item's worktree on its new branch from base. On a failure, throw
+  with the cleanup commands for the worktrees already created."
+  [cwd base items]
+  (let [created (atom [])]
+    (doseq [{:keys [branch worktree] :as item} items]
+      (try
+        (git/git cwd "worktree" "add" "-q" "-b" branch worktree base)
+        (swap! created conj item)
+        (catch Exception e
+          (throw (ex-info (str "Could not create the worktree for issue " (:issue item) ": " (ex-message e))
+                          {:kind :worktree-failed :issue (:issue item)
+                           :created (mapv :issue @created) :cleanup (cleanup-commands @created)}
+                          e)))))))
+
+(defn- changed-paths
+  "Paths a worktree changed relative to base: tracked changes and untracked files,
+  whatever the turn's status was. Empty when the worktree cannot be read."
+  [{:keys [worktree]}]
+  (try
+    (let [s (git/status worktree)]
+      (distinct (concat (map :path (:changes s)) (:untracked s))))
+    (catch Exception _ [])))
+
+(defn overlap
+  "Paths changed in more than one issue's worktree (tracked or untracked), mapped
+  to those issues."
+  [results]
+  (->> (for [{:keys [issue] :as r} results, path (or (:changed-paths r) (changed-paths r))] [path issue])
+       (reduce (fn [m [path issue]] (update m path (fnil conj []) issue)) {})
+       (filter #(< 1 (count (val %))))
+       (into (sorted-map))))
+
+(defn total-cost [results]
+  (reduce + 0 (keep :cost-usd results)))
+
+(defn- work-one [opts ctx {:keys [issue view branch worktree]}]
+  (let [where {:issue issue :worktree worktree :branch branch}]
+    (try
+      (merge where
+             (task/run! ctx {:key [:issue issue] :input where}
+                        (fn [_] (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))
+      (catch Throwable e
+        (let [error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
+                      (ex-data e) (assoc :data (ex-data e)))]
+          (assoc where :status :failed :error error))))))
+
+(defn run-all!
+  "Run every planned item in its worktree, concurrency at a time; results in
+  input order."
+  [items concurrency opts]
+  (let [record (run/run! {:name "work-issues" :input (mapv :issue items)}
+                         (fn [ctx] (task/map! ctx {:concurrency concurrency} (partial work-one opts) items)))]
+    (when-not (= :completed (:status record))
+      (throw (ex-info "work-issues run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
+    (:value record)))
+
+(defn -main [{:keys [repo provider model tier no-gate user-settings concurrency dir] issues :issue}]
+  (let [cwd (System/getProperty "user.dir")
+        fragment (config/tier tier {:provider provider :model model})]
+    (work-issue/check-provider! (:provider fragment))
+    (when-not (<= 1 concurrency max-concurrency)
+      (throw (ex-info (str "--concurrency must be from 1 to " max-concurrency)
+                      {:kind :invalid-input :argument :concurrency :concurrency concurrency})))
+    (work-issue/check-clean! cwd)
+    (let [top (str/trim (git/git cwd "rev-parse" "--show-toplevel"))
+          dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
+                                     (io/file (default-dir top))))
+          items (plan cwd dir (mapv (fn [n] [n (work-issue/issue-view n cwd repo)]) issues))
+          base (str/trim (git/git cwd "rev-parse" "HEAD"))]
+      (add-worktrees! cwd base items)
+      (let [results (try
+                      (run-all! items concurrency
+                                {:base base :fragment fragment :tier tier :no-gate no-gate
+                                 :user-settings (config/user-settings? "work-issues" user-settings)})
+                      (catch clojure.lang.ExceptionInfo e
+                        (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))]
+        {:base base :dir dir :concurrency concurrency
+         :issues results
+         :cost-usd (total-cost results)
+         :overlap (overlap results)
+         :cleanup (cleanup-commands items)}))))

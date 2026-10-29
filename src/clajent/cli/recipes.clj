@@ -18,12 +18,16 @@
 
 (defn check-spec!
   "Throw :invalid-recipe unless specs is a vector of argument maps with a keyword
-  :name and a known :type."
+  :name and a known :type, and :rest appears only on the last positional."
   [specs path]
   (when-not (and (vector? specs)
                  (every? #(and (map? %) (keyword? (:name %)) (types (:type % :string))) specs))
     (throw (ex-info ":cj/args must be a vector of maps with a keyword :name and :type in :string :int :keyword :boolean"
                     {:kind :invalid-recipe :path path})))
+  (let [positionals (filter :positional specs)]
+    (when (some :rest (butlast positionals))
+      (throw (ex-info ":rest is allowed only on the last positional argument"
+                      {:kind :invalid-recipe :path path}))))
   specs)
 
 (defn- flag [spec] (str "--" (name (:name spec))))
@@ -31,7 +35,9 @@
 (defn- label
   "How an argument is named in messages: NAME for positionals, --name otherwise."
   [spec]
-  (if (:positional spec) (str/upper-case (name (:name spec))) (flag spec)))
+  (if (:positional spec)
+    (cond-> (str/upper-case (name (:name spec))) (:rest spec) (str "..."))
+    (flag spec)))
 
 (defn- coerce [spec value]
   (case (:type spec :string)
@@ -51,14 +57,20 @@
 (defn parse-args
   "Parse argument strings against :cj/args specs into a keyword map. Positional
   arguments fill in spec order; any argument may also be given as --name VALUE or
-  --name=VALUE. :boolean arguments are flags. Defaults are applied after parsing.
-  Giving an argument twice is an error. Errors are :invalid-input naming the argument."
+  --name=VALUE. :boolean arguments are flags. A last positional with :rest true
+  collects every remaining positional (and each --name VALUE) into a vector.
+  Defaults are applied after parsing. Giving any other argument twice is an
+  error. Errors are :invalid-input naming the argument."
   [specs args]
   (let [by-flag (into {} (map (juxt flag identity)) specs)
         once (fn [opts spec]
-               (when (contains? opts (:name spec))
+               (when (and (not (:rest spec)) (contains? opts (:name spec)))
                  (invalid! (str (label spec) " given more than once") {:argument (:name spec)}))
-               opts)]
+               opts)
+        put (fn [opts spec value]
+              (if (:rest spec)
+                (update opts (:name spec) (fnil conj []) value)
+                (assoc opts (:name spec) value)))]
     (loop [[a & more] args positionals (filter :positional specs) opts {}]
       (cond
         (nil? a)
@@ -79,17 +91,17 @@
             (and (= :boolean (:type spec)) (nil? inline))
             (recur more positionals (assoc opts (:name spec) true))
             inline
-            (recur more positionals (assoc opts (:name spec) (coerce spec inline)))
+            (recur more positionals (put opts spec (coerce spec inline)))
             (nil? (first more))
             (invalid! (str f " needs a value") {:argument (:name spec)})
             :else
-            (recur (rest more) positionals (assoc opts (:name spec) (coerce spec (first more))))))
+            (recur (rest more) positionals (put opts spec (coerce spec (first more))))))
 
         :else
-        (let [[spec & rest-positionals] (drop-while #(contains? opts (:name %)) positionals)]
+        (let [[spec & rest-positionals] (drop-while #(and (not (:rest %)) (contains? opts (:name %))) positionals)]
           (when-not spec
             (invalid! (str "Unexpected argument " (pr-str a)) {:argument a}))
-          (recur more rest-positionals (assoc opts (:name spec) (coerce spec a))))))))
+          (recur more (if (:rest spec) positionals rest-positionals) (put opts spec (coerce spec a))))))))
 
 (defn- recipe-ns [entry]
   (let [form (skills/ns-form (io/file (:path entry)))]
