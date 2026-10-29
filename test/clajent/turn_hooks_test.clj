@@ -86,7 +86,7 @@
            (hooks/attach :codex {:sandbox "read-only"} [:deny-writes] {:log "/tmp/x"})))
     (is (= {:provider-options {:a 1} :hooks :off} (hooks/attach :claude {:a 1} [] {:log "/tmp/x"}))))
   (is (= :invalid-input (:kind (error-data #(hooks/attach :claude {} [:nope] {:log "/tmp/x"})))))
-  (is (= :invalid-input (:kind (error-data #(hooks/attach :claude {:settings "/a.json"} [:stop-gate] {:log "/tmp/x"}))))))
+  (is (= :skipped (:hooks (hooks/attach :claude {:settings "/a.json"} [:stop-gate] {:log "/tmp/x"})))))
 
 (deftest report-from-log-entries
   (let [entries [{:handler :stop-gate :event "Stop" :stop-hook-active false :decision {:block "fix tests"}}
@@ -208,3 +208,40 @@
                                  "hook --turn deny-writes")))
           (do (is (= :unsupported (:hooks result)))
               (is (= {:sandbox "read-only" :approval-policy "never"} options))))))))
+
+(deftest attach-keeps-existing-settings
+  (testing "existing hook groups for the same event are kept alongside the turn's"
+    (let [existing {"hooks" {"Stop" [{"hooks" [{"type" "command" "command" "mine"}]}]
+                             "PreToolUse" [{"matcher" "Bash" "hooks" [{"type" "command" "command" "theirs"}]}]}
+                    "env" {"KEEP" "1"}
+                    "model" "x"}
+          {:keys [provider-options hooks]} (hooks/attach :claude {:settings existing} [:stop-gate]
+                                                         {:cj "cj" :log "/tmp/l" :timeouts {:stop-gate 900}})
+          settings (:settings provider-options)]
+      (is (= :attached hooks))
+      (is (= ["mine" "'cj' hook --turn stop-gate --log '/tmp/l'"]
+             (mapv #(get-in % ["hooks" 0 "command"]) (get-in settings ["hooks" "Stop"]))))
+      (is (= 900 (get-in settings ["hooks" "Stop" 1 "hooks" 0 "timeout"])))
+      (is (= "theirs" (get-in settings ["hooks" "PreToolUse" 0 "hooks" 0 "command"])))
+      (is (= {"KEEP" "1" "CJ_TURN_HOOKS" "stop-gate"} (get settings "env")))
+      (is (= "x" (get settings "model")))))
+  (testing "settings given as a path or JSON text skip the turn hooks rather than fail"
+    (let [r (hooks/attach :claude {:settings "/path/settings.json"} [:deny-writes] {:log "/tmp/l"})]
+      (is (= :skipped (:hooks r)))
+      (is (= {:settings "/path/settings.json"} (:provider-options r)))
+      (is (string? (:reason r)))))
+  (testing "Codex reports :unsupported with or without handlers"
+    (is (= :unsupported (:hooks (hooks/attach :codex {} [] {:log "/tmp/l"}))))
+    (is (= :unsupported (:hooks (hooks/attach :codex {} [:stop-gate] {:log "/tmp/l"}))))))
+
+(deftest deny-writes-catches-numbered-and-combined-redirects
+  (doseq [c ["ls 2> out.txt" "cmd 1>file" "cmd &> log" "echo a > b" "cat x >> y"]]
+    (is (hook/writing-command? c) c))
+  (doseq [c ["cmd 2>&1" "cmd >/dev/null" "cmd 2>/dev/null" "git log --format=\"%h -> %s\"" "grep -n x f"]]
+    (is (not (hook/writing-command? c)) c)))
+
+(deftest run-cleans-up-its-log-when-attach-fails
+  (let [before (set (.list (io/file (System/getProperty "java.io.tmpdir"))))]
+    (is (= :invalid-input (:kind (error-data #(hooks/run! {:provider :claude :cwd "/" :prompt "x"} [:no-such-handler])))))
+    (is (empty? (filter #(str/starts-with? % "cj-turn-hooks")
+                        (remove before (.list (io/file (System/getProperty "java.io.tmpdir")))))))))

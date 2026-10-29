@@ -163,7 +163,10 @@
                                                  {:cwd cwd :prompt (prompt view)
                                                   :timeout-ms 3600000
                                                   :provider-options (turn-options provider (:provider-options fragment))})
-                                          handlers)]
+                                          handlers
+                                          {}
+                                          {:timeouts (when-let [t (:timeout-s (:stop (config/read-file (java.io.File. (str cwd "/.cj") config/file-name))))]
+                                                       {:stop-gate t})})]
       (when (= :completed (:status result))
         (git/git cwd "add" "--intent-to-add" "."))
       (cond-> {:issue issue :title (get view "title") :branch branch :base base

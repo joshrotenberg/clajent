@@ -48,34 +48,54 @@
 
 (defn claude-settings
   "Claude --settings for the turn handlers: one hook group per handler, and
-  CJ_TURN_HOOKS naming them so the plugin's cj hook skips the same built-ins."
-  [handlers cj log]
+  CJ_TURN_HOOKS naming them so the plugin's cj hook skips the same built-ins.
+  timeouts maps a handler to seconds, overriding turn-hooks' default.
+
+  CJ_TURN_HOOKS is in the session's env, so commands the turn runs inherit it,
+  including a nested claude or cj; a nested session without its own value skips
+  the plugin's Stop gate too."
+  ([handlers cj log] (claude-settings handlers cj log {}))
+  ([handlers cj log timeouts]
   {"hooks" (reduce (fn [acc handler]
-                     (let [{:keys [event matcher timeout]} (turn-hooks handler)]
+                     (let [{:keys [event matcher timeout]} (turn-hooks handler)
+                           timeout (get timeouts handler timeout)]
                        (update acc event (fnil conj [])
                                (cond-> {"hooks" [{"type" "command" "command" (hook-command cj handler log)
                                                   "timeout" timeout}]}
                                  matcher (assoc "matcher" matcher)))))
                    {} handlers)
-   "env" {hook/turn-env (str/join "," (map name handlers))}})
+   "env" {hook/turn-env (str/join "," (map name handlers))}}))
+
+(defn merge-settings
+  "Merge turn hook settings into existing Claude settings: hook groups are
+  appended per event, env is merged, and the caller's other keys are kept."
+  [existing settings]
+  (let [existing (or existing {})]
+    (-> existing
+        (assoc "hooks" (merge-with (fn [a b] (into (vec a) b))
+                                   (let [h (get existing "hooks")] (if (map? h) h {}))
+                                   (get settings "hooks")))
+        (assoc "env" (merge (get existing "env") (get settings "env"))))))
 
 (defn attach
   "Provider options with the turn handlers attached, and the hook status:
-  {:provider-options opts :hooks :attached|:unsupported|:off}. handlers are keys
-  of turn-hooks; log is the path the handlers append decisions to. Claude
-  settings already in opts are kept and merged."
-  [provider opts handlers {:keys [cj log]}]
+  {:provider-options opts :hooks :attached|:unsupported|:skipped|:off}, with
+  :reason for :skipped. handlers are keys of turn-hooks; log is the path the
+  handlers append decisions to; timeouts maps a handler to seconds. Claude
+  settings already in opts are kept, and their hook groups kept alongside."
+  [provider opts handlers {:keys [cj log timeouts]}]
   (when-let [unknown (seq (remove turn-hooks handlers))]
     (throw (ex-info "Unknown turn hook handlers" {:kind :invalid-input :handlers (vec unknown)})))
   (cond
-    (empty? handlers) {:provider-options opts :hooks :off}
     (not= :claude provider) {:provider-options opts :hooks :unsupported}
+    (empty? handlers) {:provider-options opts :hooks :off}
     (and (contains? opts :settings) (not (map? (:settings opts))))
-    (throw (ex-info "Turn hooks need :settings as a map" {:kind :invalid-input :path [:provider-options :settings]}))
+    {:provider-options opts :hooks :skipped
+     :reason "provider :settings is a file path or JSON text; turn hooks need settings as a map"}
     :else
-    (let [settings (claude-settings handlers (or cj (cj-command)) log)]
+    (let [settings (claude-settings handlers (or cj (cj-command)) log timeouts)]
       {:provider-options (-> opts
-                             (update :settings #(merge-with merge % settings))
+                             (update :settings merge-settings settings)
                              (assoc :include-hook-events true))
        :hooks :attached})))
 
@@ -134,18 +154,21 @@
   options. Returns [result report]: report has :hooks (:attached, :unsupported or
   :off), :gate and :denied for the attached handlers, and :hook-events, the hook
   lifecycle records Claude reported (observed through :on-event, so best effort)."
-  ([request handlers] (run! request handlers {}))
-  ([request handlers execution-options]
-   (let [log (java.io.File/createTempFile "cj-turn-hooks" ".edn")
-         {:keys [provider-options hooks]} (attach (:provider request) (:provider-options request) handlers
-                                                  {:log (.getPath log)})
-         events (atom [])
-         on-event (fn [event]
-                    (when-let [e (hook-event (:native event))] (swap! events conj e))
-                    (when-let [f (:on-event execution-options)] (f event)))]
+  ([request handlers] (run! request handlers {} {}))
+  ([request handlers execution-options] (run! request handlers execution-options {}))
+  ([request handlers execution-options attach-options]
+   (let [log (java.io.File/createTempFile "cj-turn-hooks" ".edn")]
      (try
-       (let [result (agent/run! (cond-> request provider-options (assoc :provider-options provider-options))
+       (let [{:keys [provider-options hooks reason]}
+             (attach (:provider request) (:provider-options request) handlers
+                     (assoc attach-options :log (.getPath log)))
+             events (atom [])
+             on-event (fn [event]
+                        (when-let [e (hook-event (:native event))] (swap! events conj e))
+                        (when-let [f (:on-event execution-options)] (f event)))
+             result (agent/run! (cond-> request provider-options (assoc :provider-options provider-options))
                                 (cond-> execution-options (= :attached hooks) (assoc :on-event on-event)))]
          [result (merge {:hooks hooks}
+                        (when reason {:hooks-reason reason})
                         (when (= :attached hooks) (report handlers (read-log log) @events)))])
        (finally (.delete log))))))

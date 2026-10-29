@@ -175,7 +175,7 @@
    (str "(?:^|[;&|(]|\\s)(?:rm|rmdir|mv|cp|mkdir|touch|tee|chmod|chown|ln|truncate|dd|patch|install)(?:\\s|$)"
         "|\\b(?:sed|perl)\\s+(?:-[a-zA-Z]*i|--in-place)"
         "|\\bgit\\s+(?:add|commit|push|checkout|switch|reset|restore|apply|am|merge|rebase|cherry-pick|revert|stash|clean|rm|mv|tag|init|clone)\\b"
-        "|(?:^|[^0-9&>-])>>?(?!\\s*(?:&|/dev/null))")))
+        "|(?:^|[^>-])(?:\\d+|&)?>>?(?!\\s*(?:&|/dev/null))")))
 
 (defn writing-command?
   "True when a shell command looks like it writes files or changes the repository."

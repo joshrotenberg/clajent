@@ -119,8 +119,15 @@ request's `--settings`, turns on `:include-hook-events`, and reports what fired.
 `work-issue` attaches the project's `:stop` gate (`--no-gate` turns it off) and
 reports `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that
-write. While a turn owns the Stop gate, `CJ_TURN_HOOKS` tells the plugin's hook
-to skip it. Codex turns run without these hooks and report `:hooks :unsupported`
+write (a second guard, not a sandbox). A turn's Stop hook uses the project's
+`:stop :timeout-s` when set, else 600 seconds. Existing Claude `:settings` are
+kept and their hook groups run alongside; settings given as a file path or JSON
+text skip the turn hooks with `:hooks :skipped`. While a turn owns the Stop gate,
+`CJ_TURN_HOOKS` tells the plugin's hook to skip it; commands the turn runs
+inherit that variable, so a nested session started from the turn skips the
+plugin's gate as well. Codex turns run without these hooks and report
+`:hooks :unsupported`: per-run hooks through `-c` and their trust are
+unconfirmed, and Codex's headless trust bypass would run every untrusted hook
 (see [CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md#per-run-hooks)).
 
 ## The library
