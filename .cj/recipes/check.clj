@@ -20,7 +20,8 @@
      :steps {:bb-test {:ok? true ...} :jvm-test {:ok? false :out \"...tail...\"} ...}
      :failed [:jvm-test]}
 
-  Test steps keep the tail of their output. Skipped steps are listed in
+  Test steps keep the tail of their output, and :failures lists the
+  \"FAIL in (...)\" and \"ERROR in (...)\" lines of a failing suite. Skipped steps are listed in
   :skipped."
   {:cj/args [{:name :skip-jvm :type :boolean :doc "Skip the JVM Clojure suite"}]
    :cj/examples ["cj run check" "cj run check --skip-jvm"]}
