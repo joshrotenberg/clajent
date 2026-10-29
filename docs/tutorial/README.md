@@ -15,11 +15,17 @@ bb repl                # and paste forms
 
 The JVM works too (`clojure -M:repl`), except where a chapter says otherwise.
 
-Most chapters run offline. Agent turns use the provider double the test suite
-uses (`test/fixtures/provider.py`), which prints invented events shaped like the
-real CLIs' output and costs nothing. Blocks that start with `:spends-usage`
-start a real `claude` or `codex` turn instead; skip them if you only want to
-read along.
+Most chapters run offline. Agent turns use the provider doubles the test suite
+uses, which print invented events shaped like the real CLIs' output and cost
+nothing: `test/fixtures/provider.py` for one-shot turns, and
+`test/fixtures/claude_duplex.py` and `test/fixtures/app_server.py` for sessions.
+A block that starts with a keyword is different and says how:
+
+- `:spends-usage` starts a real `claude` or `codex` turn.
+- `:reads-local-archives` reads your own Claude and Codex session archives. It
+  sends nothing anywhere, but its output depends on your machine.
+
+Skip those if you only want to read along.
 
 | Chapter | Covers |
 |---|---|
