@@ -117,9 +117,54 @@ Agents: start with `cj skills cj`.")
             '[clajent.run :as run] '[clajent.task :as task] '[clajent.work :as work]
             '[clajent.proc :as proc] '[clojure.string :as str] '[clojure.java.io :as io]))
 
+(defn- arity-fits? [arglists n]
+  (some (fn [arglist]
+          (let [[fixed variadic] (split-with #(not= '& %) arglist)]
+            (if (seq variadic) (>= n (count fixed)) (= n (count fixed)))))
+        arglists))
+
+(defn- calls
+  "The lists in form in evaluation order, innermost first and left to right,
+  skipping quoted forms."
+  [form]
+  (cond
+    (and (seq? form) (= 'quote (first form))) nil
+    (coll? form) (concat (mapcat calls form) (when (seq? form) [form]))))
+
+(defn- misfit-call
+  "The first call in form, in evaluation order, to a function var with
+  :arglists that takes no n-argument arity, as {:var :arglists}, or nil."
+  [form n]
+  (some (fn [x]
+          (when (and (symbol? (first x)) (= n (count (rest x))))
+            (let [v (try (resolve (first x)) (catch Exception _ nil))
+                  arglists (and (var? v) (not (:macro (meta v))) (:arglists (meta v)))]
+              (when (and arglists (not (arity-fits? arglists n)))
+                {:var (symbol v) :arglists arglists}))))
+        (calls form)))
+
+(defn- eval-form
+  "eval form, rewriting an arity error to name the called var. SCI reports
+  only an anonymous sci.impl.fns function."
+  [form]
+  (try
+    (eval form)
+    (catch clojure.lang.ArityException e
+      (let [n (some->> (ex-message e) (re-find #"^Wrong number of args \((\d+)\)") second parse-long)
+            call (when n (misfit-call form n))]
+        (if call
+          (throw (ex-info (str (:var call) " takes " (str/join " or " (map pr-str (:arglists call)))
+                               ", got " n " argument" (when (not= 1 n) "s"))
+                          {:kind :invalid-input :hint (str "cj doc " (:var call))
+                           :cause-message (ex-message e)}
+                          e))
+          (throw e))))))
+
 (defn eval-forms
   "Evaluate every form in text in a fresh user namespace with clajent aliases
-  and `cwd` bound to the absolute directory dir; return the last value."
+  and `cwd` bound to the absolute directory dir; return the last value. An
+  anonymous arity error from a call in the form is rethrown naming the var and
+  its arglists."
   [dir text]
   (binding [*ns* (create-ns 'cj.user)]
     (refer-clojure)
@@ -128,7 +173,7 @@ Agents: start with `cj skills cj`.")
     (let [r (java.io.PushbackReader. (java.io.StringReader. text))]
       (loop [value nil]
         (let [form (read {:eof ::eof} r)]
-          (if (= ::eof form) value (recur (eval form))))))))
+          (if (= ::eof form) value (recur (eval-form form))))))))
 
 (defn- listing [entries]
   (mapv #(select-keys % [:name :description :layer]) entries))
