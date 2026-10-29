@@ -58,14 +58,48 @@
     (is (= "diagnostic" (get-in result [:native :stderr])))))
 
 (deftest codex-failure-and-native-error-cannot-complete
-  (doseq [events [[codex-init codex-narration {"type" "turn.failed" "error" {"message" "Native failure"}}]
-                  [codex-init {"type" "error" "message" "Native failure"} codex-success]]]
-    (let [result (project :codex events {:last-message "Partial final"})]
+  (doseq [[events last-message] [[[codex-init codex-narration {"type" "turn.failed" "error" {"message" "Native failure"}}]
+                                  "Partial final"]
+                                 [[codex-init {"type" "error" "message" "Native failure"}
+                                   {"type" "turn.failed" "error" {"message" "Native failure"}}]
+                                  "Partial final"]
+                                 [[codex-init codex-narration {"type" "error" "message" "Native failure"} codex-success]
+                                  ""]]]
+    (let [result (project :codex events {:last-message last-message})]
       (is (= :failed (:status result)))
       (is (= :provider (get-in result [:error :kind])))
       (is (= "Native failure" (get-in result [:error :message])))
       (is (= "codex-session" (get-in result [:session :id])))
-      (is (= "Partial final" (:text result))))))
+      (is (= (if (seq last-message) last-message "Checking now") (:text result))))))
+
+(deftest codex-completed-turn-outranks-earlier-error-events
+  ;; Shape of a live Codex CLI 0.165.0 capture where the first response stream
+  ;; was dropped and the retry succeeded.
+  (let [retries [{"type" "error" "message" "Reconnecting... 1/5 (stream disconnected before completion)"}
+                 {"type" "error" "message" "Reconnecting... 2/5 (stream disconnected before completion)"}]
+        result (project :codex (concat [codex-init {"type" "turn.started"}] retries [codex-narration codex-success])
+                        {:last-message "ok"})]
+    (is (= :completed (:status result)))
+    (is (nil? (:error result)))
+    (is (= "ok" (:text result)))
+    (is (= retries (get-in result [:native :error-events])))
+    (is (= (last retries) (get-in result [:native :error-event])))))
+
+(deftest codex-error-after-the-completed-turn-still-fails
+  (let [late {"type" "error" "message" "failed while shutting down"}
+        result (project :codex [codex-init codex-narration codex-success late] {:last-message "ok"})]
+    (is (= :failed (:status result)))
+    (is (= "failed while shutting down" (get-in result [:error :message])))))
+
+(deftest codex-error-events-are-bounded
+  (let [retries (for [i (range 20)]
+                  {"type" "error" "message" (str "Reconnecting... " i "/20 " (apply str (repeat 10000 "x")))})
+        result (project :codex (concat [codex-init] retries [codex-narration codex-success]) {:last-message "ok"})
+        kept (get-in result [:native :error-events])]
+    (is (= :completed (:status result)))
+    (is (= 16 (count kept)) "the last 16 are kept")
+    (is (clojure.string/starts-with? (get (first kept) "message") "Reconnecting... 4/20"))
+    (is (every? #(< (count (get % "message")) 10000) kept) "strings are bounded")))
 
 (deftest claude-cap-subtypes-have-their-own-kinds
   (doseq [[subtype kind] [["error_max_turns" :max-turns]
@@ -91,7 +125,7 @@
                           ["{\"error\":{\"code\":7}}" :provider]]
           events [[codex-init {"type" "turn.failed" "error" {"message" message}}]
                   [codex-init {"type" "error" "message" message} codex-success]]]
-    (let [result (project :codex events {:last-message "Partial final"})]
+    (let [result (project :codex events {:last-message nil})]
       (is (= :failed (:status result)))
       (is (= kind (get-in result [:error :kind])) message)
       (is (= message (get-in result [:error :message]))))))
@@ -317,7 +351,8 @@
           [[[codex-success] 9 :provider "Provider exited unsuccessfully"]
            [[{"type" "turn.failed" "error" {"message" "Native failure"}}]
             0 :provider "Native failure"]
-           [[{"type" "error" "message" "Standalone native failure"} codex-success]
+           [[{"type" "error" "message" "Standalone native failure"}
+             {"type" "turn.failed" "error" {"message" "Standalone native failure"}}]
             0 :provider "Standalone native failure"]
            [[codex-success] nil :transport "Provider exit status is unavailable"]]]
     (let [result (project :codex (into [(assoc codex-init "thread_id" codex-other-id)] events)
