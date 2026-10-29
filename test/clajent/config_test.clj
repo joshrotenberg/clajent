@@ -187,49 +187,57 @@
                  (edn/read-string (:text (config/init! {:file (io/file dir "other.edn") :path "" :dry-run? true
                                                         :claude-md (io/file dir "none/CLAUDE.md")}))))))))))
 
-(deftest init-offers-house-rules
+(deftest init-names-house-rules
   (with-directory
     (fn [dir]
-      (let [claude-md (write! dir "claude/CLAUDE.md" "# Mine\nBe brief.\n")
+      (let [text "# Mine\n@RTK.md\n"
+            claude-md (write! dir "claude/CLAUDE.md" text)
             file (io/file dir "config/cj/cj.edn")
             house (.getAbsolutePath (io/file dir "config/cj/house-rules.md"))
             opts {:file file :path "" :claude-md claude-md
-                  :codex-config (io/file dir "none/config.toml") :claude-settings (io/file dir "none/settings.json")}]
-        (testing "dry run names the copy it would make and writes nothing"
+                  :codex-config (io/file dir "none/config.toml") :claude-settings (io/file dir "none/settings.json")}
+            written #(get-in (edn/read-string (slurp file)) [:context :house-rules])]
+        (testing "dry run names CLAUDE.md and writes nothing"
           (let [r (config/init! (assoc opts :dry-run? true))]
-            (is (= {:path house :written? false :from (str claude-md)} (:house-rules r)))
-            (is (= {:mode :hermetic :house-rules [house] :project-instructions true}
+            (is (= {:path claude-md} (:house-rules r)))
+            (is (= {:mode :hermetic :house-rules [claude-md] :project-instructions true}
                    (:context (edn/read-string (:text r)))))
-            (is (not (.exists (io/file house))))))
-        (testing "--no-house-rules leaves :context commented out"
-          (let [r (config/init! (assoc opts :dry-run? true :no-house-rules? true))]
-            (is (nil? (:house-rules r)))
-            (is (nil? (:context (edn/read-string (:text r)))))
-            (is (str/includes? (:text r) ";; :context {:mode :hermetic"))))
-        (testing "copies CLAUDE.md to house-rules.md beside the config"
+            (is (not (.exists file)))))
+        (testing "CLAUDE.md is named itself; nothing is copied, so its imports resolve beside it"
           (let [r (config/init! opts)]
-            (is (true? (get-in r [:house-rules :written?])))
-            (is (= "# Mine\nBe brief.\n" (slurp house)))
-            (is (= [house] (get-in (edn/read-string (slurp file)) [:context :house-rules])))))
-        (testing "an existing house-rules.md is named, never overwritten"
+            (is (= {:path claude-md} (:house-rules r)))
+            (is (= [claude-md] (written)))
+            (is (not (.exists (io/file house))))
+            (is (= [] (:notes r)))
+            (is (= text (slurp claude-md)))))
+        (testing "an existing house-rules.md is named instead, never overwritten"
           (.delete file)
           (spit house "kept")
           (let [r (config/init! opts)]
-            (is (= {:path house :written? false} (:house-rules r)))
+            (is (= {:path house} (:house-rules r)))
+            (is (= [house] (written)))
             (is (= "kept" (slurp house)))))
-        (testing "an import that names a file beside CLAUDE.md but not beside house-rules.md is a note"
-          (let [rtk (write! dir "claude/RTK.md" "rtk")
-                _ (write! dir "config/cj/LOCAL.md" "local")
-                _ (spit claude-md "@RTK.md\n@LOCAL.md\n@missing.md\n`@RTK.md`\n")
-                named (str/replace rtk (System/getProperty "user.home") "~")
-                r (config/init! (assoc opts :file (io/file dir "config/cj/other.edn") :dry-run? true
-                                       :claude-md claude-md))]
-            (is (= [] (:notes r)) "nothing is copied while house-rules.md exists")
-            (.delete (io/file house))
-            (is (= [(str "house-rules.md imports @RTK.md, which is " named " beside "
-                         (str/replace claude-md (System/getProperty "user.home") "~")
-                         " but nothing beside house-rules.md; write it as @" named " or copy the file there")]
-                   (:notes (config/init! (assoc opts :file (io/file dir "config/cj/other.edn") :dry-run? true)))))))))))
+        (testing "--no-house-rules names nothing and leaves :context commented out"
+          (.delete file)
+          (let [r (config/init! (assoc opts :no-house-rules? true))]
+            (is (nil? (:house-rules r)))
+            (is (nil? (written)))
+            (is (str/includes? (:text r) ";; :context {:mode :hermetic"))))
+        (testing "without CLAUDE.md or house-rules.md, nothing is named"
+          (.delete file)
+          (.delete (io/file house))
+          (let [r (config/init! (assoc opts :dry-run? true :claude-md (io/file dir "none/CLAUDE.md")))]
+            (is (nil? (:house-rules r)))
+            (is (nil? (:context (edn/read-string (:text r)))))))
+        (testing "the default CLAUDE.md, under the home directory, is named with ~"
+          (let [home (System/getProperty "user.home")]
+            (try
+              (System/setProperty "user.home" (str dir "/home"))
+              (write! dir "home/.claude/CLAUDE.md" text)
+              (is (= ["~/.claude/CLAUDE.md"]
+                     (get-in (edn/read-string (:text (config/init! (assoc (dissoc opts :claude-md) :dry-run? true))))
+                             [:context :house-rules])))
+              (finally (System/setProperty "user.home" home)))))))))
 
 (deftest reads-codex-config-top-level
   (with-directory

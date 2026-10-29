@@ -639,8 +639,8 @@
     (if (str/starts-with? path (str home "/")) (str "~" (subs path (count home))) path)))
 
 (defn- context-text
-  "The :context entry of a new user config: hermetic with house-rules (a path)
-  when given, else a commented example."
+  "The :context entry of a new user config: hermetic with house-rules (an
+  absolute path, written home-relative) when given, else a commented example."
   [house-rules]
   (str " ;; Recipe turns are hermetic: no ambient instructions, memory, settings or\n"
        " ;; environment. :house-rules are given to every turn; :mode :ambient turns it off.\n"
@@ -674,31 +674,16 @@
 (defn claude-md-file "~/.claude/CLAUDE.md." []
   (io/file (System/getProperty "user.home") ".claude" "CLAUDE.md"))
 
-(defn- import-notes
-  "Notes for the @path imports in source (a CLAUDE.md copied to house) that name
-  a file from source's directory but none from house's, where a hermetic turn
-  resolves them."
-  [^java.io.File source ^java.io.File house]
-  (let [home (System/getProperty "user.home")]
-    (vec (for [p (distinct (hermetic/import-paths (slurp source)))
-               :let [from (hermetic/import-file (.getParentFile (.getAbsoluteFile source)) p home)
-                     named (home-relative (str (.normalize (.toPath (.getAbsoluteFile ^java.io.File from)))))]
-               :when (and (.isFile ^java.io.File from)
-                          (not (.isFile ^java.io.File (hermetic/import-file (.getParentFile house) p home))))]
-           (str (.getName house) " imports @" p ", which is " named " beside " (home-relative (str source))
-                " but nothing beside " (.getName house) "; write it as @" named " or copy the file there")))))
-
 (defn init!
   "Write the user cj.edn when it does not exist, with a :default tier for the first
   provider on path seeded from that provider's own config, and a commented tier for
   each other provider on path. Provider configs are only read.
 
-  It also offers house rules for hermetic recipe turns (see turn-context): when
-  house-rules.md beside the config does not exist and the user's CLAUDE.md
-  does, it is copied there, and the config's :context names it. An existing
-  house-rules.md is named and left as it is. :no-house-rules? skips both. An
-  @path import in the copy that names a file beside CLAUDE.md but not beside
-  house-rules.md is listed under :notes.
+  It also names house rules for hermetic recipe turns (see turn-context) under
+  :context: house-rules.md beside the config when that exists, else the user's
+  CLAUDE.md when that exists, home-relative. Nothing is copied, so later edits
+  to the file reach every turn and its @path imports resolve beside it.
+  :no-house-rules? names neither.
 
   Options: :file (default the user file), :path (PATH string), :codex-config,
   :claude-settings and :claude-md (default codex-config-file,
@@ -710,23 +695,21 @@
         readers {:codex #(codex-values (or codex-config (codex-config-file)))
                  :claude #(claude-values (or claude-settings (claude-settings-file)))}
         found (into {} (for [p detected] [p ((readers p))]))
-        house-file (.getAbsoluteFile (io/file (.getParentFile (.getAbsoluteFile file)) "house-rules.md"))
+        house-file (io/file (.getParentFile (.getAbsoluteFile file)) "house-rules.md")
         source (io/file (or claude-md (claude-md-file)))
-        copy? (and (not no-house-rules?) (not (.exists house-file)) (.isFile source))
-        house? (and (not no-house-rules?) (or copy? (.isFile house-file)))
-        text (init-text detected found (when house? (str house-file)))]
+        house-rules (when-not no-house-rules?
+                      (some #(when (.isFile ^java.io.File %) (.getAbsolutePath ^java.io.File %)) [house-file source]))
+        text (init-text detected found house-rules)]
     (when (.exists file)
       (throw (ex-info (str file " exists; edit it instead") {:kind :config-exists :path (str file)})))
     (when-not dry-run?
       (io/make-parents file)
-      (spit file text)
-      (when copy? (spit house-file (slurp source))))
+      (spit file text))
     (cond-> {:path (str file) :detected detected :written? (not dry-run?) :dry-run? (boolean dry-run?)
              :found (update-vals found #(select-keys % [:path :values]))
-             :notes (into (vec (mapcat :notes (vals found))) (when copy? (import-notes source house-file)))
+             :notes (vec (mapcat :notes (vals found)))
              :text text}
-      house? (assoc :house-rules (cond-> {:path (str house-file) :written? (and copy? (not dry-run?))}
-                                   copy? (assoc :from (str source)))))))
+      house-rules (assoc :house-rules {:path house-rules}))))
 
 (defn codex-model-notes
   "Notes for tiers that resolve to Codex with no :model while the Codex config sets

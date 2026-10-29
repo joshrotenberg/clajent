@@ -245,7 +245,7 @@ it can come from a checked-out branch:
 
 ```clojure
 {:context {:mode :hermetic                       ; or :ambient
-           :house-rules ["~/.config/cj/house-rules.md"]
+           :house-rules ["~/.claude/CLAUDE.md"]
            :project-instructions true            ; the default
            :env-passthrough ["HTTPS_PROXY"]
            :keep #{:cwd}}}
@@ -266,10 +266,10 @@ the same config and source root. `--ambient` on a recipe run, or `:mode
 :ambient`, runs the turn as recipe turns ran before `:context`: Claude with
 `--setting-sources project,local` and the checkout's `AGENTS.md` appended,
 Codex with `--ignore-user-config`. `--user-settings` adds `:keep
-:user-settings` to a hermetic turn. `cj config init` copies `~/.claude/CLAUDE.md`
-to `house-rules.md` beside the config it writes when that file does not exist,
-and names it under `:context` (`--no-house-rules` skips this). An `@` import in
-the copy that names a file beside `~/.claude/CLAUDE.md` but none beside
-`house-rules.md` is listed under `:notes`, with the absolute form to write
-instead. `cj doctor` lists a `:context` it cannot use, such as a house rules
-file that does not exist, under `:config :problems`.
+:user-settings` to a hermetic turn. `cj config init` names house rules under
+`:context`: `house-rules.md` beside the config it writes when that file exists,
+else `~/.claude/CLAUDE.md` when it exists (`--no-house-rules` names neither).
+It copies nothing, so later edits to the file reach every hermetic turn, and
+its `@` imports resolve beside it as they do for Claude. `cj doctor` lists a
+`:context` it cannot use, such as a house rules file that does not exist, under
+`:config :problems`.
