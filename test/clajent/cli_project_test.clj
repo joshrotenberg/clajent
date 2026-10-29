@@ -21,7 +21,56 @@
       (is (every? #(str/starts-with? (:task %) "test:live") groups)))
     (is (= {:skip-jvm true}
            (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file root ".cj" "recipes" "check.clj"))))
-                               ["--skip-jvm"])))))
+                               ["--skip-jvm"])))
+    (is (= {:require-pod true}
+           (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file root ".cj" "recipes" "check.clj"))))
+                               ["--require-pod"])))))
+
+(deftest check-recipe-finds-pod-sqlite
+  (let [root (skills/source-root)]
+    (src/add-to-classpath! [[:project (io/file root ".cj" "src")]])
+    (load-file (str root "/.cj/recipes/check.clj"))
+    (let [pod-sqlite (ns-resolve 'cj.project.check 'pod-sqlite)]
+      (with-directory
+        (fn [dir]
+          (let [bin (str dir "/bin")
+                on-path (write! dir "bin/pod-sqlite" "#!/bin/sh\n")
+                named (write! dir "other/my-pod" "#!/bin/sh\n")
+                plain (write! dir "other/not-executable" "")]
+            (doseq [f [on-path named]] (.setExecutable (io/file f) true))
+            (testing "CLAJENT_POD_SQLITE first, then pod-sqlite on PATH"
+              (is (= {:pod named} (pod-sqlite named bin false)))
+              (is (= {:pod named} (pod-sqlite (str " " named "\n") bin false)))
+              (is (= {:pod on-path} (pod-sqlite "pod-sqlite" bin false)))
+              (is (= {:pod on-path} (pod-sqlite nil bin false)))
+              (is (= {:pod on-path} (pod-sqlite " " bin true))))
+            (testing "no pod: skipped, or a failure with require?"
+              (is (false? (:fail? (pod-sqlite nil "" false))))
+              (is (true? (:fail? (pod-sqlite " " "" true))))
+              (is (str/includes? (:reason (pod-sqlite nil "" true)) "not on PATH")))
+            (testing "a CLAJENT_POD_SQLITE that names no executable fails without require?"
+              (doseq [env [plain "other/my-pod" (str dir "/missing")]]
+                (let [r (pod-sqlite env bin false)]
+                  (is (true? (:fail? r)) env)
+                  (is (str/includes? (:reason r) (pr-str env)) env))))))))
+    (let [steps (ns-resolve 'cj.project.check 'steps)
+          report (ns-resolve 'cj.project.check 'report)
+          run (fn [lookup step] (when-let [f (get (steps "/repo" lookup false) step)] (f)))]
+      (testing "the :recall-index-pod step is present only to fail, after the suites"
+        (is (nil? (run {:pod "/bin/pod-sqlite"} :recall-index-pod)))
+        (is (nil? (run {:fail? false :reason "none"} :recall-index-pod)))
+        (is (= {:ok? false :reason "none"} (run {:fail? true :reason "none"} :recall-index-pod)))
+        (is (= [:bb-test :jvm-test :recall-index-pod :links]
+               (take 4 (keys (steps "/repo" {:fail? true :reason "none"} false))))))
+      (testing "the report names the pod, skips the pod tests, or fails"
+        (is (= {:ok? true :root "/repo" :pod "/bin/pod-sqlite" :steps {:bb-test {:ok? true}} :failed []}
+               (report "/repo" {:pod "/bin/pod-sqlite"} {:bb-test {:ok? true}} false)))
+        (is (= {:ok? true :root "/repo" :pod nil :steps {:bb-test {:ok? true}} :failed []
+                :skipped [:jvm-test :recall-index-pod]}
+               (report "/repo" {:fail? false :reason "none"} {:bb-test {:ok? true}} true)))
+        (let [failing {:bb-test {:ok? true} :recall-index-pod (run {:fail? true :reason "none"} :recall-index-pod)}]
+          (is (= {:ok? false :root "/repo" :pod nil :steps failing :failed [:recall-index-pod]}
+                 (report "/repo" {:fail? true :reason "none"} failing false))))))))
 
 (deftest project-checks-against-a-fixture-repository
   (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])

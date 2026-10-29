@@ -37,9 +37,13 @@ over tracked Markdown, a search for retired names and
 `claude plugin validate plugin/cj --strict`, and returns an EDN report with
 `:ok?` and a result per step. `--skip-jvm` skips the JVM suite; the plugin
 validation is skipped when `claude` is not on PATH. Skipped steps are listed in
-`:skipped`. The `clajent.recall-index` tests need a pod-sqlite binary in
-`CLAJENT_POD_SQLITE`; without it they are skipped and `:skipped` lists
-`:recall-index-pod`.
+`:skipped`. The `clajent.recall-index` tests need a pod-sqlite binary: the
+check uses `CLAJENT_POD_SQLITE` when set, otherwise `pod-sqlite` on PATH, passes
+it to both suites and reports it under `:pod`. Without one the tests are skipped
+and `:skipped` lists `:recall-index-pod`; `cj run check --require-pod` fails
+instead, and is the form [AGENTS.md](../AGENTS.md) asks for before pushing. A
+`CLAJENT_POD_SQLITE` that is not an absolute path or a name on PATH of an
+executable fails the check with or without the flag.
 `cj run live` lists the opt-in live test groups and `cj run live --group NAME`
 runs one.
 
