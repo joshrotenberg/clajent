@@ -124,10 +124,11 @@
 
 (defn on-path
   "Absolute path of the first executable named command on PATH, symlinks not
-  resolved, or nil."
+  resolved, or nil. An empty PATH entry means the current directory, as in the
+  shell."
   [command]
   (some (fn [dir]
-          (let [f (io/file dir command)]
+          (let [f (io/file (if (str/blank? dir) "." dir) command)]
             (when (and (.isFile f) (.canExecute f)) (.getAbsolutePath f))))
         (str/split (or (System/getenv "PATH") "") (re-pattern java.io.File/pathSeparator))))
 
@@ -161,23 +162,33 @@
 
 (defn- replace-launcher!
   "Overwrite bbin's launcher at path with launcher-script when it runs this source
-  root; leave any other launcher alone. Returns a report, or nil without a path."
+  root; leave any other launcher alone. The new launcher is written to a sibling
+  file and moved into place, so no reader sees a partial launcher. Returns a
+  report, or nil without a path."
   [path root dry-run?]
   (when (and path root (.isFile (io/file path)))
-    (let [kind (launcher-kind path root)
-          report {:path (str path) :source-root (str root)}]
-      (if (not= :bbin kind)
-        (assoc report :kind kind :action :kept)
-        (let [report (assoc report :previous :bbin)]
-          (if dry-run?
-            (assoc report :action :would-replace)
-            (try
-              (spit (io/file path) (launcher-script root))
-              (.setExecutable (io/file path) true)
-              (assoc report :action :replaced
-                     :note "A later bbin install or upgrade restores bbin's launcher until cj init runs again; bbin ls may no longer list cj.")
-              (catch Exception e
-                (assoc report :action :failed :error (or (ex-message e) (str (class e))))))))))))
+    (let [report {:path (str path) :source-root (str root)}]
+      (try
+        (let [kind (launcher-kind path root)]
+          (cond
+            (not= :bbin kind) (assoc report :kind kind :action :kept)
+            dry-run? (assoc report :previous :bbin :action :would-replace)
+            :else
+            (let [target (.toPath (io/file path))
+                  tmp (java.nio.file.Files/createTempFile (.getParent target) ".cj-launcher" ".tmp"
+                                                          (make-array java.nio.file.attribute.FileAttribute 0))]
+              (try
+                (spit (.toFile tmp) (launcher-script root))
+                (java.nio.file.Files/setPosixFilePermissions
+                 tmp (java.nio.file.attribute.PosixFilePermissions/fromString "rwxr-xr-x"))
+                (java.nio.file.Files/move tmp target (into-array java.nio.file.CopyOption
+                                                                 [java.nio.file.StandardCopyOption/ATOMIC_MOVE
+                                                                  java.nio.file.StandardCopyOption/REPLACE_EXISTING]))
+                (finally (java.nio.file.Files/deleteIfExists tmp)))
+              (assoc report :previous :bbin :action :replaced
+                     :note "A later bbin install or upgrade restores bbin's launcher until cj init runs again; bbin ls may no longer list cj."))))
+        (catch Exception e
+          (assoc report :action :failed :error (or (ex-message e) (str (class e)))))))))
 
 (defn init!
   "Install or refresh the plugin. Options: :dir (managed directory), :hosts (set of
@@ -206,17 +217,17 @@
     (when (and (.exists dir) (seq (.list dir)) (not (.isFile (io/file dir marker))))
       (throw (ex-info "Install directory is not empty and not managed by cj" {:kind :unmanaged-dir :dir (str dir)})))
     (let [files (relative-files source)
-          report (cond-> {:dir (str dir) :source (str source) :files files :hosts (vec (sort hosts)) :dry-run? (boolean dry-run?)}
-                   launcher (assoc :launcher (replace-launcher! launcher root dry-run?)))]
+          report {:dir (str dir) :source (str source) :files files :hosts (vec (sort hosts)) :dry-run? (boolean dry-run?)}
+          with-launcher #(cond-> % launcher (assoc :launcher (replace-launcher! launcher root dry-run?)))]
       (if dry-run?
-        report
+        (with-launcher report)
         (let [hooks-before (file-bytes (hooks-file dir))
               _ (do (delete-tree! dir)
                     (copy-tree! source dir)
                     (set-stop-timeout! dir (or stop-timeout-s default-stop-timeout-s))
                     (spit (io/file dir marker) (pr-str {:managed-by "cj" :source (str source)})))
               hooks-changed? (not= hooks-before (file-bytes (hooks-file dir)))]
-          (assoc report
+          (assoc (with-launcher report)
                  :hooks-changed? hooks-changed?
                  :hooks (if hooks-changed?
                           "hooks.json changed; Codex asks you to approve the plugin's hooks again in /hooks."

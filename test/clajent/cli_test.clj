@@ -12,6 +12,7 @@
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
+            [clojure.java.shell :as sh]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -248,6 +249,48 @@
        "(def script-root " (pr-str root) ")\n"
        "(def tmp-edn (doto (fs/file (fs/temp-dir) (str (gensym \"bbin\")))))\n"))
 
+(defn- bbin-git-launcher [root]
+  (str "#!/usr/bin/env bb\n\n; :bbin/start\n;\n"
+       "; {:coords {:git/url \"https://github.com/joshrotenberg/clajent.git\", :git/sha \"d0ebda6\"},\n"
+       ";  :lib io.github.joshrotenberg/clajent}\n;\n; :bbin/end\n\n"
+       "(require '[babashka.process :as process]\n         '[babashka.fs :as fs]\n         '[clojure.string :as str])\n\n"
+       "(def script-root " (pr-str root) ")\n"
+       "(def script-lib 'io.github.joshrotenberg/clajent)\n"
+       "(def script-coords {:git/url \"https://github.com/joshrotenberg/clajent.git\", :git/sha \"d0ebda6\"})\n"
+       "(def script-main-opts [\"-m\" \"clajent.cli\"])\n"))
+
+(deftest classifies-bbin-launchers
+  (with-directory
+    (fn [dir]
+      (doseq [root [(str dir "/gitlibs/libs/clajent/d0ebda6")
+                    (str dir "/with space")
+                    (str dir "/it's")
+                    (str dir "/say \"cj\"")]
+              [label launcher] [["local" bbin-launcher] ["git" bbin-git-launcher]]]
+        (testing (str label " install from " root)
+          (.mkdirs (io/file root))
+          (write! dir "bin/cj" (launcher root))
+          (is (= :bbin (init/launcher-kind (str dir "/bin/cj") root)))
+          (is (= :bbin-other-root (init/launcher-kind (str dir "/bin/cj") (str dir "/elsewhere")))))
+        (testing (str "launcher-script passes " root "/bb.edn to bb as one argument")
+          (let [script (str/replace (init/launcher-script root) "exec bb" "printf '%s\\n'")
+                {:keys [out exit]} (sh/sh "bash" "-c" script "cj" "a b")]
+            (is (= 0 exit))
+            (is (= ["--config" (str root "/bb.edn") "-m" "clajent.cli" "a b"] (str/split-lines out))))
+          (write! dir "bin/cj" (init/launcher-script root))
+          (is (= :cj (init/launcher-kind (str dir "/bin/cj") root))))))))
+
+(deftest unreadable-launcher-is-reported
+  (with-directory
+    (fn [dir]
+      (let [launcher (io/file dir "bin/cj")]
+        (write! dir "bin/cj" "#!/bin/sh\n")
+        (.setReadable launcher false false)
+        (when-not (.canRead launcher)
+          (is (= :failed (:action (:launcher (init/init! {:dir (str dir "/data") :hosts #{} :dry-run? true
+                                                          :launcher (str launcher)}))))))
+        (.setReadable launcher true false)))))
+
 (deftest init-replaces-bbin-launcher
   (with-directory
     (fn [dir]
@@ -263,7 +306,8 @@
           (is (= :replaced (:action (:launcher (init/init! opts)))))
           (is (= (init/launcher-script root) (slurp launcher)))
           (is (str/includes? (slurp launcher) (str "exec bb --config '" root "/bb.edn' -m clajent.cli \"$@\"")))
-          (is (.canExecute (io/file launcher))))
+          (is (.canExecute (io/file launcher)))
+          (is (= ["cj"] (vec (.list (io/file dir "bin"))))))
         (testing "an already replaced launcher is kept"
           (is (= {:path launcher :source-root root :kind :cj :action :kept}
                  (:launcher (init/init! opts)))))
