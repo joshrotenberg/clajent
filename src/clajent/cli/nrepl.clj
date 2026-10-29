@@ -12,6 +12,7 @@
   (:require [clajent.cli.api :as api]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.java.shell :as shell]
             [clojure.pprint :as pprint]
@@ -113,23 +114,25 @@
 
 (defn exec-jvm!
   "cj nrepl --jvm: compute the classpath of the :nrepl alias with
-  `clojure -Spath` in the clajent installation, then replace this process with
-  the JVM, which runs in the same working directory."
+  `clojure -Srepro -Spath` in the clajent installation, so ~/.clojure/deps.edn
+  is not merged in, then replace this process with the JVM, which runs in the
+  same working directory."
   [{:keys [port]}]
   (let [root (or (skills/source-root)
                  (throw (ex-info "cj nrepl --jvm needs clajent's source directory; set CJ_HOME"
                                  {:kind :not-found})))
         deps (io/file root "deps.edn")
-        _ (when-not (.isFile deps)
-            (throw (ex-info (str "cj nrepl --jvm needs clajent's deps.edn, and " root " has none")
+        _ (when-not (and (.isFile deps)
+                         (-> (try (edn/read-string (slurp deps)) (catch Exception _ nil)) :aliases :nrepl))
+            (throw (ex-info (str "cj nrepl --jvm needs clajent's deps.edn with an :nrepl alias, and " root " has none")
                             {:kind :not-found :path (str deps) :hint "set CJ_HOME to a clajent checkout"})))
-        {:keys [exit out err]} (try (shell/sh "clojure" "-Spath" "-M:nrepl" :dir (str root))
+        {:keys [exit out err]} (try (shell/sh "clojure" "-Srepro" "-Spath" "-M:nrepl" :dir (str root))
                                     (catch java.io.IOException e
                                       (throw (ex-info "cj nrepl --jvm needs the clojure command on PATH"
                                                       {:kind :not-found :hint "https://clojure.org/guides/install_clojure"}
                                                       e))))]
     (when-not (zero? exit)
-      (throw (ex-info "clojure -Spath -M:nrepl failed" {:kind :failed :exit exit :err (str/trim err) :dir (str root)})))
+      (throw (ex-info "clojure -Srepro -Spath -M:nrepl failed" {:kind :failed :exit exit :err (str/trim err) :dir (str root)})))
     ((requiring-resolve 'babashka.process/exec) (jvm-command (absolute-classpath root out) port))))
 
 (defn -main

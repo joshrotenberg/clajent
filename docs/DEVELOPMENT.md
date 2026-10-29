@@ -96,7 +96,8 @@ namespace (`cj.recipes.work-issue`); `cj run` loads it first
 (`~/.config/cj/src`, `user.*` namespaces) and the project source root
 (`.cj/src`, `project.*` namespaces) to the classpath; `src/clajent/cli/src.clj`
 holds the roots and the `cj doctor` checks over them. `cj nrepl --jvm` runs
-`clojure -Spath -M:nrepl` in the clajent root and starts `clajent.cli.nrepl`'s
+`clojure -Srepro -Spath -M:nrepl` in the clajent root, so `~/.clojure/deps.edn`
+is not merged in, and starts `clajent.cli.nrepl`'s
 `-main` on that classpath in the caller's directory; `clojure -M:nrepl` in a
 checkout starts it there directly.
 

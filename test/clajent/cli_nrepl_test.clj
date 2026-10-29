@@ -246,9 +246,16 @@
 (deftest exec-jvm-reports-what-it-is-missing
   (with-directory
     (fn [dir]
-      (testing "a source root without deps.edn"
+      (testing "a source root without deps.edn, or whose deps.edn has no :nrepl alias"
         (with-redefs [skills/source-root (constantly (io/file dir))]
+          (is (= :not-found (:kind (second (failure #(nrepl/exec-jvm! {:port 0}))))))
+          (write! dir "deps.edn" "{:paths [\"src\"] :aliases {:test {}}}")
           (is (= :not-found (:kind (second (failure #(nrepl/exec-jvm! {:port 0}))))))))
+      (testing "the classpath comes from clojure -Srepro in the source root"
+        (let [calls (atom [])]
+          (with-redefs [shell/sh (fn [& args] (swap! calls conj args) {:exit 1 :out "" :err ""})]
+            (failure #(nrepl/exec-jvm! {:port 0}))
+            (is (= [["clojure" "-Srepro" "-Spath" "-M:nrepl" :dir (str (skills/source-root))]] @calls)))))
       (testing "no clojure command"
         (with-redefs [shell/sh (fn [& _] (throw (java.io.IOException. "clojure: not found")))]
           (let [[message data] (failure #(nrepl/exec-jvm! {:port 0}))]
