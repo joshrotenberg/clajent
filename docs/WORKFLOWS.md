@@ -147,7 +147,7 @@ nothing in `run` or `task` changes unless a workflow runs under `durable/run!`.
 ```
 
 `durable/run!` takes `:name`, `:id` and an absolute `:root`, plus optional
-`:input`, `:on-interrupt` and `:restart-limit`. It runs `f(ctx)` through
+`:input`, `:on-interrupt`, `:on-failure` and `:restart-limit`. It runs `f(ctx)` through
 `clajent.run` and appends EDN records to `ROOT/ID/journal.edn`; each attempt's
 `clajent.run` journal is kept under `ROOT/ID/runs/`. It returns the durable
 status with `:run`, the attempt's terminal run record.
@@ -159,8 +159,22 @@ key may appear only once per run (`:durable-duplicate-key`). Each step records
 rerun with the same `:id`, a completed step returns its stored value without
 running its body. Steps that never completed run again. The code between steps
 runs again on every rerun and must be safe to repeat: read state, make
-decisions, and put effects inside steps. A completed agent step is memoized even
-when its provider result is `:failed`; throw from the step to have it rerun.
+decisions, and put effects inside steps.
+
+An agent step whose provider result did not complete follows `:on-failure`
+from the step options or the run options:
+
+- `:keep` stores the failed result like a completed step.
+- `:retry` records `:step/failed` with the result's error and does not store
+  it, so the next rerun runs the step again.
+- A set of statuses and error kinds retries when it contains the result's
+  `:status` or its error `:kind`, and keeps the result otherwise.
+
+The default is `durable/default-on-failure`, `#{:timed-out :cancelled :capacity
+:timeout :protocol}`: temporary failures are retried, and `:invalid-schema`,
+`:max-turns`, `:max-budget` and `:provider` failures are kept. Either way the
+step returns the result to the body in the current attempt. A step that throws
+is never stored and always reruns.
 
 A step started by an attempt whose process died is interrupted. Its policy is
 `:on-interrupt` from the step options or the run options:
@@ -172,8 +186,14 @@ A step started by an attempt whose process died is interrupted. Its policy is
 - `:fail` throws `:durable-interrupted` every rerun until the policy changes.
 
 Agent steps record the native session ID (`:step/session`) as soon as the turn
-reports it. A step interrupted more than `:restart-limit` times (default 3,
-per step or per run) throws `:durable-restart-limit` without running.
+reports it. Interrupted restarts and retried failures share `:restart-limit`
+(default 3, per step or per run): a step whose count of both exceeds it throws
+`:durable-restart-limit` without running.
+
+`durable/forget!` takes `{:root :id}` and a step path and appends
+`:step/forgotten`, which clears that step's stored value and its restart counts
+so the next run runs it again. It returns nil for an unknown run or step and
+throws `:durable-running` while a live process owns the run.
 
 `durable/gate!` takes `:key`, `:message`, `:choices`, optional `:data` and
 `:wait-ms` (default 0). An answered gate returns its choice. Otherwise it

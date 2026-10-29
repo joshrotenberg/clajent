@@ -15,6 +15,9 @@
 
 (def ^:private policies #{:retry :resume-session :fail})
 (def default-restart-limit 3)
+(def default-on-failure
+  "Failed agent result statuses and error kinds a rerun retries by default."
+  #{:timed-out :cancelled :capacity :timeout :protocol})
 (def resume-note
   "Your previous turn in this session was interrupted before it finished. Check the current state of the work and complete the original task.")
 (def ^:private id-pattern #"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
@@ -46,6 +49,12 @@
 (defn- policy! [policy]
   (when-not (contains? policies policy)
     (t/invalid! "on-interrupt must be :retry, :resume-session or :fail" {:argument :on-interrupt})))
+
+(defn- on-failure! [policy]
+  (when-not (or (contains? #{:keep :retry} policy)
+                (and (set? policy) (every? keyword? policy)))
+    (t/invalid! "on-failure must be :keep, :retry or a set of statuses and error kinds"
+                {:argument :on-failure})))
 
 (defn- limit! [n] (t/integer! n 0 1000 :restart-limit))
 
@@ -122,13 +131,16 @@
       ;; A start that finds the previous start still open means that attempt died.
       :step/started (cond-> (-> step (update :starts inc)
                                 (assoc :open? true :status :running)
-                                (dissoc :session :error :value)
+                                (dissoc :session :error :value :result-status)
                                 ;; A resumed session stays current until the turn reports one.
                                 (cond-> (:resumed-session record) (assoc :session (:resumed-session record))))
                       (:open? step) (update :interrupted inc))
       :step/session (assoc step :session (:session record))
       :step/completed (assoc step :open? false :status :completed :value (:value record))
-      :step/failed (assoc step :open? false :status :failed :error (:error record))
+      ;; A failed result that was not stored counts against the restart limit.
+      :step/failed (cond-> (assoc step :open? false :status :failed :error (:error record))
+                     (:result-status record) (assoc :result-status (:result-status record))
+                     (:retry? record) (update :failures (fnil inc 0)))
       :step/suspended (assoc step :open? false :status :waiting)
       step)))
 
@@ -148,6 +160,8 @@
                               (assoc (select-keys record [:path :message :choices :data])
                                      :status :pending))
     :gate/answered (update-in state [:gates path] assoc :status :answered :choice (:choice record))
+    ;; Forgetting clears the step's stored value and its restart counts.
+    :step/forgotten (update state :steps dissoc path)
     (if (= "step" (namespace type))
       (update-in state [:steps path] apply-step record)
       state)))
@@ -224,48 +238,72 @@
       (throw (ex-info "A durable step or gate key repeats within one run"
                       {:kind :durable-duplicate-key :path (second id)})))))
 
+(defn result-failure
+  "The :status and :error of a provider result that did not complete, else nil."
+  [result]
+  (when (and (map? result) (contains? result :status) (not= :completed (:status result)))
+    (select-keys result [:status :error])))
+
+(defn- retry-failure? [policy {:keys [status error]}]
+  (case policy
+    :keep false
+    :retry true
+    (boolean (or (contains? policy status) (contains? policy (:kind error))))))
+
 (defn step!
   "Run f(child, resume-session) as a memoized task. resume-session is the native
-  session to continue when :on-interrupt is :resume-session, otherwise nil."
-  [ctx options f]
-  (let [drt (runtime ctx)
-        policy (get options :on-interrupt (:policy drt))
-        limit (get options :restart-limit (:limit drt))
-        task-options (dissoc options :on-interrupt :restart-limit)]
-    (policy! policy)
-    (limit! limit)
-    (when-not (contains? options :key) (t/invalid! "Task requires an explicit key" {}))
-    (t/data! options)
-    (runner/check! ctx)
-    (let [path (conj (:path ctx) (:key options))
-          prior (get-in @(:state drt) [:steps path])]
-      (claim! drt [:step path])
-      (if (= :completed (:status prior))
-        (do (runner/emit! ctx :durable/memoized {:path path})
-            (:value prior))
-        (let [interrupted? (boolean (:open? prior))
-              interrupted (+ (:interrupted prior 0) (if interrupted? 1 0))]
-          (when (> interrupted limit)
-            (throw (ex-info "Durable step exceeded its restart limit"
-                            {:kind :durable-restart-limit :path path
-                             :interrupted interrupted :restart-limit limit})))
-          (when (and interrupted? (= :fail policy))
-            (throw (ex-info "Durable step was interrupted and its policy is :fail"
-                            {:kind :durable-interrupted :path path :session (:session prior)})))
-          (let [resume (when (and interrupted? (= :resume-session policy)) (:session prior))]
-            (runner/task! ctx task-options
-              (fn [child]
-                (record! drt (cond-> {:type :step/started :path path :attempt (:attempt drt)}
-                               resume (assoc :resumed-session resume)))
-                (try
-                  (let [value (t/data! (f child resume))]
-                    (record! drt {:type :step/completed :path path :value value})
-                    value)
-                  (catch Throwable error
-                    (if (= :durable-waiting (:kind (ex-data error)))
-                      (record! drt {:type :step/suspended :path path})
-                      (record! drt {:type :step/failed :path path :error (t/error-data error)}))
-                    (throw error)))))))))))
+  session to continue when :on-interrupt is :resume-session, otherwise nil.
+  failure-of, when given, returns the failure facts of a value (see
+  result-failure); a failure that :on-failure retries is journaled as
+  :step/failed instead of stored, so the next rerun runs the step again."
+  ([ctx options f] (step! ctx options f nil))
+  ([ctx options f failure-of]
+   (let [drt (runtime ctx)
+         policy (get options :on-interrupt (:policy drt))
+         limit (get options :restart-limit (:limit drt))
+         on-failure (get options :on-failure (:on-failure drt))
+         task-options (dissoc options :on-interrupt :restart-limit :on-failure)]
+     (policy! policy)
+     (limit! limit)
+     (on-failure! on-failure)
+     (when-not (contains? options :key) (t/invalid! "Task requires an explicit key" {}))
+     (t/data! options)
+     (runner/check! ctx)
+     (let [path (conj (:path ctx) (:key options))
+           prior (get-in @(:state drt) [:steps path])]
+       (claim! drt [:step path])
+       (if (= :completed (:status prior))
+         (do (runner/emit! ctx :durable/memoized {:path path})
+             (:value prior))
+         (let [interrupted? (boolean (:open? prior))
+               interrupted (+ (:interrupted prior 0) (if interrupted? 1 0))
+               failures (:failures prior 0)]
+           (when (> (+ interrupted failures) limit)
+             (throw (ex-info "Durable step exceeded its restart limit"
+                             {:kind :durable-restart-limit :path path :interrupted interrupted
+                              :failures failures :restart-limit limit})))
+           (when (and interrupted? (= :fail policy))
+             (throw (ex-info "Durable step was interrupted and its policy is :fail"
+                             {:kind :durable-interrupted :path path :session (:session prior)})))
+           (let [resume (when (and interrupted? (= :resume-session policy)) (:session prior))]
+             (runner/task! ctx task-options
+               (fn [child]
+                 (record! drt (cond-> {:type :step/started :path path :attempt (:attempt drt)}
+                                resume (assoc :resumed-session resume)))
+                 (try
+                   (let [value (t/data! (f child resume))
+                         failure (when failure-of (failure-of value))]
+                     (if (and failure (retry-failure? on-failure failure))
+                       (record! drt (cond-> {:type :step/failed :path path :retry? true
+                                             :result-status (:status failure)}
+                                      (:error failure) (assoc :error (:error failure))))
+                       (record! drt {:type :step/completed :path path :value value}))
+                     value)
+                   (catch Throwable error
+                     (if (= :durable-waiting (:kind (ex-data error)))
+                       (record! drt {:type :step/suspended :path path})
+                       (record! drt {:type :step/failed :path path :error (t/error-data error)}))
+                     (throw error))))))))))))
 
 (defn session!
   "Record the native session an agent step is running in."
@@ -330,6 +368,40 @@
               (append-locked! file {:type :gate/answered :path path :choice choice})
               true)))))))
 
+(defn- busy [id]
+  (ex-info "Durable run is already running" {:kind :durable-running :id id}))
+
+(defn- acquire-owner!
+  "Take the run's owner lock, or throw :durable-running. The lock is released by
+  the OS if this process dies, so no second process can start the run before an
+  attempt's record is written."
+  ^FileChannel [file id]
+  (let [path (path-of file)]
+    (locking (lock-for path)
+      (when (contains? @active path) (throw (busy id)))
+      (io/make-parents file)
+      (let [channel (open-channel (sidecar file "owner.lock"))]
+        (if (try (.tryLock channel) (catch Exception _ nil))
+          (do (swap! active conj path) channel)
+          (do (.close channel) (throw (busy id))))))))
+
+(defn- release-owner! [file ^FileChannel channel]
+  (swap! active disj (path-of file))
+  (.close channel))
+
+(defn forget! [options path]
+  (let [file (journal-file options)]
+    (when-not (vector? path) (t/invalid! "Step path must be a vector" {:argument :path}))
+    (when (.exists file)
+      (let [owner (acquire-owner! file (:id options))]
+        (try
+          (with-journal-lock file
+            (fn []
+              (when (get-in (fold (:records (read-journal file))) [:steps path])
+                (append-locked! file {:type :step/forgotten :path path})
+                true)))
+          (finally (release-owner! file owner)))))))
+
 (defn- outcome [terminal]
   (let [error (:error terminal)]
     (case (:status terminal)
@@ -340,30 +412,23 @@
         {:status :failed :error error}))))
 
 (defn run! [options f]
-  (t/options! options #{:name :id :root :input :on-interrupt :restart-limit})
+  (t/options! options #{:name :id :root :input :on-interrupt :on-failure :restart-limit})
   (t/text! (:name options) :name)
   (t/data! (:input options))
   (when-not (fn? f) (t/invalid! "Run body must be a function" {}))
   (let [file (journal-file options)
         policy (get options :on-interrupt :retry)
+        on-failure (get options :on-failure default-on-failure)
         limit (get options :restart-limit default-restart-limit)
         path (path-of file)]
     (policy! policy)
+    (on-failure! on-failure)
     (limit! limit)
-    (let [busy #(ex-info "Durable run is already running" {:kind :durable-running :id (:id options)})
-          ;; The owner lock is held until the attempt finishes and is released
-          ;; by the OS if this process dies, so no second process can start the
-          ;; run before this attempt's record is written.
-          owner (locking (lock-for path)
-                  (when (contains? @active path) (throw (busy)))
-                  (io/make-parents file)
-                  (let [channel (open-channel (sidecar file "owner.lock"))]
-                    (if (try (.tryLock channel) (catch Exception _ nil))
-                      (do (swap! active conj path) channel)
-                      (do (.close channel) (throw (busy))))))
+    ;; The owner lock is held until the attempt finishes.
+    (let [owner (acquire-owner! file (:id options))
           state (fold (:records (read-journal file)))]
       (try
-        (let [drt {:file file :state (atom state) :policy policy :limit limit
+        (let [drt {:file file :state (atom state) :policy policy :limit limit :on-failure on-failure
                    :attempt (inc (:attempts state)) :seen (atom #{})}
               terminal (deref
                         (runner/start!
@@ -379,6 +444,4 @@
           (record! drt (assoc (outcome terminal) :type :durable/finished :run-id (:id terminal)))
           (swap! active disj path)
           (assoc (status options) :run terminal))
-        (finally
-          (swap! active disj path)
-          (.close owner))))))
+        (finally (release-owner! file owner))))))

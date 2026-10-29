@@ -11,6 +11,11 @@
   "Interrupted starts a step may be restarted after, unless overridden."
   durable/default-restart-limit)
 
+(def default-on-failure
+  "Failed agent result statuses and error kinds a rerun retries unless
+  :on-failure is given: #{:timed-out :cancelled :capacity :timeout :protocol}."
+  durable/default-on-failure)
+
 (def resume-note
   "Prompt sent when :on-interrupt :resume-session continues a native session."
   durable/resume-note)
@@ -23,8 +28,15 @@
   restart. A step started by an attempt that died applies :on-interrupt
   (:retry, the default, :resume-session or :fail); agent steps resume their
   recorded native session, other steps rerun. A step interrupted more than
-  :restart-limit times (default 3) throws :durable-restart-limit. Per-step
-  :on-interrupt and :restart-limit may be passed in the task options.
+  :restart-limit times (default 3) throws :durable-restart-limit.
+  An agent step whose provider result did not complete applies :on-failure:
+  :keep stores it like a completed step; :retry journals it as :step/failed
+  without storing it, so the next rerun runs the step again; a set retries
+  when it contains the result's :status or its error :kind (default
+  default-on-failure, so :invalid-schema, :max-turns, :max-budget and :provider
+  failures are kept). Retried failures and interrupted restarts share
+  :restart-limit. Per-step :on-interrupt, :on-failure and :restart-limit may be
+  passed in the task options.
   Return status with :run, the underlying run's terminal record. Status is
   :completed, :failed, :cancelled or :waiting (stopped at an unanswered gate).
   Throws :durable-running when a live process already owns the run."
@@ -44,10 +56,18 @@
   when choice is not one of the offered choices."
   [options path choice] (durable/respond! options path choice))
 
+(defn forget!
+  "Clear the step at path of the durable run {:root :id}: its stored value and
+  its restart counts, so the next run! runs it again. Return true when
+  recorded; nil when the run or step is unknown. Throws :durable-running while
+  a live process owns the run."
+  [options path] (durable/forget! options path))
+
 (defn status
   "Plain summary of the durable run {:root :id}, or nil when it has no journal:
   :status (:running, :interrupted, :waiting, :completed, :failed, :cancelled),
-  :attempts, :steps by path (:status, :starts, :interrupted, :session) and
+  :attempts, :steps by path (:status, :starts, :interrupted, :failures,
+  :session, and :error with :result-status for a failure) and
   :gates by path. :interrupted means the last owner process is gone."
   [options] (durable/status options))
 

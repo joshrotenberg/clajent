@@ -97,7 +97,7 @@
             body (fn [ctx] (task/run! ctx {:key :work} (fn [_] (swap! calls inc) :done)))
             limited (durable/run! {:name "job" :id "job" :root root :restart-limit 1} body)]
         (is (= :failed (:status limited)))
-        (is (= {:kind :durable-restart-limit :path [:work] :interrupted 2 :restart-limit 1}
+        (is (= {:kind :durable-restart-limit :path [:work] :interrupted 2 :failures 0 :restart-limit 1}
                (get-in limited [:error :data])))
         (is (zero? @calls))
         (testing "a per-step limit overrides the run default"
@@ -420,3 +420,118 @@
             (spit release "")
             (.waitFor host)))
         (is (= :completed (:status (durable/run! options (fn [_] :second)))))))))
+
+;; Failed agent results
+
+(defn- set-fixture! [cwd settings]
+  (spit (io/file cwd "fixture.json") (json/write-str settings)))
+
+(defn- agent-run [root provider cwd & [run-options step-options]]
+  (durable/run! (merge {:name "job" :id "job" :root root} run-options)
+                #(task/agent! % (merge {:key :implement} step-options) (fixture/request provider cwd)
+                              {:binary fixture/fixture-binary})))
+
+(deftest the-default-retries-capacity-and-keeps-invalid-schema
+  (is (= #{:timed-out :cancelled :capacity :timeout :protocol} durable/default-on-failure))
+  (fixture/with-fixture [cwd {"mode" "capacity"}]
+    (with-directory
+      (fn [root]
+        (let [failed (agent-run root :claude cwd)]
+          (is (= :completed (:status failed)))
+          (is (= :capacity (get-in failed [:value :error :kind])))
+          (is (= {:status :failed :result-status :failed :failures 1 :starts 1 :interrupted 0}
+                 (select-keys (get-in failed [:steps [:implement]])
+                              [:status :result-status :failures :starts :interrupted])))
+          (is (= :capacity (get-in failed [:steps [:implement] :error :kind]))))
+        (set-fixture! cwd {"text" "fixed"})
+        (let [result (agent-run root :claude cwd)]
+          (is (= "fixed" (get-in result [:value :text])))
+          (is (= :completed (get-in result [:steps [:implement] :status])))))))
+  (fixture/with-fixture [cwd {"mode" "invalid-schema"}]
+    (with-directory
+      (fn [root]
+        (let [failed (agent-run root :codex cwd)]
+          (is (= :invalid-schema (get-in failed [:value :error :kind])))
+          (is (= :completed (get-in failed [:steps [:implement] :status]))))
+        (set-fixture! cwd {"text" "fixed"})
+        (let [result (agent-run root :codex cwd)]
+          (is (= :invalid-schema (get-in result [:value :error :kind])))
+          (is (= 1 (get-in result [:steps [:implement] :starts]))))))))
+
+(deftest on-failure-keep-retry-and-kind-sets
+  (testing ":keep stores a capacity failure"
+    (fixture/with-fixture [cwd {"mode" "capacity"}]
+      (with-directory
+        (fn [root]
+          (agent-run root :claude cwd {:on-failure :keep})
+          (set-fixture! cwd {"text" "fixed"})
+          (is (= :capacity (get-in (agent-run root :claude cwd {:on-failure :keep})
+                                   [:value :error :kind])))))))
+  (testing "a per-step :retry reruns an invalid-schema failure"
+    (fixture/with-fixture [cwd {"mode" "invalid-schema"}]
+      (with-directory
+        (fn [root]
+          (is (= :failed (get-in (agent-run root :codex cwd {} {:on-failure :retry})
+                                 [:steps [:implement] :status])))
+          (set-fixture! cwd {"text" "fixed"})
+          (is (= "fixed" (get-in (agent-run root :codex cwd {} {:on-failure :retry})
+                                 [:value :text])))))))
+  (testing "a set retries only the kinds and statuses it names"
+    (fixture/with-fixture [cwd {"mode" "invalid-schema"}]
+      (with-directory
+        (fn [root]
+          (is (= :failed (get-in (agent-run root :codex cwd {:on-failure #{:invalid-schema}})
+                                 [:steps [:implement] :status]))))))
+    (fixture/with-fixture [cwd {"mode" "capacity"}]
+      (with-directory
+        (fn [root]
+          (is (= :completed (get-in (agent-run root :claude cwd {:on-failure #{:invalid-schema}})
+                                    [:steps [:implement] :status])))))))
+  (with-directory
+    (fn [root]
+      (is (= :invalid-input (:kind (error-data #(durable/run! {:name "x" :id "x" :root root
+                                                               :on-failure :sometimes}
+                                                              identity))))))))
+
+(deftest retried-failures-share-the-restart-limit
+  (fixture/with-fixture [cwd {"mode" "capacity"}]
+    (with-directory
+      (fn [root]
+        ;; One interrupted start plus one retried failure exceed a limit of 1.
+        (write-journal! root "job" (dead-attempt 1 [:implement]))
+        (let [options {:restart-limit 1}]
+          (is (= :failed (get-in (agent-run root :claude cwd options) [:steps [:implement] :status])))
+          (set-fixture! cwd {"text" "fixed"})
+          (let [limited (agent-run root :claude cwd options)]
+            (is (= :failed (:status limited)))
+            (is (= {:kind :durable-restart-limit :path [:implement] :interrupted 1 :failures 1
+                    :restart-limit 1}
+                   (get-in limited [:error :data]))))
+          (testing "forget! clears the counts"
+            (is (true? (durable/forget! {:root root :id "job"} [:implement])))
+            (is (= "fixed" (get-in (agent-run root :claude cwd options) [:value :text])))))))))
+
+(deftest forget-reruns-a-stored-step
+  (with-directory
+    (fn [root]
+      (let [calls (atom 0)
+            options {:name "job" :id "job" :root root}
+            body (fn [ctx] (task/run! ctx {:key :work} (fn [_] (swap! calls inc))))]
+        (is (nil? (durable/forget! options [:work])))
+        (is (= 1 (:value (durable/run! options body))))
+        (is (= 1 (:value (durable/run! options body))))
+        (is (nil? (durable/forget! options [:unknown])))
+        (is (true? (durable/forget! options [:work])))
+        (is (nil? (get-in (durable/status options) [:steps [:work]])))
+        (is (= 2 (:value (durable/run! options body))))
+        (is (= :invalid-input (:kind (error-data #(durable/forget! options :work)))))
+        (testing "refused while a live process owns the run"
+          (let [held (future (durable/run! options
+                                           (fn [ctx]
+                                             (body ctx)
+                                             (durable/gate! ctx {:key :go :message "Go?" :choices ["yes"]
+                                                                 :wait-ms 30000}))))]
+            (wait-for #(= :pending (get-in (durable/status options) [:gates [:go] :status])))
+            (is (= :durable-running (:kind (error-data #(durable/forget! options [:work])))))
+            (is (true? (durable/respond! options [:go] "yes")))
+            (is (= "yes" (:value (deref held 10000 ::timeout))))))))))

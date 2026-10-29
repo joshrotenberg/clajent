@@ -49,14 +49,16 @@
   cancellation to core/cancel!. Return the provider result unchanged; a provider
   failure is data, not a local acceptance verdict. No retry or policy defaults.
   Under clajent.durable/run! the native session ID is journaled when observed,
-  and an interrupted step follows :on-interrupt."
+  an interrupted step follows :on-interrupt, and a result that did not
+  complete follows :on-failure."
   ([ctx task-options request] (agent! ctx task-options request {}))
   ([ctx task-options request execution-options]
    (if (durable/runtime ctx)
      (durable/step! ctx task-options
                     (fn [child session]
                       (turn! child (durable/resume-request request session) execution-options
-                             #(durable/session! child %))))
+                             #(durable/session! child %)))
+                    durable/result-failure)
      (run! ctx task-options #(turn! % request execution-options nil)))))
 
 (defn process!
