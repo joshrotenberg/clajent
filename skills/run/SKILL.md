@@ -84,6 +84,17 @@ cwd {:ambient ambient})` as the request's `:context` and the
 user-settings)` merged into its options; a request without `:context` runs
 with the machine's ambient context. See `docs/CONTEXT-HERMETICITY.md`.
 
+`:cj/durable true` in the attribute map makes every `cj run` of the recipe a
+durable run, as `--durable` does for any recipe (see Durable runs in
+`cj skills cj`). In `-main`, `(clajent.cli.runs/context)` is the run's
+`clajent.durable` context, or nil when the run is not durable. On it,
+`task/run!`, `task/map!`, `task/agent!` and `task/process!` steps are memoized
+by key, and `clajent.durable/gate!` asks a question that `cj respond` answers.
+`(clajent.cli.runs/step KEY f)` calls `f` as a step when there is a context and
+calls it directly when there is not. `cj resume ID` calls `-main` again with
+the same arguments; code outside steps runs again and must be safe to repeat.
+`work-issues` makes its worktrees in one step and runs each issue as another.
+
 `:cj/examples` is a vector of command lines. `cj doc NAME` and
 `cj run NAME --help` print the docstring, a usage line, the argument table and
 the examples.

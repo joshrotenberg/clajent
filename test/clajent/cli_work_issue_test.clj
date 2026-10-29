@@ -1,7 +1,8 @@
 (ns clajent.cli-work-issue-test
-  (:require [clajent.cli-support :refer [double-files fake-issue-view in-dir issue-of issues-repo!]]
+  (:require [clajent.cli-support :refer [cj! double-files fake-issue-view in-dir issue-of issues-repo!]]
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
+            [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.cli.turn :as turn]
             [clajent.core]
@@ -11,6 +12,7 @@
             [clajent.worktree :as worktree]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -524,6 +526,47 @@
         (is (= [:completed :completed :failed] (mapv :status (:issues result))))
         (is (= :budget (get-in result [:issues 2 :error :kind])))
         (is (= {:limit 1M :spent 1.5M} (:budget result)) "running turns can overshoot the cap")))))
+
+(deftest work-issues-resumes-after-a-crash
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            ran (atom [])
+            cj (fn [& args]
+                 (with-redefs [runs/root (constantly root)
+                               skills/config-dir (constantly (io/file dir "no-user"))
+                               clajent.gh/issue-view fake-issue-view
+                               clajent.core/run! (fn [request & _]
+                                                   (let [n (issue-of (:prompt request))]
+                                                     (swap! ran conj [n (get-in request [:provider-options :max-budget-usd])])
+                                                     (spit (str (:cwd request) "/a.txt") (str "changed by " n))
+                                                     {:status :completed :text (str "done " n) :cost-usd 0.5M}))]
+                   (apply cj! repo args)))
+            status #(:status (first (edn/read-string (:out (cj "runs")))))
+            started (cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1" "--no-gate" "--budget-usd" "5")
+            id (second (re-find #"^cj: durable run (\S+)\n" (:err started)))
+            journal (io/file root id "journal.edn")]
+        (testing "every cj run of work-issues is durable"
+          (is (string? id))
+          (is (= [[1 5M] [2 4.5M] [3 4M]] @ran))
+          (is (= :completed (status))))
+        ;; What a host killed during issue 3's turn leaves: the journal up to that step's start.
+        (let [lines (str/split-lines (slurp journal))
+              issue-3? #(= {:type :step/started :path [[:issue 3]]} (select-keys (edn/read-string %) [:type :path]))]
+          (spit journal (str (str/join "\n" (take (inc (count (take-while (complement issue-3?) lines))) lines)) "\n")))
+        (is (= :interrupted (status)))
+        (reset! ran [])
+        (let [result (edn/read-string (:out (cj "resume" id)))]
+          (testing "resume makes no worktrees and runs only the interrupted issue, with what the finished ones left of the budget"
+            (is (= [[3 4M]] @ran))
+            (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+            (is (= ["done 1" "done 2" "done 3"] (mapv :summary (:issues result))))
+            (is (= "changed by 3" (slurp (str dir "/repo.worktrees/issue-3-fix-3/a.txt")))))
+          (testing "the finished issues' costs count against the budget"
+            (is (= {:limit 5M :spent 1.5M} (:budget result)))
+            (is (= 1.5M (:cost-usd result)))))
+        (is (= :completed (status)))))))
 
 (deftest work-issues-refuses-before-creating-anything
   (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))

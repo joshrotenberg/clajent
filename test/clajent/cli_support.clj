@@ -1,6 +1,7 @@
 (ns clajent.cli-support
   "Helpers shared by the cli test namespaces."
-  (:require [clajent.cli.skills :as skills]
+  (:require [clajent.cli :as cli]
+            [clajent.cli.skills :as skills]
             [clajent.git]
             [clajent.tools-test-support :refer [write!]]
             [clojure.java.io :as io]))
@@ -19,6 +20,16 @@
   (let [user-dir (System/getProperty "user.dir")]
     (try (System/setProperty "user.dir" dir) (f)
          (finally (System/setProperty "user.dir" user-dir)))))
+
+(defn cj!
+  "Run cj with argument strings in dir through clajent.cli/dispatch. Returns
+  {:out :err :status} with what it printed; exceptions propagate."
+  [dir & args]
+  (let [err (java.io.StringWriter.)
+        status (atom nil)
+        out (binding [*err* err]
+              (with-out-str (reset! status (in-dir dir #(cli/dispatch args)))))]
+    {:out out :err (str err) :status @status}))
 
 (defn issues-repo!
   "A git repository at dir/repo with one commit; returns its path."

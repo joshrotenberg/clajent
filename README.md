@@ -58,7 +58,10 @@ have to run outside it.
 |---|---|
 | `cj skills [--all] [NAME]` | List skills as EDN, or print one skill's SKILL.md |
 | `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
-| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs |
+| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs; `--durable` journals the run so `cj resume` can continue it |
+| `cj runs [--all]` | Durable runs started in this directory (`--all` for every one) as EDN: id, recipe, status, start and update times, pending gates |
+| `cj resume ID` | Run a durable run again with the arguments it started with; completed steps return their stored values |
+| `cj respond ID GATE CHOICE` | Answer a durable run's pending gate, from any directory |
 | `cj doc NAME` | Print a recipe's docs, or a library namespace's or var's (`cj doc clajent.gh/pr-view`) |
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up, with the `project.*` code it needs renamed to `user.*`; never deletes the source |
 | `cj copy NAME [--to project\|user] [--as NEW] [--dry-run]` | Copy a built-in or user recipe into `.cj/recipes/` (or `~/.config/cj/recipes/`) to edit, renaming its ns; never overwrites |

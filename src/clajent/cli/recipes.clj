@@ -5,7 +5,8 @@
   -main receives one keyword map; without it, -main receives the raw strings.
   :cj/tier names the model tier the recipe wants; such a recipe also accepts
   --tier, and -main receives :tier resolved from --tier, the config's
-  :recipes NAME :tier, then :cj/tier.
+  :recipes NAME :tier, then :cj/tier. :cj/durable true makes every cj run of
+  the recipe a durable run (see clajent.cli.runs).
 
   A recipe may require a built-in recipe's namespace, cj.recipes.NAME, to reuse
   its functions: load-recipe! loads the built-ins it requires first."
@@ -162,10 +163,15 @@
       (conj (vec specs) tier-spec)
       specs)))
 
-(defn run-recipe
-  "Run a recipe entry with argument strings. With :cj/args or :cj/tier, parse them
-  first, then load the file and call (-main opts); otherwise load it and call
-  (apply -main args). With :cj/tier, opts :tier is config/recipe-tier's result."
+(defn durable?
+  "Whether a recipe entry declares :cj/durable true in its ns metadata."
+  [entry]
+  (true? (:cj/durable (skills/ns-attrs (recipe-ns entry)))))
+
+(defn recipe-main
+  "Check a recipe entry's argument strings as run-recipe does, before loading
+  anything, and return a function of no arguments that loads the recipe and
+  calls its -main."
   [entry args]
   (let [form (recipe-ns entry)
         attrs (skills/ns-attrs form)
@@ -182,10 +188,18 @@
                      explicit (when given? (config/check-tier-name! cfg (:tier opts)))]
                  (assoc opts :tier (config/recipe-tier cfg (:name entry) explicit (:cj/tier attrs))))
                opts)]
-    (load-recipe! (:path entry))
-    (if-let [main (ns-resolve (the-ns (second form)) '-main)]
-      (if specs (main opts) (apply main args))
-      (throw (ex-info "The recipe defines no -main" {:kind :invalid-recipe :path (:path entry)})))))
+    (fn []
+      (load-recipe! (:path entry))
+      (if-let [main (ns-resolve (the-ns (second form)) '-main)]
+        (if specs (main opts) (apply main args))
+        (throw (ex-info "The recipe defines no -main" {:kind :invalid-recipe :path (:path entry)}))))))
+
+(defn run-recipe
+  "Run a recipe entry with argument strings. With :cj/args or :cj/tier, parse them
+  first, then load the file and call (-main opts); otherwise load it and call
+  (apply -main args). With :cj/tier, opts :tier is config/recipe-tier's result."
+  [entry args]
+  ((recipe-main entry args)))
 
 (defn- table [rows]
   (let [widths (apply map (fn [& cells] (apply max (map count cells))) rows)]
@@ -217,6 +231,8 @@
                        (if specs (str "Usage: " (usage-line entry specs)) (str "Usage: cj run " (:name entry) " [ARGS...]"))
                        (when-let [t (:cj/tier attrs)]
                          (str "Tier: " t " (--tier or :recipes " (:name entry) " :tier in cj.edn overrides it)"))
+                       (when (true? (:cj/durable attrs))
+                         "Durable: every run is journaled; cj runs lists runs and cj resume ID continues one")
                        (some-> (skills/ns-doc form) skills/dedent)
                        (when (seq specs)
                          (str "Arguments:\n"

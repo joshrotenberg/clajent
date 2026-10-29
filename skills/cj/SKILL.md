@@ -18,6 +18,8 @@ Babashka and prints EDN.
 | `cj skills --all`, `cj run --all` | Every entry in every layer with `:path`, `:active?`, and `:shadowed-by` for hidden ones |
 | `cj run NAME ARGS...` | Run a recipe and print its return value as EDN |
 | `cj run NAME --help` | Same as `cj doc NAME` |
+| `cj run NAME --durable ARGS...` | Run a recipe as a durable run; see Durable runs below |
+| `cj runs [--all]`, `cj resume ID`, `cj respond ID GATE CHOICE` | List, continue and answer durable runs; see Durable runs below |
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up from where it is active and print the plan as EDN; see `cj skills run` |
@@ -160,6 +162,26 @@ go through which CLIs (`claude`, `codex`) they have and want recipes to use, and
 which models suit `:default`, `:fast` and `:strong`, then run `cj config init`
 and edit `~/.config/cj/cj.edn` with their choices. `cj config --origin` shows
 where each value comes from.
+
+## Durable runs
+
+A durable run journals a recipe run with `clajent.durable`, so it can continue
+after the process running it dies. `cj run NAME --durable ARGS...` makes one;
+a recipe with `:cj/durable true` in its ns metadata, such as `work-issues`,
+always does. cj prints `cj: durable run ID` on stderr before the run starts.
+Journals are kept under `$XDG_STATE_HOME/cj/runs/`, default
+`~/.local/state/cj/runs/`.
+
+| Command | Does |
+|---|---|
+| `cj runs [--all]` | Durable runs started in this directory (`--all` for every directory), newest first: `:id`, `:recipe`, `:args`, `:cwd`, `:status` (`:running`, `:waiting`, `:interrupted`, `:completed`, `:failed`), `:started-at`, `:updated-at`, `:gates` (pending ones) and `:error` |
+| `cj resume ID` | Run it again, from the directory it started in, with the arguments it started with; steps that completed return their stored values |
+| `cj respond ID GATE CHOICE` | Answer a pending gate from any directory; GATE is the gate's path as `cj runs` prints it (`'[:merge]'`) or its last key (`:merge`) |
+
+`:interrupted` means the process that owned the run is gone. A run that stops
+at a gate prints its `cj runs` entry with `:status :waiting`; answer it with
+`cj respond`, then `cj resume`. A failed durable run exits 1 with its `:id` in
+the error. `cj skills run` covers writing a durable recipe.
 
 ## Past sessions
 
