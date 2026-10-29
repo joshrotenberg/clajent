@@ -6,6 +6,7 @@
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
+            [clajent.cli.turn :as turn]
             [clajent.core]
             [clajent.gh]
             [clajent.git]
@@ -597,7 +598,8 @@
 
 (deftest turn-prompts-name-the-check-recipe-only-when-the-project-has-one
   (load-file (str (skills/source-root) "/recipes/address-review.clj"))
-  (let [check-recipe? (ns-resolve 'cj.recipes.work-issue 'check-recipe?)
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [check-recipe? turn/check-recipe?
         issue-prompt (ns-resolve 'cj.recipes.work-issue 'prompt)
         review-prompt (ns-resolve 'cj.recipes.address-review 'prompt)
         issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
@@ -629,7 +631,7 @@
 
 (deftest work-issue-disables-claude-background-tasks
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
-  (let [turn-options (ns-resolve 'cj.recipes.work-issue 'turn-options)
+  (let [turn-options turn/turn-options
         env {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"}]
     (is (= {"env" env} (:settings (turn-options :claude {:effort "high"} false))))
     (is (= "high" (:effort (turn-options :claude {:effort "high"} false))))
@@ -704,7 +706,7 @@
   (fn [n _] {"number" n "title" (str "Fix " n) "body" "Body." "comments" []}))
 
 (deftest work-issues-runs-concurrently-in-worktrees
-  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
   (with-directory
     (fn [dir]
       (let [repo (issues-repo! dir)
@@ -831,11 +833,11 @@
 
 (deftest work-issue-budgets
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
-  (let [budget (ns-resolve 'cj.recipes.work-issue 'budget)
-        budget-options (ns-resolve 'cj.recipes.work-issue 'budget-options)
-        with-budget (ns-resolve 'cj.recipes.work-issue 'with-budget)
-        spend! (ns-resolve 'cj.recipes.work-issue 'spend!)
-        exhausted? (ns-resolve 'cj.recipes.work-issue 'exhausted?)
+  (let [budget turn/budget
+        budget-options turn/budget-options
+        with-budget turn/with-budget
+        spend! turn/spend!
+        exhausted? turn/exhausted?
         capacity {:status :failed :error {:kind :capacity} :cost-usd 0.75M}]
     (testing "Claude gets what is left as :max-budget-usd; Codex gets no native option"
       (is (= {:max-budget-usd 2M} (budget-options :claude (budget 2M))))
@@ -879,7 +881,7 @@
             (is (not (contains? (:provider-options (first requests)) :max-budget-usd)))))))))
 
 (deftest work-issues-stops-when-the-budget-is-spent
-  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
   (with-directory
     (fn [dir]
       (let [repo (issues-repo! dir)
@@ -900,7 +902,7 @@
         (is (= 1.2M (:cost-usd result)))))))
 
 (deftest work-issues-concurrent-turns-share-the-budget
-  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
   (with-directory
     (fn [dir]
       (let [repo (issues-repo! dir)
@@ -969,7 +971,7 @@
             (is (not (contains? result :budget)))))))))
 
 (deftest work-issues-refuses-before-creating-anything
-  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
   (with-directory
     (fn [dir]
       (let [repo (issues-repo! dir)
@@ -1098,7 +1100,7 @@
   (let [found (skills/winners (skills/all-entries :recipes [[:built-in (skills/source-root)]]))
         schemas (for [entry found
                       :let [ns-sym (second (skills/ns-form (io/file (:path entry))))
-                            _ (load-file (:path entry))
+                            _ (recipes/load-recipe! (:path entry))
                             schema (some-> (ns-resolve ns-sym 'schema) deref)]
                       :when schema]
                   [(:name entry) schema])]
@@ -1306,7 +1308,7 @@
               (is (str/starts-with? (:subject (first (:problems r))) "chore: release")))))))))
 
 (deftest work-issues-reports-cleanup-when-creation-fails
-  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
   (let [add! (ns-resolve 'cj.recipes.work-issues 'add-worktrees!)
         cleanup (ns-resolve 'cj.recipes.work-issues 'cleanup-commands)]
     (with-directory
@@ -1329,7 +1331,7 @@
   (is (vector? (recipes/check-spec! [{:name :a :positional true} {:name :b :positional true :rest true}] "x"))))
 
 (deftest work-issues-falls-back-on-capacity-through-main
-  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
   (with-directory
     (fn [dir]
       (let [repo (issues-repo! dir)
@@ -1501,6 +1503,130 @@
           (is (= {:kind :write-failed :path (.getPath (io/file user "src/user/w.clj"))
                   :written [(.getPath (io/file user "recipes/w.clj"))]}
                  (error-data #(promote/promote! work "w" {})))))))))
+
+(deftest copy-built-in-recipe
+  (with-directory
+    (fn [dir]
+      (let [work (str dir "/work")
+            user (io/file dir "config/cj")
+            built-in (.getCanonicalPath (io/file (skills/source-root) "recipes" "review-pr.clj"))
+            project-path (str work "/.cj/recipes/review-pr.clj")]
+        (with-redefs [skills/config-dir (constantly user)]
+          (testing "--dry-run plans the copy into the project and writes nothing"
+            (let [p (promote/copy! work "review-pr" {:dry-run? true})]
+              (is (= {:recipe "review-pr" :as "review-pr" :from :built-in :to :project :dry-run? true
+                      :renames {'cj.recipes.review-pr 'cj.project.review-pr}
+                      :files [{:from built-in :to project-path :status :new}]
+                      :unrewritten []
+                      :shadows [{:layer :built-in :path built-in}]}
+                     (dissoc p :note)))
+              (is (str/includes? (:note p) "shadows the built-in"))
+              (is (not (.exists (io/file project-path))))))
+          (testing "the copy renames the ns, keeps the rest, and shadows the built-in"
+            (is (= [project-path] (:written (promote/copy! work "review-pr" {}))))
+            (let [text (slurp project-path)]
+              (is (str/starts-with? text "(ns cj.project.review-pr\n"))
+              (is (= (str/replace (slurp built-in) "cj.recipes.review-pr" "cj.project.review-pr") text))
+              (is (= (skills/ns-attrs (skills/ns-form (io/file built-in)))
+                     (skills/ns-attrs (skills/ns-form (io/file project-path))))
+                  ":cj/args, :cj/tier and :cj/examples are kept"))
+            (is (= [["review-pr" :built-in false :project] ["review-pr" :project true nil]]
+                   (->> (skills/discover-all work :recipes)
+                        (filter #(= "review-pr" (:name %)))
+                        (mapv (juxt :name :layer :active? :shadowed-by))))))
+          (testing "an existing file with other content is not overwritten"
+            (spit project-path "edited")
+            (is (= {:kind :target-exists :paths [project-path]}
+                   (error-data #(promote/copy! work "review-pr" {}))))
+            (is (= "edited" (slurp project-path))))
+          (testing "--as copies under a new name that shadows nothing"
+            (let [p (promote/copy! work "review-pr" {:as "house-review"})]
+              (is (= {'cj.recipes.review-pr 'cj.project.house-review} (:renames p)))
+              (is (not (contains? p :shadows)))
+              (is (str/starts-with? (slurp (str work "/.cj/recipes/house-review.clj")) "(ns cj.project.house-review\n"))))
+          (testing "--to user copies into the user recipes directory"
+            (let [p (promote/copy! work "work-issues" {:to :user})
+                  text (slurp (io/file user "recipes/work-issues.clj"))]
+              (is (= [(.getPath (io/file user "recipes/work-issues.clj"))] (:written p)))
+              (is (str/starts-with? text "(ns cj.user.work-issues\n"))
+              (is (str/includes? text "[cj.recipes.work-issue :as work-issue]") "requires of other built-ins stay")))
+          (testing "into the project, a user recipe is the source; a one-word ns is renamed only in the ns form"
+            (recipe! (.getPath user) "tidy" "(ns tidy \"Tidy: run cj run tidy.\" (:require [user.helpers :as h]))\n(defn -main [& _] (h/x))\n")
+            (let [p (promote/copy! work "tidy" {})]
+              (is (= [:user {'tidy 'cj.project.tidy}] [(:from p) (:renames p)]))
+              (is (= :ns-requires (:reason (first (:unrewritten p)))) "project code requiring user.* is reported")
+              (is (= "(ns cj.project.tidy \"Tidy: run cj run tidy.\" (:require [user.helpers :as h]))\n(defn -main [& _] (h/x))\n"
+                     (slurp (str work "/.cj/recipes/tidy.clj"))))))
+          (testing "a one-word ns after metadata is renamed; a rename that does not take is an error"
+            (recipe! (.getPath user) "meta" "(ns ^:x meta \"M.\")\n(defn -main [& _] 1)\n")
+            (promote/copy! work "meta" {})
+            (is (= "(ns ^:x cj.project.meta \"M.\")\n(defn -main [& _] 1)\n" (slurp (str work "/.cj/recipes/meta.clj"))))
+            (recipe! (.getPath user) "odd" "(ns #_ignored odd \"O.\")\n(defn -main [& _] 1)\n")
+            (is (= :rename-failed (:kind (error-data #(promote/copy! work "odd" {})))))
+            (is (not (.exists (io/file work ".cj/recipes/odd.clj")))))
+          (testing "the note names built-ins that keep requiring the original"
+            (is (str/includes? (:note (promote/copy! work "work-issue" {:dry-run? true}))
+                               "work-issues require cj.recipes.work-issue and keep using the built-in")))
+          (testing "--to user reports a project recipe that shadows the copy"
+            (let [p (promote/copy! work "review-pr" {:to :user :dry-run? true})]
+              (is (= [{:layer :project :path project-path}] (:shadowed-by p)))
+              (is (str/includes? (:note p) "The project recipe review-pr shadows the copy"))))
+          (testing "cj copy dispatches and prints the plan"
+            (in-dir work
+                    #(let [p (read-string (with-out-str (cli/dispatch ["copy" "work-issue" "--as" "fix" "--dry-run"])))]
+                       (is (= {:recipe "work-issue" :as "fix" :to :project :dry-run? true}
+                              (select-keys p [:recipe :as :to :dry-run?])))))
+            (is (str/includes? (with-out-str (cli/dispatch ["copy" "--help"])) "cj copy NAME")))
+          (testing "unknown recipes and arguments"
+            (is (= :not-found (:kind (error-data #(promote/copy! work "nope" {})))))
+            (is (= :not-found (:kind (error-data #(promote/copy! work "tidy" {:to :user}))))
+                "a user recipe has no lower layer to copy from into user")
+            (is (= :invalid-input (:kind (error-data #(promote/copy! work "review-pr" {:as "../x"})))))
+            (is (= :invalid-input (:kind (error-data #(promote/parse-copy-args ["x" "--to" "built-in"])))))
+            (is (= :invalid-input (:kind (error-data #(promote/parse-copy-args ["x" "--as"])))))
+            (is (= :invalid-input (:kind (error-data #(promote/parse-copy-args [])))))
+            (is (= ["x" {:to :user :as "y" :dry-run? true}]
+                   (promote/parse-copy-args ["x" "--dry-run" "--as" "y" "--to" "user"])))))))))
+
+(def load-order "The order recipes-require-built-in-recipes' built-ins load in." (atom []))
+
+(deftest recipes-require-built-in-recipes
+  (with-directory
+    (fn [dir]
+      (testing "a project recipe that requires a built-in recipe namespace runs"
+        (recipe! (str dir "/.cj") "house-review"
+                 (str "(ns cj.project.house-review \"Review with house rules.\"\n"
+                      "  (:require [cj.recipes.review-pr :as review-pr] [clojure.string :as str]))\n"
+                      "(defn -main [& _]\n"
+                      "  [(review-pr/normalize-review {\"findings\" [{\"line\" nil}]})\n"
+                      "   (str/includes? (review-pr/prompt {\"title\" \"T\"} {:text \"d\"} \"house rules\") \"Focus: house rules\")])\n"))
+        (is (= [{"findings" [{}]} true]
+               (recipes/run-recipe (recipe-entry (str dir "/.cj") "house-review") []))))
+      (testing "built-ins load before the recipe, after the built-ins they require"
+        (let [root (io/file dir "install")
+              suffix (str (System/nanoTime))
+              base (symbol (str "cj.recipes.cj-test-base-" suffix))
+              deeper (symbol (str "cj.recipes.cj-test-deeper-" suffix))]
+          (reset! load-order [])
+          (write! (.getPath root) (str "recipes/cj-test-deeper-" suffix ".clj")
+                  (str "(ns " deeper ")\n(swap! clajent.cli-test/load-order conj :deeper)\n(defn n [] 20)\n"))
+          (write! (.getPath root) (str "recipes/cj-test-base-" suffix ".clj")
+                  (str "(ns " base " (:require [" deeper " :as d]))\n"
+                       "(swap! clajent.cli-test/load-order conj :base)\n(defn n [] (inc (d/n)))\n"))
+          (recipe! (str dir "/.cj") "uses-base"
+                   (str "(ns cj.project.uses-base \"U.\" (:require [" base " :as b] [cj.recipes.cj-test-absent-" suffix "]))\n"
+                        "(defn -main [& _] (* 2 (b/n)))\n"))
+          (with-redefs [skills/source-root (constantly root)]
+            (is (= :error (try (recipes/run-recipe (recipe-entry (str dir "/.cj") "uses-base") [])
+                               (catch Exception _ :error)))
+                "a cj.recipes.* name with no built-in file is left for require to report")
+            (is (= [:deeper :base] @load-order))
+            (is (some? (find-ns base)))
+            (recipe! (str dir "/.cj") "uses-base"
+                     (str "(ns cj.project.uses-base \"U.\" (:require [" base " :as b]))\n"
+                          "(defn -main [& _] (* 2 (b/n)))\n"))
+            (is (= 42 (recipes/run-recipe (recipe-entry (str dir "/.cj") "uses-base") [])))
+            (is (= [:deeper :base] @load-order) "loaded built-ins are not loaded again")))))))
 
 (def ^:private saved-review
   {:pr 42 :status :completed

@@ -58,7 +58,14 @@ the real CLIs are opt-in and spend provider usage; see [LIVE-TESTS.md](LIVE-TEST
 A built-in recipe is `recipes/NAME.clj`. Declare its arguments in `:cj/args`
 and its usage in the ns docstring rather than parsing arguments by hand;
 `cj skills run` describes the format. Tests in `test/clajent/cli_test.clj`
-check built-in recipes' arguments and helpers without running them.
+check built-in recipes' arguments and helpers without running them. Code more
+than one recipe needs goes in a library namespace, such as
+`src/clajent/cli/turn.clj` (the editing turn of `work-issue`, `work-issues` and
+`address-review`) or `src/clajent/cli/diff.clj`, not in another recipe. A recipe
+that reuses an issue- or PR-specific part of another built-in requires its
+namespace (`cj.recipes.work-issue`); `cj run` loads it first
+(`clajent.cli.recipes/load-recipe!`), and tests load such a recipe with
+`load-recipe!` rather than `load-file`.
 
 `cj run`, `cj eval` and `cj doc` add the user source root
 (`~/.config/cj/src`, `user.*` namespaces) and the project source root

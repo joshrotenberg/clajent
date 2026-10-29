@@ -124,6 +124,43 @@ rewrite, such as a `requiring-resolve` of a computed name; for built-in this
 includes lines that name `user.*` or `project.*` code. `--dry-run` writes
 nothing; `--to user|built-in` picks the target layer.
 
+## Copying and reusing built-in recipes
+
+The built-in recipes are starting points. To change what one does in a
+project, copy it and edit the copy:
+
+```bash
+cj copy review-pr                      # .cj/recipes/review-pr.clj, shadows the built-in
+cj copy review-pr --as house-review    # a new recipe beside the built-in
+cj copy work-issue --to user           # ~/.config/cj/recipes/work-issue.clj
+```
+
+`cj copy NAME` copies the recipe from the highest layer below the target that
+has it (user, else built-in, for `--to project`; built-in for `--to user`). It
+renames the ns to `cj.project.NEW` or `cj.user.NEW` (`NEW` is `--as`, default
+`NAME`) and keeps the docstring, `:cj/args`, `:cj/tier` and `:cj/examples`.
+It refuses to overwrite a file with other content and prints the plan as EDN,
+like `cj promote`: `:files`, `:renames`, `:unrewritten`, and `:shadows` with a
+`:note` when the copy hides a recipe of the same name. `--dry-run` writes
+nothing. Commit a project copy so the team gets the same behavior.
+
+To keep a built-in's behavior and add to it, require its namespace instead of
+copying it. Built-in recipes are not on the classpath; `cj run` loads each
+`cj.recipes.NAME` a recipe requires from the built-in `recipes/NAME.clj` first.
+`cj eval` and `cj doc` do not. Functions meant for reuse:
+
+| Namespace | Functions |
+|---|---|
+| `cj.recipes.review-pr` | `prompt`, `schema`, `normalize-review`, `provider-options`, `turn-handlers`, `prepare-diff`, `check-diff!` |
+| `cj.recipes.work-issue` | `prompt`, `comments-section`, `issue-view`, `default-branch`, `slug`, `work!` |
+| `cj.recipes.address-review` | `prompt`, `schema`, `read-review`, `select-findings`, `addressed` |
+
+The editing turn the work recipes share is library code, `clajent.cli.turn`:
+`run-turn!` (tier fallback, isolation from user settings, `AGENTS.md`, the
+Stop gate, budgets), `checks-instruction`, `check-recipe?`, `check-provider!`,
+`check-clean!`, `budget` and `with-budget`. `clajent.cli.diff` prepares a PR
+diff for a prompt. `cj doc clajent.cli.turn` lists them.
+
 ## Library code
 
 Code shared by several recipes goes in a source root rather than being copied

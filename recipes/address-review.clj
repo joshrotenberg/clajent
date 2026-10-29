@@ -55,17 +55,13 @@
                  "cj run address-review 42 --review review.edn --findings high,medium,low"
                  "cj run address-review 42 --review review.edn --skip \"naming\" --provider codex"]}
   (:require [clajent.cli.config :as config]
-            [clajent.cli.skills :as skills]
+            [clajent.cli.diff :as diff]
+            [clajent.cli.turn :as turn]
             [clajent.gh :as gh]
             [clajent.git :as git]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]))
-
-(load-file (str (skills/source-root) "/recipes/work-issue.clj"))
-(alias 'work-issue 'cj.recipes.work-issue)
-(load-file (str (skills/source-root) "/recipes/review-pr.clj"))
-(alias 'review-pr 'cj.recipes.review-pr)
 
 (def severities ["high" "medium" "low"])
 
@@ -138,13 +134,14 @@
 
 (defn prompt
   "The turn's prompt: the findings numbered from 1, then the PR and its diff.
-  check? says the project defines a check recipe (see work-issue/check-recipe?)."
+  check? says the project defines a check recipe (see
+  clajent.cli.turn/check-recipe?)."
   [view findings {:keys [text truncated?]} check?]
   (str "Address these review findings on the current branch, which is the head branch of the "
        "pull request below. The findings are another model's review: read the code at each "
        "location and check the finding before acting on it. Fix each finding with the smallest "
        "complete change, adding or updating tests where it applies, or leave the code as it is "
-       "and explain why. " (work-issue/checks-instruction check?)
+       "and explain why. " (turn/checks-instruction check?)
        "Run the checks in the foreground and "
        "finish only after they complete; do not start them as background tasks. "
        "Do not commit, push, or comment on the pull request.\n\n"
@@ -200,11 +197,11 @@
 
 (defn address!
   "Run the findings' turn in cwd, a clean checkout of the PR's head branch, and
-  return the result map. opts are work-issue/run-turn!'s plus :pr :findings
-  :selection and :diff (prepared with review-pr/prepare-diff)."
+  return the result map. opts are clajent.cli.turn/run-turn!'s plus :pr
+  :findings :selection and :diff (prepared with clajent.cli.diff/prepare-diff)."
   [cwd view {:keys [pr findings selection diff] :as opts}]
   (let [base (str/trim (git/git cwd "rev-parse" "HEAD"))
-        report (work-issue/run-turn! cwd {:prompt (prompt view findings diff (work-issue/check-recipe? cwd)) :output-schema schema}
+        report (turn/run-turn! cwd {:prompt (prompt view findings diff (turn/check-recipe? cwd)) :output-schema schema}
                                      (assoc opts :base base))]
     (cond-> (merge {:pr pr :title (get view "title") :branch (get view "headRefName") :base base
                     :findings selection
@@ -227,19 +224,19 @@
       (let [ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
             fragment (config/tier tier {:provider provider :model model})
             fallback (config/fallback tier {:provider provider :model model})
-            budget (work-issue/budget (config/budget-usd "address-review" tier budget-usd))]
-        (work-issue/check-provider! (:provider fragment))
-        (some-> fallback :fragment :provider work-issue/check-provider!)
-        (work-issue/check-clean! cwd)
+            budget (turn/budget (config/budget-usd "address-review" tier budget-usd))]
+        (turn/check-provider! (:provider fragment))
+        (some-> fallback :fragment :provider turn/check-provider!)
+        (turn/check-clean! cwd)
         (let [view (gh/pr-view pr (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid")))
               _ (check-branch! cwd view)
               diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
-              _ (review-pr/check-diff! pr diff)]
+              _ (diff/check-diff! pr diff)]
           (let [result (cond-> (address! cwd view {:pr pr :findings selected :selection selection
-                                                   :diff (review-pr/prepare-diff diff)
+                                                   :diff (diff/prepare-diff diff)
                                                    :fragment fragment :tier tier :fallback fallback
                                                    :no-gate no-gate
                                                    :user-settings (config/user-settings? "address-review" user-settings)
                                                    :budget budget})
                          (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]
-            (work-issue/with-budget result budget (map :provider (:attempts result)))))))))
+            (turn/with-budget result budget (map :provider (:attempts result)))))))))

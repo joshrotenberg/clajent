@@ -61,6 +61,49 @@ and change it. `cj skills run` describes the format and `:cj/args`.
 `:status :completed` means the provider finished the turn; check `:data`
 before using it.
 
+## Wrap a built-in recipe
+
+A project recipe that runs `review-pr`'s review with the project's rules added
+to the prompt, and keeps its schema and output shape. Like `review-pr`, it
+appends the project's `AGENTS.md` for Claude when no `CLAUDE.md` loads it
+(`config/instruction-files`). `cj copy review-pr`
+instead gives a full copy to edit.
+
+```clojure
+(ns cj.project.house-review
+  "Review one PR with review-pr's read-only turn plus this project's rules; print findings as EDN."
+  {:cj/args [{:name :pr :type :int :positional true :required true :doc "PR number"}]
+   :cj/tier :strong
+   :cj/examples ["cj run house-review 42"]}
+  (:require [cj.recipes.review-pr :as review-pr]
+            [clajent.cli.config :as config]
+            [clajent.cli.hooks :as hooks]
+            [clajent.gh :as gh]))
+
+(def rules
+  "Also check: every public function has a docstring, and errors are ex-info with a :kind.")
+
+(defn -main [{:keys [pr tier]}]
+  (let [cwd (System/getProperty "user.dir")
+        {:keys [provider] :as fragment} (config/tier tier {})
+        view (gh/pr-view pr {:cwd cwd})
+        diff (:out (gh/run ["pr" "diff" (str pr)] {:cwd cwd}))
+        _ (review-pr/check-diff! pr diff)
+        [result _] (hooks/run! (merge fragment
+                                      {:cwd cwd
+                                       :prompt (str rules "\n\n" (review-pr/prompt view (review-pr/prepare-diff diff) nil))
+                                       :output-schema review-pr/schema
+                                       :timeout-ms 900000
+                                       :provider-options (merge (review-pr/provider-options provider)
+                                                                (config/settings-options provider false)
+                                                                (config/instruction-options
+                                                                 (config/instruction-files provider cwd)))})
+                               review-pr/turn-handlers)]
+    (cond-> {:pr pr :status (:status result) :cost-usd (:cost-usd result)}
+      (:data result) (assoc :review (review-pr/normalize-review (:data result)))
+      (:error result) (assoc :error (:error result)))))
+```
+
 ## Fan-out with task/map!
 
 ```clojure
