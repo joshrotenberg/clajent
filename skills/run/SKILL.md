@@ -49,7 +49,7 @@ order is explicit:
 | Key | Meaning |
 |---|---|
 | `:name` | Keyword; the key in the options map and the flag name (`--name`) |
-| `:type` | `:string` (default), `:int`, `:keyword`, or `:boolean` |
+| `:type` | `:string` (default), `:int`, `:number` (a decimal, as a double), `:keyword`, or `:boolean` |
 | `:positional` | Filled from bare arguments, in vector order |
 | `:rest` | On the last positional: collects the remaining bare arguments, and each `--name VALUE`, into a vector (`NAME...`) |
 | `:required` | Fail when not given |

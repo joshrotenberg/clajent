@@ -547,6 +547,18 @@ A managed `CODEX_HOME` would also isolate the turn, but it would need its own
 auth, so recipes do not use one. `:profile` cannot be combined with
 `:ignore-user-config` (see above), and tiers cannot set it.
 
+## Recipe spend budgets
+
+A cj recipe run can carry a spend cap in US dollars: `--budget-usd N`, or
+`:budget-usd` under `:recipes NAME` or on a tier in the user's own `cj.edn`
+(not a project's). Claude enforces it natively with `--max-budget-usd`. Codex
+has no native dollar cap and `codex exec` reports no cost, so the cap does not
+limit a Codex turn, and the recipe's result warns when a Codex turn ran under
+one. The closest native control is the token-based
+[rollout budget](#native-rollout-budget); clajent does not convert dollars to
+tokens, because the price per token depends on the model and on how the
+backend weighs input, cached and output tokens.
+
 ## Per-run hooks
 
 cj recipes attach hooks to the Claude turns they drive (`clajent.cli.hooks`).

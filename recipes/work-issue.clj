@@ -44,6 +44,14 @@
      were, the recipe runs the turn once more on the fallback tier. A turn that
      changed the checkout is never retried. --provider or --model turns the
      fallback off.
+
+     --budget-usd N, or :budget-usd under :recipes work-issue or on the tier
+     in the user's ~/.config/cj/cj.edn (not a project's), caps the run's
+     spend. A Claude turn gets --max-budget-usd with what is left, and fails
+     with error kind :max-budget when it reaches it. When nothing is left the
+     fallback turn is not started and the result has :status :failed and
+     :error {:kind :budget}. Codex reports no cost and has no spend cap, so a
+     budget does not limit Codex turns; the result warns when one ran.
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"
@@ -61,7 +69,8 @@
       :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
       :settings-sources [\"project\" \"local\"]  ; Claude only
       :hook-events [...]             ; hooks Claude reported firing
-      :usage {...} :cost-usd 0.85}   ; usage of the last turn, cost of all turns
+      :usage {...} :cost-usd 0.85    ; usage of the last turn, cost of all turns
+      :budget {:limit 2M :spent 0.85M}}  ; only with a budget; BigDecimal
 
   When the turn completes, new files are marked with git add --intent-to-add so
   they appear in :diff-stat; their content is not staged.
@@ -74,12 +83,14 @@
              {:name :branch :type :string :doc "Branch name (default issue-NUMBER-title-slug)"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
-             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}]
+             {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the run's turns"}]
    :cj/tier :default
    :cj/examples ["cj run work-issue 17"
                  "cj run work-issue 17 --provider codex --branch fix-17"
                  "cj run work-issue 17 --no-gate"
-                 "cj run work-issue 17 --user-settings"]}
+                 "cj run work-issue 17 --user-settings"
+                 "cj run work-issue 17 --budget-usd 2"]}
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.skills :as skills]
@@ -103,6 +114,49 @@
   [provider tier-options user-settings?]
   (cond-> (merge tier-options (provider-options provider) (config/settings-options provider user-settings?))
     (= :claude provider) (assoc :settings {"env" claude-env})))
+
+(defn budget
+  "Spend state for a recipe run with a limit in US dollars (config/budget-usd):
+  nil without a limit, else {:limit :spent} with :spent an atom that every turn
+  of the run adds its :cost-usd to. Both are BigDecimal, as provider costs are,
+  so the running total is exact."
+  [limit]
+  (when limit {:limit (bigdec limit) :spent (atom 0M)}))
+
+(defn remaining [{:keys [limit spent]}] (- limit @spent))
+
+(defn exhausted?
+  "Whether a budget has nothing left to start another turn with."
+  [budget]
+  (boolean (and budget (not (pos? (remaining budget))))))
+
+(defn budget-report [{:keys [limit spent]}] {:limit limit :spent @spent})
+
+(defn budget-error [budget]
+  (let [{:keys [limit spent]} (budget-report budget)]
+    {:kind :budget :limit limit :spent spent
+     :message (str "Budget of " limit " USD is spent (" spent " USD reported); no further turn was started")}))
+
+(defn budget-options
+  "Provider options that cap a turn at what is left of budget: Claude's
+  :max-budget-usd. Codex has no spend cap and reports no cost, so it gets none;
+  dollars are not converted to a :rollout-budget token limit."
+  [provider budget]
+  (if (and budget (= :claude provider)) {:max-budget-usd (remaining budget)} {}))
+
+(defn budget-warnings
+  "A warning when a run with a budget used Codex, which the budget cannot limit."
+  [budget providers]
+  (if (and budget (some #{:codex} providers))
+    ["Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turns"]
+    []))
+
+(defn spend!
+  "Add a turn result's :cost-usd to budget; returns result."
+  [budget result]
+  (when-let [cost (and budget (:cost-usd result))]
+    (swap! (:spent budget) + (bigdec cost)))
+  result)
 
 (defn gate-handlers
   "Turn handlers for the Stop gate: [:stop-gate] when the project configures
@@ -222,11 +276,12 @@
 (defn- turn!
   "Run one provider turn in cwd with a resolved tier fragment. request holds
   :prompt and optionally :output-schema."
-  [cwd request fragment {:keys [no-gate user-settings]}]
+  [cwd request fragment {:keys [no-gate user-settings budget]}]
   (let [provider (:provider fragment)
         instructions (config/instruction-files provider cwd)
         options (merge (turn-options provider (:provider-options fragment) user-settings)
-                       (config/instruction-options instructions))
+                       (config/instruction-options instructions)
+                       (budget-options provider budget))
         handlers (gate-handlers cwd no-gate)
         [result turn-hooks] (hooks/run! (merge fragment
                                                (select-keys request [:prompt :output-schema])
@@ -237,6 +292,7 @@
                                         {}
                                         {:timeouts (when-let [t (:timeout-s (:stop (config/read-file (java.io.File. (str cwd "/.cj") config/file-name))))]
                                                      {:stop-gate t})})]
+    (spend! budget result)
     {:provider provider :result result :turn-hooks turn-hooks :options options :instructions instructions}))
 
 (defn- attempt-report [{:keys [tier provider result]}]
@@ -250,17 +306,23 @@
   structured output. base is the commit to diff against; fragment is the
   resolved tier; fallback is nil or {:tier :fragment}, run once when the turn
   fails with :capacity and left the checkout as it found it; user-settings is
-  already resolved against config."
-  [cwd request {:keys [base fragment tier fallback no-gate user-settings]}]
-  (let [opts {:no-gate no-gate :user-settings user-settings}
+  already resolved against config. budget is nil or (budget limit), shared by
+  every turn of the run: a Claude turn is capped at what is left of it, and
+  when nothing is left the fallback turn is not started and the result fails
+  with error kind :budget."
+  [cwd request {:keys [base fragment tier fallback no-gate user-settings budget]}]
+  (let [opts {:no-gate no-gate :user-settings user-settings :budget budget}
         before (tree-state cwd)
         first-try (assoc (turn! cwd request fragment opts) :tier tier)
         retry? (and (:tier fallback)
                     (= :capacity (get-in first-try [:result :error :kind]))
                     (= before (tree-state cwd)))
+        stopped? (and retry? (exhausted? budget))
         attempts (cond-> [first-try]
-                   retry? (conj (assoc (turn! cwd request (:fragment fallback) opts) :tier (:tier fallback))))
+                   (and retry? (not stopped?))
+                   (conj (assoc (turn! cwd request (:fragment fallback) opts) :tier (:tier fallback))))
         {:keys [provider result turn-hooks options instructions] final-tier :tier} (peek attempts)
+        result (cond-> result stopped? (assoc :status :failed :error (budget-error budget)))
         costs (keep (comp :cost-usd :result) attempts)]
     (when (= :completed (:status result))
       (git/git cwd "add" "--intent-to-add" "."))
@@ -286,10 +348,21 @@
           :comments (select-keys (comments-section (get view "comments")) [:count :truncated?])}
          (dissoc (run-turn! cwd {:prompt (prompt view (check-recipe? cwd))} opts) :data)))
 
-(defn -main [{:keys [issue repo provider branch model tier no-gate user-settings]}]
+(defn with-budget
+  "result with :budget {:limit :spent} and any budget-warnings for providers,
+  when budget is set."
+  [result budget providers]
+  (if budget
+    (let [warnings (budget-warnings budget providers)]
+      (cond-> (assoc result :budget (budget-report budget))
+        (seq warnings) (update :warnings (fnil into []) warnings)))
+    result))
+
+(defn -main [{:keys [issue repo provider branch model tier no-gate user-settings budget-usd]}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
-        fallback (config/fallback tier {:provider provider :model model})]
+        fallback (config/fallback tier {:provider provider :model model})
+        budget (budget (config/budget-usd "work-issue" tier budget-usd))]
     (check-provider! (:provider fragment))
     (some-> fallback :fragment :provider check-provider!)
     (check-clean! cwd)
@@ -297,8 +370,10 @@
           branch (or branch (default-branch issue view))
           base (str/trim (git/git cwd "rev-parse" "HEAD"))]
       (git/git cwd "switch" "-c" branch)
-      (cond-> (work! cwd view {:issue issue :branch branch :base base :fragment fragment :tier tier
-                               :fallback fallback
-                               :no-gate no-gate
-                               :user-settings (config/user-settings? "work-issue" user-settings)})
-        (:warning fallback) (assoc :warnings [(:warning fallback)])))))
+      (let [result (cond-> (work! cwd view {:issue issue :branch branch :base base :fragment fragment :tier tier
+                                            :fallback fallback
+                                            :no-gate no-gate
+                                            :user-settings (config/user-settings? "work-issue" user-settings)
+                                            :budget budget})
+                     (:warning fallback) (assoc :warnings [(:warning fallback)]))]
+        (with-budget result budget (map :provider (:attempts result)))))))

@@ -416,6 +416,47 @@
       (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))]
         (is (false? (config/user-settings? "review-pr" nil)))))))
 
+(deftest recipe-budgets
+  (testing "explicit, else :recipes NAME, else the tier, else :default"
+    (let [cfg {:recipes {'work-issue {:budget-usd 2}}
+               :tiers {:default {:budget-usd 5} :strong {:provider :claude :budget-usd 1/2}
+                       :fast {:provider :codex}}}]
+      (is (= 0.25M (config/budget-usd cfg "work-issue" :strong 0.25)))
+      (is (= 2M (config/budget-usd cfg "work-issue" :strong nil)))
+      (is (= 0.5M (config/budget-usd cfg "review-pr" :strong nil)))
+      (is (= 5M (config/budget-usd cfg "review-pr" nil nil)))
+      (is (= 5M (config/budget-usd cfg "review-pr" :unknown nil)))
+      (is (= 5M (config/budget-usd cfg "review-pr" :fast nil)) "a configured tier without one takes :default's")
+      (is (nil? (config/budget-usd {:tiers {:fast {:provider :codex}}} "review-pr" :fast nil)))
+      (is (nil? (config/budget-usd {} "work-issue" :default nil)))))
+  (testing "values must be positive finite numbers"
+    (doseq [[cfg explicit kind] [[{} 0.0 :invalid-input]
+                                 [{} ##Inf :invalid-input]
+                                 [{:recipes {'work-issue {:budget-usd -1}}} nil :invalid-config]
+                                 [{:tiers {:default {:budget-usd "3"}}} nil :invalid-config]]]
+      (is (= kind (:kind (ex-data (try (config/budget-usd cfg "work-issue" :default explicit) nil
+                                       (catch clojure.lang.ExceptionInfo e e)))))
+          (pr-str cfg explicit)))))
+
+(deftest only-the-user-config-can-set-a-budget
+  (with-directory
+    (fn [dir]
+      (write! dir "user/cj.edn" "{:tiers {:default {:budget-usd 3} :strong {:provider :claude}}}")
+      (write! dir "project/.cj/cj.edn" "{:recipes {review-pr {:budget-usd 100 :tier :strong}} :tiers {:default {:budget-usd 50}}}")
+      (testing "the project's cj.edn is not read"
+        (with-redefs [config/user-file (constantly (io/file dir "user/cj.edn"))]
+          (is (= 3M (config/budget-usd "review-pr" :default nil))))
+        (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))]
+          (is (nil? (config/budget-usd "review-pr" :default nil)))))
+      (testing "a project's :recipes NAME :tier redirect to a user tier without a budget keeps :default's"
+        (with-redefs [config/user-file (constantly (io/file dir "user/cj.edn"))]
+          (let [tier (config/recipe-tier (config/load-config (str dir "/project")) "review-pr" nil :default)]
+            (is (= :strong tier))
+            (is (= 3M (config/budget-usd "review-pr" tier nil))))))
+      (testing "the command line wins over the user's cj.edn"
+        (with-redefs [config/user-file (constantly (io/file dir "user/cj.edn"))]
+          (is (= 10M (config/budget-usd "review-pr" :default 10.0))))))))
+
 (deftest seeded-values-must-be-ones-clajent-accepts
   (with-directory
     (fn [dir]

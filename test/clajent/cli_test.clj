@@ -1,5 +1,6 @@
 (ns clajent.cli-test
   (:require [clajent.cli :as cli]
+            [clajent.cli.config :as config]
             [clajent.cli.init :as init]
             [clajent.cli.promote :as promote]
             [clajent.cli.recipes :as recipes]
@@ -89,6 +90,12 @@
       (is (= :pr (:argument (error-data #(recipes/parse-args specs ["42" "--pr" "43"])))))
       (is (= :repo (:argument (error-data #(recipes/parse-args specs ["42" "--repo" "a" "--repo=b"])))))
       (is (= :invalid-input (:kind (error-data #(recipes/parse-args specs ["--pr" "43" "42"])))))))
+  (testing ":number arguments parse as doubles"
+    (let [specs [{:name :budget-usd :type :number}]]
+      (is (= {:budget-usd 2.0} (recipes/parse-args specs ["--budget-usd" "2"])))
+      (is (= {:budget-usd 0.5} (recipes/parse-args specs ["--budget-usd=.5"])))
+      (doseq [bad ["x" "NaN" "Infinity" "1e400" "-1e400" "0x10" ""]]
+        (is (= :budget-usd (:argument (error-data #(recipes/parse-args specs ["--budget-usd" bad])))) bad))))
   (testing "a :rest positional collects the remaining positionals"
     (let [specs [{:name :issue :type :int :positional true :required true :rest true}
                  {:name :concurrency :type :int :default 2}]]
@@ -763,6 +770,164 @@
             (is (= :failed (:status result)) name)
             (is (= 1 (count (:attempts result))) name)))))))
 
+(defn- work-with-stub
+  "Run work-issue's work! in a fresh repository under dir/name with
+  clajent.core/run! returning results in order. Returns [result requests]."
+  [dir name results opts]
+  (let [repo (issues-repo! (str dir "/" name))
+        work! (ns-resolve 'cj.recipes.work-issue 'work!)
+        requests (atom [])
+        result (with-redefs [clajent.core/run!
+                             (fn [request & _]
+                               (swap! requests conj request)
+                               (nth results (dec (count @requests))))]
+                 (work! repo (fake-issue-view 9 nil)
+                        (merge {:issue 9 :branch "main" :base (str/trim (clajent.git/git repo "rev-parse" "HEAD"))
+                                :fragment {:provider :claude} :tier :default
+                                :fallback {:tier :fast :fragment {:provider :claude}}
+                                :no-gate true :user-settings false}
+                               opts)))]
+    [result @requests]))
+
+(deftest work-issue-budgets
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [budget (ns-resolve 'cj.recipes.work-issue 'budget)
+        budget-options (ns-resolve 'cj.recipes.work-issue 'budget-options)
+        with-budget (ns-resolve 'cj.recipes.work-issue 'with-budget)
+        spend! (ns-resolve 'cj.recipes.work-issue 'spend!)
+        exhausted? (ns-resolve 'cj.recipes.work-issue 'exhausted?)
+        capacity {:status :failed :error {:kind :capacity} :cost-usd 0.75M}]
+    (testing "Claude gets what is left as :max-budget-usd; Codex gets no native option"
+      (is (= {:max-budget-usd 2M} (budget-options :claude (budget 2M))))
+      (is (= {} (budget-options :codex (budget 2M))))
+      (is (= {} (budget-options :claude nil))))
+    (testing "results report the budget, and warn when Codex ran under one"
+      (let [b (budget 2M)]
+        (spend! b {:cost-usd 0.5M})
+        (is (= {:status :completed :budget {:limit 2M :spent 0.5M}}
+               (with-budget {:status :completed} b [:claude])))
+        (is (= 1 (count (:warnings (with-budget {:status :completed} b [:codex])))))
+        (is (= {:status :completed} (with-budget {:status :completed} nil [:codex])))))
+    (testing "costs add up exactly, so a spent budget leaves nothing to start a turn with"
+      (let [b (budget 1M)]
+        (doseq [cost [0.7M 0.2M 0.1M]] (spend! b {:cost-usd cost}))
+        (is (exhausted? b))
+        (is (= {:limit 1M :spent 1M} (:budget (with-budget {} b [:claude])))))
+      (let [b (budget 1M)]
+        (doseq [cost [0.7 0.2 0.1]] (spend! b {:cost-usd cost}))
+        (is (exhausted? b) "double costs are summed as BigDecimal too")
+        (is (decimal? @(:spent b)))))
+    (with-directory
+      (fn [dir]
+        (testing "each Claude turn is capped at what is left and its cost is counted"
+          (let [b (budget 2M)
+                [result requests] (work-with-stub dir "left" [capacity {:status :completed :text "ok" :cost-usd 0.5M}]
+                                                  {:budget b})]
+            (is (= [2M 1.25M] (mapv #(get-in % [:provider-options :max-budget-usd]) requests)))
+            (is (= :completed (:status result)))
+            (is (= 1.25M @(:spent b) (:cost-usd result)))))
+        (testing "a fallback turn the spent budget cannot cover is not started"
+          (let [b (budget 0.5M)
+                [result requests] (work-with-stub dir "spent" [capacity] {:budget b})]
+            (is (= 1 (count requests)))
+            (is (= :failed (:status result)))
+            (is (= {:kind :budget :limit 0.5M :spent 0.75M} (dissoc (:error result) :message)))
+            (is (= [:capacity] (mapv (comp :kind :error) (:attempts result))))))
+        (testing "a Codex turn gets no :max-budget-usd"
+          (let [[_ requests] (work-with-stub dir "codex" [{:status :completed :text "ok"}]
+                                             {:budget (budget 1M) :fragment {:provider :codex}})]
+            (is (not (contains? (:provider-options (first requests)) :max-budget-usd)))))))))
+
+(deftest work-issues-stops-when-the-budget-is-spent
+  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom [])
+            result (with-redefs [clajent.gh/issue-view fake-issue-view
+                                 config/user-file (constantly (io/file dir "missing.edn"))
+                                 clajent.core/run!
+                                 (fn [request & _]
+                                   (swap! ran conj [(issue-of (:prompt request))
+                                                    (get-in request [:provider-options :max-budget-usd])])
+                                   {:status :completed :text "done" :cost-usd 0.6M})]
+                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 1 :budget-usd 1.0})))]
+        (is (= [[1 1M] [2 0.4M]] @ran) "the third issue's turn is not started")
+        (is (= [:completed :completed :failed] (mapv :status (:issues result))))
+        (is (= :budget (get-in result [:issues 2 :error :kind])))
+        (is (= {:limit 1M :spent 1.2M} (:budget result)))
+        (is (= 1.2M (:cost-usd result)))))))
+
+(deftest work-issues-concurrent-turns-share-the-budget
+  (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom [])
+            both (java.util.concurrent.CountDownLatch. 2)
+            result (with-redefs [clajent.gh/issue-view fake-issue-view
+                                 config/user-file (constantly (io/file dir "missing.edn"))
+                                 clajent.core/run!
+                                 (fn [request & _]
+                                   (swap! ran conj [(issue-of (:prompt request))
+                                                    (get-in request [:provider-options :max-budget-usd])])
+                                   (.countDown both)
+                                   (.await both 10 java.util.concurrent.TimeUnit/SECONDS)
+                                   {:status :completed :text "done" :cost-usd 0.75M})]
+                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 2 :budget-usd 1.0})))]
+        (is (= #{[1 1M] [2 1M]} (set @ran)) "turns that start together each get the whole remainder")
+        (is (= [:completed :completed :failed] (mapv :status (:issues result))))
+        (is (= :budget (get-in result [:issues 2 :error :kind])))
+        (is (= {:limit 1M :spent 1.5M} (:budget result)) "running turns can overshoot the cap")))))
+
+(deftest review-pr-budget-options
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (let [budget-options (ns-resolve 'cj.recipes.review-pr 'budget-options)
+        budget-report (ns-resolve 'cj.recipes.review-pr 'budget-report)]
+    (is (= {:max-budget-usd 1.5M} (budget-options :claude 1.5M)))
+    (is (= {} (budget-options :codex 1.5M)))
+    (is (= {} (budget-options :claude nil)))
+    (is (= {:budget {:limit 1.5M :spent 0.25M}} (budget-report :claude 1.5M {:cost-usd 0.25M})))
+    (is (= {:limit 1.5M :spent 0M} (:budget (budget-report :codex 1.5M {}))))
+    (is (decimal? (get-in (budget-report :codex 1.5M {}) [:budget :spent])))
+    (is (seq (:warnings (budget-report :codex 1.5M {}))))
+    (is (nil? (budget-report :claude nil {})))))
+
+(deftest review-pr-main-applies-the-budget
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.review-pr '-main)
+            requests (atom [])
+            run (fn [opts]
+                  (reset! requests [])
+                  (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.gh/pr-view (fn [n _] {"number" n "title" "Fix it" "body" "Body."})
+                                clajent.gh/run (fn [_ _] {:out "diff --git a/a.txt b/a.txt\n"})
+                                clajent.gh/pr-checks (fn [_ _] {:state :pass :counts {}})
+                                clajent.core/run! (fn [request & _]
+                                                    (swap! requests conj request)
+                                                    {:status :completed :data {"summary" "ok" "findings" []}
+                                                     :cost-usd 0.3M})]
+                    (in-dir repo #(main (merge {:pr 42 :tier :strong} opts)))))]
+        (testing "Claude gets --max-budget-usd and the result reports the spend"
+          (let [result (run {:provider :claude :budget-usd 1.0})]
+            (is (= 1M (get-in (first @requests) [:provider-options :max-budget-usd])))
+            (is (= {:limit 1M :spent 0.3M} (:budget result)))
+            (is (not (contains? result :warnings)))))
+        (testing "Codex gets no budget option and the result warns"
+          (let [result (run {:provider :codex :budget-usd 1.0})]
+            (is (not (contains? (:provider-options (first @requests)) :max-budget-usd)))
+            (is (= 1M (get-in result [:budget :limit])))
+            (is (= 1 (count (:warnings result))))))
+        (testing "without a budget nothing is set or reported"
+          (let [result (run {:provider :claude})]
+            (is (not (contains? (:provider-options (first @requests)) :max-budget-usd)))
+            (is (not (contains? result :budget)))))))))
+
 (deftest work-issues-refuses-before-creating-anything
   (load-file (str (skills/source-root) "/recipes/work-issues.clj"))
   (with-directory
@@ -1373,7 +1538,7 @@
                                                             "headRefOid" (or @head-oid (clojure.string/trim (g "rev-parse" "HEAD")))))
                                 clajent.gh/run (fn [args _] (swap! seen conj [:gh args]) {:out @diff-out})
                                 clajent.core/run! (fn [request & [execution-options]]
-                                                    (swap! seen conj [:request (select-keys request [:provider :output-schema :prompt])])
+                                                    (swap! seen conj [:request (select-keys request [:provider :output-schema :prompt :provider-options])])
                                                     (spit (str repo "/fixture.json") (json/write-str @fixture))
                                                     (real request (assoc execution-options :binary binary)))]
                     (in-dir repo #(main (merge {:pr 42 :review review :findings "high,medium" :provider :codex :no-gate true} opts)))))]
@@ -1450,4 +1615,17 @@
             (is (= ["The turn returned no structured output; every finding is :unclear."
                     "Fallback tier unusable."]
                    (:warnings result)))
-            (is (some #(= [:gh ["pr" "diff" "42" "--repo" "o/r"]] %) @seen))))))))
+            (is (some #(= [:gh ["pr" "diff" "42" "--repo" "o/r"]] %) @seen))))
+        (testing "--budget-usd caps the Claude turn and the result reports its cost"
+          (reset! seen [])
+          (reset! fixture {"data" {"summary" "Nothing to change." "addressed" []} "cost" 0.4})
+          (let [result (run {:provider :claude :budget-usd 1.0})]
+            (is (= [1M] (keep #(when (= :request (first %)) (get-in (second %) [:provider-options :max-budget-usd])) @seen)))
+            (is (= {:limit 1M :spent 0.4M} (:budget result)))
+            (is (= 0.4M (:cost-usd result)))
+            (is (decimal? (:cost-usd result)))))
+        (testing "a Codex turn under a budget warns"
+          (reset! fixture {"data" {"summary" "Nothing to change." "addressed" []}})
+          (let [result (run {:budget-usd 1.0})]
+            (is (= {:limit 1M :spent 0M} (:budget result)))
+            (is (some #(clojure.string/includes? % "Codex reports no cost") (:warnings result)))))))))
