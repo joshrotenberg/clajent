@@ -30,5 +30,7 @@ spends provider usage. Run one only when asked to.
 
 ## Project code
 
-Shared helpers for these recipes are in `.cj/src/project/` as `project.*`
-namespaces. `cj doc project.checks` lists them.
+The check recipe's generic steps are in `clajent.checks` (`cj doc
+clajent.checks`). The clajent-specific ones, the retired-name search and plugin
+validation, are in `.cj/src/project/` as `project.checks` (`cj doc
+project.checks`).
