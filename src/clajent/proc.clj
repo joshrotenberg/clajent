@@ -30,6 +30,8 @@
                    (every? #(and (string? %) (not (str/includes? % "\u0000"))) argv))
       (t/invalid! "argv must contain an executable and literal string arguments" {:argument :argv}))
     (t/text! (first argv) :executable)
+    (when (nil? cwd)
+      (t/invalid! ":cwd is required: an absolute directory" {:argument :cwd}))
     (t/text! cwd :cwd)
     (when-not (and (.isAbsolute (io/file cwd)) (.isDirectory (io/file cwd)))
       (t/invalid! "cwd must be an absolute existing directory" {:argument :cwd}))

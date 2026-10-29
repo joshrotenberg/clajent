@@ -25,6 +25,8 @@
     (invalid! "Unsupported tool options" {:allowed allowed})))
 
 (defn directory! [cwd]
+  (when (nil? cwd)
+    (invalid! ":cwd is required: an absolute directory" {:argument :cwd}))
   (text! cwd :cwd)
   (let [file (io/file cwd)]
     (when-not (and (.isAbsolute file) (.isDirectory file))
