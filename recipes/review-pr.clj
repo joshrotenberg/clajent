@@ -42,6 +42,7 @@
       :review {\"verdict\" \"approve|comment|request-changes\"
                \"summary\" \"...\"
                \"findings\" [{\"severity\" \"high|medium|low\" \"file\" \"...\" \"line\" 10 \"summary\" \"...\"}]}
+                                    ; \"line\" is absent when a finding has none
       :hooks :attached              ; :unsupported for Codex
       :denied {:count 0 :last nil}  ; edits the hook denied
       :user-settings false
@@ -73,18 +74,34 @@
             [clojure.string :as str]))
 
 (def schema
+  "Output schema in the strict form Codex requires: every object sets
+  additionalProperties false and lists all of its properties in required, so
+  a finding without a line has \"line\" null."
   {"type" "object"
+   "additionalProperties" false
    "required" ["verdict" "summary" "findings"]
    "properties"
    {"verdict" {"type" "string" "enum" ["approve" "comment" "request-changes"]}
     "summary" {"type" "string"}
     "findings" {"type" "array"
                 "items" {"type" "object"
-                         "required" ["severity" "file" "summary"]
+                         "additionalProperties" false
+                         "required" ["severity" "file" "line" "summary"]
                          "properties" {"severity" {"type" "string" "enum" ["high" "medium" "low"]}
                                        "file" {"type" "string"}
-                                       "line" {"type" "integer"}
+                                       "line" {"type" ["integer" "null"]}
                                        "summary" {"type" "string"}}}}}})
+
+(defn normalize-review
+  "Drop a null \"line\" from each finding, so a finding without a line has no
+  \"line\" key."
+  [review]
+  (if (sequential? (get review "findings"))
+    (update review "findings"
+            (fn [findings]
+              (mapv #(if (and (map? %) (contains? % "line") (nil? (get % "line"))) (dissoc % "line") %)
+                    findings)))
+    review))
 
 (def provider-options
   {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
@@ -207,6 +224,6 @@
         (:setting-sources options) (assoc :settings-sources (:setting-sources options))
         (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
         (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
-        (contains? result :data) (assoc :review (:data result))
+        (contains? result :data) (assoc :review (normalize-review (:data result)))
         (not (contains? result :data)) (assoc :text (:text result))
         (:error result) (assoc :error (:error result))))))
