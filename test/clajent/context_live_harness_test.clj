@@ -67,8 +67,10 @@
               house (context/house-marker token)
               config (str dir "/claude")
               auth (write! dir "codex/auth.json" "{}")
+              home (str dir "/home")
+              mine (write! home ".agents/skills/mine/SKILL.md" "---\nname: mine\n---\n")
               run (fn [provider mode cwd]
-                    (context/run-turn! provider mode {:cwd cwd :claude-config config :codex-auth auth
+                    (context/run-turn! provider mode {:cwd cwd :claude-config config :codex-auth auth :home home
                                                       :binary fixture/fixture-binary :token token}))]
           (testing "Claude, hermetic: only the house marker passes; a reported marker is found"
             (fixture/with-fixture [cwd {"data" (answer house [house])}]
@@ -90,6 +92,14 @@
                 (is (= {:mode :ambient} (:context r)))))
             (fixture/with-fixture [cwd {"data" (answer "" [(:project (context/markers :claude token))])}]
               (is (= [:project-dot :user-rule :skill :memory] (:missing (run :claude :ambient cwd))))))
+          (testing "Claude, hermetic with the user's settings: the user source loads, the house marker passes"
+            (fixture/with-fixture [cwd {"data" (answer house [house])}]
+              (let [r (run :claude :hermetic-user cwd)
+                    argv (get (json/read-str (slurp (io/file cwd "seen.json"))) "argv")]
+                (is (true? (:house-marker-ok? r)))
+                (is (= [] (:found r)))
+                (is (= #{:user-settings} (get-in r [:context :keep])))
+                (is (= "user" (second (drop-while #(not= "--setting-sources" %) argv)))))))
           (is (not (.exists (io/file config "skills"))) "the stand-in config directory is cleaned up")
           (testing "Codex, hermetic: the generated home links the stand-in's auth.json and carries only the house rules"
             (fixture/with-fixture [cwd {"record_context" true "data" (answer house [house])}]
@@ -101,7 +111,10 @@
                 (is (str/includes? agents house))
                 (is (not (str/includes? agents (:user-agents (context/markers :codex token)))))
                 (is (not (contains? codex_home "skills")))
-                (is (str/includes? (get-in codex_home ["auth.json" "link"]) "clajent-live-codex-source-")))))
+                (is (str/includes? (get-in codex_home ["auth.json" "link"]) "clajent-live-codex-source-"))
+                (is (some #(str/includes? % (.getCanonicalPath (io/file cwd ".agents/skills/clajent-live/SKILL.md")))
+                          (get (json/read-str (slurp (io/file cwd "seen.json"))) "argv"))
+                    "the repository's skill is turned off"))))
           (testing "Codex, ambient: the control reads the stand-in home through the wrapper"
             (fixture/with-fixture [cwd {"record_context" true "data" (answer "" (vals (context/markers :codex token)))}]
               (let [r (run :codex :ambient cwd)
@@ -110,4 +123,7 @@
                 (is (= [] (:missing r)))
                 (is (str/includes? home "clajent-live-codex-source-"))
                 (is (not (.exists (io/file home))) "the stand-in home is removed after the turn"))))
+          (is (= ["mine"] (vec (.list (io/file home ".agents" "skills"))))
+              "the user skill marker is removed and the user's own skills are kept")
+          (is (.isFile (io/file mine)))
           (is (= "{}" (slurp auth)) "the linked auth.json is untouched"))))))

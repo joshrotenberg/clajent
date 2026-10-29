@@ -375,20 +375,31 @@
         (bad! ":keep must be a set of :cwd and :git-status"))
       s)))
 
+(defn- real-dir?
+  "Whether f is a directory and not a link to one."
+  [^java.io.File f]
+  (java.nio.file.Files/isDirectory (.toPath f) (into-array java.nio.file.LinkOption
+                                                           [java.nio.file.LinkOption/NOFOLLOW_LINKS])))
+
 (defn- rules-files
   "The Markdown files under dir/.claude/rules, which Claude loads as project
-  instructions, sorted by path."
-  [dir]
-  (let [rules (io/file dir ".claude" "rules")]
-    (when (.isDirectory rules)
+  instructions, sorted by path, when its real path is inside one of roots
+  (canonical directories). Links to directories are not followed: a checked-out
+  branch could point one at / or back into the repository."
+  [dir roots]
+  (let [rules (io/file dir ".claude" "rules")
+        walk (fn walk [^java.io.File d]
+               (mapcat #(if (real-dir? %) (walk %) [%]) (.listFiles d)))]
+    (when (and (real-dir? rules) (hermetic/within? roots (.getCanonicalPath rules)))
       (sort-by str (filter #(and (.isFile ^java.io.File %) (str/ends-with? (.getName ^java.io.File %) ".md"))
-                           (file-seq rules))))))
+                           (walk rules))))))
 
 (defn- imports-only?
   "Whether f holds nothing but @path imports outside code, each of a file whose
-  canonical path is in canonical, such as a CLAUDE.md that is only @AGENTS.md."
+  canonical path is in canonical, such as a CLAUDE.md that is only @AGENTS.md.
+  A file larger than hermetic/max-text-bytes is not read, and is given."
   [^java.io.File f canonical]
-  (let [text (slurp f)
+  (let [text (or (hermetic/bounded-text f hermetic/max-text-bytes) "")
         paths (hermetic/import-paths text)]
     (and (seq paths)
          (str/blank? (str/replace (without-fences text) #"(?:^|\s)@\S+" ""))
@@ -413,14 +424,15 @@
   .claude/CLAUDE.md and the .claude/rules Markdown files at the repository
   root, then in each directory down to cwd, each file once. A file whose real
   path is outside the repository (a link to a file elsewhere) is left out, since
-  a checked-out branch chooses these files; so is a file that only imports
-  files already given (a CLAUDE.md holding @AGENTS.md)."
+  a checked-out branch chooses these files, and so is a file that only imports
+  files already given (a CLAUDE.md holding @AGENTS.md). Links to directories
+  under .claude/rules are not followed."
   [cwd]
   (let [cwd (io/file cwd)
         root (repo-root cwd)
         inside #{(.getCanonicalPath root)}]
     (->> (for [d (instruction-dirs root cwd)
-               f (concat (map #(io/file d %) ["AGENTS.md" "CLAUDE.md" ".claude/CLAUDE.md"]) (rules-files d))]
+               f (concat (map #(io/file d %) ["AGENTS.md" "CLAUDE.md" ".claude/CLAUDE.md"]) (rules-files d inside))]
            f)
          (filter #(and (.isFile ^java.io.File %) (hermetic/within? inside (.getCanonicalPath ^java.io.File %))))
          (reduce (fn [acc ^java.io.File f]

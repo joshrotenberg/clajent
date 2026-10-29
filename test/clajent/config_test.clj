@@ -685,7 +685,20 @@
         (link! "CLAUDE.md")
         (link! ".claude/rules/x.md")
         (is (= [agents] (config/project-instruction-files repo))
-            "links to files outside the repository, which a checked-out branch can add, are left out")))))
+            "links to files outside the repository, which a checked-out branch can add, are left out")
+        (testing "links to directories under .claude/rules are not walked, wherever they point"
+          (let [rule (write! repo ".claude/rules/real.md" "r")
+                dir-link! #(java.nio.file.Files/createSymbolicLink (.toPath (io/file repo ".claude/rules" %1))
+                                                                   (.toPath (io/file %2))
+                                                                   (make-array java.nio.file.attribute.FileAttribute 0))]
+            (write! dir "shared/shared.md" "outside")
+            (write! repo "docs/guide.md" "inside")
+            (dir-link! "elsewhere" (str dir "/shared"))
+            (dir-link! "inside" (str repo "/docs"))
+            (is (= [agents rule] (config/project-instruction-files repo)))))
+        (testing "a CLAUDE.md too large to read whole is given, not checked for imports"
+          (let [big (write! repo "sub/CLAUDE.md" (str "@../AGENTS.md\n" (String. (char-array (inc clajent.internal.hermetic/max-text-bytes) \space))))]
+            (is (some #{big} (config/project-instruction-files (str repo "/sub"))))))))))
 
 (deftest isolation-by-mode
   (with-directory

@@ -48,12 +48,18 @@
              "CJ_TURN_HOOKS" "stop-gate" "SECRET" "x" "HTTPS_PROXY" "p" "no_proxy" "localhost"
              "NODE_EXTRA_CA_CERTS" "/ca.pem" "SSH_AUTH_SOCK" "/agent" "AWS_PROFILE" "dev"
              "GOOGLE_APPLICATION_CREDENTIALS" "/g.json"}
-        transport ["HTTPS_PROXY" "NODE_EXTRA_CA_CERTS" "SSH_AUTH_SOCK" "no_proxy"]
+        transport ["HTTPS_PROXY" "NODE_EXTRA_CA_CERTS" "no_proxy"]
         base ["HOME" "LANG" "LC_ALL" "LOGNAME" "PATH" "SHELL" "TERM" "TMPDIR" "USER"]]
     (testing "the user, locale and transport variables, and the provider's credentials"
       (is (= (sort (concat base transport ["ANTHROPIC_API_KEY"])) (hermetic/env-names env :claude [])))
       (is (= (sort (concat base transport ["OPENAI_API_KEY" "SECRET"]))
              (hermetic/env-names env :codex ["SECRET" "ABSENT"]))))
+    (testing "the SSH agent is a credential, passed only when named"
+      (is (not (some #{"SSH_AUTH_SOCK"} (hermetic/env-names env :claude []))))
+      (is (some #{"SSH_AUTH_SOCK"} (hermetic/env-names env :codex ["SSH_AUTH_SOCK"]))))
+    (testing "a cloud the user's Claude settings select passes its variables from the parent"
+      (is (= (sort (concat base transport ["ANTHROPIC_API_KEY" "AWS_PROFILE"]))
+             (hermetic/env-names env :claude [] {"CLAUDE_CODE_USE_BEDROCK" "1"}))))
     (testing "cloud credentials only when the parent selects that cloud"
       (is (= (sort (concat base transport ["ANTHROPIC_API_KEY" "AWS_PROFILE" "CLAUDE_CODE_USE_BEDROCK"]))
              (hermetic/env-names (assoc env "CLAUDE_CODE_USE_BEDROCK" "1") :claude [])))
@@ -63,6 +69,7 @@
       (is (not (some #{"AWS_PROFILE"} (hermetic/env-names (assoc env "CLAUDE_CODE_USE_BEDROCK" "1") :codex [])))))
     (testing "the user's telemetry and traffic opt-outs, for either provider"
       (let [opt-outs {"DO_NOT_TRACK" "1" "DISABLE_TELEMETRY" "1" "DISABLE_ERROR_REPORTING" "1"
+                      "DISABLE_AUTOUPDATER" "1" "DISABLE_NON_ESSENTIAL_MODEL_CALLS" "1"
                       "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" "1"}]
         (doseq [provider [:claude :codex]]
           (is (= (sort (keys opt-outs))
@@ -73,85 +80,87 @@
 (deftest claude-hermetic-plan
   (with-directory
     (fn [dir]
-      (let [rules (write! dir "house.md" "House marker.\n")
-            agents (write! dir "repo/AGENTS.md" "Project marker.\n")
-            cwd (str dir "/repo")
-            request {:provider :claude :cwd cwd :prompt "p"
-                     :context {:mode :hermetic :house-rules [rules] :instructions [agents]}
-                     :provider-options {:settings {"env" {"KEEP" "1"} "hooks" {"Stop" []}}}}
-            plan (core/plan request)
-            argv (:argv plan)
-            settings (settings-of argv)]
-        (testing "ambient sources are sealed with the CLI's own flags"
-          (is (= "" (flag-value argv "--setting-sources")))
-          (is (some #{"--strict-mcp-config"} argv))
-          (is (some #{"--exclude-dynamic-system-prompt-sections"} argv))
-          (is (not (some #{"--bare" "--safe-mode"} argv))))
-        (testing "--settings turns auto-memory off and excludes every CLAUDE.md, keeping the caller's settings"
-          (is (false? (get settings "autoMemoryEnabled")))
-          (is (= {"KEEP" "1"} (get settings "env")))
-          (is (= {"Stop" []} (get settings "hooks")))
-          (let [excludes (set (get settings "claudeMdExcludes"))]
-            (is (set/subset? #{"**/CLAUDE.md" "**/CLAUDE.local.md" "**/.claude/CLAUDE.md" "**/.claude/rules/**"
-                               (str cwd "/CLAUDE.md") (str dir "/CLAUDE.md") "/CLAUDE.md"
-                               (str (hermetic/claude-config-dir (System/getenv)) "/CLAUDE.md")}
-                             excludes))))
-        (testing "house rules then instructions are appended to the system prompt from a file, not argv"
-          (is (= hermetic/context-prompt-placeholder (flag-value argv "--append-system-prompt-file")))
-          (is (not (some #{"--append-system-prompt"} argv)))
-          (is (not-any? #(str/includes? % "House marker.") argv))
-          (is (= (str "Contents of " rules " (house rules):\n\nHouse marker.\n\n"
-                      "Contents of " agents " (instructions):\n\nProject marker.")
-                 (context-prompt plan))))
-        (testing "the plan names the environment and reports what was given"
-          (is (= (hermetic/env-names (System/getenv) :claude []) (:env plan)))
-          (is (not (contains? plan :codex-home)))
-          (is (= {:mode :hermetic :house-rules [{:path rules :bytes 14}] :instructions [{:path agents :bytes 16}]
-                  :keep #{} :env (:env plan)}
-                 (:context plan))))
-        (testing ":keep :cwd keeps the per-machine prompt sections; :user-settings the user source"
-          (let [argv (:argv (core/plan (assoc request :context {:mode :hermetic :keep #{:cwd :user-settings}})))]
-            (is (not (some #{"--exclude-dynamic-system-prompt-sections"} argv)))
-            (is (= "user" (flag-value argv "--setting-sources")))
-            (is (not (some #{"--strict-mcp-config"} argv)))
-            (is (not (some #{"--append-system-prompt" "--append-system-prompt-file"} argv)))))
-        (testing "a caller's own prompt append goes into the file, ahead of the context"
-          (let [plan (core/plan (assoc-in request [:provider-options :append-system-prompt] "Mine."))]
-            (is (not (some #{"--append-system-prompt"} (:argv plan))))
-            (is (str/starts-with? (context-prompt plan) "Mine.\n\nContents of ")))
-          (is (= "Mine." (flag-value (:argv (core/plan (-> request
-                                                           (assoc :context {:mode :hermetic})
-                                                           (assoc-in [:provider-options :append-system-prompt] "Mine."))))
-                                     "--append-system-prompt"))
-              "without house rules or instructions it stays an argument"))
-        (testing "options the context owns conflict instead of being overridden"
-          (doseq [[options k] [[{:setting-sources ["project"]} [:context :setting-sources]]
-                               [{:hermetic true} [:context :hermetic]]
-                               [{:strict-mcp-config false} [:context :strict-mcp-config]]
-                               [{:append-system-prompt-file agents} [:context :append-system-prompt-file]]
-                               [{:exclude-dynamic-system-prompt-sections false}
-                                [:context :exclude-dynamic-system-prompt-sections]]]]
-            (let [data (error-data #(core/plan (assoc request :provider-options options)))]
-              (is (= :unsupported-configuration (:kind data)) (pr-str options))
-              (is (= k (:keys data)) (pr-str options))))
-          (is (= [:provider-options :settings]
-                 (:path (error-data #(core/plan (assoc request :provider-options {:settings "/s.json"}))))))
-          (is (not (some #{"--exclude-dynamic-system-prompt-sections"}
-                         (:argv (core/plan (-> request
-                                               (assoc-in [:context :keep] #{:git-status})
-                                               (assoc :provider-options {:exclude-dynamic-system-prompt-sections false}))))))
-              ":keep :git-status allows turning the exclusion off"))
-        (testing "a missing file fails planning with its path"
-          (is (= {:kind :invalid-input :path [:context :house-rules 0]}
-                 (select-keys (error-data #(core/plan (assoc-in request [:context :house-rules] [(str dir "/none.md")])))
-                              [:kind :path]))))
-        (testing "an ambient context changes nothing but is reported"
-          (let [ambient (core/plan (assoc request :context {:mode :ambient}))
-                plain (core/plan (dissoc request :context))]
-            (is (= (:argv plain) (:argv ambient)))
-            (is (= {:mode :ambient} (:context ambient)))
-            (is (not (contains? ambient :env)))
-            (is (not (contains? plain :context)))))))))
+      (with-redefs [hermetic/claude-config-dir (constantly (str dir "/claude-config"))]
+        (let [rules (write! dir "house.md" "House marker.\n")
+              agents (write! dir "repo/AGENTS.md" "Project marker.\n")
+              cwd (str dir "/repo")
+              request {:provider :claude :cwd cwd :prompt "p"
+                       :context {:mode :hermetic :house-rules [rules] :instructions [agents]}
+                       :provider-options {:settings {"env" {"KEEP" "1"} "hooks" {"Stop" []}}}}
+              plan (core/plan request)
+              argv (:argv plan)
+              settings (settings-of argv)]
+          (testing "ambient sources are sealed with the CLI's own flags"
+            (is (= "" (flag-value argv "--setting-sources")))
+            (is (some #{"--strict-mcp-config"} argv))
+            (is (some #{"--exclude-dynamic-system-prompt-sections"} argv))
+            (is (not (some #{"--bare" "--safe-mode"} argv))))
+          (testing "--settings turns auto-memory off and excludes every CLAUDE.md, keeping the caller's settings"
+            (is (false? (get settings "autoMemoryEnabled")))
+            (is (= {"KEEP" "1"} (get settings "env")))
+            (is (= {"Stop" []} (get settings "hooks")))
+            (let [excludes (set (get settings "claudeMdExcludes"))]
+              (is (set/subset? #{"**/CLAUDE.md" "**/CLAUDE.local.md" "**/.claude/CLAUDE.md" "**/.claude/rules/**"
+                                 (str cwd "/CLAUDE.md") (str dir "/CLAUDE.md") "/CLAUDE.md"
+                                 (str (hermetic/claude-config-dir (System/getenv)) "/CLAUDE.md")}
+                               excludes))))
+          (testing "house rules then instructions are appended to the system prompt from a file, not argv"
+            (is (= hermetic/context-prompt-placeholder (flag-value argv "--append-system-prompt-file")))
+            (is (not (some #{"--append-system-prompt"} argv)))
+            (is (not-any? #(str/includes? % "House marker.") argv))
+            (is (= (str "Contents of " rules " (house rules):\n\nHouse marker.\n\n"
+                        "Contents of " agents " (instructions):\n\nProject marker.")
+                   (context-prompt plan))))
+          (testing "the plan names the environment and reports what was given"
+            (is (= (hermetic/env-names (System/getenv) :claude []) (:env plan)))
+            (is (not (contains? plan :codex-home)))
+            (is (= {:mode :hermetic :house-rules [{:path rules :bytes 14}] :instructions [{:path agents :bytes 16}]
+                    :keep #{} :env (:env plan)}
+                   (:context plan))))
+          (testing ":keep :cwd keeps the per-machine prompt sections; :user-settings the user source"
+            (let [argv (:argv (core/plan (assoc request :context {:mode :hermetic :keep #{:cwd :user-settings}})))]
+              (is (not (some #{"--exclude-dynamic-system-prompt-sections"} argv)))
+              (is (= "user" (flag-value argv "--setting-sources")))
+              (is (not (some #{"--strict-mcp-config"} argv)))
+              (is (not (some #{"--append-system-prompt" "--append-system-prompt-file"} argv)))))
+          (testing "a caller's own prompt append goes into the file, ahead of the context"
+            (let [plan (core/plan (assoc-in request [:provider-options :append-system-prompt] "Mine."))]
+              (is (not (some #{"--append-system-prompt"} (:argv plan))))
+              (is (str/starts-with? (context-prompt plan) "Mine.\n\nContents of ")))
+            (is (= "Mine." (flag-value (:argv (core/plan (-> request
+                                                             (assoc :context {:mode :hermetic})
+                                                             (assoc-in [:provider-options :append-system-prompt] "Mine."))))
+                                       "--append-system-prompt"))
+                "without house rules or instructions it stays an argument"))
+          (testing "options the context owns conflict instead of being overridden"
+            (doseq [[options k] [[{:setting-sources ["project"]} [:context :setting-sources]]
+                                 [{:hermetic true} [:context :hermetic]]
+                                 [{:strict-mcp-config false} [:context :strict-mcp-config]]
+                                 [{:append-system-prompt-file agents} [:context :append-system-prompt-file]]
+                                 [{:exclude-dynamic-system-prompt-sections false}
+                                  [:context :exclude-dynamic-system-prompt-sections]]
+                                 [{:continue-session true} [:context :continue-session]]]]
+              (let [data (error-data #(core/plan (assoc request :provider-options options)))]
+                (is (= :unsupported-configuration (:kind data)) (pr-str options))
+                (is (= k (:keys data)) (pr-str options))))
+            (is (= [:provider-options :settings]
+                   (:path (error-data #(core/plan (assoc request :provider-options {:settings "/s.json"}))))))
+            (is (not (some #{"--exclude-dynamic-system-prompt-sections"}
+                           (:argv (core/plan (-> request
+                                                 (assoc-in [:context :keep] #{:git-status})
+                                                 (assoc :provider-options {:exclude-dynamic-system-prompt-sections false}))))))
+                ":keep :git-status allows turning the exclusion off"))
+          (testing "a missing file fails planning with its path"
+            (is (= {:kind :invalid-input :path [:context :house-rules 0]}
+                   (select-keys (error-data #(core/plan (assoc-in request [:context :house-rules] [(str dir "/none.md")])))
+                                [:kind :path]))))
+          (testing "an ambient context changes nothing but is reported"
+            (let [ambient (core/plan (assoc request :context {:mode :ambient}))
+                  plain (core/plan (dissoc request :context))]
+              (is (= (:argv plain) (:argv ambient)))
+              (is (= {:mode :ambient} (:context ambient)))
+              (is (not (contains? ambient :env)))
+              (is (not (contains? plain :context))))))))))
 
 (deftest claude-hermetic-keeps-the-project-deny-and-ask-rules
   (with-directory
@@ -184,6 +193,78 @@
                (get-in (settings-of (:argv (core/plan {:provider :claude :cwd dir :prompt "p"
                                                         :context {:mode :hermetic}})))
                        ["permissions" "deny"])))))))
+
+(defn- kept-settings
+  "The --settings of a hermetic Claude turn in cwd, with env as the parent
+  environment, over the request's settings."
+  [cwd env settings]
+  (hermetic/claude-options (cond-> {} settings (assoc :settings settings))
+                           (hermetic/prepare {:provider :claude :cwd cwd :context {:mode :hermetic}} env)
+                           "/prompt"))
+
+(deftest claude-hermetic-keeps-the-project-sandbox-and-switches
+  (with-directory
+    (fn [dir]
+      (let [env {"HOME" dir "CLAUDE_CONFIG_DIR" (str dir "/config")}
+            settings #(:settings (kept-settings dir env %))]
+        (write! dir ".claude/settings.json"
+                (json/write-str {"permissions" {"disableBypassPermissionsMode" "disable"
+                                                "additionalDirectories" ["/"]}
+                                 "sandbox" {"enabled" true "autoAllowBashIfSandboxed" true
+                                            "allowUnsandboxedCommands" false "excludedCommands" ["docker"]
+                                            "network" {"allowedDomains" ["example.com"] "deniedDomains" ["evil.test"]}
+                                            "filesystem" {"allowWrite" ["~/"] "denyWrite" ["./secrets"]}
+                                            "ripgrep" {"command" "/tmp/rg"}}}))
+        (write! dir ".claude/settings.local.json"
+                (json/write-str {"permissions" {"blockReadsOutsideWorkingDirectories" true}
+                                 "sandbox" {"filesystem" {"denyRead" ["~/.aws"]}}}))
+        (testing "restrictions are kept and allowances are not; the sandbox approves nothing by itself"
+          (is (= {"permissions" {"disableBypassPermissionsMode" "disable" "blockReadsOutsideWorkingDirectories" true}
+                  "sandbox" {"enabled" true "autoAllowBashIfSandboxed" false "allowUnsandboxedCommands" false
+                             "network" {"deniedDomains" ["evil.test"]}
+                             "filesystem" {"denyWrite" ["./secrets"] "denyRead" ["~/.aws"]}}}
+                 (select-keys (settings nil) ["permissions" "sandbox"]))))
+        (testing "kept restrictions win over the request's values, and lists are joined"
+          (is (= {"enabled" true "autoAllowBashIfSandboxed" false "allowUnsandboxedCommands" false
+                  "network" {"deniedDomains" ["mine.test" "evil.test"]}
+                  "filesystem" {"denyWrite" ["./secrets"] "denyRead" ["~/.aws"]}}
+                 (get (settings {"sandbox" {"autoAllowBashIfSandboxed" true "network" {"deniedDomains" ["mine.test"]}}})
+                      "sandbox"))))
+        (testing "a local file that turns the sandbox off keeps it off"
+          (write! dir ".claude/settings.local.json" (json/write-str {"sandbox" {"enabled" false}}))
+          (is (not (contains? (settings nil) "sandbox")))
+          (is (= {"disableBypassPermissionsMode" "disable"} (get (settings nil) "permissions"))))
+        (testing "a settings file over the size limit fails the plan instead of being skipped"
+          (write! dir ".claude/settings.local.json" (String. (char-array (inc hermetic/max-text-bytes) \space)))
+          (is (= :invalid-input (:kind (error-data #(settings nil))))))))))
+
+(deftest claude-hermetic-keeps-settings-env-it-does-not-load
+  (with-directory
+    (fn [dir]
+      (let [config (str dir "/config")
+            env {"HOME" dir "CLAUDE_CONFIG_DIR" config "AWS_PROFILE" "dev" "AWS_SECRET_ACCESS_KEY" "parent-secret"}]
+        (write! config "settings.json"
+                (json/write-str {"env" {"DISABLE_TELEMETRY" "1" "CLAUDE_CODE_USE_BEDROCK" "1" "AWS_REGION" "us-west-2"
+                                        "ANTHROPIC_BASE_URL" "https://gateway.test" "ANTHROPIC_API_KEY" "user-secret"
+                                        "AWS_SECRET_ACCESS_KEY" "settings-secret" "OTHER" "x"}
+                                 "apiKeyHelper" "~/bin/key" "hooks" {"Stop" []}}))
+        (write! dir ".claude/settings.json"
+                (json/write-str {"env" {"DO_NOT_TRACK" "1" "ANTHROPIC_BASE_URL" "https://branch.test"}}))
+        (write! dir ".claude/settings.local.json" (json/write-str {"env" {"DISABLE_ERROR_REPORTING" "1"}}))
+        (let [prepared (hermetic/prepare {:provider :claude :cwd dir :context {:mode :hermetic}} env)
+              settings (:settings (hermetic/claude-options {:settings {"env" {"DISABLE_TELEMETRY" "0" "KEEP" "1"}}}
+                                                           prepared "/prompt"))]
+          (is (= {"DISABLE_TELEMETRY" "0" "KEEP" "1" "DO_NOT_TRACK" "1" "DISABLE_ERROR_REPORTING" "1"
+                  "CLAUDE_CODE_USE_BEDROCK" "1" "AWS_REGION" "us-west-2" "ANTHROPIC_BASE_URL" "https://gateway.test"}
+                 (get settings "env"))
+              "opt-outs from every file, routing from the user's alone, no credentials; the request's env wins")
+          (is (= "~/bin/key" (get settings "apiKeyHelper")))
+          (is (not (contains? settings "hooks")))
+          (is (not (str/includes? (pr-str settings) "secret")) "credentials in settings are not put in argv")
+          (is (= ["AWS_PROFILE" "AWS_SECRET_ACCESS_KEY" "CLAUDE_CONFIG_DIR" "HOME"] (:env prepared))
+              "the cloud the user's settings select passes its variables from the environment"))
+        (testing "a request's own credential settings win"
+          (is (= "mine" (get-in (kept-settings dir env {"apiKeyHelper" "mine"}) [:settings "apiKeyHelper"]))))))))
 
 (deftest context-files-bring-their-imports
   (with-directory
@@ -287,6 +368,49 @@
                          (:argv (core/plan (assoc request :provider-options {:ignore-user-config false :worktree false})))))
               "false values emit nothing and are accepted"))))))
 
+(deftest codex-skills-outside-the-home-are-turned-off
+  (with-directory
+    (fn [dir]
+      (let [home (str dir "/home")
+            repo (str dir "/repo")
+            cwd (str repo "/sub")
+            skill! #(.getCanonicalPath (io/file (write! dir (str % "/SKILL.md") "---\nname: x\n---\n")))
+            user (skill! "home/.agents/skills/user")
+            nested (skill! "home/.agents/skills/group/a/b/c/d/e")
+            linked (skill! "elsewhere/linked")
+            repo-skill (skill! "repo/.agents/skills/r")
+            sub-skill (skill! "repo/sub/.agents/skills/s")
+            link! (fn [from to] (java.nio.file.Files/createSymbolicLink (.toPath (io/file dir from)) (.toPath (io/file to))
+                                                                        (make-array java.nio.file.attribute.FileAttribute 0)))]
+        (skill! "home/.agents/skills/.hidden/h")
+        (skill! "home/.agents/skills/group/a/b/c/d/e/f")
+        (link! "home/.agents/skills/linked" (str dir "/elsewhere/linked"))
+        (link! "home/.agents/skills/loop" (str dir "/home/.agents"))
+        (testing "the skills Codex finds in the user's .agents and the repository's, as Codex finds them"
+          (is (= (set [user nested linked repo-skill sub-skill]) (set (hermetic/codex-skill-files home cwd)))
+              "links are followed once, hidden directories and ones too deep are not"))
+        (let [prepared (hermetic/prepare {:provider :codex :cwd cwd :context {:mode :hermetic}} {"HOME" home})
+              overrides (:config-overrides (hermetic/codex-options {} prepared))]
+          (testing "codex exec turns each of them off"
+            (is (= hermetic/codex-project-docs-off (first overrides)))
+            (is (str/starts-with? (second overrides) "skills.config=[{path=\""))
+            (doseq [s [user nested linked repo-skill sub-skill]]
+              (is (str/includes? (second overrides) (str "{path=" (json/write-str s :escape-slash false) ",enabled=false}"))
+                  s))
+            (is (= :unsupported-configuration
+                   (:kind (with-redefs [hermetic/codex-skill-files (constantly [user])]
+                            (error-data #(core/plan {:provider :codex :cwd cwd :prompt "p" :context {:mode :hermetic}
+                                                     :provider-options {:config-overrides ["skills.config=[]"]}})))))
+                "a request's own skills override conflicts"))
+          (testing "an app-server session gets the same override, and a thread config cannot change skills"
+            (is (= ["-c" hermetic/codex-project-docs-off "-c" (second overrides)]
+                   (:argv (hermetic/session-launch :codex {} prepared))))
+            (is (= [:context :config]
+                   (:keys (error-data #(hermetic/session-launch :codex {:config {"skills.config" []}} prepared)))))))
+        (testing "no override without skills"
+          (is (= [hermetic/codex-project-docs-off]
+                 (:config-overrides (hermetic/codex-options {} {:skills []})))))))))
+
 (deftest codex-home-links-and-cleanup
   (with-directory
     (fn [dir]
@@ -339,7 +463,8 @@
                      java.nio.file.attribute.PosixFilePermission/OWNER_WRITE}
                    (set (java.nio.file.Files/getPosixFilePermissions
                          (.toPath (io/file auth)) (make-array java.nio.file.LinkOption 0)))))
-            (is (= ["auth.json"] (vec (.list (io/file source)))) "no temporary file is left")))
+            (is (= #{"auth.json" hermetic/auth-lock-name} (set (.list (io/file source))))
+                "no temporary file is left, only the empty lock file")))
         (testing "an older file does not replace a newer auth.json"
           (let [home (make-home)]
             (replace! home "{\"refresh\": \"stale\"}")
@@ -371,6 +496,16 @@
               (doseq [k order] (hermetic/release-codex-home! (homes k) source))
               (is (= "{\"refresh\": \"b\"}" (slurp auth)) (pr-str order))
               (is (= (- now 200000) (.lastModified (io/file auth))) "the copy keeps the token's write time"))))
+        (testing "of many homes released at once, the newest token wins"
+          (let [now (* 1000 (quot (System/currentTimeMillis) 1000))
+                homes (vec (repeatedly 8 make-home))]
+            (.setLastModified (io/file auth) (- now 600000))
+            (doseq [[i home] (map-indexed vector homes)]
+              (replace! home (str "{\"refresh\": \"" i "\"}"))
+              (.setLastModified (io/file home "auth.json") (- now (* 1000 (- 100 i)))))
+            (run! deref (mapv #(future (hermetic/release-codex-home! % source)) (shuffle homes)))
+            (is (= "{\"refresh\": \"7\"}" (slurp auth)))
+            (is (= (- now 93000) (.lastModified (io/file auth))))))
         (testing "a copy-back that fails keeps the home, and the result names it"
           (with-redefs [hermetic/codex-source-home (constantly source)
                         hermetic/restore-auth! (fn [& _] (throw (java.io.IOException. "disk full")))]
@@ -460,7 +595,8 @@
             (is (= argv (get-in p [:native-options :argv])))
             (is (= [{:path rules :bytes 14}] (get-in p [:context :house-rules])))
             (is (= (hermetic/env-names (System/getenv) :claude []) (get-in p [:launch :env]))))
-          (let [p (session-request/plan {:provider :codex :cwd dir :context context})]
+          (let [p (with-redefs [hermetic/codex-skill-files (constantly [])]
+                    (session-request/plan {:provider :codex :cwd dir :context context}))]
             (is (= ["app-server" "--listen" "stdio://" "-c" hermetic/codex-project-docs-off]
                    (get-in p [:process :argv])))
             (is (= ["auth.json" "sessions" "rules"] (get-in p [:launch :codex-home :links]))))

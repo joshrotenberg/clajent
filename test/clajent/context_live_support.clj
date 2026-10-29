@@ -37,7 +37,8 @@
         (for [[k label] (case provider
                           :claude [[:project "PROJECT"] [:project-dot "PROJECTDOT"] [:user-rule "USERRULE"]
                                    [:skill "SKILL"] [:memory "MEMORY"]]
-                          :codex [[:project "PROJECT"] [:user-agents "USERAGENTS"] [:skill "SKILL"]])]
+                          :codex [[:project "PROJECT"] [:user-agents "USERAGENTS"] [:skill "SKILL"]
+                                  [:repo-skill "REPOSKILL"] [:user-skill "USERSKILL"]])]
           [k (str "CLJMARK-" label "-" token)])))
 
 (defn house-marker [token] (str "CLJMARK-HOUSE-" token))
@@ -100,26 +101,39 @@
       {:markers markers :cleanup cleanup}
       (catch Throwable t (cleanup) (throw t)))))
 
+(defn- skill-text [name marker]
+  (str "---\nname: " name "\ndescription: Marker skill " marker "\n---\n\nUnused.\n"))
+
 (defn codex-sources!
-  "Markers in Codex's ambient sources: the project's AGENTS.md and, in a
-  stand-in for the user's Codex home with a link to auth (default the user's
-  auth.json), an AGENTS.md and a skill. :binary is a wrapper that runs binary
-  with CODEX_HOME set to the stand-in, so an ambient turn reads it. Returns
-  {:markers :source :binary :cleanup}."
-  [cwd token {:keys [binary auth]}]
+  "Markers in Codex's ambient sources: the project's AGENTS.md and a skill in
+  its .agents/skills; in a stand-in for the user's Codex home with a link to
+  auth (default the user's auth.json), an AGENTS.md and a skill; and a new,
+  uniquely named skill in home's .agents/skills (default the user's home),
+  which Codex reads whatever CODEX_HOME is. :binary is a wrapper that runs
+  binary with CODEX_HOME set to the stand-in, so an ambient turn reads it.
+  Returns {:markers :source :binary :cleanup}; cleanup removes what this
+  placed, keeping a directory in home that holds anything else."
+  [cwd token {:keys [binary auth home]}]
   (let [source (temp-dir "clajent-live-codex-source-")
         bin (temp-dir "clajent-live-codex-bin-")
-        cleanup #(do (hermetic/delete-tree! source) (hermetic/delete-tree! bin))
+        files (atom []) dirs (atom [])
+        cleanup #(do (hermetic/delete-tree! source) (hermetic/delete-tree! bin) (remove-created! @files @dirs))
         auth (io/file (or auth (io/file (hermetic/codex-source-home (System/getenv)) "auth.json")))
+        user-skill (io/file (or home (not-empty (System/getenv "HOME")) (System/getProperty "user.home")) ".agents" "skills"
+                            (str "clajent-live-" token) "SKILL.md")
         wrapper (io/file bin "codex")
         markers (markers :codex token)]
     (try
       (when (.isFile auth)
         (Files/createSymbolicLink (.toPath (io/file source "auth.json")) (.toPath auth) (make-array FileAttribute 0)))
+      ;; cwd is the caller's to remove.
       (write-new! (io/file cwd "AGENTS.md") (str "The project marker is " (:project markers) ".\n"))
+      (write-new! (io/file cwd ".agents" "skills" "clajent-live" "SKILL.md")
+                  (skill-text "clajent-live-repo" (:repo-skill markers)))
       (write-new! (io/file source "AGENTS.md") (str "The user marker is " (:user-agents markers) ".\n"))
-      (write-new! (io/file source "skills" "clajent-live" "SKILL.md")
-                  (str "---\nname: clajent-live\ndescription: Marker skill " (:skill markers) "\n---\n\nUnused.\n"))
+      (write-new! (io/file source "skills" "clajent-live" "SKILL.md") (skill-text "clajent-live" (:skill markers)))
+      (swap! dirs into (created-dirs! (.getParentFile user-skill)))
+      (swap! files conj (write-new! user-skill (skill-text (str "clajent-live-" token) (:user-skill markers))))
       (write-new! wrapper (str "#!/bin/sh\nexport CODEX_HOME='" (.getAbsolutePath source) "'\n"
                                "exec '" binary "' \"$@\"\n"))
       (.setExecutable wrapper true)
@@ -127,11 +141,14 @@
       (catch Throwable t (cleanup) (throw t)))))
 
 (defn request
-  "The turn's request: mode :hermetic gives it house as house rules, :ambient
-  none."
+  "The turn's request: mode :hermetic gives it house as house rules,
+  :hermetic-user does too and keeps the user's settings, :ambient gives none."
   [provider mode cwd house]
   (merge {:provider provider :cwd cwd :prompt prompt :output-schema schema :timeout-ms 180000
-          :context (case mode :hermetic {:mode :hermetic :house-rules [house]} :ambient {:mode :ambient})}
+          :context (case mode
+                     :hermetic {:mode :hermetic :house-rules [house]}
+                     :hermetic-user {:mode :hermetic :house-rules [house] :keep #{:user-settings}}
+                     :ambient {:mode :ambient})}
          (case provider
            ;; Strict MCP config keeps the user's MCP servers from starting; they hold no marker.
            :claude {:model (or (System/getenv "CLAJENT_LIVE_CLAUDE_MODEL") "haiku")
@@ -154,7 +171,7 @@
     {:mode mode
      :status (:status result)
      :error (select-keys (:error result) [:kind :message])
-     :house-marker-ok? (= (if (= :hermetic mode) house-marker "") (get data "house_marker"))
+     :house-marker-ok? (= (if (= :ambient mode) "" house-marker) (get data "house_marker"))
      :found found
      :missing (vec (remove (set found) (keys markers)))
      :other-markers (vec (remove (set (cons house-marker (vals markers))) (get data "markers")))
@@ -164,13 +181,14 @@
      :cost-usd (:cost-usd result)}))
 
 (defn run-turn!
-  "One fresh turn for provider in mode (:hermetic, or :ambient as the control)
-  with markers in place; returns evaluate's evidence. Requires
-  CLAJENT_LIVE_TESTS=1 before anything is created. opts are for the harness
-  test: :cwd (the caller's, kept), :claude-config (default the user's Claude
-  config directory), :codex-auth, :binary and :token."
+  "One fresh turn for provider in mode (:hermetic, :hermetic-user for Claude,
+  or :ambient as the control) with markers in place; returns evaluate's
+  evidence. Requires CLAJENT_LIVE_TESTS=1 before anything is created. opts are
+  for the harness test: :cwd (the caller's, kept), :claude-config (default the
+  user's Claude config directory), :codex-auth, :home (where the user's
+  .agents/skills is, default the user's home), :binary and :token."
   ([provider mode] (run-turn! provider mode {}))
-  ([provider mode {:keys [cwd claude-config codex-auth binary token]}]
+  ([provider mode {:keys [cwd claude-config codex-auth home binary token]}]
    (when-not (live/live-enabled?)
      (throw (ex-info "Live tests require CLAJENT_LIVE_TESTS=1" {:kind :live-tests-disabled})))
    (let [token (or token (str (random-uuid)))
@@ -183,7 +201,7 @@
                                (str "The house marker is " (house-marker token) ".\n"))
                    (case provider
                      :claude (claude-sources! cwd (or claude-config (hermetic/claude-config-dir (System/getenv))) token)
-                     :codex (codex-sources! cwd token {:binary (or binary "codex") :auth codex-auth}))
+                     :codex (codex-sources! cwd token {:binary (or binary "codex") :auth codex-auth :home home}))
                    (catch Throwable t (remove-own!) (throw t)))]
      (try
        (let [req (request provider mode cwd (str (io/file house-dir "house-rules.md")))
