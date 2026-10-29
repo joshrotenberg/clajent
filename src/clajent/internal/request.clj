@@ -71,6 +71,8 @@
    (when-not (contains? provider-keys (:provider request))
      (unsupported! "Unsupported provider" {:path [:provider] :provider (:provider request)}))
    (nonblank! (:prompt request) [:prompt])
+   (when (nil? (:cwd request))
+     (invalid! ":cwd is required: an absolute directory" {:path [:cwd]}))
    (nonblank! (:cwd request) [:cwd])
    (when-not (.isAbsolute (java.io.File. ^String (:cwd request)))
      (invalid! "cwd must be an absolute directory path" {:path [:cwd]}))
