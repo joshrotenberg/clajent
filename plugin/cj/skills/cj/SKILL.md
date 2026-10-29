@@ -46,8 +46,8 @@ redoing an investigation that may already have been done.
 | `cj recall list [--recent N] [--provider claude\|codex] [--all]` | Sessions newest first: `:id`, `:provider`, `:title`, `:cwd`, `:started-at`, `:last-event-at` |
 | `cj recall show ID` | One session's facts and `:state` (`:found`, `:not-found`, `:ambiguous`, `:inconclusive`) |
 | `cj recall transcript ID [--around LINE] [--limit N]` | A window of the transcript; items carry `:line`, `:type` and `:text` |
-| `cj recall search QUERY... [--limit N] [--all]` | Items containing every word (case-insensitive, `"quoted phrases"` kept together), with `:session`, `:line` and `:text` |
-| `cj recall current` | The session cj runs inside, from `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` |
+| `cj recall search QUERY... [--limit N] [--all]` | Items containing every word (case-insensitive; a quoted argument such as `"parser tests"` is one phrase), with `:session`, `:line` and `:text` |
+| `cj recall current` | The session cj runs inside, in any project, from `CODEX_THREAD_ID` or else `CLAUDE_CODE_SESSION_ID` |
 
 The default scope is the current project: Claude's directory for this cwd and
 Codex sessions recorded in this cwd. `--all` reads every project.

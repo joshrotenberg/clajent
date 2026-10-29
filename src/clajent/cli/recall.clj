@@ -97,8 +97,18 @@ cj recall current")
 (defn- facts [session]
   (select-keys session [:id :provider :title :cwd :started-at :last-event-at]))
 
-(defn- newest-first [sessions]
-  (sort-by #(or (:last-event-at %) (:started-at %) "") #(compare %2 %1) sessions))
+(defn- instant
+  "Epoch milliseconds of an ISO-8601 timestamp with Z or an offset, or nil."
+  [s]
+  (when (string? s)
+    (try (.toEpochMilli (.toInstant (java.time.OffsetDateTime/parse s)))
+         (catch Exception _ nil))))
+
+(defn- newest-first
+  "Sessions by last event (else start) time, newest first; unparseable times last."
+  [sessions]
+  (sort-by #(or (some instant [(:last-event-at %) (:started-at %)]) Long/MIN_VALUE)
+           #(compare %2 %1) sessions))
 
 (defn- scope [all?] (if all? :all :project))
 
@@ -117,7 +127,13 @@ cj recall current")
 
 (defn- lookup
   "Find one session by id across the providers in scope:
-  {:state :receipts :session :config}."
+  {:state :receipts :session :config}.
+
+  More lenient than recall/find-session: one match in scope is :found even when
+  the scan was partial, where the library says :inconclusive. Provider IDs are
+  UUIDs, so an unscanned second match is not a realistic risk, while a partial
+  Codex scan (compressed rollouts, byte budget) is routine and would otherwise
+  block every transcript. The receipt's :complete? false still comes through."
   [ctx id {:keys [all? provider]}]
   (let [rs (roots ctx all? provider)]
     (if (empty? rs)
@@ -137,11 +153,11 @@ cj recall current")
   "One session's facts by id."
   [ctx id opts]
   (let [{:keys [state receipts session]} (lookup ctx id opts)]
-    (cond-> (assoc (if (seq receipts) (combine receipts) {:complete? true :diagnostic-counts {}})
-                   :state state :scope (scope (:all? opts)))
-      session (assoc :session (merge (facts session)
-                                     (select-keys session [:path :subagent? :parent])))
-      (= :inconclusive state) (assoc :note incomplete-note))))
+    (finish (cond-> (assoc (if (seq receipts) (combine receipts) {:complete? true :diagnostic-counts {}})
+                           :state state :scope (scope (:all? opts)))
+              session (assoc :session (merge (facts session)
+                                             (select-keys session [:path :subagent? :parent]))))
+            :session)))
 
 (defn- transcript-items
   "Items of reference from offset 0, paging until around (a source line) has
@@ -165,9 +181,9 @@ cj recall current")
   (let [limit (or limit 20)
         {:keys [state receipts session config]} (lookup ctx id opts)]
     (if (not= :found state)
-      (cond-> (assoc (if (seq receipts) (combine receipts) {:complete? true :diagnostic-counts {}})
-                     :state state :items [])
-        (not (every? :complete? receipts)) (assoc :note incomplete-note))
+      (finish (assoc (if (seq receipts) (combine receipts) {:complete? true :diagnostic-counts {}})
+                     :state state :scope (scope (:all? opts)) :items [])
+              :items)
       (let [[items receipts' more] (transcript-items ctx config (recall/session-ref session) around limit)
             at (if around
                  (or (first (keep-indexed #(when (>= (get-in %2 [:source :line]) around) %1) items))
@@ -175,16 +191,21 @@ cj recall current")
                  0)
             start (max 0 (min (- at (quot limit 2)) (- (count items) limit)))
             window (subvec items start (min (count items) (+ start limit)))]
-        (finish (assoc (combine (concat receipts receipts')) :state state
+        (finish (assoc (combine (concat receipts receipts')) :state state :scope (scope (:all? opts))
                        :session (facts session) :items (mapv item-out window)
                        :more-before? (pos? start)
                        :more-after? (or more (< (+ start (count window)) (count items))))
                 :items)))))
 
 (defn search
-  "Hits for the query words in scope, with session, line and text."
+  "Hits for the query words in scope, with session, line and text. An argument
+  with whitespace (a phrase the shell kept together) is one phrase term."
   [ctx words {:keys [all? provider limit]}]
-  (let [text (str/join " " words) limit (or limit 20)
+  (let [text (str/join " " (map #(if (and (re-find #"\s" %) (not (str/includes? % "\"")))
+                                   (str "\"" % "\"")
+                                   %)
+                                words))
+        limit (or limit 20)
         rs (roots ctx all? provider)]
     (when (empty? (recall/query-terms text)) (invalid! "cj recall search needs a query"))
     (if (empty? rs)
@@ -210,23 +231,27 @@ cj recall current")
                 :hits)))))
 
 (def ^:private session-env
-  [["CLAUDE_CODE_SESSION_ID" :claude] ["CODEX_THREAD_ID" :codex]])
+  [["CODEX_THREAD_ID" :codex] ["CLAUDE_CODE_SESSION_ID" :claude]])
 
 (defn current-id
-  "{:provider :id :from} for the session cj runs inside, from CLAUDE_CODE_SESSION_ID
-  (Claude Code) or CODEX_THREAD_ID (Codex) in env, or nil."
+  "{:provider :id :from} for the session cj runs inside, from CODEX_THREAD_ID
+  (Codex) or CLAUDE_CODE_SESSION_ID (Claude Code) in env, or nil. Codex wins when
+  both are set: Codex subagents started from a Claude session inherit
+  CLAUDE_CODE_SESSION_ID, so CODEX_THREAD_ID is the inner session."
   [env]
   (some (fn [[var provider]]
           (when-let [id (not-empty (get env var))] {:provider provider :id id :from var}))
         session-env))
 
 (defn current
-  "The session cj is running inside, as show reports it, or :state :unknown."
-  [ctx opts]
+  "The session cj is running inside, as show reports it, or :state :unknown.
+  Searches every project: the id pins the session, and the cwd may be a
+  subdirectory of the one the session was started in."
+  [ctx _opts]
   (if-let [{:keys [provider id from]} (current-id (:env ctx))]
-    (assoc (show ctx id (assoc opts :provider provider)) :from from)
+    (assoc (show ctx id {:all? true :provider provider}) :from from)
     {:state :unknown :complete? true :diagnostic-counts {}
-     :note "No session id in the environment (CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID)."}))
+     :note "No session id in the environment (CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID)."}))
 
 ;; Arguments
 
@@ -265,5 +290,6 @@ cj recall current")
       "show" (show ctx (one-id!) opts)
       "transcript" (transcript ctx (one-id!) opts)
       "search" (search ctx pos opts)
-      "current" (current ctx opts)
+      "current" (do (when (or (seq pos) (seq opts)) (invalid! "cj recall current takes no arguments"))
+                    (current ctx opts))
       (invalid! (if sub (str "Unknown recall command: " sub) "cj recall needs a command")))))

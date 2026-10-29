@@ -1,5 +1,6 @@
 (ns clajent.cli-recall-test
-  (:require [clajent.cli.recall :as recall]
+  (:require [clajent.cli :as cli]
+            [clajent.cli.recall :as recall]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
             [clojure.string :as str]
@@ -57,6 +58,14 @@
           (is (= ["invented-claude-root"] (ids (run ctx "list" "--provider" "claude"))))
           (let [r (run ctx "list" "--all" "--recent" "1")]
             (is (= ["codex-here"] (ids r))) (is (true? (:more-results? r)))))
+        (testing "timestamps with offsets sort by instant, unparseable ones last"
+          (write! root "claude/projects/-invented-project/offset.jsonl"
+                  (jsonl [{"type" "user" "sessionId" "claude-offset" "cwd" "/invented/project"
+                           "timestamp" "2026-10-04T01:00:00+02:00" "message" {"content" "Offset."}}]))
+          (write! root "claude/projects/-invented-project/bad-time.jsonl"
+                  (jsonl [{"type" "user" "sessionId" "claude-bad-time" "cwd" "/invented/project"
+                           "timestamp" "yesterday" "message" {"content" "No time."}}]))
+          (is (= ["codex-here" "claude-offset" "invented-claude-root" "claude-bad-time"] (ids (run ctx "list")))))
         (testing "missing homes give an empty complete result"
           (let [r (recall/command (assoc ctx :env {} :home (str root "/none")) ["list"])]
             (is (= [] (:sessions r))) (is (true? (:complete? r)))))))))
@@ -71,6 +80,9 @@
         (testing "a Codex session from another directory is out of project scope"
           (is (= :not-found (:state (run ctx "show" "invented-codex-root"))))
           (is (= :found (:state (run ctx "show" "invented-codex-root" "--all")))))
+        (testing "--provider limits the lookup to one provider"
+          (is (= :found (:state (run ctx "show" "codex-here" "--provider" "codex"))))
+          (is (= :not-found (:state (run ctx "show" "codex-here" "--provider" "claude")))))
         (let [r (run ctx "transcript" "invented-codex-root" "--all")]
           (is (= [2 3] (mapv :line (:items r))))
           (is (= ["Count the parser tests." "There are 12 parser tests."] (mapv :text (:items r))))
@@ -79,7 +91,27 @@
           (is (= [{:type :assistant :line 2 :text "The parser tests pass." :text-truncated? false :timestamp nil}]
                  (mapv #(select-keys % [:type :line :text :text-truncated? :timestamp]) (:items r))))
           (is (true? (:more-before? r))) (is (false? (:more-after? r))))
-        (is (= :not-found (:state (run ctx "transcript" "no-such-id"))))))))
+        (let [r (run ctx "transcript" "no-such-id")]
+          (is (= :not-found (:state r))) (is (= :project (:scope r))) (is (nil? (:note r))))
+        (is (= :all (:scope (run ctx "transcript" "invented-codex-root" "--all"))))
+        (testing "show and transcript add the same note when an incomplete scan finds nothing"
+          (with-redefs [recall/scan-options {:max-files 1}]
+            (doseq [sub ["show" "transcript"]]
+              (let [r (run ctx sub "no-such-id" "--all")]
+                (is (false? (:complete? r)) sub) (is (= recall/incomplete-note (:note r)) sub)))))))))
+
+(deftest transcript-pages-past-one-page
+  (with-directory
+    (fn [root]
+      (let [ctx (homes! root)]
+        (write! root "claude/projects/-invented-project/long.jsonl"
+                (jsonl (for [i (range 1 1201)]
+                         {"type" "user" "sessionId" "claude-long" "cwd" "/invented/project"
+                          "message" {"content" (str "Message " i ".")}})))
+        (let [r (run ctx "transcript" "claude-long" "--around" "1100" "--limit" "4")]
+          (is (= [1098 1099 1100 1101] (mapv :line (:items r))))
+          (is (= "Message 1100." (:text (nth (:items r) 2))))
+          (is (true? (:more-before? r))) (is (true? (:more-after? r))))))))
 
 (deftest search-scopes-and-hits
   (with-directory
@@ -91,6 +123,12 @@
                  ["claude-elsewhere" 1] ["invented-codex-root" 2] ["invented-codex-root" 3]}
                (hits "parser" "--all")))
         (is (= #{["codex-here" 2]} (hits "rename" "PARSER" "--provider" "codex")))
+        (testing "project scope drops Codex hits recorded in another directory"
+          (is (= #{} (hits "count" "parser")))
+          (is (= #{["invented-codex-root" 2]} (hits "count" "parser" "--all"))))
+        (testing "an argument with whitespace is one phrase"
+          (is (= #{["invented-claude-root" 2]} (hits "parser tests")))
+          (is (= #{["invented-claude-root" 1] ["invented-claude-root" 2]} (hits "parser" "tests"))))
         (let [r (run ctx "search" "parser" "--limit" "1")]
           (is (= 1 (count (:hits r)))) (is (true? (:more-results? r))) (is (true? (:complete? r)))
           (is (= #{:session :provider :line :type :timestamp :text :text-truncated?} (set (keys (first (:hits r)))))))
@@ -112,6 +150,19 @@
           (is (= "invented-claude-root" (get-in r [:session :id]))))
         (let [r (recall/command (assoc-in ctx [:env "CODEX_THREAD_ID"] "codex-here") ["current"])]
           (is (= :codex (get-in r [:session :provider]))))
+        (testing "a Codex subagent inside a Claude session sees its own thread"
+          (let [r (recall/command (update ctx :env assoc "CLAUDE_CODE_SESSION_ID" "invented-claude-root"
+                                          "CODEX_THREAD_ID" "codex-here") ["current"])]
+            (is (= "CODEX_THREAD_ID" (:from r))) (is (= "codex-here" (get-in r [:session :id])))))
+        (testing "from a subdirectory the session is still found"
+          (let [r (recall/command (-> ctx (assoc :cwd "/invented/project/sub/dir")
+                                      (assoc-in [:env "CLAUDE_CODE_SESSION_ID"] "invented-claude-root"))
+                                  ["current"])]
+            (is (= :found (:state r))))
+          (let [r (recall/command (-> ctx (assoc :cwd "/invented/project/sub/dir")
+                                      (assoc-in [:env "CODEX_THREAD_ID"] "codex-here"))
+                                  ["current"])]
+            (is (= :found (:state r)))))
         (is (= :unknown (:state (run ctx "current"))))))))
 
 (deftest invalid-arguments
@@ -120,5 +171,9 @@
       (let [ctx (homes! root)]
         (doseq [args [[] ["nope"] ["show"] ["show" "a" "b"] ["list" "extra"] ["list" "--recent" "0"]
                       ["list" "--provider" "gpt"] ["list" "--bogus"] ["search"] ["search" "\"\""]
-                      ["transcript" "x" "--around"]]]
+                      ["transcript" "x" "--around"] ["current" "extra"] ["current" "--all"]]]
           (is (= :invalid-input (:kind (error-data #(recall/command ctx args)))) (pr-str args)))))))
+
+(deftest help-anywhere-in-the-arguments
+  (doseq [args [["recall" "--help"] ["recall" "-h"] ["recall" "list" "--help"] ["recall" "search" "-h"]]]
+    (is (= (str recall/usage "\n") (with-out-str (cli/dispatch args))) (pr-str args))))

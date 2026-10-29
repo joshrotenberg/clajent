@@ -234,7 +234,7 @@ Agents: start with `cj skills cj`.")
       "copy" (let [[n opts] (promote/parse-copy-args args)]
                (out! (promote/copy! (cwd) n opts)))
       "eval" (out! (eval-forms (cwd) (str/join " " args)))
-      "recall" (if (#{"--help" "-h"} (first args))
+      "recall" (if (some #{"--help" "-h"} args)
                  (println recall/usage)
                  (out! (recall/command {:cwd (cwd) :env (System/getenv) :home (System/getProperty "user.home")}
                                        args)))
