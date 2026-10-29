@@ -90,8 +90,10 @@ In a persistent Babashka REPL or nREPL, ordinary bindings can retain captured wo
 definitions, inputs and active handles across evaluations. The same functions
 and data can be used there. A JVM nREPL refresh of shared helpers has been checked
 to preserve older handles and complete new synthetic turns with child cleanup;
-this is not a guarantee of general whole-namespace reload safety. No Babashka
-nREPL server configuration is provided.
+this is not a guarantee of general whole-namespace reload safety. `cj nrepl`
+starts a Babashka nREPL server, or with `--jvm` a JVM one; on the JVM it adds
+the user and project source roots to the class loader of the thread that
+starts the server, which the server's session threads inherit.
 
 Expanded Claude parameters use the same shared launch path on both runtimes.
 Babashka validation uses real processes running synthetic fixtures. See

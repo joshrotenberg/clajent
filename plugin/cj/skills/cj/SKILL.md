@@ -19,6 +19,11 @@ checks the rest).
    explicit absolute `cwd`: `(git/status cwd)`, `(gh/pr-view 42 {:cwd cwd})`.
    `cj doc clajent.gh` lists a namespace's functions and `cj doc clajent.gh/pr-view`
    shows one.
+5. Use `cj run` and `cj eval` unless something has to stay alive between
+   commands, such as a `run/start!` workflow or a pending gate. Then
+   `cj nrepl` serves nREPL for a REPL client such as clojure-mcp; the CLI or
+   REPL section of `cj skills cj` covers it, including that REPL evaluation is
+   unrestricted code execution.
 
 ## Fit recipes to the project
 

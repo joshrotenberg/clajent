@@ -1,16 +1,17 @@
 (ns clajent.cli
   "The cj command. Listings and results print as EDN; skills print as their
   SKILL.md text and cj doc prints text."
-  (:require [clajent.cli.config :as config]
+  (:require [clajent.cli.api :as api]
+            [clajent.cli.config :as config]
             [clajent.cli.doc :as doc]
             [clajent.cli.hook :as hook]
             [clajent.cli.init :as init]
+            [clajent.cli.nrepl :as nrepl]
             [clajent.cli.promote :as promote]
             [clajent.cli.recall :as recall]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
-            [clojure.java.io :as io]
             [clojure.pprint :as pprint]
             [clojure.string :as str]))
 
@@ -28,6 +29,9 @@ Usage:
                             ~/.config/cj/recipes) to edit; prints the plan as EDN
   cj doc NAME               document a recipe, a namespace, or ns/var
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
+  cj nrepl [--port N] [--jvm]
+                            serve nREPL on 127.0.0.1 in the foreground for REPL
+                            clients; writes .nrepl-port; evaluate in cj.user
   cj recall list|show|transcript|search|current [ARGS...]
                             past Claude and Codex sessions for this project (--all
                             for every project); `cj recall --help` lists the forms
@@ -43,7 +47,7 @@ user beats built-in for the same name, for skills and recipes separately;
 --all lists every layer's entries with their paths, shadowed ones included.
 Each layer may also hold cj.edn; they merge built-in, user, then project.
 Recipes ask for a model tier from its :tiers; --tier overrides it.
-run, eval and doc add ~/.config/cj/src (user.* namespaces) and .cj/src
+run, eval, doc and nrepl add ~/.config/cj/src (user.* namespaces) and .cj/src
 (project.* namespaces) to the classpath when they exist.
 Agents: start with `cj skills cj`.")
 
@@ -119,11 +123,6 @@ Agents: start with `cj skills cj`.")
     (throw (ex-info (str "Unknown config arguments: " (str/join " " args))
                     {:kind :invalid-input :hint "cj config [--origin] | cj config init [--dry-run]"}))))
 
-(def eval-preamble
-  '(require '[clajent.git :as git] '[clajent.gh :as gh] '[clajent.core :as agent]
-            '[clajent.run :as run] '[clajent.task :as task] '[clajent.work :as work]
-            '[clajent.proc :as proc] '[clojure.string :as str] '[clojure.java.io :as io]))
-
 (defn- arity-fits? [arglists n]
   (some (fn [arglist]
           (let [[fixed variadic] (split-with #(not= '& %) arglist)]
@@ -168,29 +167,19 @@ Agents: start with `cj skills cj`.")
           (throw e))))))
 
 (defn eval-forms
-  "Evaluate every form in text in a fresh user namespace with clajent aliases
-  and `cwd` bound to the absolute directory dir; return the last value. An
-  anonymous arity error from a call in the form is rethrown naming the var and
-  its arglists."
+  "Evaluate every form in text in cj.user (clajent.cli.api/user-ns!), with
+  clajent aliases and `cwd` bound to the absolute directory dir; return the
+  last value. An anonymous arity error from a call in the form is rethrown
+  naming the var and its arglists."
   [dir text]
-  (binding [*ns* (create-ns 'cj.user)]
-    (refer-clojure)
-    (eval eval-preamble)
-    (intern *ns* 'cwd (.getAbsolutePath (io/file dir)))
+  (binding [*ns* (api/user-ns! dir)]
     (let [r (java.io.PushbackReader. (java.io.StringReader. text))]
       (loop [value nil]
         (let [form (read {:eof ::eof} r)]
           (if (= ::eof form) value (recur (eval-form form))))))))
 
-(defn- listing [entries]
-  (mapv #(select-keys % [:name :description :layer]) entries))
-
 (defn- all-listing [entries]
   (mapv #(select-keys % [:name :layer :active? :shadowed-by :path]) entries))
-
-(defn- unknown! [kind entry-name]
-  (throw (ex-info (str "No " (name kind) " named " (pr-str entry-name))
-                  {:kind :not-found :hint (if (= kind :skill) "cj skills" "cj run")})))
 
 (defn doc-text
   "cj doc output for a recipe name, a namespace, or ns/var."
@@ -205,7 +194,7 @@ Agents: start with `cj skills cj`.")
   [[command & args]]
   (when (#{"run" "eval" "doc"} command)
     (src/add-to-classpath! (src/roots (cwd))))
-  (if (and (#{"skills" "skill" "run" "doc" "config" "promote" "copy"} command) (#{"--help" "-h"} (first args)))
+  (if (and (#{"skills" "skill" "run" "doc" "config" "promote" "copy" "nrepl"} command) (#{"--help" "-h"} (first args)))
     (println usage)
     (case command
       (nil "help" "-h" "--help") (println usage)
@@ -214,18 +203,15 @@ Agents: start with `cj skills cj`.")
       "config" (out! (config-command (cwd) args))
       ("skills" "skill") (cond
                            (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :skills)))
-                           (first args) (let [n (first args)]
-                                          (print (skills/doc-text (or (skills/find-entry (skills/discover (cwd) :skills) n)
-                                                                      (unknown! :skill n)))))
-                           :else (out! (listing (skills/discover (cwd) :skills))))
+                           (first args) (print (skills/doc-text (api/find-entry! (cwd) :skills (first args))))
+                           :else (out! (api/listing (skills/discover (cwd) :skills))))
       "run" (cond
               (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :recipes)))
-              (first args) (let [n (first args)
-                                 recipe (or (skills/find-entry (skills/discover (cwd) :recipes) n) (unknown! :recipe n))]
+              (first args) (let [recipe (api/find-entry! (cwd) :recipes (first args))]
                              (if (#{["--help"] ["-h"]} (vec (rest args)))
                                (println (recipes/recipe-doc recipe))
                                (recipe-result! (recipes/run-recipe recipe (rest args)))))
-              :else (out! (listing (skills/discover (cwd) :recipes))))
+              :else (out! (api/listing (skills/discover (cwd) :recipes))))
       "doc" (if-let [target (first args)]
               (println (doc-text (cwd) target))
               (throw (ex-info "cj doc needs a recipe, namespace, or ns/var" {:kind :invalid-input :hint "cj doc review-pr"})))
@@ -234,6 +220,8 @@ Agents: start with `cj skills cj`.")
       "copy" (let [[n opts] (promote/parse-copy-args args)]
                (out! (promote/copy! (cwd) n opts)))
       "eval" (out! (eval-forms (cwd) (str/join " " args)))
+      "nrepl" (let [opts (nrepl/parse-args args)]
+                (if (:jvm? opts) (nrepl/exec-jvm! opts) (nrepl/serve! (cwd) opts)))
       "recall" (if (some #{"--help" "-h"} args)
                  (println recall/usage)
                  (out! (recall/command {:cwd (cwd) :env (System/getenv) :home (System/getProperty "user.home")}

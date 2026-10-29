@@ -23,6 +23,7 @@ Babashka and prints EDN.
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up from where it is active and print the plan as EDN; see `cj skills run` |
 | `cj copy NAME [--to project\|user] [--as NEW] [--dry-run]` | Copy a built-in or user recipe into `.cj/recipes/` (default) or `~/.config/cj/recipes/` to edit, and print the plan as EDN; see `cj skills run` |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
+| `cj nrepl [--port N] [--jvm]` | Serve nREPL on 127.0.0.1 in the foreground for a REPL client, write `.nrepl-port`, and print the port as EDN; see CLI or REPL below |
 | `cj recall list\|show\|transcript\|search\|current` | Past Claude and Codex sessions; see Past sessions below |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from; tier fallback problems go to stderr |
 | `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from that CLI's own config (`~/.claude/settings.json`, `$CODEX_HOME/config.toml`), a commented tier for each other installed CLI, and commented `:fast` and `:strong`; `--dry-run` shows the text and the values found; refuses to overwrite |
@@ -48,7 +49,7 @@ beats user beats built-in:
 
 Each root holds `skills/` and `recipes/`. `--all` shows what is shadowed. The
 user and project roots may also hold `src/` with `user.*` and `project.*`
-library code for recipes and `cj eval`; `cj skills run` covers it.
+library code for recipes, `cj eval` and `cj nrepl`; `cj skills run` covers it.
 
 Built-in skills: `cj` (this guide), `run` (writing recipes), `examples`
 (example recipes). Read `cj skills run` before writing a recipe.
@@ -180,6 +181,47 @@ An agent turn returns `:status` (`:completed`, `:failed`, `:cancelled`,
 `:timed-out`), `:text`, `:data` (with `:output-schema`), `:usage`, `:cost-usd`
 and `:error`. `:completed` means the provider finished the turn, not that the
 work is correct.
+
+## CLI or REPL
+
+Use the CLI (`cj run`, `cj eval`) unless something has to stay alive between
+commands.
+
+- **CLI**: one-shot work. Each call starts fresh, takes arguments, prints EDN
+  and exits. This is the default for agents in a Bash tool, hooks, CI and cron.
+- **REPL** (`cj nrepl`): when a handle has to outlive one call. For example, a
+  `run/start!` workflow to watch or cancel, a pending gate to answer, a
+  provider session held open across turns, a running schedule, or a recipe
+  under development (edit it and call `run-recipe` again).
+
+`cj nrepl` serves nREPL from the current directory until it is interrupted. It
+listens on 127.0.0.1 only, picks a free port unless `--port N` is given, writes
+the port to `.nrepl-port` for clients such as clojure-mcp and editors, and
+prints `{:port :host :port-file :ns :cwd :runtime}` as EDN. Run it in the
+background or another terminal, since it does not return. Ctrl-C stops it and
+removes `.nrepl-port`. `--jvm` runs the server on the JVM instead (`clojure` on
+PATH, the `:nrepl` alias in clajent's `deps.edn`): slower to start, then full
+Clojure. On the JVM the library runs, but built-in recipes may not, since they
+target Babashka.
+
+Evaluate in `cj.user`: run `(in-ns 'cj.user)` once per session. It has `cj
+eval`'s aliases, `cwd`, and the source roots on the classpath, plus:
+
+| Function | Does |
+|---|---|
+| `(run-recipe "review-pr" {:pr 42})` | What `cj run review-pr 42` does: the same lookup, argument checks and errors, tier and `:user-settings` rules. Returns the result; a sequence of `cj run` argument strings also works |
+| `(recipe-doc "review-pr")` | `cj doc review-pr`'s text |
+| `(recipes)`, `(skills)`, `(skills "cj")` | The listings `cj run` and `cj skills` print, or one skill's text |
+
+They are `clajent.cli.api` functions. A REPL holds state only while the process
+lives; a durable run (`clajent.durable`) is what survives a restart.
+
+**Safety.** REPL evaluation is unrestricted code execution with the user's
+permissions, outside the hooks and permission prompts that guard Bash and edit
+tools. Treat a REPL tool as write access to everything the user can reach.
+Recipe turns do not load user MCP servers, so a clojure-mcp in the user's own
+setup is not available to them; a recipe that gives its turn a REPL must treat
+that as write access.
 
 ## Conventions
 
