@@ -16,7 +16,7 @@ data map never sent to the CLI. JSON schemas use string object keys and
 JSON-compatible values.
 
 The optional second argument to `plan`, `start!`, and `run!` accepts only
-`:binary`, `:on-event`, and `:retain-events`. Binary overrides make deployment and deterministic
+`:binary`, `:on-event`, `:retain-events`, and `:interrupt-grace-ms`. Binary overrides make deployment and deterministic
 testing possible. No shell is used; even a Unicode, multiline prompt beginning
 with `--` is stdin data. Unknown, conflicting, cross-provider, or wrongly typed
 settings throw `ex-info` before launch. Plans include argv, cwd, stdin and named
@@ -277,22 +277,36 @@ failure. In-flight callbacks and descendant containment retain the limits above.
 
 Deadlines cover the invocation, including draining, with small termination/drain
 grace rather than hard real-time guarantees. Cancellation requests resolve once
-and request normal host termination of the process and currently visible
-descendants. The direct child gets 500 ms to exit, followed by forced termination
-and at most a further 1,000 ms wait. Descendants observed at stop time are handled
-best effort; this is not process-group containment, recovery, or durable supervision.
-`Process.destroy` is host termination, not native SIGINT or a protocol interrupt.
-The grace is a fixed library policy, not a provider parameter. Detached descendants and abrupt runtime process loss are outside the guarantee.
+and stop the process and its visible descendants in three steps. First SIGINT,
+the signal the CLIs handle as an interrupt, goes to the child and the descendants
+visible then. Java has no SIGINT API, so this runs `kill -INT` on the pids; it is
+skipped on Windows. The child gets `:interrupt-grace-ms` (an execution option,
+0 to 60,000, default 2,000) to exit. Descendants are then listed again, so ones
+started during the grace are included while the child is alive. Second, SIGTERM
+(`destroy`) goes to the child and every known descendant still alive, with up to
+500 ms to exit. Third, SIGKILL (`destroyForcibly`) goes to whatever remains, with
+at most a further 1,000 ms wait for the child. This is best effort, not
+process-group containment, recovery, or durable supervision: `ProcessBuilder`
+cannot start a child in its own process group, and descendants that daemonize
+or are orphaned before they are listed can escape.
+
+One JVM shutdown hook, installed on the first `start!`, runs the same sequence for
+every handle still running when the host exits (normal exit, SIGINT, SIGTERM).
+Handles leave the hook's set when they finish. Such stops report status
+`:cancelled` with process `:stop-reason :host-shutdown`. SIGKILL of the host, or
+the host dying without running shutdown hooks, still leaves the provider running.
 
 Snapshots expose live `:elapsed-ms`, transient `:stopping` status, and a compact
 `:process` map: PID, lifecycle phase, last observed liveness, stop reason and exit
 code where available. Terminal results retain the same process facts under
 `:native :process` (native facades expose `:process` directly); final snapshots
 freeze elapsed time to result duration. Stop outcomes are `:already-exited`,
-`:exited-after-terminate`, `:forced` (force was requested), or `:still-alive`.
+`:exited-after-interrupt`, `:exited-after-terminate`, `:forced` (force was
+requested), or `:still-alive`. Stop facts also record `:interrupted?` (SIGINT was
+sent), `:interrupt-grace-ms` and `:grace-ms`.
 The latter also produces a cleanup diagnostic and `:stop-failed` phase. An exit
 following normal termination does not prove provider-tool cleanup. Descendant
-counts describe one enumeration, with nil for unavailable and zero for an empty
+counts cover the pids seen across both enumerations, with nil for unavailable and zero for an empty
 observed set. PID and liveness are facts, not evidence that a turn is busy or stuck.
 Normal exit has no termination outcome; failed launch has a nil PID and
 `:not-started` phase. Host termination may close stdio before cleanup output drains.

@@ -106,12 +106,18 @@
            (:kind (error-data #(request/validate-data (assoc (base :codex) :timeout-ms timeout)))))))
   (doseq [execution [nil {:typo true} {:binary nil} {:binary ""} {:on-event :keyword}
                      {:retain-events nil} {:retain-events 0} {:retain-events -1}
-                     {:retain-events 1.5} {:retain-events "10"} {:retain-events 10001}]]
+                     {:retain-events 1.5} {:retain-events "10"} {:retain-events 10001}
+                     {:interrupt-grace-ms nil} {:interrupt-grace-ms -1} {:interrupt-grace-ms 1.5}
+                     {:interrupt-grace-ms 60001}]]
     (is (= :invalid-input (:kind (error-data #(request/plan (base :claude) execution)))))))
 
 (deftest retain-events-is-host-only
   (doseq [provider [:claude :codex] n [1 10000]]
     (is (= (request/plan (base provider)) (request/plan (base provider) {:retain-events n})))))
+
+(deftest interrupt-grace-is-host-only
+  (doseq [provider [:claude :codex] n [0 2000 60000]]
+    (is (= (request/plan (base provider)) (request/plan (base provider) {:interrupt-grace-ms n})))))
 
 (deftest validation-data-does-not-require-existing-directory
   (let [req (assoc (base :codex) :cwd "/does-not-exist/clajent-fixture")]

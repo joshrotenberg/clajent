@@ -10,8 +10,9 @@
 (def ^:private common-keys
   #{:provider :prompt :cwd :model :session :output-schema :timeout-ms
     :provider-options :metadata})
-(def ^:private execution-keys #{:binary :on-event :retain-events})
+(def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms})
 (def retain-events-max 10000)
+(def interrupt-grace-max-ms 60000)
 (def ^:private provider-keys
   {:claude claude-options/option-keys
    :codex codex-options/option-keys})
@@ -106,6 +107,11 @@
        (when-not (and (integer? n) (<= 1 n retain-events-max))
          (invalid! (str "retain-events must be an integer from 1 to " retain-events-max)
                    {:path [:execution-options :retain-events]}))))
+   (when (contains? execution-options :interrupt-grace-ms)
+     (let [n (:interrupt-grace-ms execution-options)]
+       (when-not (and (integer? n) (<= 0 n interrupt-grace-max-ms))
+         (invalid! (str "interrupt-grace-ms must be an integer from 0 to " interrupt-grace-max-ms)
+                   {:path [:execution-options :interrupt-grace-ms]}))))
    (when (contains? request :provider-options)
      (let [options (:provider-options request)]
        (plain-map! options [:provider-options])

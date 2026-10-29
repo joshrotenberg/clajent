@@ -29,6 +29,6 @@
   (process/snapshot handle))
 
 (defn cancel!
-  "Request host termination with bounded grace then force; this is no native interrupt.
+  "Request a stop: SIGINT, a grace (:interrupt-grace-ms), then SIGTERM and SIGKILL.
   True for the first request; false if already stopping/finished."
   [handle] (process/cancel! handle))

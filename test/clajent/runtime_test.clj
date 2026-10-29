@@ -95,7 +95,7 @@
           (is (.isAlive child))
           (let [outcome (if legacy? (process/terminate! child)
                             (process/terminate! child #(swap! diagnostics conj %)))]
-            (is (= :exited-after-terminate (:termination outcome)))
+            (is (= :exited-after-interrupt (:termination outcome)))
             (is (= 500 (:grace-ms outcome)))
             (is (false? (.isAlive child)))
             (is (= {:termination :already-exited} (process/terminate! child)))

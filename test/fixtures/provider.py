@@ -19,7 +19,28 @@ if mode == "termination-handled":
         pathlib.Path("cleanup-complete").touch()
         sys.exit(0)
     signal.signal(signal.SIGTERM, terminate)
+    signal.signal(signal.SIGINT, lambda signum, frame: pathlib.Path("interrupt-seen").touch())
 elif mode == "termination-ignored":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+elif mode == "interrupt-handled":
+    def interrupt(signum, frame):
+        pathlib.Path("interrupt-seen").touch()
+        sys.exit(0)
+    signal.signal(signal.SIGINT, interrupt)
+elif mode == "interrupt-spawns":
+    import subprocess
+    def spawn(signum, frame):
+        # A grandchild started during the grace that ignores SIGINT and SIGTERM.
+        grandchild = subprocess.Popen(
+            [sys.executable, "-c",
+             "import signal, time\n"
+             "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+             "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+             "time.sleep(60)"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pathlib.Path("grandchild-pid").write_text(str(grandchild.pid))
+    signal.signal(signal.SIGINT, spawn)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 pathlib.Path("pid").write_text(str(os.getpid()))
 if mode == "broken-stdin-gated":
@@ -78,7 +99,8 @@ if mode == "flood":
     sys.stderr.flush()
 pathlib.Path("ready").touch()
 if mode in ("gated", "malformed-gated", "broken-stdin-gated",
-            "termination-handled", "termination-ignored"):
+            "termination-handled", "termination-ignored",
+            "interrupt-handled", "interrupt-spawns"):
     while not pathlib.Path("release").exists():
         time.sleep(0.01)
 text = config.get("text", "Terminal answer")

@@ -128,6 +128,13 @@ child ownership does not contain a process tree or stop detached descendants.
 No process-group control, service persistence, application registry, reattachment
 or hidden parent/child work policy is supplied.
 
+Provider turns (`clajent.core/start!` and the facades over it) stop their child
+differently: SIGINT, a grace, SIGTERM, then SIGKILL, plus a JVM shutdown hook; see
+the cancellation section of [API.md](API.md). Both runners share one limit.
+`ProcessBuilder` cannot create a process group (`setsid`), so signals go to
+individual pids. Descendant enumeration through `ProcessHandle` is best effort,
+and children that daemonize or are orphaned before enumeration can escape.
+
 ## Ordinary workflow composition
 
 ```clojure
