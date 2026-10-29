@@ -62,6 +62,7 @@
 (deftest absent-null-child-foreign-and-pre-admission-requests-remain-distinct
   (peer/with-peer [conn cwd {"managed" true "turn_cases" [{"mode" "controlled"
                   "permissions" [{"omit_input" true} {"input" nil} {"child" true} {"foreign" true}]}]} true]
+    (peer/wait-startup-frames! conn 4)
     (let [op (controls/start! conn cwd)]
       (wait-permissions! op 2)
       (doseq [id ["permission-1-0" "permission-1-1"]]

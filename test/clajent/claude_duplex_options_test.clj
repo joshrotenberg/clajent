@@ -146,6 +146,7 @@
                                                       {"mode" "controlled"}]}
                 {:tools ["Read"] :allowed-tools ["Read"] :disallowed-tools ["Bash(*)"]
                  :permission-mode "plan" :permission-prompts? true}]
+    (peer/wait-startup-frames! conn 4)
     (let [op (controls/start! conn cwd)
           request (loop [n 0]
                     (when (< n 50)
