@@ -32,20 +32,27 @@ ln -s "$PWD/bin/cj" ~/.local/bin/cj
 `bin/cj` runs `bb --config <checkout>/bb.edn` directly and writes no temporary
 file, so it also works inside sandboxed shells such as Claude Code's Bash sandbox,
 where the launcher bbin generates fails (it writes its deps EDN to
-`java.io.tmpdir`). With bbin, `bbin install . --as cj` from a checkout works
-outside a sandbox.
+`java.io.tmpdir`).
 
-With a bbin install, run it inside a sandbox by pointing Java's temp directory
-at `$TMPDIR`:
+When `cj` on PATH is bbin's launcher for the same source root, `cj init`
+overwrites it with a bash launcher that runs
+`exec bb --config '<root>/bb.edn' -m clajent.cli "$@"`, as `bin/cj` does, and
+reports the change under `:launcher` (`--dry-run` shows it without writing). It
+leaves any other launcher alone, such as a symlink to a checkout's `bin/cj`. A
+later `bbin install` or upgrade restores bbin's launcher until `cj init` runs
+again, and `bbin ls` may no longer list cj.
+
+Before `cj init` has replaced it, bbin's launcher runs inside a sandbox when
+Java's temp directory points at `$TMPDIR`:
 
 ```sh
 bb -Djava.io.tmpdir="$TMPDIR" ~/.local/bin/cj doctor
 ```
 
-That form applies only to bbin's launcher, not to the `bin/cj` symlink. With
-either launcher, only `cj doctor`, `cj skills`, `cj run` with no arguments and
-`cj doc` work inside the sandbox; recipes that start provider turns, call `gh`,
-or use the network have to run outside it.
+That form applies only to bbin's launcher. With any of these launchers, only
+`cj doctor`, `cj skills`, `cj run` with no arguments and `cj doc` work inside
+the sandbox; recipes that start provider turns, call `gh`, or use the network
+have to run outside it.
 
 | Command | Does |
 |---|---|

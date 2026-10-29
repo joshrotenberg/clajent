@@ -32,6 +32,9 @@ bb -Djava.io.tmpdir="$TMPDIR" ~/.local/bin/cj doctor
 ```
 
 This form applies only when `~/.local/bin/cj` is the launcher bbin installed.
+Running `cj init` outside the sandbox replaces that launcher with one that writes
+no temporary file; after that, plain `cj` works in the sandbox. A later
+`bbin install` or upgrade restores bbin's launcher until `cj init` runs again.
 
 Or install cj without bbin's launcher: from a clajent checkout,
 `ln -s "$PWD/bin/cj" ~/.local/bin/cj`. That launcher is a bash script that writes
