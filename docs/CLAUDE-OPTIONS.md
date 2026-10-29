@@ -260,7 +260,8 @@ Clajent leaves these decisions to the explicit caller.
 
 cj recipes that run a Claude turn (`work-issue`, `review-pr`) pass
 `:setting-sources ["project" "local"]`, leaving out the `user` source.
-`--user-settings`, or `:recipes NAME {:user-settings true}` in `cj.edn`, passes
+`--user-settings`, or `:recipes NAME {:user-settings true}` in the user's own
+`cj.edn` (not a project's), passes
 `["user" "project" "local"]` instead. The result reports `:user-settings` and
 `:settings-sources`. `disableAllHooks` is not used because it also turns off the
 hooks a recipe passes through `--settings`; `--bare` is not used because it

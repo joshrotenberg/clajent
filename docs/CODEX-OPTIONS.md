@@ -510,7 +510,8 @@ errors can still occur when an otherwise valid request is executed.
 
 cj recipes that run a Codex turn (`work-issue`, `review-pr`) pass
 `:ignore-user-config true` (`--ignore-user-config`). `--user-settings`, or
-`:recipes NAME {:user-settings true}` in `cj.edn`, leaves it off. The result
+`:recipes NAME {:user-settings true}` in the user's own `cj.edn` (not a
+project's), leaves it off. The result
 reports `:user-settings`.
 
 Observed with Codex 0.163.0 on 2026-10-28, comparing `codex exec` runs with and

@@ -20,7 +20,7 @@
      plugins and MCP servers it enables do not load; Codex gets
      --ignore-user-config, so $CODEX_HOME/config.toml, hooks.json and AGENTS.md
      do not load. --user-settings, or :recipes review-pr {:user-settings true}
-     in cj.edn, loads them.
+     in the user's ~/.config/cj/cj.edn (not a project's), loads them.
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}

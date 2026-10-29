@@ -129,7 +129,7 @@ Recipe turns run without the user's personal provider setup: Claude gets
 `--setting-sources project,local` and Codex gets `--ignore-user-config`, so
 personal hooks, plugins, MCP servers and global instructions do not change an
 unattended run. `--user-settings`, or `:recipes NAME {:user-settings true}` in
-`cj.edn`, loads them; results report `:user-settings` and, for Claude,
+your user `~/.config/cj/cj.edn`, loads them (a project's `.cj/cj.edn` cannot); results report `:user-settings` and, for Claude,
 `:settings-sources` (see [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md#recipe-turns-without-user-settings)).
 `work-issue` attaches the project's `:stop` gate (`--no-gate` turns it off) and
 reports `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches

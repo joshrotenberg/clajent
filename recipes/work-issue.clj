@@ -21,7 +21,7 @@
      plugins and MCP servers it enables do not load; Codex gets
      --ignore-user-config, so $CODEX_HOME/config.toml, hooks.json and AGENTS.md
      do not load. --user-settings, or :recipes work-issue {:user-settings true}
-     in cj.edn, loads them.
+     in the user's ~/.config/cj/cj.edn (not a project's), loads them.
 
      When the project's .cj/cj.edn has :stop {:recipe ...} (see cj skills cj),
      the Claude turn gets that check as its own Stop hook: the turn cannot

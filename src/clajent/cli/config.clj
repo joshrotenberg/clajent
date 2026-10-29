@@ -173,7 +173,7 @@
   "The value of k under :recipes NAME in config, with NAME a symbol, string or
   keyword; nil when none is set."
   [config recipe-name k]
-  (some (fn [n] (let [v (get-in config [:recipes n k] ::none)] (when-not (= ::none v) [v])))
+  (some (fn [n] (let [v (get-in config [:recipes n k])] (when (some? v) [v])))
         [(symbol recipe-name) recipe-name (keyword recipe-name)]))
 
 (defn recipe-tier
@@ -187,10 +187,11 @@
 
 (defn user-settings?
   "Whether a recipe's turn loads the user's personal provider setup: true when
-  explicit (--user-settings), else :recipes NAME :user-settings in the config
-  visible from the current directory, else false."
+  explicit (--user-settings), else :recipes NAME :user-settings in the user's own
+  cj.edn, else false. A project's .cj/cj.edn cannot turn it on: config can come
+  from a checked-out branch, and it must not widen what an unattended turn loads."
   ([recipe-name explicit]
-   (user-settings? (load-config (System/getProperty "user.dir")) recipe-name explicit))
+   (user-settings? (read-file (user-file)) recipe-name explicit))
   ([config recipe-name explicit]
    (boolean (or explicit (first (recipe-option config recipe-name :user-settings))))))
 

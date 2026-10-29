@@ -234,3 +234,16 @@
               (is (= :strong (:tier result)))
               (is (= :claude (:provider result)))))
           (finally (System/setProperty "user.dir" user-dir)))))))
+
+(deftest recipe-options-treat-nil-as-unset
+  (is (= :strong (config/recipe-tier {:recipes {'work-issue {:tier nil} "work-issue" {:tier :strong}}}
+                                     "work-issue" nil :default))))
+
+(deftest only-the-user-config-can-opt-in-to-user-settings
+  (with-directory
+    (fn [dir]
+      (write! dir "user/cj.edn" "{:recipes {review-pr {:user-settings true}}}")
+      (with-redefs [config/user-file (constantly (io/file dir "user/cj.edn"))]
+        (is (true? (config/user-settings? "review-pr" nil))))
+      (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))]
+        (is (false? (config/user-settings? "review-pr" nil)))))))

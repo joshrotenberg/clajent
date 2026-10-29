@@ -2,6 +2,7 @@
   (:require [clajent.cli.config :as config]
             [clajent.cli.hook :as hook]
             [clajent.cli.hooks :as hooks]
+            [clajent.cli.recipes]
             [clajent.cli.skills :as skills]
             [clajent.core]
             [clajent.gh]
@@ -225,12 +226,20 @@
                       (let [[request result] (run {:provider :codex :branch "b4" :user-settings true})]
                         (is (not (contains? (:provider-options request) :ignore-user-config)))
                         (is (true? (:user-settings result)))))
-                    (testing ":recipes work-issue {:user-settings true} in cj.edn opts in"
+                    (testing "a project's cj.edn cannot opt in"
                       (write! dir ".cj/cj.edn" "{:recipes {work-issue {:user-settings true}}}")
                       (clajent.git/git (str dir) "add" ".cj")
                       (clajent.git/git (str dir) "-c" "user.email=t@example.invalid" "-c" "user.name=T"
                                        "-c" "commit.gpgSign=false" "commit" "-q" "-m" "cfg")
                       (let [[request result] (run {:provider :claude :branch "b5"})]
+                        (is (= ["project" "local"] (get-in request [:provider-options :setting-sources])))
+                        (is (false? (:user-settings result)))))
+                    (testing ":recipes work-issue {:user-settings true} in the user's cj.edn opts in"
+                      (write! dir "no-user/cj.edn" "{:recipes {work-issue {:user-settings true}}}")
+                      (clajent.git/git (str dir) "add" "no-user")
+                      (clajent.git/git (str dir) "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                                       "-c" "commit.gpgSign=false" "commit" "-q" "-m" "user cfg")
+                      (let [[request result] (run {:provider :claude :branch "b6"})]
                         (is (= ["user" "project" "local"] (get-in request [:provider-options :setting-sources])))
                         (is (true? (:user-settings result)))))))))))
 
@@ -240,6 +249,7 @@
     (doseq [provider [:claude :codex]]
       (let [seen (atom nil)
             result (with-redefs [config/tier (fn [tier opts] {:provider (:provider opts) :tier tier})
+                                 config/user-file (constantly (io/file "/nonexistent/cj.edn"))
                                  clajent.gh/pr-view (fn [_ _] {"title" "T" "headRefName" "h" "baseRefName" "main" "body" ""})
                                  clajent.gh/run (fn [_ _] {:out "diff --git a/x b/x\n+y\n"})
                                  clajent.gh/pr-checks (fn [_ _] {:state :none :counts {}})
@@ -308,3 +318,12 @@
     (is (= :invalid-input (:kind (error-data #(hooks/run! {:provider :claude :cwd "/" :prompt "x"} [:no-such-handler])))))
     (is (empty? (filter #(str/starts-with? % "cj-turn-hooks")
                         (remove before (.list (io/file (System/getProperty "java.io.tmpdir")))))))))
+
+(deftest user-settings-flag-reaches-main
+  (doseq [recipe ["review-pr" "work-issue"]]
+    (let [form (skills/ns-form (io/file (skills/source-root) "recipes" (str recipe ".clj")))
+          specs (clajent.cli.recipes/arg-specs (skills/ns-attrs form) recipe)
+          positional (if (= recipe "review-pr") "42" "7")]
+      (is (true? (:user-settings (clajent.cli.recipes/parse-args specs [positional "--user-settings"])))
+          recipe)
+      (is (nil? (:user-settings (clajent.cli.recipes/parse-args specs [positional]))) recipe))))
