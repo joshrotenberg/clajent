@@ -1,7 +1,8 @@
 (ns clajent.checks-test
   (:require [clajent.checks :as checks]
             [clajent.git]
-            [clajent.tools-test-support :refer [with-directory write!]]
+            [clajent.tools-test-support :refer [error-data with-directory write!]]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -31,6 +32,7 @@
   (str "running 3 tests\n"
        "test tests::passes ... ok\n"
        "test tests::fails ... FAILED\n"
+       "test src/lib.rs - add (line 5) ... FAILED\n"
        "test tests::ignored ... ignored\n\n"
        "failures:\n\n"
        "---- tests::fails stdout ----\n\n"
@@ -50,11 +52,11 @@
   (testing "clojure.test: the FAIL and ERROR lines only"
     (is (= ["FAIL in (adds) (a_test.clj:7)" "ERROR in (parses) (a_test.clj:12)"]
            (re-seq checks/clojure-test-failures clojure-test-output))))
-  (testing "cargo: failing tests, panics, errors, warnings and rustfmt diffs"
+  (testing "cargo: failing tests and doc tests, panics, errors and rustfmt diffs, not warnings"
     (is (= ["test tests::fails ... FAILED"
+            "test src/lib.rs - add (line 5) ... FAILED"
             "thread 'tests::fails' panicked at src/lib.rs:12:9:"
             "error: test failed, to rerun pass `--lib`"
-            "warning: unused variable: `x`"
             "error[E0308]: mismatched types"
             "Diff in /repo/src/lib.rs:1:"]
            (re-seq checks/cargo-failures cargo-output)))
@@ -85,6 +87,14 @@
           (is (not (contains? (checks/command dir [suite] {:failures checks/cargo-failures}) :failures))))
         (testing "a pattern with groups yields the whole match"
           (is (= ["FAIL in (a-test)"] (:failures (checks/command dir [suite] {:failures #"(?m)^(FAIL) in \([^)]*\)"})))))
+        (testing "a passing run has no :failures, even when its output matches"
+          (write! dir "cargo.txt" cargo-output)
+          (let [cargo (fn [exit] (script! dir (str "cargo-" exit ".sh") (str "cat cargo.txt\nexit " exit "\n")))
+                passed (checks/command dir [(cargo 0)] {:failures checks/cargo-failures})]
+            (is (true? (:ok? passed)))
+            (is (not (contains? passed :failures)))
+            (is (= (re-seq checks/cargo-failures cargo-output)
+                   (:failures (checks/command dir [(cargo 101)] {:failures checks/cargo-failures}))))))
         (testing ":env overlays the environment; exit 0 is ok"
           (let [env (script! dir "env.sh" "echo \"$CHECKS_TEST_VALUE\"\n")
                 r (checks/command dir [env] {:env {"CHECKS_TEST_VALUE" "seen"}})]
@@ -95,6 +105,8 @@
 (deftest repo-root-from-a-subdirectory
   (with-directory
     (fn [dir]
+      (testing "outside a work tree it throws :not-a-repo"
+        (is (= {:kind :not-a-repo :cwd dir} (error-data #(checks/repo-root dir)))))
       ((git-in dir) "init" "-q")
       (.mkdirs (io/file dir "a" "b"))
       (is (= (.getCanonicalPath (io/file dir))
@@ -204,18 +216,22 @@
         r (checks/run-steps (-> (mapv #(step % {:ok? true}) names)
                                 (assoc 2 (step :s2 {:ok? false :why "no"}))
                                 (assoc 5 (step :s5 (checks/skipped "not here")))
-                                (assoc 7 [:s7 #(throw (ex-info "boom" {:kind :command-failed}))])
+                                (assoc 6 [:s6 #(throw (AssertionError. "Assert failed: pre"))])
+                                (assoc 7 [:s7 #(throw (ex-info "boom" {:kind :command-failed :result (Object.)}))])
                                 (assoc 8 (step :s8 nil))))]
-    (testing "every step runs, in order, even after failures"
-      (is (= (remove #{:s7} names) @ran))
+    (testing "every step runs, in order, even after failures and errors"
+      (is (= (remove #{:s6 :s7} names) @ran))
       (is (= names (keys (:steps r)))))
     (testing ":failed, :skipped and the results"
       (is (false? (:ok? r)))
-      (is (= [:s2 :s7 :s8] (:failed r)))
+      (is (= [:s2 :s6 :s7 :s8] (:failed r)))
       (is (= [:s5] (:skipped r)))
       (is (= {:ok? true :skipped? true :reason "not here"} (get-in r [:steps :s5])))
-      (is (= {:ok? false :error "boom" :data {:kind :command-failed}} (get-in r [:steps :s7])))
-      (is (= [:ok? :failed :skipped :steps] (keys r)))))
+      (is (= {:ok? false :error "Assert failed: pre"} (get-in r [:steps :s6])))
+      (is (= {:ok? false :error "boom" :kind :command-failed} (get-in r [:steps :s7])))
+      (is (= [:ok? :failed :skipped :steps] (keys r))))
+    (testing "a thrown step keeps the report readable as EDN"
+      (is (= r (edn/read-string (pr-str r))))))
   (testing "an ordered map works, and all passing is ok"
     (is (= {:ok? true :failed [] :skipped [] :steps {:a {:ok? true} :b {:ok? true}}}
            (checks/run-steps (array-map :a (constantly {:ok? true}) :b (constantly {:ok? true})))))))

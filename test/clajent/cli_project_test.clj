@@ -19,6 +19,18 @@
              (by-name "common")))
       (is (= "test:live" (:task (by-name "smoke"))))
       (is (every? #(str/starts-with? (:task %) "test:live") groups)))
+    (testing "a live run sets CLAJENT_LIVE_TESTS and names the failing tests"
+      (with-directory
+        (fn [dir]
+          (let [task (write! dir "task.sh" (str "#!/bin/sh\n"
+                                                "echo \"live=$CLAJENT_LIVE_TESTS\"\n"
+                                                "echo 'FAIL in (a-test) (a_test.clj:3)'\n"
+                                                "exit 1\n"))
+                _ (.setExecutable (io/file task) true)
+                r ((ns-resolve 'cj.project.live 'run-task) dir [task])]
+            (is (false? (:ok? r)))
+            (is (str/starts-with? (:out r) "live=1\n"))
+            (is (= ["FAIL in (a-test) (a_test.clj:3)"] (:failures r)))))))
     (is (= {:skip-jvm true}
            (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file root ".cj" "recipes" "check.clj"))))
                                ["--skip-jvm"])))
@@ -54,7 +66,13 @@
                   (is (true? (:fail? r)) env)
                   (is (str/includes? (:reason r) (pr-str env)) env))))))))
     (let [steps (ns-resolve 'cj.project.check 'steps)
-          run (fn [lookup step skip-jvm] (when-let [f (get (into {} (steps "/repo" lookup skip-jvm)) step)] (f)))]
+          report (ns-resolve 'cj.project.check 'report)
+          run (fn [lookup step skip-jvm] (when-let [f (get (into {} (steps "/repo" lookup skip-jvm)) step)] (f)))
+          ;; The recipe's steps with every one that runs a command or reads the
+          ;; repository replaced by a passing stub.
+          stubbed (fn [lookup skip-jvm]
+                    (for [[k f] (steps "/repo" lookup skip-jvm)]
+                      [k (if (#{:jvm-test :recall-index-pod} k) f (constantly {:ok? true}))]))]
       (testing "the :recall-index-pod step is present only without a pod, after the suites"
         (is (nil? (run {:pod "/bin/pod-sqlite"} :recall-index-pod false)))
         (is (= {:ok? true :skipped? true :reason "none"} (run {:fail? false :reason "none"} :recall-index-pod false)))
@@ -63,7 +81,18 @@
                (mapv first (steps "/repo" {:fail? true :reason "none"} false))))
         (is (= [:bb-test :jvm-test :links] (take 3 (map first (steps "/repo" {:pod "/bin/pod-sqlite"} false))))))
       (testing "--skip-jvm makes :jvm-test a skipped step"
-        (is (= {:ok? true :skipped? true :reason "--skip-jvm"} (run {:pod "/bin/pod-sqlite"} :jvm-test true)))))))
+        (is (= {:ok? true :skipped? true :reason "--skip-jvm"} (run {:pod "/bin/pod-sqlite"} :jvm-test true))))
+      (testing "the report names the root and pod, skips the pod tests, or fails"
+        (let [r (report "/repo" {:pod "/bin/pod-sqlite"} (stubbed {:pod "/bin/pod-sqlite"} true))]
+          (is (= {:ok? true :root "/repo" :pod "/bin/pod-sqlite" :failed [] :skipped [:jvm-test]}
+                 (dissoc r :steps)))
+          (is (= [:bb-test :jvm-test :links :stale-refs :em-dashes :commits :plugin] (keys (:steps r)))))
+        (is (= {:ok? true :root "/repo" :pod nil :failed [] :skipped [:jvm-test :recall-index-pod]}
+               (dissoc (report "/repo" {:fail? false :reason "none"} (stubbed {:fail? false :reason "none"} true)) :steps)))
+        (let [r (report "/repo" {:fail? true :reason "none"} (stubbed {:fail? true :reason "none"} true))]
+          (is (= {:ok? false :root "/repo" :pod nil :failed [:recall-index-pod] :skipped [:jvm-test]}
+                 (dissoc r :steps)))
+          (is (= {:ok? false :reason "none"} (get-in r [:steps :recall-index-pod]))))))))
 
 (deftest project-checks-against-a-fixture-repository
   (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])

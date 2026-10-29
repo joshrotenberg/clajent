@@ -7,8 +7,9 @@
   and launches nothing.
 
   With --group, runs bb test:live:GROUP [PROVIDER] from the repository root with
-  CLAJENT_LIVE_TESTS=1 set for that process only, and returns its exit status
-  and the tail of its output. Raw diagnostics go to work/live-runs/ as the
+  CLAJENT_LIVE_TESTS=1 set for that process only, and returns its exit status,
+  the tail of its output and, when it fails, the FAIL and ERROR lines under
+  :failures. Raw diagnostics go to work/live-runs/ as the
   group's own docs describe."
   {:cj/args [{:name :group :type :string :doc "Group to run, for example common"}
              {:name :provider :type :string :doc "claude or codex, where the group accepts one"}]
@@ -27,6 +28,14 @@
          {:group (if (= "test:live" task) "smoke" (subs task (count "test:live:")))
           :task task :alias alias :provider provider :turns turns})))
 
+(defn run-task
+  "Run argv in root with CLAJENT_LIVE_TESTS=1 and return
+  clajent.checks/command's map. :failures lists the clojure.test FAIL and ERROR
+  lines of a failing run."
+  [root argv]
+  (checks/command root argv {:env {"CLAJENT_LIVE_TESTS" "1"}
+                             :failures checks/clojure-test-failures}))
+
 (defn -main [{:keys [group provider]}]
   (let [root (checks/repo-root (System/getProperty "user.dir"))
         known (groups (slurp (io/file root "docs" "LIVE-TESTS.md")))]
@@ -38,8 +47,7 @@
                                      (throw (ex-info (str "No live test group named " group)
                                                      {:kind :invalid-input :argument :group
                                                       :groups (mapv :group known)})))
-            r (checks/command root (cond-> ["bb" task] provider (conj provider))
-                              {:env {"CLAJENT_LIVE_TESTS" "1"}})]
+            r (run-task root (cond-> ["bb" task] provider (conj provider)))]
         (when (and provider (#{"Claude" "Codex"} (:provider g))
                    (not= provider (str/lower-case (:provider g))))
           (throw (ex-info (str group " runs " (:provider g) " only") {:kind :invalid-input :argument :provider})))

@@ -92,7 +92,13 @@
               [:commits #(checks/commit-messages root)]
               [:plugin #(project/plugin-validate root (init/which "claude"))]])))
 
+(defn report
+  "Run steps with clajent.checks/run-steps and add :root and the :pod of the
+  pod-sqlite lookup."
+  [root lookup steps]
+  (assoc (checks/run-steps steps) :root root :pod (:pod lookup)))
+
 (defn -main [{:keys [skip-jvm require-pod]}]
   (let [root (checks/repo-root (System/getProperty "user.dir"))
         lookup (pod-sqlite (System/getenv "CLAJENT_POD_SQLITE") (System/getenv "PATH") require-pod)]
-    (assoc (checks/run-steps (steps root lookup skip-jvm)) :root root :pod (:pod lookup))))
+    (report root lookup (steps root lookup skip-jvm))))

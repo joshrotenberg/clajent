@@ -12,8 +12,9 @@
 
 (def cargo-failures
   "Lines that name what failed in cargo, clippy, rustdoc and rustfmt output:
-  failing tests, panics, errors, warnings and rustfmt diffs."
-  #"(?m)^(?:test .* \.\.\. FAILED|thread '.*' panicked at .*|error(?:\[\w+\])?: .*|warning: .*|Diff in .*)$")
+  failing tests and doc tests, panics, errors (including warnings denied with
+  -D warnings) and rustfmt diffs. Warnings themselves do not match."
+  #"(?m)^(?:test .* \.\.\. FAILED|thread '.*' panicked at .*|error(?:\[\w+\])?: .*|Diff in .*)$")
 
 (defn- keep-tail [s n]
   (let [s (or s "")] (subs s (max 0 (- (count s) n)))))
@@ -25,21 +26,22 @@
   stream; :truncated? is true when either stream exceeded it, in which case the
   tail is not the end of the real output. :failures is a regex such as
   clojure-test-failures or cargo-failures; the result's :failures, present when
-  there are any, holds every distinct match from the whole capture of both
-  streams, so what failed is named even when the tail does not reach it. :env
-  overlays the environment."
+  the command did not pass and there are any, holds every distinct match from
+  the whole capture of both streams, so what failed is named even when the tail
+  does not reach it. :env overlays the environment."
   ([cwd argv] (command cwd argv {}))
   ([cwd argv {:keys [env tail failures] :or {env {} tail 4000}}]
    (let [r (proc/run! {:argv argv :cwd cwd :env env
                        :stdout-limit-bytes 16777216 :stderr-limit-bytes 16777216})
+         ok? (= :completed (:status r))
          out (get-in r [:stdout :text])
          err (get-in r [:stderr :text])
-         found (when failures
+         found (when (and failures (not ok?))
                  (vec (distinct (map #(if (vector? %) (first %) %)
                                      (re-seq failures (str out "\n" err))))))]
      (cond-> {:argv argv
               :exit (get-in r [:process :exit-code])
-              :ok? (= :completed (:status r))
+              :ok? ok?
               :out (keep-tail out tail)
               :err (keep-tail (str err (some-> (:execution-error r) str)) tail)
               :truncated? (boolean (or (get-in r [:stdout :truncated?]) (get-in r [:stderr :truncated?])))}
@@ -171,16 +173,16 @@
   its order past the 8 entries an array-map holds before assoc turns it into a
   hash map. Each f takes no arguments and returns a map with :ok?. Every step
   runs even when an earlier one fails; a step that throws fails with the
-  exception's message under :error and its ex-data under :data. :steps maps
-  each name to its result in run order, :failed names the steps whose result
-  is not :ok?, and :skipped the steps whose result has :skipped? true (see
-  skipped)."
+  exception's message under :error and the :kind of its ex-data, when it has
+  one, under :kind. :steps maps each name to its result in run order, :failed
+  names the steps whose result is not :ok?, and :skipped the steps whose result
+  has :skipped? true (see skipped)."
   [steps]
   (let [results (vec (for [[k f] steps]
                        [k (try (f)
-                               (catch Exception e
+                               (catch Throwable e
                                  (cond-> {:ok? false :error (or (ex-message e) (str e))}
-                                   (ex-data e) (assoc :data (ex-data e)))))]))
+                                   (:kind (ex-data e)) (assoc :kind (:kind (ex-data e))))))]))
         failed (vec (for [[k r] results :when (not (:ok? r))] k))]
     {:ok? (empty? failed)
      :failed failed
