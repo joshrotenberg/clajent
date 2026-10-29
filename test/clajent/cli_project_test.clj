@@ -21,7 +21,10 @@
       (is (every? #(str/starts-with? (:task %) "test:live") groups)))
     (is (= {:skip-jvm true}
            (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file root ".cj" "recipes" "check.clj"))))
-                               ["--skip-jvm"])))))
+                               ["--skip-jvm"])))
+    (is (= {:require-pod true}
+           (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file root ".cj" "recipes" "check.clj"))))
+                               ["--require-pod"])))))
 
 (deftest project-checks-against-a-fixture-repository
   (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])
