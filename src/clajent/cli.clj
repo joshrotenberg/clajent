@@ -123,17 +123,25 @@ Agents: start with `cj skills cj`.")
             (if (seq variadic) (>= n (count fixed)) (= n (count fixed)))))
         arglists))
 
+(defn- calls
+  "The lists in form in evaluation order, innermost first and left to right,
+  skipping quoted forms."
+  [form]
+  (cond
+    (and (seq? form) (= 'quote (first form))) nil
+    (coll? form) (concat (mapcat calls form) (when (seq? form) [form]))))
+
 (defn- misfit-call
-  "The first call in form to a var with :arglists that takes no n-argument
-  arity, as {:var :arglists}, or nil."
+  "The first call in form, in evaluation order, to a function var with
+  :arglists that takes no n-argument arity, as {:var :arglists}, or nil."
   [form n]
   (some (fn [x]
-          (when (and (seq? x) (symbol? (first x)) (= n (count (rest x))))
+          (when (and (symbol? (first x)) (= n (count (rest x))))
             (let [v (try (resolve (first x)) (catch Exception _ nil))
-                  arglists (and (var? v) (:arglists (meta v)))]
+                  arglists (and (var? v) (not (:macro (meta v))) (:arglists (meta v)))]
               (when (and arglists (not (arity-fits? arglists n)))
                 {:var (symbol v) :arglists arglists}))))
-        (tree-seq coll? seq form)))
+        (calls form)))
 
 (defn- eval-form
   "eval form, rewriting an arity error to name the called var. SCI reports
@@ -147,7 +155,8 @@ Agents: start with `cj skills cj`.")
         (if call
           (throw (ex-info (str (:var call) " takes " (str/join " or " (map pr-str (:arglists call)))
                                ", got " n " argument" (when (not= 1 n) "s"))
-                          {:kind :invalid-input :hint (str "cj doc " (:var call))}
+                          {:kind :invalid-input :hint (str "cj doc " (:var call))
+                           :cause-message (ex-message e)}
                           e))
           (throw e))))))
 
