@@ -110,6 +110,14 @@ receive native string-keyed event maps; common callbacks receive the normalized
 envelope with the original event in `:native`. There is no `:env`, `:inherit-env`,
 or arbitrary argv option. The subprocess inherits the host environment normally.
 
+That includes `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` when the host itself runs
+inside Claude Code, as recipes do. Clajent passes them through. Two print-mode
+runs with 2.1.312 and `haiku`, one with both variables and one without, showed
+no difference: the same hooks ran, hook commands saw `CLAUDECODE=1` and
+`CLAUDE_CODE_ENTRYPOINT=sdk-cli` in both runs because `claude` sets them for its
+own children, both sessions were stored under `~/.claude/projects/`, and
+neither run was refused or treated as a nested session.
+
 ## Shared fields and structured data
 
 | Field | Type and placement | Meaning |

@@ -105,6 +105,8 @@
               retained-string-limit)]
     (subs s 0 end)))
 
+(def ^:private max-error-events "Most Codex error events kept in :native :error-events." 16)
+
 (defn- bound-strings [native]
   (let [cut? (volatile! false)
         bounded (walk/postwalk (fn [x]
@@ -165,7 +167,11 @@
         (cond-> evidence
           (some? message) (assoc :partial-text (compact-text message))
           (#{"turn.completed" "turn.failed"} type) (observe-terminal native)
-          (= type "error") (assoc :native-error native)))
+          (= type "error") (-> (assoc :native-error native)
+                               ;; Keep the last few, with strings bounded like retained events.
+                               (update :native-errors #(vec (take-last max-error-events
+                                                                       (conj (or % []) (first (bound-strings native))))))
+                               (cond-> (:terminal evidence) (assoc :error-after-terminal? true)))))
       (throw (ex-info "Unknown provider" {:kind :invalid-input :provider provider})))))
 
 (defn- claude-tool [native]
@@ -315,7 +321,13 @@
             (= "turn.failed" (get terminal "type"))
             {:kind (codex-error-kind terminal)
              :message (provider-error-message terminal "Codex turn failed")}
-            (:native-error evidence)
+            ;; Codex reports stream retries ("Reconnecting... 1/5") as top-level
+            ;; error events. A completed turn with a final message outranks the
+            ;; ones that came before it; an error after the turn still fails.
+            (and (:native-error evidence)
+                 (or (:error-after-terminal? evidence)
+                     (not (and (= "turn.completed" (get terminal "type"))
+                               (nonblank-string? last-message)))))
             {:kind (codex-error-kind (:native-error evidence))
              :message (provider-error-message (:native-error evidence) "Codex reported an error")}
             (not= "turn.completed" (get terminal "type"))
@@ -421,7 +433,8 @@
                  (= provider :codex) (assoc :last-message last-message)
                  (:intermediate-results evidence) (assoc :intermediate-results (:intermediate-results evidence))
                  session-error (assoc :session-error session-error)
-                 (:native-error evidence) (assoc :error-event (:native-error evidence))
+                 (:native-error evidence) (assoc :error-event (:native-error evidence)
+                                                 :error-events (:native-errors evidence))
                  (:protocol-error evidence) (assoc :protocol-error (:protocol-error evidence)))
         result {:status (if error :failed :completed)
                 :text (or native-text (when error (:partial-text evidence)) "")
