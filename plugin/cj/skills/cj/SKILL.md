@@ -39,6 +39,18 @@ team gets the same behavior. Personal recipes go in `~/.config/cj/recipes/`
 repeats a workflow by hand, offer to save it as a recipe, and ask before
 writing one into the project. `cj skills cj` has the details.
 
+## Worktrees
+
+Never switch branches in a checkout another session may be using. Start work
+with `cj worktree new NAME` and `cd "$(cj worktree path NAME)"`; `cj run
+work-issue` and `address-review` already work in their own worktree. A recipe
+that finds its worktree claimed by a live process stops with
+`:kind :worktree-claimed`; leave it to its owner. `cj worktree list` shows claims
+and dirty state. Clean up with `cj worktree prune --merged`, which removes
+worktrees whose pull requests merged, with their branches, squash merges
+included, and never touches a dirty or claimed one or the one it runs from.
+The Worktrees section of `cj skills cj` has the details.
+
 ## Past sessions
 
 `cj recall` reads past Claude and Codex sessions from their local archives and

@@ -12,6 +12,7 @@
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
+            [clajent.cli.worktree :as worktree]
             [clojure.pprint :as pprint]
             [clojure.string :as str]))
 
@@ -35,6 +36,9 @@ Usage:
   cj recall list|show|transcript|search|current|index [ARGS...]
                             past Claude and Codex sessions for this project (--all
                             for every project); `cj recall --help` lists the forms
+  cj worktree list|new|path|rm|prune [ARGS...]
+                            the repository's worktrees with claims, dirty state and
+                            merged pull requests; `cj worktree --help` lists the forms
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
   cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
   cj doctor                 check tools on PATH, provider sign-in, plugin state and config
@@ -233,6 +237,11 @@ Agents: start with `cj skills cj`.")
                                           :pod (:binary (recall/pod-sqlite env))
                                           :progress #(report! (str "recall index: " %) nil)}
                                          args))))
+      "worktree" (cond
+                   (some #{"--help" "-h"} args) (println worktree/usage)
+                   ;; Plain text, for cd "$(cj worktree path NAME)".
+                   (= "path" (first args)) (println (worktree/command (cwd) args))
+                   :else (out! (worktree/command (cwd) args)))
       (throw (ex-info (str "Unknown command: " command)
                       (cond-> {:kind :unknown-command :hint "cj help"}
                         (skills/find-entry (skills/discover (cwd) :recipes) command)

@@ -86,7 +86,7 @@ and `plan-issue` and `plan-issues` have `plan_issue_test.clj` and
 `plan_issues_test.clj`) check a built-in recipe's arguments and helpers
 without running a provider. The other `cli_*_test.clj` files are grouped by
 area (dispatch, eval, nrepl and the REPL API, init, config, source roots,
-promote, the project's own `.cj` recipes), and `test/clajent/cli_support.clj`
+promote, the project's own `.cj` recipes, `cj worktree`), and `test/clajent/cli_support.clj`
 holds the helpers they share. `cli_nrepl_test.clj` starts an nREPL server in
 the test process on a free 127.0.0.1 port: bb's built-in one under `bb test`,
 and `nrepl/nrepl` from the `:test` alias under the JVM suite. Code more than one recipe needs goes in a library namespace, such as
@@ -95,7 +95,11 @@ and `nrepl/nrepl` from the `:test` alias under the JVM suite. Code more than one
 that reuses an issue- or PR-specific part of another built-in requires its
 namespace (`cj.recipes.work-issue`); `cj run` loads it first
 (`clajent.cli.recipes/load-recipe!`), and tests load such a recipe with
-`load-recipe!` rather than `load-file`.
+`load-recipe!` rather than `load-file`. A built-in recipe that writes runs its
+turn in a worktree it claims through `clajent.worktree` (tested in
+`worktree_test.clj`), never by switching the branch of the checkout it runs
+from; its tests make the repository under the test directory (`issues-repo!`)
+so that `REPO.worktrees` beside it is removed with it.
 
 `cj run`, `cj eval`, `cj doc` and `cj nrepl` add the user source root
 (`~/.config/cj/src`, `user.*` namespaces) and the project source root
