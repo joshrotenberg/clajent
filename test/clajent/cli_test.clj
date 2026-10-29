@@ -252,7 +252,8 @@
     (fn [dir]
       (write! dir "user/cj/cj.edn" "{:tiers {:fast {:provider :codex}}}")
       (write! dir "work/.cj/cj.edn" "{:recipes {review-pr {:tier :fast}}}")
-      (with-redefs [skills/config-dir (constantly (io/file dir "user/cj"))]
+      (with-redefs [skills/config-dir (constantly (io/file dir "user/cj"))
+                    clajent.cli.config/codex-config-file (constantly (io/file dir "no-codex.toml"))]
         (let [work (str dir "/work")]
           (is (= {:tiers {:default {:provider :auto} :fast {:provider :codex}}
                   :recipes {'review-pr {:tier :fast}}}
@@ -286,7 +287,8 @@
         (is (= "keep" (slurp (io/file dir "plain-file"))))))))
 
 (deftest doctor-reports-state
-  (let [report (init/doctor (System/getProperty "user.dir"))]
+  (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))]
+                 (init/doctor (System/getProperty "user.dir")))]
     (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :src :warnings} (set (keys report))))
     (is (= #{:built-in :user :project} (set (keys (get-in report [:config :layers])))))
     (is (get-in report [:config :layers :built-in :exists?]))

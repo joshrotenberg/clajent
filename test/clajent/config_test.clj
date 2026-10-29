@@ -141,7 +141,8 @@
       (.mkdirs (io/file dir "bin"))
       (executable! (str dir "/bin") "codex")
       (let [file (io/file dir "config/cj/cj.edn")
-            opts {:file file :path (str dir "/bin")}]
+            opts {:file file :path (str dir "/bin")
+                  :codex-config (io/file dir "none/config.toml") :claude-settings (io/file dir "none/settings.json")}]
         (testing "dry run reports and writes nothing"
           (let [r (config/init! (assoc opts :dry-run? true))]
             (is (= [:codex] (:detected r)))
@@ -161,6 +162,99 @@
         (testing "with no CLI found, :default stays :auto"
           (is (= {:tiers {:default {:provider :auto}}}
                  (edn/read-string (:text (config/init! {:file (io/file dir "other.edn") :path "" :dry-run? true}))))))))))
+
+(deftest reads-codex-config-top-level
+  (with-directory
+    (fn [dir]
+      (let [values #(config/codex-values (write! dir "config.toml" %))]
+        (testing "every key, basic and literal strings, trailing comments"
+          (is (= {:values {:model "gpt-5.5" :reasoning-effort "high" :reasoning-summary "concise" :verbosity "low"}
+                  :sources ["model" "model_reasoning_effort" "model_reasoning_summary" "model_verbosity"]
+                  :notes []}
+                 (dissoc (values (str "# mine\nmodel = \"gpt-5.5\" # default\n\"model_reasoning_effort\" = 'high'\n"
+                                      "model_reasoning_summary=\"concise\"\nmodel_verbosity = \"low\"\n"))
+                         :path))))
+        (testing "tables, profiles, multi-line arrays and strings are not the top level"
+          (is (= {:model "top"}
+                 (:values (values (str "notify = [\n  \"x\",\n  \"model = 'no'\",\n]\n"
+                                       "instructions = \"\"\"\nmodel = \"no\"\n\"\"\"\n"
+                                       "model = \"top\"\n[profiles.fast]\nmodel = \"profile\"\nmodel_reasoning_effort = \"low\"\n"))))))
+        (testing "missing keys and a missing file are empty"
+          (is (= {:values {} :sources [] :notes []} (dissoc (values "approval_policy = \"never\"\n") :path)))
+          (is (= {:values {} :sources [] :notes []} (dissoc (config/codex-values (io/file dir "nope.toml")) :path))))
+        (testing "a value that is not a string is skipped with a note"
+          (let [r (values "model = 5\nmodel_reasoning_effort = \"high\"\n")]
+            (is (= {:reasoning-effort "high"} (:values r)))
+            (is (= 1 (count (:notes r))))
+            (is (str/includes? (first (:notes r)) "model"))))))))
+
+(deftest reads-claude-settings
+  (with-directory
+    (fn [dir]
+      (let [values #(config/claude-values (write! dir "settings.json" %))]
+        (is (= {:model "opus" :effort "high"}
+               (:values (values "{\"model\": \"opus\", \"effortLevel\": \"high\", \"hooks\": {}}"))))
+        (is (= {:model "sonnet"} (:values (values "{\"model\": \"sonnet\"}"))))
+        (is (= {:values {} :notes []} (select-keys (values "{}") [:values :notes])))
+        (testing "an unparseable file is skipped with a note, not an error"
+          (doseq [text ["{\"model\": " "[1]"]]
+            (let [r (values text)]
+              (is (= {} (:values r)) text)
+              (is (str/includes? (first (:notes r)) "could not parse") text))))))))
+
+(deftest init-seeds-tiers-from-provider-configs
+  (with-directory
+    (fn [dir]
+      (executable! (str dir "/bin") "codex")
+      (executable! (str dir "/bin") "claude")
+      (executable! (str dir "/codex-bin") "codex")
+      (let [codex (write! dir "codex/config.toml"
+                          "model = \"gpt-5.5\"\nmodel_reasoning_effort = \"high\"\nmodel_verbosity = 3\n")
+            claude (write! dir "claude/settings.json" "{\"model\": \"opus\", \"effortLevel\": \"medium\"}")
+            init #(config/init! (merge {:file (io/file dir "cj.edn") :dry-run? true
+                                        :codex-config codex :claude-settings claude} %))]
+        (testing "the first provider's :default carries its model and options; others are commented"
+          (let [r (init {:path (str dir "/bin")})
+                text (:text r)]
+            (is (= {:tiers {:default {:provider :claude :model "opus" :provider-options {:effort "medium"}}}}
+                   (edn/read-string text)))
+            (is (str/includes? text (str ";; claude: model, effortLevel from " claude)))
+            (is (str/includes? text (str ";; codex: model, model_reasoning_effort from " codex)))
+            (is (str/includes? text ";; :codex {:provider :codex :model \"gpt-5.5\" :provider-options {:reasoning-effort \"high\"}}"))
+            (is (str/includes? text "Skipped model_verbosity") "the skipped value is noted in the text")
+            (is (= {:claude {:path claude :values {:model "opus" :effort "medium"}}
+                    :codex {:path codex :values {:model "gpt-5.5" :reasoning-effort "high"}}}
+                   (:found r)))
+            (is (= 1 (count (:notes r))))
+            (is (false? (:written? r)))
+            (is (not (.exists (io/file dir "cj.edn"))))))
+        (testing "only providers on PATH are read"
+          (let [r (init {:path (str dir "/codex-bin")})]
+            (is (= {:tiers {:default {:provider :codex :model "gpt-5.5" :provider-options {:reasoning-effort "high"}}}}
+                   (edn/read-string (:text r))))
+            (is (= [:codex] (keys (:found r))))))
+        (testing "an unparseable provider config leaves the tier bare, with a note"
+          (let [r (init {:path (str dir "/bin") :claude-settings (write! dir "bad.json" "{oops")})]
+            (is (= {:tiers {:default {:provider :claude}}} (edn/read-string (:text r))))
+            (is (str/includes? (:text r) ";; Skipped "))))
+        (testing "neither provider present"
+          (let [r (init {:path ""})]
+            (is (= {:tiers {:default {:provider :auto}}} (edn/read-string (:text r))))
+            (is (= {} (:found r)))
+            (is (= [] (:notes r)))))))))
+
+(deftest codex-tiers-without-a-model-are-noted
+  (with-directory
+    (fn [dir]
+      (executable! dir "codex")
+      (let [codex {:path "/h/.codex/config.toml" :values {:model "gpt-5.5"}}
+            notes #(config/codex-model-notes %1 (str dir) %2)]
+        (is (= 1 (count (notes {} codex))) ":auto resolving to codex counts")
+        (is (str/includes? (first (notes {} codex)) "Tier :default"))
+        (is (= [:strong] (map #(keyword (second (re-find #"Tier :(\w+)" %)))
+                              (notes {:tiers {:default {:provider :codex :model "m"} :strong {:reasoning "x"}}} codex))))
+        (is (empty? (notes {:tiers {:default {:provider :claude}}} codex)) "claude tiers are not noted")
+        (is (empty? (notes {} {:path "/h" :values {}})) "nothing when the Codex config sets no model")))))
 
 (deftest built-in-config
   (let [cfg (config/read-file (io/file (skills/source-root) "cj.edn"))
@@ -247,3 +341,34 @@
         (is (true? (config/user-settings? "review-pr" nil))))
       (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))]
         (is (false? (config/user-settings? "review-pr" nil)))))))
+
+(deftest seeded-values-must-be-ones-clajent-accepts
+  (with-directory
+    (fn [dir]
+      (write! dir "codex/config.toml" "model = \"m\"\nmodel_verbosity = \"loud\"\nmodel_reasoning_summary = \"auto\"\n")
+      (write! dir "claude/settings.json" "{\"model\": \"x\", \"effortLevel\": \"turbo\"}")
+      (let [codex (config/codex-values (io/file dir "codex/config.toml"))
+            claude (config/claude-values (io/file dir "claude/settings.json"))]
+        (is (= {:model "m" :reasoning-summary "auto"} (:values codex)))
+        (is (some #(str/includes? % "model_verbosity \"loud\"") (:notes codex)))
+        (is (= {:model "x"} (:values claude)))
+        (is (some #(str/includes? % "effortLevel \"turbo\"") (:notes claude)))))))
+
+(deftest codex-home-overrides-the-config-path
+  (is (= (io/file "/custom/codex" "config.toml") (config/codex-config-file "/custom/codex")))
+  (is (= (io/file (System/getProperty "user.home") ".codex" "config.toml") (config/codex-config-file nil))))
+
+(deftest doctor-notes-a-codex-tier-without-a-model
+  (with-directory
+    (fn [dir]
+      (executable! dir "bin/codex")
+      (write! dir "codex/config.toml" "model = \"gpt-x\"\n")
+      (write! dir "work/.cj/cj.edn" "{:tiers {:default {:provider :codex}}}")
+      (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                    config/path-env (constantly (str dir "/bin"))]
+        (with-redefs [config/codex-config-file (constantly (io/file dir "codex/config.toml"))]
+          (let [notes (:notes (config/doctor (str dir "/work")))]
+            (is (= 1 (count notes)))
+            (is (str/includes? (first notes) "\"gpt-x\""))))
+        (with-redefs [config/codex-config-file (constantly (io/file dir "none.toml"))]
+          (is (not (contains? (config/doctor (str dir "/work")) :notes)) ":notes only when there is one"))))))

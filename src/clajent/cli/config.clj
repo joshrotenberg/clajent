@@ -10,6 +10,7 @@
   (tier name) or (tier name overrides) and merge the result into an agent/run!
   request."
   (:require [clajent.cli.skills :as skills]
+            [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]))
@@ -217,41 +218,206 @@
       {:config (merged layers) :origin (origins layers)}
       (merged layers))))
 
-(defn- init-text [detected]
-  (let [p (or (first detected) :auto)]
+(defn codex-config-file
+  "$CODEX_HOME/config.toml, default ~/.codex/config.toml."
+  ([] (codex-config-file (System/getenv "CODEX_HOME")))
+  ([codex-home]
+   (io/file (if (str/blank? codex-home) (io/file (System/getProperty "user.home") ".codex") codex-home)
+            "config.toml")))
+
+(defn claude-settings-file "~/.claude/settings.json." []
+  (io/file (System/getProperty "user.home") ".claude" "settings.json"))
+
+(def provider-keys
+  "The keys cj config init reads from each provider's own config, in order, with
+  the tier key each seeds."
+  {:codex [["model" :model] ["model_reasoning_effort" :reasoning-effort]
+           ["model_reasoning_summary" :reasoning-summary] ["model_verbosity" :verbosity]]
+   :claude [["model" :model] ["effortLevel" :effort]]})
+
+(def seed-values
+  "Values clajent accepts for a seeded tier key, where it restricts them (see
+  claude_options.clj and codex_options.clj). Other values are skipped with a note,
+  so init never writes a tier that fails at turn time."
+  {:effort #{"low" "medium" "high" "xhigh" "max"}
+   :reasoning-summary #{"auto" "concise" "detailed" "none"}
+   :verbosity #{"low" "medium" "high"}})
+
+(defn- one-line [s] (str/replace (str s) #"\s+" " "))
+
+(defn- toml-string
+  "The string a TOML value text holds (basic or literal, with an optional trailing
+  comment), or nil when it is anything else."
+  [text]
+  (if-let [[_ basic] (re-matches #"\"((?:[^\"\\]|\\.)*)\"\s*(?:#.*)?" text)]
+    (try (json/read-str (str "\"" basic "\"")) (catch Exception _ nil))
+    (second (re-matches #"'([^']*)'\s*(?:#.*)?" text))))
+
+(defn- bracket-depth
+  "The net count of [ over ] in a line, outside quoted strings."
+  [line]
+  (loop [[c & more] (seq line) quote nil depth 0]
+    (cond (nil? c) depth
+          quote (recur (if (and (= c \\) (= quote \")) (rest more) more) (when (not= c quote) quote) depth)
+          (#{\" \'} c) (recur more c depth)
+          (= c \#) depth
+          (= c \[) (recur more nil (inc depth))
+          (= c \]) (recur more nil (dec depth))
+          :else (recur more nil depth))))
+
+(defn- toml-top-level
+  "Raw value text of each bare or quoted key = value line before the first table
+  header. Lines inside multi-line strings and arrays are skipped."
+  [text]
+  (loop [[line & more] (str/split-lines text) depth 0 multi nil found {}]
+    (if (nil? line)
+      found
+      (let [line (str/trim line)
+            toggles (fn [delim] (odd? (count (re-seq (re-pattern delim) line))))]
+        (cond
+          multi (recur more depth (when-not (toggles multi) multi) found)
+          (pos? depth) (recur more (+ depth (bracket-depth line)) nil found)
+          (str/starts-with? line "[") found
+          :else
+          (if-let [[_ bare dq sq value] (re-matches #"(?:([A-Za-z0-9_-]+)|\"([A-Za-z0-9_-]+)\"|'([A-Za-z0-9_-]+)')\s*=\s*(.*)" line)]
+            (recur more (max 0 (bracket-depth value))
+                   (some #(when (toggles %) %) ["\"\"\"" "'''"])
+                   (cond-> found (not (contains? found (or bare dq sq))) (assoc (or bare dq sq) value)))
+            (recur more 0 nil found)))))))
+
+(defn- read-provider-values
+  "{:path :values :sources :notes} for one provider config: values maps tier keys
+  to the strings found, sources lists the provider's own key names, notes explain
+  anything skipped. raw is a fn from file text to {key value}, where a value that
+  is not a string is skipped; it may throw when the file cannot be parsed."
+  [provider file raw]
+  (let [path (str file)
+        empty {:path path :values {} :sources [] :notes []}]
+    (if-not (.isFile (io/file file))
+      empty
+      (try
+        (let [m (raw (slurp file))]
+          (reduce (fn [acc [k tier-key]]
+                    (let [v (get m k ::none)]
+                      (cond (= ::none v) acc
+                            (not (and (string? v) (not (str/blank? v))))
+                            (update acc :notes conj (one-line (str "Skipped " k " in " path ": not a non-empty string")))
+                            (and (seed-values tier-key) (not ((seed-values tier-key) v)))
+                            (update acc :notes conj (one-line (str "Skipped " k " " (pr-str v) " in " path
+                                                                   ": clajent accepts " (str/join ", " (sort (seed-values tier-key))))))
+                            :else
+                            (-> acc (update :values assoc tier-key v) (update :sources conj k)))))
+                  empty (provider-keys provider)))
+        (catch Exception e
+          (assoc empty :notes [(one-line (str "Skipped " path ": could not parse it (" (ex-message e) ")"))]))))))
+
+(defn codex-values
+  "Model settings from the top level of a Codex config.toml (not profiles)."
+  ([] (codex-values (codex-config-file)))
+  ([file]
+   (read-provider-values :codex file
+                         #(update-vals (toml-top-level %) (fn [v] (or (toml-string v) ::not-string))))))
+
+(defn claude-values
+  "Model settings from a Claude Code settings.json."
+  ([] (claude-values (claude-settings-file)))
+  ([file]
+   (read-provider-values :claude file
+                         (fn [text]
+                           (let [m (json/read-str text)]
+                             (if (map? m) m (throw (ex-info "not a JSON object" {}))))))))
+
+(defn- edn-text
+  "EDN for a value, without the commas pr-str puts in maps."
+  [v]
+  (if (map? v)
+    (str "{" (str/join " " (map (fn [[k x]] (str (edn-text k) " " (edn-text x))) v)) "}")
+    (pr-str v)))
+
+(defn- seeded-tier
+  "A tier for provider carrying the model and tier options found in its config."
+  [provider {:keys [values]}]
+  (let [options (into (array-map) (for [[_ k] (provider-keys provider)
+                                        :when (and (not= :model k) (contains? values k))]
+                                    [k (values k)]))]
+    (cond-> (array-map :provider provider)
+      (:model values) (assoc :model (:model values))
+      (seq options) (assoc :provider-options options))))
+
+(defn- source-comment [provider {:keys [path sources]}]
+  (when (seq sources)
+    (str ";; " (name provider) ": " (str/join ", " sources) " from " path "\n         ")))
+
+(defn- init-text [detected found]
+  (let [p (or (first detected) :auto)
+        notes (mapcat :notes (vals found))]
     (str ";; cj user config. Merged over the built-in cj.edn; a project's .cj/cj.edn wins over this.\n"
          ";; Detected on PATH: " (if (seq detected) (str/join ", " (map name detected)) "none") "\n"
          ";; A tier is {:provider :claude|:codex|:auto, :model \"...\", :provider-options {...}}.\n"
          ";; Recipes ask for a tier; one that is not listed here falls back to :default.\n"
-         "{:tiers {:default {:provider " p "}\n"
+         ";; Recipe turns do not load your provider configs, so models and effort are set here.\n"
+         (str/join (map #(str ";; " % "\n") notes))
+         "{:tiers {"
+         (if (seq detected)
+           (str (source-comment p (found p))
+                ":default " (edn-text (seeded-tier p (found p))) "\n")
+           (str ":default {:provider :auto}\n"))
          "         ;; :fast {:provider " p " :model \"MODEL\"}\n"
          "         ;; :strong {:provider " p " :model \"MODEL\"}\n"
+         (str/join (for [q (rest detected)]
+                     (str "         " (source-comment q (found q))
+                          ";; " q " " (edn-text (seeded-tier q (found q))) "\n")))
          "         }}\n")))
 
 (defn init!
   "Write the user cj.edn when it does not exist, with a :default tier for the first
-  provider on path. Options: :file (default the user file), :path (PATH string),
+  provider on path seeded from that provider's own config, and a commented tier for
+  each other provider on path. Provider configs are only read. Options: :file
+  (default the user file), :path (PATH string), :codex-config and
+  :claude-settings (default codex-config-file and claude-settings-file),
   :dry-run?. Throws :config-exists rather than overwrite."
-  [{:keys [file path dry-run?] :or {path (path-env)}}]
+  [{:keys [file path dry-run? codex-config claude-settings] :or {path (path-env)}}]
   (let [file (io/file (or file (user-file)))
         detected (detect path)
-        text (init-text detected)]
+        readers {:codex #(codex-values (or codex-config (codex-config-file)))
+                 :claude #(claude-values (or claude-settings (claude-settings-file)))}
+        found (into {} (for [p detected] [p ((readers p))]))
+        text (init-text detected found)]
     (when (.exists file)
       (throw (ex-info (str file " exists; edit it instead") {:kind :config-exists :path (str file)})))
     (when-not dry-run?
       (io/make-parents file)
       (spit file text))
-    {:path (str file) :detected detected :written? (not dry-run?) :dry-run? (boolean dry-run?) :text text}))
+    {:path (str file) :detected detected :written? (not dry-run?) :dry-run? (boolean dry-run?)
+     :found (update-vals found #(select-keys % [:path :values]))
+     :notes (vec (mapcat :notes (vals found)))
+     :text text}))
+
+(defn codex-model-notes
+  "Notes for tiers that resolve to Codex with no :model while the Codex config sets
+  one: recipe turns do not load that config, so they would use Codex's default."
+  [config path {codex-path :path {model :model} :values}]
+  (when model
+    (vec (for [t (sort (into #{:default} (keys (:tiers config))))
+               :let [f (try (resolve-provider (tier-fragment config t) path)
+                            (catch clojure.lang.ExceptionInfo _ nil))]
+               :when (and (= :codex (:provider f)) (nil? (:model f)))]
+           (str "Tier " t " uses Codex with no :model; recipe turns do not load " codex-path
+                " (unless run with --user-settings), so they will not use its model " (pr-str model)
+                ". Set :model on the tier.")))))
 
 (defn doctor
   "cj doctor's :config for a working directory."
   [cwd]
   (let [files (layer-files cwd)
         exists? #(boolean (and % (.isFile (io/file %))))
-        default (try (:provider (resolve-tier (load-config cwd) :default {} (path-env)))
+        config (try (load-config cwd) (catch clojure.lang.ExceptionInfo e e))
+        default (try (:provider (resolve-tier (if (map? config) config (throw config)) :default {} (path-env)))
                      (catch clojure.lang.ExceptionInfo e
-                       (select-keys (assoc (ex-data e) :message (ex-message e)) [:kind :message :path :hint])))]
+                       (select-keys (assoc (ex-data e) :message (ex-message e)) [:kind :message :path :hint])))
+        notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))]
     (cond-> {:layers (into (sorted-map) (for [[layer f] files] [layer {:path (some-> f str) :exists? (exists? f)}]))
              :default-provider default}
+      (seq notes) (assoc :notes notes)
       (not (exists? (user-file)))
       (assoc :hint "No user config. Run cj config init (--dry-run to preview) to choose providers and tiers."))))
