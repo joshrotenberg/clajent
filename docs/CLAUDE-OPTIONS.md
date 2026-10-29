@@ -275,13 +275,33 @@ sources:
   hook ran), the plugins it enables and their skills and hooks, user skills
   under `~/.claude/skills`, and MCP servers from user configuration and
   claude.ai connectors (the `mcp_servers` list was empty).
-- `~/.claude/CLAUDE.md`: the turn reported no user memory without `user` and
-  quoted its first heading with it. This is the model's report, not an event
-  field. No separate exclusion was needed.
 - Still loaded: Claude Code's built-in skills and plugins bundled with the
   installation (they appeared in both runs), the repository's project and local
   settings, its `CLAUDE.md`, and settings passed through `--settings`. A
   `deny-writes` turn hook passed through `--settings` still fired.
+- `~/.claude/CLAUDE.md` still loads without `user`: asked to quote it, a turn
+  run with `--setting-sources project,local` quoted one of its lines verbatim.
+  Its `@` imports do not load. An earlier run in which the turn reported no
+  user memory was wrong.
+- A repository's `AGENTS.md` does not load. Claude Code reads `CLAUDE.md`, not
+  `AGENTS.md`; asked to quote a line of this repository's `AGENTS.md`, the turn
+  reported it as not visible. Codex reads a project's `AGENTS.md` itself.
+
+For a repository's instructions to reach recipe turns, keep them in
+`CLAUDE.md`, or keep them in `AGENTS.md` and add a `CLAUDE.md` that imports it:
+
+```markdown
+@AGENTS.md
+```
+
+When a repository has an `AGENTS.md` that its `CLAUDE.md` does not import (or
+has no `CLAUDE.md`), the recipes pass it to the Claude turn with
+`:append-system-prompt-file`, and the result reports `:instructions [PATH]`.
+`:instructions` is `[]` otherwise, and always for Codex.
+
+Rules that must hold, such as commit message format, are better checked than
+left to what a turn happens to load. This repository's `cj run check` checks
+em dashes in tracked text and commit messages on the branch.
 
 Codex turns started by recipes get the equivalent through `:ignore-user-config`;
 see [CODEX-OPTIONS.md](CODEX-OPTIONS.md#recipe-turns-without-user-config).

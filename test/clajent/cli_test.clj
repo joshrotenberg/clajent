@@ -376,7 +376,8 @@
             user-dir (System/getProperty "user.dir")]
         (g "init" "-q" "--initial-branch=main")
         (write! dir "a.txt" "a")
-        (g "add" "a.txt")
+        (write! dir "AGENTS.md" "# Rules\n")
+        (g "add" "a.txt" "AGENTS.md")
         (g "commit" "-q" "-m" "init")
         (try
           (System/setProperty "user.dir" dir)
@@ -396,6 +397,10 @@
             (is (= "1" (get-in @seen [:provider-options :settings "env" "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"])))
             (is (str/includes? (:prompt @seen) "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part."))
             (is (= {:count 1 :truncated? false} (:comments result)))
+            (testing "an AGENTS.md that no CLAUDE.md imports is appended for Claude"
+              (let [agents (.getAbsolutePath (io/file dir "AGENTS.md"))]
+                (is (= agents (get-in @seen [:provider-options :append-system-prompt-file])))
+                (is (= [agents] (:instructions result)))))
             (is (= "issue-7-fix-it" (:branch result))))
           (finally (System/setProperty "user.dir" user-dir)))))))
 
@@ -584,3 +589,62 @@
             (is (false? (:ok? failed)))
             (is (= 1 (:exit failed)))
             (is (= {:ok? true :skipped? true :reason "claude is not on PATH"} (validate dir nil)))))))))
+
+(deftest project-writing-checks-against-a-fixture-repository
+  (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])
+  (require 'project.checks)
+  (let [em-dashes (ns-resolve 'project.checks 'em-dashes)
+        commit-messages (ns-resolve 'project.checks 'commit-messages)
+        dash (str (char 0x2014))]
+    (with-directory
+      (fn [dir]
+        (let [g #(apply clajent.git/git dir "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                        "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
+              commit! (fn [file message] (write! dir file message) (g "add" file) (g "commit" "-q" "-m" message))]
+          (g "init" "-q" "--initial-branch=main")
+          (write! dir "a.md" (str "fine\nnot " dash " fine\n"))
+          (write! dir "src/x.clj" (str ";; " dash "\n"))
+          (write! dir "c.edn" "{}\n")
+          (write! dir "d.json" (str "{\"a\": \"" dash "\"}\n"))
+          (write! dir "e.txt" (str dash "\n"))
+          (write! dir "untracked.md" (str dash "\n"))
+          (g "add" "a.md" "src/x.clj" "c.edn" "d.json" "e.txt")
+          (g "commit" "-q" "-m" "chore: init")
+          (testing "em dashes in tracked Markdown, Clojure, EDN and JSON, by file and line"
+            (let [r (em-dashes dir)]
+              (is (false? (:ok? r)))
+              (is (= 4 (:checked r)))
+              (is (= #{{:file "a.md" :line 2} {:file "src/x.clj" :line 1} {:file "d.json" :line 1}}
+                     (set (:matches r))))))
+          (testing "a missing base is skipped"
+            (is (true? (:skipped? (commit-messages dir "origin/main")))))
+          (g "branch" "base")
+          (testing "no commits after base"
+            (is (= {:ok? true :base "base" :checked 0 :problems []} (commit-messages dir "base"))))
+          (commit! "f1" "feat(cli): add a thing")
+          (commit! "f2" "fix!: break a thing")
+          (testing "conventional subjects pass"
+            (is (= {:ok? true :base "base" :checked 2 :problems []} (commit-messages dir "base"))))
+          (commit! "f3" "Add a thing")
+          (commit! "f4" "docs: explain\n\nBody.\n\nCo-Authored-By: Someone <a@b.c>")
+          (commit! "f5" "test: cover\n\nGenerated with a tool")
+          (let [sha #(str/trim (g "rev-parse" %))
+                r (commit-messages dir "base")]
+            (testing "bad subjects and attribution lines name the commit"
+              (is (false? (:ok? r)))
+              (is (= 5 (:checked r)))
+              (is (= [{:commit (sha "HEAD~2") :subject "Add a thing" :problem :subject}
+                      {:commit (sha "HEAD~1") :subject "docs: explain" :problem :attribution
+                       :line "Co-Authored-By: Someone <a@b.c>"}
+                      {:commit (sha "HEAD") :subject "test: cover" :problem :attribution
+                       :line "Generated with a tool"}]
+                     (:problems r)))))
+          (g "branch" "-f" "base2")
+          (commit! "f6" "docs: note files generated with bb\n\nThe fixtures are generated with protoc.")
+          (commit! "f7" "Revert \"feat(cli): add a thing\"\n\nThis reverts commit abc.")
+          (commit! "f8" (str "chore: release\n\n" (String. (Character/toChars 0x1F916)) " Generated with [Claude Code](https://example.invalid)"))
+          (testing "prose saying generated with passes; git's default revert subject passes; a footer still fails"
+            (let [r (commit-messages dir "base2")]
+              (is (= 3 (:checked r)))
+              (is (= [:attribution] (mapv :problem (:problems r))))
+              (is (str/starts-with? (:subject (first (:problems r))) "chore: release")))))))))

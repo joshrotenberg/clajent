@@ -7,6 +7,10 @@
   - :jvm-test       clojure -Srepro -M:test (skipped with --skip-jvm)
   - :links          relative links in tracked Markdown files resolve
   - :stale-refs     no retired names (project.checks/retired) in tracked files
+  - :em-dashes      no em dashes in tracked Markdown, Clojure, EDN and JSON
+  - :commits        commits in origin/main..HEAD have conventional-commit
+                    subjects and no attribution trailers or \"Generated with\"
+                    lines (skipped when origin/main does not exist)
   - :plugin         claude plugin validate plugin/cj --strict (skipped when
                     claude is not on PATH)
 
@@ -29,10 +33,13 @@
                 (not skip-jvm) (assoc :jvm-test #(checks/command root ["clojure" "-Srepro" "-M:test"]))
                 true (assoc :links #(checks/broken-links root)
                             :stale-refs #(checks/stale-references root)
+                            :em-dashes #(checks/em-dashes root)
+                            :commits #(checks/commit-messages root)
                             :plugin #(checks/plugin-validate root (init/which "claude"))))
         results (into (array-map) (for [[k f] steps] [k (f)]))
         failed (vec (for [[k r] results :when (not (:ok? r))] k))
         skipped (cond-> [] skip-jvm (conj :jvm-test)
+                  (get-in results [:commits :skipped?]) (conj :commits)
                   (get-in results [:plugin :skipped?]) (conj :plugin))]
     (cond-> {:ok? (empty? failed) :root root :steps results :failed failed}
       (seq skipped) (assoc :skipped skipped))))

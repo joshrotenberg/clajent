@@ -13,6 +13,7 @@
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
+            [clojure.java.shell]
             [clojure.string :as str]))
 
 (def file-name "cj.edn")
@@ -209,6 +210,50 @@
     :claude {:setting-sources (if user-settings? ["user" "project" "local"] ["project" "local"])}
     :codex (if user-settings? {} {:ignore-user-config true})
     {}))
+
+(defn- without-fences
+  "Markdown text without fenced code blocks, where Claude does not resolve imports."
+  [text]
+  (str/replace text #"(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$" ""))
+
+(defn- loads-agents?
+  "Whether a Claude instruction file in dir already brings in agents: it is a
+  symlink to the same file, or imports @AGENTS.md outside code fences."
+  [^java.io.File f ^java.io.File agents]
+  (and (.isFile f)
+       (or (= (.getCanonicalPath f) (.getCanonicalPath agents))
+           (boolean (re-find #"(?m)(^|\s)@(\./)?AGENTS\.md(\s|$)" (without-fences (slurp f)))))))
+
+(defn- repo-root
+  "The Git work tree root containing dir, or dir when it is not in one."
+  [dir]
+  (let [r (try (clojure.java.shell/sh "git" "rev-parse" "--show-toplevel" :dir (str dir))
+               (catch Exception _ nil))]
+    (if (and r (zero? (:exit r)) (not (str/blank? (:out r))))
+      (io/file (str/trim (:out r)))
+      (io/file dir))))
+
+(defn instruction-files
+  "Repository instruction files a recipe's turn must be given explicitly, as
+  absolute paths. Claude reads CLAUDE.md, not AGENTS.md, so for Claude this is
+  the AGENTS.md in cwd, else at the repository root, when none of CLAUDE.md,
+  .claude/CLAUDE.md or CLAUDE.local.md beside it or in cwd already loads it (by
+  symlink or an @AGENTS.md import outside code fences). Codex reads AGENTS.md
+  itself, so it gets none."
+  [provider cwd]
+  (let [cwd (io/file cwd)
+        dirs (distinct [cwd (repo-root cwd)])
+        agents (some #(let [f (io/file % "AGENTS.md")] (when (.isFile f) f)) dirs)
+        claude-files (for [d dirs n ["CLAUDE.md" ".claude/CLAUDE.md" "CLAUDE.local.md"]] (io/file d n))]
+    (if (and (= :claude provider) agents (not-any? #(loads-agents? % agents) claude-files))
+      [(.getAbsolutePath ^java.io.File agents)]
+      [])))
+
+(defn instruction-options
+  "Provider options that pass instruction-files to the turn: Claude gets
+  :append-system-prompt-file, or nothing when there is no file."
+  [files]
+  (if-let [f (first files)] {:append-system-prompt-file f} {}))
 
 (defn report
   "cj config output: the merged config, with :origin per leaf path when origin?."

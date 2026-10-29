@@ -266,7 +266,13 @@
                                  "hook --turn deny-writes")))
           (do (is (= :unsupported (:hooks result)))
               (is (= {:sandbox "read-only" :approval-policy "never" :ignore-user-config true} options))))
-        (is (false? (:user-settings result)))))
+        (is (false? (:user-settings result)))
+        (testing "instructions: this checkout's AGENTS.md for Claude, none for Codex"
+          (if (= :claude provider)
+            (do (is (= [(.getAbsolutePath (io/file (System/getProperty "user.dir") "AGENTS.md"))] (:instructions result)))
+                (is (= (first (:instructions result)) (:append-system-prompt-file options))))
+            (do (is (= [] (:instructions result)))
+                (is (not (contains? options :append-system-prompt-file))))))))
     (testing "--user-settings loads the user's setup"
       (doseq [[provider expected] [[:claude ["user" "project" "local"]] [:codex nil]]]
         (let [seen (atom nil)

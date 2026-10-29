@@ -90,6 +90,68 @@
      (let [matches (vec (remove str/blank? (str/split-lines (:out r))))]
        {:ok? (empty? matches) :patterns patterns :matches matches}))))
 
+(def em-dash "U+2014, spelled as an escape so this file does not match." "\u2014")
+
+(def text-files "Pathspecs the em dash check reads." ["*.md" "*.clj" "*.edn" "*.json"])
+
+(defn em-dashes
+  "Lines with an em dash in tracked Markdown, Clojure, EDN and JSON files. A
+  tracked file deleted from the work tree is skipped. Returns {:ok? :checked :matches [{:file :line}]}, :line 1-based."
+  [root]
+  (let [files (vec (filter #(.isFile (io/file root %)) (distinct (mapcat #(tracked root %) text-files))))
+        matches (vec (for [file files
+                           [i line] (map-indexed vector (str/split-lines (slurp (io/file root file))))
+                           :when (str/includes? line em-dash)]
+                       {:file file :line (inc i)}))]
+    {:ok? (empty? matches) :checked (count files) :matches matches}))
+
+(def conventional-subject
+  "A conventional-commit subject: type, optional (scope), optional !, colon, text."
+  #"^(?:(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)\s]+\))?!?: \S|Revert \")")
+
+(def attribution
+  "Commit message lines that attribute the work to someone other than its author
+  or to a tool."
+  #"(?i)^\s*(?:(?:co-authored-by|assisted-by|generated-by)\s*:|\W*generated with\b)")
+
+(defn- commits
+  "Non-merge commits in base..HEAD as [{:commit :subject :body}], oldest first,
+  or nil when base does not name a commit."
+  [root base]
+  (when (:ok? (command root ["git" "rev-parse" "--verify" "--quiet" (str base "^{commit}")]))
+    (let [r (command root ["git" "log" "--no-merges" "--reverse" "--format=%H%x00%B%x1e" (str base "..HEAD")]
+                     {:tail 16777216})]
+      (when-not (:ok? r)
+        (throw (ex-info "git log failed" {:kind :command-failed :result r})))
+      (when (:truncated? r)
+        (throw (ex-info "git log output was cut off; the branch is too long to check whole"
+                        {:kind :output-limit :base base})))
+      (vec (for [entry (str/split (:out r) #"\u001e")
+                 :let [[sha body] (str/split (str/triml entry) #"\u0000" 2)]
+                 :when (not (str/blank? sha))]
+             {:commit sha :subject (first (str/split-lines (or body ""))) :body (or body "")})))))
+
+(defn commit-messages
+  "Commit messages in base..HEAD (default origin/main): each subject has a
+  conventional-commit prefix, and no line is an attribution trailer
+  (Co-Authored-By and the like) or says \"Generated with\". Returns
+  {:ok? :base :checked :problems [{:commit :subject :problem :line}]}, with
+  :problem :subject or :attribution, or a skipped result when base does not
+  exist."
+  ([root] (commit-messages root "origin/main"))
+  ([root base]
+   (if-let [cs (commits root base)]
+     (let [problems (vec (concat
+                          (for [{:keys [commit subject]} cs
+                                :when (not (re-find conventional-subject subject))]
+                            {:commit commit :subject subject :problem :subject})
+                          (for [{:keys [commit subject body]} cs
+                                line (str/split-lines body)
+                                :when (re-find attribution line)]
+                            {:commit commit :subject subject :problem :attribution :line line})))]
+       {:ok? (empty? problems) :base base :checked (count cs) :problems problems})
+     {:ok? true :skipped? true :reason (str base " does not name a commit")})))
+
 (defn plugin-validate
   "claude plugin validate plugin/cj --strict with the claude binary at path, or a
   skipped result when path is nil. Returns command's map, or

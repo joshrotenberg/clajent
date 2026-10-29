@@ -65,6 +65,13 @@ and `:cj/tier`. In `-main`, `(clajent.cli.config/tier tier {:provider provider
 :model model})` returns `{:provider ... :model ...}` to merge into the
 `agent/run!` request; `cj skills cj` covers tiers and `cj.edn`.
 
+Recipe turns run without the user's personal provider settings. Claude still
+reads the repository's `CLAUDE.md` but not its `AGENTS.md`. A project that keeps
+its instructions in `AGENTS.md` should add a `CLAUDE.md` containing
+`@AGENTS.md`, so Claude turns load them in every mode; `work-issue` and
+`review-pr` append an unimported `AGENTS.md` themselves, but other recipes do
+not. See "Recipe turns without user settings" in `docs/CLAUDE-OPTIONS.md`.
+
 `:cj/examples` is a vector of command lines. `cj doc NAME` and
 `cj run NAME --help` print the docstring, a usage line, the argument table and
 the examples.

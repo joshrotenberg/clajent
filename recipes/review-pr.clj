@@ -21,6 +21,11 @@
      --ignore-user-config, so $CODEX_HOME/config.toml, hooks.json and AGENTS.md
      do not load. --user-settings, or :recipes review-pr {:user-settings true}
      in the user's ~/.config/cj/cj.edn (not a project's), loads them.
+
+     Claude reads a repository's CLAUDE.md, not its AGENTS.md. When the
+     checkout has an AGENTS.md that its CLAUDE.md does not import with
+     @AGENTS.md, the Claude turn gets it through --append-system-prompt-file.
+     Codex reads AGENTS.md itself.
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
@@ -32,6 +37,7 @@
       :hooks :attached              ; :unsupported for Codex
       :denied {:count 0 :last nil}  ; edits the hook denied
       :user-settings false
+      :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
       :settings-sources [\"project\" \"local\"]  ; Claude only
       :usage {...} :cost-usd 0.12}
 
@@ -138,8 +144,10 @@
         provider (:provider fragment)]
     (check-provider! provider)
     (let [user-settings (config/user-settings? "review-pr" user-settings)
+          instructions (config/instruction-files provider cwd)
           options (merge (:provider-options fragment) (provider-options provider)
-                         (config/settings-options provider user-settings))
+                         (config/settings-options provider user-settings)
+                         (config/instruction-options instructions))
           view (gh/pr-view pr ghopts)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))
           _ (check-diff! pr diff)
@@ -157,6 +165,7 @@
                :status (:status result) :provider provider :tier tier
                :hooks (:hooks turn-hooks)
                :user-settings user-settings
+               :instructions instructions
                :usage (:usage result) :cost-usd (:cost-usd result)}
         (:setting-sources options) (assoc :settings-sources (:setting-sources options))
         (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
