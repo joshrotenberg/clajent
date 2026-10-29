@@ -8,7 +8,8 @@
   is :index: a SQLite FTS5 index of every archive at `index-path`, refreshed
   within `refresh-options` before each query, with :index {:fresh? :pending};
   the project scope is sessions whose recorded cwd is this directory or below.
-  Without one it is :scan, the bounded scan; the project scope is Claude's
+  Without one, or when the index cannot be opened (then :index says why), it
+  is :scan, the bounded scan; the project scope is Claude's
   per-project directory and Codex sessions whose recorded cwd is this
   directory. --all reads every project. Every result carries :complete? and
   :diagnostic-counts. Compressed Codex archives (.jsonl.zst) are read through
@@ -142,6 +143,18 @@ cj recall index [--rebuild]")
   defaults. cj recall index refreshes in batches of this size."
   {:max-files 100 :max-bytes 67108864})
 
+(def query-deadline-ms
+  "The zstd deadline for one compressed file in the refresh before a query.
+  cj recall index uses clajent.recall-index's default (10 minutes)."
+  30000)
+
+(def transcript-options
+  "Budgets for reading one transcript: clajent.recall's maximums, since the
+  file is already known. The index reads whole files, so a hit can be far into
+  one."
+  {:max-file-bytes 16777216 :max-scan-bytes 67108864 :max-record-bytes 16777216 :max-records 1000000
+   :max-expanded-file-bytes 16777216 :max-expanded-bytes 67108864})
+
 (def pending-hint
   "Said when archive files are left for a later refresh."
   "Run cj recall index to index the remaining archive files.")
@@ -181,19 +194,44 @@ cj recall index [--rebuild]")
       :transcript (recall/transcript config arg options)
       :search (recall/search config arg options))))
 
+(defn- index-roots
+  "Every project's roots with symlinks resolved. The index does not follow
+  symlinks and its file is shared, so a home whose sessions/ links to the real
+  one (as a hermetic Codex turn's does) reads and refreshes the real one's rows."
+  [ctx]
+  (into [] (comp (keep (fn [r]
+                         (try (assoc r :path (str (.toRealPath (.toPath (io/file (:path r)))
+                                                                (into-array java.nio.file.LinkOption []))))
+                              (catch java.io.IOException _ nil))))
+                 (distinct))
+        (roots ctx true nil)))
+
 (defn- archive-roots
   "The roots the engine reads: every project's for the index, the scope's for the scan."
   [ctx {:keys [all? provider]}]
-  (if (= :index (engine ctx)) (roots ctx true nil) (roots ctx all? provider)))
+  (if (= :index (engine ctx)) (index-roots ctx) (roots ctx all? provider)))
 
 (defn- index-filters
   "clajent.recall-index filters for a scope: the provider, and the cwd unless all?."
   [ctx {:keys [all? provider]}]
   (cond-> {} provider (assoc :provider provider) (not all?) (assoc :cwd (path (:cwd ctx)))))
 
-(defn- open-index [ctx]
-  (index/open (cond-> {:path (index-path ctx) :pod (:pod ctx) :roots (roots ctx true nil)}
-                (:zstd ctx) (assoc :zstd {:binary (:zstd ctx)}))))
+(defn- open-index
+  "Open ctx's index on index-roots, with deadline-ms for each compressed file
+  (nil for the library's default). Throws :index-unavailable, with the index
+  file's :path and a :hint, when it cannot be opened."
+  [ctx deadline-ms]
+  (let [file (index-path ctx)]
+    (try (index/open (cond-> {:path file :pod (:pod ctx) :roots (index-roots ctx)}
+                       (:zstd ctx) (assoc :zstd (cond-> {:binary (:zstd ctx)}
+                                                  deadline-ms (assoc :deadline-ms deadline-ms)))))
+         (catch Exception e
+           (throw (ex-info (str "Could not open the recall index " file ": " (ex-message e))
+                           {:kind :index-unavailable :path file
+                            :hint (if (= :pod-unavailable (:kind (ex-data e)))
+                                    "cj doctor"
+                                    (str "Delete " file " and run cj recall index."))}
+                           e))))))
 
 (defn- counts [diagnostics]
   (reduce #(update %1 (:kind %2) (fnil + 0) (:count %2 1)) {} diagnostics))
@@ -209,9 +247,20 @@ cj recall index [--rebuild]")
   "Call (f index receipt) with ctx's index, refreshed within refresh-options,
   where receipt is `refreshed`'s; the index is closed after."
   [ctx f]
-  (let [ix (open-index ctx)]
+  (let [ix (open-index ctx query-deadline-ms)]
     (try (f ix (refreshed (index/refresh! ix refresh-options)))
          (finally (index/close! ix)))))
+
+(defn- answer
+  "(f ctx), or (f ctx) on the scan when ctx's index cannot be opened, with
+  :index {:problem :path :hint} saying why."
+  [ctx f]
+  (try (f ctx)
+       (catch clojure.lang.ExceptionInfo e
+         (if (and (:pod ctx) (= :index-unavailable (:kind (ex-data e))))
+           (assoc (f (dissoc ctx :pod)) :index (assoc (select-keys (ex-data e) [:path :hint])
+                                                      :problem (ex-message e)))
+           (throw e)))))
 
 ;; Results
 
@@ -228,13 +277,19 @@ cj recall index [--rebuild]")
   "The archive was not fully searched; no results does not mean none exist. See :diagnostic-counts, or narrow with --provider or by leaving out --all.")
 
 (def index-note
-  "Said when a query on an index that is not up to date found nothing."
-  "The index is not up to date; no results does not mean none exist. See :index and :diagnostic-counts, and run cj recall index.")
+  "Said when a query on an index with files still pending found nothing."
+  "The index is not up to date; no results does not mean none exist. See :index, and run cj recall index.")
+
+(def unindexed-note
+  "Said when a query on an index that could not index some files found nothing."
+  "Some archive files could not be indexed; no results does not mean none exist. See :diagnostic-counts.")
 
 (defn- finish [result items-key]
   (cond-> result
     (and (not (:complete? result)) (empty? (get result items-key)))
-    (assoc :note (if (= :index (:engine result)) index-note incomplete-note))
+    (assoc :note (cond (not= :index (:engine result)) incomplete-note
+                       (pos? (get-in result [:index :pending] 0)) index-note
+                       :else unindexed-note))
     (pos? (get-in result [:diagnostic-counts :compressed-unsupported] 0)) (assoc :hint (compressed-hint))))
 
 (defn- empty-receipt [ctx]
@@ -338,10 +393,11 @@ cj recall index [--rebuild]")
 
 (defn- transcript-items
   "Items of reference from offset 0, paging until around (a source line) has
-  limit items after it, or the end. Both engines read the archive file."
+  limit items after it, or the end. Both engines read the archive file, within
+  transcript-options."
   [ctx config reference around limit]
   (loop [offset 0 items [] receipts []]
-    (let [r (scan ctx :transcript config reference {:offset offset :limit page})
+    (let [r (scan ctx :transcript config reference (assoc transcript-options :offset offset :limit page))
           items (into items (:items r)) receipts (conj receipts r)
           after (count (filter #(>= (get-in % [:source :line]) (or around 0)) items))]
       (if (and (:next-offset r) (< after limit))
@@ -365,12 +421,16 @@ cj recall index [--rebuild]")
                      (count items))
                  0)
             start (max 0 (min (- at (quot limit 2)) (- (count items) limit)))
-            window (subvec items start (min (count items) (+ start limit)))]
-        (finish (merge result (combine (cons result reads))
-                       {:state state :scope (scope (:all? opts))
-                        :session (facts session) :items (mapv item-out window)
-                        :more-before? (pos? start)
-                        :more-after? (or more (< (+ start (count window)) (count items)))})
+            window (subvec items start (min (count items) (+ start limit)))
+            receipt (combine (cons result reads))]
+        (finish (cond-> (merge result receipt
+                               {:state state :scope (scope (:all? opts))
+                                :session (facts session) :items (mapv item-out window)
+                                :more-before? (pos? start)
+                                :more-after? (or more (< (+ start (count window)) (count items)))})
+                  (and around (= at (count items)) (not (:complete? receipt)))
+                  (assoc :note (str "No item at or after line " around " was read: the transcript was read"
+                                    " only in part, so these are the last items read. See :diagnostic-counts.")))
                 :items)))))
 
 (defn- index-search
@@ -451,34 +511,37 @@ cj recall index [--rebuild]")
 (defn- index-all!
   "Refresh ix in batches of refresh-options, or rebuild! it first with
   rebuild?, until no file is pending, calling progress with a line after each
-  batch. Returns the last refresh with :indexed, :items and :removed summed.
-  A file that cannot be read stays pending and is read again in every batch, so
-  when a batch leaves as many files pending as the one before, the next one's
-  bounds double; the loop ends once a batch holds every file left."
+  batch. A file that cannot be read is excluded from later batches, so it is
+  read once and every batch reads at least one new file. Returns the last
+  refresh with :indexed, :items and :removed summed, and :fresh? and
+  :diagnostics covering every batch's failures."
   [ix rebuild? progress]
-  (loop [scale 1 previous nil totals {:indexed 0 :items 0 :removed 0}]
-    (let [opts {:max-files (min 1000000 (* scale (:max-files refresh-options)))
-                :max-bytes (min 1099511627776 (* scale (:max-bytes refresh-options)))}
-          r (if (and rebuild? (nil? previous)) (index/rebuild! ix opts) (index/refresh! ix opts))
+  (loop [failed [] totals {:indexed 0 :items 0 :removed 0} first? true]
+    (let [opts (assoc refresh-options :exclude (mapv :path failed))
+          r (if (and rebuild? first?) (index/rebuild! ix opts) (index/refresh! ix opts))
+          failed (into failed (filter :path) (:diagnostics r))
           totals (merge-with + totals (select-keys r [:indexed :items :removed]))]
       (progress (str "indexed " (:indexed totals) " files (" (:items totals) " items), " (:pending r) " pending"))
       (if (zero? (:pending r))
-        (merge r totals)
-        (recur (if (and previous (>= (:pending r) previous)) (* 2 scale) scale) (:pending r) totals)))))
+        (merge r totals {:fresh? (and (:fresh? r) (empty? failed))
+                         :diagnostics (into failed (remove :path) (:diagnostics r))})
+        (recur failed totals false)))))
 
 (defn index-command
   "cj recall index: bring the index up to date with every archive file now, or
   with rebuild? recreate it first. ctx's :progress, if any, is called with a
-  line of text before the first batch and after each one."
+  line of text before the first batch and after each one. With no archive
+  roots on disk there is nothing to index, and rebuild? deletes the index file."
   [ctx {:keys [rebuild?]}]
   (when-not (:pod ctx)
     (throw (ex-info "cj recall index needs pod-sqlite" {:kind :pod-unavailable :hint pod-hint})))
   (let [progress (or (:progress ctx) (fn [_]))
         file (index-path ctx)
         summary {:path file :rebuilt? (boolean rebuild?)}]
-    (if (empty? (roots ctx true nil))
-      (merge (empty-receipt ctx) summary {:files 0 :indexed 0 :items 0 :removed 0 :skipped 0 :diagnostics []})
-      (let [ix (open-index ctx)
+    (if (empty? (index-roots ctx))
+      (do (when rebuild? (doseq [f [file (str file "-journal")]] (io/delete-file f true)))
+          (merge (empty-receipt ctx) summary {:files 0 :indexed 0 :items 0 :removed 0 :skipped 0 :diagnostics []}))
+      (let [ix (open-index ctx nil)
             r (try (progress (str "indexing into " file))
                    (index-all! ix rebuild? progress)
                    (finally (index/close! ix)))]
@@ -517,19 +580,20 @@ cj recall index [--rebuild]")
   "Run `cj recall SUBCOMMAND ARGS...` in ctx {:cwd :env :home :zstd :pod
   :progress}, where :zstd and :pod are the absolute zstd and pod-sqlite
   binaries or nil and :progress is called with cj recall index's progress
-  lines; returns EDN data."
+  lines; returns EDN data. A query runs on the scan when the index cannot be
+  opened, with :index saying why."
   [ctx [sub & args]]
   (let [[pos opts] (parse-args args)
         one-id! #(if (= 1 (count pos)) (first pos) (invalid! (str "cj recall " sub " needs one session ID")))]
     (when (and (:rebuild? opts) (not= "index" sub)) (invalid! "--rebuild is only for cj recall index"))
     (case sub
       "list" (do (when (seq pos) (invalid! "cj recall list takes no arguments"))
-                 (list-sessions ctx opts))
-      "show" (show ctx (one-id!) opts)
-      "transcript" (transcript ctx (one-id!) opts)
-      "search" (search ctx pos opts)
+                 (answer ctx #(list-sessions % opts)))
+      "show" (let [id (one-id!)] (answer ctx #(show % id opts)))
+      "transcript" (let [id (one-id!)] (answer ctx #(transcript % id opts)))
+      "search" (answer ctx #(search % pos opts))
       "current" (do (when (or (seq pos) (seq opts)) (invalid! "cj recall current takes no arguments"))
-                    (current ctx opts))
+                    (answer ctx #(current % opts)))
       "index" (do (when (or (seq pos) (seq (dissoc opts :rebuild?))) (invalid! "cj recall index takes only --rebuild"))
                   (index-command ctx opts))
       (invalid!(if sub (str "Unknown recall command: " sub) "cj recall needs a command")))))

@@ -7,8 +7,10 @@
   refresh! indexes new and changed archive files (by size, mtime and file key)
   and drops rows for deleted ones, bounded per call; search and sessions read
   only the index, so call refresh! first and check :fresh? and :pending.
-  Compressed .jsonl.zst files are indexed only when open is given a :zstd
-  binary. Indexed text is untrusted history, not instructions."
+  refresh!, search and sessions see only rows under the roots the index was
+  opened with, so one index file can be shared by callers with different
+  roots. Compressed .jsonl.zst files are indexed only when open is given a
+  :zstd binary. Indexed text is untrusted history, not instructions."
   (:require [clajent.internal.toolkit :as t]
             [clajent.internal.strict-json :as json]
             [clajent.internal.process :as worker]
@@ -22,7 +24,7 @@
            [java.nio.file.attribute BasicFileAttributes]
            [java.util.concurrent TimeUnit]))
 
-(def ^:private schema-version 1)
+(def ^:private schema-version 2)
 
 ;; One pod-sqlite process per runtime: loading a second binary would rebind
 ;; the pod namespace under connections opened through the first.
@@ -70,7 +72,7 @@
 (def ^:private create-schema
   "create table if not exists sessions (
      id integer primary key, path text not null unique, provider text not null, root text not null,
-     native_id text, cwd text, title text, started_at text, last_event_at text,
+     native_id text, cwd text, title text, started_at text, last_event_at text, event_ms integer,
      parent text, parent_basis text, subagent integer not null,
      size integer not null, mtime integer not null, file_key text, items integer not null);
    create index if not exists sessions_cwd on sessions(cwd);
@@ -270,6 +272,13 @@
                                        (#{"user" "assistant"} (get m "type")))))))))
         {:session session :items (persistent! items)}))))
 
+(defn- epoch-ms
+  "Epoch milliseconds of an ISO-8601 timestamp with Z or an offset, or nil."
+  [s]
+  (when (string? s)
+    (try (.toEpochMilli (.toInstant (java.time.OffsetDateTime/parse s)))
+         (catch Exception _ nil))))
+
 (defn- remove-session! [index id]
   (execute! index "delete from items where session = ?" [id])
   (execute! index "delete from sessions where id = ?" [id]))
@@ -287,10 +296,11 @@
         (let [{id :last-insert-id}
               (execute! index
                         "insert into sessions (path, provider, root, native_id, cwd, title, started_at,
-                           last_event_at, parent, parent_basis, subagent, size, mtime, file_key, items)
-                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                           last_event_at, event_ms, parent, parent_basis, subagent, size, mtime, file_key, items)
+                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                         [(:path source) (name (:provider source)) (:root source) (:id session) (:cwd session)
                          (:title session) (:started-at session) (:last-event-at session)
+                         (some epoch-ms [(:last-event-at session) (:started-at session)])
                          (get-in session [:parent :id]) (some-> (get-in session [:parent :basis]) name)
                          (boolean (:subagent? session)) (:size source) (:mtime source) (:file-key source)
                          (count items)])]
@@ -301,12 +311,20 @@
 
 (def ^:private refresh-defaults {:max-files 100 :max-bytes 67108864 :max-expanded-file-bytes 268435456})
 (defn- refresh-options! [options]
-  (t/options! options (set (keys refresh-defaults))) (t/data! options)
+  (t/options! options (conj (set (keys refresh-defaults)) :exclude)) (t/data! options)
   (let [opts (merge refresh-defaults options)]
     (t/integer! (:max-files opts) 1 1000000 :max-files)
     (t/integer! (:max-bytes opts) 1 1099511627776 :max-bytes)
     (t/integer! (:max-expanded-file-bytes opts) 1 1073741824 :max-expanded-file-bytes)
+    (when-not (or (nil? (:exclude opts)) (and (coll? (:exclude opts)) (every? string? (:exclude opts))))
+      (t/invalid! "exclude must be a collection of paths" {:argument :exclude}))
     opts))
+
+(defn- marks [values] (str/join ", " (repeat (count values) "?")))
+
+;; A decompressor that cannot start or misses its deadline will most likely do
+;; the same for the next file, so one refresh! stops decompressing after it.
+(def ^:private blocking #{:decompressor-unavailable :decompression-deadline})
 
 (def compressed-hint
   "Said when .jsonl.zst files were skipped for want of a decompressor."
@@ -315,23 +333,33 @@
 (defn refresh!
   "Bring the index up to date with the archive roots: drop rows for files that
   are gone, then index new and changed files in path order until :max-files or
-  :max-bytes (at least one file per call). A .jsonl.zst file whose output
-  passes :max-expanded-file-bytes (default 256 MiB) is not indexed. Returns
+  :max-bytes (at least one file per call). Only rows under the index's roots
+  are compared and dropped; rows under other roots are left as they are. A
+  .jsonl.zst file whose output passes :max-expanded-file-bytes (default 256
+  MiB) is not indexed. After a decompressor fails to start or misses its
+  deadline, the call decompresses no more files and leaves them pending.
+  :exclude is a collection of file paths to leave alone in this call: not
+  indexed and not counted as pending. Returns
   {:fresh? :pending :indexed :items :removed :files :skipped :diagnostics};
   :pending counts files still to index and :skipped the new or changed
   .jsonl.zst files left unindexed because the index has no :zstd."
   ([index] (refresh! index {}))
   ([index options]
    (let [opts (refresh-options! options)
+         roots (mapv :path (:roots index))
+         excluded (set (:exclude opts))
          found (discover (:roots index))
          by-path (into {} (map (juxt :path identity)) found)
-         rows (select index "select id, path, size, mtime, file_key from sessions" [])
+         rows (select index (str "select id, path, size, mtime, file_key from sessions where root in ("
+                                 (marks roots) ")")
+                      roots)
          gone (remove #(contains? by-path (:path %)) rows)
          current (into {} (map (juxt :path identity)) rows)
          changed (filterv (fn [{:keys [path] :as source}]
                             (let [row (current path)]
-                              (not (and row (= (:size source) (:size row)) (= (:mtime source) (:mtime row))
-                                        (= (:file-key source) (:file_key row))))))
+                              (not (or (excluded path)
+                                       (and row (= (:size source) (:size row)) (= (:mtime source) (:mtime row))
+                                            (= (:file-key source) (:file_key row)))))))
                           found)
          skipped (if (:zstd index) 0 (count (filter compressed? changed)))
          stale (if (:zstd index) changed (filterv (complement compressed?) changed))
@@ -342,14 +370,19 @@
                             (or (empty? taken) (<= (+ bytes (:size source)) (:max-bytes opts))))
                      (recur (rest left) (conj taken source) (+ bytes (:size source)))
                      taken)))
-         results (mapv (fn [source]
-                         (try {:items (index-file! index source (:max-expanded-file-bytes opts))}
-                              (catch Exception e
-                                {:diagnostic (merge {:kind :unreadable-file}
-                                                    (select-keys (ex-data e) [:kind :exit])
-                                                    {:path (:path source) :message (.getMessage e)})})))
-                       batch)
-         pending (- (count stale) (count batch))
+         results (loop [left batch out [] blocked? false]
+                   (if-let [source (first left)]
+                     (if (and blocked? (compressed? source))
+                       (recur (rest left) out blocked?)
+                       (let [r (try {:items (index-file! index source (:max-expanded-file-bytes opts))}
+                                    (catch Exception e
+                                      {:diagnostic (merge {:kind :unreadable-file}
+                                                          (select-keys (ex-data e) [:kind :exit])
+                                                          {:path (:path source) :message (.getMessage e)})}))]
+                         (recur (rest left) (conj out r)
+                                (or blocked? (contains? blocking (get-in r [:diagnostic :kind]))))))
+                     out))
+         pending (- (count stale) (count results))
          diagnostics (cond-> (vec (keep :diagnostic results))
                        (pos? skipped) (conj {:kind :compressed-unsupported :count skipped :hint compressed-hint}))]
      {:fresh? (and (zero? pending) (empty? diagnostics)) :pending pending
@@ -357,7 +390,8 @@
       :removed (count gone) :files (count found) :skipped skipped :diagnostics diagnostics})))
 
 (defn rebuild!
-  "Drop every indexed row and refresh! from scratch with the same options."
+  "Drop every indexed row, under any root, and refresh! from scratch with the
+  same options."
   ([index] (rebuild! index {}))
   ([index options]
    (refresh-options! options)
@@ -378,17 +412,18 @@
     (when (some? (:id opts)) (t/text! (:id opts) :id))
     opts))
 (defn- filters
-  "SQL conditions and params for native id, provider, subagent and cwd (the
-  directory or below)."
-  [opts]
-  (let [cwd (some-> (:cwd opts) (str/replace #"(?<=.)/+$" ""))
+  "SQL conditions and params for the index's roots, native id, provider,
+  subagent and cwd (the directory or below)."
+  [index opts]
+  (let [roots (mapv :path (:roots index))
+        cwd (some-> (:cwd opts) (str/replace #"(?<=.)/+$" ""))
         under (when cwd (if (str/ends-with? cwd "/") cwd (str cwd "/")))]
-    [(cond-> []
+    [(cond-> [(str "s.root in (" (marks roots) ")")]
        (:id opts) (conj "s.native_id = ?")
        (:provider opts) (conj "s.provider = ?")
        (not (:include-subagents opts)) (conj "s.subagent = 0")
        cwd (conj "(s.cwd = ? or substr(s.cwd, 1, length(?)) = ?)"))
-     (cond-> []
+     (cond-> roots
        (:id opts) (conj (:id opts))
        (:provider opts) (conj (name (:provider opts)))
        cwd (conj cwd under under))]))
@@ -408,14 +443,14 @@
     (str/join " " (map #(str "\"" (str/replace % "\"" "\"\"") "\"") terms))))
 
 (defn search
-  "Ranked full-text search of indexed items (bm25, best first). Options:
-  :limit, :provider, :cwd (sessions in that directory or below),
-  :include-subagents and :snippet-tokens. Hits carry the session ref, the
-  source line and item, and a snippet with matches in [brackets]."
+  "Ranked full-text search of indexed items under the index's roots (bm25,
+  best first). Options: :limit, :provider, :cwd (sessions in that directory or
+  below), :include-subagents and :snippet-tokens. Hits carry the session ref,
+  the source line and item, and a snippet with matches in [brackets]."
   ([index query] (search index query {}))
   ([index query options]
    (let [opts (read-options! options #{:snippet-tokens})
-         [conditions params] (filters opts)
+         [conditions params] (filters index opts)
          rows (select index
                      (str "select s.provider, s.native_id, s.root, s.path, i.line, i.item, i.type, i.name,
                              i.timestamp, bm25(items_fts) as rank,
@@ -435,15 +470,17 @@
             :engine :index))))
 
 (defn sessions
-  "Indexed sessions, most recent event first. Options: :limit, :provider, :cwd,
+  "Indexed sessions under the index's roots, by the time of the last event
+  (else the start) as an instant, newest first, then path; sessions with
+  neither time parseable come last. Options: :limit, :provider, :cwd,
   :include-subagents and :id (only sessions with that exact native id)."
   ([index] (sessions index {}))
   ([index options]
    (let [opts (read-options! options #{:id})
-         [conditions params] (filters opts)
+         [conditions params] (filters index opts)
          rows (select index
                      (str "select * from sessions s where 1 = 1" (where conditions)
-                          " order by coalesce(s.last_event_at, '') desc, s.path limit ?")
+                          " order by s.event_ms is null, s.event_ms desc, s.path limit ?")
                      (conj params (inc (:limit opts))))]
      (assoc (page rows (:limit opts)
                   (fn [row]

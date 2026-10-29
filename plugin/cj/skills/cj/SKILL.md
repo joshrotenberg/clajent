@@ -51,7 +51,7 @@ redoing an investigation that may already have been done.
 | `cj recall list [--recent N] [--provider claude\|codex] [--all]` | Sessions newest first: `:id`, `:provider`, `:title`, `:cwd`, `:started-at`, `:last-event-at` |
 | `cj recall show ID` | One session's facts and `:state` (`:found`, `:not-found`, `:ambiguous`, `:inconclusive`) |
 | `cj recall transcript ID [--around LINE] [--limit N]` | A window of the transcript; items carry `:line`, `:type` and `:text` |
-| `cj recall search QUERY... [--limit N] [--all]` | Items containing every word (case-insensitive; a quoted argument such as `"parser tests"` is one phrase), with `:session`, `:line` and `:text`; from the index, best match first, with `:item`, and `:text` is a snippet with the matches in `[brackets]` |
+| `cj recall search QUERY... [--limit N] [--all]` | Items containing every word (case-insensitive; a quoted argument such as `"parser tests"` is one phrase), with `:session`, `:line` and `:text`; from the index, best match first, whole words only (`parse` does not match `parser`), with `:item`, and `:text` is a snippet with the matches in `[brackets]` |
 | `cj recall current` | The session cj runs inside, in any project, from `CODEX_THREAD_ID` or else `CLAUDE_CODE_SESSION_ID` |
 | `cj recall index [--rebuild]` | Index every archive file now, with progress on stderr; `--rebuild` recreates the index first. Needs pod-sqlite |
 
@@ -63,7 +63,8 @@ every archive at `$XDG_STATE_HOME/cj/recall/index.sqlite` (default
 indexes new and changed archive files and drops deleted ones, a bounded amount
 at a time; `:index {:fresh? false :pending N}` says files were left for later,
 and `cj recall index` indexes them all. Run it once after installing
-pod-sqlite. Without pod-sqlite it is `:scan`, a bounded scan of the archives.
+pod-sqlite. Without pod-sqlite, or when the index cannot be opened (then
+`:index` has the `:problem`), it is `:scan`, a bounded scan of the archives.
 
 The default scope is the current project: for the index, sessions recorded in
 this directory or below it; for the scan, Claude's directory for this cwd and

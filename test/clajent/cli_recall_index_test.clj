@@ -9,6 +9,7 @@
             [clajent.cli-recall-test :refer [homes!]]
             [clajent.cli-support :refer [in-dir]]
             [clajent.python-fixtures :as python]
+            [clajent.recall-index :as index]
             [clajent.recall-index-test :refer [pod-binary]]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json] [clojure.java.io :as io] [clojure.string :as str]
@@ -236,19 +237,142 @@
              (select-keys (run ctx "index" "--rebuild") [:rebuilt? :indexed :items :index])))
       (is (= ["codex-here" "invented-claude-root"] (ids (run ctx "list")))))))
 
-(deftest index-command-finishes-past-files-that-cannot-be-read
-  ;; A file that fails stays pending and is read again in every batch; with
-  ;; batches of one, these two would otherwise hold the rest back for ever.
+(deftest index-command-reads-a-file-that-cannot-be-read-once
+  ;; refresh! retries a failed file at its place in path order every call, so
+  ;; cj recall index leaves it out of later batches.
   (with-ctx
     (fn [root ctx]
       (doseq [n (range 2)]
         (write! root (str "codex/archived_sessions/a-" n ".jsonl.zst") (json/write-str {:text "{}\n" :exit 3})))
-      (let [r (with-redefs [recall/refresh-options {:max-files 1 :max-bytes 67108864}]
-                (run (assoc ctx :zstd (decoder! root)) "index"))]
+      (let [log (str root "/decoded.log")
+            zstd (write! root "bin/logging-zstd" (str "#!/bin/sh\necho \"$6\" >> " (python/sh-quote log) "\nexec "
+                                                      (python/sh-quote (decoder! root)) " \"$@\"\n"))
+            _ (.setExecutable (io/file zstd) true)
+            lines (atom [])
+            r (with-redefs [recall/refresh-options {:max-files 1 :max-bytes 67108864}]
+                (recall/command (assoc ctx :zstd zstd :progress #(swap! lines conj %)) ["index"]))]
         (is (= {:files 7 :indexed 5 :complete? false :diagnostic-counts {:decompression-failed 2}
                 :index {:fresh? false :pending 0}}
                (select-keys r [:files :indexed :complete? :diagnostic-counts :index])))
-        (is (= [:decompression-failed :decompression-failed] (mapv :kind (:diagnostics r))))))))
+        (is (= [:decompression-failed :decompression-failed] (mapv :kind (:diagnostics r))))
+        (is (= 8 (count @lines)) "one line to start and one per file")
+        (is (= {(str root "/codex/archived_sessions/a-0.jsonl.zst") 1 (str root "/codex/archived_sessions/a-1.jsonl.zst") 1}
+               (frequencies (str/split-lines (slurp log)))))))))
+
+(deftest index-rebuild-without-archives-deletes-the-index-file
+  (with-directory
+    (fn [root]
+      (let [ctx {:cwd "/invented/project" :home "/nonexistent" :pod "/invented/pod-sqlite"
+                 :env {"CLAUDE_CONFIG_DIR" (str root "/claude") "CODEX_HOME" (str root "/codex")
+                       "XDG_STATE_HOME" (str root "/state")}}
+            file (write! root "state/cj/recall/index.sqlite" "stale")]
+        (is (= {:rebuilt? false :files 0} (select-keys (run ctx "index") [:rebuilt? :files])))
+        (is (.isFile (io/file file)))
+        (is (= {:rebuilt? true :files 0} (select-keys (run ctx "index" "--rebuild") [:rebuilt? :files])))
+        (is (not (.exists (io/file file))))))))
+
+(deftest queries-fall-back-to-the-scan-when-the-index-cannot-be-opened
+  (with-directory
+    (fn [root]
+      (let [seen (atom nil)
+            ctx (-> (homes! root) (assoc :pod "/invented/pod-sqlite" :zstd "/invented/zstd")
+                    (assoc-in [:env "XDG_STATE_HOME"] (str root "/state")))
+            file (str root "/state/cj/recall/index.sqlite")]
+        (with-redefs [index/open (fn [options]
+                                   (reset! seen options)
+                                   (throw (ex-info "pod-sqlite failed to load" {:kind :pod-unavailable})))]
+          (doseq [[ctx args] [[ctx ["list"]] [ctx ["show" "invented-claude-root"]]
+                              [ctx ["transcript" "invented-claude-root"]] [ctx ["search" "parser"]]
+                              [(assoc-in ctx [:env "CODEX_THREAD_ID"] "codex-here") ["current"]]]]
+            (let [r (recall/command ctx args)]
+              (is (= :scan (:engine r)) (pr-str args))
+              (is (= {:path file :hint "cj doctor"} (select-keys (:index r) [:path :hint])) (pr-str args))
+              (is (str/includes? (get-in r [:index :problem]) "pod-sqlite failed to load") (pr-str args))))
+          (is (= ["codex-here" "invented-claude-root"] (ids (run ctx "list"))))
+          (is (= {:binary "/invented/zstd" :deadline-ms recall/query-deadline-ms} (:zstd @seen))
+              "a query bounds each decompression")
+          (testing "cj recall index has nothing to fall back to"
+            (is (= {:kind :index-unavailable :path file :hint "cj doctor"}
+                   (select-keys (error-data #(run ctx "index")) [:kind :path :hint])))
+            (is (= {:binary "/invented/zstd"} (:zstd @seen)) "with the library's deadline")))))))
+
+(deftest a-corrupt-index-file-falls-back-to-the-scan
+  (with-ctx
+    (fn [root ctx]
+      (let [file (write! root "state/cj/recall/index.sqlite" (apply str (repeat 200 "not a database ")))
+            r (run ctx "list")]
+        (is (= ["codex-here" "invented-claude-root"] (ids r)))
+        (is (= {:engine :scan :index {:path file :hint (str "Delete " file " and run cj recall index.")}}
+               (update (select-keys r [:engine :index]) :index dissoc :problem)))
+        (is (= :index-unavailable (:kind (error-data #(run ctx "index")))))
+        (io/delete-file file)
+        (is (= :index (:engine (run ctx "list"))))))))
+
+(deftest a-home-whose-sessions-is-a-symlink-shares-the-index
+  ;; A hermetic Codex turn's CODEX_HOME links sessions/ to the user's, and has
+  ;; no archived_sessions/.
+  (with-ctx
+    (fn [root ctx]
+      (is (= 5 (:indexed (run ctx "index"))))
+      (.mkdirs (io/file root "hermetic"))
+      (java.nio.file.Files/createSymbolicLink (.toPath (io/file root "hermetic/sessions"))
+                                              (.toPath (io/file root "codex/sessions"))
+                                              (make-array java.nio.file.attribute.FileAttribute 0))
+      (let [hermetic (assoc-in ctx [:env "CODEX_HOME"] (str root "/hermetic"))
+            r (run hermetic "list" "--all")]
+        (is (= ["codex-here" "claude-elsewhere" "invented-claude-root"] (ids r)))
+        (is (= {:fresh? true :pending 0} (:index r)))
+        (is (= {:state :found :from "CODEX_THREAD_ID"}
+               (select-keys (recall/command (assoc-in hermetic [:env "CODEX_THREAD_ID"] "codex-here") ["current"])
+                            [:state :from])))
+        (is (= {:indexed 0 :removed 0} (select-keys (run hermetic "index") [:indexed :removed]))))
+      (is (= {:indexed 0 :removed 0} (select-keys (run ctx "index") [:indexed :removed])) "no rows were dropped")
+      (is (= ["codex-here" "claude-elsewhere" "invented-codex-root" "invented-claude-root"]
+             (ids (run ctx "list" "--all")))))))
+
+(deftest a-file-that-cannot-be-indexed-is-no-reason-to-run-cj-recall-index
+  (with-ctx
+    (fn [root ctx]
+      (write! root "codex/archived_sessions/broken.jsonl.zst" (json/write-str {:text "{}\n" :exit 3}))
+      (let [r (run (assoc ctx :zstd (decoder! root)) "search" "nothing-matches-this")]
+        (is (= {:fresh? false :pending 0} (:index r)))
+        (is (= {:decompression-failed 1} (:diagnostic-counts r)))
+        (is (= recall/unindexed-note (:note r))))
+      (testing "nor is a compressed file without zstd"
+        (let [r (run ctx "search" "nothing-matches-this")]
+          (is (= recall/unindexed-note (:note r)))
+          (is (= (recall/compressed-hint) (:hint r))))))))
+
+(defn- long-session!
+  "A Claude session in the project of 3000 lines of about 1 KiB, then line
+  3001 with zircon."
+  [root]
+  (write! root "claude/projects/-invented-project/long.jsonl"
+          (jsonl (concat (for [n (range 3000)]
+                           (claude-record "claude-long" (str "filler " n " " (apply str (repeat 1000 "x")))))
+                         [(claude-record "claude-long" "the zircon line")]))))
+
+(deftest transcripts-are-read-past-two-mib
+  (let [at-the-hit #(mapv (fn [item] (select-keys item [:line :text]))
+                          (:items (run % "transcript" "claude-long" "--around" "3001" "--limit" "1")))]
+    (with-directory
+      (fn [root]
+        (let [ctx (homes! root)]
+          (long-session! root)
+          (is (= [{:line 3001 :text "the zircon line"}] (at-the-hit ctx)) "on the scan"))))
+    (with-ctx
+      (fn [root ctx]
+        (long-session! root)
+        (is (= {:session "claude-long" :line 3001} (select-keys (first (:hits (run ctx "search" "zircon")))
+                                                                [:session :line])))
+        (let [r (run ctx "transcript" "claude-long" "--around" "3001" "--limit" "1")]
+          (is (true? (:complete? r)))
+          (is (= [{:line 3001 :text "the zircon line"}] (at-the-hit ctx))))
+        (testing "a line past what could be read says so"
+          (with-redefs [recall/transcript-options (assoc recall/transcript-options :max-file-bytes 65536)]
+            (let [r (run ctx "transcript" "claude-long" "--around" "3001" "--limit" "1")]
+              (is (false? (:complete? r)))
+              (is (str/includes? (:note r) "No item at or after line 3001")))))))))
 
 (deftest the-index-reads-compressed-archives-with-zstd
   (with-ctx

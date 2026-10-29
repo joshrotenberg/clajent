@@ -134,6 +134,62 @@
       (is (= {:fresh? true :pending 0 :indexed 1} (select-keys (index/refresh! ix) [:fresh? :pending :indexed])))
       (is (= :invalid-input (:kind (error-data #(index/refresh! ix {:max-files 0}))))))))
 
+(deftest refresh-and-reads-keep-to-the-open-roots
+  ;; One index file is shared by callers with different roots, such as cj runs
+  ;; with another CODEX_HOME; none may drop or see the others' rows.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [claude-only (index/open (assoc (select-keys ix [:path :pod])
+                                           :roots [{:provider :claude :path (str root "/archive/claude")}]))]
+        (try
+          (is (= {:fresh? true :pending 0 :indexed 0 :removed 0 :files 2}
+                 (select-keys (index/refresh! claude-only) [:fresh? :pending :indexed :removed :files])))
+          (is (= ["invented-claude-root"] (mapv :id (:items (index/sessions claude-only)))))
+          (is (= #{:claude} (set (map #(get-in % [:session :provider]) (:items (index/search claude-only "parser"))))))
+          (is (empty? (:items (index/sessions claude-only {:id "invented-codex-root"}))))
+          (finally (index/close! claude-only))))
+      (is (= {:indexed 0 :removed 0} (select-keys (index/refresh! ix) [:indexed :removed])))
+      (is (= ["invented-codex-root" "invented-claude-root"] (mapv :id (:items (index/sessions ix)))))
+      (testing "rebuild! drops the rows under every root"
+        (let [claude-only (index/open (assoc (select-keys ix [:path :pod])
+                                             :roots [{:provider :claude :path (str root "/archive/claude")}]))]
+          (try (index/rebuild! claude-only) (finally (index/close! claude-only))))
+        (is (= {:indexed 1 :removed 0} (select-keys (index/refresh! ix) [:indexed :removed])))))))
+
+(deftest sessions-are-ordered-by-time
+  (with-index
+    (fn [root ix]
+      (doseq [[id timestamp] [["offset" "2026-10-05T01:00:00+02:00"] ["zulu" "2026-10-04T23:30:00Z"]
+                              ["unparseable" "yesterday"] ["tie-b" "2026-10-04T12:00:00Z"]
+                              ["tie-a" "2026-10-04T14:00:00+02:00"]]]
+        (write! root (str "archive/claude/order/" id ".jsonl")
+                (jsonl [(assoc (claude-record id "/invented/order" "an order note") "timestamp" timestamp)])))
+      (index/refresh! ix)
+      (is (= ["zulu" "offset" "tie-a" "tie-b" "unparseable"]
+             (mapv :id (:items (index/sessions ix {:cwd "/invented/order"}))))))))
+
+(deftest an-index-from-an-older-schema-is-recreated-empty
+  (with-index
+    (fn [_ ix]
+      (index/refresh! ix)
+      ((requiring-resolve 'pod.joshrotenberg.sqlite/execute!) (:connection ix) "pragma user_version = 1" [])
+      (let [again (index/open (select-keys ix [:path :pod :roots]))]
+        (try (is (empty? (:items (index/sessions again))))
+             (is (= 3 (:indexed (index/refresh! again))))
+             (finally (index/close! again)))))))
+
+(deftest refresh-leaves-excluded-files-alone
+  (with-index
+    (fn [root ix]
+      (let [codex (str root "/archive/codex/archived_sessions/rollout.jsonl")]
+        (is (= {:fresh? true :pending 0 :indexed 2}
+               (select-keys (index/refresh! ix {:exclude [codex]}) [:fresh? :pending :indexed])))
+        (is (empty? (:items (index/sessions ix {:provider :codex}))))
+        (is (= {:indexed 1} (select-keys (index/refresh! ix) [:indexed]))))))
+  (doseq [bad ["/a" ["/a" 1]]]
+    (is (= :invalid-input (:kind (error-data #(index/refresh! {} {:exclude bad})))) (pr-str bad))))
+
 (deftest quoting-and-ranking
   (with-index
     (fn [root ix]
