@@ -7,6 +7,7 @@
             [clajent.core]
             [clajent.gh]
             [clajent.git]
+            [clajent.python-fixtures :as python]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
@@ -219,7 +220,7 @@
   double, one fixture map per provider invocation. Returns [result providers]."
   [dir name fixtures opts]
   (let [repo (issues-repo! (str dir "/" name))
-        binary (.getCanonicalPath (io/file "test/fixtures/provider.py"))
+        binary (python/fixture "provider.py")
         work! (ns-resolve 'cj.recipes.work-issue 'work!)
         real clajent.core/run!
         calls (atom [])]

@@ -8,13 +8,14 @@
             [clajent.core]
             [clajent.gh]
             [clajent.git]
+            [clajent.python-fixtures :as python]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
-(def fixture-binary (.getCanonicalPath (io/file "test/fixtures/provider.py")))
+(def fixture-binary (python/fixture "provider.py"))
 
 (defn- parse [text] (some-> text json/read-str))
 

@@ -4,9 +4,10 @@
             [clojure.data.json :as json]
             [clajent.internal.codex-connection :as connection]
             [clajent.internal.jsonl :as jsonl]
-            [clajent.process-test :as fixture]))
+            [clajent.process-test :as fixture]
+            [clajent.python-fixtures :as python]))
 
-(def binary (.getCanonicalPath (io/file "test/fixtures/app_server.py")))
+(def binary (python/fixture "app_server.py"))
 (def client {"clientInfo" {"name" "clajent-fixture" "version" "0.0"}})
 
 (defmacro with-peer [[conn cwd settings] & body]

@@ -1,12 +1,13 @@
 (ns clajent.proc-test
   (:require [clajent.proc :as proc] [clajent.run :as run] [clajent.task :as task]
-            [clajent.internal.toolkit :as t] [clajent.tools-test-support :refer [with-directory error-data]]
+            [clajent.internal.toolkit :as t] [clajent.python-fixtures :as python]
+            [clajent.tools-test-support :refer [with-directory error-data]]
             [clojure.java.io :as io] [clojure.data.json :as json]
             [clojure.test :as test :refer [deftest is]])
   (:import [java.lang ProcessHandle]))
 
 (def fixture (.getCanonicalPath (io/file "test/fixtures/proc.py")))
-(defn request [cwd mode] {:argv ["python3" fixture mode] :cwd cwd})
+(defn request [cwd mode] {:argv [(python/interpreter) fixture mode] :cwd cwd})
 (defn wait-file! [cwd file]
   (loop [n 0]
     (when-not (.exists (io/file cwd file))
@@ -57,7 +58,7 @@
   (with-directory
     (fn [cwd]
       (let [args ["" "--literal" "λ 🦀" "$(touch should-not-exist); echo unsafe"]
-            result (proc/run! (assoc (request cwd "echo") :argv (into ["python3" fixture "echo"] args)
+            result (proc/run! (assoc (request cwd "echo") :argv (into [(python/interpreter) fixture "echo"] args)
                                     :env {"CLAJENT_PROC_FIXTURE" "overlaid"}))
             echoed (json/read-str (get-in result [:stdout :text]))]
         (is (= :completed (:status result)))

@@ -1,5 +1,6 @@
 (ns clajent.tools-test-support
   (:require [clajent.internal.strict-json :as json]
+            [clajent.python-fixtures :as python]
             [clojure.data.json :as writer]
             [clojure.java.io :as io]))
 
@@ -28,9 +29,8 @@
 (defn with-gh [reply f]
   (with-directory
     (fn [directory]
-      (let [binary (io/file (write! directory "gh" (slurp "test/fixtures/gh.py" :encoding "UTF-8")))
+      (let [binary (io/file (python/script! (io/file directory "gh") "test/fixtures/gh.py"))
             invocation (io/file directory "invocation.json")]
-        (.setExecutable binary true)
         (write! directory "reply.json" (writer/write-str reply))
         (f {:cwd directory :binary (.getAbsolutePath binary)
             :env {"CLAJENT_GH_FIXTURE" directory "GH_REPO" "inherited/repo"}}

@@ -1,15 +1,13 @@
 (ns clajent.recall-followup-test
   (:require [clajent.recall :as recall] [clajent.proc :as proc]
-            [clajent.recall-test :as fixture]
+            [clajent.recall-test :as fixture] [clajent.python-fixtures :as python]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.java.io :as io] [clojure.data.json :as json]
             [clojure.string :as str] [clojure.test :refer [deftest is]]))
 
 (defn archive [provider root] {:roots [{:provider provider :path root}]})
 (defn decoder! [root]
-  (let [file (io/file (write! root "decoder" (slurp "test/fixtures/recall_decoder.py" :encoding "UTF-8")))]
-    (.setExecutable file true)
-    {:binary (.getAbsolutePath file)}))
+  {:binary (python/script! (io/file root "decoder") "test/fixtures/recall_decoder.py")})
 (defn compressed! [root name spec] (write! root name (json/write-str spec)))
 (defn opts [tool] {:zstd tool})
 
