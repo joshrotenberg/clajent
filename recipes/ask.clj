@@ -1,0 +1,117 @@
+(ns cj.recipes.ask
+  "Answer one question about a directory with one read-only provider turn, citing sources. Changes nothing.
+
+  The smallest built-in recipe, kept short as a template: `cj copy ask --as
+  NAME` and change the prompt, schema and arguments. The recipe:
+
+  1. Joins the remaining words into the question.
+  2. Runs one turn in --dir (default: the current directory) with the
+     provider and model of the recipe's tier, with read-only tools: Claude gets
+     Read, Grep and Glob with dontAsk and the deny-writes PreToolUse hook;
+     Codex gets the read-only sandbox with never approval and the git
+     repository check skipped, so --dir need not be a checkout (:hooks
+     :unsupported). The user's personal provider setup is not loaded. The
+     tier comes from the cj config of the current directory, not --dir;
+     Claude's project and local settings come from --dir.
+  3. Asks for structured output (see schema) and returns:
+
+     {:question \"...\" :dir \"/abs/dir\"
+      :status :completed :provider :claude :tier :default
+      :answer {\"answer\" \"...\"
+               \"sources\" [{\"path\" \"src/a.clj\" \"line\" 12 \"quote\" \"...\"}]
+               \"confidence\" \"high\"}   ; high, medium or low
+      :hooks :attached              ; :unsupported for Codex
+      :denied {:count 0 :last nil}  ; writes the hook denied
+      :usage {...} :cost-usd 0.02}
+
+     Without structured data the result has :text instead of :answer, and
+     :error when the turn failed. :hooks-reason says why hooks were :skipped.
+
+  The answer is provider output. Check the sources before relying on it."
+  {:cj/args [{:name :question :positional true :rest true :required true :doc "The question; remaining words are joined"}
+             {:name :dir :type :string :doc "Directory to ask about; default the current directory. The tier still comes from the current directory's config"}
+             {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
+             {:name :model :type :string :doc "Provider model name; overrides the tier's model"}]
+   :cj/tier :default
+   :cj/examples ["cj run ask where are recipe arguments parsed"
+                 "cj run ask what does the deny-writes hook block --dir ../other"
+                 "cj run ask how are tiers resolved --provider codex"]}
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.hooks :as hooks]
+            [clajent.cli.turn :as turn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
+
+;; Strict form, as Codex requires: every object sets additionalProperties
+;; false and lists all of its properties in required.
+(def schema
+  {"type" "object"
+   "additionalProperties" false
+   "required" ["answer" "sources" "confidence"]
+   "properties"
+   {"answer" {"type" "string"}
+    "sources" {"type" "array"
+               "items" {"type" "object"
+                        "additionalProperties" false
+                        "required" ["path" "line" "quote"]
+                        "properties" {"path" {"type" "string"}
+                                      "line" {"type" "integer"}
+                                      "quote" {"type" "string"}}}}
+    "confidence" {"type" "string" "enum" ["high" "medium" "low"]}}})
+
+(defn prompt [question]
+  (str "Answer this question about the files in the current directory. "
+       "Read and search the files you need; do not modify anything.\n\n"
+       "Return:\n"
+       "- answer: the answer in a few sentences.\n"
+       "- sources: the passages the answer rests on, each with a path relative to the "
+       "current directory, the 1-based line number, and a short exact quote of that line.\n"
+       "- confidence: high, medium or low.\n\n"
+       "Question: " question))
+
+;; Read and search only. Tiers may tune the model but not loosen these.
+;; Codex refuses to run outside a git repository without the skip; the
+;; sandbox is read-only, so skipping the check is safe.
+(def provider-options
+  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 30}
+   :codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
+
+;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
+(def turn-handlers [:deny-writes])
+
+(defn ask!
+  "Run the question as one read-only turn in dir and return the result map.
+  fragment is the resolved tier."
+  [dir question {:keys [fragment tier]}]
+  (let [provider (:provider fragment)
+        options (merge (:provider-options fragment) (provider-options provider)
+                       (config/settings-options provider false))
+        [result turn-hooks] (hooks/run! (merge fragment
+                                               {:cwd dir
+                                                :prompt (prompt question)
+                                                :output-schema schema
+                                                :timeout-ms 600000
+                                                :provider-options options})
+                                        turn-handlers)]
+    (cond-> {:question question :dir dir
+             :status (:status result) :provider provider :tier tier
+             :hooks (:hooks turn-hooks)
+             :usage (:usage result) :cost-usd (:cost-usd result)}
+      (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
+      (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
+      (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
+      (contains? result :data) (assoc :answer (:data result))
+      (not (contains? result :data)) (assoc :text (:text result))
+      (:error result) (assoc :error (:error result)))))
+
+(defn -main [{:keys [question dir provider model tier]}]
+  (let [cwd (System/getProperty "user.dir")
+        ;; --dir is relative to where cj ran; library calls get an absolute path.
+        dir (.getCanonicalPath (cond (nil? dir) (io/file cwd)
+                                     (.isAbsolute (io/file dir)) (io/file dir)
+                                     :else (io/file cwd dir)))
+        fragment (config/tier tier {:provider provider :model model})]
+    (turn/check-provider! (:provider fragment))
+    (when-not (.isDirectory (io/file dir))
+      (throw (ex-info (str "Not a directory: " dir) {:kind :invalid-input :dir dir})))
+    (ask! dir (str/join " " question) {:fragment fragment :tier tier})))
