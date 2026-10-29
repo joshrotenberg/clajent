@@ -780,9 +780,11 @@ established; no live event probe was performed.
 ## Persistent REPL compatibility
 
 `process/daemon!` and `process/terminate!` are public helpers. One-argument
-`terminate!` delegates to the current two-argument implementation with a no-op
-diagnostic, so workers loaded before a narrow helper refresh in a long-running REPL
-can finish while current stdio code uses the diagnostic form. This does not migrate
+`terminate!` delegates to the two-argument form with a no-op diagnostic, and the
+two-argument form delegates to the three-argument form with default options, so
+workers loaded before a narrow helper refresh in a long-running REPL can finish.
+The 1- and 2-argument forms send SIGINT first with the default 2,000 ms grace;
+stdio session close passes `{:interrupt-grace-ms 0}` to skip SIGINT. This does not migrate
 older loaded common snapshot/result formats or establish arbitrary whole-namespace
 reload safety. Portable tests cover stale private helper redefinition, daemon
 values/errors, and real child cleanup through both call arities on JVM and Babashka.

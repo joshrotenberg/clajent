@@ -1,6 +1,7 @@
 (ns clajent.internal.process
   "Minimal per-invocation process ownership. No shell, registry, or global executor."
   (:require [clajent.internal.evidence :as evidence]
+            [clajent.internal.request :as request]
             [clajent.internal.artifact :as artifact]
             [clajent.internal.jsonl :as jsonl]
             [clojure.java.io :as io])
@@ -53,44 +54,113 @@
             (swap! state update :process assoc :stop-reason :cancelled)
             true)))))
 
+(def interrupt-grace-ms 2000)
+(def interrupt-grace-max-ms request/interrupt-grace-max-ms)
 (def ^:private termination-grace-ms 500)
 (def ^:private forced-wait-ms 1000)
 (def ^:private observer-capacity 64)
 (def ^:private observer-drain-ms 100)
 
+(defn- descendants-of [^Process process]
+  (try
+    (with-open [children (.descendants (.toHandle process))]
+      (reverse (vec (.toList children))))
+    (catch Throwable _ nil)))
+
+(def ^:private interrupt-supported?
+  (not (.startsWith (str (System/getProperty "os.name")) "Windows")))
+
+(defn- interrupt!
+  "Java has no SIGINT API, so SIGINT is sent by running `kill -INT` on the pids.
+  A nonzero exit only means some pid had already gone; launch failures are
+  diagnostics. Returns whether the signal was requested."
+  [pids diagnostic!]
+  (when interrupt-supported?
+    (try
+      (let [kill (.start (doto (ProcessBuilder. ^java.util.List (into ["kill" "-INT"] (map str) pids))
+                           (.redirectOutput java.lang.ProcessBuilder$Redirect/DISCARD)
+                           (.redirectError java.lang.ProcessBuilder$Redirect/DISCARD)))]
+        (when-not (.waitFor kill 1000 TimeUnit/MILLISECONDS)
+          (.destroyForcibly kill)
+          (diagnostic! {:kind :cleanup-error :message "kill -INT did not finish"}))
+        true)
+      (catch Throwable t
+        (diagnostic! {:kind :cleanup-error :message (message t)})
+        false))))
+
+(defn- wait-gone! [^Process process handles ms]
+  ;; Wait for the direct child and every known descendant, bounded by ms.
+  (let [deadline (+ (System/nanoTime) (* ms 1000000))]
+    (loop []
+      (let [alive? (or (.isAlive process) (some #(.isAlive ^ProcessHandle %) handles))]
+        (if (and alive? (< (System/nanoTime) deadline))
+          (do (Thread/sleep 10) (recur))
+          (not (.isAlive process)))))))
+
 (defn ^{:private false} terminate!
   "Internal cleanup helper. Retain the one-argument call used by older loaded
-  process workers when these shared helpers are refreshed in a persistent REPL."
+  process workers when these shared helpers are refreshed in a persistent REPL.
+
+  Sends SIGINT to the child and its visible descendants, waits up to
+  :interrupt-grace-ms, lists descendants again, sends SIGTERM to what remains,
+  waits briefly, then sends SIGKILL. An :interrupt-grace-ms of 0 skips SIGINT and
+  starts with SIGTERM, which is how owned stdio sessions close. This is not
+  process-group ownership."
   ([process] (terminate! process (fn [_] nil)))
-  ([^Process process diagnostic!]
-    ;; Host normal termination is not native SIGINT or a protocol interrupt.
-    ;; Retain only the descendants visible now; this is not process-group ownership.
+  ([process diagnostic!] (terminate! process diagnostic! {}))
+  ([^Process process diagnostic! {:keys [interrupt-grace-ms] :or {interrupt-grace-ms interrupt-grace-ms}}]
     (if-not (.isAlive process)
       {:termination :already-exited}
-      (let [descendants (try
-                          (with-open [children (.descendants (.toHandle process))]
-                            (reverse (vec (.toList children))))
-                          (catch Throwable _ nil))
-            signal! (fn [f target]
+      (let [signal! (fn [f target]
                       (try (f target)
                            (catch Throwable t
-                             (diagnostic! {:kind :cleanup-error :message (message t)}))))]
-        (doseq [child descendants]
-          (signal! (fn [^ProcessHandle p] (.destroy p)) child))
-        (signal! (fn [^Process p] (.destroy p)) process)
-        (let [exited? (.waitFor process termination-grace-ms TimeUnit/MILLISECONDS)]
-          (doseq [^ProcessHandle child descendants]
+                             (diagnostic! {:kind :cleanup-error :message (message t)}))))
+            initial (descendants-of process)
+            interrupted? (when (pos? interrupt-grace-ms)
+                           (interrupt! (cons (.pid process) (map #(.pid ^ProcessHandle %) initial))
+                                       diagnostic!))
+            exited-on-interrupt? (and interrupted?
+                                      (.waitFor process interrupt-grace-ms TimeUnit/MILLISECONDS))
+            ;; Descendants started during the grace are only visible while the child lives.
+            later (when-not exited-on-interrupt? (descendants-of process))
+            known (when (or initial later)
+                    (vec (vals (into {} (map (fn [^ProcessHandle p] [(.pid p) p])) (concat initial later)))))]
+        (doseq [^ProcessHandle child known]
+          (when (.isAlive child)
+            (signal! (fn [^ProcessHandle p] (.destroy p)) child)))
+        (when-not exited-on-interrupt?
+          (signal! (fn [^Process p] (.destroy p)) process))
+        (let [exited? (wait-gone! process known termination-grace-ms)]
+          (doseq [^ProcessHandle child known]
             (when (.isAlive child)
               (signal! (fn [^ProcessHandle p] (.destroyForcibly p)) child)))
           (when-not exited?
             (signal! (fn [^Process p] (.destroyForcibly p)) process)
             (when-not (.waitFor process forced-wait-ms TimeUnit/MILLISECONDS)
               (diagnostic! {:kind :cleanup-error :message "Process did not exit after forced termination"})))
-          {:termination (cond exited? :exited-after-terminate
+          {:termination (cond exited-on-interrupt? :exited-after-interrupt
+                              exited? :exited-after-terminate
                               (.isAlive process) :still-alive
                               :else :forced)
+           :interrupted? (boolean interrupted?)
+           :interrupt-grace-ms (if interrupted? interrupt-grace-ms 0)
            :grace-ms termination-grace-ms
-           :descendants-observed (when descendants (count descendants))})))))
+           :descendants-observed (when known (count known))})))))
+
+;; One JVM shutdown hook stops every live handle. Installed on first start!,
+;; never on require. Entries are removed when their handle finishes.
+(defonce ^:private live-stops (atom {}))
+
+(defn ^{:private false} stop-live!
+  "Shutdown hook body: run each live handle's stop sequence concurrently and wait."
+  []
+  (let [running (mapv (fn [stop] (daemon! "clajent-shutdown-stop" stop)) (vals @live-stops))]
+    (doseq [done running] (deref done (+ interrupt-grace-max-ms 5000) nil))))
+
+(defonce ^:private shutdown-hook
+  (delay (.addShutdownHook (Runtime/getRuntime)
+                           (Thread. ^Runnable (fn [] (stop-live!)) "clajent-shutdown"))
+         true))
 
 (defn- artifacts! [plan]
   (when (seq (:artifacts plan))
@@ -144,13 +214,30 @@
                     :overflow-count 0 :discarded-count 0}))
         diagnostic! (fn [data] (swap! diagnostic #(vec (take-last 16 (conj % data)))))
         stopped? (atom false)
+        stop-done (promise)
         stop-child! (fn [^Process child]
-                      (when (compare-and-set! stopped? false true)
-                        (swap! state update :process assoc :phase :stopping
-                               :stop-reason (:stop @control))
-                        (let [facts (terminate! child diagnostic!)]
-                          (swap! state update :process merge facts
-                                 {:alive? (.isAlive child)}))))
+                      (if (compare-and-set! stopped? false true)
+                        (try
+                          (swap! state update :process assoc :phase :stopping
+                                 :stop-reason (or (get-in @state [:process :stop-reason])
+                                                  (:stop @control)))
+                          (let [facts (terminate! child diagnostic!
+                                                  {:interrupt-grace-ms (get options :interrupt-grace-ms
+                                                                            interrupt-grace-ms)})]
+                            (swap! state update :process merge facts
+                                   {:alive? (.isAlive child)}))
+                          (finally (deliver stop-done true)))
+                        ;; A concurrent caller (the shutdown hook) waits for the stop in progress.
+                        (deref stop-done (+ interrupt-grace-max-ms 5000) nil)))
+        host-stop! (fn []
+                     (locking lock
+                       ;; A child that already exited is finishing normally; do not relabel it.
+                       (when-not (or (:finished? @control) (:stop @control)
+                                     (some-> ^Process @process (.isAlive) not))
+                         (swap! control assoc :stop :cancelled)
+                         (swap! state assoc :status :stopping)
+                         (swap! state update :process assoc :stop-reason :host-shutdown)))
+                     (when-let [child @process] (stop-child! child)))
         emit! (fn [event]
                 (when callback
                   (locking lock
@@ -240,6 +327,8 @@
                            (.directory (io/file (:cwd plan))))
                  child (.start builder)]
              (reset! process child)
+             (force shutdown-hook)
+             (swap! live-stops assoc run-id host-stop!)
              (locking lock
                (swap! state assoc :status (if (:stop @control) :stopping :running))
                (swap! state update :process assoc :pid (.pid child) :phase :running :alive? true))
@@ -374,6 +463,7 @@
                           true (assoc-in [:native :process] (:process @state))
                           true (assoc-in [:native :diagnostics] @diagnostic))]
              (swap! control assoc :finished? true)
+             (swap! live-stops dissoc run-id)
              (swap! state assoc :status (:status result) :session (:session result)
                     :duration-ms (:duration-ms result)
                     :elapsed-ms (:duration-ms result)

@@ -8,7 +8,9 @@
             [clajent.codex :as codex]
             [clajent.internal.artifact :as artifact]
             [clajent.internal.jsonl :as jsonl]
-            [clajent.internal.evidence :as evidence])
+            [clajent.internal.evidence :as evidence]
+            [clajent.internal.process :as process]
+            [clajent.tools-test-support :refer [with-directory]])
   (:import (java.nio.file Files)
            (java.lang ProcessHandle)
            (java.nio.file.attribute FileAttribute)))
@@ -56,7 +58,7 @@
   (doseq [provider [:claude :codex] stop [:cancelled :timed-out]]
     (with-fixture [cwd {"mode" "termination-handled"}]
       (let [req (cond-> (request provider cwd) (= stop :timed-out) (assoc :timeout-ms 500))
-            handle (core/start! req {:binary fixture-binary})]
+            handle (core/start! req {:binary fixture-binary :interrupt-grace-ms 100})]
         (try
           (wait-ready! cwd)
           (let [before (core/snapshot handle)]
@@ -81,7 +83,10 @@
                 facts (get-in result [:native :process])]
             (is (= stop (:status result)) (pr-str result))
             (is (.exists (io/file cwd "cleanup-complete")))
+            (is (.exists (io/file cwd "interrupt-seen")))
             (is (= :exited-after-terminate (:termination facts)))
+            (is (true? (:interrupted? facts)))
+            (is (= 100 (:interrupt-grace-ms facts)))
             (is (= 500 (:grace-ms facts)))
             (is (= 0 (:exit-code facts)))
             (is (= :exited (:phase facts)))
@@ -100,7 +105,7 @@
   (doseq [provider [:claude :codex] stop [:cancelled :timed-out]]
     (with-fixture [cwd {"mode" "termination-ignored"}]
       (let [req (cond-> (request provider cwd) (= stop :timed-out) (assoc :timeout-ms 250))
-            handle (core/start! req {:binary fixture-binary})]
+            handle (core/start! req {:binary fixture-binary :interrupt-grace-ms 100})]
         (try
           (wait-ready! cwd)
           (when (= stop :cancelled) (is (true? (core/cancel! handle))))
@@ -109,15 +114,78 @@
             (is (= stop (:status result)) (pr-str result))
             (is (= stop (:stop-reason facts)))
             (is (= :forced (:termination facts)))
+            (is (= 100 (:interrupt-grace-ms facts)))
             (is (= 500 (:grace-ms facts)))
             (is (integer? (:exit-code facts)))
             (is (not= 0 (:exit-code facts)))
             (is (false? (:alive? facts)))
             (is (false? (fixture-alive? cwd)))
-            (is (<= (+ 500 (if (= stop :timed-out) 250 0)) (:duration-ms result)))
+            (is (<= (+ 600 (if (= stop :timed-out) 250 0)) (:duration-ms result)))
             (is (= facts (:process (core/snapshot handle))))
             (is (false? (core/cancel! handle))))
           (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(defn- pid-alive? [pid]
+  (boolean (some-> (.orElse (ProcessHandle/of pid) nil) (.isAlive))))
+
+(deftest interrupt-within-the-grace-stops-without-terminate
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {"mode" "interrupt-handled"}]
+      (let [handle (core/start! (request provider cwd) {:binary fixture-binary})]
+        (try
+          (wait-ready! cwd)
+          (is (true? (core/cancel! handle)))
+          (let [result (deref handle 2500 ::stuck)
+                facts (get-in result [:native :process])]
+            (is (= :cancelled (:status result)) (pr-str result))
+            (is (.exists (io/file cwd "interrupt-seen")))
+            (is (= :exited-after-interrupt (:termination facts)))
+            (is (true? (:interrupted? facts)))
+            (is (= 2000 (:interrupt-grace-ms facts)))
+            (is (= 0 (:exit-code facts)))
+            (is (false? (fixture-alive? cwd)))
+            (is (< (:duration-ms result) 2000)))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest grandchild-started-during-the-grace-is-stopped
+  (with-fixture [cwd {"mode" "interrupt-spawns"}]
+    (let [handle (core/start! (request :claude cwd) {:binary fixture-binary :interrupt-grace-ms 300})]
+      (try
+        (wait-ready! cwd)
+        (is (true? (core/cancel! handle)))
+        (let [result (deref handle 5000 ::stuck)
+              facts (get-in result [:native :process])
+              grandchild (Long/parseLong (slurp (io/file cwd "grandchild-pid")))]
+          (is (= :cancelled (:status result)) (pr-str result))
+          (is (= :forced (:termination facts)))
+          (is (<= 1 (:descendants-observed facts)))
+          (is (false? (fixture-alive? cwd)))
+          (is (loop [n 0]
+                (cond (not (pid-alive? grandchild)) true
+                      (> n 100) false
+                      :else (do (Thread/sleep 10) (recur (inc n)))))))
+        (finally
+          (core/cancel! handle)
+          (deref handle 5000 nil)
+          (when (.exists (io/file cwd "grandchild-pid"))
+            (some-> (ProcessHandle/of (Long/parseLong (slurp (io/file cwd "grandchild-pid"))))
+                    (.orElse nil) (.destroyForcibly))))))))
+
+(deftest shutdown-hook-stops-a-live-handle
+  (with-fixture [cwd {"mode" "termination-ignored"}]
+    (let [handle (core/start! (request :codex cwd) {:binary fixture-binary :interrupt-grace-ms 100})]
+      (try
+        (wait-ready! cwd)
+        ;; Invoke the hook body directly; it returns only after the stop finishes.
+        ((requiring-resolve 'clajent.internal.process/stop-live!))
+        (is (false? (fixture-alive? cwd)))
+        (let [result (deref handle 2500 ::stuck)
+              facts (get-in result [:native :process])]
+          (is (= :cancelled (:status result)) (pr-str result))
+          (is (= :host-shutdown (:stop-reason facts)))
+          (is (= :forced (:termination facts))))
+        (is (empty? @@(requiring-resolve 'clajent.internal.process/live-stops)))
+        (finally (core/cancel! handle) (deref handle 5000 nil))))))
 
 (deftest process-visibility-for-natural-exit-and-launch-failure
   (doseq [provider [:claude :codex]]
@@ -1081,3 +1149,19 @@
                    (core/start! (assoc (request :codex cwd) :provider-options options)
                                 {:binary fixture-binary})))
       (is (not (.exists (io/file cwd "seen.json")))))))
+
+(deftest terminate-without-interrupt-skips-sigint
+  (with-directory
+    (fn [dir]
+      (let [marker (io/file dir "got-sigint")
+            script (str "import signal, time, pathlib\n"
+                        "signal.signal(signal.SIGINT, lambda *_: pathlib.Path(" (pr-str (str marker)) ").write_text('x'))\n"
+                        "print('ready', flush=True)\n"
+                        "time.sleep(30)\n")
+            child (.start (ProcessBuilder. ^java.util.List ["python3" "-c" script]))]
+        (.readLine (java.io.BufferedReader. (java.io.InputStreamReader. (.getInputStream child))))
+        (let [facts (process/terminate! child (fn [_] nil) {:interrupt-grace-ms 0})]
+          (is (false? (:interrupted? facts)))
+          (is (= 0 (:interrupt-grace-ms facts)))
+          (is (not (.isAlive child)))
+          (is (not (.exists marker)) "the child never received SIGINT"))))))
