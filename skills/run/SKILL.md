@@ -75,12 +75,14 @@ and `:cj/tier`. In `-main`, `(clajent.cli.config/tier tier {:provider provider
 :model model})` returns `{:provider ... :model ...}` to merge into the
 `agent/run!` request; `cj skills cj` covers tiers and `cj.edn`.
 
-Recipe turns run without the user's personal provider settings. Claude still
-reads the repository's `CLAUDE.md` but not its `AGENTS.md`. A project that keeps
-its instructions in `AGENTS.md` should add a `CLAUDE.md` containing
-`@AGENTS.md`, so Claude turns load them in every mode; `work-issue` and
-`review-pr` append an unimported `AGENTS.md` themselves, but other recipes do
-not. See "Recipe turns without user settings" in `docs/CLAUDE-OPTIONS.md`.
+Built-in recipe turns are hermetic: no ambient context from the machine, with
+the house rules from the user's `cj.edn` `:context` and the repository's
+`AGENTS.md`, `CLAUDE.md` and `.claude/CLAUDE.md` given explicitly. A recipe
+that runs its own turn gets the same with `(clajent.cli.config/turn-context
+cwd {:ambient ambient})` as the request's `:context` and the
+`:provider-options` of `(clajent.cli.config/isolation provider cwd context
+user-settings)` merged into its options; a request without `:context` runs
+with the machine's ambient context. See `docs/CONTEXT-HERMETICITY.md`.
 
 `:cj/examples` is a vector of command lines. `cj doc NAME` and
 `cj run NAME --help` print the docstring, a usage line, the argument table and
@@ -159,7 +161,7 @@ copying it. Built-in recipes are not on the classpath; `cj run` loads each
 | `cj.recipes.address-review` | `prompt`, `schema`, `read-review`, `select-findings`, `addressed` |
 
 The editing turn the work recipes share is library code, `clajent.cli.turn`:
-`run-turn!` (tier fallback, isolation from user settings, `AGENTS.md`, the
+`run-turn!` (tier fallback, the hermetic `:context` or `--ambient`, the
 Stop gate, budgets), `checks-instruction`, `check-recipe?`, `check-provider!`,
 `check-clean!`, `budget` and `with-budget`. `clajent.cli.diff` prepares a PR
 diff for a prompt. `cj doc clajent.cli.turn` lists them.

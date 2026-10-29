@@ -14,11 +14,14 @@
      and Bash commands that write. Codex turns run without it
      (:hooks :unsupported).
 
-     The turn runs without the user's personal provider setup (Claude
-     --setting-sources project,local, Codex --ignore-user-config).
+     The turn is hermetic, as in work-issue (see cj doc work-issue): only the
+     house rules in the user's cj.edn :context and the checkout's instruction
+     files, passed explicitly, and an environment allowlist.
      --user-settings, or :recipes plan-issue {:user-settings true} in the
-     user's ~/.config/cj/cj.edn, loads them. An AGENTS.md that the checkout's
-     CLAUDE.md does not import is appended to the Claude prompt.
+     user's ~/.config/cj/cj.edn, loads the user's provider settings within
+     that. --ambient runs it as before :context (Claude --setting-sources
+     project,local, Codex --ignore-user-config, and an AGENTS.md that the
+     checkout's CLAUDE.md does not import appended to the Claude prompt).
 
      --budget-usd N, or :budget-usd under :recipes plan-issue or on the tier in
      the user's ~/.config/cj/cj.edn, caps a Claude turn with --max-budget-usd.
@@ -37,7 +40,8 @@
       :denied {:count 0 :last nil}    ; edits the hook denied
       :user-settings false
       :instructions [\"/repo/AGENTS.md\"]
-      :settings-sources [\"project\" \"local\"]  ; Claude only
+      :context {:mode :hermetic ...}  ; what the turn was given, as in work-issue
+      :settings-sources [\"project\" \"local\"]  ; Claude, --ambient only
       :usage {...} :cost-usd 0.12
       :budget {:limit 1M :spent 0.12M}}  ; only with a budget; BigDecimal
 
@@ -56,6 +60,7 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :markdown :type :boolean :doc "Print the plan as a pull request body instead of EDN"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
+             {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}]
    :cj/tier :default
    :cj/examples ["cj run plan-issue 17"
@@ -169,19 +174,21 @@
   "Run one read-only turn in cwd with prompt and output-schema: the planning
   turn's tools, sandbox, deny-writes hook and settings. fragment is the resolved
   tier; budget is nil or (clajent.cli.turn/budget limit) and gets the turn's
-  cost. Returns {:provider :result :turn-hooks :options :instructions}."
-  [cwd prompt output-schema {:keys [fragment user-settings budget]}]
+  cost; ambient is --ambient (see clajent.cli.config/turn-context). Returns
+  {:provider :result :turn-hooks :options :instructions}."
+  [cwd prompt output-schema {:keys [fragment user-settings ambient budget]}]
   (let [provider (:provider fragment)
-        instructions (config/instruction-files provider cwd)
+        context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
+        {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
         options (merge (:provider-options fragment) (provider-options provider)
-                       (config/settings-options provider user-settings)
-                       (config/instruction-options instructions)
+                       isolation-options
                        (turn/budget-options provider budget))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd cwd
                                                 :prompt prompt
                                                 :output-schema output-schema
                                                 :timeout-ms 900000
+                                                :context context
                                                 :provider-options options})
                                         turn-handlers)]
     (turn/spend! budget result)
@@ -200,6 +207,7 @@
                  :user-settings user-settings
                  :instructions instructions
                  :usage (:usage result) :cost-usd (:cost-usd result)}
+          (:context result) (assoc :context (:context result))
           (:setting-sources options) (assoc :settings-sources (:setting-sources options))
           (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
           (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
@@ -208,13 +216,14 @@
           (:error result) (assoc :error (:error result)))
         (turn/with-budget budget [provider]))))
 
-(defn -main [{:keys [issue repo provider model tier user-settings budget-usd] markdown? :markdown}]
+(defn -main [{:keys [issue repo provider model tier user-settings ambient budget-usd] markdown? :markdown}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})]
     (turn/check-provider! (:provider fragment))
     (let [result (plan! cwd (work-issue/issue-view issue cwd repo)
                         {:issue issue :fragment fragment :tier tier
                          :user-settings (config/user-settings? "plan-issue" user-settings)
+                         :ambient ambient
                          :budget (turn/budget (config/budget-usd "plan-issue" tier budget-usd))})]
       (if (and markdown? (= :completed (:status result)) (map? (:plan result)))
         (print (markdown issue (:plan result)))

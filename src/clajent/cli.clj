@@ -118,10 +118,13 @@ Agents: start with `cj skills cj`.")
   (case (vec args)
     [] (warn-config! cwd (config/report cwd false))
     ["--origin"] (warn-config! cwd (config/report cwd true))
-    ["init"] (config/init! {})
-    ["init" "--dry-run"] (config/init! {:dry-run? true})
-    (throw (ex-info (str "Unknown config arguments: " (str/join " " args))
-                    {:kind :invalid-input :hint "cj config [--origin] | cj config init [--dry-run]"}))))
+    (if (and (= "init" (first args))
+             (every? #{"--dry-run" "--no-house-rules"} (rest args)))
+      (config/init! {:dry-run? (boolean (some #{"--dry-run"} args))
+                     :no-house-rules? (boolean (some #{"--no-house-rules"} args))})
+      (throw (ex-info (str "Unknown config arguments: " (str/join " " args))
+                      {:kind :invalid-input
+                       :hint "cj config [--origin] | cj config init [--dry-run] [--no-house-rules]"})))))
 
 (defn- arity-fits? [arglists n]
   (some (fn [arglist]

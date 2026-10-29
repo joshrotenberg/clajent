@@ -6,15 +6,19 @@
   1. Reads each issue and its comments with gh: the issues given, then the
      open issues with --label NAME (up to 100, lowest number first).
   2. Runs the plan-issue turn for each issue (see cj doc plan-issue),
-     --concurrency at a time (default 2). The turns are read-only. A failed
+     --concurrency at a time (default 2). The turns use :fast by default (--tier overrides) and are read-only. A failed
      plan does not stop the others; its issue has no predicted files and the
      result warns.
   3. Computes edges between the issues in code:
-     - :files, paths that two plans both predict, leaving out merge-friendly
-       paths, where concurrent changes usually merge cleanly. They are
-       CHANGELOG.md unless :recipes plan-issues {:merge-friendly [...]} in
-       cj.edn names others; an entry matches a path equal to it or ending in
-       /ENTRY.
+     - :files, all paths that two plans both predict, classified in
+       :merge-friendly and :conflicting vectors. Only :conflicting paths
+       keep issues apart. CHANGELOG.md is friendly by default; configure
+       :recipes plan-issues {:merge-friendly [...]} in user or project
+       cj.edn. Project vectors replace user vectors; [] disables exemptions.
+       Literals match exactly or by /ENTRY suffix. Java NIO globs match
+       repository-relative paths: * stays within a directory, ** crosses
+       directories, ? matches one character (docs/**/*.md requires a
+       directory below docs). Broad patterns can allow real conflicts.
      - :depends, from \"Depends on #N\", \"after #N\" or \"blocked by #N\"
        in an issue's body or comments, when #N is one of the planned issues.
        The first issue in :issues comes first.
@@ -40,7 +44,8 @@
 
      {:issues [99 101 104 113 114] :concurrency 2
       :waves [[99 114] [113 101] [104]]
-      :edges [{:issues [101 104] :kind :files :files [\"src/a.clj\"]}
+      :edges [{:issues [101 104] :kind :files :files [\"src/a.clj\"]
+               :merge-friendly [] :conflicting [\"src/a.clj\"]}
               {:issues [99 113] :kind :depends :reason \"#113 depends on #99\"}
               {:issues [104] :pr 120 :kind :open-pr :files [\"docs/API.md\"]}
               {:issues [113 114] :kind :semantic :reason \"...\"}]
@@ -52,18 +57,28 @@
       :warnings []}
 
   Save it to a file and run the waves with cj run work-issues --plan FILE.
+  cj run plan-issues --from FILE [--concurrency N] rebuilds file edges and
+  waves using current merge-friendly config, without GitHub or provider calls.
+  Concurrency defaults to the saved value, then 2. Replay preserves plans,
+  historical costs (including each plan's :cost-usd), dependency and semantic
+  edges, and uses saved open-PR snapshots, which may be stale. Legacy results
+  warn about omitted overlaps that cannot be recovered. Replay adds no spend.
+  --from cannot be combined with issue numbers or --label.
   The plans and edges are provider output and predictions; check them."
   {:cj/args [{:name :issue :type :int :positional true :rest true :doc "Issue numbers"}
+             {:name :from :type :string :doc "Recompute waves from saved EDN without external calls"}
              {:name :label :type :string :doc "Also plan the open issues with this label"}
-             {:name :concurrency :type :int :default 2 :doc "Issues per wave, and planning turns run at once"}
+             {:name :concurrency :type :int :doc "Issues per wave, and planning turns run at once"}
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
+             {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
-   :cj/tier :default
+   :cj/tier :fast
    :cj/examples ["cj run plan-issues 99 101 104 > plan.edn"
                  "cj run plan-issues --label ready --concurrency 3"
+                 "cj run plan-issues --from plan.edn --concurrency 3"
                  "cj run plan-issues 17 18 --provider codex --budget-usd 2"]}
   (:require [cj.recipes.plan-issue :as plan-issue]
             [cj.recipes.work-issue :as work-issue]
@@ -72,15 +87,47 @@
             [clajent.gh :as gh]
             [clajent.run :as run]
             [clajent.task :as task]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]))
 
 (def default-merge-friendly ["CHANGELOG.md"])
 
 (defn merge-friendly-fn
-  "A predicate over paths for entries: true when a path equals an entry or ends
-  in /ENTRY."
+  "Literal entries match exactly or by /ENTRY suffix. Globs use Java NIO glob
+  syntax against repository-relative paths: * stays within a directory, **
+  crosses directories, and ? matches one character."
   [entries]
-  (fn [path] (boolean (some #(or (= path %) (str/ends-with? path (str "/" %))) entries))))
+  (when-not (and (sequential? entries)
+                 (every? #(and (string? %) (not (str/blank? %))) entries))
+    (throw (ex-info ":merge-friendly must be a sequence of nonblank strings"
+                    {:kind :invalid-input :argument :merge-friendly})))
+  (let [matchers
+        (mapv (fn [entry]
+                (if (re-find #"[?*\[{}]" entry)
+                  (try
+                    (let [matcher (.getPathMatcher (java.nio.file.FileSystems/getDefault)
+                                                   (str "glob:" entry))]
+                      (fn [path] (.matches matcher (.toPath (io/file path)))))
+                    (catch Exception e
+                      (throw (ex-info (str "Invalid merge-friendly glob: " entry)
+                                      {:kind :invalid-input :argument :merge-friendly} e))))
+                  (fn [path] (or (= path entry) (str/ends-with? path (str "/" entry))))))
+              entries)]
+    (fn [path] (boolean (some #(% path) matchers)))))
+
+(defn- merge-friendly-entries [cwd]
+  (or (first (config/recipe-option (config/load-config cwd) "plan-issues" :merge-friendly))
+      default-merge-friendly))
+
+(defn- classify [edge friendly?]
+  (assoc edge :merge-friendly (vec (filter friendly? (:files edge)))
+              :conflicting (vec (remove friendly? (:files edge)))))
+
+(defn- blocking? [edge]
+  (or (not (#{:files :open-pr} (:kind edge)))
+      (not (contains? edge :conflicting))
+      (seq (:conflicting edge))))
 
 (def ^:private depends-pattern
   #"(?i)\b(?:depends\s+on|after|blocked\s+by)((?:\s*(?:,|and|&)?\s*#\d+)+)")
@@ -99,8 +146,8 @@
 
 (defn- pairs [xs] (for [[i a] (map-indexed vector xs), b (drop (inc i) xs)] [a b]))
 
-(defn- shared [files other friendly?]
-  (let [other (set other)] (vec (remove friendly? (filter other files)))))
+(defn- shared [files other]
+  (let [other (set other)] (vec (distinct (filter other files)))))
 
 (defn computed-edges
   "Edges between issues (in order) from files, a map of issue to predicted
@@ -110,15 +157,15 @@
   (let [planned (set issues)]
     (vec (concat
           (for [[a b] (pairs issues)
-                :let [paths (shared (get files a) (get files b) friendly?)]
+                :let [paths (shared (get files a) (get files b))]
                 :when (seq paths)]
-            {:issues [a b] :kind :files :files paths})
+            (classify {:issues [a b] :kind :files :files paths} friendly?))
           (for [n issues, m (sort (get depends n))
                 :when (and (planned m) (not= m n))]
             {:issues [m n] :kind :depends :reason (str "#" n " depends on #" m)})
           (for [n issues, {:keys [pr head] pr-files :files} prs
                 :when (not (str/starts-with? (str head) (str "issue-" n "-")))
-                :let [paths (shared (get files n) pr-files friendly?)]
+                :let [paths (vec (remove friendly? (shared (get files n) pr-files)))]
                 :when (seq paths)]
             {:issues [n] :pr pr :kind :open-pr :files paths})))))
 
@@ -127,7 +174,7 @@
   once each, leaving out pairs already joined by one of edges."
   [issues edges data]
   (let [planned (set issues)
-        joined (set (for [{pair :issues} edges :when (= 2 (count pair))] (set pair)))]
+        joined (set (for [{pair :issues} (filter blocking? edges) :when (= 2 (count pair))] (set pair)))]
     (->> (get data "edges")
          (filter map?)
          (keep (fn [{pair "issues" reason "reason"}]
@@ -156,7 +203,8 @@
   :open-pr edge no earlier than level 1), each level split, in issue order,
   into groups of at most concurrency with no :files or :semantic edge inside."
   [issues edges concurrency]
-  (let [before (reduce (fn [m {[a b] :issues}] (update m b (fnil conj #{}) a))
+  (let [edges (filter blocking? edges)
+        before (reduce (fn [m {[a b] :issues}] (update m b (fnil conj #{}) a))
                        {} (filter #(= :depends (:kind %)) edges))
         in-flight (set (mapcat :issues (filter #(= :open-pr (:kind %)) edges)))
         conflict (set (for [{kind :kind [a b] :issues} edges
@@ -196,9 +244,11 @@
                       "properties" {"issues" {"type" "array" "items" {"type" "integer"}}
                                     "reason" {"type" "string"}}}}}})
 
-(defn- edge-line [{:keys [issues kind files reason pr]}]
+(defn- edge-line [{:keys [issues kind files reason pr merge-friendly conflicting]}]
   (str "- " (str/join " " (map #(str "#" %) issues)) (when pr (str " and open PR #" pr)) " " (name kind)
        (when (seq files) (str ": " (str/join ", " files)))
+       (when (= kind :files) (str " (merge-friendly: " (pr-str merge-friendly)
+                                 "; conflicting: " (pr-str conflicting) ")"))
        (when reason (str ": " reason))))
 
 (defn semantic-prompt
@@ -212,7 +262,7 @@
        "Find pairs of issues that would conflict if worked at the same time and that the edges "
        "miss: two plans changing the same behavior, data format, interface or documentation in "
        "different files, or one plan relying on what another changes. Read the code where it "
-       "helps; do not modify anything. Return only pairs not already joined by an edge, each "
+       "helps; do not modify anything. Friendly-only file edges are informational and do not keep issues apart. Return only pairs not already joined by a blocking edge, each "
        "with the two issue numbers and the reason. Return an empty list when there are none.\n\n"
        "Plans:\n\n"
        (str/join "\n\n"
@@ -292,31 +342,26 @@
 
 (def max-concurrency "task/map!'s limit." 256)
 
-(defn -main [{:keys [repo provider model tier user-settings budget-usd concurrency label] issues :issue}]
+(defn- live! [{:keys [repo provider model tier user-settings ambient budget-usd concurrency label entries friendly?] issues :issue}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         budget (turn/budget (config/budget-usd "plan-issues" tier budget-usd))]
     (turn/check-provider! (:provider fragment))
-    (when-not (<= 1 concurrency max-concurrency)
-      (throw (ex-info (str "--concurrency must be from 1 to " max-concurrency)
-                      {:kind :invalid-input :argument :concurrency :concurrency concurrency})))
     (let [numbers (vec (distinct (concat issues (when label (label-issues cwd repo label)))))]
       (when (empty? numbers)
         (throw (ex-info "Give issue numbers or --label with open issues" {:kind :invalid-input :argument :issue})))
       (let [views (mapv #(work-issue/issue-view % cwd repo) numbers)
             depends (zipmap numbers (map depends-on views))
             _ (check-dependencies! numbers depends)
-            opts {:fragment fragment :tier tier :budget budget
+            opts {:fragment fragment :tier tier :budget budget :ambient ambient
                   :user-settings (config/user-settings? "plan-issues" user-settings)}
             results (plan-all! cwd (mapv vector numbers views) concurrency opts)
             plans (zipmap numbers results)
-            entries (or (first (config/recipe-option (config/load-config cwd) "plan-issues" :merge-friendly))
-                        default-merge-friendly)
             [prs pr-warnings] (open-prs cwd repo)
             edges (computed-edges numbers {:files (into {} (for [r results] [(:issue r) (get-in r [:plan "files"])]))
                                            :depends depends
                                            :prs prs
-                                           :friendly? (merge-friendly-fn entries)})
+                                           :friendly? friendly?})
             semantic (semantic! cwd numbers plans edges opts)
             edges (into edges (:edges semantic))
             unplanned (remove #(map? (:plan (get plans %))) numbers)]
@@ -325,6 +370,7 @@
           :waves (waves numbers edges concurrency)
           :edges edges
           :plans plans
+          :open-prs prs
           :semantic (:report semantic)
           :merge-friendly (vec entries)
           :cost-usd (reduce + 0 (keep :cost-usd (conj results (:report semantic))))
@@ -333,3 +379,84 @@
                                  (when-not (#{:completed :skipped} (:status (:report semantic)))
                                    ["The semantic check did not complete; only the computed edges are used"])))}
          budget (cons (:provider fragment) (keep :provider results)))))))
+
+(defn- concurrency! [n]
+  (when-not (and (integer? n) (<= 1 n max-concurrency))
+    (throw (ex-info (str "--concurrency must be from 1 to " max-concurrency)
+                    {:kind :invalid-input :argument :concurrency})))
+  n)
+
+(defn- read-saved [cwd path]
+  (try
+    (with-open [r (java.io.PushbackReader. (io/reader (if (.isAbsolute (io/file path))
+                                                                    (io/file path) (io/file cwd path))))]
+      (let [saved (edn/read {:eof nil} r)
+            issues (:issues saved)
+            paths? #(and (sequential? %) (every? string? %))]
+        (when-not
+          (and (map? saved) (vector? issues) (seq issues)
+               (every? pos-int? issues) (= (count issues) (count (distinct issues)))
+               (map? (:plans saved))
+               (every? (fn [n]
+                         (let [result (get-in saved [:plans n])]
+                           (and (map? result)
+                                (or (nil? (:plan result))
+                                    (and (map? (:plan result))
+                                         (paths? (get-in result [:plan "files"])))))))
+                       issues)
+               (vector? (:edges saved))
+               (every? (fn [e]
+                         (and (map? e) (#{:files :depends :semantic :open-pr} (:kind e))
+                              (vector? (:issues e))
+                              (= (if (= :open-pr (:kind e)) 1 2) (count (:issues e)))
+                              (every? (set issues) (:issues e))
+                              (or (not (#{:files :open-pr} (:kind e))) (paths? (:files e)))))
+                       (:edges saved))
+               (or (not (contains? saved :open-prs))
+                   (and (vector? (:open-prs saved))
+                        (every? #(and (map? %) (pos-int? (:pr %)) (paths? (:files %)))
+                                (:open-prs saved))))
+               (= ::eof (edn/read {:eof ::eof} r)))
+          (throw (ex-info "Expected a plan-issues result with :issues, :plans and :edges" {})))
+        saved))
+    (catch Exception e
+      (throw (ex-info (str "Cannot replay " path ": " (ex-message e))
+                      {:kind :invalid-input :argument :from :file path} e)))))
+
+(defn- replay [cwd {:keys [from concurrency entries friendly?]}]
+  (let [saved (read-saved cwd from)
+        concurrency (concurrency! (or concurrency (:concurrency saved) 2))
+        issues (:issues saved)
+        legacy? (not (contains? saved :open-prs))
+        relaxed? (some #(and (= :files (:kind %))
+                             (blocking? %)
+                             (not (blocking? (classify % friendly?))))
+                       (:edges saved))
+        edges (into (computed-edges issues
+                                    {:files (into {} (for [[n r] (:plans saved)]
+                                                       [n (get-in r [:plan "files"])]))
+                                     :prs (:open-prs saved) :friendly? friendly?})
+                    (keep (fn [e]
+                            (case (:kind e)
+                              (:depends :semantic) e
+                              :open-pr (when legacy? (classify e friendly?))
+                              nil))
+                          (:edges saved)))]
+    (assoc saved :concurrency concurrency :merge-friendly (vec entries)
+           :edges edges :waves (waves issues edges concurrency)
+           :warnings (vec (distinct (concat (:warnings saved)
+                                            (when relaxed?
+                                              ["Replay relaxed blocking file edges: those pairs were excluded from semantic analysis; missing semantic conflicts cannot be recovered without new planning."])
+                                            (when legacy?
+                                              ["Legacy result: omitted open-PR overlaps and semantic conflicts cannot be recovered without new planning."])))))))
+
+(defn -main [{:keys [from label] issues :issue :as opts}]
+  (when (and from (or (seq issues) label))
+    (throw (ex-info "--from cannot be combined with issue numbers or --label"
+                    {:kind :invalid-input :argument :from})))
+  (let [cwd (System/getProperty "user.dir")
+        entries (merge-friendly-entries cwd)
+        opts (assoc opts :entries entries :friendly? (merge-friendly-fn entries))]
+    (if from
+      (replay cwd opts)
+      (live! (assoc opts :concurrency (concurrency! (or (:concurrency opts) 2)))))))

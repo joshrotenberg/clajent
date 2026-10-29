@@ -66,7 +66,7 @@ have to run outside it.
 | `cj nrepl [--port N] [--jvm]` | Serve nREPL on 127.0.0.1 in the foreground, with the same aliases and `cwd` in `cj.user`; writes `.nrepl-port` and prints the port as EDN |
 | `cj recall list\|show\|transcript\|search\|current` | Past Claude and Codex sessions for this project (`--all` for every project) as EDN, with `:complete?` and `:diagnostic-counts` |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
-| `cj config init [--dry-run]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config; never overwrites |
+| `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and `~/.claude/CLAUDE.md` named as house rules for hermetic turns; never overwrites |
 | `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, and the source roots |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
@@ -100,7 +100,7 @@ Built-ins:
 - `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip TEXT]` runs one `work-issue`-style turn on the PR's checked-out branch that fixes or declines each finding of a saved `review-pr` result and reports `:addressed` per finding; commits, pushes and posts nothing
 - `ask` (recipe): `cj run ask QUESTION... [--dir DIR]` runs one read-only turn in a directory and prints the answer with sources (path, line, quote) and a confidence as EDN; changes nothing. It is the short template to `cj copy` for a first recipe
 - `plan-issue` (recipe): `cj run plan-issue NUMBER [--markdown]` runs one read-only turn over an issue and the code it touches and prints an implementation plan (summary, files, steps, tests, risks, open questions) as EDN, or as a pull request body with `--markdown`; changes nothing
-- `plan-issues` (recipe): `cj run plan-issues NUMBER... [--label NAME] [--concurrency N]` runs `plan-issue` for each issue concurrently, computes edges between the issues from shared predicted files, stated dependencies ("Depends on #N") and files changed by open pull requests, adds edges from one read-only turn for overlaps the file lists miss, and orders the issues into waves that can each be worked concurrently; prints `{:waves :edges :plans ...}` as EDN; changes nothing
+- `plan-issues` (recipe): `cj run plan-issues NUMBER... [--label NAME] [--concurrency N]` plans issues using the `:fast` tier (`--tier` overrides), reports per-plan and total costs, and orders work into concurrent waves. Shared-file edges list `:files`, `:merge-friendly` and `:conflicting`; only conflicting paths separate waves. Configure `:recipes {plan-issues {:merge-friendly [...]}}` in user or project `cj.edn` (project vectors replace user vectors; default `["CHANGELOG.md"]`). Literals match exactly or by path suffix; Java NIO globs match repository-relative paths (`*` within a directory, `**` across directories). `cj run plan-issues --from PLAN.edn [--concurrency N]` recomputes waves without new turns or GitHub calls, retaining historical costs and saved dependency, semantic and open-PR information. Legacy results warn about missing overlap information. Prints `{:waves :edges :plans ...}` as EDN; changes nothing
 - `review-pr` (recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
 - `work-issue` (recipe): `cj run work-issue NUMBER` runs one implementation turn on a new local branch; commits nothing
 - `work-issues` (recipe): `cj run work-issues NUMBER... [--concurrency N]` runs the `work-issue` turn for each issue concurrently, each in a new git worktree and branch under `../REPO.worktrees`; reports each issue's result, the summed cost and paths changed by more than one issue; commits, pushes and removes nothing. `--plan FILE`, a saved `plan-issues` result, runs the plan's next wave not yet done, adds each issue's plan as `:pr-body` and reports how well the predicted files matched the changed ones under `:calibration`
@@ -224,12 +224,19 @@ approval again.
 Recipes can also attach hooks to the provider turn they drive, without the
 plugin: `clajent.cli.hooks/run!` adds `cj hook --turn NAME` hooks to a Claude
 request's `--settings`, turns on `:include-hook-events`, and reports what fired.
-Recipe turns run without the user's personal provider setup: Claude gets
-`--setting-sources project,local` and Codex gets `--ignore-user-config`, so
-personal hooks, plugins, MCP servers and global instructions do not change an
-unattended run. `--user-settings`, or `:recipes NAME {:user-settings true}` in
-your user `~/.config/cj/cj.edn`, loads them (a project's `.cj/cj.edn` cannot); results report `:user-settings` and, for Claude,
-`:settings-sources` (see [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md#recipe-turns-without-user-settings)).
+Recipe turns are hermetic: they get no ambient context from the machine (user
+and project settings, `CLAUDE.md` and `AGENTS.md` discovery, auto-memory, user
+skills, Codex config, the environment beyond an allowlist), only the house
+rules and project instruction files they are given explicitly. `:context` in
+your user `~/.config/cj/cj.edn` names the house rules
+(`{:context {:house-rules ["~/.claude/CLAUDE.md"]}}`); a project's
+`.cj/cj.edn` cannot set it. `--ambient`, or `:context {:mode :ambient}`, runs a
+turn as before: Claude with `--setting-sources project,local` and Codex with
+`--ignore-user-config`. `--user-settings`, or `:recipes NAME {:user-settings
+true}` in your user `cj.edn`, loads your provider settings within either mode
+(a project's `.cj/cj.edn` cannot); results report `:context`, `:user-settings`
+and, for ambient Claude turns, `:settings-sources` (see
+[CONTEXT-HERMETICITY.md](docs/CONTEXT-HERMETICITY.md)).
 `--budget-usd N`, or `:budget-usd` under `:recipes NAME` or on a tier in your
 user `cj.edn` (a project's cannot set it), caps what a recipe run spends:
 Claude turns get `--max-budget-usd` with what is left and fail with
@@ -280,7 +287,10 @@ request map) and returns plain data. Requiring a namespace starts nothing.
 ```
 
 For Codex use `:provider :codex` with native options such as
-`{:sandbox "read-only" :approval-policy "never"}`. Results carry `:status`
+`{:sandbox "read-only" :approval-policy "never"}`. `:context {:mode :hermetic
+:house-rules [...] :instructions [...]}` runs the turn without ambient context
+from the machine and with those files given explicitly; see
+[CONTEXT-HERMETICITY.md](docs/CONTEXT-HERMETICITY.md). Results carry `:status`
 (`:completed`, `:failed`, `:cancelled`, `:timed-out`), `:text`, `:data` (when
 `:output-schema` was given), `:session`, `:usage`, `:cost-usd`, and `:error`.
 `:completed` means the provider finished the turn, not that the work is correct.

@@ -12,6 +12,7 @@
             [clajent.internal.codex-connection :as codex]
             [clajent.internal.codex-thread :as thread]
             [clajent.internal.claude-duplex :as claude]
+            [clajent.internal.hermetic :as hermetic]
             [clajent.internal.owned-stdio :as stdio]))
 
 ;; Opaque printed value; native resources never belong in shared error data.
@@ -36,8 +37,9 @@
       (data/validate! data/cleanup
                       (if (= ::timeout finished)
                         {:status :timeout :connection (connection-facts connection)}
-                        {:status (if (false? (:alive? finished)) :closed :incomplete)
-                         :connection (project-connection finished (:transport connection))})))
+                        (cond-> {:status (if (false? (:alive? finished)) :closed :incomplete)
+                                 :connection (project-connection finished (:transport connection))}
+                          (:codex-home finished) (assoc :codex-home (:codex-home finished))))))
     (catch Throwable _ {:status :failed :error {:kind :transport :reason :cleanup}})))
 (defn- wait-for-thread! [operation wait-ms transport]
   (let [result (deref (:result operation) wait-ms ::timeout)]
@@ -57,14 +59,23 @@
   (when-not (initialize/timeout? cleanup-timeout-ms)
     (throw (ex-info "A positive bounded cleanup wait is required"
                     {:kind :invalid-input :path [:cleanup-timeout-ms] :reason :invalid-value})))
+  ;; The plan reads a :context's files and seals the launch before anything starts.
   (let [p (request/open-plan opening-request)
-        {:keys [provider transport process]} p
-        owner (atom nil) stage (atom :launch)]
+        {:keys [provider transport process launch]} p
+        options (get opening-request :provider-options {})
+        owner (atom nil) stage (atom :launch) prompt-dir (atom nil)]
     (try
-      (let [options (get opening-request :provider-options {})
-            conn (case provider
-                   :claude (claude/open! (assoc options :binary (:binary process) :cwd (:cwd process)))
-                   :codex (codex/open! process))]
+      (let [conn (case provider
+                   :claude (let [options (cond-> (or (:options launch) options)
+                                           (:prompt launch)
+                                           (assoc :append-system-prompt-file
+                                                  (str (reset! prompt-dir (hermetic/prompt-dir! (:prompt launch)))
+                                                       "/" hermetic/prompt-file-name)))]
+                             (claude/open! (cond-> (assoc options :binary (:binary process) :cwd (:cwd process))
+                                             launch (assoc :env (:env launch))
+                                             @prompt-dir (assoc :context-dir @prompt-dir))))
+                   :codex (codex/open! (cond-> process
+                                         launch (assoc :env (:env launch) :codex-home (:codex-home launch)))))]
         (reset! owner conn)
         (let [owned-thread
               (when (= provider :codex)
@@ -83,8 +94,12 @@
            :opening-facts (data/validate! data/opening
                                           (cond-> {:provider provider :transport transport :connection facts}
                                             (= provider :codex) (assoc :initialization :completed
-                                                                      :thread (assoc owned-thread :status :created))))}))
+                                                                      :thread (assoc owned-thread :status :created))
+                                            (:context p) (assoc :context (:context p))))}))
       (catch Throwable t
+        ;; Once launched, the connection owns the prompt file; before that, nothing does.
+        (when-let [dir (when-not @owner @prompt-dir)]
+          (hermetic/delete-tree! (java.io.File. ^String dir)))
         {:status :failed :stage @stage
          :error (error-summary (ex-data t) transport :setup)
          :cleanup (if-let [conn @owner] (cleanup! conn cleanup-timeout-ms)

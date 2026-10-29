@@ -5,7 +5,9 @@ Contracts for the common turn API (`clajent.core`), its results and events, and 
 ## Supported API and validation
 
 Common requests accept only `:provider`, `:prompt`, `:cwd`, `:model`, `:session`,
-`:output-schema`, `:timeout-ms`, `:provider-options`, and `:metadata`. Optional
+`:output-schema`, `:timeout-ms`, `:provider-options`, `:metadata`, and `:context`
+(how much ambient context from the machine the turn sees; see
+[CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)). Optional
 keys must be omitted instead of set to nil. `:session` contains exactly
 `:provider` and `:id`, with the same provider as the request. Codex IDs must be
 36-character hyphenated UUID strings, such as
@@ -117,7 +119,7 @@ ancestry, so this validates child identity without claiming copied-history proof
 
 Common result fields include `:run-id`, `:provider`, `:status`, `:text`,
 `:session`, `:usage`, `:cost-usd`, `:duration-ms`, `:schema-validation`, `:error`,
-and `:native`. Runtime failures resolve terminal maps with partial evidence.
+and `:native`, and `:context` when the request had one. Runtime failures resolve terminal maps with partial evidence.
 Statuses are `:completed`, `:failed`, `:cancelled`, and `:timed-out`.
 
 `:completed` means the provider completed a turn. It does not prove the task

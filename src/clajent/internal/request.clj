@@ -4,12 +4,13 @@
             [clajent.internal.codex-id :as codex-id]
             [clajent.internal.codex-options :as codex-options]
             [clajent.internal.data :as data]
+            [clajent.internal.hermetic :as hermetic]
             [clojure.data.json :as json]
             [clojure.string :as str]))
 
 (def ^:private common-keys
   #{:provider :prompt :cwd :model :session :output-schema :timeout-ms
-    :provider-options :metadata})
+    :provider-options :metadata :context})
 (def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms})
 (def retain-events-max 10000)
 (def interrupt-grace-max-ms 60000)
@@ -95,6 +96,8 @@
        (when-not (and (or (map? schema) (boolean? schema)) (json-data? schema))
          (invalid! "output-schema must be a JSON object or boolean; object keys must be strings"
                    {:path [:output-schema]}))))
+   (when (contains? request :context)
+     (hermetic/validate! (:context request)))
    (when (contains? request :metadata)
      (plain-map! (:metadata request) [:metadata])
      (when-not (edn-data? (:metadata request))
@@ -138,11 +141,21 @@
    request))
 
 (defn plan
-  "Describe an invocation. Does not launch a process or create temporary files."
+  "Describe an invocation. Does not launch a process or create temporary files.
+  A :context request reads its house rules and instruction files; a hermetic
+  one adds :env (the variable names the child keeps from this process) and, for
+  Codex, :codex-home (the home to generate at launch). A hermetic Claude turn's
+  appended system prompt is a :context-prompt artifact, a file at launch."
   ([request] (plan request {}))
   ([request execution-options]
    (validate request execution-options)
-   (let [{:keys [provider model session output-schema provider-options]} request
+   (let [{:keys [provider model session output-schema]} request
+         prepared (hermetic/prepare request (System/getenv))
+         raw-options (or (:provider-options request) {})
+         context-prompt (when (and (:env prepared) (= provider :claude))
+                          (hermetic/claude-prompt raw-options prepared))
+         provider-options (hermetic/provider-options provider raw-options prepared
+                                                     hermetic/context-prompt-placeholder)
          schema? (contains? request :output-schema)
          last-placeholder "{clajent:last-message}"
          schema-placeholder "{clajent:output-schema}"
@@ -153,15 +166,15 @@
                         model (into ["--model" model])
                         session (into ["--resume" (:id session)])
                         schema? (into ["--json-schema" (json/write-str output-schema)]))
-                      (claude-options/argv (or provider-options {}) request))
+                      (claude-options/argv provider-options request))
                 :codex
                 (cond-> (into (cond-> (into ["exec"]
-                                          (codex-options/parent-argv (or provider-options {}) request))
+                                          (codex-options/parent-argv provider-options request))
                                 session (conj "resume")
                                 fork-from (conj "fork"))
                               ["--json" "--output-last-message" last-placeholder])
                   model (into ["--model" model])
-                  true (into (codex-options/argv (or provider-options {}) request))
+                  true (into (codex-options/argv provider-options request))
                   schema? (into ["--output-schema" schema-placeholder])
                   ;; Fresh --image is variadic. End option parsing explicitly so
                   ;; it cannot consume the stdin marker as another image path.
@@ -174,10 +187,16 @@
                      (conj {:id :last-message :placeholder last-placeholder})
                      (and (= provider :codex) schema?)
                      (conj {:id :output-schema :placeholder schema-placeholder
-                            :content (json/write-str output-schema)}))]
-     {:provider provider
-      :executable (or (:binary execution-options) (name provider))
-      :argv argv :cwd (:cwd request) :stdin (:prompt request) :artifacts artifacts})))
+                            :content (json/write-str output-schema)})
+                     context-prompt
+                     (conj {:id :context-prompt :placeholder hermetic/context-prompt-placeholder
+                            :file hermetic/prompt-file-name :content context-prompt}))]
+     (cond-> {:provider provider
+              :executable (or (:binary execution-options) (name provider))
+              :argv argv :cwd (:cwd request) :stdin (:prompt request) :artifacts artifacts}
+       prepared (assoc :context (:report prepared))
+       (:env prepared) (assoc :env (:env prepared))
+       (and (:env prepared) (= :codex provider)) (assoc :codex-home (:codex-home prepared))))))
 
 (defn native-request
   "Translate provider-native options into a common request.

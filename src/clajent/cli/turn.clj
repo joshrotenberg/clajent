@@ -12,11 +12,15 @@
   - write access without prompts: Claude gets acceptEdits with Bash allowed
     and background tasks disabled (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS through
     --settings env); Codex gets the workspace-write sandbox with never approval;
-  - no user provider setup unless user-settings is true (Claude
-    --setting-sources project,local, Codex --ignore-user-config; see
-    clajent.cli.config/settings-options);
-  - an AGENTS.md that no CLAUDE.md imports appended for Claude
-    (clajent.cli.config/instruction-files);
+  - a hermetic :context unless ambient is true or the user's cj.edn sets
+    :context :mode :ambient (clajent.cli.config/turn-context): no ambient
+    instructions, memory, settings or environment, with the configured house
+    rules and the project's instruction files given explicitly; user-settings
+    keeps the user's provider settings;
+  - for an ambient turn, no user provider setup unless user-settings is true
+    (Claude --setting-sources project,local, Codex --ignore-user-config; see
+    clajent.cli.config/settings-options), and an AGENTS.md that no CLAUDE.md
+    imports appended for Claude (clajent.cli.config/instruction-files);
   - the project's :stop check as a Stop hook unless no-gate (Claude only);
   - a shared budget (see budget) capping Claude turns.
 
@@ -40,10 +44,11 @@
 
 (defn turn-options
   "Provider options for the turn: the tier's (model tuning only, so never
-  :settings), then the recipe's, then config/settings-options. Claude also gets
-  claude-env through --settings."
-  [provider tier-options user-settings?]
-  (cond-> (merge tier-options (provider-options provider) (config/settings-options provider user-settings?))
+  :settings), then the recipe's, then isolation-options (the :provider-options
+  of clajent.cli.config/isolation). Claude also gets claude-env through
+  --settings."
+  [provider tier-options isolation-options]
+  (cond-> (merge tier-options (provider-options provider) isolation-options)
     (= :claude provider) (assoc :settings {"env" claude-env})))
 
 (defn budget
@@ -142,17 +147,18 @@
 (defn- turn!
   "Run one provider turn in cwd with a resolved tier fragment. request holds
   :prompt and optionally :output-schema."
-  [cwd request fragment {:keys [no-gate user-settings budget]}]
+  [cwd request fragment {:keys [no-gate user-settings ambient budget]}]
   (let [provider (:provider fragment)
-        instructions (config/instruction-files provider cwd)
-        options (merge (turn-options provider (:provider-options fragment) user-settings)
-                       (config/instruction-options instructions)
+        context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
+        {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
+        options (merge (turn-options provider (:provider-options fragment) isolation-options)
                        (budget-options provider budget))
         handlers (gate-handlers cwd no-gate)
         [result turn-hooks] (hooks/run! (merge fragment
                                                (select-keys request [:prompt :output-schema])
                                                {:cwd cwd
                                                 :timeout-ms 3600000
+                                                :context context
                                                 :provider-options options})
                                         handlers
                                         {}
@@ -172,12 +178,13 @@
   structured output. base is the commit to diff against; fragment is the
   resolved tier; fallback is nil or {:tier :fragment}, run once when the turn
   fails with :capacity and left the checkout as it found it; user-settings is
-  already resolved against config. budget is nil or (budget limit), shared by
+  already resolved against config; ambient is --ambient (see
+  clajent.cli.config/turn-context). budget is nil or (budget limit), shared by
   every turn of the run: a Claude turn is capped at what is left of it, and
   when nothing is left the fallback turn is not started and the result fails
   with error kind :budget."
-  [cwd request {:keys [base fragment tier fallback no-gate user-settings budget]}]
-  (let [opts {:no-gate no-gate :user-settings user-settings :budget budget}
+  [cwd request {:keys [base fragment tier fallback no-gate user-settings ambient budget]}]
+  (let [opts {:no-gate no-gate :user-settings user-settings :ambient ambient :budget budget}
         before (tree-state cwd)
         first-try (assoc (turn! cwd request fragment opts) :tier tier)
         retry? (and (:tier fallback)
@@ -200,6 +207,7 @@
              :user-settings user-settings
              :instructions instructions
              :usage (:usage result) :cost-usd (when (seq costs) (reduce + costs))}
+      (:context result) (assoc :context (:context result))
       (:setting-sources options) (assoc :settings-sources (:setting-sources options))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (contains? result :data) (assoc :data (:data result))

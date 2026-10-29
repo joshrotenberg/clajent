@@ -16,17 +16,21 @@
      in the foreground. Codex gets the workspace-write sandbox with never
      approval.
 
-     The turn runs without the user's personal provider setup: Claude gets
-     --setting-sources project,local, so ~/.claude/settings.json and the hooks,
-     plugins and MCP servers it enables do not load; Codex gets
-     --ignore-user-config, so $CODEX_HOME/config.toml, hooks.json and AGENTS.md
-     do not load. --user-settings, or :recipes work-issue {:user-settings true}
-     in the user's ~/.config/cj/cj.edn (not a project's), loads them.
+     The turn is hermetic (see cj skills cj): it gets no ambient context from
+     the machine, only the house rules in the user's ~/.config/cj/cj.edn
+     :context and the checkout's AGENTS.md, CLAUDE.md and .claude/CLAUDE.md,
+     passed explicitly. No user or project settings, CLAUDE.md discovery,
+     auto-memory, user skills or Codex config load, and the provider starts
+     from an environment allowlist. --user-settings, or :recipes work-issue
+     {:user-settings true} in the user's cj.edn (not a project's), loads the
+     user's provider settings within that.
 
-     Claude reads a repository's CLAUDE.md, not its AGENTS.md. When the
-     checkout has an AGENTS.md that its CLAUDE.md does not import with
-     @AGENTS.md, the Claude turn gets it through --append-system-prompt-file.
-     Codex reads AGENTS.md itself.
+     --ambient, or :context {:mode :ambient} in the user's cj.edn, runs the
+     turn as before :context: Claude gets --setting-sources project,local and
+     Codex --ignore-user-config, so the user's settings and Codex config do not
+     load (--user-settings loads them), and a checkout AGENTS.md that its
+     CLAUDE.md does not import goes to Claude through
+     --append-system-prompt-file.
 
      When the project defines a check recipe (.cj/recipes/check.clj), the
      prompt tells the turn to run cj run check; otherwise it tells the turn to
@@ -66,8 +70,10 @@
       :hooks :attached               ; :off, or :unsupported for Codex
       :gate {:ran 2 :blocked 1 :last {}}  ; or :off / :unsupported
       :user-settings false
-      :instructions [\"/repo/AGENTS.md\"]  ; files appended to the Claude prompt
-      :settings-sources [\"project\" \"local\"]  ; Claude only
+      :instructions [\"/repo/AGENTS.md\"]  ; instruction files the turn was given
+      :context {:mode :hermetic :house-rules [{:path :bytes}]
+                :instructions [{:path :bytes}] :keep #{} :env [...]}
+      :settings-sources [\"project\" \"local\"]  ; Claude, --ambient only
       :hook-events [...]             ; hooks Claude reported firing
       :usage {...} :cost-usd 0.85    ; usage of the last turn, cost of all turns
       :budget {:limit 2M :spent 0.85M}}  ; only with a budget; BigDecimal
@@ -84,12 +90,14 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
+             {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the run's turns"}]
    :cj/tier :default
    :cj/examples ["cj run work-issue 17"
                  "cj run work-issue 17 --provider codex --branch fix-17"
                  "cj run work-issue 17 --no-gate"
                  "cj run work-issue 17 --user-settings"
+                 "cj run work-issue 17 --ambient"
                  "cj run work-issue 17 --budget-usd 2"]}
   (:require [clajent.cli.config :as config]
             [clajent.cli.turn :as turn]
@@ -184,7 +192,7 @@
           :comments (select-keys (comments-section (get view "comments")) [:count :truncated?])}
          (dissoc (turn/run-turn! cwd {:prompt (prompt view (turn/check-recipe? cwd))} opts) :data)))
 
-(defn -main [{:keys [issue repo provider branch model tier no-gate user-settings budget-usd]}]
+(defn -main [{:keys [issue repo provider branch model tier no-gate user-settings ambient budget-usd]}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         fallback (config/fallback tier {:provider provider :model model})
@@ -200,6 +208,7 @@
                                             :fallback fallback
                                             :no-gate no-gate
                                             :user-settings (config/user-settings? "work-issue" user-settings)
+                                            :ambient ambient
                                             :budget budget})
                      (:warning fallback) (assoc :warnings [(:warning fallback)]))]
         (turn/with-budget result budget (map :provider (:attempts result)))))))

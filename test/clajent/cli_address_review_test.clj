@@ -3,6 +3,7 @@
             [clajent.cli.config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
+            [clajent.cli.turn]
             [clajent.core]
             [clajent.gh]
             [clajent.git]
@@ -180,3 +181,129 @@
           (let [result (run {:budget-usd 1.0})]
             (is (= {:limit 1M :spent 0M} (:budget result)))
             (is (some #(clojure.string/includes? % "Codex reports no cost") (:warnings result)))))))))
+
+(deftest address-review-waits-only-for-a-freshly-confirmed-push
+  (load-file (str (skills/source-root) "/recipes/address-review.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply clajent.git/git repo %&)
+            remote (str (io/file dir "remote.git"))
+            review (str (write! dir "review.edn" (pr-str saved-review)))
+            main (ns-resolve 'cj.recipes.address-review '-main)
+            sleep-var (ns-resolve 'cj.recipes.address-review 'sleep!)
+            events (atom [])
+            fetches (atom [])
+            fetch-url (atom "git@github.com:o/r.git")
+            real-git clajent.git/git
+            views (atom [])
+            run (fn [responses]
+                  (reset! events [])
+                  (reset! fetches [])
+                  (reset! views responses)
+                  (with-redefs-fn
+                    {#'clajent.git/git
+                     (fn [cwd & args]
+                       (if (= ["remote" "get-url" "upstream"] (vec args))
+                         @fetch-url
+                         (do (when (= "fetch" (first args))
+                               (swap! fetches conj args))
+                             (apply real-git cwd args))))
+                     sleep-var #(swap! events conj [:sleep %])
+                     #'skills/config-dir (constantly (io/file dir "no-user"))
+                     #'clajent.cli.turn/check-provider! (constantly nil)
+                     #'clajent.cli.config/fallback (constantly nil)
+                     #'clajent.gh/pr-view
+                     (fn [pr opts]
+                       (swap! events conj [:view pr opts])
+                       (let [view (first @views)]
+                         (swap! views #(if (next %) (next %) %))
+                         view))
+                     #'clajent.gh/run
+                     (fn [args opts]
+                       (swap! events conj [:diff args opts])
+                       {:out "diff --git a/a.txt b/a.txt\n"})
+                     #'clajent.cli.turn/run-turn!
+                     (fn [_ request _]
+                       (swap! events conj [:turn (:prompt request)])
+                       {:status :completed :data {"addressed" []}})}
+                    #(in-dir repo (fn [] (main {:pr 42 :review review :findings "high"
+                                               :provider :codex :repo "o/r" :no-gate true})))))]
+        (g "switch" "-q" "-c" "issue-1-fix")
+        (g "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+           "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null"
+           "commit" "--allow-empty" "-m" "second")
+        (let [sha (clajent.git/resolve-commit repo "HEAD")
+              view {"title" "Old title" "headRefName" "issue-1-fix" "headRefOid" "old"
+                    "url" "https://github.com/o/r/pull/42"
+                    "headRepository" {"nameWithOwner" "o/r"}}
+              current (assoc view "headRefOid" sha "title" "Fresh title")]
+          (testing "missing upstream rejects immediately"
+            (is (= :stale-branch (:kind (error-data #(run [view])))))
+            (is (= [:view] (mapv first @events))))
+          (g "init" "--bare" remote)
+          (g "remote" "add" "upstream" remote)
+          (g "push" "-u" "upstream" "HEAD")
+          (testing "a matching PR needs no fetch, even with an unavailable remote"
+            (g "remote" "set-url" "upstream" (str remote "-missing"))
+            (is (= :completed (:status (run [current]))))
+            (is (= [:view :diff :turn] (mapv first @events)))
+            (testing "fetch failure propagates without polling"
+              (is (some? (error-data #(run [view]))))
+              (is (= [:view] (mapv first @events))))
+            (testing "wrong branch does not fetch"
+              (is (= :wrong-branch (:kind (error-data #(run [(assoc view "headRefName" "other")])))))
+              (is (= [:view] (mapv first @events))))
+            (g "remote" "set-url" "upstream" remote))
+          (testing "unrelated --repo, unknown identity and a different host reject before fetching"
+            (doseq [unrelated [(assoc view "headRepository" {"nameWithOwner" "other/repo"})
+                               (dissoc view "headRepository")
+                               (assoc view "url" "https://elsewhere.example/o/r/pull/42")]]
+              (is (= :stale-branch (:kind (error-data #(run [unrelated current])))))
+              (is (= [:view] (mapv first @events)))
+              (is (empty? @fetches))))
+          (testing "local paths and unrecognized SSH hosts are not repository proof"
+            (doseq [url [remote "git@github-alias:o/r.git"]]
+              (reset! fetch-url url)
+              (is (= :stale-branch (:kind (error-data #(run [view current])))))
+              (is (empty? @fetches))
+              (is (= [:view] (mapv first @events))))
+            (reset! fetch-url "git@github.com:o/r.git"))
+          (testing "a fork with a different push remote cannot use the base upstream as proof"
+            (g "remote" "add" "fork" remote)
+            (g "config" "branch.issue-1-fix.pushRemote" "fork")
+            (let [fork-view (assoc view "headRepository" {"nameWithOwner" "fork/r"})
+                  fork-current (assoc fork-view "headRefOid" sha)]
+              (g "remote" "set-url" "upstream" (str remote "-missing"))
+              (is (= :stale-branch (:kind (error-data #(run [fork-view fork-current])))))
+              (is (empty? @fetches))
+              (is (= [:view] (mapv first @events)))
+              (g "remote" "set-url" "upstream" remote)
+              (reset! fetch-url "ssh://git@github.com/fork/r.git")
+              (is (= :completed (:status (run [fork-view fork-current]))))
+              (is (= 1 (count @fetches)))
+              (reset! fetch-url "https://github.com/o/r.git")))
+          (testing "the second PR read catches up and supplies the prompt"
+            ;; The cached ref differs, but a fresh fetch repairs it.
+            (g "update-ref" "refs/remotes/upstream/issue-1-fix" (clajent.git/resolve-commit repo "HEAD~1"))
+            (is (= :completed (:status (run [view current]))))
+            (is (= [:view :sleep :view :diff :turn] (mapv first @events)))
+            (is (= [:sleep 1000] (second @events)))
+            (is (= (first @events) (nth @events 2)) "PR number and every gh option survive retry")
+            (is (= {:cwd repo :repo "o/r" :fields (conj clajent.gh/pr-view-fields "headRefOid" "headRepository")}
+                   (nth (first @events) 2)))
+            (is (str/includes? (second (last @events)) "Title: Fresh title")))
+          (testing "exhaustion reports the latest SHA without a diff or turn"
+            (is (= {:kind :stale-branch :branch "issue-1-fix" :sha sha :head-sha "latest"}
+                   (error-data #(run [view (assoc view "headRefOid" "latest")]))))
+            (is (= (vec (concat [:view] (mapcat identity (repeat 10 [:sleep :view]))))
+                   (mapv first @events))))
+          (testing "refreshed views must still name the checked-out branch"
+            (is (= :wrong-branch (:kind (error-data #(run [view (assoc current "headRefName" "other")])))))
+            (is (= [:view :sleep :view] (mapv first @events))))
+          (testing "a stale cached match cannot hide a different remote commit"
+            (clajent.git/git remote "update-ref" "refs/heads/issue-1-fix"
+                             (clajent.git/resolve-commit repo "HEAD~1"))
+            (is (= sha (clajent.git/resolve-commit repo "refs/remotes/upstream/issue-1-fix")))
+            (is (= :stale-branch (:kind (error-data #(run [view current])))))
+            (is (= [:view] (mapv first @events)))))))))
