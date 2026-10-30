@@ -24,21 +24,23 @@
   - the project's :stop check as a Stop hook unless no-gate (Claude only);
   - a shared budget (see budget) capping Claude turns;
   - status :interrupted, not :completed or :failed, when the turn stops at a
-    provider usage limit (error kind :usage-limit), with a warning that the
-    checkout holds partial, unchecked edits. A batch run shares a limit (see
-    usage-limit): the first such turn stops the run, or with --wait-for-reset
-    the turn runs again on its tier once the limit resets.
+    provider usage limit (error kind :usage-limit), with a warning that says
+    whether the checkout holds partial, unchecked edits. A batch run shares a
+    limit (see usage-limit): the first such turn stops the run, or with
+    --wait-for-reset the turn runs again on its tier once the limit resets.
 
   checks-instruction and check-recipe? word the prompt's sentence about the
   project's checks. check-provider! and check-clean! are the usual preflight
-  checks, and with-budget adds :budget to a result. A batch recipe checks
-  stop-error before each item's turn, reports an item it kept from starting
-  with not-started, and ends with stop-report and finish!."
+  checks, and with-budget adds :budget to a result. A batch recipe runs each
+  item's turn with item!, checks stop-error before it starts, reports an item
+  it kept from starting with not-started, and ends with stop-report and
+  finish!."
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.git :as git]
+            [clajent.task :as task]
             [clojure.string :as str]))
 
 (def provider-options
@@ -118,11 +120,15 @@
   (= :usage-limit (get-in result [:error :kind])))
 
 (defn interrupted-warning
-  "The warning for a turn that stopped at the usage limit error."
-  [error]
+  "The warning for a turn that stopped at the usage limit error; changed? is
+  whether it changed HEAD or git status of the checkout."
+  [error changed?]
   (str "The turn stopped at a provider usage limit"
        (when-let [t (:resets-at error)] (str " that resets at " t))
-       " before it finished; the checkout holds its partial, unchecked edits."))
+       " before it finished; "
+       (if changed?
+         "the checkout holds its partial, unchecked edits."
+         "it left the checkout as it found it.")))
 
 (def max-reset-wait-ms
   "The longest a run waits for a usage limit to reset (--wait-for-reset): six
@@ -142,10 +148,16 @@
 (defn- reset-instant [error]
   (some-> (:resets-at error) java.time.Instant/parse))
 
+(def reset-margin-ms
+  "How long after a usage limit's :resets-at a waiting run starts its next
+  turn: 30 seconds, for the reset time's whole seconds and clock skew."
+  30000)
+
 (defn- reset-ms
-  "Milliseconds from now until error's :resets-at, or nil without one."
+  "Milliseconds from now until error's :resets-at plus reset-margin-ms, or nil
+  without one."
   [error]
-  (some-> (reset-instant error) .toEpochMilli (- (now-ms))))
+  (some-> (reset-instant error) .toEpochMilli (+ reset-margin-ms) (- (now-ms))))
 
 (defn stop-error
   "The :usage-limit error that keeps a turn of the run from starting, or nil
@@ -160,12 +172,19 @@
             (and ms (pos? ms)) (do (sleep! ms) (recur))
             :else nil))))
 
+(defn- stop!
+  "Mark the run stopped at the usage limit error, so stop-error keeps further
+  turns from starting."
+  [limit error]
+  (when limit (swap! (:state limit) assoc :error error :stopped? true)))
+
 (defn pause!
   "After a turn of the run ended with the usage limit error: true, once the
-  limit has reset, when the run waits for resets and the error's :resets-at
-  is in the future and at most max-reset-wait-ms away, so the turn can run
-  again. Otherwise mark the run stopped, so stop-error keeps further turns
-  from starting, and return false. Always false without limit."
+  limit has reset (see stop-error), when the run waits for resets and the
+  error's :resets-at plus reset-margin-ms is in the future and at most
+  max-reset-wait-ms away, so the turn can run again. A later :resets-at from
+  another turn of the run extends the wait. Otherwise mark the run stopped
+  and return false. Always false without limit."
   [limit error]
   (boolean
    (when limit
@@ -174,8 +193,20 @@
          (do (swap! (:state limit) update :error
                     #(if (and (reset-instant %) (pos? (compare (reset-instant %) (reset-instant error)))) % error))
              (nil? (stop-error limit)))
-         (do (swap! (:state limit) assoc :error error :stopped? true)
+         (do (stop! limit error)
              false))))))
+
+(defn run-again?
+  "After a turn of the run ended with result: true when it stopped at a
+  provider usage limit that pause! waited out, so it can run again. One that
+  stopped at a usage limit with budget spent (exhausted?) marks the run
+  stopped without waiting. False for any other result."
+  [limit budget result]
+  (boolean
+   (when (usage-limited? result)
+     (if (exhausted? budget)
+       (do (stop! limit (:error result)) false)
+       (pause! limit (:error result))))))
 
 (defn not-started
   "A batch item's result fields when stop-error kept its turn from starting."
@@ -205,15 +236,63 @@
                                    " finished and continues with cj resume ID"))))))
 
 (defn finish!
-  "result, unless a usage limit stopped the batch run (result has :stopped) in
-  a durable cj run: then throw it as an error with :kind :usage-limit, so the
-  run stays unfinished and cj resume continues it."
+  "result, with :status :interrupted when a usage limit stopped the batch run
+  (result has :stopped), so cj exits nonzero. In a durable cj run, a stopped
+  result is thrown instead as an error with :kind :usage-limit, so the run
+  stays unfinished and cj resume continues it."
   [recipe result]
-  (if (and (:stopped result) (runs/id))
-    (throw (ex-info (str recipe " stopped at a provider usage limit; " (get-in result [:stopped :continue])
-                         " continues it")
-                    (assoc result :kind :usage-limit)))
-    result))
+  (let [result (cond-> result (:stopped result) (assoc :status :interrupted))]
+    (if (and (:stopped result) (runs/id))
+      (throw (ex-info (str recipe " stopped at a provider usage limit; " (get-in result [:stopped :continue])
+                           " continues it")
+                      (assoc result :kind :usage-limit)))
+      result)))
+
+(defn skip
+  "The error a batch item's turn body (see item!) throws for a turn it did not
+  start, such as one stop-error or a spent budget keeps from starting; result
+  is reported and not stored."
+  [result]
+  (ex-info "Turn not started" {::skipped result}))
+
+(defn- with-earlier
+  "result after the interrupted results earlier of the same item: their
+  :attempts first, and their :cost-usd added."
+  [result earlier]
+  (let [attempts (concat (mapcat :attempts earlier) (:attempts result))
+        costs (keep :cost-usd (conj (vec earlier) result))]
+    (cond-> result
+      (seq attempts) (assoc :attempts (vec attempts))
+      (seq costs) (assoc :cost-usd (reduce + costs)))))
+
+(defn item!
+  "One batch item's turn: (f) run as the task key under ctx (task/run!, a
+  step of a durable cj run when ctx is one, with input), returning its result.
+  A result an earlier attempt of the durable run stored spends its :cost-usd
+  on budget again. An :interrupted result is stored like any other, so what
+  it spent is counted on resume: when an earlier attempt stored one, f runs
+  again as the task (conj key 1), then (conj key 2) and so on, and the result
+  adds the earlier turns' :attempts and :cost-usd. f returns a result, or
+  throws (skip result) for a turn it did not start; after an earlier
+  interrupted result, that result is reported instead."
+  [ctx key input budget f]
+  (let [run (fn [k]
+              (let [ran? (volatile! false)]
+                (try
+                  (let [result (task/run! ctx {:key k :input input} (fn [_] (vreset! ran? true) (f)))]
+                    (when-not @ran? (spend! budget result))
+                    {:result result :stored? (not @ran?)})
+                  (catch clojure.lang.ExceptionInfo e
+                    (if-let [result (::skipped (ex-data e))]
+                      {:result result :skipped? true}
+                      (throw e))))))]
+    (loop [n 0 earlier []]
+      (let [{:keys [result stored? skipped?]} (run (cond-> key (pos? n) (conj n)))]
+        (cond
+          (and stored? (= :interrupted (:status result))) (recur (inc n) (conj earlier result))
+          (empty? earlier) result
+          skipped? (with-earlier (peek earlier) (pop earlier))
+          :else (with-earlier result earlier))))))
 
 (defn- project-config [cwd]
   (config/read-file (java.io.File. (str cwd "/.cj") config/file-name)))
@@ -294,9 +373,10 @@
   every turn of the run: a Claude turn is capped at what is left of it, and
   when nothing is left the fallback turn is not started and the result fails
   with error kind :budget. A turn that stops at a usage limit makes the result
-  :status :interrupted with a warning; limit is nil or (usage-limit wait?),
-  shared by the turns of a batch run, and when pause! says the limit has reset
-  the turn runs again on its tier, in the checkout as it was left."
+  :status :interrupted with a warning that says whether it changed the
+  checkout; limit is nil or (usage-limit wait?), shared by the turns of a
+  batch run, and when run-again? says the limit has reset the turn runs again
+  on its tier, in the checkout as it was left."
   [cwd request {:keys [base fragment tier fallback no-gate user-settings ambient budget limit]}]
   (let [opts {:no-gate no-gate :user-settings user-settings :ambient ambient :budget budget}
         attempt! (fn [tier fragment] (assoc (turn! cwd request fragment opts) :tier tier :fragment fragment))
@@ -310,14 +390,16 @@
                    (and retry? (not stopped?)) (conj (attempt! (:tier fallback) (:fragment fallback))))
         attempts (loop [attempts attempts]
                    (let [{:keys [result] :as last-try} (peek attempts)]
-                     (if (and (usage-limited? result) (not (exhausted? budget)) (pause! limit (:error result)))
+                     (if (run-again? limit budget result)
                        (recur (conj attempts (attempt! (:tier last-try) (:fragment last-try))))
                        attempts)))
         {:keys [provider result turn-hooks options instructions] final-tier :tier} (peek attempts)
         result (cond-> result stopped? (assoc :status :failed :error (budget-error budget)))
         status (if (usage-limited? result) :interrupted (:status result))
+        changed? (and (= :interrupted status) (not= before (tree-state cwd)))
         costs (keep (comp :cost-usd :result) attempts)]
-    (when (= :completed status)
+    ;; New files then show in :diff-stat, an interrupted turn's partial ones too.
+    (when (#{:completed :interrupted} status)
       (git/git cwd "add" "--intent-to-add" "."))
     (cond-> {:status status :provider provider :tier final-tier :summary (:text result)
              :attempts (mapv attempt-report attempts)
@@ -332,4 +414,4 @@
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (contains? result :data) (assoc :data (:data result))
       (:error result) (assoc :error (:error result))
-      (= :interrupted status) (assoc :warnings [(interrupted-warning (:error result))]))))
+      (= :interrupted status) (assoc :warnings [(interrupted-warning (:error result) changed?)]))))

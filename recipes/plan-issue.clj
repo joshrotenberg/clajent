@@ -197,16 +197,15 @@
 
 (defn read-only-turns!
   "read-only-turn!, run again each time it stops at a provider usage limit
-  that clajent.cli.turn/pause! says has reset (opts :limit, nil or shared by a
-  batch run's turns), while the budget lasts. Returns
+  that clajent.cli.turn/run-again? says has reset (opts :limit, nil or shared
+  by a batch run's turns), while the budget lasts. Returns
   {:turn the last read-only-turn! :status :cost-usd}: :status is
   :interrupted when the last turn stopped at a usage limit, and :cost-usd
   sums every turn's."
   [cwd prompt output-schema {:keys [budget limit] :as opts}]
   (let [turns (loop [turns [(read-only-turn! cwd prompt output-schema opts)]]
                 (let [result (:result (peek turns))]
-                  (if (and (turn/usage-limited? result) (not (turn/exhausted? budget))
-                           (turn/pause! limit (:error result)))
+                  (if (turn/run-again? limit budget result)
                     (recur (conj turns (read-only-turn! cwd prompt output-schema opts)))
                     turns)))
         result (:result (peek turns))

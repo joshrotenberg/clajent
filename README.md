@@ -255,13 +255,18 @@ or names its own tier. Longer cycles are fine, since a recipe takes one hop.
 
 A turn that stops at a provider usage limit (error kind `:usage-limit`, see
 [API.md](docs/API.md)) is not retried on the fallback. Its result has
-`:status :interrupted`, not `:completed` or `:failed`, and a warning that the
-worktree holds partial, unchecked edits; `address-review` reports its findings
-as `:not-attempted`. `work-issues` and `plan-issues` then start no further turn
-and add `:stopped`: what finished, what was interrupted or not started, the
-limit's `:resets-at` when the provider gave one, and `:continue`, `cj resume ID`
-in a durable run. With `--wait-for-reset` they wait for the reset instead, when
-it is at most 6 hours away, and then continue.
+`:status :interrupted`, not `:completed` or `:failed`, and cj exits 1. A
+warning says whether the worktree holds partial, unchecked edits; commit or
+discard them before running the recipe again, since a dirty worktree is
+refused. `address-review` reports its findings as `:not-attempted`.
+`work-issues` and `plan-issues` then start no further turn, and their result
+has `:status :interrupted` and `:stopped`: what finished, what was interrupted
+or not started, the limit's `:resets-at` when the provider gave one, and
+`:continue`, `cj resume ID` in a durable run, which reruns the interrupted
+turns and counts what they spent against `--budget-usd`. With
+`--wait-for-reset` they wait until 30 seconds after the reset instead, when
+that is at most 6 hours away, and then continue. Codex gives its reset time
+only as text, so a Codex limit always stops the run.
 
 The plugin carries one skill that points agents at `cj skills` and `cj run`, so
 new entries appear without reinstalling it. Re-run `cj init` after updating clajent.

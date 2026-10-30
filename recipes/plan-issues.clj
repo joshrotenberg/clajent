@@ -43,13 +43,15 @@
   A turn that stops at a provider usage limit (error kind :usage-limit; see
   cj doc work-issue) has :status :interrupted, and the run starts no further
   turn: those plans, and the semantic turn, have :status :not-started. Turns
-  already running finish. The result adds :stopped, as work-issues does
-  (see cj doc work-issues), with :semantic standing for the semantic turn.
-  With --durable (cj run plan-issues --durable ...), each plan is a step of
-  the durable run, the run stops with an error holding the result, and cj
-  resume ID plans only what did not finish; without it, :stopped has a :hint
-  instead of :continue. --wait-for-reset waits for the limit to reset, as in
-  work-issues, and then runs the interrupted turn again and starts the rest.
+  already running finish. The result adds :status :interrupted, so cj exits
+  1, and :stopped, as work-issues does (see cj doc work-issues), with
+  :semantic standing for the semantic turn. With --durable (cj run
+  plan-issues --durable ...), each plan is a step of the durable run, the run
+  stops with an error holding the result, and cj resume ID plans only what
+  did not finish, counting what interrupted plans spent against the budget;
+  without it, :stopped has a :hint instead of :continue. --wait-for-reset
+  waits for the limit to reset, as in work-issues, and then runs the
+  interrupted turn again and starts the rest.
 
   Returns:
 
@@ -324,32 +326,21 @@
 
 (defn- plan-one [cwd opts ctx [issue view]]
   (let [where {:issue issue :title (get view "title")}
-        budget (:budget opts)
-        ran? (volatile! false)]
+        budget (:budget opts)]
     (try
       ;; The checks are inside the task, so a durable run that stored this
-      ;; issue's plan returns it without them. A result thrown as
-      ;; ::not-stored is reported but not stored, so a resume plans it again.
-      (let [result (task/run! ctx {:key [:plan issue] :input {:issue issue}}
-                              (fn [_]
-                                (vreset! ran? true)
-                                (when (turn/exhausted? budget)
-                                  (throw (ex-info "Budget spent" {:kind ::not-stored :result (assoc where :status :failed :error (turn/budget-error budget))})))
-                                (when-let [error (turn/stop-error (:limit opts))]
-                                  (throw (ex-info "Usage limit" {:kind ::not-stored :result (merge where (turn/not-started error))})))
-                                (let [result (dissoc (plan-issue/plan! cwd view (assoc opts :issue issue)) :budget)]
-                                  (when (= :interrupted (:status result))
-                                    (throw (ex-info "Usage limit" {:kind ::not-stored :result result})))
-                                  result)))]
-        ;; A plan stored by an earlier attempt of a durable run spends its cost again.
-        (when-not @ran? (turn/spend! budget result))
-        result)
+      ;; issue's plan returns it without them (see clajent.cli.turn/item!).
+      (turn/item! ctx [:plan issue] {:issue issue} budget
+                  (fn []
+                    (when-let [error (turn/stop-error (:limit opts))]
+                      (throw (turn/skip (merge where (turn/not-started error)))))
+                    (when (turn/exhausted? budget)
+                      (throw (turn/skip (assoc where :status :failed :error (turn/budget-error budget)))))
+                    (dissoc (plan-issue/plan! cwd view (assoc opts :issue issue)) :budget)))
       (catch Throwable e
-        (if (= ::not-stored (:kind (ex-data e)))
-          (:result (ex-data e))
-          (assoc where :status :failed
-                 :error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
-                          (ex-data e) (assoc :data (ex-data e)))))))))
+        (assoc where :status :failed
+               :error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
+                        (ex-data e) (assoc :data (ex-data e))))))))
 
 (defn plan-all!
   "plan-issue results for [issue view] pairs, concurrency at a time, in order.
@@ -367,19 +358,18 @@
 (defn semantic!
   "Run the semantic turn; returns {:report :edges}. Fewer than two plans skip it."
   [cwd issues plans edges opts]
-  (cond
-    (< (count (filter #(map? (:plan (get plans %))) issues)) 2)
+  ;; A run stopped at a usage limit starts no turn, budget or not.
+  (if (< (count (filter #(map? (:plan (get plans %))) issues)) 2)
     {:report {:status :skipped} :edges []}
-    (turn/exhausted? (:budget opts))
-    {:report {:status :failed :error (turn/budget-error (:budget opts))} :edges []}
-    :else
     (if-let [error (turn/stop-error (:limit opts))]
       {:report (turn/not-started error) :edges []}
-      (let [{:keys [status cost-usd] {:keys [provider result]} :turn}
-            (plan-issue/read-only-turns! cwd (semantic-prompt issues plans edges) semantic-schema opts)]
-        {:report (cond-> {:status status :provider provider :cost-usd cost-usd}
-                   (:error result) (assoc :error (:error result)))
-         :edges (if (= :completed status) (semantic-edges issues edges (:data result)) [])}))))
+      (if (turn/exhausted? (:budget opts))
+        {:report {:status :failed :error (turn/budget-error (:budget opts))} :edges []}
+        (let [{:keys [status cost-usd] {:keys [provider result]} :turn}
+              (plan-issue/read-only-turns! cwd (semantic-prompt issues plans edges) semantic-schema opts)]
+          {:report (cond-> {:status status :provider provider :cost-usd cost-usd}
+                     (:error result) (assoc :error (:error result)))
+           :edges (if (= :completed status) (semantic-edges issues edges (:data result)) [])})))))
 
 (def max-concurrency "task/map!'s limit." 256)
 

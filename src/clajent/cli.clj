@@ -85,11 +85,12 @@ Agents: start with `cj skills cj`.")
   (shutdown-agents)
   (when (pos? status) (System/exit status)))
 
-(def ^:private failed-statuses #{:failed :cancelled :timed-out})
+(def ^:private failed-statuses #{:failed :cancelled :timed-out :interrupted})
 
 (defn result-status
   "Exit status for a recipe result: 1 when a map result has :status in
-  #{:failed :cancelled :timed-out} or :ok? false, 0 otherwise."
+  #{:failed :cancelled :timed-out :interrupted} (:interrupted: a turn stopped
+  at a provider usage limit) or :ok? false, 0 otherwise."
   [result]
   (if (and (map? result)
            (or (failed-statuses (:status result)) (false? (:ok? result))))

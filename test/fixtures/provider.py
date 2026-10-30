@@ -135,14 +135,22 @@ if claude:
     if mode == "capacity":
         terminal.update(is_error=True, api_error_status=529, result="API Error: 529 overloaded")
     if mode == "usage-limit":
-        # A rejected rate_limit_event, then the assistant's rate_limit error and a failed result.
-        info = {"status": "rejected", "rateLimitType": "five_hour"}
+        # Modeled on Claude Code 2.1.314 at a usage limit (its stream-json
+        # schema and a recorded session): a <synthetic> assistant message with
+        # the typed api_error and its rate_limit_info, then a failed result
+        # with api_error, and exit 1.
+        info = {"status": "rejected", "rateLimitType": config.get("limit_type", "five_hour"),
+                "overageStatus": "rejected", "overageDisabledReason": "org_level_disabled",
+                "isUsingOverage": False}
         if "resets_at" in config:
             info["resetsAt"] = config["resets_at"]
-        emit({"type": "rate_limit_event", "rate_limit_info": info, "session_id": sid})
-        emit({"type": "assistant", "error": "rate_limit", "session_id": sid,
-              "message": {"content": [{"type": "text", "text": "You've hit your limit"}]}})
-        terminal.update(is_error=True, result="You've hit your limit")
+        text = "You've hit your session limit · resets 1pm (America/Los_Angeles)"
+        emit({"type": "assistant", "parent_tool_use_id": None, "session_id": sid,
+              "message": {"model": "<synthetic>", "role": "assistant",
+                          "content": [{"type": "text", "text": text}]},
+              "error": "rate_limit", "is_api_error_message": True, "api_error_status": 429,
+              "api_error": "usage_limit_reached", "api_error_params": {"rate_limit_info": info}})
+        terminal.update(is_error=True, api_error_status=429, api_error="usage_limit_reached", result=text)
     if mode == "continued":
         # A background task notification continues the invocation after a
         # first result. Usage is per segment; total_cost_usd is cumulative.
@@ -166,12 +174,28 @@ else:
             {"type": "error", "status": 503, "error": {"type": "server_error", "message": "overloaded"}})}})
         sys.exit(1)
     if mode == "usage-limit":
-        # The API error document in an error event, then a turn.failed with only prose.
-        error = {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "plus"}
-        if "resets_at" in config:
-            error["resets_at"] = config["resets_at"]
-        emit({"type": "error", "message": json.dumps({"type": "error", "status": 429, "error": error})})
-        emit({"type": "turn.failed", "error": {"message": "You've hit your usage limit."}})
+        # Modeled on Codex at a usage limit (recorded session rollouts): the
+        # exec stream carries only the message, and the session rollout's
+        # task_complete event has the typed codex_error_info. The rollout is written only under the codex_home
+        # the fixture names, never under CODEX_HOME, which links a real home.
+        message = ("You’ve hit your usage limit. Visit https://chatgpt.com/codex/settings/usage "
+                   "to purchase more credits or try again at Oct 3rd, 2026 11:04 AM.")
+        if "codex_home" in config:
+            now = time.time()
+            day = pathlib.Path(config["codex_home"], "sessions", time.strftime("%Y/%m/%d", time.localtime(now)))
+            day.mkdir(parents=True, exist_ok=True)
+            records = [{"type": "session_meta",
+                        "payload": {"id": sid, "originator": "codex_exec", "cli_version": "0.165.0", "source": "exec"}},
+                       {"type": "event_msg",
+                        "payload": {"type": "task_complete", "turn_id": "01a18a62-0000-7000-8000-000000000001",
+                                    "last_agent_message": None,
+                                    "error": {"message": message, "codex_error_info": "usage_limit_exceeded"},
+                                    "started_at": int(now), "completed_at": int(now), "duration_ms": 0}}]
+            stamp = time.strftime("%Y-%m-%dT%H-%M-%S", time.localtime(now))
+            pathlib.Path(day, "rollout-" + stamp + "-" + sid + ".jsonl").write_text(
+                "".join(json.dumps(r) + "\n" for r in records))
+        emit({"type": "error", "message": message})
+        emit({"type": "turn.failed", "error": {"message": message}})
         sys.exit(1)
     if mode == "invalid-schema":
         emit({"type": "turn.failed", "error": {"message": json.dumps(

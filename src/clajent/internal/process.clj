@@ -3,6 +3,7 @@
   (:require [clajent.internal.evidence :as evidence]
             [clajent.internal.request :as request]
             [clajent.internal.artifact :as artifact]
+            [clajent.internal.codex-rollout :as codex-rollout]
             [clajent.internal.hermetic :as hermetic]
             [clajent.internal.jsonl :as jsonl]
             [clojure.java.io :as io])
@@ -184,9 +185,24 @@
       (Files/deleteIfExists path))
     (Files/deleteIfExists dir)))
 
+(defn- codex-turn-error
+  "For a Codex turn that failed (turn.failed, an error event, or a nonzero
+  exit), the error its session rollout recorded (see
+  clajent.internal.codex-rollout), read from the user's Codex home, which a
+  hermetic turn's generated home links sessions/ to; else nil."
+  [provider plan evidence exit-code started-ms]
+  (when (and (= :codex provider)
+             (:session-id evidence)
+             (or (= "turn.failed" (get-in evidence [:terminal "type"]))
+                 (:native-error evidence)
+                 (and (integer? exit-code) (not (zero? exit-code)))))
+    (codex-rollout/turn-error (or (get-in plan [:codex-home :source]) (hermetic/codex-source-home (System/getenv)))
+                              (:session-id evidence) started-ms)))
+
 (defn start! [request options plan]
   (let [run-id (str (UUID/randomUUID))
         provider (:provider request)
+        started-ms (System/currentTimeMillis)
         begun (System/nanoTime)
         elapsed #(quot (- (System/nanoTime) begun) 1000000)
         completion (promise)
@@ -455,7 +471,8 @@
        (let [projection (try
                           (evidence/project provider @collected
                                             {:request request :exit-code @exit-code
-                                             :last-message @last-message :stderr @stderr})
+                                             :last-message @last-message :stderr @stderr
+                                             :turn-error (codex-turn-error provider plan @collected @exit-code started-ms)})
                           (catch Throwable t
                             {:status :failed :text (or (:partial-text @collected) "")
                              :session (when-let [id (:session-id @collected)] {:provider provider :id id})

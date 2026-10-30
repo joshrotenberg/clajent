@@ -251,6 +251,7 @@
           (reset! limited #{2})
           (let [result (run {:issue [1 2 3] :budget-usd 5})]
             (is (= [1 2] @requests))
+            (is (= :interrupted (:status result)) "so cj exits nonzero")
             (is (= [:completed :interrupted :not-started] (mapv #(get-in result [:plans % :status]) [1 2 3])))
             (is (= {:status :skipped} (:semantic result)) "fewer than two plans")
             (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :finished [1] :interrupted [2] :not-started [3]}
@@ -271,11 +272,23 @@
                 result (with-redefs [turn/now-ms (fn [] @clock)
                                      turn/sleep! (fn [ms] (swap! sleeps conj ms) (swap! clock + ms))]
                          (run {:issue [1 2 3] :wait-for-reset true}))]
-            (is (= [60000] @sleeps))
+            (is (= [(+ 60000 turn/reset-margin-ms)] @sleeps))
             (is (= [1 2 2 3 :semantic] @requests))
             (is (= [:completed :completed :completed] (mapv #(get-in result [:plans % :status]) [1 2 3])))
             (is (= 0.15M (get-in result [:plans 2 :cost-usd])) "both of its turns' cost")
-            (is (not (contains? result :stopped)))))))))
+            (is (not (contains? result :status)))
+            (is (not (contains? result :stopped)))))
+        (testing "with the budget spent, --wait-for-reset stops without waiting, and no further turn starts"
+          (reset! limited #{2})
+          (let [clock (atom (- 1793304000000 60000))
+                sleeps (atom [])
+                result (with-redefs [turn/now-ms (fn [] @clock)
+                                     turn/sleep! (fn [ms] (swap! sleeps conj ms) (swap! clock + ms))]
+                         (run {:issue [1 2 3] :wait-for-reset true :budget-usd 0.15}))]
+            (is (= [] @sleeps))
+            (is (= [1 2] @requests))
+            (is (= [:completed :interrupted :not-started] (mapv #(get-in result [:plans % :status]) [1 2 3])))
+            (is (= {:limit 0.15M :spent 0.15M} (:budget result)))))))))
 
 (deftest plan-issues-durable-run-resumes-after-a-usage-limit
   (with-directory
@@ -290,19 +303,24 @@
                                clajent.gh/pr-list (fn [_] [])
                                clajent.core/run! provider]
                    (apply cj! dir args)))
-            data (error-data #(cj "run" "plan-issues" "--durable" "1" "2" "3" "--provider" "claude" "--concurrency" "1"))
+            data (error-data #(cj "run" "plan-issues" "--durable" "1" "2" "3" "--provider" "claude" "--concurrency" "1"
+                                  "--budget-usd" "5"))
             id (:run-id data)]
         (testing "with --durable the stopped run fails with its result and cj resume ID to continue"
           (is (= :usage-limit (:kind data)))
           (is (= [1 2] @requests))
-          (is (= (str "cj resume " id) (get-in data [:stopped :continue]) (:hint data))))
+          (is (= (str "cj resume " id) (get-in data [:stopped :continue]) (:hint data)))
+          (is (= {:limit 5M :spent 0.15M} (:budget data))))
         (reset! requests [])
         (let [result (edn/read-string (:out (cj "resume" id)))]
           (testing "cj resume plans only what did not finish"
             (is (= [2 3 :semantic] @requests))
             (is (= [:completed :completed :completed] (mapv #(get-in result [:plans % :status]) [1 2 3])))
             (is (= :completed (get-in result [:semantic :status])))
-            (is (not (contains? result :stopped)))))))))
+            (is (not (contains? result :stopped))))
+          (testing "what the interrupted plan spent counts against the budget again"
+            (is (= 0.15M (get-in result [:plans 2 :cost-usd])) "both of its turns")
+            (is (= {:limit 5M :spent 0.55M} (:budget result)))))))))
 
 (deftest merge-friendly-globs-and-config
   (load!)

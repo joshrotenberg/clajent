@@ -153,7 +153,13 @@
               message-start? (and (= type "stream_event")
                                   (= "message_start" (get-in native ["event" "type"])))]
           (cond-> evidence
-            (= type "assistant") (assoc :api-error (let [e (get native "error")] (when (string? e) e)))
+            ;; The last root assistant message's error category ("rate_limit"),
+            ;; typed api_error ("usage_limit_reached") and its rate_limit_info.
+            (= type "assistant") (assoc :api-error (let [e (get native "error")] (when (string? e) e))
+                                        :api-error-kind (let [e (get native "api_error")] (when (string? e) e))
+                                        :api-error-limit (let [params (get native "api_error_params")
+                                                               info (when (map? params) (get params "rate_limit_info"))]
+                                                           (when (map? info) info)))
             (= type "rate_limit_event") (assoc :rate-limit (let [info (get native "rate_limit_info")]
                                                              (when (map? info) info)))
             message-start? (assoc :partial-text "")
@@ -299,28 +305,50 @@
   (when (and (integer? x) (< 0 x 253402300800))
     (str (java.time.Instant/ofEpochSecond (long x)))))
 
-(defn- usage-limit [resets-at]
-  (cond-> {:kind :usage-limit} resets-at (assoc :resets-at resets-at)))
+(defn- usage-limit
+  "A :usage-limit error class, with :resets-at when resets-at is Unix seconds
+  (see epoch-instant) and :limit-type when limit-type is a nonblank string."
+  [resets-at limit-type]
+  (let [resets-at (epoch-instant resets-at)]
+    (cond-> {:kind :usage-limit}
+      resets-at (assoc :resets-at resets-at)
+      (nonblank-string? limit-type) (assoc :limit-type limit-type))))
+
+(defn- rejected [info] (when (= "rejected" (get info "status")) info))
+
+(defn- claude-rate-limit
+  "The rate_limit_info that explains a Claude usage limit: the last root
+  assistant message's api_error_params, else the last root rate_limit_event's,
+  else nil."
+  [evidence]
+  (or (:api-error-limit evidence) (:rate-limit evidence)))
 
 (defn- claude-error-class
-  ;; Only the result subtype, the result's api_error_status, the error category
-  ;; of the last root assistant message, and the last root rate_limit_event are
-  ;; read, never message text.
+  ;; Only the result subtype, api_error and api_error_status, the error
+  ;; category, api_error and api_error_params.rate_limit_info of the last root
+  ;; assistant message, and the last root rate_limit_event are read, never
+  ;; message text.
   [terminal evidence]
-  (let [rate-limit (:rate-limit evidence)]
+  (let [subtype-kind (get claude-subtype-kinds (get terminal "subtype"))
+        ;; :resets-at and :limit-type come from the assistant's rate_limit_info
+        ;; first, then from a rejected rate_limit_event.
+        infos (keep identity [(:api-error-limit evidence) (rejected (:rate-limit evidence))])
+        field (fn [k] (some #(get % k) infos))]
     (cond
-      (get claude-subtype-kinds (get terminal "subtype"))
-      {:kind (get claude-subtype-kinds (get terminal "subtype"))}
-      (= "rejected" (get rate-limit "status")) (usage-limit (epoch-instant (get rate-limit "resetsAt")))
+      subtype-kind {:kind subtype-kind}
+      (or (= "usage_limit_reached" (get terminal "api_error"))
+          (= "usage_limit_reached" (:api-error-kind evidence))
+          (rejected (:rate-limit evidence)))
+      (usage-limit (field "resetsAt") (field "rateLimitType"))
       (or (capacity-statuses (get terminal "api_error_status"))
           (claude-capacity-errors (:api-error evidence)))
       {:kind :capacity}
       :else {:kind :provider})))
 
 (defn- codex-api-error
-  ;; Codex carries the API error as a JSON document in its message. Only the
-  ;; decoded document's error.code and status are read; plain message text is
-  ;; never classified.
+  ;; Codex carries an upstream API error as a JSON document in its message.
+  ;; Only the decoded document's status and error.type, error.code and
+  ;; error.resets_at are read; plain message text is never classified.
   [native]
   (let [message (if (map? (get native "error"))
                   (get-in native ["error" "message"])
@@ -329,27 +357,47 @@
                    (try (strict-json/read-document message) (catch Exception _ nil)))]
     (when (map? document) document)))
 
-(defn- codex-error-class [native]
-  (let [document (codex-api-error native)
+(defn- codex-error-class
+  ;; codex_error_info is the typed cause Codex records with a turn error, as in
+  ;; its session rollout's task_complete event; it is read beside the message
+  ;; of a turn.failed or error event too.
+  [native]
+  (let [info (if (map? (get native "error"))
+               (get-in native ["error" "codex_error_info"])
+               (get native "codex_error_info"))
+        document (codex-api-error native)
         error (get document "error")
         code (when (map? error) (get error "code"))]
     (cond
+      (= "usage_limit_exceeded" info) (usage-limit nil nil)
       (and (map? error) (some #{"usage_limit_reached"} [(get error "type") code]))
-      (usage-limit (epoch-instant (get error "resets_at")))
+      (usage-limit (get error "resets_at") nil)
       (and (string? code) (get codex-code-kinds code)) {:kind (get codex-code-kinds code)}
       (capacity-statuses (get document "status")) {:kind :capacity}
       :else {:kind :provider})))
 
-(defn- classified-error-event
-  "The last Codex error event as an error map when its structured fields classify
-  it more specifically than :provider (usage limit, capacity, invalid schema),
-  else nil. Used when a turn fails but its own failure carries no such
-  classification."
+(defn- turn-error-class
+  "The error Codex recorded for the turn in its session rollout (:turn-error,
+  see clajent.internal.codex-rollout) as an error map when it classifies more
+  specifically than :provider, else nil."
   [evidence]
-  (when-let [e (:native-error evidence)]
-    (let [class (codex-error-class e)]
+  (when-let [e (:turn-error evidence)]
+    (let [native {"error" e}
+          class (codex-error-class native)]
       (when-not (= :provider (:kind class))
-        (assoc class :message (provider-error-message e "Codex reported an error"))))))
+        (assoc class :message (provider-error-message native "Codex turn failed"))))))
+
+(defn- classified-error-event
+  "The last Codex error event, else the rollout's turn error, as an error map
+  when its structured fields classify it more specifically than :provider
+  (usage limit, capacity, invalid schema), else nil. Used when a turn fails but
+  its own failure carries no such classification."
+  [evidence]
+  (or (when-let [e (:native-error evidence)]
+        (let [class (codex-error-class e)]
+          (when-not (= :provider (:kind class))
+            (assoc class :message (provider-error-message e "Codex reported an error")))))
+      (turn-error-class evidence)))
 
 (defn- terminal-error [provider evidence request last-message]
   (let [terminal (:terminal evidence)]
@@ -386,8 +434,9 @@
                  (or (:error-after-terminal? evidence)
                      (not (and (= "turn.completed" (get terminal "type"))
                                (nonblank-string? last-message)))))
-            (assoc (codex-error-class (:native-error evidence))
-                   :message (provider-error-message (:native-error evidence) "Codex reported an error"))
+            (let [class (codex-error-class (:native-error evidence))]
+              (or (when (= :provider (:kind class)) (turn-error-class evidence))
+                  (assoc class :message (provider-error-message (:native-error evidence) "Codex reported an error"))))
             (not= "turn.completed" (get terminal "type"))
             {:kind :protocol :message "Codex has no completed turn"}
             (not (nonblank-string? last-message))
@@ -453,10 +502,13 @@
 
 (defn project
   "Project collected native evidence into terminal common fields.
-  Context includes :request, :exit-code, :last-message (Codex), and :stderr.
+  Context includes :request, :exit-code, :last-message (Codex), :stderr, and
+  :turn-error (Codex), the error the session rollout recorded for a failed
+  turn (see clajent.internal.codex-rollout).
   The caller adds identity/duration and may override transport/cancellation status."
-  [provider evidence {:keys [request exit-code last-message stderr]}]
-  (let [terminal (:terminal evidence)
+  [provider evidence {:keys [request exit-code last-message stderr turn-error]}]
+  (let [evidence (cond-> evidence (and (= :codex provider) (map? turn-error)) (assoc :turn-error turn-error))
+        terminal (:terminal evidence)
         schema? (contains? request :output-schema)
         raw-usage (get terminal "usage")
         native-text (case provider
@@ -492,6 +544,8 @@
                                :usage raw-usage}
                               (retention evidence))
                  (= provider :codex) (assoc :last-message last-message)
+                 (:turn-error evidence) (assoc :turn-error (:turn-error evidence))
+                 (and (= provider :claude) (claude-rate-limit evidence)) (assoc :rate-limit (claude-rate-limit evidence))
                  (:intermediate-results evidence) (assoc :intermediate-results (:intermediate-results evidence))
                  session-error (assoc :session-error session-error)
                  (:native-error evidence) (assoc :error-event (:native-error evidence)

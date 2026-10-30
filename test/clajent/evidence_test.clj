@@ -1,8 +1,12 @@
 (ns clajent.evidence-test
   "Synthetic protocol examples invented for behavioral tests, not live CLI captures."
-  (:require [clajent.internal.evidence :as evidence]
+  (:require [clajent.internal.codex-rollout :as codex-rollout]
+            [clajent.internal.evidence :as evidence]
+            [clajent.tools-test-support :refer [with-directory]]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (defn- collect [provider events]
@@ -169,57 +173,152 @@
 ;; 1793304000 is 2026-10-29T20:00:00Z.
 (def ^:private resets-at "2026-10-29T20:00:00Z")
 
-(deftest claude-usage-limit-comes-only-from-a-rejected-rate-limit-event
-  (let [event (fn [info] {"type" "rate_limit_event" "session_id" "claude-session" "rate_limit_info" info})
-        rejected (event {"status" "rejected" "resetsAt" 1793304000 "rateLimitType" "five_hour"})
-        allowed (event {"status" "allowed" "resetsAt" 1793304000})
-        assistant {"type" "assistant" "error" "rate_limit"
-                   "message" {"content" [{"type" "text" "text" "You've hit your limit"}]}}
-        failure {"type" "result" "subtype" "success" "is_error" true "result" "You've hit your limit"}
-        error-of #(:error (project :claude % {:exit-code 1}))]
-    (testing "a rejected event before a failed result is :usage-limit, with the reset time"
-      (let [result (project :claude [claude-init rejected assistant failure] {:exit-code 1})]
+(def ^:private claude-limit-info
+  {"status" "rejected" "resetsAt" 1793304000 "rateLimitType" "five_hour"
+   "overageStatus" "rejected" "overageDisabledReason" "org_level_disabled" "isUsingOverage" false})
+
+(def ^:private claude-limit-text "You've hit your session limit \u00b7 resets 1pm (America/Los_Angeles)")
+
+(defn- claude-limit-message
+  "A root assistant message modeled on Claude Code 2.1.314 at a usage limit,
+  with info as its rate_limit_info."
+  [info]
+  {"type" "assistant" "parent_tool_use_id" nil "session_id" "claude-session"
+   "message" {"model" "<synthetic>" "content" [{"type" "text" "text" claude-limit-text}]}
+   "error" "rate_limit" "is_api_error_message" true "api_error_status" 429
+   "api_error" "usage_limit_reached" "api_error_params" {"rate_limit_info" info}})
+
+(def ^:private claude-limit-result
+  {"type" "result" "subtype" "success" "is_error" true "api_error_status" 429
+   "api_error" "usage_limit_reached" "result" claude-limit-text})
+
+(deftest claude-usage-limit-comes-only-from-structured-fields
+  (let [error-of #(:error (project :claude % {:exit-code 1}))
+        limit-of #(select-keys (error-of %) [:kind :resets-at :limit-type])
+        event (fn [info] {"type" "rate_limit_event" "session_id" "claude-session" "rate_limit_info" info})
+        rate-limited {"type" "assistant" "error" "rate_limit" "message" {"content" [{"type" "text" "text" "Rate limited"}]}}
+        failure {"type" "result" "subtype" "success" "is_error" true "api_error_status" 429 "result" "API Error"}]
+    (testing "the assistant's api_error usage_limit_reached before a failed result, with its rate_limit_info"
+      (let [result (project :claude [claude-init (claude-limit-message claude-limit-info) claude-limit-result]
+                            {:exit-code 1})]
         (is (= :failed (:status result)))
-        (is (= {:kind :usage-limit :resets-at resets-at :message "You've hit your limit"
+        (is (= {:kind :usage-limit :resets-at resets-at :limit-type "five_hour" :message claude-limit-text
                 :native-subtype "success" :provider-exit-code 1}
                (:error result)))
+        (is (= claude-limit-info (get-in result [:native :rate-limit])) "the rate_limit_info that explains it")
         (is (= result (edn/read-string (pr-str result))))))
+    (testing "the result's api_error alone, or a rejected rate_limit_event, is enough"
+      (is (= {:kind :usage-limit} (limit-of [claude-init rate-limited (assoc failure "api_error" "usage_limit_reached")])))
+      (let [info (assoc claude-limit-info "rateLimitType" "seven_day")
+            result (project :claude [claude-init (event info) rate-limited failure] {:exit-code 1})]
+        (is (= {:kind :usage-limit :resets-at resets-at :limit-type "seven_day"}
+               (select-keys (:error result) [:kind :resets-at :limit-type])))
+        (is (= info (get-in result [:native :rate-limit])))))
+    (testing ":resets-at comes from the assistant's rate_limit_info, else a rejected event's"
+      (is (= resets-at (:resets-at (error-of [claude-init (event claude-limit-info)
+                                              (claude-limit-message (dissoc claude-limit-info "resetsAt"))
+                                              claude-limit-result])))))
     (testing "without a usable reset time there is no :resets-at"
-      (doseq [info [{"status" "rejected"} {"status" "rejected" "resetsAt" "soon"}
-                    {"status" "rejected" "resetsAt" 1793304000.5} {"status" "rejected" "resetsAt" -1}]]
-        (let [error (error-of [claude-init (event info) assistant failure])]
-          (is (= :usage-limit (:kind error)) (pr-str info))
-          (is (not (contains? error :resets-at)) (pr-str info)))))
+      (doseq [resets [nil "soon" 1793304000.5 -1]]
+        (let [info (cond-> (dissoc claude-limit-info "resetsAt") (some? resets) (assoc "resetsAt" resets))
+              error (error-of [claude-init (claude-limit-message info) claude-limit-result])]
+          (is (= :usage-limit (:kind error)) (pr-str resets))
+          (is (not (contains? error :resets-at)) (pr-str resets)))))
     (testing "other events and fields leave the earlier kinds"
-      (doseq [[events kind] [[[claude-init (event {"status" "allowed_warning"}) assistant failure] :capacity]
-                             [[claude-init rejected allowed assistant failure] :capacity]
-                             [[claude-init (assoc rejected "parent_tool_use_id" "t1") assistant failure] :capacity]
-                             [[claude-init (event "rejected") assistant failure] :capacity]
-                             [[claude-init rejected (assoc failure "subtype" "error_max_turns")] :max-turns]
-                             [[claude-init (assoc failure "result" "Claude AI usage limit reached|1793304000")] :provider]]]
+      (doseq [[events kind] [[[claude-init (event {"status" "allowed_warning"}) rate-limited failure] :capacity]
+                             [[claude-init (event claude-limit-info) (event {"status" "allowed"}) rate-limited failure] :capacity]
+                             [[claude-init (assoc (event claude-limit-info) "parent_tool_use_id" "t1") rate-limited failure] :capacity]
+                             [[claude-init (assoc (claude-limit-message claude-limit-info) "parent_tool_use_id" "t1")
+                               rate-limited failure] :capacity]
+                             [[claude-init (claude-limit-message claude-limit-info) claude-narration
+                               (dissoc claude-limit-result "api_error")] :capacity]
+                             [[claude-init (claude-limit-message claude-limit-info)
+                               (assoc claude-limit-result "subtype" "error_max_turns")] :max-turns]
+                             [[claude-init (dissoc (assoc failure "result" claude-limit-text) "api_error_status")] :provider]]]
         (is (= kind (:kind (error-of events))) (pr-str (butlast events)))))
-    (is (= :completed (:status (project :claude [claude-init rejected claude-success])))
-        "a rejected event without a failed result is not a failure")))
+    (is (= :completed (:status (project :claude [claude-init (claude-limit-message claude-limit-info) claude-success])))
+        "a usage-limit message without a failed result is not a failure")))
 
-(deftest codex-usage-limit-comes-only-from-a-decoded-error-document
-  (let [document (fn [error] (json/write-str {"type" "error" "status" 429 "error" error}))
-        limit (document {"type" "usage_limit_reached" "message" "The usage limit has been reached"
-                         "plan_type" "plus" "resets_at" 1793304000})
-        prose "You've hit your usage limit. Try again at 8:00 PM."]
-    (doseq [[events expected] [[[codex-init {"type" "turn.failed" "error" {"message" limit}}]
-                                {:kind :usage-limit :resets-at resets-at}]
-                               [[codex-init {"type" "error" "message" limit} {"type" "turn.failed" "error" {"message" prose}}]
-                                {:kind :usage-limit :resets-at resets-at}]
-                               [[codex-init {"type" "error" "message" limit} codex-success]
-                                {:kind :usage-limit :resets-at resets-at}]
-                               [[codex-init {"type" "turn.failed" "error" {"message" (document {"code" "usage_limit_reached"})}}]
-                                {:kind :usage-limit}]
-                               [[codex-init {"type" "turn.failed" "error" {"message" prose}}]
-                                {:kind :provider}]]]
-      (let [result (project :codex events {:last-message nil :exit-code 1})]
+(def ^:private codex-limit-text
+  (str "You\u2019ve hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more "
+       "credits or try again at Oct 3rd, 2026 11:04 AM."))
+
+(deftest codex-usage-limit-comes-only-from-structured-fields
+  (let [turn-error {"message" codex-limit-text "codex_error_info" "usage_limit_exceeded"}
+        ;; What codex exec --json reports: the message only.
+        stream [codex-init {"type" "error" "message" codex-limit-text}
+                {"type" "turn.failed" "error" {"message" codex-limit-text}}]
+        error-of (fn [events context] (:error (project :codex events (merge {:last-message nil :exit-code 1} context))))]
+    (testing "the turn error from the session rollout's task_complete event"
+      (let [result (project :codex stream {:last-message nil :exit-code 1 :turn-error turn-error})]
         (is (= :failed (:status result)))
-        (is (= expected (select-keys (:error result) [:kind :resets-at])) (pr-str (last events)))
-        (is (= 1 (get-in result [:error :provider-exit-code])))))))
+        (is (= {:kind :usage-limit :message codex-limit-text :provider-exit-code 1} (:error result))
+            "Codex gives the reset time only in the message, so there is no :resets-at")
+        (is (= turn-error (get-in result [:native :turn-error])))
+        (is (= result (edn/read-string (pr-str result))))))
+    (testing "without it the message text stays :provider"
+      (is (= :provider (:kind (error-of stream {})))))
+    (testing "codex_error_info on a stream event classifies too"
+      (doseq [events [[codex-init {"type" "turn.failed" "error" turn-error}]
+                      [codex-init {"type" "error" "message" codex-limit-text "codex_error_info" "usage_limit_exceeded"}
+                       {"type" "turn.failed" "error" {"message" codex-limit-text}}]]]
+        (is (= :usage-limit (:kind (error-of events {}))) (pr-str events))))
+    (testing "an error event before a turn with no final message, and a nonzero exit after a completed turn, use the rollout's error"
+      (is (= :usage-limit (:kind (error-of [codex-init {"type" "error" "message" codex-limit-text} codex-success]
+                                           {:turn-error turn-error}))))
+      (is (= :usage-limit (:kind (error-of [codex-init codex-success] {:last-message "done" :turn-error turn-error})))))
+    (testing "another codex_error_info, or none, stays :provider"
+      (doseq [e [(assoc turn-error "codex_error_info" "other") (dissoc turn-error "codex_error_info") "usage_limit_exceeded"]]
+        (is (= :provider (:kind (error-of stream {:turn-error e}))) (pr-str e))))
+    (testing "a decoded API error document with usage_limit_reached is :usage-limit, with its resets_at"
+      (doseq [[message expected] [[(json/write-str {"type" "error" "status" 429
+                                                   "error" {"type" "usage_limit_reached" "resets_at" 1793304000}})
+                                   {:kind :usage-limit :resets-at resets-at}]
+                                  [(json/write-str {"error" {"code" "usage_limit_reached"}}) {:kind :usage-limit}]]]
+        (is (= expected (select-keys (error-of [codex-init {"type" "turn.failed" "error" {"message" message}}] {})
+                                     [:kind :resets-at])))))
+    (is (= :completed (:status (project :codex [codex-init codex-success] {:last-message "done" :turn-error turn-error})))
+        "a rollout error does not fail a completed turn")))
+
+(defn- session-dir
+  "HOME/sessions/YYYY/MM/DD for the local date of Unix milliseconds ms."
+  [home ms]
+  (let [d (.toLocalDate (.atZone (java.time.Instant/ofEpochMilli ms) (java.time.ZoneId/systemDefault)))]
+    (io/file home "sessions" (format "%04d" (.getYear d)) (format "%02d" (.getMonthValue d))
+             (format "%02d" (.getDayOfMonth d)))))
+
+(deftest codex-rollout-turn-error-is-the-last-task-complete-error-of-the-turn
+  (with-directory
+    (fn [home]
+      (let [now (System/currentTimeMillis)
+            started (quot now 1000)
+            error {"message" codex-limit-text "codex_error_info" "usage_limit_exceeded"}
+            done (fn [error started] (cond-> {"type" "task_complete" "started_at" started} error (assoc "error" error)))
+            write! (fn [file & payloads]
+                     (io/make-parents file)
+                     (spit file (str/join (for [p payloads] (str (json/write-str {"type" "event_msg" "payload" p}) "\n")))))
+            id "c5bcce9c-3562-4d6f-b665-447d9b410333"
+            rollout (io/file (session-dir home now) (str "rollout-2026-10-29T13-00-00-" id ".jsonl"))]
+        (testing "found by thread id on the dates the turn ran"
+          (write! rollout (done nil (- started 60)) (done error started) {"type" "thread_settings_applied"})
+          (is (= error (codex-rollout/turn-error (str home) id (- now 500)))))
+        (testing "a version 7 id is found on the date it was created, as a resumed thread's rollout is"
+          (let [old "01a0d0c8-0d79-71d3-ae7c-878ff3c72407"]
+            (write! (io/file (session-dir home 0x01a0d0c80d79) (str "rollout-2026-09-23T17-19-26-" old ".jsonl"))
+                    (done error started))
+            (is (= error (codex-rollout/turn-error (str home) old (- now 500))))))
+        (testing "nothing for a turn that succeeded, began before start-ms, or has no rollout"
+          (write! rollout (done error (- started 60)) (done nil started))
+          (is (nil? (codex-rollout/turn-error (str home) id (- now 500))))
+          (write! rollout (done error (- started 60)))
+          (is (nil? (codex-rollout/turn-error (str home) id (- now 500))))
+          (is (nil? (codex-rollout/turn-error (str home) "a1bcdef0-1234-4567-89ab-cdef01234567" now)))
+          (.delete rollout)
+          (write! (io/file (str rollout ".zst")) (done error started))
+          (is (nil? (codex-rollout/turn-error (str home) id (- now 500))) "a compressed rollout is not read"))
+        (testing "the message is bounded"
+          (write! rollout (done (assoc error "message" (apply str (repeat 5000 "x"))) started))
+          (is (= 4096 (count (get (codex-rollout/turn-error (str home) id (- now 500)) "message")))))))))
 
 (deftest codex-failed-turn-keeps-an-earlier-structured-classification
   (let [capacity {"type" "error" "message" (json/write-str {"error" {"code" "rate_limit_exceeded"}})}

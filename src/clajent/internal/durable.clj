@@ -19,7 +19,7 @@
 (def default-on-failure
   "Failed agent result statuses and error kinds a rerun retries by default.
   Each retried result, including a :cancelled or :timed-out turn, counts
-  against the restart limit."
+  against the restart limit, except a :usage-limit failure."
   #{:timed-out :cancelled :capacity :usage-limit :timeout :protocol})
 (def resume-note
   "Your previous turn in this session was interrupted before it finished. Check the current state of the work and complete the original task.")
@@ -140,10 +140,12 @@
                       (:open? step) (update :interrupted inc))
       :step/session (assoc step :session (:session record))
       :step/completed (assoc step :open? false :status :completed :value (:value record))
-      ;; A failed result that was not stored counts against the restart limit.
+      ;; A failed result that was not stored counts against the restart limit,
+      ;; except a usage limit: a rerun before the limit resets fails the same way.
       :step/failed (cond-> (assoc step :open? false :status :failed :error (:error record))
                      (:result-status record) (assoc :result-status (:result-status record))
-                     (:retry? record) (update :failures (fnil inc 0)))
+                     (and (:retry? record) (not= :usage-limit (:kind (:error record))))
+                     (update :failures (fnil inc 0)))
       :step/suspended (assoc step :open? false :status :waiting)
       step)))
 

@@ -55,10 +55,11 @@
   Every selected finding appears once in :addressed, in review order; one the
   turn did not report on is :unclear. When the turn stops at a provider usage
   limit (error kind :usage-limit; see cj doc work-issue), :status is
-  :interrupted, every finding is :not-attempted, and :warnings says the
-  worktree holds the turn's partial, unchecked edits: run the recipe again
-  once the limit resets, after keeping or discarding them. Review the diff
-  and run the checks yourself before committing."
+  :interrupted, cj exits 1, every finding is :not-attempted, and :warnings
+  says whether the worktree holds the turn's partial, unchecked edits. Once
+  the limit resets, commit or discard them, since the recipe refuses a
+  worktree with uncommitted changes, and run it again. Review the diff and
+  run the checks yourself before committing."
   {:cj/args [{:name :pr :type :int :positional true :required true :doc "PR number"}
              {:name :review :type :string :required true :doc "File holding the review-pr result EDN"}
              {:name :findings :type :string :default "high,medium"
