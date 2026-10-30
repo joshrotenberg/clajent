@@ -366,9 +366,41 @@
           (is (= [[["pr" "create" "--draft" "--head" "issue-7-fix" "--title" "Fix it" "--body" "## Summary\n\nPlan.\n"
                     "--repo" "o/r"] wt]]
                  @calls)))
+        (testing ":files are written and added in the kickoff commit, ignored ones too"
+          (write! repo ".gitignore" ".cj/\n")
+          (g repo "add" ".gitignore")
+          (g repo "commit" "-q" "-m" "ignore .cj")
+          (let [result (with-redefs [clajent.gh/run (fn [_ _] {:exit 0 :out "https://github.com/o/r/pull/43\n"})]
+                         (worktree/prepare! repo {:branch "setup" :title "Set up" :body ""
+                                                  :files {".cj/cj.edn" "{}\n" "a.txt" "replaced"}}))
+                wt (:path result)]
+            (is (= #{".cj/cj.edn" "a.txt"} (set (str/split-lines (git/git wt "diff" "--name-only" (:base result) "HEAD"))))
+                "the commit holds them, replacing a.txt from the base")
+            (is (= "{}\n" (git/git wt "show" "HEAD:.cj/cj.edn")))
+            (is (= [] (:changes (git/status wt))))))
+        (testing ":files must name paths inside the repository, checked before anything is made"
+          (doseq [files [{"/abs" "x"} {"../out" "x"} {"a/../../out" "x"} {"" "x"} {"ok" 1}]]
+            (is (= :invalid-input (:kind (error-data #(worktree/prepare! repo {:branch "bad" :title "T" :body "" :files files}))))
+                (pr-str files)))
+          (is (not (worktree/branch-exists? repo "bad"))))
         (testing "a failure after the worktree exists says what was made"
           (let [data (with-redefs [clajent.gh/run (fn [_ _] (throw (ex-info "gh failed" {:kind :command-failed})))]
                        (error-data #(worktree/prepare! repo {:branch "issue-8-fix" :title "T" :body ""})))]
             (is (= :command-failed (:kind data)))
             (is (= {:path (str dir "/repo.worktrees/issue-8-fix") :branch "issue-8-fix" :pushed? true}
-                   (dissoc (:created data) :kickoff)))))))))
+                   (dissoc (:created data) :kickoff)))))
+        (testing "an IOException writing :files also says what was made"
+          (let [data (error-data #(worktree/prepare! repo {:branch "io-fail" :title "T" :body "" :files {"a.txt/b" "x"}}))]
+            (is (= :failed (:kind data)))
+            (is (= {:path (str dir "/repo.worktrees/io-fail") :branch "io-fail" :pushed? false} (:created data)))))
+        (testing ":files are not written through a symbolic link in the base"
+          (java.nio.file.Files/createSymbolicLink (.toPath (io/file repo "link.txt")) (.toPath (io/file "a.txt"))
+                                                  (make-array java.nio.file.attribute.FileAttribute 0))
+          (g repo "add" "link.txt")
+          (g repo "commit" "-q" "-m" "link")
+          (let [data (error-data #(worktree/prepare! repo {:branch "linked" :title "T" :body "" :files {"link.txt" "x"}}))
+                wt (str dir "/repo.worktrees/linked")]
+            (is (= :invalid-input (:kind data)))
+            (is (= "link.txt" (:link data)))
+            (is (= wt (get-in data [:created :path])))
+            (is (= (git/git repo "show" "HEAD:a.txt") (slurp (io/file wt "a.txt"))) "the link's target is unchanged")))))))

@@ -1,0 +1,536 @@
+(ns clajent.cli-project-init-test
+  (:require [clajent.checks :as checks]
+            [clajent.cli :as cli]
+            [clajent.cli-support :refer [in-dir]]
+            [clajent.cli.config :as config]
+            [clajent.cli.hooks :as hooks]
+            [clajent.cli.init :as init]
+            [clajent.cli.project :as project]
+            [clajent.gh]
+            [clajent.git :as git]
+            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clajent.worktree :as worktree]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- repo!
+  "A Git repository at dir/name holding files ({path text}) in one commit on
+  main, with a committer identity configured."
+  ([dir files] (repo! dir "repo" files))
+  ([dir name files]
+   (let [repo (str dir "/" name)]
+     (doseq [[path text] files] (write! repo path text))
+     (when (empty? files) (write! repo "a.txt" "a"))
+     (git/git dir "init" "-q" "--initial-branch=main" repo)
+     (doseq [[k v] {"user.email" "t@example.invalid" "user.name" "T" "commit.gpgSign" "false" "core.hooksPath" "/dev/null"}]
+       (git/git repo "config" k v))
+     (git/git repo "add" "-A")
+     (git/git repo "commit" "-q" "-m" "init")
+     repo)))
+
+(defn- remote!
+  "A bare origin for repo at dir/remote.git with main pushed, so origin/main
+  exists; returns its path."
+  [dir repo]
+  (let [remote (str dir "/remote.git")]
+    (git/git dir "init" "-q" "--bare" remote)
+    (git/git repo "remote" "add" "origin" remote)
+    (git/git repo "push" "-q" "origin" "main")
+    remote))
+
+(defn- tree [files] {:paths (into (sorted-set) (keys files)) :read #(get files %)})
+
+(defn- argvs [gates] (mapv :argv gates))
+
+(defn- file-entry [plan path] (first (filter #(= path (:path %)) (:files plan))))
+
+(def workflow
+  (str "name: CI\n"
+       "on:\n  push:\n    branches: [main]\n  pull_request:\n"
+       "jobs:\n"
+       "  test:\n"
+       "    runs-on: ubuntu-latest\n"
+       "    steps:\n"
+       "      - uses: actions/checkout@v4\n"
+       "        with:\n          fetch-depth: 0\n"
+       "      - name: Readme # present\n        run: \"cargo test\" # ci\n"
+       "      - run: |\n          cargo fmt --all -- --check\n          cargo clippy\n"
+       "      - name: Folded\n        working-directory: sub\n        run: >-\n          cargo\n          build\n"
+       "      -   name: \"Quoted\"\n          run: 'echo ''hi''' # greet\n"
+       "  other:\n"
+       "    steps:\n"
+       "    - run: echo ${{ matrix.x }}\n"
+       "    -\n      run: make check\n"))
+
+(deftest reads-workflows
+  (is (= {"name" "CI"
+          "on" {"push" {"branches" "[main]"} "pull_request" nil}
+          "jobs" {"test" {"runs-on" "ubuntu-latest"
+                          "steps" [{"uses" "actions/checkout@v4" "with" {"fetch-depth" "0"}}
+                                   {"name" "Readme" "run" "cargo test"}
+                                   {"run" "cargo fmt --all -- --check\ncargo clippy"}
+                                   {"name" "Folded" "working-directory" "sub" "run" "cargo build"}
+                                   {"name" "Quoted" "run" "echo 'hi'"}]}
+                  "other" {"steps" [{"run" "echo ${{ matrix.x }}"} {"run" "make check"}]}}}
+         (project/read-workflow workflow))
+      "a quoted scalar loses its quotes before its trailing comment, and an item's keys may start on the next line")
+  (is (= ["test" "other"] (keys (get (project/read-workflow workflow) "jobs"))) "jobs keep file order")
+  (testing "a workflow runs on changes for pull requests that open or update, or pushes not only of tags"
+    (let [on #(get (project/read-workflow %) "on")]
+      (is (project/checks-changes? (on workflow)))
+      (is (project/checks-changes? (on "on: [push, pull_request]\njobs: {}\n")))
+      (is (project/checks-changes? (on "\"on\":\n  push:\n    tags-ignore: ['v*']\n")))
+      (is (project/checks-changes? (on "on:\n  push:\n    tags: ['v*']\n    branches: [main]\n")))
+      (is (project/checks-changes? (on "on:\n  pull_request:\n    types: [opened, labeled]\n")))
+      (is (not (project/checks-changes? (on "on:\n  push:\n    tags: ['v*']\n"))))
+      (is (not (project/checks-changes? (on "on:\n  pull_request:\n    types: [closed]\n"))))
+      (is (not (project/checks-changes? (on "on:\n  pull_request_target:\n  release:\n"))))
+      (is (not (project/checks-changes? (on "name: x\njobs: {}\n")))))))
+
+(deftest only-check-commands-are-gates
+  (doseq [argv [["cargo" "fmt" "--all" "--" "--check"] ["cargo" "+nightly" "fmt" "--check"]
+                ["cargo" "clippy" "--all-targets" "--" "-D" "warnings"] ["cargo" "test" "--workspace"]
+                ["cargo" "nextest" "run"] ["npm" "test"] ["npm" "run" "lint"] ["pnpm" "typecheck"] ["bun" "test"]
+                ["pytest" "-q"] ["python" "-m" "pytest"] ["uv" "run" "pytest"] ["poetry" "run" "mypy" "src"]
+                ["ruff" "check" "."] ["ruff" "format" "--check"] ["go" "vet" "./..."] ["golangci-lint" "run"]
+                ["make"] ["make" "-j4" "check"] ["make" "test" "CI=1"] ["make" "-k" "-s" "--jobs=2" "test"]
+                ["mypy" "src"] ["bb" "test"] ["clojure" "-M:dev:test"] ["clojure" "-M:test" "--focus" "a.b-test"]
+                ["clj" "-X:test"] ["clojure" "-X:test" ":dirs" "test"] ["lein" "test"] ["clj-kondo" "--lint" "src"]]]
+    (is (project/check-command? argv) (pr-str argv)))
+  (doseq [argv [["npx" "wrangler" "deploy"] ["npm" "run" "deploy"] ["make" "deploy"] ["./scripts/deploy.sh"]
+                ["kubectl" "apply" "-f" "k8s"] ["terraform" "apply"] ["fly" "deploy"] ["firebase" "deploy"]
+                ["cargo" "publish"] ["cargo" "install" "x"] ["cargo" "fmt" "--all"] ["cargo" "--version"]
+                ["cargo" "clippy" "--fix"] ["ruff" "check" "--fix"] ["ruff" "format"] ["npm" "ci"] ["npm" "lint"]
+                ["python" "--version"] ["python" "-m" "pip" "install" "."] ["make" "-C" "sub" "test"]
+                ["clojure" "-T:build" "jar"] ["clojure" "-M:dev"] []]]
+    (is (not (project/check-command? argv)) (pr-str argv)))
+  (testing "a clojure alias chain runs its last alias's main, and -m, -e, a script or a function runs other code"
+    (doseq [argv [["clojure" "-M:test:release"] ["clojure" "-M:test" "-m" "my.deploy"] ["clj" "-M:test" "-e" "(deploy)"]
+                  ["clojure" "-M:test" "scripts/release.clj"] ["clojure" "-X:test" "my.release/publish"]]]
+      (is (not (project/check-command? argv)) (pr-str argv))))
+  (testing "make flags that name another makefile or directory, or touch targets"
+    (doseq [argv [["make" "--file=release.mk"] ["make" "-frelease.mk"] ["make" "-Cdeploy"]
+                  ["make" "--directory=infra" "build"] ["make" "-t" "test"]]]
+      (is (not (project/check-command? argv)) (pr-str argv))))
+  (testing "flags that write files or install packages"
+    (doseq [argv [["mypy" "--install-types" "--non-interactive"] ["uv" "run" "python" "-m" "mypy" "--install-types"]
+                  ["ruff" "check" "--fix-only"] ["ruff" "check" "--add-noqa"] ["clj-kondo" "--lint" "src" "--copy-configs"]
+                  ["npm" "run" "lint" "--" "--fix"] ["npm" "run" "lint" "--" "--write=true"]]]
+      (is (not (project/check-command? argv)) (pr-str argv)))))
+
+(def ci
+  (str "on: [push, pull_request]\n"
+       "env:\n  CARGO_TERM_COLOR: always\n"
+       "jobs:\n"
+       "  test:\n"
+       "    runs-on: ubuntu-latest\n"
+       "    env:\n      RUSTFLAGS: -D warnings\n"
+       "    defaults:\n      run:\n        working-directory: crates\n"
+       "    steps:\n"
+       "      - uses: actions/checkout@v4\n"
+       "      - name: Clippy\n        run: |\n          rustup component add clippy\n          cargo clippy -- -D warnings\n"
+       "      - run: python --version\n"
+       "      - run: |\n          # tests\n          cd core\n          export RUST_LOG=debug\n"
+       "          cargo test \\\n            --all-features\n          cargo test | tee out.txt\n"
+       "          source env.sh\n          cargo doc\n"
+       "      - name: Token\n        env:\n          TOKEN: ${{ secrets.TOKEN }}\n        run: cargo test\n"
+       "      - if: runner.os == 'Linux'\n        run: cargo check\n"
+       "      - shell: pwsh\n        run: cargo check\n"
+       "  deploy:\n"
+       "    needs: test\n"
+       "    if: github.ref == 'refs/heads/main'\n"
+       "    steps:\n      - run: npx wrangler deploy\n"
+       "  site:\n"
+       "    environment: production\n"
+       "    steps:\n      - run: make build\n"
+       "  matrix:\n"
+       "    steps:\n"
+       "      - working-directory: ${{ matrix.dir }}\n        run: npm test\n"
+       "      - run: npm run deploy\n"
+       "      - run: make deploy\n"
+       "  windows:\n"
+       "    runs-on: windows-latest\n"
+       "    steps:\n      - run: cargo test\n"
+       "  shells:\n"
+       "    defaults:\n      run:\n        shell: pwsh\n"
+       "    steps:\n      - run: cargo test\n"))
+
+(deftest gates-from-workflow-run-lines
+  (let [result (project/workflow-gates
+                (tree {".github/workflows/ci.yml" ci
+                       ".github/workflows/lint.yaml" (str "on:\n  pull_request:\n    types: [opened]\n"
+                                                          "defaults:\n  run:\n    working-directory: ./web\n"
+                                                          "jobs:\n  lint:\n    steps:\n      - run: npm run lint\n")
+                       ".github/workflows/merged.yml" "on:\n  pull_request:\n    types: [closed]\njobs:\n  a:\n    steps:\n      - run: cargo test\n"
+                       ".github/workflows/notes.txt" "on: push\n"}))
+        env {"CARGO_TERM_COLOR" "always" "RUSTFLAGS" "-D warnings"}]
+    (is (= [{:name :clippy :argv ["cargo" "clippy" "--" "-D" "warnings"] :dir "crates" :env env
+             :failures :cargo :source ".github/workflows/ci.yml"}
+            {:name :cargo-test :argv ["cargo" "test" "--all-features"] :dir "crates/core"
+             :env (assoc env "RUST_LOG" "debug") :failures :cargo :source ".github/workflows/ci.yml"}
+            {:name :npm-lint :argv ["npm" "run" "lint"] :dir "web" :source ".github/workflows/lint.yaml"}]
+           (:gates result))
+        "each allowlisted line is a gate with the workflow, job and step env, defaults.run and cd and export lines")
+    (is (= [".github/workflows/ci.yml" ".github/workflows/lint.yaml"] (:used result)))
+    (is (= [{:file ".github/workflows/merged.yml" :reason :not-run-on-changes}] (:ignored result)))
+    (is (= [["test" "rustup component add clippy" :not-a-gate]
+            ["test" "python --version" :not-a-gate]
+            ["test" "cargo test | tee out.txt" :shell-syntax]
+            ["test" "source env.sh" :shell-state]
+            ["test" "cargo doc" :shell-state]
+            ["test" "cargo test" :expression]
+            ["test" "cargo check" :conditional]
+            ["test" "cargo check" :shell]
+            ["deploy" "npx wrangler deploy" :conditional]
+            ["site" "make build" :environment]
+            ["matrix" "npm test" :expression]
+            ["matrix" "npm run deploy" :not-a-gate]
+            ["matrix" "make deploy" :not-a-gate]
+            ["windows" "cargo test" :shell]
+            ["shells" "cargo test" :shell]]
+           (mapv (juxt :job :run :reason) (:skipped result))))
+    (is (= {:file ".github/workflows/ci.yml" :job "test" :step "Token" :run "cargo test" :reason :expression}
+           (nth (:skipped result) 5)))))
+
+(deftest tolerated-steps-blocks-and-writing-scripts-are-not-gates
+  (let [result (project/workflow-gates
+                (tree {".github/workflows/ci.yml"
+                       (str "on: [push, pull_request]\n"
+                            "jobs:\n"
+                            "  a:\n"
+                            "    steps:\n"
+                            "      - continue-on-error: true\n        run: cargo clippy\n"
+                            "      - continue-on-error: false\n        run: cargo test\n"
+                            "      - run: |\n          if [ -f x ]; then\n            cargo build\n          fi\n"
+                            "      - run: |\n          while true\n          do\n            cargo doc\n          done\n"
+                            "      - run: |\n          ssh host <<EOF\n          make test\n          EOF\n"
+                            "      - run: |\n          cargo fmt --all -- --check &&\n            cargo check\n"
+                            "      - run: npm run lint\n"
+                            "      - run: npm run check\n"
+                            "      - working-directory: web\n        run: npm test\n"
+                            "  b:\n"
+                            "    continue-on-error: true\n"
+                            "    steps:\n      - run: go test ./...\n")
+                       "package.json" (str "{\"scripts\": {\"lint\": \"eslint . --fix\", \"check\": \"tsc --noEmit\","
+                                           " \"precheck\": \"npm run format\", \"format\": \"prettier --write .\"}}")
+                       "web/package.json" "{\"scripts\": {\"test\": \"vitest run\"}}"}))]
+    (is (= [[["cargo" "test"] nil] [["npm" "test"] "web"]] (mapv (juxt :argv :dir) (:gates result)))
+        "the web package's test script writes nothing")
+    (is (= [["cargo clippy" :continue-on-error]
+            ["if [ -f x ]; then" :shell-state] ["cargo build" :shell-state] ["fi" :shell-state]
+            ["while true" :shell-state] ["do" :shell-state] ["cargo doc" :shell-state] ["done" :shell-state]
+            ["ssh host <<EOF" :shell-state] ["make test" :shell-state] ["EOF" :shell-state]
+            ["cargo fmt --all -- --check &&" :shell-state] ["cargo check" :shell-state]
+            ["npm run lint" :writes-files]
+            ["npm run check" :writes-files]
+            ["go test ./..." :continue-on-error]]
+           (mapv (juxt :run :reason) (:skipped result)))
+        "a step or job CI lets fail, lines in and after a block or heredoc, and scripts that run --fix or --write")))
+
+(deftest gates-from-each-toolchain
+  (let [gates #(:gates (project/toolchain-gates (tree %)))]
+    (testing "Cargo: fmt, clippy with -D warnings, build and test, with --workspace for a workspace"
+      (is (= [["cargo" "fmt" "--all" "--" "--check"] ["cargo" "clippy" "--all-targets" "--" "-D" "warnings"]
+              ["cargo" "build"] ["cargo" "test"]]
+             (argvs (gates {"Cargo.toml" "[package]\nname = \"x\"\n"}))))
+      (is (= [:cargo-fmt :cargo-clippy :cargo-build :cargo-test] (mapv :name (gates {"Cargo.toml" "[package]\n"}))))
+      (is (= [["cargo" "fmt" "--all" "--" "--check"] ["cargo" "clippy" "--workspace" "--all-targets" "--" "-D" "warnings"]
+              ["cargo" "build" "--workspace"] ["cargo" "test" "--workspace"]]
+             (argvs (gates {"Cargo.toml" "[package]\nname = \"x\"\n\n[workspace]\nmembers = [\"crates/*\"]\n"})))))
+    (testing "bb.edn's test task and deps.edn's :test alias when it has :main-opts or :exec-fn"
+      (is (= [["bb" "test"] ["clojure" "-X:test"]]
+             (argvs (gates {"bb.edn" "{:tasks {test {:task (println #(inc %))}}}"
+                            "deps.edn" "{:aliases {:test {:exec-fn x/y}}}"}))))
+      (is (= [["clojure" "-M:test"]] (argvs (gates {"deps.edn" "{:aliases {:test {:main-opts [\"-m\" \"r\"]}}}"}))))
+      (is (= [] (argvs (gates {"deps.edn" "{:aliases {:test {:extra-paths [\"test\"] :extra-deps {}}}}"})))
+          "an alias with no main would start a REPL"))
+    (testing "package.json's lint and test scripts with the lockfile's package manager"
+      (is (= [["pnpm" "run" "lint"] ["pnpm" "run" "test"]]
+             (argvs (gates {"package.json" "{\"scripts\": {\"test\": \"vitest\", \"lint\": \"eslint .\"}}"
+                            "pnpm-lock.yaml" ""}))))
+      (is (= [] (argvs (gates {"package.json" "{\"scripts\": {\"test\": \"echo \\\"Error: no test specified\\\" && exit 1\"}}"})))
+          "npm's placeholder test script is not a gate")
+      (is (= [["npm" "run" "test"]]
+             (argvs (gates {"package.json" "{\"scripts\": {\"test\": \"jest\", \"lint\": \"eslint . --fix\"}}"})))
+          "a script that writes files is not a gate")
+      (is (= [] (argvs (gates {"package.json" (str "{\"scripts\": {\"test\": \"jest\", \"pretest\": \"npm run fmt\","
+                                                   " \"fmt\": \"prettier --write .\"}}")})))
+          "nor one whose pre script runs a script that does"))
+    (testing "pytest and ruff only when pyproject.toml configures them, through uv or poetry with their lockfile"
+      (let [pyproject "[project]\nname = \"x\"\n\n[tool.ruff]\n\n[tool.pytest.ini_options]\n"]
+        (is (= [["uv" "run" "ruff" "check" "."] ["uv" "run" "pytest"]]
+               (argvs (gates {"pyproject.toml" pyproject "uv.lock" ""}))))
+        (is (= [["poetry" "run" "ruff" "check" "."] ["poetry" "run" "pytest"]]
+               (argvs (gates {"pyproject.toml" pyproject "poetry.lock" ""})))))
+      (is (= [["pytest"]] (argvs (gates {"pyproject.toml" "[project.optional-dependencies]\ndev = [\"pytest>=8\"]\n"}))))
+      (is (= [] (argvs (gates {"pyproject.toml" "[project]\nname = \"x\"\n"})))))
+    (testing "go vet and go test"
+      (is (= [["go" "vet" "./..."] ["go" "test" "./..."]] (argvs (gates {"go.mod" "module x\n"})))))
+    (testing "a Makefile check target, else test, only without another toolchain"
+      (is (= [["make" "check"]] (argvs (gates {"Makefile" "CHECK := 1\ntest:\n\ttrue\ncheck: test\n"}))))
+      (is (= [["make" "test"]] (argvs (gates {"Makefile" "check := 1\ntest:\n\ttrue\n"}))))
+      (is (= [["go" "vet" "./..."] ["go" "test" "./..."]]
+             (argvs (gates {"go.mod" "module x\n" "Makefile" "check:\n\tgo test\n"})))))))
+
+(deftest plans-from-the-base-commit
+  (with-directory
+    (fn [dir]
+      (testing "Cargo with Rust files in the em dash step, and merge-friendly files"
+        (let [plan (project/plan (repo! dir "cargo" {"Cargo.toml" "[package]\nname = \"x\"\n" "src/lib.rs" ""
+                                                     "tests/main.rs" "" "README.md" "# x\n" "CHANGELOG.md" ""}))
+              text (:text (file-entry plan ".cj/recipes/check.clj"))]
+          (is (= {:toolchains [:cargo] :workflows [] :merge-friendly ["CHANGELOG.md" "README.md" "tests/main.rs"]}
+                 (:detected plan)))
+          (is (str/includes? text "{:failures checks/cargo-failures}"))
+          (is (str/includes? text "{:pathspecs [\"*.md\" \"*.clj\" \"*.edn\" \"*.json\" \"*.rs\" \"*.toml\"]}"))
+          (is (str/includes? text "Written by cj project init from Cargo.toml."))))
+      (testing "workflow lines that are not check commands leave the toolchain's gates in place"
+        (let [plan (project/plan (repo! dir "versions" {"Cargo.toml" "[package]\n"
+                                                        ".github/workflows/ci.yml" "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          cargo --version\n          python --version\n"}))]
+          (is (= [:cargo-fmt :cargo-clippy :cargo-build :cargo-test] (mapv :name (:gates plan))))
+          (is (= [:not-a-gate :not-a-gate] (mapv :reason (:skipped-steps plan))))))
+      (testing "with nothing detected the check has only the em dash and commit steps, and a note says so"
+        (let [plan (project/plan (repo! dir "none" {"notes.txt" "x"}))]
+          (is (= [] (:gates plan)))
+          (is (some #(str/includes? % "No CI workflow steps or toolchain found") (:notes plan)))
+          (is (str/includes? (:text (file-entry plan ".cj/recipes/check.clj"))
+                             "[[:em-dashes #(checks/em-dashes root"))))
+      (testing "the base commit decides, not the checkout's uncommitted files"
+        (let [repo (repo! dir "dirty" {"go.mod" "module x\n" "README.md" "# x\n" ".cj/cj.edn" "{}"})
+              head (git/resolve-commit repo "HEAD")]
+          (write! repo "Cargo.toml" "[package]\n")
+          (write! repo "AGENTS.md" "# Uncommitted\n")
+          (io/delete-file (io/file repo ".cj/cj.edn"))
+          (let [plan (project/plan repo)]
+            (is (= {:ref "HEAD" :commit head} (:base plan)) "no origin, so HEAD")
+            (is (= [:go] (get-in plan [:detected :toolchains])) "the untracked Cargo.toml is not read")
+            (is (= [[".cj/recipes/check.clj" :create] [".cj/cj.edn" :exists] ["AGENTS.md" :create]]
+                   (mapv (juxt :path :action) (:files plan)))
+                "a file deleted from the checkout but in the base commit exists")
+            (is (some #(str/includes? % "AGENTS.md is in this checkout but not in HEAD") (:notes plan)))
+            (is (some #(str/includes? % "no origin remote") (:notes plan))))))
+      (testing "a symbolic link at a planned path, or at a directory above it, is left alone, not written through"
+        (let [repo (repo! dir "links" {"CLAUDE.md" "# Claude\n" "shared/x.clj" ""})
+              link! #(java.nio.file.Files/createSymbolicLink (.toPath (io/file repo %1)) (.toPath (io/file %2))
+                                                             (make-array java.nio.file.attribute.FileAttribute 0))]
+          (io/make-parents (io/file repo ".cj/recipes"))
+          (link! "AGENTS.md" "CLAUDE.md")
+          (link! ".cj/recipes" "../shared")
+          (git/git repo "add" "-A")
+          (git/git repo "commit" "-q" "-m" "links")
+          (let [plan (project/plan repo)]
+            (is (= [[".cj/recipes/check.clj" :exists] [".cj/cj.edn" :create] ["AGENTS.md" :exists]]
+                   (mapv (juxt :path :action) (:files plan))))
+            (is (some #{".cj/recipes is a symbolic link in HEAD, so .cj/recipes/check.clj is not written."} (:notes plan)))
+            (is (some #{"AGENTS.md is a symbolic link in HEAD, so cj project init leaves it alone."} (:notes plan))))))
+      (testing "the repository is named after the main checkout, also from a linked worktree"
+        (let [repo (repo! dir "named" {"go.mod" "module x\n"})
+              linked (str dir "/issue-1-elsewhere")]
+          (git/git repo "worktree" "add" "-q" "-b" "side" linked)
+          (let [plan (project/plan linked)]
+            (is (str/starts-with? (:text (file-entry plan "AGENTS.md")) "# Working on named\n"))
+            (is (str/includes? (:text (file-entry plan ".cj/recipes/check.clj")) "Run the checks for named and"))))))))
+
+(defn- load-check!
+  "Load generated check recipe text under a fresh namespace, so it does not
+  replace this repository's own cj.project.check; return its -main."
+  [text]
+  (let [ns-name (str "cj.project.check-fixture-" (random-uuid))]
+    (load-string (str/replace-first text "(ns cj.project.check" (str "(ns " ns-name)))
+    (ns-resolve (symbol ns-name) '-main)))
+
+(deftest gates-from-a-ci-workflow-and-a-check-that-runs
+  (with-directory
+    (fn [dir]
+      (let [repo (repo! dir {".github/workflows/ci.yml"
+                             (str "on: [push, pull_request]\n"
+                                  "jobs:\n  test:\n    env:\n      GREETING: hi\n    steps:\n"
+                                  "      - name: Tests\n        working-directory: sub\n        run: bb test\n"
+                                  "      - run: npx wrangler deploy\n")
+                             "Cargo.toml" "[package]\n" "README.md" "# x\n"
+                             "sub/bb.edn" "{:tasks {test (println (System/getenv \"GREETING\") (.getName (java.io.File. (System/getProperty \"user.dir\"))))}}"})
+            plan (project/plan repo)]
+        (is (= [{:name :tests :argv ["bb" "test"] :dir "sub" :env {"GREETING" "hi"} :source ".github/workflows/ci.yml"}]
+               (:gates plan))
+            "workflow steps win over the toolchain")
+        (is (= [".github/workflows/ci.yml"] (get-in plan [:detected :workflows])))
+        (is (= [:not-a-gate] (mapv :reason (:skipped-steps plan))))
+        (is (= [:cargo] (get-in plan [:detected :toolchains])))
+        (testing "the check recipe reads as Clojure, documents its steps and runs them"
+          (let [text (:text (file-entry plan ".cj/recipes/check.clj"))
+                main (load-check! text)
+                report (in-dir repo #(main))]
+            (is (str/includes? text "  - :tests      GREETING=hi bb test (in sub)\n"))
+            (is (str/includes? text "Written by cj project init from the run: steps of .github/workflows/ci.yml."))
+            (is (str/includes? text "(checks/command (str root \"/\" \"sub\") [\"bb\" \"test\"] {:env {\"GREETING\" \"hi\"} :failures checks/clojure-test-failures})"))
+            (is (= repo (:root report)))
+            (is (true? (:ok? report)) (pr-str report))
+            (is (= [:tests :em-dashes :commits] (keys (:steps report))))
+            (is (= "hi sub\n" (get-in report [:steps :tests :out])))
+            (is (= [:commits] (:skipped report)) "origin/main does not exist here")))
+        (testing "cj.edn lists merge-friendly files and leaves the Stop gate commented out"
+          (let [text (:text (file-entry plan ".cj/cj.edn"))]
+            (is (= {:recipes {'plan-issues {:merge-friendly ["README.md"]}}} (edn/read-string text)))
+            (is (str/includes? text "{;; :stop {:recipe check :when :dirty}\n"))
+            (write! repo ".cj/cj.edn" text)
+            (is (= ["README.md"] (get-in (config/read-file (io/file repo ".cj/cj.edn")) [:recipes 'plan-issues :merge-friendly])))
+            (io/delete-file (io/file repo ".cj/cj.edn")))
+          (is (= {} (edn/read-string (project/config-text [])))))
+        (testing "AGENTS.md lists the layout, the steps and only the conventions the check enforces"
+          (let [text (:text (file-entry plan "AGENTS.md"))]
+            (is (str/starts-with? text "# Working on repo\n"))
+            (is (str/includes? text "| `Cargo.toml` | Cargo manifest |\n| `.github/` | GitHub workflows and templates |\n| `sub/` |  |\n| `.cj/` |"))
+            (is (str/includes? text "- `GREETING=hi bb test (in sub)`\n"))
+            (is (str/includes? text "- Commit subjects in `origin/main..HEAD` use conventional-commit prefixes"))
+            (is (not (str/includes? text "pull request")))
+            (is (not (re-find #"[\u2014]" text)))))))))
+
+(defn- script!
+  "An executable shell script at dir/name with body; returns its path."
+  [dir name body]
+  (let [path (write! dir name (str "#!/bin/sh\n" body))]
+    (.setExecutable (io/file path) true)
+    path))
+
+(deftest run-check-runs-cj-and-reads-its-report
+  (with-directory
+    (fn [dir]
+      (let [cj (script! dir "cj" "echo \"progress $*\" >&2\necho '{:ok? false :failed [:x] :skipped [] :steps {:x {:ok? false}}}'\nexit 1\n")]
+        (with-redefs [hooks/cj-command (constantly cj)]
+          (is (= {:argv [cj "run" "check"] :exit 1 :ok? false :failed [:x] :skipped []} (project/run-check dir)))))))
+  (with-directory
+    (fn [dir]
+      (let [cj (script! dir "cj" "echo 'not EDN {'\necho oops >&2\nexit 2\n")]
+        (with-redefs [hooks/cj-command (constantly cj)]
+          (is (= {:argv [cj "run" "check"] :exit 2 :ok? false :out "not EDN {\n" :err "oops\n"}
+                 (project/run-check dir))))))))
+
+(deftest init-writes-what-is-missing-on-a-branch-from-the-default-branch
+  (with-directory
+    (fn [dir]
+      (let [repo (repo! dir {"go.mod" "module x\n" "AGENTS.md" "# Ours\n" "README.md" "# x\n"})
+            remote (remote! dir repo)
+            main (git/resolve-commit repo "main")
+            wt (str dir "/repo.worktrees/cj-project-init")
+            gh-calls (atom [])
+            checks (atom [])
+            emitted (atom [])
+            run (fn [args]
+                  (with-redefs [clajent.gh/run (fn [args _]
+                                                 (swap! gh-calls conj args)
+                                                 {:exit 0 :out "https://github.com/o/r/pull/5\n"})]
+                    (project/command repo args #(swap! emitted conj %)
+                                     {:run-check (fn [path] (swap! checks conj path) {:ok? false :exit 1 :failed [:commits] :skipped []})})))]
+        (git/git repo "checkout" "-q" "-b" "feature")
+        (write! repo "extra.txt" "x")
+        (git/git repo "add" "extra.txt")
+        (git/git repo "commit" "-q" "-m" "wip")
+        (write! repo "Cargo.toml" "[package]\n")
+        (testing "--dry-run prints the plan and writes nothing"
+          (is (nil? (run ["init" "--dry-run"])))
+          (let [plan (first @emitted)]
+            (is (true? (:dry-run? plan)))
+            (is (= {:ref "origin/main" :commit main} (:base plan)))
+            (is (= [:go-vet :go-test] (mapv :name (:gates plan))) "the checkout's untracked Cargo.toml is not read")
+            (is (= [{:path ".cj/recipes/check.clj" :action :create} {:path ".cj/cj.edn" :action :create}
+                    {:path "AGENTS.md" :action :exists}]
+                   (mapv #(dissoc % :text) (:files plan)))))
+          (is (not (.exists (io/file repo ".cj"))))
+          (is (not (worktree/branch-exists? repo "cj-project-init")))
+          (is (empty? @gh-calls)))
+        (testing "init writes the missing files on a branch from origin/main, opens a draft and runs the check there"
+          (reset! emitted [])
+          (let [result (run ["init" "--dir" "."])]
+            (is (false? (:dry-run? (first @emitted))) "the plan comes first")
+            (is (= {:root repo :branch "cj-project-init" :worktree wt
+                    :pr {:number 5 :url "https://github.com/o/r/pull/5"}
+                    :written [".cj/recipes/check.clj" ".cj/cj.edn"]
+                    :check {:ok? false :exit 1 :failed [:commits] :skipped [] :note project/check-note}}
+                   (dissoc result :commit)))
+            (is (= (:commit result) (git/resolve-commit remote "refs/heads/cj-project-init")))
+            (is (= main (git/resolve-commit wt "HEAD~1")) "the feature branch's commit is not on it")
+            (is (not (.exists (io/file wt "extra.txt"))))
+            (is (= [wt] @checks))
+            (is (= "chore: set up the repository for cj" (:subject (first (git/log wt {:n 1})))))
+            (is (= #{".cj/recipes/check.clj" ".cj/cj.edn"}
+                   (set (str/split-lines (git/git wt "diff" "--name-only" "HEAD~1" "HEAD")))))
+            (is (= "# Ours\n" (slurp (io/file wt "AGENTS.md"))) "an existing file is left alone")
+            (is (str/includes? (slurp (io/file wt ".cj/recipes/check.clj")) "[\"go\" \"test\" \"./...\"]"))
+            (let [[[_ _ _ _ _ _ t _ body & more :as args]] @gh-calls]
+              (is (= ["pr" "create" "--draft" "--head" "cj-project-init"] (subvec args 0 5)))
+              (is (= "chore: set up the repository for cj" t))
+              (is (= ["--base" "main"] more))
+              (is (str/includes? body "- `.cj/recipes/check.clj`: the steps `cj run check` runs\n"))
+              (is (str/includes? body "- `go vet ./...`\n")))
+            (is (not (.exists (io/file repo ".cj"))) "the checkout it ran from is unchanged")
+            (is (= "feature" (str/trim (git/git repo "branch" "--show-current"))))))
+        (testing "a second run refuses the existing branch before writing anything"
+          (reset! gh-calls [])
+          (is (= :already-exists (:kind (error-data #(run ["init"])))))
+          (is (empty? @gh-calls)))
+        (testing "nothing to write makes no branch"
+          (let [full (repo! dir "full" {".cj/recipes/check.clj" "(ns cj.project.check)" ".cj/cj.edn" "{}" "AGENTS.md" "x"})
+                result (project/apply! (project/plan full) {:run-check (fn [_] (throw (ex-info "not run" {})))})]
+            (is (= [] (:written result)))
+            (is (not (worktree/branch-exists? full "cj-project-init")))))
+        (testing "arguments"
+          (doseq [args [[] ["nope"] ["init" "--nope"] ["init" "--dir"] ["init" "--dir" (str dir "/missing")]]]
+            (is (= :invalid-input (:kind (error-data #(project/command repo args identity)))) (pr-str args)))
+          (is (= :not-a-repo (:kind (error-data #(project/command dir ["init" "--dry-run"] identity)))))
+          (is (str/includes? (with-out-str (in-dir repo #(cli/dispatch ["project" "--help"]))) "cj project init")))))))
+
+(deftest init-needs-origin-and-says-how-to-clean-up-a-failure
+  (with-directory
+    (fn [dir]
+      (let [repo (repo! dir {"go.mod" "module x\n"})]
+        (testing "without an origin remote nothing is made"
+          (let [data (error-data #(project/command repo ["init"] identity {:run-check (fn [_] (throw (ex-info "not run" {})))}))]
+            (is (= :missing-remote (:kind data)))
+            (is (str/includes? (:hint data) "--dry-run")))
+          (is (not (worktree/branch-exists? repo "cj-project-init")))
+          (is (not (.exists (io/file dir "repo.worktrees")))))
+        (testing "a failed gh pr create rethrows with the commands that remove the worktree and both branches"
+          (let [remote (remote! dir repo)
+                wt (str dir "/repo.worktrees/cj-project-init")
+                data (with-redefs [clajent.gh/run (fn [_ _] (throw (ex-info "gh failed" {:kind :command-failed})))]
+                       (error-data #(project/command repo ["init"] identity {:run-check (fn [_] (throw (ex-info "not run" {})))})))]
+            (is (= :command-failed (:kind data)))
+            (is (true? (get-in data [:created :pushed?])))
+            (is (= [(str "git -C " repo " worktree remove --force " wt)
+                    (str "git -C " repo " branch -D cj-project-init")
+                    (str "git -C " repo " push origin --delete cj-project-init")]
+                   (:cleanup data)))
+            (doseq [c (:cleanup data)]
+              (is (:ok? (checks/command dir ["sh" "-c" c])) c))
+            (is (not (.exists (io/file wt))))
+            (is (not (worktree/branch-exists? repo "cj-project-init")))
+            (is (str/blank? (git/git remote "branch" "--list" "cj-project-init")))
+            (testing "a check that throws is reported beside the commit and pull request already made"
+              (let [result (with-redefs [clajent.gh/run (fn [_ _] {:exit 0 :out "https://github.com/o/r/pull/9\n"})]
+                             (project/command repo ["init"] identity
+                                              {:run-check (fn [_] (throw (ex-info "boom" {:kind :command-failed})))}))]
+                (is (= {:ok? false :error "boom" :kind :command-failed} (:check result)))
+                (is (= {:number 9 :url "https://github.com/o/r/pull/9"} (:pr result)))
+                (is (= (:commit result) (git/resolve-commit remote "refs/heads/cj-project-init")))))))))))
+
+(deftest doctor-suggests-project-init
+  (with-directory
+    (fn [dir]
+      (let [repo (repo! dir {"a.txt" "a" "sub/b.txt" "b"})]
+        (write! dir "plain/x.txt" "x")
+        (is (nil? (project/doctor (str dir "/plain"))) "nothing outside a repository")
+        (is (= repo (:root (project/doctor repo))))
+        (is (false? (:check-recipe? (project/doctor repo))))
+        (is (str/includes? (:hint (project/doctor repo)) "cj project init"))
+        (write! repo ".cj/recipes/check.clj" "(ns cj.project.check)")
+        (is (= {:root repo :check-recipe? true} (project/doctor repo)))
+        (testing "in a subdirectory, where turns do not find the root's recipe"
+          (let [report (project/doctor (str repo "/sub"))]
+            (is (false? (:check-recipe? report)))
+            (is (str/includes? (:hint report) (str "Run cj from " repo)))))
+        (is (= {:root repo :check-recipe? true}
+               (:project (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                                       init/sign-in-status (constantly {:signed-in? true})]
+                           (init/doctor repo)))))))))

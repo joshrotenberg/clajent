@@ -30,7 +30,8 @@ Babashka and prints EDN.
 | `cj worktree list\|new\|path\|rm\|prune` | The repository's git worktrees with claims, dirty state and pull requests; see Worktrees below |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from; tier fallback problems go to stderr |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from that CLI's own config (`~/.claude/settings.json`, `$CODEX_HOME/config.toml`), a commented tier for each other installed CLI, and commented `:fast` and `:strong`; name house rules under `:context`, `house-rules.md` beside it when that exists, else `~/.claude/CLAUDE.md` (not copied; `--no-house-rules` names neither); `--dry-run` shows the text and the values found; refuses to overwrite |
-| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, config layers and the resolved `:default` provider (`:config`, with `:notes` for Codex tiers that set no `:model` while `$CODEX_HOME/config.toml`, default `~/.codex/config.toml`, does, and `:problems` for tier fallbacks that name no configured tier or their own tier, and for a `:context` recipe turns cannot use), source roots (`:src`) and `:warnings` |
+| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, config layers and the resolved `:default` provider (`:config`, with `:notes` for Codex tiers that set no `:model` while `$CODEX_HOME/config.toml`, default `~/.codex/config.toml`, does, and `:problems` for tier fallbacks that name no configured tier or their own tier, and for a `:context` recipe turns cannot use), source roots (`:src`), the repository's check recipe (`:project`, with a `:hint` naming `cj project init` when there is none) and `:warnings` |
+| `cj project init [--dry-run] [--dir DIR]` | Plan, as EDN, from the default branch's commit, the `.cj/recipes/check.clj` (allowlisted check commands from the CI workflows' `run:` lines, with their env and directory, else the toolchain; the rest under `:skipped-steps`), `.cj/cj.edn` (`plan-issues` merge-friendly files, the Stop gate commented out) and `AGENTS.md` the repository lacks; without `--dry-run`, which needs an `origin` remote, write them on the branch `cj-project-init` from that commit in a worktree, push it, open a draft pull request against the default branch and run the check there once (`:check`, with a `:note` when it fails in the fresh worktree); never overwrites |
 | `cj init [--dry-run] [--host claude\|codex]` | Install or refresh the Claude Code and Codex plugin |
 
 ## Skills and recipes
@@ -308,5 +309,6 @@ that as write access.
   with `:status` in `#{:failed :cancelled :timed-out}` or `:ok? false`; stderr
   then says `cj: recipe reported :status :failed` (or `:ok? false`).
 - Recipes that change things (branches, worktrees, files) say so in their
-  description. Only `prepare-issue` pushes, and it opens a draft pull request;
-  nothing built in merges or posts comments.
+  description. Only `prepare-issue` and `cj project init` without `--dry-run`
+  push, and each opens a draft pull request; nothing built in merges or posts
+  comments.

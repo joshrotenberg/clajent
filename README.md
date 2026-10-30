@@ -71,7 +71,8 @@ have to run outside it.
 | `cj worktree list\|new\|path\|rm\|prune` | The repository's git worktrees as EDN: `list` with claims, dirty state and pull requests; `new NAME [--base REF]` under `../REPO.worktrees`; `path NAME` prints the path alone, for `cd "$(cj worktree path NAME)"`; `rm NAME [--force] [--delete-branch]`; `prune --merged [--dry-run]` removes clean, unclaimed worktrees whose pull requests merged, squash merges included, with their branches, but not the one it runs from |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and `~/.claude/CLAUDE.md` named as house rules for hermetic turns; never overwrites |
-| `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, and the source roots |
+| `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, the source roots, and whether the repository has a check recipe |
+| `cj project init [--dry-run] [--dir DIR]` | Write the `.cj/recipes/check.clj`, `.cj/cj.edn` and `AGENTS.md` a repository lacks, on a new branch in a worktree with a draft pull request, and run the check once; prints the plan as EDN first; never overwrites |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
@@ -81,6 +82,59 @@ another exit is `false`, with `:exit`, and adds a `:provider-not-signed-in`
 entry under `:warnings` with the command that signs in. A status command that
 cannot start or does not exit within 10 seconds is `:unknown`, with `:error`,
 and adds a `:provider-sign-in-unknown` warning.
+
+`cj project init` sets up a repository for cj. It reads the files of the remote
+default branch's commit (`origin/HEAD`, else `origin/main` or `origin/master`,
+else HEAD), not the checkout, prints its plan as EDN, then writes each of these
+that the commit does not have (a symbolic link or submodule at the path or a
+directory above it counts as having it):
+
+- `.cj/recipes/check.clj`, a check recipe over `clajent.checks`. Its commands
+  come from the `run:` steps of the `.github/workflows/*.yml` workflows that
+  run when a pull request opens or updates, or on a push that is not only of
+  tags. Each line of a step that is a check command on an allowlist (cargo
+  fmt `--check`, clippy, build and test, npm-style `test` and `lint` scripts,
+  pytest, ruff, go vet and test, make `check` or `test`, bb, clojure and lein
+  tests, and the like, never with a flag that writes files or installs
+  packages, such as `--fix`, `--write` or `--install-types`, and never a
+  `package.json` script that passes one) becomes a step of its own, with the
+  workflow, job and step `env:` and the working directory, including
+  `defaults.run` and `cd` lines. Steps in a job with an `environment:`, steps
+  or jobs with an `if:` or `continue-on-error`, steps that use `${{ }}` in
+  `run`, `env` or `working-directory`, or a shell other than bash or sh
+  (including a Windows runner's default), the lines inside and after a
+  multi-line `if`, loop or heredoc, and every other line, such as installs and
+  deploys, are left out and listed under `:skipped-steps` with a reason.
+  Without such lines the commands come from the toolchain: Cargo (`fmt
+  --check`, `clippy -D warnings`, `build`, `test`, with `--workspace` for a
+  workspace), `bb.edn`'s `test` task and `deps.edn`'s `:test` alias when it
+  has `:main-opts` or `:exec-fn`, `package.json`'s `lint` and `test` scripts
+  that write no files,
+  `ruff` and `pytest` when `pyproject.toml` configures them (through `uv run`
+  or `poetry run` when there is a lockfile), `go vet` and `go test`, and, when
+  none of those is found, a Makefile `check` or `test` target. Em dash and
+  commit message steps follow.
+- `.cj/cj.edn`, with the README, CHANGELOG and test-list files it finds as
+  `plan-issues` `:merge-friendly` files, and `:stop {:recipe check :when
+  :dirty}` commented out: with it, a failing check blocks every agent stop
+  that left changes, so turn it on once `cj run check` passes.
+- `AGENTS.md`, with the layout, the check command and the conventions the
+  check enforces. Personal rules belong in house rules (`:context
+  :house-rules`), not in the repository.
+
+With `--dry-run` it stops after the plan. Otherwise it needs an `origin`
+remote. It makes the branch `cj-project-init` from that commit in a worktree
+under `../REPO.worktrees`, commits the files there, pushes the branch to
+`origin`, opens a draft pull request against the default branch, runs
+`cj run check` in the worktree once, and prints the result as a second EDN
+value, with the check's `:ok?`, `:failed` and `:skipped` under `:check`. The
+worktree has no installed dependencies, so a failing `:check` has a `:note`
+saying a step may pass in a checkout that has them. A failure after the
+worktree exists lists the commands that remove it and the branch under
+`:cleanup`. The checkout it runs from is not changed. `--dir DIR` names the
+repository when it is not the current directory. `cj doctor` reports `:project`
+in a repository and suggests `cj project init` when the current directory has
+no `.cj/recipes/check.clj`.
 
 A skill is guidance for an agent: `skills/NAME/SKILL.md` with frontmatter `name`
 and `description`. A recipe is something to run: `recipes/NAME.clj`, one file
