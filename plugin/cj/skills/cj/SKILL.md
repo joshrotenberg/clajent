@@ -75,7 +75,9 @@ every archive at `$XDG_STATE_HOME/cj/recall/index.sqlite` (default
 indexes new and changed archive files and drops deleted ones, a bounded amount
 at a time; `:index {:fresh? false :pending N}` says files were left for later,
 and `cj recall index` indexes them all. Run it once after installing
-pod-sqlite. Without pod-sqlite, or when the index cannot be opened (then
+pod-sqlite: [RECALL.md](https://github.com/joshrotenberg/clajent/blob/main/docs/RECALL.md#cj-recall)
+gives the install command, and so does `cj doctor` under `:recall :index :hint`
+while pod-sqlite is missing. Without pod-sqlite, or when the index cannot be opened (then
 `:index` has the `:problem`), it is `:scan`, a bounded scan of the archives.
 
 The default scope is the current project: for the index, sessions recorded in

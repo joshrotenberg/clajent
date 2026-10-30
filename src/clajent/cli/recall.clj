@@ -128,7 +128,10 @@ cj recall index [--rebuild]")
 
 (def pod-hint
   "Said when there is no pod-sqlite."
-  "Without pod-sqlite, cj recall scans the archives within budgets. For the index, put pod-sqlite (https://github.com/joshrotenberg/babashka-pod) on PATH or set CLAJENT_POD_SQLITE to its absolute path, then run cj recall index.")
+  (str "Without pod-sqlite, cj recall scans the archives within budgets. For the index, build pod-sqlite with "
+       "cargo install --git https://github.com/joshrotenberg/babashka-pod --locked pod-sqlite "
+       "(it installs in ~/.cargo/bin; put that on PATH or set CLAJENT_POD_SQLITE to the binary's absolute path), "
+       "then run cj recall index."))
 
 (defn index-path
   "The index file: $XDG_STATE_HOME/cj/recall/index.sqlite, under ~/.local/state
