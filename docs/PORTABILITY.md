@@ -17,7 +17,7 @@ every OS or future runtime version.
 
 | Concern | Finding and decision |
 | --- | --- |
-| Dependencies | Babashka includes data.json 2.5.2. JVM now pins 2.5.2 too. No additional dependency is needed for Babashka. |
+| Dependencies | Babashka includes data.json 2.5.2. JVM now pins 2.5.2 too. No additional dependency is needed for Babashka. http-kit is covered under [HTTP](#http). |
 | Custom handles | The original `deftype Turn` failed on `IBlockingDeref`; combining the three interfaces with `reify` also failed. Native promises support metadata and all required deref/pending behavior on both runtimes. |
 | Per-run state | A native promise with private per-handle metadata carries state, control and lock. No global run registry or replacement public protocol. |
 | Process APIs | ProcessBuilder, UTF-8 streams, direct-child termination, Files/Path temp artifacts and daemon Threads work in the tested Babashka. A direct descendant-enumeration probe was denied by the local sandbox (`Operation not permitted (sysctl failed)`); process-tree cleanup remains best effort and unverified here. |
@@ -70,6 +70,43 @@ are covered by real local Git and synthetic gh tests on both runtimes. The helpe
 are synchronous and do not add a timeout, output-size bound or process-tree
 supervision contract. Pagination needs gh 2.48.0+ for `--slurp`. UTF-8 byte-path
 and inherited Git environment limits are explicit in [AGENT-TOOLS.md](AGENT-TOOLS.md).
+
+## HTTP
+
+`clajent.http` ([HTTP.md](HTTP.md)) uses http-kit, which Babashka bundles as
+`org.httpkit.client` and `org.httpkit.server`. It was chosen over
+babashka.http-client, which Babashka also bundles, because it brings a server
+as well as a client: `cj mcp` over Streamable HTTP and dashboards need one. The
+address guard and byte caps are clajent's own code, and JSON stays on
+`clajent.internal.strict-json`.
+
+`clajent.http` needs Babashka 1.13.229 or later, the version it was tested on.
+That release bundles http-kit 2.9.0-beta4 (its stack traces match that
+release's source line for line), and `deps.edn` pins the same version for the
+JVM. Earlier Babashka releases have not been tested.
+
+Findings in Babashka 1.13.229 that shaped the code:
+
+- http-kit's client calls its address finder on the thread that starts the
+  request, so a dynamic binding hands it the address the guard checked. A
+  Clojure function works as `:address-finder` because http-kit's own compiled
+  `reify` wraps it.
+- `reify` of `org.httpkit.client.IFilter` is not available, and http-kit's
+  `max-body-filter` aborts the connection and delivers no status, headers or
+  body. A body whose bytes on the wire pass the cap therefore throws
+  `:too-large`; only a gzip body, which clajent decodes itself, can come back
+  as a truncated prefix.
+- `org.httpkit.client.TimeoutException` and `AbortException` do not resolve as
+  classes, so errors are matched by class name.
+- `InetAddress` predicates such as `isSiteLocalAddress` fail without a type
+  hint (no reflection registration), and the JDK predicates miss ranges such
+  as 100.64/10 and fc00::/7, so addresses are classified from their bytes.
+- http-kit sends string bodies as UTF-8 whatever the Content-Type says, so
+  clajent encodes request and response bodies in the declared charset itself.
+
+The tests run local http-kit servers on 127.0.0.1 with the guard's opt-outs;
+guard tests use IP literals and `localhost`, so no test contacts the network.
+TLS is not exercised by the suite.
 
 ## One-shot tasks and persistent REPLs
 
