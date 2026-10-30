@@ -157,11 +157,11 @@
         schemas (for [entry found
                       :let [ns-sym (second (skills/ns-form (io/file (:path entry))))
                             _ (recipes/load-recipe! (:path entry))]
-                      [sym v] (ns-publics ns-sym)
-                      :when (str/ends-with? (name sym) "schema")]
+                      [sym v] (ns-interns ns-sym)
+                      :when (and (str/ends-with? (name sym) "schema") (map? @v))]
                   [(str (:name entry) "/" sym) @v])]
     (is (some #(= "review-pr/schema" (first %)) schemas))
-    (is (some #(= "summarize/brief-schema" (first %)) schemas) "every public *schema var is checked")
+    (is (some #(= "summarize/brief-schema" (first %)) schemas) "every *schema var holding a map is checked")
     (doseq [[recipe-name schema] schemas]
       (is (= [] (vec (strict-schema-problems schema []))) recipe-name))
     (testing "the checker reports what Codex rejects"
