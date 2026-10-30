@@ -68,7 +68,8 @@
     (if-let [pod (config/which "pod-sqlite" path)]
       {:pod pod}
       {:fail? (boolean require?)
-       :reason "No pod-sqlite binary: CLAJENT_POD_SQLITE is unset and pod-sqlite is not on PATH"})))
+       :reason (str "No pod-sqlite binary: CLAJENT_POD_SQLITE is unset and pod-sqlite is not on PATH;"
+                    " docs/RECALL.md#cj-recall gives the install command")})))
 
 
 (defn steps

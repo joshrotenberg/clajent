@@ -317,10 +317,10 @@ finds pod-sqlite and from the scan otherwise, and says which in `:engine`
   cargo install --git https://github.com/joshrotenberg/babashka-pod --locked pod-sqlite
   ```
 
-  This installs `pod-sqlite` in `~/.cargo/bin`, which is usually on PATH, so
-  `cj recall` and `cj run check --require-pod` find it without
-  `CLAJENT_POD_SQLITE`. Then run `cj recall index` once. A pod-sqlite release,
-  when babashka-pod publishes one, replaces this build.
+  This installs `pod-sqlite` in `$CARGO_HOME/bin` (default `~/.cargo/bin`),
+  which is usually on PATH, so `cj recall` and `cj run check --require-pod`
+  find it without `CLAJENT_POD_SQLITE`. Then run `cj recall index` once. A
+  pod-sqlite release, when babashka-pod publishes one, replaces this build.
 - **The index file** is `$XDG_STATE_HOME/cj/recall/index.sqlite` (default
   `~/.local/state/cj/recall/index.sqlite`). It covers every project: Claude's
   `projects/` and Codex's `sessions/` and `archived_sessions/`, with symlinks
