@@ -849,7 +849,9 @@
   the file or a symlink at its path, or the file in the directory a symlink
   above it points to. When it does and there are :gates, the plan has
   :gates-unused :check-exists, since no recipe is written with them, and
-  AGENTS.md does not list them."
+  AGENTS.md does not list them. With no :gates, a note says the recipe it
+  writes runs only the em dash and commit steps, or, when the base commit has
+  the recipe, that cj run check runs that recipe."
   [dir]
   (let [root (checks/repo-root dir)
         remote (default-branch root)
@@ -901,7 +903,7 @@
                  (cond
                    check-exists?
                    [(str "No CI workflow steps or toolchain found. cj run check runs the existing " check-path
-                         ", which cj project init leaves as it is.")]
+                         " in " (:ref base) ", which cj project init leaves as it is.")]
                    (not (in-way check-path))
                    ["No CI workflow steps or toolchain found, so the check runs only the em dash and commit steps. Add the project's own commands to .cj/recipes/check.clj."])))]
     (cond-> {:root root

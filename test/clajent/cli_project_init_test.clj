@@ -455,16 +455,22 @@
       (testing "with nothing detected the check has only the em dash and commit steps, and a note says so"
         (let [plan (project/plan (repo! dir "none" {"notes.txt" "x"}))]
           (is (= [] (:gates plan)))
-          (is (some #(str/includes? % "No CI workflow steps or toolchain found") (:notes plan)))
+          (is (some #{"No CI workflow steps or toolchain found, so the check runs only the em dash and commit steps. Add the project's own commands to .cj/recipes/check.clj."}
+                    (:notes plan)))
           (is (str/includes? (:text (file-entry plan ".cj/recipes/check.clj"))
                              "[[:em-dashes #(checks/em-dashes root"))))
       (testing "with nothing detected and a check recipe in the base commit, the note points to that recipe"
-        (let [plan (project/plan (repo! dir "none-checked" {".cj/recipes/check.clj" "(ns x)\n"}))]
+        (let [plan (project/plan (repo! dir "none-checked" {"notes.txt" "x" ".cj/recipes/check.clj" "(ns x)\n"}))
+              agents (:text (file-entry plan "AGENTS.md"))]
           (is (= [] (:gates plan)))
           (is (true? (get-in plan [:detected :check-recipe?])))
+          (is (= [".cj/recipes/check.clj" :exists] ((juxt :path :action) (file-entry plan ".cj/recipes/check.clj"))))
+          (is (not (contains? plan :gates-unused)))
           (is (not-any? #(str/includes? % "em dash and commit steps") (:notes plan)))
-          (is (some #{"No CI workflow steps or toolchain found. cj run check runs the existing .cj/recipes/check.clj, which cj project init leaves as it is."}
-                    (:notes plan)))))
+          (is (some #{"No CI workflow steps or toolchain found. cj run check runs the existing .cj/recipes/check.clj in HEAD, which cj project init leaves as it is."}
+                    (:notes plan)))
+          (is (str/includes? agents "It runs the\nsteps in `.cj/recipes/check.clj`.\n"))
+          (is (not (str/includes? agents "none yet")))))
       (testing "with nothing detected and the recipe's path blocked, no note describes a recipe"
         (let [plan (project/plan (repo! dir "none-blocked" {".cj" "x"}))]
           (is (= [] (:gates plan)))
@@ -498,12 +504,22 @@
                    (mapv (juxt :path :action) (:files plan))))
             (is (some #{".cj/recipes is a symbolic link in HEAD, so .cj/recipes/check.clj is not written."} (:notes plan)))
             (is (some #{"AGENTS.md is a symbolic link in HEAD, so cj project init leaves it alone."} (:notes plan)))
-            (is (false? (get-in plan [:detected :check-recipe?])) "the linked directory has no check.clj"))
+            (is (false? (get-in plan [:detected :check-recipe?])) "the linked directory has no check.clj")
+            (is (= [] (:gates plan)))
+            (is (not-any? #(str/includes? % "No CI workflow steps or toolchain found") (:notes plan))
+                "no recipe is written and none exists, so no note describes one"))
           (testing "and a recipe in the linked directory is the check recipe"
             (write! repo "shared/check.clj" "(ns cj.project.check)")
-            (write! repo "Cargo.toml" "[package]\n")
             (git/git repo "add" "-A")
             (git/git repo "commit" "-q" "-m" "recipe")
+            (let [plan (project/plan repo)]
+              (is (true? (get-in plan [:detected :check-recipe?])))
+              (is (= [] (:gates plan)))
+              (is (some #{"No CI workflow steps or toolchain found. cj run check runs the existing .cj/recipes/check.clj in HEAD, which cj project init leaves as it is."}
+                        (:notes plan))))
+            (write! repo "Cargo.toml" "[package]\n")
+            (git/git repo "add" "-A")
+            (git/git repo "commit" "-q" "-m" "cargo")
             (let [plan (project/plan repo)]
               (is (true? (get-in plan [:detected :check-recipe?])))
               (is (= :check-exists (:gates-unused plan)))))))
@@ -658,6 +674,8 @@
                 result (project/apply! plan {:run-check (fn [_] (throw (ex-info "not run" {})))})]
             (is (not-any? #(str/includes? % "em dash and commit steps") (:notes plan))
                 "the existing recipe is not described as the fallback")
+            (is (some #{"No CI workflow steps or toolchain found. cj run check runs the existing .cj/recipes/check.clj in HEAD, which cj project init leaves as it is."}
+                      (:notes plan)))
             (is (= [] (:written result)))
             (is (not (worktree/branch-exists? full "cj-project-init")))))
         (testing "arguments"
