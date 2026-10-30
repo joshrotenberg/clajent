@@ -27,9 +27,9 @@ Usage:
   cj run [--all]            list recipes
   cj run NAME [ARGS...]     run a recipe; --help prints its docs; --durable journals
                             the run so cj resume can continue it, and prints its id
-                            on stderr first; --receipts writes a receipt per line on
-                            stderr as each provider turn starts, reports its session,
-                            runs and finishes (cj doc clajent.cli.receipts)
+                            on stderr first; --receipts writes a `cj: receipt {...}`
+                            line on stderr as each provider turn starts, reports its
+                            session, runs and finishes (cj doc clajent.cli.receipts)
   cj runs [--all]           durable runs started in this directory (--all for every
                             one) as EDN, newest first
   cj resume ID [--receipts] run a durable run again with its recorded arguments;

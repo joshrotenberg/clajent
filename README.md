@@ -180,17 +180,20 @@ completed durable run do not print it, and for `cj run` and `cj resume` its
 it like any other result, so the REPL shows it after the recipe's output.
 
 `cj run NAME --receipts ARGS...` (or `cj resume ID --receipts`) writes a
-receipt on stderr, one EDN map per line, as each provider turn the recipe runs
-through `clajent.cli.turn/run-turn!` (`work-issue`, `work-issues`,
-`address-review`) starts, reports its native session, runs (every minute) and
-finishes; stdout keeps the one EDN result. Each receipt has `:cj/receipt`
-(`:start`, `:session`, `:status` or `:finish`), `:at`, `:recipe`, `:run` (the
-durable run id), `:turn` and `:pid`, the cj process running the turn. `:start`
-adds `:cwd`, `:tier`, `:provider`, `:model`, `:provider-version` and `:cj`, the
-cj source revision when the run started; `:finish` adds `:status`, `:session`
-and the error's `:kind`. A turn without `:finish` is running only while `:pid`
-is live. Receipts hold no prompts, model output or error messages. `cj doc
-clajent.cli.receipts` describes each one.
+receipt on stderr as each provider turn the recipe runs through
+`clajent.cli.hooks/run!` (every built-in recipe's turns) starts, reports its
+native session, runs (every minute) and finishes; stdout keeps the one EDN
+result. Each receipt is one line, `cj: receipt ` and an EDN map, so it can be
+told apart from cj's other stderr lines (`clajent.cli.receipts/parse` reads
+them). Each has `:cj/receipt` (`:start`, `:session`, `:status` or `:finish`),
+`:at`, `:recipe`, `:run` (the durable run id), `:turn-id` (the attempt's
+`:turn-id` in a `work-issue` result) and `:owner`, `{:pid :started}` of the cj
+process running the turn, as a worktree claim records it. `:start` adds
+`:cwd`, `:provider`, `:model`, `:envelope` and, for the turns of
+`work-issue`, `work-issues` and `address-review`, `:tier`; `:finish` adds
+`:status`, `:session` and the error's `:kind`. A turn without `:finish` is
+running only while `:owner` is live. Receipts hold no prompts, model output or
+error messages. `cj doc clajent.cli.receipts` describes each one.
 
 Recipes that write do not switch the checkout they run from (unless
 `work-issue --here` asks for it): `work-issue`, `work-issues` and
@@ -290,10 +293,12 @@ When a `work-issue` or `work-issues` turn fails with error kind `:capacity` (see
 started, the recipe runs the turn once more on the fallback tier. A turn that
 changed the checkout is never retried, and `--provider` or `--model` turns the
 fallback off. Results report every turn in `:attempts`
-(`[{:tier :provider :status :session :error}]`, with each error's `:kind` and
-`:message`, and the turn's native `:session`, nil when the provider reported
-none), the tier that finally ran in `:tier`, its `:session`, and the cost of
-all turns in `:cost-usd`.
+(`[{:tier :provider :model :status :session :turn-id :error}]`, with each
+error's `:kind` and `:message`, the turn's native `:session`, nil when the
+provider reported none, and `:model`, nil for the provider's default), the tier
+that finally ran in `:tier`, its `:session`, the cost of all turns in
+`:cost-usd`, and in `:envelope` the cj source revision (`:cj`) and provider CLI
+versions (`:providers`) the turns ran with.
 A fallback that cannot be used (it names no configured tier, or its provider is
 not on PATH) does not stop the run: the recipe goes ahead without one and reports
 it under `:warnings`. `cj config` prints a warning on stderr, and `cj doctor`

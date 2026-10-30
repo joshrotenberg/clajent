@@ -96,10 +96,14 @@
                                      ; or :interrupted at a usage limit
       :provider :codex :tier :default  ; the tier that finally ran
       :session {:provider :codex :id \"...\"}  ; its native session, or nil
-      :attempts [{:tier :default :provider :codex :status :completed
-                  :session {:provider :codex :id \"...\"}}]
-                                     ; every turn, with :error and :cost-usd when present
-                                     ; and :session nil when none was reported
+      :attempts [{:tier :default :provider :codex :model \"m\" :status :completed
+                  :session {:provider :codex :id \"...\"} :turn-id \"...\"}]
+                                     ; every turn, with :error and :cost-usd when present,
+                                     ; :model nil for the provider's default, :session nil
+                                     ; when none was reported, and :turn-id its receipts'
+      :envelope {:cj {:revision \"<sha>\" :dirty? false}
+                 :providers {:codex {:executable \"/path/codex\" :version \"...\"}}}
+                                     ; the cj source and provider CLIs the turns ran with
       :summary \"provider's final message\"
       :changes {...}                 ; clajent.git/status of the worktree
       :diff-stat [...]               ; against the starting HEAD

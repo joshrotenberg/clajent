@@ -30,7 +30,10 @@
     --wait-for-reset the turn continues its session on its tier once the
     limit resets;
   - the native :session, {:provider :id}, of the last turn and of each of
-    :attempts, nil when the provider reported none;
+    :attempts, nil when the provider reported none; each attempt's :model
+    (nil: the provider's default) and :turn-id, the id its receipts carry;
+  - :envelope, the cj source and provider CLIs the turns ran with (see
+    clajent.cli.receipts/envelope);
   - lifecycle receipts on stderr when the cj run asked for them with
     --receipts (see clajent.cli.receipts).
 
@@ -371,8 +374,8 @@
 
 (defn- turn!
   "Run one provider turn in cwd with a resolved tier fragment, writing its
-  receipts when they are on (see clajent.cli.receipts). request holds
-  :prompt and optionally :output-schema and :session."
+  receipts, with tier, when they are on (see clajent.cli.receipts). request
+  holds :prompt and optionally :output-schema and :session."
   [cwd request tier fragment {:keys [no-gate user-settings ambient budget]}]
   (let [provider (:provider fragment)
         context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
@@ -380,28 +383,23 @@
         options (merge (turn-options provider (:provider-options fragment) isolation-options)
                        (budget-options provider budget))
         handlers (gate-handlers cwd no-gate)
-        turn-hooks (volatile! nil)
-        result (receipts/observe!
-                (receipts/context)
-                {:run (runs/id) :cwd cwd :tier tier :provider provider :model (:model fragment)}
-                (fn [execution-options]
-                  (let [[result report] (hooks/run! (merge fragment
-                                                           (select-keys request [:prompt :output-schema :session])
-                                                           {:cwd cwd
-                                                            :timeout-ms 3600000
-                                                            :context context
-                                                            :provider-options options})
-                                                    handlers
-                                                    execution-options
-                                                    {:timeouts (when-let [t (:timeout-s (:stop (project-config cwd)))]
-                                                                 {:stop-gate t})})]
-                    (vreset! turn-hooks report)
-                    result)))]
+        [result turn-hooks] (hooks/run! (merge fragment
+                                               (select-keys request [:prompt :output-schema :session])
+                                               {:cwd cwd
+                                                :timeout-ms 3600000
+                                                :context context
+                                                :provider-options options})
+                                        handlers
+                                        {}
+                                        {:timeouts (when-let [t (:timeout-s (:stop (project-config cwd)))]
+                                                     {:stop-gate t})
+                                         :receipt {:tier tier}})]
     (spend! budget result)
-    {:provider provider :result result :turn-hooks @turn-hooks :options options :instructions instructions}))
+    {:provider provider :result result :turn-hooks turn-hooks :options options :instructions instructions}))
 
-(defn- attempt-report [{:keys [tier provider result]}]
-  (cond-> {:tier tier :provider provider :status (:status result) :session (:session result)}
+(defn- attempt-report [{:keys [tier provider fragment result]}]
+  (cond-> {:tier tier :provider provider :model (:model fragment) :status (:status result) :session (:session result)}
+    (:run-id result) (assoc :turn-id (:run-id result))
     (:error result) (assoc :error (select-keys (:error result) [:kind :message :resets-at]))
     (:cost-usd result) (assoc :cost-usd (:cost-usd result))))
 
@@ -420,6 +418,7 @@
   the turn's part of the result map, with :data when the turn returned
   structured output, and :session, the native session of the last turn that
   ran, as each of :attempts has its own; nil when the provider reported none.
+  :envelope says what the turns ran with (clajent.cli.receipts/envelope).
   base is the commit to diff against; fragment is the
   resolved tier; fallback is nil or {:tier :fragment}, run once when the turn
   fails with :capacity and left the checkout as it found it; user-settings is
@@ -439,6 +438,8 @@
   the warning counts what the earlier turn left as well, any difference
   from a clean checkout of base."
   [cwd request {:keys [base fragment tier fallback no-gate user-settings ambient budget limit resume]}]
+  ;; cj's revision as it is before a turn can edit cj's own checkout.
+  (receipts/cj-source)
   (let [opts {:no-gate no-gate :user-settings user-settings :ambient ambient :budget budget}
         attempt! (fn [tier fragment session]
                    (assoc (turn! cwd (continuing request session (:provider fragment)) tier fragment opts)
@@ -473,6 +474,7 @@
     (cond-> {:status status :provider provider :tier final-tier :summary (:text result)
              :session (:session result)
              :attempts (mapv attempt-report attempts)
+             :envelope (receipts/envelope (distinct (map :provider attempts)) cwd)
              :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
              :hooks (:hooks turn-hooks)
              :gate (case (:hooks turn-hooks) :attached (:gate turn-hooks) :off :off :unsupported :unsupported)

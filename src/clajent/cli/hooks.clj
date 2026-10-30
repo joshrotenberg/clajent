@@ -10,7 +10,8 @@
   :hooks :unsupported."
   (:refer-clojure :exclude [run!])
   (:require [clajent.cli.hook :as hook]
-            [clajent.core :as agent]
+            [clajent.cli.receipts :as receipts]
+            [clajent.cli.runs :as runs]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -150,12 +151,15 @@
       (seq events) (assoc :hook-events (vec (take-last max-hook-events events))))))
 
 (defn run!
-  "Run request with agent/run!, attaching the turn handlers to its provider
+  "Run request with clajent.core/run!, attaching the turn handlers to its provider
   options. Returns [result report]: report has :hooks (:attached, :unsupported or
   :off), :gate and :denied for the attached handlers, and :hook-events, the hook
   lifecycle records Claude reported (observed through :on-event, so best effort).
   attach-options may give :log-dir, the directory for the handler log (default
-  the system temp directory); the log is deleted when the turn ends."
+  the system temp directory); the log is deleted when the turn ends. When the
+  cj run asked for receipts (see clajent.cli.receipts), the turn writes them,
+  with the durable run's id; attach-options' :receipt {:tier} gives the :start
+  receipt's :tier."
   ([request handlers] (run! request handlers {} {}))
   ([request handlers execution-options] (run! request handlers execution-options {}))
   ([request handlers execution-options attach-options]
@@ -163,13 +167,15 @@
      (try
        (let [{:keys [provider-options hooks reason]}
              (attach (:provider request) (:provider-options request) handlers
-                     (-> attach-options (dissoc :log-dir) (assoc :log (.getPath log))))
+                     (-> attach-options (dissoc :log-dir :receipt) (assoc :log (.getPath log))))
              events (atom [])
              on-event (fn [event]
                         (when-let [e (hook-event (:native event))] (swap! events conj e))
                         (when-let [f (:on-event execution-options)] (f event)))
-             result (agent/run! (cond-> request provider-options (assoc :provider-options provider-options))
-                                (cond-> execution-options (= :attached hooks) (assoc :on-event on-event)))]
+             result (receipts/run! (receipts/context)
+                                   (assoc (:receipt attach-options) :run (runs/id))
+                                   (cond-> request provider-options (assoc :provider-options provider-options))
+                                   (cond-> execution-options (= :attached hooks) (assoc :on-event on-event)))]
          [result (merge {:hooks hooks}
                         (when reason {:hooks-reason reason})
                         (when (= :attached hooks) (report handlers (read-log log) @events)))])
