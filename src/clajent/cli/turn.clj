@@ -280,8 +280,12 @@
   adds the earlier turns' :attempts and :cost-usd. (f interrupted) gets the
   latest of those earlier results, or nil, so its turn can continue that
   result's :session (see run-turn!'s resume). f returns a result, or throws
-  (skip result) for a turn it did not start; after an earlier interrupted
-  result, that result is reported instead."
+  (skip result) for a turn it did not start. After an earlier interrupted
+  result, a :not-started skip (the run stopped at a usage limit again)
+  reports that interrupted result instead, so the item stays to continue; any
+  other skip, such as a spent budget, is reported with the earlier turns'
+  :attempts and :cost-usd, so a resume that cannot run the turn ends instead
+  of stopping again."
   [ctx key input budget f]
   (let [run (fn [k interrupted]
               (let [ran? (volatile! false)]
@@ -298,7 +302,7 @@
         (cond
           (and stored? (= :interrupted (:status result))) (recur (inc n) (conj earlier result))
           (empty? earlier) result
-          skipped? (with-earlier (peek earlier) (pop earlier))
+          (and skipped? (= :not-started (:status result))) (with-earlier (peek earlier) (pop earlier))
           :else (with-earlier result earlier))))))
 
 (defn- project-config [cwd]
