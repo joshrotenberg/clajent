@@ -45,16 +45,24 @@
             (is (= {:review {"findings" []}} (read {:review {"findings" []}})))
             (is (= native-packet (read native-packet)))
             (is (= saved-review (read saved-review)) "a saved review-pr result is a packet")
+            (let [review-pr-result (assoc saved-review :repo "o/r" :head sha :provider :claude :tier :strong)]
+              (is (= review-pr-result (read review-pr-result)) "as is one that records its :repo and :head"))
             (is (some? (read (assoc-in native-packet [:review "findings" 0 "line"] nil))) "a nil line is no line"))
           (testing "a packet that is not EDN, or has malformed or mismatched metadata, is refused"
             (doseq [[packet data] [["{:review" {}]
                                    [{:version 2 :review {"findings" []}} {:version 2}]
                                    [(assoc native-packet :pr 7) {:review-pr 7 :pr 42}]
+                                   [(assoc native-packet :pr nil) {:review-pr nil}]
+                                   [(assoc native-packet :pr false) {:review-pr false}]
+                                   [(assoc native-packet :pr "42") {:review-pr "42"}]
                                    [(assoc native-packet :repo "o") {:repo "o"}]
                                    [(assoc native-packet :head "HEAD") {:head "HEAD"}]
                                    [(assoc native-packet :head "abc12") {:head "abc12"}]
                                    [(assoc native-packet :review-source 3) {:review-source 3}]
-                                   [(assoc native-packet :reviewers "parent") {:reviewers "parent"}]]]
+                                   [(assoc native-packet :review-source " ") {:review-source " "}]
+                                   [(assoc native-packet :reviewers "parent") {:reviewers "parent"}]
+                                   [(assoc native-packet :reviewers '("parent")) {:reviewers ["parent"]}]
+                                   [(assoc native-packet :reviewers ["parent" ""]) {:reviewers ["parent" ""]}]]]
               (is (= (merge {:kind :invalid-input :argument :review} data)
                      (dissoc (error-data #(read packet)) :path))
                   (pr-str packet))))
@@ -193,6 +201,8 @@
             view {"number" 42 "title" "Fix it" "headRefName" "issue-1-fix" "baseRefName" "main" "body" "Body."
                   "url" "https://github.com/o/r/pull/42"}
             prompt-of #(some (fn [[k v]] (when (= :request k) (:prompt v))) @seen)
+            unknown-head (str "The review does not record the commit it was made at (:head), so its findings "
+                              "were not checked against the PR's head commit.")
             run (fn [opts]
                   (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
                                 clajent.gh/pr-view (fn [n {:keys [fields]}]
@@ -289,6 +299,7 @@
             (is (= #{"a.txt"} (set (map :path (:diff-stat result)))))
             (is (not (contains? result :data)))
             (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
+                    unknown-head
                     (str "The turn reported on finding numbers 2, 9, which no selected finding has (selected: 1, 3). "
                          "Those reports are left out of :addressed; if the turn renumbered the findings, "
                          "its other notes may be paired with the wrong findings.")]
@@ -309,7 +320,19 @@
             (is (= "rust-reviewer" (get-in result [:addressed 1 :finding "reviewer"])))
             (is (str/includes? (prompt-of) "1. [high] src/lib.rs:12: Unchecked unwrap on a nil reply\n2. [medium] src/a.rs: No test"))
             (is (not (str/includes? (prompt-of) "were made at commit")))
-            (is (not-any? #(str/includes? % "--allow-stale-review") (:warnings result)))))
+            (is (not-any? #(str/includes? % "--allow-stale-review") (:warnings result)))
+            (is (not-any? #{unknown-head} (:warnings result)))))
+        (testing "a review-pr result that records :repo and :head is checked, and keeps the reviewing provider"
+          (reset! seen [])
+          (reset! fixture {"data" {"summary" "Done." "addressed" []}})
+          (let [head (str/trim (g "rev-parse" "HEAD"))
+                result (run {:review (write! dir "review-pr.edn"
+                                             (pr-str (assoc saved-review :repo "o/r" :head head
+                                                            :provider :claude :tier :strong)))})]
+            (is (= :completed (:status result)))
+            (is (= {:pr 42 :repo "o/r" :head head :provider :claude :head-status :current} (:review-packet result)))
+            (is (= :codex (:provider result)) "the result's :provider made the fixes")
+            (is (not-any? #{unknown-head} (:warnings result)))))
         (testing "a packet for another repository is refused before the worktree, the diff or any turn"
           (reset! seen [])
           (is (= {:kind :invalid-input :argument :review :review-repo "o/other" :repo "o/r"}
@@ -340,6 +363,7 @@
             (is (= :completed (:status result)))
             (is (= [[1 :unclear]] (mapv (juxt :number :status) (:addressed result))))
             (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
+                    unknown-head
                     "The turn returned no structured output; every finding is :unclear."
                     "Fallback tier unusable."]
                    (:warnings result)))
@@ -390,7 +414,7 @@
             fetch-url (atom "git@github.com:o/r.git")
             real-git clajent.git/git
             views (atom [])
-            run (fn [responses]
+            run (fn [responses & [opts]]
                   (reset! events [])
                   (reset! fetches [])
                   (reset! views responses)
@@ -420,8 +444,9 @@
                      (fn [_ request _]
                        (swap! events conj [:turn (:prompt request)])
                        {:status :completed :data {"addressed" []}})}
-                    #(in-dir repo (fn [] (main {:pr 42 :review review :findings "high"
-                                               :provider :codex :repo "o/r" :no-gate true})))))]
+                    #(in-dir repo (fn [] (main (merge {:pr 42 :review review :findings "high"
+                                                       :provider :codex :repo "o/r" :no-gate true}
+                                                      opts))))))]
         (g "switch" "-q" "-c" "issue-1-fix")
         (g "-c" "user.email=t@example.invalid" "-c" "user.name=T"
            "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null"
@@ -489,6 +514,17 @@
             (is (= {:cwd repo :repo "o/r" :fields (conj clajent.gh/pr-view-fields "headRefOid" "headRepository")}
                    (nth (first @events) 2)))
             (is (str/includes? (second (last @events)) "Title: Fresh title")))
+          (testing "the review's :head is compared with the refreshed PR view, not the first one"
+            (let [parent (clajent.git/resolve-commit repo "HEAD~1")
+                  lagging (assoc view "headRefOid" parent)
+                  packet #(str (write! dir "packet.edn" (pr-str (assoc saved-review :repo "o/r" :head %))))
+                  result (run [lagging current] {:review (packet sha)})]
+              (is (= :completed (:status result)))
+              (is (= :current (get-in result [:review-packet :head-status])))
+              (is (= [:view :sleep :view :diff :turn] (mapv first @events)))
+              (is (= {:kind :stale-review :review-head parent :head-sha sha}
+                     (error-data #(run [lagging current] {:review (packet parent)}))))
+              (is (= [:view :sleep :view] (mapv first @events)) "refused before the diff or any turn")))
           (testing "exhaustion reports the latest SHA without a diff or turn"
             (is (= {:kind :stale-branch :branch "issue-1-fix" :sha sha :head-sha "latest"}
                    (error-data #(run [view (assoc view "headRefOid" "latest")]))))
@@ -516,12 +552,13 @@
             real-git clajent.git/git
             turns (atom [])
             fetches (atom [])
+            diffs (atom [])
             diff-out (atom "diff --git a/a.txt b/a.txt\n")
             wt #(str dir "/repo.worktrees/" %)
             view-of (fn [branch sha] {"number" 42 "title" "Fix it" "headRefName" branch "headRefOid" sha
                                       "baseRefName" "main" "body" "Body." "url" "https://github.com/o/r/pull/42"
                                       "headRepository" {"nameWithOwner" "o/r"}})
-            run (fn [view]
+            run (fn [view & [opts]]
                   (with-redefs-fn
                     {#'clajent.git/git (fn [cwd & args]
                                          (cond (= ["remote" "get-url" "origin"] (vec args)) "https://github.com/o/r.git"
@@ -531,12 +568,13 @@
                      #'clajent.cli.turn/check-provider! (constantly nil)
                      #'clajent.cli.config/fallback (constantly nil)
                      #'clajent.gh/pr-view (fn [_ _] view)
-                     #'clajent.gh/run (fn [_ _] {:out @diff-out})
+                     #'clajent.gh/run (fn [args _] (swap! diffs conj args) {:out @diff-out})
                      #'clajent.cli.turn/run-turn!
                      (fn [cwd _ _]
                        (swap! turns conj {:cwd cwd :claim (:owner (worktree/find repo {:path cwd}))})
                        {:status :completed :data {"addressed" []}})}
-                    #(in-dir repo (fn [] (main {:pr 42 :review review :findings "high" :provider :codex :no-gate true})))))]
+                    #(in-dir repo (fn [] (main (merge {:pr 42 :review review :findings "high" :provider :codex :no-gate true}
+                                                      opts))))))]
         (testing "the turn runs in the worktree that has the PR's branch, claimed, and the main checkout stays put"
           (worktree/create! repo {:branch "issue-1-fix"})
           (let [sha (clajent.git/resolve-commit (wt "issue-1-fix") "HEAD")
@@ -574,6 +612,20 @@
           (is (not (.exists (io/file (wt "issue-4-fix")))))
           (is (nil? (worktree/find repo {:branch "issue-4-fix"})))
           (is (worktree/branch-exists? repo "issue-4-fix")))
+        (testing "a worktree made for a review made at another commit is removed again, before the diff or any turn"
+          (reset! turns [])
+          (reset! diffs [])
+          (clajent.git/git repo "branch" "issue-6-fix")
+          (let [sha (clajent.git/resolve-commit repo "refs/heads/issue-6-fix")
+                old (apply str (repeat 40 "f"))
+                stale (str (write! dir "stale.edn" (pr-str (assoc saved-review :repo "o/r" :head old))))]
+            (is (= {:kind :stale-review :review-head old :head-sha sha}
+                   (error-data #(run (view-of "issue-6-fix" sha) {:review stale}))))
+            (is (empty? @diffs))
+            (is (empty? @turns))
+            (is (not (.exists (io/file (wt "issue-6-fix")))))
+            (is (nil? (worktree/find repo {:branch "issue-6-fix"})))
+            (is (worktree/branch-exists? repo "issue-6-fix"))))
         (testing "a branch only the head repository's remote has is fetched into a new tracking worktree"
           (let [remote (str dir "/remote.git")]
             (clajent.git/git dir "init" "-q" "--bare" remote)

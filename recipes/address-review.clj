@@ -40,8 +40,10 @@
      stops it with :kind :stale-review, naming both, unless
      --allow-stale-review says to apply its findings to the PR's head anyway;
      then the prompt tells the turn which commit the findings were made at,
-     and :warnings says so. When it stops before the turn, it removes a
-     worktree it created in step 3, and the branch when it created that too.
+     and :warnings says so. A packet with no :head runs, and :warnings says
+     its findings were not checked against the PR's head. When it stops
+     before the turn, it removes a worktree it created in step 3, and the
+     branch when it created that too.
   5. Runs one turn with the same isolation, instructions, Stop gate and
      capacity fallback as work-issue (see cj doc work-issue), and the same
      --budget-usd, or :budget-usd under :recipes address-review or on the tier
@@ -108,17 +110,21 @@
      :repo \"OWNER/REPO\"           ; refused unless it is the PR's repository
      :pr 42                       ; refused unless it is the PR argument
      :head \"<sha>\"                ; the commit the findings were made at,
-                                  ; 7 to 64 hex digits
+                                  ; 7 to 64 hex digits; the full SHA is best
      :review-source :native-reviewers  ; where the findings came from,
-                                       ; a keyword or a string
-     :reviewers [\"...\"]           ; who made them, as strings
+                                       ; a keyword or non-blank text
+     :reviewers [\"...\"]           ; who made them, a vector of non-blank strings
+     :provider :claude            ; the provider that made a review-pr result;
+                                  ; not checked, and apart from the result's
+                                  ; :provider, which made the fixes
 
   Once the PR's head commit is read, :review-packet adds :head-status:
   :current when :head is that commit (or abbreviates it), :stale when it is
   another commit and --allow-stale-review applied the findings anyway, and
-  :unknown when the packet has no :head. A review-pr result has no :head, so
-  its :head-status is :unknown: the recipe cannot tell which commit its
-  findings were made at."
+  :unknown when the packet has no :head. review-pr records the :repo and
+  :head it reviewed, so its result is :stale once a later push moves the PR's
+  head; one saved before review-pr recorded them has no :head and is
+  :unknown."
   {:cj/args [{:name :pr :type :int :positional true :required true :doc "PR number"}
              {:name :review :type :string :required true
               :doc "File holding the review packet EDN, such as a review-pr result"}
@@ -187,8 +193,10 @@
 
 (def packet-keys
   "The optional metadata of a review packet, kept as given in the result's
-  :review-packet."
-  [:version :repo :pr :head :review-source :reviewers])
+  :review-packet. :provider is the provider that made a review-pr result."
+  [:version :repo :pr :head :review-source :reviewers :provider])
+
+(defn- text? [x] (and (string? x) (not (str/blank? x))))
 
 (defn- finding-problem
   "What is wrong with a review packet's finding f, or nil."
@@ -197,7 +205,7 @@
     (not (map? f)) "is not a map with string keys"
     (not (some #{(get f "severity")} severities)) "has no \"severity\" of \"high\", \"medium\" or \"low\""
     (not (string? (get f "file"))) "has no string \"file\""
-    (not (and (string? (get f "summary")) (not (str/blank? (get f "summary"))))) "has no \"summary\" text"
+    (not (text? (get f "summary"))) "has no \"summary\" text"
     (not (or (nil? (get f "line")) (pos-int? (get f "line")))) "has a \"line\" that is not a positive integer"))
 
 (defn read-review
@@ -211,22 +219,25 @@
       (invalid! (str "--review must be a file, got " (pr-str path)) {:argument :review :path path}))
     (let [result (try (edn/read-string (slurp file))
                       (catch Exception e (refuse (str "is not EDN: " (ex-message e)) {})))
-          {:keys [version repo head review-source reviewers]} (when (map? result) result)]
+          {:keys [version repo head review-source reviewers] review-pr :pr} (when (map? result) result)]
       (when-not (and (map? result) (map? (:review result)) (sequential? (get-in result [:review "findings"])))
         (refuse "does not hold a review packet with :review findings" {}))
       (when (and (contains? result :version) (not= 1 version))
         (refuse (str "is review packet version " (pr-str version) "; only version 1 is supported") {:version version}))
-      (when (and (:pr result) (not= pr (:pr result)))
-        (refuse (str "is a review of PR " (:pr result) ", not PR " pr) {:review-pr (:pr result) :pr pr}))
+      (when (and (contains? result :pr) (not (pos-int? review-pr)))
+        (refuse (str "has :pr " (pr-str review-pr) "; it takes the PR's number") {:review-pr review-pr}))
+      (when (and (contains? result :pr) (not= pr review-pr))
+        (refuse (str "is a review of PR " review-pr ", not PR " pr) {:review-pr review-pr :pr pr}))
       (when (and (contains? result :repo) (not (and (string? repo) (re-matches #"[^/\s]+/[^/\s]+" repo))))
         (refuse (str "has :repo " (pr-str repo) "; it takes \"OWNER/REPO\"") {:repo repo}))
       (when (and (contains? result :head) (not (and (string? head) (re-matches #"[0-9a-fA-F]{7,64}" head))))
         (refuse (str "has :head " (pr-str head) "; it takes the reviewed commit's SHA, 7 to 64 hex digits") {:head head}))
-      (when (and (contains? result :review-source) (not (or (keyword? review-source) (string? review-source))))
-        (refuse (str "has :review-source " (pr-str review-source) "; it takes a keyword or a string")
+      (when (and (contains? result :review-source) (not (or (keyword? review-source) (text? review-source))))
+        (refuse (str "has :review-source " (pr-str review-source) "; it takes a keyword or non-blank text")
                 {:review-source review-source}))
-      (when (and (contains? result :reviewers) (not (and (sequential? reviewers) (every? string? reviewers))))
-        (refuse (str "has :reviewers " (pr-str reviewers) "; it takes a vector of strings") {:reviewers reviewers}))
+      (when (and (contains? result :reviewers) (not (and (vector? reviewers) (every? text? reviewers))))
+        (refuse (str "has :reviewers " (pr-str reviewers) "; it takes a vector of non-blank strings")
+                {:reviewers reviewers}))
       (when-let [[n problem] (first (keep-indexed (fn [i f] (some->> (finding-problem f) (vector (inc i))))
                                                   (get-in result [:review "findings"])))]
         (refuse (str "finding " n " " problem) {:finding n}))
@@ -554,6 +565,9 @@
                       status (check-head! saved head-sha allow-stale-review)
                       stale? (= :stale status)
                       warnings (cond-> warnings
+                                 (= :unknown status)
+                                 (conj (str "The review does not record the commit it was made at (:head), so its "
+                                            "findings were not checked against the PR's head commit."))
                                  stale? (conj (str "The review was made at " (:head saved) ", not at the PR's head "
                                                    head-sha "; --allow-stale-review applied its findings there, "
                                                    "where their files and lines may have moved.")))

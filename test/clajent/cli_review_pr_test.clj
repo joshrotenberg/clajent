@@ -29,10 +29,16 @@
       (let [repo (issues-repo! dir)
             main (ns-resolve 'cj.recipes.review-pr '-main)
             requests (atom [])
+            fields (atom nil)
+            sha "0123456789abcdef0123456789abcdef01234567"
+            url (atom "https://github.com/o/r/pull/42")
             run (fn [opts]
                   (reset! requests [])
                   (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
-                                clajent.gh/pr-view (fn [n _] {"number" n "title" "Fix it" "body" "Body."})
+                                clajent.gh/pr-view (fn [n gh-opts]
+                                                     (reset! fields (:fields gh-opts))
+                                                     (cond-> {"number" n "title" "Fix it" "body" "Body." "headRefOid" sha}
+                                                       @url (assoc "url" @url)))
                                 clajent.gh/run (fn [_ _] {:out "diff --git a/a.txt b/a.txt\n"})
                                 clajent.gh/pr-checks (fn [_ _] {:state :pass :counts {}})
                                 clajent.core/run! (fn [request & _]
@@ -53,7 +59,16 @@
         (testing "without a budget nothing is set or reported"
           (let [result (run {:provider :claude})]
             (is (not (contains? (:provider-options (first @requests)) :max-budget-usd)))
-            (is (not (contains? result :budget)))))))))
+            (is (not (contains? result :budget)))))
+        (testing "the result records the PR's repository and the head commit it reviewed, for address-review"
+          (let [result (run {:provider :claude})]
+            (is (= (conj clajent.gh/pr-view-fields "headRefOid") @fields))
+            (is (= {:repo "o/r" :head sha} (select-keys result [:repo :head])))))
+        (testing "a view without a URL gives no :repo"
+          (reset! url nil)
+          (let [result (run {:provider :claude})]
+            (is (not (contains? result :repo)))
+            (is (= sha (:head result)))))))))
 
 (deftest review-pr-diff-preparation
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
