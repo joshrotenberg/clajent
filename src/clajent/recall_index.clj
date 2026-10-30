@@ -254,7 +254,8 @@
   after the last line that ended in \\n, the next line number, the state
   there, and that line's length and CRC32. A last line without \\n, which a
   writer may not have finished, is read but not passed. Throws
-  :expanded-file-byte-budget once more than limit bytes have been read."
+  :expanded-file-byte-budget, with the :session :id and :cwd read so far,
+  once more than limit bytes have been read."
   [source ^InputStream in limit from]
   (let [claude? (= :claude (:provider source))
         in (BufferedInputStream. in)
@@ -270,8 +271,7 @@
                                      (vswap! seen + n)
                                      (vreset! ended nil)
                                      (String. (.toByteArray buffer) StandardCharsets/UTF_8))
-                          (>= n room) (throw (ex-info (str "Expanded output exceeded " limit " bytes")
-                                                      {:kind :expanded-file-byte-budget}))
+                          (>= n room) ::over
                           (= 10 b) (let [line (.toByteArray buffer)]
                                      (vswap! seen + n 1)
                                      (vreset! ended line)
@@ -282,36 +282,42 @@
     (loop [session (if from (merge (:session from) place) (p/initial-session place))
            items (transient []) line (:line from 1) root-content? (boolean (:root-content? from))
            resume from]
-      (if-let [raw (next-line)]
-        (let [m (try (json/read-document raw) (catch Exception _ nil))
-              read? (and (map? m) (not (and claude? root-content? (p/claude-child-marker? m))))
-              session (if read? (p/metadata session m) session)
-              projected (when read?
-                          (keep-indexed
-                            (fn [index item]
-                              (let [text (:text item) name (:name item)]
-                                (when (and item (not= :unknown (:type item))
-                                           (or (string? text) (string? name)))
-                                  [line index (clojure.core/name (:type item)) (p/cut name 512)
-                                   (p/cut (get m "timestamp") 128) (when (string? text) text)])))
-                            (take 128 (p/project (:provider source) m))))
-              title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
-                          projected)
-              root-content? (or root-content?
-                                (boolean (and claude? (seq projected) (not (:subagent? session))
-                                              (#{"user" "assistant"} (get m "type")))))
-              session (cond-> session (and title (nil? (:title session))) (assoc :title title))]
-          (recur session (reduce conj! items projected) (inc line) root-content?
-                 (if-let [last-line @ended]
-                   {:at (+ start @seen) :line (inc line) :session session :root-content? root-content?
-                    :ended last-line}
-                   resume)))
-        {:session session :items (persistent! items)
-         :resume (when resume
-                   (cond-> (update resume :session #(apply dissoc % (keys place)))
-                     (:ended resume) (-> (dissoc :ended)
-                                         (assoc :tail (inc (alength ^bytes (:ended resume)))
-                                                :crc (crc (:ended resume) true)))))}))))
+      (let [raw (next-line)]
+        (cond
+          (= ::over raw)
+          (throw (ex-info (str "Expanded output exceeded " limit " bytes")
+                          {:kind :expanded-file-byte-budget :session (select-keys session [:id :cwd])}))
+          raw
+          (let [m (try (json/read-document raw) (catch Exception _ nil))
+                read? (and (map? m) (not (and claude? root-content? (p/claude-child-marker? m))))
+                session (if read? (p/metadata session m) session)
+                projected (when read?
+                            (keep-indexed
+                              (fn [index item]
+                                (let [text (:text item) name (:name item)]
+                                  (when (and item (not= :unknown (:type item))
+                                             (or (string? text) (string? name)))
+                                    [line index (clojure.core/name (:type item)) (p/cut name 512)
+                                     (p/cut (get m "timestamp") 128) (when (string? text) text)])))
+                              (take 128 (p/project (:provider source) m))))
+                title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
+                            projected)
+                root-content? (or root-content?
+                                  (boolean (and claude? (seq projected) (not (:subagent? session))
+                                                (#{"user" "assistant"} (get m "type")))))
+                session (cond-> session (and title (nil? (:title session))) (assoc :title title))]
+            (recur session (reduce conj! items projected) (inc line) root-content?
+                   (if-let [last-line @ended]
+                     {:at (+ start @seen) :line (inc line) :session session :root-content? root-content?
+                      :ended last-line}
+                     resume)))
+          :else
+          {:session session :items (persistent! items)
+           :resume (when resume
+                     (cond-> (update resume :session #(apply dissoc % (keys place)))
+                       (:ended resume) (-> (dissoc :ended)
+                                           (assoc :tail (inc (alength ^bytes (:ended resume)))
+                                                  :crc (crc (:ended resume) true)))))})))))
 
 (defn- epoch-ms
   "Epoch milliseconds of an ISO-8601 timestamp with Z or an offset, or nil."
@@ -364,10 +370,11 @@
     (:resume_at row)))
 
 (defn- index-file!
-  "Index source and return the number of items read. A plain file is read in
-  full, unless it only grew since row was written: then it is read from the
-  end of its last whole line, and only items from there on are replaced. A
-  compressed file's output is read up to expanded-limit bytes."
+  "Index source and return the number of items read, or nil when another
+  process rewrote its row while it was read and nothing was written. A plain
+  file is read in full, unless it only grew since row was written: then it is
+  read from the end of its last whole line, and only items from there on are
+  replaced. A compressed file's output is read up to expanded-limit bytes."
   [index source row expanded-limit]
   (let [compressed (compressed? source)
         limit (if compressed expanded-limit Long/MAX_VALUE)
@@ -376,21 +383,23 @@
                          edn/read-string (assoc :at at)))
         {:keys [from session items resume]}
         (with-archive index source stored #(assoc (read-archive source %1 limit %2) :from %2))
-        values (session-values source session (when-not compressed resume) nil)]
-    (transact! index
-      (fn []
-        (if-not from
-          (replace-session! index source values items)
-          ;; Another process may have rewritten the row since it was read.
-          (when (= [(:id row) (:at from)]
-                   ((juxt :id :resume_at)
-                    (first (select index "select id, resume_at from sessions where path = ?" [(:path source)]))))
-            (execute! index "delete from items where session = ? and line >= ?" [(:id row) (:line from)])
-            (insert-items! index (:id row) items)
-            (execute! index (str "update sessions set items = (select count(*) from items where session = ?), "
-                                 (str/join ", " (map #(str % " = ?") session-columns)) " where id = ?")
-                      (-> [(:id row)] (into values) (conj (:id row))))))))
-    (count items)))
+        values (session-values source session (when-not compressed resume) nil)
+        written? (transact! index
+                   (fn []
+                     (if-not from
+                       (do (replace-session! index source values items) true)
+                       ;; Another process may have rewritten the row since it was read.
+                       (when (= [(:id row) (:at from)]
+                                ((juxt :id :resume_at)
+                                 (first (select index "select id, resume_at from sessions where path = ?"
+                                                [(:path source)]))))
+                         (execute! index "delete from items where session = ? and line >= ?" [(:id row) (:line from)])
+                         (insert-items! index (:id row) items)
+                         (execute! index (str "update sessions set items = (select count(*) from items where session = ?), "
+                                              (str/join ", " (map #(str % " = ?") session-columns)) " where id = ?")
+                                   (-> [(:id row)] (into values) (conj (:id row))))
+                         true))))]
+    (when written? (count items))))
 
 (defn- skip-of [row] (some-> (:skipped row) edn/read-string))
 
@@ -414,18 +423,24 @@
   "Compressed .jsonl.zst files were not indexed; pass :zstd {:binary \"/absolute/path/to/zstd\"} to open to index them.")
 
 (defn- index-or-skip!
-  "{:items n} after indexing source, {:diagnostic d} when it could not be
-  read, or when its output passed expanded-limit, {:skip d} after recording
-  it as skipped, with d the diagnostic and :limit."
+  "{:items n} after indexing source (n is nil when nothing was written), or
+  for a file whose output passed expanded-limit {:skip d} after recording it
+  as skipped, where d is the diagnostic with :limit and the session's :id when
+  it was read. Else {:diagnostic d}: source could not be read, the skip could
+  not be recorded, or it passed expanded-limit but row holds an earlier read,
+  which is kept and is searchable while the file is tried again."
   [index source row expanded-limit]
   (try {:items (index-file! index source row expanded-limit)}
        (catch Exception e
          (let [d (merge {:kind :unreadable-file} (select-keys (ex-data e) [:kind :exit])
-                        {:path (:path source) :message (.getMessage e)})]
-           (if (= :expanded-file-byte-budget (:kind d))
-             (let [skip (assoc d :limit expanded-limit)]
-               (transact! index #(replace-session! index source (session-values source {} nil (dissoc skip :path)) []))
-               {:skip skip})
+                        {:path (:path source) :message (.getMessage e)})
+               session (:session (ex-data e))
+               skip (cond-> (assoc d :limit expanded-limit) (:id session) (assoc :id (:id session)))]
+           (if (and (= :expanded-file-byte-budget (:kind d)) (or (nil? row) (:skipped row)))
+             (try (transact! index #(replace-session! index source
+                                                      (session-values source session nil (dissoc skip :path)) []))
+                  {:skip skip}
+                  (catch Exception _ {:diagnostic d}))
              {:diagnostic d})))))
 
 (defn refresh!
@@ -437,16 +452,18 @@
   are compared and dropped; rows under other roots are left as they are. A
   .jsonl.zst file whose output passes :max-expanded-file-bytes (default 256
   MiB) is not indexed; it is recorded as skipped and read again only when it
-  changes or a later call passes a larger limit. After a decompressor fails to
-  start or misses its deadline, the call decompresses no more files and leaves
-  them pending. :exclude is a collection of file paths to leave alone in this
-  call: not indexed and not counted as pending. Returns
-  {:fresh? :pending :indexed :items :removed :files :skipped :skipped-files
-  :diagnostics}; :pending counts files still to index and :skipped files left
-  unindexed: the new or changed .jsonl.zst files when the index has no :zstd,
-  and the files recorded as skipped, which :skipped-files lists by :path with
-  the :kind and :message that skipped them and the :limit they were read
-  with. :fresh? is true when nothing is pending and no file failed, though
+  changes or a later call passes a larger limit. If it was indexed before, its
+  earlier rows are kept instead and it is a diagnostic, tried again on every
+  call. After a decompressor fails to start or misses its deadline, the call
+  decompresses no more files and leaves them pending. :exclude is a collection
+  of file paths to leave alone in this call: not indexed and not counted as
+  pending. Returns {:fresh? :pending :indexed :items :removed :files :skipped
+  :skipped-files :diagnostics}; :pending counts files still to index and
+  :skipped files left unindexed: the new or changed .jsonl.zst files when the
+  index has no :zstd, and the files recorded as skipped, which :skipped-files
+  lists by :path with the :kind and :message that skipped them, the :limit
+  they were read with, and the session's :id when it was read before the
+  limit. :fresh? is true when nothing is pending and no file failed, though
   files may be skipped."
   ([index] (refresh! index {}))
   ([index options]

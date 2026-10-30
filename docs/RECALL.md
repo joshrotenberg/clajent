@@ -266,9 +266,12 @@ index closes.
   no more files and leaves them pending, so a hung decompressor costs one
   deadline per call. A file whose output passes the size limit is recorded as
   skipped: it is counted in `:skipped`, listed in `:skipped-files` with
-  `:path`, `:kind :expanded-file-byte-budget`, `:message` and the `:limit`,
-  and read again only when it changes or a refresh passes a larger limit. It
-  is neither pending nor a diagnostic, so `:fresh?` can be true. Without
+  `:path`, `:kind :expanded-file-byte-budget`, `:message`, the `:limit` and,
+  when it was read before the limit, the session's `:id`, and read again only
+  when it changes or a refresh passes a larger limit. It is neither pending
+  nor a diagnostic, so `:fresh?` can be true. A file that was indexed before
+  and now passes the limit keeps its earlier rows instead, and is an
+  `:expanded-file-byte-budget` diagnostic tried again on each refresh. Without
   `:zstd`, new and changed compressed files are counted in `:skipped` and
   reported in one `:compressed-unsupported` diagnostic with a `:hint`.
 - `search` reads only the index. Each word or quoted phrase of the query
@@ -320,7 +323,9 @@ finds pod-sqlite and from the scan otherwise, and says which in `:engine`
   files, 64 MiB, and a 30 second zstd deadline per file) before it queries,
   and reports `:index {:fresh? :pending}`. `:complete?` is `:fresh?` when no
   file is skipped; files the index skipped (an archive whose output passes 256
-  MiB) leave it false and are counted by kind in `:diagnostic-counts`. When
+  MiB) leave it false and are counted by kind in `:diagnostic-counts`. For
+  `show`, `transcript` and `current`, only a skipped file whose session has
+  the id looked up, or whose id was not read, leaves it false. When
   files are left, `:index` has a `:hint`, and an empty result a `:note`, to
   run `cj recall index`. When none are left but some could not be read or
   were skipped, the `:note` points at `:diagnostic-counts` instead. `cj recall
@@ -331,7 +336,8 @@ finds pod-sqlite and from the scan otherwise, and says which in `:engine`
   first 20 `:skipped-files`.
 - **Queries.** `list` reads the sessions table, `show` and `current` look the
   id up there (children included; `:inconclusive` rather than `:not-found`
-  while the index is not fresh), and `transcript` reads the archive file the
+  while the index is not fresh or skips a file that may hold the id), and
+  `transcript` reads the archive file the
   index names, up to clajent.recall's largest budgets (16 MiB of the file).
   `search` returns hits ranked by `bm25` with `:line`, `:item` and a snippet
   as `:text`, matching whole words. The project scope is a `:cwd` filter:

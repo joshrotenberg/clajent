@@ -174,6 +174,77 @@
             (is (= [4] (lines "zircon")))
             (is (= [2] (lines "basalt")))))))))
 
+(deftest appended-claude-records-keep-the-root-session
+  ;; A read from the last line goes on knowing the session has root content,
+  ;; so a child marker appended later is skipped as in a full read.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [file (write! root "archive/claude/mixed/mixed.jsonl"
+                         (jsonl [(claude-record "root" "/invented/mixed" "root garnet")]))
+            listed #(mapv (fn [s] (select-keys s [:id :subagent? :parent :items]))
+                          (:items (index/sessions ix {:cwd "/invented/mixed" :include-subagents true})))]
+        (index/refresh! ix)
+        (spit file (jsonl [(assoc (claude-record "root" "/invented/mixed" "child garnet")
+                                  "isSidechain" true "agentId" "child")])
+              :append true)
+        (is (= {:indexed 1 :items 0} (select-keys (index/refresh! ix) [:indexed :items])))
+        (is (= [{:id "root" :subagent? false :parent nil :items 1}] (listed)))
+        (spit file (jsonl [(claude-record "root" "/invented/mixed" "later garnet")]) :append true)
+        (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items])))
+        (is (= [{:id "root" :subagent? false :parent nil :items 2}] (listed)))
+        (is (= [file file] (hit-paths (index/search ix "garnet"))))))))
+
+(deftest a-replaced-file-that-grew-is-read-in-full
+  ;; A file written to a temporary file and renamed over the old one has a new
+  ;; file key, so its earlier lines are read again even when they are the same.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [before (jsonl [(claude-record "swap" "/invented/swap" "a quartz note")])
+            file (write! root "archive/claude/swap/swap.jsonl" before)]
+        (index/refresh! ix)
+        (let [temp (write! root "archive/claude/swap/swap.jsonl.tmp"
+                           (str before (jsonl [(claude-record "swap" "/invented/swap" "a basalt note")])))]
+          (is (.renameTo (io/file temp) (io/file file))))
+        (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+        (is (= [file file] (hit-paths (index/search ix "note"))))
+        (is (= [file] (hit-paths (index/search ix "quartz"))) "no duplicate row")))))
+
+(deftest a-grown-file-counts-only-its-new-bytes-toward-max-bytes
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [grown (write! root "archive/claude/budget/a.jsonl"
+                          (jsonl [(claude-record "a" "/invented/budget" (str "a long note " (apply str (repeat 2000 "x"))))]))]
+        (index/refresh! ix)
+        (spit grown (jsonl [(claude-record "a" "/invented/budget" "a short note")]) :append true)
+        (write! root "archive/claude/budget/b.jsonl" (jsonl [(claude-record "b" "/invented/budget" "a short note")]))
+        (is (< 600 (.length (io/file grown))))
+        (is (= {:fresh? true :pending 0 :indexed 2 :items 2}
+               (select-keys (index/refresh! ix {:max-bytes 600}) [:fresh? :pending :indexed :items])))))))
+
+(deftest a-row-rewritten-while-its-file-is-read-is-not-counted
+  ;; Another process read the new lines first, so this read writes nothing.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [file (write! root "archive/claude/race/race.jsonl"
+                         (jsonl [(claude-record "race" "/invented/race" "a quartz note")]))
+            read-archive @#'index/read-archive
+            raced (atom false)]
+        (index/refresh! ix)
+        (spit file (jsonl [(claude-record "race" "/invented/race" "a basalt note")]) :append true)
+        (with-redefs-fn {#'index/read-archive
+                         (fn [& args]
+                           (let [r (apply read-archive args)]
+                             (when (compare-and-set! raced false true)
+                               (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items]))))
+                             r))}
+          #(is (= {:indexed 0 :items 0} (select-keys (index/refresh! ix) [:indexed :items]))))
+        (is (= [file] (hit-paths (index/search ix "basalt"))) "no duplicate row")
+        (is (= 2 (:items (first (:items (index/sessions ix {:cwd "/invented/race"}))))))))))
+
 (deftest refresh-is-bounded-and-reports-pending
   (with-index
     (fn [_ ix]

@@ -306,33 +306,66 @@
     (fn [root ix]
       (let [text (jsonl (codex "codex-big" "/invented/project" "A long note."))
             big (compressed! root "archive/codex/big.jsonl.zst" {:text text :repeat 10})
-            skipped [{:kind :expanded-file-byte-budget :path big :limit 100}]
+            skipped [{:kind :expanded-file-byte-budget :path big :limit 200 :id "codex-big"}]
             refresh #(update (index/refresh! ix %) :skipped-files (partial mapv (fn [s] (dissoc s :message))))]
         (write! root "archive/codex/plain.jsonl" (jsonl (codex "codex-plain" "/invented/project" "A plain note.")))
-        (let [r (refresh {:max-expanded-file-bytes 100})]
+        (let [r (refresh {:max-expanded-file-bytes 200})]
           (is (= {:fresh? true :pending 0 :indexed 1 :skipped 1 :skipped-files skipped :diagnostics []}
                  (select-keys r [:fresh? :pending :indexed :skipped :skipped-files :diagnostics]))
               "plain files are not limited; the large one is skipped, not pending")
-          (is (str/includes? (:message (first (:skipped-files (index/refresh! ix {:max-expanded-file-bytes 100}))))
-                             "Expanded output exceeded 100 bytes"))
+          (is (str/includes? (:message (first (:skipped-files (index/refresh! ix {:max-expanded-file-bytes 200}))))
+                             "Expanded output exceeded 200 bytes"))
           (is (= ["codex-plain"] (mapv :id (:items (index/sessions ix {:include-subagents true})))))
+          (is (empty? (:items (index/sessions ix {:id "codex-big" :include-subagents true}))))
           (is (empty? (:items (index/search ix "long")))))
         (testing "a skipped file is not read again until it changes"
           (is (= {:indexed 0 :pending 0 :skipped-files skipped}
-                 (select-keys (refresh {:max-expanded-file-bytes 100}) [:indexed :pending :skipped-files])))
+                 (select-keys (refresh {:max-expanded-file-bytes 200}) [:indexed :pending :skipped-files])))
           (is (= [big] (decoded root)))
           (compressed! root "archive/codex/big.jsonl.zst" {:text text :repeat 20})
           (is (= {:indexed 0 :pending 0 :skipped-files skipped}
-                 (select-keys (refresh {:max-expanded-file-bytes 100}) [:indexed :pending :skipped-files])))
+                 (select-keys (refresh {:max-expanded-file-bytes 200}) [:indexed :pending :skipped-files])))
           (is (= [big big] (decoded root))))
+        (testing "nor counted as unsupported when the index is opened without :zstd"
+          (let [again (index/open (select-keys ix [:path :pod :roots]))]
+            (try (is (= {:fresh? true :skipped 1 :skipped-files skipped :diagnostics []}
+                        (-> (index/refresh! again {:max-expanded-file-bytes 200})
+                            (update :skipped-files (partial mapv #(dissoc % :message)))
+                            (select-keys [:fresh? :skipped :skipped-files :diagnostics]))))
+                 (finally (index/close! again)))))
+        (testing "a file that passes the limit before its id is skipped without one"
+          (compressed! root "archive/codex/big.jsonl.zst" {:text text :repeat 25})
+          (is (= [{:kind :expanded-file-byte-budget :path big :limit 100}]
+                 (:skipped-files (refresh {:max-expanded-file-bytes 100})))))
         (testing "or a larger limit is passed; a file at the limit is indexed"
           (is (= {:indexed 1 :skipped 0 :skipped-files [] :diagnostics []}
-                 (select-keys (refresh {:max-expanded-file-bytes (* 20 (count text))})
+                 (select-keys (refresh {:max-expanded-file-bytes (* 25 (count text))})
                               [:indexed :skipped :skipped-files :diagnostics])))
           (is (= ["codex-big" "codex-plain"] (sort (mapv :id (:items (index/sessions ix)))))))
         (testing "a skipped file that is deleted loses its row"
-          (compressed! root "archive/codex/big.jsonl.zst" {:text text :repeat 30})
-          (is (= skipped (:skipped-files (refresh {:max-expanded-file-bytes 100}))))
-          (io/delete-file big)
-          (is (= {:removed 1 :skipped 0 :skipped-files []}
-                 (select-keys (refresh {:max-expanded-file-bytes 100}) [:removed :skipped :skipped-files]))))))))
+          (let [gone (compressed! root "archive/codex/gone.jsonl.zst"
+                                  {:text (jsonl (codex "codex-gone" "/invented/project" "A long note.")) :repeat 10})]
+            (is (= [{:kind :expanded-file-byte-budget :path gone :limit 200 :id "codex-gone"}]
+                   (:skipped-files (refresh {:max-expanded-file-bytes 200}))))
+            (io/delete-file gone)
+            (is (= {:removed 1 :skipped 0 :skipped-files []}
+                   (select-keys (refresh {:max-expanded-file-bytes 200}) [:removed :skipped :skipped-files])))))))))
+
+(deftest an-indexed-archive-that-passes-the-limit-keeps-its-rows
+  ;; Recording it as skipped would drop rows that are still worth searching,
+  ;; so it is a diagnostic and tried again instead.
+  (with-index decoder-tool
+    (fn [root ix]
+      (let [text (jsonl (codex "codex-big" "/invented/project" "A long note."))
+            big (compressed! root "archive/codex/big.jsonl.zst" {:text text})
+            expected {:fresh? false :indexed 0 :skipped 0 :skipped-files []
+                      :diagnostics [{:kind :expanded-file-byte-budget :path big}]}
+            refresh #(-> (index/refresh! ix {:max-expanded-file-bytes 300})
+                         (update :diagnostics (partial mapv (fn [d] (dissoc d :message))))
+                         (select-keys (keys expected)))]
+        (is (= 1 (:indexed (index/refresh! ix {:max-expanded-file-bytes 300}))))
+        (compressed! root "archive/codex/big.jsonl.zst" {:text text :repeat 10})
+        (is (= expected (refresh)))
+        (is (= ["codex-big"] (mapv :id (:items (index/sessions ix)))))
+        (is (= 1 (count (:items (index/search ix "long")))))
+        (is (= expected (refresh)) "tried again")))))

@@ -238,21 +238,24 @@ cj recall index [--rebuild]")
 
 (defn- refreshed
   "A result's engine, coverage and :index from a clajent.recall-index refresh!.
-  Files the index skipped are counted by kind in :diagnostic-counts and leave
-  the result incomplete, though the index is fresh."
-  [r]
-  {:engine :index :complete? (and (:fresh? r) (empty? (:skipped-files r)))
-   :diagnostic-counts (counts (into (:diagnostics r) (:skipped-files r)))
-   :index (cond-> {:fresh? (:fresh? r) :pending (:pending r)}
-            (pos? (:pending r)) (assoc :hint pending-hint))})
+  Files the index skipped are counted by kind in :diagnostic-counts, and those
+  that may? accepts (by default all) leave the result incomplete, though the
+  index is fresh."
+  ([r] (refreshed r any?))
+  ([r may?]
+   {:engine :index :complete? (and (:fresh? r) (not-any? may? (:skipped-files r)))
+    :diagnostic-counts (counts (into (:diagnostics r) (:skipped-files r)))
+    :index (cond-> {:fresh? (:fresh? r) :pending (:pending r)}
+             (pos? (:pending r)) (assoc :hint pending-hint))}))
 
 (defn- indexed
   "Call (f index receipt) with ctx's index, refreshed within refresh-options,
-  where receipt is `refreshed`'s; the index is closed after."
-  [ctx f]
-  (let [ix (open-index ctx query-deadline-ms)]
-    (try (f ix (refreshed (index/refresh! ix refresh-options)))
-         (finally (index/close! ix)))))
+  where receipt is `refreshed`'s with may?; the index is closed after."
+  ([ctx f] (indexed ctx any? f))
+  ([ctx may? f]
+   (let [ix (open-index ctx query-deadline-ms)]
+     (try (f ix (refreshed (index/refresh! ix refresh-options) may?))
+          (finally (index/close! ix))))))
 
 (defn- answer
   "(f ctx), or (f ctx) on the scan when ctx's index cannot be opened, with
@@ -345,18 +348,21 @@ cj recall index [--rebuild]")
 
 (defn- index-lookup
   "lookup on the index: the sessions with this native id in scope, children
-  included. Absence is :inconclusive while the index is not up to date."
+  included. Absence is :inconclusive while the index is not up to date, or
+  while it skips a file whose session has this id or was not read far enough
+  to tell."
   [ctx id opts]
-  (indexed ctx (fn [ix receipt]
-                 (let [matches (:items (index/sessions ix (assoc (index-filters ctx opts)
-                                                                 :id id :include-subagents true :limit 2)))
-                       session (first matches)]
-                   {:result receipt :session session
-                    :config (when session (recall/archive {:roots [{:provider (:provider session) :path (:root session)}]}))
-                    :state (cond (> (count matches) 1) :ambiguous
-                                 (= 1 (count matches)) :found
-                                 (:complete? receipt) :not-found
-                                 :else :inconclusive)}))))
+  (indexed ctx #(contains? #{nil id} (:id %))
+           (fn [ix receipt]
+             (let [matches (:items (index/sessions ix (assoc (index-filters ctx opts)
+                                                             :id id :include-subagents true :limit 2)))
+                   session (first matches)]
+               {:result receipt :session session
+                :config (when session (recall/archive {:roots [{:provider (:provider session) :path (:root session)}]}))
+                :state (cond (> (count matches) 1) :ambiguous
+                             (= 1 (count matches)) :found
+                             (:complete? receipt) :not-found
+                             :else :inconclusive)}))))
 
 (defn- lookup
   "Find one session by id across the providers in scope:
