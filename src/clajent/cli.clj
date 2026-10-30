@@ -10,6 +10,7 @@
             [clajent.cli.project :as project]
             [clajent.cli.promote :as promote]
             [clajent.cli.recall :as recall]
+            [clajent.cli.receipts :as receipts]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
@@ -26,10 +27,12 @@ Usage:
   cj run [--all]            list recipes
   cj run NAME [ARGS...]     run a recipe; --help prints its docs; --durable journals
                             the run so cj resume can continue it, and prints its id
-                            on stderr first
+                            on stderr first; --receipts writes a `cj: receipt {...}`
+                            line on stderr as each provider turn starts, reports its
+                            session, runs and finishes (cj doc clajent.cli.receipts)
   cj runs [--all]           durable runs started in this directory (--all for every
                             one) as EDN, newest first
-  cj resume ID              run a durable run again with its recorded arguments;
+  cj resume ID [--receipts] run a durable run again with its recorded arguments;
                             completed steps return their stored values, and a
                             completed run prints its stored result
   cj respond ID GATE CHOICE answer a durable run's pending gate, then cj resume ID
@@ -211,6 +214,12 @@ Agents: start with `cj skills cj`.")
         (let [form (read {:eof ::eof} r)]
           (if (= ::eof form) value (recur (eval-form form))))))))
 
+(defn- with-receipts
+  "(f), with the receipts of the turns it runs on stderr when receipts? (see
+  clajent.cli.receipts)."
+  [receipts? f]
+  (if receipts? (receipts/with-receipts *err* f) (f)))
+
 (defn- arity! [command args n form]
   (when-not (= n (count args))
     (throw (ex-info (str "cj " command " takes " form) {:kind :invalid-input :hint (str "cj " command " " form)}))))
@@ -246,20 +255,24 @@ Agents: start with `cj skills cj`.")
       "run" (cond
               (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :recipes)))
               (first args) (let [recipe (api/find-entry! (cwd) :recipes (first args))
-                                 [durable? recipe-args] (runs/durable-args recipe (rest args))]
+                                 [receipts? args] (receipts/receipt-args (rest args))
+                                 [durable? recipe-args] (runs/durable-args recipe args)]
                              (if (#{["--help"] ["-h"]} recipe-args)
                                (println (recipes/recipe-doc recipe))
-                               (recipe-result! (if durable?
-                                                 (runs/run-recipe! {:root (runs/default-root) :cwd (cwd) :entry recipe :args recipe-args})
-                                                 (recipes/run-recipe recipe recipe-args)))))
+                               (recipe-result! (with-receipts receipts?
+                                                 #(if durable?
+                                                    (runs/run-recipe! {:root (runs/default-root) :cwd (cwd) :entry recipe :args recipe-args})
+                                                    (recipes/run-recipe recipe recipe-args))))))
               :else (out! (api/listing (skills/discover (cwd) :recipes))))
       "runs" (out! (case (vec args)
                      [] (runs/list-runs (runs/default-root) (cwd) false)
                      ["--all"] (runs/list-runs (runs/default-root) (cwd) true)
                      (throw (ex-info (str "Unknown runs arguments: " (str/join " " args))
                                      {:kind :invalid-input :hint "cj runs [--all]"}))))
-      "resume" (do (arity! "resume" args 1 "ID")
-                   (recipe-result! (runs/resume! {:root (runs/default-root) :cwd (cwd) :id (first args)})))
+      "resume" (let [[receipts? args] (receipts/receipt-args args)]
+                 (arity! "resume" args 1 "ID [--receipts]")
+                 (recipe-result! (with-receipts receipts?
+                                   #(runs/resume! {:root (runs/default-root) :cwd (cwd) :id (first args)}))))
       "respond" (let [[id gate choice] args]
                   (arity! "respond" args 3 "ID GATE CHOICE")
                   (out! (runs/respond! {:root (runs/default-root) :id id} gate choice)))

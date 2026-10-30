@@ -11,6 +11,7 @@
   A recipe may require a built-in recipe's namespace, cj.recipes.NAME, to reuse
   its functions: load-recipe! loads the built-ins it requires first."
   (:require [clajent.cli.config :as config]
+            [clajent.cli.receipts :as receipts]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
             [clojure.java.io :as io]
@@ -191,7 +192,7 @@
     (fn []
       (load-recipe! (:path entry))
       (if-let [main (ns-resolve (the-ns (second form)) '-main)]
-        (if specs (main opts) (apply main args))
+        (receipts/with-recipe (:name entry) #(if specs (main opts) (apply main args)))
         (throw (ex-info "The recipe defines no -main" {:kind :invalid-recipe :path (:path entry)}))))))
 
 (defn run-recipe

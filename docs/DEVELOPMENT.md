@@ -90,8 +90,14 @@ and its usage in the ns docstring rather than parsing arguments by hand;
 without running a provider. The other `cli_*_test.clj` files are grouped by
 area (dispatch, eval, nrepl and the REPL API, init, config, source roots,
 promote, the project's own `.cj` recipes, `cj project init`, `cj worktree`,
-durable runs with `cj runs`, `cj resume` and `cj respond`), and `test/clajent/cli_support.clj`
-holds the helpers they share. `cli_nrepl_test.clj` starts an nREPL server in
+durable runs with `cj runs`, `cj resume` and `cj respond`, turn receipts with
+`--receipts`), and `test/clajent/cli_support.clj`
+holds the helpers they share. Turn results record the provider CLI's version
+(`clajent.cli.receipts/envelope`), so the test runner replaces
+`clajent.cli.receipts/provider-version` with a fixed value and no suite runs
+`claude --version` or `codex --version`; tests of the probe call
+`probe-version` on script doubles. A test that needs a turn with receipts on
+redefines `clajent.core/start!`, not `run!`, to reach the provider double. `cli_nrepl_test.clj` starts an nREPL server in
 the test process on a free 127.0.0.1 port: bb's built-in one under `bb test`,
 and `nrepl/nrepl` from the `:test` alias under the JVM suite. Code more than one recipe needs goes in a library namespace, such as
 `src/clajent/cli/turn.clj` (the editing turn of `work-issue`, `work-issues` and

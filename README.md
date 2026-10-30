@@ -58,9 +58,9 @@ have to run outside it.
 |---|---|
 | `cj skills [--all] [NAME]` | List skills as EDN, or print one skill's SKILL.md |
 | `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
-| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs; `--durable` journals the run so `cj resume` can continue it |
+| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs; `--durable` journals the run so `cj resume` can continue it; `--receipts` writes lifecycle receipts for its provider turns on stderr |
 | `cj runs [--all]` | Durable runs started in this directory (`--all` for every one) as EDN: id, recipe, status, start and update times, pending gates |
-| `cj resume ID` | Run a durable run again with the arguments it started with; completed steps return their stored values, and a completed run prints its stored result |
+| `cj resume ID [--receipts]` | Run a durable run again with the arguments it started with; completed steps return their stored values, and a completed run prints its stored result |
 | `cj respond ID GATE CHOICE` | Answer a durable run's pending gate, from any directory |
 | `cj doc NAME` | Print a recipe's docs, or a library namespace's or var's (`cj doc clajent.gh/pr-view`) |
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up, with the `project.*` code it needs renamed to `user.*`; never deletes the source |
@@ -179,6 +179,22 @@ completed durable run do not print it, and for `cj run` and `cj resume` its
 `:status` or `:ok?` still sets the exit status. `run-recipe` in nREPL returns
 it like any other result, so the REPL shows it after the recipe's output.
 
+`cj run NAME --receipts ARGS...` (or `cj resume ID --receipts`) writes a
+receipt on stderr as each provider turn the recipe runs through
+`clajent.cli.hooks/run!` (every built-in recipe's turns) starts, reports its
+native session, runs (every minute) and finishes; stdout keeps the one EDN
+result. Each receipt is one line, `cj: receipt ` and an EDN map, so it can be
+told apart from cj's other stderr lines (`clajent.cli.receipts/parse` reads
+them). Each has `:cj/receipt` (`:start`, `:session`, `:status` or `:finish`),
+`:at`, `:recipe`, `:run` (the durable run id), `:turn-id` (the attempt's
+`:turn-id` in a `work-issue` result) and `:owner`, `{:pid :started}` of the cj
+process running the turn, as a worktree claim records it. `:start` adds
+`:cwd`, `:provider`, `:model`, `:envelope` and, for the turns of
+`work-issue`, `work-issues` and `address-review`, `:tier`; `:finish` adds
+`:status`, `:session` and the error's `:kind`. A turn without `:finish` is
+running only while `:owner` is live. Receipts hold no prompts, model output or
+error messages. `cj doc clajent.cli.receipts` describes each one.
+
 Recipes that write do not switch the checkout they run from (unless
 `work-issue --here` asks for it): `work-issue`, `work-issues` and
 `address-review` run in a worktree of their branch, making one when none has
@@ -277,8 +293,12 @@ When a `work-issue` or `work-issues` turn fails with error kind `:capacity` (see
 started, the recipe runs the turn once more on the fallback tier. A turn that
 changed the checkout is never retried, and `--provider` or `--model` turns the
 fallback off. Results report every turn in `:attempts`
-(`[{:tier :provider :status :error}]`, with each error's `:kind` and `:message`),
-the tier that finally ran in `:tier`, and the cost of all turns in `:cost-usd`.
+(`[{:tier :provider :model :status :session :turn-id :error}]`, with each
+error's `:kind` and `:message`, the turn's native `:session`, nil when the
+provider reported none, and `:model`, nil for the provider's default), the tier
+that finally ran in `:tier`, its `:session`, the cost of all turns in
+`:cost-usd`, and in `:envelope` the cj source revision (`:cj`) and provider CLI
+versions (`:providers`) the turns ran with.
 A fallback that cannot be used (it names no configured tier, or its provider is
 not on PATH) does not stop the run: the recipe goes ahead without one and reports
 it under `:warnings`. `cj config` prints a warning on stderr, and `cj doctor`
