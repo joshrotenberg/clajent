@@ -110,6 +110,15 @@
     (doseq [argv [["clojure" "-M:test:release"] ["clojure" "-M:test" "-m" "my.deploy"] ["clj" "-M:test" "-e" "(deploy)"]
                   ["clojure" "-M:test" "scripts/release.clj"] ["clojure" "-X:test" "my.release/publish"]]]
       (is (not (project/check-command? argv)) (pr-str argv))))
+  (testing "test runners: -m cognitect.test-runner or kaocha.runner, a test alias chain ending in runner or kaocha, bin/kaocha"
+    (doseq [argv [["clojure" "-M:test" "-m" "cognitect.test-runner"] ["clj" "-M:dev:test" "-m" "kaocha.runner" "--focus" "unit"]
+                  ["clojure" "-M:test:runner"] ["clojure" "-M:test:kaocha" "--fail-fast"] ["clojure" "-X:test:runner"]
+                  ["bin/kaocha"] ["./bin/kaocha" "--focus" "unit"]]]
+      (is (project/check-command? argv) (pr-str argv)))
+    (doseq [argv [["clojure" "-M:runner"] ["clojure" "-M:dev" "-m" "kaocha.runner"] ["clojure" "-M:test" "-m" "kaocha.runner.x"]
+                  ["clojure" "-M:test:runner" "-m" "my.deploy"] ["clojure" "-M:test" "-i" "x.clj" "-m" "cognitect.test-runner"]
+                  ["kaocha"] ["bin/deploy"]]]
+      (is (not (project/check-command? argv)) (pr-str argv))))
   (testing "bb runs a task named test, lint or check or ending in -test, -lint or -check"
     (doseq [argv [["bb" "lint"] ["bb" "run" "check"] ["bb" "release-test"] ["bb" "run" "kondo-lint"]
                   ["bb" "fmt-check" "src"] ["uv" "run" "bb" "x-test"]]]
@@ -250,11 +259,20 @@
                             "          bb kondo-lint\n          bb deploy-check\n          bb publish-test\n"
                             "          bb fix-test\n          bb nested-test\n          bb computed-test\n"
                             "          bb applied-test\n          bb opts-test\n          bb exec-test\n"
+                            "          bb alias-test\n          bb thread-test\n          bb exit-test\n"
+                            "          BABASHKA_EDN=ci.edn bb run lint\n"
+                            "          bb npm-lint\n          bb uv-lint\n          bb pnpm-check\n          bb bun-test\n"
+                            "          bb runner-test\n          bb chain-test\n          bb kaocha-test\n          bin/kaocha\n"
                             "      - working-directory: web\n        run: bb test\n"
-                            "      - working-directory: hooked\n        run: bb lint\n")
+                            "      - working-directory: hooked\n        run: bb lint\n"
+                            "      - working-directory: runner\n        run: |\n          bb test\n          bin/kaocha\n")
+                       "package.json" (str "{\"scripts\": {\"lint\": \"eslint . --fix\", \"check\": \"npm run fmt\","
+                                           " \"fmt\": \"prettier --write .\", \"test\": \"vitest run\"}}")
+                       "tests.edn" "#kaocha/v1 {}\n"
+                       "runner/bb.edn" "{:tasks {test (shell \"bin/kaocha\")}}\n"
                        "bb.edn" (str "{:paths [\"release\"]\n"
                                      " :tasks\n"
-                                     " {:requires ([babashka.fs :as fs])\n"
+                                     " {:requires ([babashka.fs :as fs] [babashka.tasks :as bt])\n"
                                      "  :init (println \"bb in\" (System/getProperty \"user.dir\"))\n"
                                      "  release-test {:doc \"Run the release tooling tests, never with --fix\"\n"
                                      "                :extra-paths [\"release/test\"]\n"
@@ -274,15 +292,32 @@
                                      "  computed-test (shell (str \"cargo \" \"test\"))\n"
                                      "  applied-test (apply shell [\"cargo\" \"test\"])\n"
                                      "  opts-test (shell {:dir \"web\"} \"cargo test\")\n"
-                                     "  exec-test {:exec-fn release/test}}}\n")
+                                     "  exec-test {:exec-fn release/test}\n"
+                                     "  alias-test (do (shell \"cargo test\") (bt/run 'deploy-check))\n"
+                                     "  thread-test (->> \"--fix\" (shell \"cargo clippy\"))\n"
+                                     "  exit-test (-> (shell \"cargo test\") :exit zero? assert)\n"
+                                     "  npm-lint (shell \"npm run lint\")\n"
+                                     "  uv-lint (shell \"uv run yarn lint\")\n"
+                                     "  pnpm-check (shell \"pnpm check\")\n"
+                                     "  bun-test (shell \"bun run test\")\n"
+                                     "  runner-test (clojure \"-M:test -m cognitect.test-runner\")\n"
+                                     "  chain-test (clojure \"-M:test:runner\")\n"
+                                     "  kaocha-test (shell \"bin/kaocha --fail-fast\")}}\n")
                        "hooked/bb.edn" (str "{:tasks {:enter (shell \"clj-kondo --lint src --copy-configs\")\n"
                                             "         lint (shell \"clj-kondo --lint src\")}}\n")}))]
-    (is (= [{:name :release-tooling-tests :argv ["bb" "release-test"] :failures :clojure-test
-             :source ".github/workflows/ci.yml"}
-            {:name :bb-lint :argv ["bb" "run" "lint"] :failures :clojure-test :source ".github/workflows/ci.yml"}
-            {:name :uv-bb :argv ["uv" "run" "bb" "x-test"] :failures :clojure-test :source ".github/workflows/ci.yml"}]
-           (:gates result))
-        "a task is a gate when every command it, its dependencies and the hooks run is a check, also under uv run")
+    (is (= [[:release-tooling-tests ["bb" "release-test"]]
+            [:bb-lint ["bb" "run" "lint"]]
+            [:bb-x-test ["uv" "run" "bb" "x-test"]]
+            [:bb-exit-test ["bb" "exit-test"]]
+            [:bb-bun-test ["bb" "bun-test"]]
+            [:bb-runner-test ["bb" "runner-test"]]
+            [:bb-chain-test ["bb" "chain-test"]]
+            [:bb-kaocha-test ["bb" "kaocha-test"]]
+            [:kaocha ["bin/kaocha"]]]
+           (mapv (juxt :name :argv) (:gates result)))
+        (str "a task is a gate when every command it, its dependencies and the hooks run is a check, also under "
+             "uv run, which keeps the task's name, and with a test runner or a package.json script that writes nothing"))
+    (is (every? #(= {:failures :clojure-test :source ".github/workflows/ci.yml"} (dissoc % :name :argv)) (:gates result)))
     (is (= [["bb check" :not-a-gate]
             ["bb kondo-lint" :writes-files]
             ["bb deploy-check" :not-a-gate]
@@ -293,12 +328,22 @@
             ["bb applied-test" :not-a-gate]
             ["bb opts-test" :not-a-gate]
             ["bb exec-test" :not-a-gate]
+            ["bb alias-test" :not-a-gate]
+            ["bb thread-test" :not-a-gate]
+            ["BABASHKA_EDN=ci.edn bb run lint" :not-a-gate]
+            ["bb npm-lint" :writes-files]
+            ["bb uv-lint" :writes-files]
+            ["bb pnpm-check" :writes-files]
             ["bb test" :not-a-gate]
-            ["bb lint" :writes-files]]
+            ["bb lint" :writes-files]
+            ["bb test" :not-a-gate]
+            ["bin/kaocha" :not-a-gate]]
            (mapv (juxt :run :reason) (:skipped result)))
         (str "a task bb.edn does not define, here or in the step's directory; one that runs another command, "
-             "through its name, a run call or a nested bb task; one that writes files or depends on or runs one "
-             "that does; a computed command, one with options, an :exec-fn; and an :enter hook that writes"))))
+             "through its name, a run call under any alias or a nested bb task; one that writes files or depends on "
+             "or runs one that does; a computed command, one with options, one a threading macro adds to, an "
+             ":exec-fn; a BABASHKA_EDN env; package.json scripts that write files; an :enter hook that writes; "
+             "and kaocha with no tests.edn"))))
 
 (deftest gates-from-each-toolchain
   (let [gates #(:gates (project/toolchain-gates (tree %)))]
@@ -315,12 +360,20 @@
              (argvs (gates {"bb.edn" "{:tasks {test {:task (println #(inc %))}}}"
                             "deps.edn" "{:aliases {:test {:exec-fn x/y}}}"}))))
       (is (= [["bb" "test"]] (argvs (gates {"bb.edn" "{:tasks {test {:depends [lint] :task (clojure \"-M:test\")} lint (shell \"clj-kondo --lint src\")}}"}))))
+      (is (= [["bb" "test"]]
+             (argvs (gates {"bb.edn" "{:tasks {test (clojure \"-M:test -m cognitect.test-runner\")}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {test (clojure \"-M:test:runner\")}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {test (shell \"bin/kaocha\")}}" "tests.edn" "{}"})))
+          "a test task that runs a test runner, kaocha with its tests.edn")
       (is (= [] (argvs (gates {"bb.edn" "{:tasks {test (shell \"x --write\")}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {test (shell \"bin/kaocha\")}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {test (with-open [w (clojure.java.io/writer \"log\" :append true)] (println))}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {test (.delete (java.io.File. \"x\"))}}"}))
              (argvs (gates {"bb.edn" "{:tasks {test {:depends [fix] :task (shell \"cargo test\")} fix (shell \"x --fix\")}}"}))
              (argvs (gates {"bb.edn" "{:tasks {:leave (spit \"log\" \"x\") test (println)}}"}))
              (argvs (gates {"bb.edn" "{:tasks {test (babashka.tasks/run 'fix) fix (shell \"x --fix\")}}"}))
              (argvs (gates {"bb.edn" "{:tasks {test (shell \"cargo publish\")}}"})))
-          "not a test task that writes files, depends on, runs or has a hook that does, or runs another command")
+          "not a test task that writes files, depends on, runs or has a hook that does, or runs another command, or kaocha without tests.edn")
       (is (= [["clojure" "-M:test"]] (argvs (gates {"deps.edn" "{:aliases {:test {:main-opts [\"-m\" \"r\"]}}}"}))))
       (is (= [] (argvs (gates {"deps.edn" "{:aliases {:test {:extra-paths [\"test\"] :extra-deps {}}}}"})))
           "an alias with no main would start a REPL"))
@@ -359,7 +412,8 @@
         (let [plan (project/plan (repo! dir "cargo" {"Cargo.toml" "[package]\nname = \"x\"\n" "src/lib.rs" ""
                                                      "tests/main.rs" "" "README.md" "# x\n" "CHANGELOG.md" ""}))
               text (:text (file-entry plan ".cj/recipes/check.clj"))]
-          (is (= {:toolchains [:cargo] :workflows [] :merge-friendly ["CHANGELOG.md" "README.md" "tests/main.rs"]}
+          (is (= {:toolchains [:cargo] :workflows [] :merge-friendly ["CHANGELOG.md" "README.md" "tests/main.rs"]
+                  :check-recipe? false}
                  (:detected plan)))
           (is (str/includes? text "{:failures checks/cargo-failures}"))
           (is (str/includes? text "{:pathspecs [\"*.md\" \"*.clj\" \"*.edn\" \"*.json\" \"*.rs\" \"*.toml\"]}"))
@@ -374,6 +428,7 @@
         (let [plan (project/plan (repo! dir "checked" {"Cargo.toml" "[package]\n" ".cj/recipes/check.clj" "(ns x)\n"}))]
           (is (= [:cargo-fmt :cargo-clippy :cargo-build :cargo-test] (mapv :name (:gates plan))))
           (is (= [".cj/recipes/check.clj" :exists] ((juxt :path :action) (file-entry plan ".cj/recipes/check.clj"))))
+          (is (true? (get-in plan [:detected :check-recipe?])))
           (is (= :check-exists (:gates-unused plan)))
           (testing "and AGENTS.md and the pull request point to that recipe instead of listing them"
             (let [agents (:text (file-entry plan "AGENTS.md"))
@@ -381,8 +436,22 @@
               (is (str/includes? agents "It runs the\nsteps in `.cj/recipes/check.clj`.\n"))
               (is (not (str/includes? agents "cargo fmt")))
               (is (not (str/includes? agents "## Conventions")))
+              (is (str/includes? body "- `AGENTS.md`: the layout and the check command, for agents and contributors\n"))
               (is (str/includes? body "`cj run check` runs the existing `.cj/recipes/check.clj`"))
               (is (not (str/includes? body "cargo fmt")))))))
+      (testing "a file at .cj is in the way of the recipe but is no recipe"
+        (let [plan (project/plan (repo! dir "blocked" {"Cargo.toml" "[package]\n" ".cj" "x"}))
+              agents (:text (file-entry plan "AGENTS.md"))
+              body (project/pr-body plan ["AGENTS.md"])]
+          (is (= [[".cj/recipes/check.clj" :exists] [".cj/cj.edn" :exists] ["AGENTS.md" :create]]
+                 (mapv (juxt :path :action) (:files plan))))
+          (is (false? (get-in plan [:detected :check-recipe?])))
+          (is (not (contains? plan :gates-unused)))
+          (is (not (str/includes? agents "It runs the\nsteps in")))
+          (is (str/includes? agents "## Conventions"))
+          (is (str/includes? body "- `AGENTS.md`: the layout, the check command and conventions,"))
+          (is (str/includes? body "`.cj/recipes/check.clj` is not written: a file, symbolic link or submodule"))
+          (is (not (str/includes? body "runs the existing")))))
       (testing "with nothing detected the check has only the em dash and commit steps, and a note says so"
         (let [plan (project/plan (repo! dir "none" {"notes.txt" "x"}))]
           (is (= [] (:gates plan)))
@@ -416,7 +485,16 @@
             (is (= [[".cj/recipes/check.clj" :exists] [".cj/cj.edn" :create] ["AGENTS.md" :exists]]
                    (mapv (juxt :path :action) (:files plan))))
             (is (some #{".cj/recipes is a symbolic link in HEAD, so .cj/recipes/check.clj is not written."} (:notes plan)))
-            (is (some #{"AGENTS.md is a symbolic link in HEAD, so cj project init leaves it alone."} (:notes plan))))))
+            (is (some #{"AGENTS.md is a symbolic link in HEAD, so cj project init leaves it alone."} (:notes plan)))
+            (is (false? (get-in plan [:detected :check-recipe?])) "the linked directory has no check.clj"))
+          (testing "and a recipe in the linked directory is the check recipe"
+            (write! repo "shared/check.clj" "(ns cj.project.check)")
+            (write! repo "Cargo.toml" "[package]\n")
+            (git/git repo "add" "-A")
+            (git/git repo "commit" "-q" "-m" "recipe")
+            (let [plan (project/plan repo)]
+              (is (true? (get-in plan [:detected :check-recipe?])))
+              (is (= :check-exists (:gates-unused plan)))))))
       (testing "the repository is named after the main checkout, also from a linked worktree"
         (let [repo (repo! dir "named" {"go.mod" "module x\n"})
               linked (str dir "/issue-1-elsewhere")]
@@ -532,9 +610,9 @@
           (is (not (.exists (io/file repo ".cj"))))
           (is (not (worktree/branch-exists? repo "cj-project-init")))
           (is (empty? @gh-calls)))
-        (testing "init writes the missing files on a branch from origin/main, opens a draft and runs the check there"
+        (testing "init writes the missing files on a branch from origin/main, opens a draft and with --check runs the check there"
           (reset! emitted [])
-          (let [result (run ["init" "--dir" "."])]
+          (let [result (run ["init" "--check" "--dir" "."])]
             (is (false? (:dry-run? (first @emitted))) "the plan comes first")
             (is (= {:root repo :branch "cj-project-init" :worktree wt
                     :pr {:number 5 :url "https://github.com/o/r/pull/5"}
@@ -599,13 +677,24 @@
             (is (not (.exists (io/file wt))))
             (is (not (worktree/branch-exists? repo "cj-project-init")))
             (is (str/blank? (git/git remote "branch" "--list" "cj-project-init")))
-            (testing "a check that throws is reported beside the commit and pull request already made"
-              (let [result (with-redefs [clajent.gh/run (fn [_ _] {:exit 0 :out "https://github.com/o/r/pull/9\n"})]
-                             (project/command repo ["init"] identity
-                                              {:run-check (fn [_] (throw (ex-info "boom" {:kind :command-failed})))}))]
-                (is (= {:ok? false :error "boom" :kind :command-failed} (:check result)))
-                (is (= {:number 9 :url "https://github.com/o/r/pull/9"} (:pr result)))
-                (is (= (:commit result) (git/resolve-commit remote "refs/heads/cj-project-init")))))))))))
+            (let [calls (atom 0)
+                  init! (fn [args run-check]
+                          (with-redefs [clajent.gh/run (fn [_ _] {:exit 0 :out "https://github.com/o/r/pull/9\n"})]
+                            (project/command repo args identity {:run-check run-check})))]
+              (testing "without --check the check does not run, and :check says to review the gates first"
+                (let [result (init! ["init"] (fn [_] (swap! calls inc) {:ok? true}))]
+                  (is (= {:ran? false :hint "Review the gates in the draft PR, then run cj run check (or pass --check)."}
+                         (:check result)))
+                  (is (zero? @calls))
+                  (is (= (:commit result) (git/resolve-commit remote "refs/heads/cj-project-init"))))
+                (doseq [c (:cleanup data)]
+                  (is (:ok? (checks/command dir ["sh" "-c" c])) c)))
+              (testing "with --check, a check that throws is reported beside the commit and pull request already made"
+                (let [result (init! ["init" "--check"] (fn [_] (swap! calls inc) (throw (ex-info "boom" {:kind :command-failed}))))]
+                  (is (= 1 @calls))
+                  (is (= {:ok? false :error "boom" :kind :command-failed} (:check result)))
+                  (is (= {:number 9 :url "https://github.com/o/r/pull/9"} (:pr result)))
+                  (is (= (:commit result) (git/resolve-commit remote "refs/heads/cj-project-init"))))))))))))
 
 (deftest doctor-suggests-project-init
   (with-directory

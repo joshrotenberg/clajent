@@ -72,7 +72,7 @@ have to run outside it.
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and `~/.claude/CLAUDE.md` named as house rules for hermetic turns; never overwrites |
 | `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, the source roots, and whether the repository has a check recipe |
-| `cj project init [--dry-run] [--dir DIR]` | Write the `.cj/recipes/check.clj`, `.cj/cj.edn` and `AGENTS.md` a repository lacks, on a new branch in a worktree with a draft pull request, and run the check once; prints the plan as EDN first; never overwrites |
+| `cj project init [--dry-run] [--check] [--dir DIR]` | Write the `.cj/recipes/check.clj`, `.cj/cj.edn` and `AGENTS.md` a repository lacks, on a new branch in a worktree with a draft pull request, and with `--check` run the check once; prints the plan as EDN first; never overwrites |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
@@ -95,8 +95,10 @@ directory above it counts as having it):
   tags. Each line of a step that is a check command on an allowlist (cargo
   fmt `--check`, clippy, build and test, npm-style `test` and `lint` scripts,
   pytest, ruff, go vet and test, make `check` or `test`, clojure and lein
-  tests, a `bb` task named `test`, `lint` or `check` or ending in `-test`,
-  `-lint` or `-check` that `bb.edn` defines, and the like, never with a flag
+  tests, including `-m cognitect.test-runner` or `kaocha.runner` and
+  `bin/kaocha` beside a `tests.edn`, a `bb` task named `test`, `lint` or
+  `check` or ending in `-test`, `-lint` or `-check` that `bb.edn` defines,
+  and the like, never with a flag
   that writes files or installs packages, such as `--fix`, `--write` or
   `--install-types`, and never a `package.json` script that passes one)
   becomes a step of its own, with the
@@ -106,14 +108,20 @@ directory above it counts as having it):
   `run`, `env` or `working-directory`, or a shell other than bash or sh
   (including a Windows runner's default), the lines inside and after a
   multi-line `if`, loop or heredoc, and every other line, such as installs and
-  deploys, are left out and listed under `:skipped-steps` with a reason. A
-  `bb` task is a step only when every command it runs is a check command, in
-  its body, the tasks it `:depends` on or calls with `run`, and the `:init`,
-  `:enter` and `:leave` hooks: each `shell`, `process` or `clojure` call has
-  literal string arguments that form a check command, and nothing calls a
-  function that writes files, such as `spit` or `fs/delete-tree`. A task
-  that writes files is `:writes-files`; one that runs another command, a
-  computed one or an `:exec-fn` is `:not-a-gate`.
+  deploys, are left out and listed under `:skipped-steps` with a reason. For
+  a `bb` task, only the literal calls in `bb.edn` are checked: in the task,
+  the tasks it `:depends` on or runs with `run` or a nested `bb`, and the
+  `:init`, `:enter` and `:leave` hooks, each `shell`, `process` or `clojure`
+  call must have string arguments that form a check command, under the same
+  `package.json` rule, and no call may name a function on a best-effort list
+  of ones that write files, such as `spit` or `fs/delete-tree`. A task that
+  writes files is `:writes-files`; one that runs another command, a computed
+  one, one a threading macro such as `->>` adds arguments to, or an
+  `:exec-fn` is `:not-a-gate`, and so is a step whose env sets
+  `BABASHKA_EDN`. Code the task loads through `:requires`,
+  `requiring-resolve`, `load-file` or Java interop is not analyzed, so a task
+  that passes can still do anything. This filters for sensible gates and is
+  no safety boundary, which is why the check runs only with `--check`.
   Without such lines the commands come from the toolchain: Cargo (`fmt
   --check`, `clippy -D warnings`, `build`, `test`, with `--workspace` for a
   workspace), `bb.edn`'s `test` task by the same rule and
@@ -122,9 +130,11 @@ directory above it counts as having it):
   `ruff` and `pytest` when `pyproject.toml` configures them (through `uv run`
   or `poetry run` when there is a lockfile), `go vet` and `go test`, and, when
   none of those is found, a Makefile `check` or `test` target. Em dash and
-  commit message steps follow. When the commit has a check recipe already,
-  the plan says `:gates-unused :check-exists`, and `AGENTS.md` and the pull
-  request point to that recipe instead of listing the commands.
+  commit message steps follow. When the commit has a check recipe already
+  (`:detected :check-recipe? true`: the file, or a symbolic link at its path
+  or to a directory that has it), the plan says `:gates-unused
+  :check-exists`, and `AGENTS.md` and the pull request point to that recipe
+  instead of listing the commands.
 - `.cj/cj.edn`, with the README, CHANGELOG and test-list files it finds as
   `plan-issues` `:merge-friendly` files, and `:stop {:recipe check :when
   :dirty}` commented out: with it, a failing check blocks every agent stop
@@ -136,11 +146,13 @@ directory above it counts as having it):
 With `--dry-run` it stops after the plan. Otherwise it needs an `origin`
 remote. It makes the branch `cj-project-init` from that commit in a worktree
 under `../REPO.worktrees`, commits the files there, pushes the branch to
-`origin`, opens a draft pull request against the default branch, runs
-`cj run check` in the worktree once, and prints the result as a second EDN
-value, with the check's `:ok?`, `:failed` and `:skipped` under `:check`. The
-worktree has no installed dependencies, so a failing `:check` has a `:note`
-saying a step may pass in a checkout that has them. A failure after the
+`origin`, opens a draft pull request against the default branch, and prints
+the result as a second EDN value. It does not run the gates it found, since
+they are not reviewed yet: `:check` is `{:ran? false :hint ...}`. With
+`--check` it runs `cj run check` in the worktree once and puts the check's
+`:ok?`, `:failed` and `:skipped` under `:check`. The worktree has no
+installed dependencies, so a failing `:check` has a `:note` saying a step may
+pass in a checkout that has them. A failure after the
 worktree exists lists the commands that remove it and the branch under
 `:cleanup`. The checkout it runs from is not changed. `--dir DIR` names the
 repository when it is not the current directory. `cj doctor` reports `:project`
