@@ -1,12 +1,14 @@
 (ns clajent.work-issues-plan-test
-  (:require [clajent.cli-support :refer [in-dir issue-of issues-repo!]]
+  (:require [clajent.cli-support :refer [cj! cut-journal! in-dir issue-of issues-repo! run-id]]
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
+            [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.core]
             [clajent.gh]
             [clajent.git]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -223,6 +225,45 @@
             (let [result (run)]
               (is (= [] @ran))
               (is (= {:wave 0 :waiting [1 2 3 4 5]} (select-keys (:plan result) [:wave :prepared :waiting]))))))))))
+
+(deftest a-resumed-plan-run-keeps-its-wave
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            plan-file (str dir "/plan.edn")
+            ran (atom [])
+            cj (fn [& args]
+                 (with-redefs [runs/root (constantly root)
+                               skills/config-dir (constantly (io/file dir "no-user"))
+                               clajent.gh/pr-list (fn [o] (throw (ex-info "unexpected gh pr list" o)))
+                               clajent.gh/issue-view (fn [n _] {"number" n "title" (str "Fix " n) "body" "Body."
+                                                                "state" "OPEN" "comments" []})
+                               clajent.core/run! (fn [request & _]
+                                                   (let [n (issue-of (:prompt request))]
+                                                     (swap! ran conj n)
+                                                     (write! (:cwd request) (str "src/" n ".clj") "changed")
+                                                     {:status :completed :text "done"}))]
+                   (apply cj! repo args)))
+            ;; The tag is one the journal cannot keep.
+            _ (spit plan-file (str "{:made #unknown/tag 3 " (subs (pr-str {:waves [[1 2] [3]] :plans {1 (plan-result 1 ["src/1.clj"])}}) 1)))
+            id (run-id (:err (cj "run" "work-issues" "--plan" plan-file "--provider" "claude" "--concurrency" "1" "--no-gate")))]
+        (is (= [1 2] @ran))
+        ;; A host killed during issue 2's turn, after both branches were made.
+        (cut-journal! (io/file root id "journal.edn")
+                      #(= {:type :step/started :path [[:issue 2]]} (select-keys % [:type :path])))
+        (reset! ran [])
+        (.renameTo (io/file plan-file) (io/file (str plan-file ".moved")))
+        (testing "the resumed run keeps wave 0 and its issues, though their branches now read as started, and the plan, though its file moved"
+          (let [result (edn/read-string (:out (cj "resume" id)))]
+            (is (= [2] @ran))
+            (is (= {:file (.getCanonicalPath (io/file plan-file)) :wave 0 :waves 2} (:plan result)))
+            (is (= [1 2] (mapv :issue (:issues result))))
+            (is (= [:completed :completed] (mapv :status (:issues result))))
+            (is (= [] (:warnings result)))
+            (is (str/starts-with? (get-in result [:issues 0 :pr-body]) "## Summary\n\nPlan 1"))
+            (is (not (contains? (get-in result [:issues 1]) :pr-body)))
+            (is (= [["src/1.clj"]] (mapv :hits (get-in result [:calibration :issues]))))))))))
 
 (deftest read-plan-reads-tagged-literals
   (load!)

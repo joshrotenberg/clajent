@@ -1,9 +1,12 @@
 (ns clajent.cli-support
   "Helpers shared by the cli test namespaces."
-  (:require [clajent.cli.skills :as skills]
+  (:require [clajent.cli :as cli]
+            [clajent.cli.skills :as skills]
             [clajent.git]
             [clajent.tools-test-support :refer [write!]]
-            [clojure.java.io :as io]))
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
 
 (defn skill! [root skill-name description]
   (write! root (str "skills/" skill-name "/SKILL.md")
@@ -19,6 +22,29 @@
   (let [user-dir (System/getProperty "user.dir")]
     (try (System/setProperty "user.dir" dir) (f)
          (finally (System/setProperty "user.dir" user-dir)))))
+
+(defn cj!
+  "Run cj with argument strings in dir through clajent.cli/dispatch. Returns
+  {:out :err :status} with what it printed; exceptions propagate."
+  [dir & args]
+  (let [err (java.io.StringWriter.)
+        status (atom nil)
+        out (binding [*err* err]
+              (with-out-str (reset! status (in-dir dir #(cli/dispatch args)))))]
+    {:out out :err (str err) :status @status}))
+
+(defn run-id
+  "The durable run id cj printed first on stderr err."
+  [err]
+  (second (re-find #"^cj: durable run (\S+)\n" err)))
+
+(defn cut-journal!
+  "Keep the durable journal file only up to its first record that matches
+  pred, as a host killed right after writing that record leaves it."
+  [file pred]
+  (let [lines (str/split-lines (slurp file))
+        n (count (take-while #(not (pred (edn/read-string %))) lines))]
+    (spit file (str (str/join "\n" (take (inc n) lines)) "\n"))))
 
 (defn issues-repo!
   "A git repository at dir/repo with one commit; returns its path."

@@ -11,6 +11,7 @@
             [clajent.cli.promote :as promote]
             [clajent.cli.recall :as recall]
             [clajent.cli.recipes :as recipes]
+            [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
             [clajent.cli.worktree :as worktree]
@@ -23,7 +24,15 @@
 Usage:
   cj skills [--all] [NAME]  list skills, or print one skill's SKILL.md
   cj run [--all]            list recipes
-  cj run NAME [ARGS...]     run a recipe; --help prints its docs
+  cj run NAME [ARGS...]     run a recipe; --help prints its docs; --durable journals
+                            the run so cj resume can continue it, and prints its id
+                            on stderr first
+  cj runs [--all]           durable runs started in this directory (--all for every
+                            one) as EDN, newest first
+  cj resume ID              run a durable run again with its recorded arguments;
+                            completed steps return their stored values, and a
+                            completed run prints its stored result
+  cj respond ID GATE CHOICE answer a durable run's pending gate, then cj resume ID
   cj promote NAME [--to user|built-in] [--dry-run]
                             copy a recipe one layer up; prints the plan as EDN
   cj copy NAME [--to project|user] [--as NEW] [--dry-run]
@@ -56,7 +65,9 @@ user beats built-in for the same name, for skills and recipes separately;
 --all lists every layer's entries with their paths, shadowed ones included.
 Each layer may also hold cj.edn; they merge built-in, user, then project.
 Recipes ask for a model tier from its :tiers; --tier overrides it.
-run, eval, doc and nrepl add ~/.config/cj/src (user.* namespaces) and .cj/src
+A recipe with :cj/durable true runs durably without --durable. Durable runs
+are kept under $XDG_STATE_HOME/cj/runs, default ~/.local/state/cj/runs.
+run, resume, eval, doc and nrepl add ~/.config/cj/src (user.* namespaces) and .cj/src
 (project.* namespaces) to the classpath when they exist.
 Agents: start with `cj skills cj`.")
 
@@ -190,6 +201,10 @@ Agents: start with `cj skills cj`.")
         (let [form (read {:eof ::eof} r)]
           (if (= ::eof form) value (recur (eval-form form))))))))
 
+(defn- arity! [command args n form]
+  (when-not (= n (count args))
+    (throw (ex-info (str "cj " command " takes " form) {:kind :invalid-input :hint (str "cj " command " " form)}))))
+
 (defn- all-listing [entries]
   (mapv #(select-keys % [:name :layer :active? :shadowed-by :path]) entries))
 
@@ -204,9 +219,10 @@ Agents: start with `cj skills cj`.")
 (defn dispatch
   "Run one cj command. Returns the exit status for a recipe run, nil otherwise."
   [[command & args]]
-  (when (#{"run" "eval" "doc"} command)
+  (when (#{"run" "resume" "eval" "doc"} command)
     (src/add-to-classpath! (src/roots (cwd))))
-  (if (and (#{"skills" "skill" "run" "doc" "config" "promote" "copy" "nrepl"} command) (#{"--help" "-h"} (first args)))
+  (if (and (#{"skills" "skill" "run" "runs" "resume" "respond" "doc" "config" "promote" "copy" "nrepl"} command)
+           (#{"--help" "-h"} (first args)))
     (println usage)
     (case command
       (nil "help" "-h" "--help") (println usage)
@@ -219,11 +235,24 @@ Agents: start with `cj skills cj`.")
                            :else (out! (api/listing (skills/discover (cwd) :skills))))
       "run" (cond
               (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :recipes)))
-              (first args) (let [recipe (api/find-entry! (cwd) :recipes (first args))]
-                             (if (#{["--help"] ["-h"]} (vec (rest args)))
+              (first args) (let [recipe (api/find-entry! (cwd) :recipes (first args))
+                                 [durable? recipe-args] (runs/durable-args recipe (rest args))]
+                             (if (#{["--help"] ["-h"]} recipe-args)
                                (println (recipes/recipe-doc recipe))
-                               (recipe-result! (recipes/run-recipe recipe (rest args)))))
+                               (recipe-result! (if durable?
+                                                 (runs/run-recipe! {:root (runs/default-root) :cwd (cwd) :entry recipe :args recipe-args})
+                                                 (recipes/run-recipe recipe recipe-args)))))
               :else (out! (api/listing (skills/discover (cwd) :recipes))))
+      "runs" (out! (case (vec args)
+                     [] (runs/list-runs (runs/default-root) (cwd) false)
+                     ["--all"] (runs/list-runs (runs/default-root) (cwd) true)
+                     (throw (ex-info (str "Unknown runs arguments: " (str/join " " args))
+                                     {:kind :invalid-input :hint "cj runs [--all]"}))))
+      "resume" (do (arity! "resume" args 1 "ID")
+                   (recipe-result! (runs/resume! {:root (runs/default-root) :cwd (cwd) :id (first args)})))
+      "respond" (let [[id gate choice] args]
+                  (arity! "respond" args 3 "ID GATE CHOICE")
+                  (out! (runs/respond! {:root (runs/default-root) :id id} gate choice)))
       "doc" (if-let [target (first args)]
               (println (doc-text (cwd) target))
               (throw (ex-info "cj doc needs a recipe, namespace, or ns/var" {:kind :invalid-input :hint "cj doc review-pr"})))
