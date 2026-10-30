@@ -98,25 +98,33 @@ directory above it counts as having it):
   tests, a `bb` task named `test`, `lint` or `check` or ending in `-test`,
   `-lint` or `-check` that `bb.edn` defines, and the like, never with a flag
   that writes files or installs packages, such as `--fix`, `--write` or
-  `--install-types`, and never a `package.json` script or `bb` task that
-  passes one) becomes a step of its own, with the
+  `--install-types`, and never a `package.json` script that passes one)
+  becomes a step of its own, with the
   workflow, job and step `env:` and the working directory, including
   `defaults.run` and `cd` lines. Steps in a job with an `environment:`, steps
   or jobs with an `if:` or `continue-on-error`, steps that use `${{ }}` in
   `run`, `env` or `working-directory`, or a shell other than bash or sh
   (including a Windows runner's default), the lines inside and after a
   multi-line `if`, loop or heredoc, and every other line, such as installs and
-  deploys, are left out and listed under `:skipped-steps` with a reason.
+  deploys, are left out and listed under `:skipped-steps` with a reason. A
+  `bb` task is a step only when every command it runs is a check command, in
+  its body, the tasks it `:depends` on or calls with `run`, and the `:init`,
+  `:enter` and `:leave` hooks: each `shell`, `process` or `clojure` call has
+  literal string arguments that form a check command, and nothing calls a
+  function that writes files, such as `spit` or `fs/delete-tree`. A task
+  that writes files is `:writes-files`; one that runs another command, a
+  computed one or an `:exec-fn` is `:not-a-gate`.
   Without such lines the commands come from the toolchain: Cargo (`fmt
   --check`, `clippy -D warnings`, `build`, `test`, with `--workspace` for a
-  workspace), `bb.edn`'s `test` task when it writes no files and
+  workspace), `bb.edn`'s `test` task by the same rule and
   `deps.edn`'s `:test` alias when it has `:main-opts` or `:exec-fn`,
   `package.json`'s `lint` and `test` scripts that write no files,
   `ruff` and `pytest` when `pyproject.toml` configures them (through `uv run`
   or `poetry run` when there is a lockfile), `go vet` and `go test`, and, when
   none of those is found, a Makefile `check` or `test` target. Em dash and
   commit message steps follow. When the commit has a check recipe already,
-  the plan says `:gates-unused :check-exists`.
+  the plan says `:gates-unused :check-exists`, and `AGENTS.md` and the pull
+  request point to that recipe instead of listing the commands.
 - `.cj/cj.edn`, with the README, CHANGELOG and test-list files it finds as
   `plan-issues` `:merge-friendly` files, and `:stop {:recipe check :when
   :dirty}` commented out: with it, a failing check blocks every agent stop

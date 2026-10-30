@@ -112,7 +112,7 @@
       (is (not (project/check-command? argv)) (pr-str argv))))
   (testing "bb runs a task named test, lint or check or ending in -test, -lint or -check"
     (doseq [argv [["bb" "lint"] ["bb" "run" "check"] ["bb" "release-test"] ["bb" "run" "kondo-lint"]
-                  ["bb" "fmt-check" "src"]]]
+                  ["bb" "fmt-check" "src"] ["uv" "run" "bb" "x-test"]]]
       (is (project/check-command? argv) (pr-str argv)))
     (doseq [argv [["bb" "ci"] ["bb" "deploy"] ["bb" "test:live"] ["bb" "testing"] ["bb" "--release-test"]
                   ["bb" "run"] ["bb" "run" "deploy"] ["bb" "-m" "my.test"] ["bb" "tasks"] ["bb"]]]
@@ -215,6 +215,7 @@
                             "      - run: |\n          ssh host <<EOF\n          make test\n          EOF\n"
                             "      - run: |\n          cargo fmt --all -- --check &&\n            cargo check\n"
                             "      - run: npm run lint\n"
+                            "      - run: uv run npm run lint\n"
                             "      - run: npm run check\n"
                             "      - working-directory: web\n        run: npm test\n"
                             "  b:\n"
@@ -231,6 +232,7 @@
             ["ssh host <<EOF" :shell-state] ["make test" :shell-state] ["EOF" :shell-state]
             ["cargo fmt --all -- --check &&" :shell-state] ["cargo check" :shell-state]
             ["npm run lint" :writes-files]
+            ["uv run npm run lint" :writes-files]
             ["npm run check" :writes-files]
             ["go test ./..." :continue-on-error]]
            (mapv (juxt :run :reason) (:skipped result)))
@@ -244,12 +246,16 @@
                             "  check:\n"
                             "    steps:\n"
                             "      - name: release tooling tests\n        run: bb release-test\n"
-                            "      - run: |\n          bb run lint\n          bb check\n          bb kondo-lint\n"
-                            "      - working-directory: web\n        run: bb test\n")
+                            "      - run: |\n          bb run lint\n          uv run bb x-test\n          bb check\n"
+                            "          bb kondo-lint\n          bb deploy-check\n          bb publish-test\n"
+                            "          bb fix-test\n          bb nested-test\n          bb computed-test\n"
+                            "          bb applied-test\n          bb opts-test\n          bb exec-test\n"
+                            "      - working-directory: web\n        run: bb test\n"
+                            "      - working-directory: hooked\n        run: bb lint\n")
                        "bb.edn" (str "{:paths [\"release\"]\n"
                                      " :tasks\n"
                                      " {:requires ([babashka.fs :as fs])\n"
-                                     "  arch {:exec-fn release/arch}\n"
+                                     "  :init (println \"bb in\" (System/getProperty \"user.dir\"))\n"
                                      "  release-test {:doc \"Run the release tooling tests, never with --fix\"\n"
                                      "                :extra-paths [\"release/test\"]\n"
                                      "                :requires ([clojure.test :as t] [release-test])\n"
@@ -257,16 +263,42 @@
                                      "                        (when (pos? (+ fail error))\n"
                                      "                          (throw (ex-info \"release tests failed\" {:babashka/exit 1}))))}\n"
                                      "  lint (shell \"clj-kondo --lint src test\")\n"
+                                     "  x-test {:depends [lint] :task (clojure \"-M:test\")}\n"
                                      "  kondo-config (shell \"clj-kondo\" \"--lint\" \"src\" \"--copy-configs\")\n"
-                                     "  kondo-lint {:depends [kondo-config] :task (shell \"clj-kondo --lint src\")}}}\n")}))]
+                                     "  kondo-lint {:depends [kondo-config] :task (shell \"clj-kondo --lint src\")}\n"
+                                     "  deploy-check (shell \"cargo publish\")\n"
+                                     "  publish-test (do (shell \"cargo test\") (fs/delete-tree \"target/package\"))\n"
+                                     "  fix (shell \"cargo clippy --fix\")\n"
+                                     "  fix-test (do (run 'fix) (shell \"cargo test\"))\n"
+                                     "  nested-test (shell \"bb run deploy-check\")\n"
+                                     "  computed-test (shell (str \"cargo \" \"test\"))\n"
+                                     "  applied-test (apply shell [\"cargo\" \"test\"])\n"
+                                     "  opts-test (shell {:dir \"web\"} \"cargo test\")\n"
+                                     "  exec-test {:exec-fn release/test}}}\n")
+                       "hooked/bb.edn" (str "{:tasks {:enter (shell \"clj-kondo --lint src --copy-configs\")\n"
+                                            "         lint (shell \"clj-kondo --lint src\")}}\n")}))]
     (is (= [{:name :release-tooling-tests :argv ["bb" "release-test"] :failures :clojure-test
              :source ".github/workflows/ci.yml"}
-            {:name :bb-lint :argv ["bb" "run" "lint"] :failures :clojure-test :source ".github/workflows/ci.yml"}]
+            {:name :bb-lint :argv ["bb" "run" "lint"] :failures :clojure-test :source ".github/workflows/ci.yml"}
+            {:name :uv-bb :argv ["uv" "run" "bb" "x-test"] :failures :clojure-test :source ".github/workflows/ci.yml"}]
            (:gates result))
-        "a task whose body is code is a gate when none of its strings passes a writing flag")
-    (is (= [["bb check" :not-a-gate] ["bb kondo-lint" :writes-files] ["bb test" :not-a-gate]]
+        "a task is a gate when every command it, its dependencies and the hooks run is a check, also under uv run")
+    (is (= [["bb check" :not-a-gate]
+            ["bb kondo-lint" :writes-files]
+            ["bb deploy-check" :not-a-gate]
+            ["bb publish-test" :writes-files]
+            ["bb fix-test" :writes-files]
+            ["bb nested-test" :not-a-gate]
+            ["bb computed-test" :not-a-gate]
+            ["bb applied-test" :not-a-gate]
+            ["bb opts-test" :not-a-gate]
+            ["bb exec-test" :not-a-gate]
+            ["bb test" :not-a-gate]
+            ["bb lint" :writes-files]]
            (mapv (juxt :run :reason) (:skipped result)))
-        "a task bb.edn does not define, here or in the step's directory, and one whose dependency writes files")))
+        (str "a task bb.edn does not define, here or in the step's directory; one that runs another command, "
+             "through its name, a run call or a nested bb task; one that writes files or depends on or runs one "
+             "that does; a computed command, one with options, an :exec-fn; and an :enter hook that writes"))))
 
 (deftest gates-from-each-toolchain
   (let [gates #(:gates (project/toolchain-gates (tree %)))]
@@ -282,9 +314,13 @@
       (is (= [["bb" "test"] ["clojure" "-X:test"]]
              (argvs (gates {"bb.edn" "{:tasks {test {:task (println #(inc %))}}}"
                             "deps.edn" "{:aliases {:test {:exec-fn x/y}}}"}))))
+      (is (= [["bb" "test"]] (argvs (gates {"bb.edn" "{:tasks {test {:depends [lint] :task (clojure \"-M:test\")} lint (shell \"clj-kondo --lint src\")}}"}))))
       (is (= [] (argvs (gates {"bb.edn" "{:tasks {test (shell \"x --write\")}}"}))
-             (argvs (gates {"bb.edn" "{:tasks {test {:depends [fix] :task (shell \"x\")} fix (shell \"x --fix\")}}"})))
-          "not a test task that writes files, or depends on a task that does")
+             (argvs (gates {"bb.edn" "{:tasks {test {:depends [fix] :task (shell \"cargo test\")} fix (shell \"x --fix\")}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {:leave (spit \"log\" \"x\") test (println)}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {test (babashka.tasks/run 'fix) fix (shell \"x --fix\")}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {test (shell \"cargo publish\")}}"})))
+          "not a test task that writes files, depends on, runs or has a hook that does, or runs another command")
       (is (= [["clojure" "-M:test"]] (argvs (gates {"deps.edn" "{:aliases {:test {:main-opts [\"-m\" \"r\"]}}}"}))))
       (is (= [] (argvs (gates {"deps.edn" "{:aliases {:test {:extra-paths [\"test\"] :extra-deps {}}}}"})))
           "an alias with no main would start a REPL"))
@@ -338,7 +374,15 @@
         (let [plan (project/plan (repo! dir "checked" {"Cargo.toml" "[package]\n" ".cj/recipes/check.clj" "(ns x)\n"}))]
           (is (= [:cargo-fmt :cargo-clippy :cargo-build :cargo-test] (mapv :name (:gates plan))))
           (is (= [".cj/recipes/check.clj" :exists] ((juxt :path :action) (file-entry plan ".cj/recipes/check.clj"))))
-          (is (= :check-exists (:gates-unused plan)))))
+          (is (= :check-exists (:gates-unused plan)))
+          (testing "and AGENTS.md and the pull request point to that recipe instead of listing them"
+            (let [agents (:text (file-entry plan "AGENTS.md"))
+                  body (project/pr-body plan [".cj/cj.edn" "AGENTS.md"])]
+              (is (str/includes? agents "It runs the\nsteps in `.cj/recipes/check.clj`.\n"))
+              (is (not (str/includes? agents "cargo fmt")))
+              (is (not (str/includes? agents "## Conventions")))
+              (is (str/includes? body "`cj run check` runs the existing `.cj/recipes/check.clj`"))
+              (is (not (str/includes? body "cargo fmt")))))))
       (testing "with nothing detected the check has only the em dash and commit steps, and a note says so"
         (let [plan (project/plan (repo! dir "none" {"notes.txt" "x"}))]
           (is (= [] (:gates plan)))

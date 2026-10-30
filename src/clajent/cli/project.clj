@@ -13,14 +13,15 @@
     workflow, job and step env and the working directory. Steps in a job with
     an environment:, steps or jobs with an if: or continue-on-error, steps
     that use a ${{ }} expression or a shell other than bash or sh, lines in
-    and after a compound command or heredoc, package.json scripts and bb
-    tasks that write files, bb tasks bb.edn does not define, and every other
+    and after a compound command or heredoc, package.json scripts that write
+    files, bb tasks unless bb.edn defines them and every command they run,
+    with their hooks, dependencies and run calls, is a check, and every other
     line are left out and listed under :skipped-steps.
     Without allowlisted lines the commands come from the toolchain: Cargo
     (fmt, clippy -D warnings, build, test, with --workspace for a workspace),
-    bb.edn's test task when it writes no files and deps.edn's :test alias
-    when it has :main-opts or :exec-fn, package.json's lint and test scripts
-    that write no files,
+    bb.edn's test task by the same rule and deps.edn's :test alias when it
+    has :main-opts or :exec-fn, package.json's lint and test scripts that
+    write no files,
     pytest and ruff when pyproject.toml configures them (through
     uv run or poetry run when there is a lockfile), go vet and go test, and
     when none of those is found a Makefile check or test target. Em dash and
@@ -29,7 +30,8 @@
     finds as merge-friendly, and a commented :stop line turns on the Stop
     gate.
   - AGENTS.md: the layout, the check command and the conventions the check
-    enforces. Personal rules belong in the user's house rules.
+    enforces, or only the check command when the check recipe exists
+    already. Personal rules belong in the user's house rules.
 
   plan reads only. apply! writes the planned files on a new branch from the
   base commit in a worktree (clajent.worktree/prepare!), pushes it, opens a
@@ -180,10 +182,17 @@
   ending in -test, -lint or -check."
   #"(?:\w[\w.:-]*-)?(?:test|lint|check)")
 
+(defn- unwrap
+  "argv without a leading uv run or poetry run."
+  [argv]
+  (vec (if (and (#{"uv" "poetry"} (first argv)) (= "run" (second argv))) (drop 2 argv) argv)))
+
 (defn- bb-task
-  "The task a bb argv runs, bb TASK or bb run TASK, or nil."
-  [[cmd sub arg]]
-  (when (= "bb" cmd) (if (= "run" sub) arg sub)))
+  "The task a bb argv runs, bb TASK or bb run TASK, also under uv run or
+  poetry run, or nil."
+  [argv]
+  (let [[cmd sub arg] (unwrap argv)]
+    (when (= "bb" cmd) (if (= "run" sub) arg sub))))
 
 (defn check-command?
   "Whether argv is a command a check recipe may copy from a workflow: cargo
@@ -195,12 +204,12 @@
   check, test, lint, build, ci or verify, and only flags that name no file or
   directory; bb TASK or bb run TASK for a task named test, lint or check or
   ending in -test, -lint or -check (workflow-gates also needs bb.edn to
-  define it), clojure or clj with a -M or -X alias chain whose last alias is
-  test, lint or check and no -m, -e, script or function after it, lein test
-  and clj-kondo --lint. Never one with a flag that writes files or installs
-  packages (writing-flag)."
+  define it so that every command it runs is a check), clojure or clj with a
+  -M or -X alias chain whose last alias is test, lint or check and no -m, -e,
+  script or function after it, lein test and clj-kondo --lint. Never one
+  with a flag that writes files or installs packages (writing-flag)."
   [argv]
-  (let [argv (vec (if (and (#{"uv" "poetry"} (first argv)) (= "run" (second argv))) (drop 2 argv) argv))
+  (let [argv (unwrap argv)
         [cmd sub arg] argv]
     (boolean
      (and (seq argv)
@@ -388,41 +397,88 @@
   [scripts s]
   (boolean (some writing-text? (script-texts scripts s))))
 
-(defn- task-writes?
-  "Whether bb.edn task t of tasks, or a task it :depends on, has a string
-  that passes a flag that writes files, such as (shell \"clj-kondo --lint .
-  --copy-configs\"). Its :doc is not read."
-  [tasks t]
-  (loop [todo [t] seen #{}]
-    (if-let [[n & more] (seq todo)]
-      (let [task (get tasks n)
-            task (if (map? task) (dissoc task :doc) task)
-            depends (when (map? task) (:depends task))]
-        (cond
-          (seen n) (recur more seen)
-          (some #(and (string? %) (writing-text? %)) (tree-seq coll? seq task)) true
-          :else (recur (concat more (when (coll? depends) (filter symbol? depends))) (conj seen n))))
-      false)))
+(def ^:private command-fns
+  "Names of the babashka.process, babashka.tasks and clojure.java.shell
+  functions and macros that run a command."
+  #{"shell" "process" "process*" "pb" "sh" "exec" "clojure" "$"})
+
+(def ^:private file-writers
+  "Names of the clojure.core, clojure.java.io and babashka.fs functions that
+  write, move or delete files."
+  #{"spit" "copy" "copy-tree" "move" "delete" "delete-tree" "delete-if-exists" "delete-on-exit" "delete-file"
+    "create-dir" "create-dirs" "create-file" "create-link" "create-sym-link" "make-parents" "touch" "update-file"
+    "write-bytes" "write-lines" "zip" "unzip" "gzip" "gunzip"})
+
+(def ^:private task-data
+  "bb.edn task keys whose values bb does not run."
+  [:doc :requires :extra-paths :extra-deps :depends])
+
+(defn- form-runs
+  "What form f of a bb.edn task runs: {:tasks [the tasks it runs with run or
+  bb TASK] :reasons #{...}}. A call to a function that writes files
+  (file-writers) or a command with a writing flag is :writes-files. A command
+  that is not a check (check-command?), one not given as literal strings, as
+  in (shell (str ...)) or (apply shell args), and a run of a computed task
+  are :not-a-gate."
+  [f]
+  (let [nodes (tree-seq coll? seq f)
+        runner? #(and (symbol? %) (or (command-fns (name %))
+                                      (and (= "run" (name %)) (contains? #{nil "babashka.tasks"} (namespace %)))))
+        calls (filter #(and (seq? %) (runner? (first %))) nodes)
+        results (for [[head a & more] calls]
+                  (if (= "run" (name head))
+                    (if (and (seq? a) (= 'quote (first a)) (symbol? (second a)))
+                      {:tasks [(second a)]}
+                      {:reasons #{:not-a-gate}})
+                    (let [tokens (when (string? a) (str/split (str/trim a) #"\s+"))
+                          argv (when (and tokens (every? #(re-matches word %) tokens) (every? string? more))
+                                 (vec (concat (when (= "clojure" (name head)) ["clojure"]) tokens more)))]
+                      (cond
+                        (nil? argv) {:reasons #{:not-a-gate}}
+                        (some #(re-matches writing-flag %) argv) {:reasons #{:writes-files}}
+                        (not (check-command? argv)) {:reasons #{:not-a-gate}}
+                        :else {:tasks (some-> (bb-task argv) symbol vector)}))))]
+    {:tasks (mapcat :tasks results)
+     :reasons (cond-> (into #{} (mapcat :reasons) results)
+                (some #(and (symbol? %) (file-writers (name %))) nodes) (conj :writes-files)
+                (< (count calls) (count (filter runner? nodes))) (conj :not-a-gate))}))
 
 (defn- task-skip
-  "Why bb task t, from bb.edn's text, is no gate, or nil: :not-a-gate when
-  bb.edn does not define it, so bb would run a file or expression of that
-  name, and :writes-files when it writes files (task-writes?)."
+  "Why bb task t, from bb.edn's text, is no gate, or nil. Every command the
+  task runs must be a check (form-runs): in the :tasks :init, :enter and
+  :leave hooks, the task's forms, and the tasks it :depends on or runs, each
+  once. :writes-files when one writes files, else :not-a-gate when one is no
+  check, or bb.edn cannot be read, does not define a task reached (bb would
+  run a file or expression of that name) or defines it by :exec-fn."
   [bb-edn t]
-  (let [tasks (:tasks (read-clojure bb-edn))
-        t (symbol t)]
-    (cond
-      (not (and (map? tasks) (some? (get tasks t)))) :not-a-gate
-      (task-writes? tasks t) :writes-files)))
+  (let [tasks (:tasks (read-clojure bb-edn))]
+    (if-not (map? tasks)
+      :not-a-gate
+      (let [hooks (map form-runs (keep tasks [:init :enter :leave]))]
+        (loop [todo (into [(symbol t)] (mapcat :tasks) hooks)
+               seen #{}
+               reasons (into #{} (mapcat :reasons) hooks)]
+          (if-let [[n & more] (seq todo)]
+            (if (seen n)
+              (recur more seen reasons)
+              (let [task (get tasks n)
+                    runs (map form-runs (if (map? task) (vals (apply dissoc task task-data)) [task]))
+                    depends (when (map? task) (:depends task))]
+                (recur (concat more (when (coll? depends) (filter symbol? depends)) (mapcat :tasks runs))
+                       (conj seen n)
+                       (cond-> (into reasons (mapcat :reasons) runs)
+                         (or (nil? task) (and (map? task) (contains? task :exec-fn))) (conj :not-a-gate)))))
+            (or (reasons :writes-files) (reasons :not-a-gate))))))))
 
 (defn- script-run
-  "The package.json script an npm, pnpm, yarn or bun argv runs, or nil (bun
-  test is bun's own test runner)."
-  [[cmd sub arg]]
-  (when (#{"npm" "pnpm" "yarn" "bun"} cmd)
-    (cond (= "run" sub) arg
-          (and (= "bun" cmd) (= "test" sub)) nil
-          :else sub)))
+  "The package.json script an npm, pnpm, yarn or bun argv runs, also under uv
+  run or poetry run, or nil (bun test is bun's own test runner)."
+  [argv]
+  (let [[cmd sub arg] (unwrap argv)]
+    (when (#{"npm" "pnpm" "yarn" "bun"} cmd)
+      (cond (= "run" sub) arg
+            (and (= "bun" cmd) (= "test" sub)) nil
+            :else sub))))
 
 (defn- unless-script-skips
   "A line result r, or a skip when its gate runs a package.json script or bb
@@ -667,8 +723,9 @@
 
 (defn agents-text
   "The text of AGENTS.md: layout rows from the tracked paths files, the check
-  steps, and the conventions the check enforces."
-  [{:keys [repo files gates pathspecs base]}]
+  steps, and the conventions the check enforces, or with check-exists? only
+  the check command, since the existing recipe's steps are not known."
+  [{:keys [repo files gates pathspecs base check-exists?]}]
   (let [top (distinct (map #(first (str/split % #"/")) files))
         dirs (sort (filter (fn [d] (some #(str/starts-with? % (str d "/")) files)) top))
         rows (concat (for [[m note] manifests :when (some #{m} files)] [(str "`" m "`") note])
@@ -682,18 +739,21 @@
          "| Path | Contents |\n|---|---|\n"
          (str/join (for [[p note] rows] (str "| " p " | " note " |\n")))
          "\n## Checks\n\n"
-         "Run `cj run check` before pushing; it must report `:ok? true`. It runs these\n"
-         "commands from `.cj/recipes/check.clj`, every one even when an earlier one\n"
-         "fails, then checks the conventions below:\n\n"
-         (str/join (for [g gates] (str "- `" (command-text g) "`\n")))
-         (when (empty? gates) "- none yet; add the project's own commands to the recipe\n")
-         "\n## Conventions\n\n"
-         "The check enforces these:\n\n"
-         "- Commit subjects in `" base "..HEAD` use conventional-commit prefixes (`feat:`,\n"
-         "  `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).\n"
-         "- Commit messages have no Co-Authored-By, Assisted-By or Generated-By\n"
-         "  trailers and no \"Generated with\" lines.\n"
-         "- Tracked " (str/join " " (map #(str "`" % "`") pathspecs)) " files have no em dashes.\n")))
+         (if check-exists?
+           (str "Run `cj run check` before pushing; it must report `:ok? true`. It runs the\n"
+                "steps in `.cj/recipes/check.clj`.\n")
+           (str "Run `cj run check` before pushing; it must report `:ok? true`. It runs these\n"
+                "commands from `.cj/recipes/check.clj`, every one even when an earlier one\n"
+                "fails, then checks the conventions below:\n\n"
+                (str/join (for [g gates] (str "- `" (command-text g) "`\n")))
+                (when (empty? gates) "- none yet; add the project's own commands to the recipe\n")
+                "\n## Conventions\n\n"
+                "The check enforces these:\n\n"
+                "- Commit subjects in `" base "..HEAD` use conventional-commit prefixes (`feat:`,\n"
+                "  `fix:`, `docs:`, `test:`, `refactor:`, `chore:`).\n"
+                "- Commit messages have no Co-Authored-By, Assisted-By or Generated-By\n"
+                "  trailers and no \"Generated with\" lines.\n"
+                "- Tracked " (str/join " " (map #(str "`" % "`") pathspecs)) " files have no em dashes.\n")))))
 
 ;; Plan and apply
 
@@ -720,7 +780,8 @@
   commit has is :exists and is not written, and so is one the base commit
   has a symlink, submodule or file at or above, with a note. When the check
   recipe is :exists and there are :gates, the plan has :gates-unused
-  :check-exists, since no recipe is written with them."
+  :check-exists, since no recipe is written with them, and AGENTS.md does not
+  list them."
   [dir]
   (let [root (checks/repo-root dir)
         remote (default-branch root)
@@ -744,10 +805,11 @@
         source (cond from-workflows? (str "from the run: steps of " (str/join ", " (distinct (map :source gates))))
                      (seq gates) (str "from " (str/join ", " (distinct (map :source gates))))
                      :else "with no project commands; add the project's tests as steps")
+        in-way (into {} (for [p [check-path config-path agents-path] :let [q (in-the-way tree p)] :when q] [p q]))
         texts {check-path #(check-text {:repo repo :gates gates :source source :pathspecs pathspecs :base commits-base})
                config-path #(config-text mf)
-               agents-path #(agents-text {:repo repo :files files :gates gates :pathspecs pathspecs :base commits-base})}
-        in-way (into {} (for [p [check-path config-path agents-path] :let [q (in-the-way tree p)] :when q] [p q]))
+               agents-path #(agents-text {:repo repo :files files :gates gates :pathspecs pathspecs :base commits-base
+                                          :check-exists? (contains? in-way check-path)})}
         planned (vec (for [p [check-path config-path agents-path]]
                        (if (in-way p)
                          {:path p :action :exists}
@@ -779,7 +841,8 @@
       (seq notes) (assoc :notes (vec notes)))))
 
 (defn pr-body
-  "The draft pull request's body for the files written and the plan's gates."
+  "The draft pull request's body for the files written and the plan's gates,
+  which it lists only when it writes the check recipe."
   [{:keys [gates]} written]
   (let [what {check-path "the steps `cj run check` runs"
               config-path "lists files plan-issues treats as merge-friendly, with the Stop gate commented out"
@@ -787,9 +850,11 @@
     (str "Sets up this repository for cj. Written by `cj project init`.\n\n"
          (str/join (for [p written] (str "- `" p "`: " (what p) "\n")))
          "\n## Checks\n\n"
-         (str/join (for [g gates] (str "- `" (command-text g) "`\n")))
-         "- em dashes in tracked text files\n"
-         "- commit subjects and attribution lines\n")))
+         (if (some #{check-path} written)
+           (str (str/join (for [g gates] (str "- `" (command-text g) "`\n")))
+                "- em dashes in tracked text files\n"
+                "- commit subjects and attribution lines\n")
+           (str "`cj run check` runs the existing `" check-path "`, which this pull request leaves as it is.\n")))))
 
 (defn- keep-tail [s n]
   (let [s (or s "")] (subs s (max 0 (- (count s) n)))))
