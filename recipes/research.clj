@@ -76,14 +76,17 @@
   they start, 1/(N+1), is set aside for the synthesis turn, and the branch
   turns see only the rest, while the synthesis turn can still run: a branch
   turn sees all that is left once fewer than two branches can have
-  findings. When the rest is spent and two branches already have findings,
-  a branch turn does not start and fails with :error {:kind :budget
-  :reserved X}, X the USD kept for the synthesis turn; with fewer, it starts
-  on the synthesis turn's share, which the synthesis turn could not use
-  without it (see start-budget). Turns already running are not stopped, and
-  branch turns that start together each get all that is left, so with
-  --concurrency above 1 the turns can together spend more than the budget;
-  with --concurrency 1 each turn starts with what the turns before it left.
+  findings. When the rest is spent and two other branches have findings or
+  are still running, a branch turn does not start and fails with :error
+  {:kind :budget :reserved X}, X the USD kept for the synthesis turn; with
+  fewer, it starts on the synthesis turn's share, which the synthesis turn
+  could not use without it (see start-budget). With --concurrency above 1, a
+  running branch that ends with no findings can leave a branch kept from
+  starting this way and that share unspent. Turns already running are not
+  stopped, and branch turns that start together each get all that is left,
+  so with --concurrency above 1 the turns can together spend more than the
+  budget; with --concurrency 1 each turn starts with what the turns before
+  it left.
   Codex reports no cost and has no spend cap; the result warns.
 
   A turn that stops at a provider usage limit (error kind :usage-limit) has
@@ -130,16 +133,17 @@
      (url, title and quote as the branch gave them), once each, at most
      --max-sources. Agreements' and conflict sides' urls are kept to those
      too, written as the branch wrote them. Urls match when they differ only
-     in surrounding space or trailing slashes before any #fragment (see
-     url-key), so each #fragment of a page the branches cited is its own
-     source; a url whose #fragment no branch cited matches the page when the
-     branches cited it at one url only. The result warns about each url the
-     synthesis cited that no branch did, and when the answer cited more
-     sources than --max-sources. :tool-calls are the tool calls observed in
-     a turn, best effort; the result warns when a completed branch showed no
-     web search or fetch, when a turn used another tool, and about each
-     branch with no findings. A turn without structured data has :text, and
-     :error when it failed.
+     in surrounding space, trailing slashes before any #fragment, or an
+     empty # (see url-key), so each #fragment of a page the branches cited
+     is its own source; a url whose #fragment no branch cited, or with none,
+     matches the page when the branches cited it at one url only. The result
+     warns about each url the synthesis cited that matches no url a branch
+     cited, saying so when the branches cited its page at more than one
+     #fragment, and when the answer cited more sources than --max-sources.
+     :tool-calls are the tool calls observed in a turn, best effort; the
+     result warns when a completed branch showed no web search or fetch,
+     when a turn used another tool, and about each branch with no findings.
+     A turn without structured data has :text, and :error when it failed.
 
   --markdown prints the answer as markdown (see markdown) instead of EDN, and
   the warnings to standard error, one per line. The turns' text is escaped
@@ -624,18 +628,31 @@
 (defn- start-budget
   "The budget a branch turn starts on, nil without one: share, the
   branch-budget of budget, while the synthesis turn can still follow, else
-  budget. done is {:finished :useful}, how many of the n branches have
-  finished and how many have findings. Once share is spent, the turn starts
-  on budget unless two branches have findings already: the branches after
-  it meet the same spent share, so without this turn fewer than two could
-  have findings and the synthesis turn's share would go unspent. ::reserved
-  when it does not start."
-  [budget share {:keys [finished useful]} n]
+  budget. done is {:finished :useful :running}: how many of the n branches
+  have finished, how many of those have findings, and how many others are
+  running a turn. Once share is spent, the turn does not start (::reserved)
+  while two branches have findings or are running, since those can give the
+  synthesis turn two to compare; with fewer it starts on budget: the
+  branches after it meet the same spent share, so without this turn fewer
+  than two could have findings and the synthesis turn's share would go
+  unspent. A running branch that then ends with none can leave a turn kept
+  from starting this way, and the share unspent."
+  [budget share {:keys [finished useful running]} n]
   (cond
     (or (nil? share) (< (+ useful (- n finished)) 2)) budget
     (not (turn/exhausted? share)) share
-    (<= 2 useful) ::reserved
+    (<= 2 (+ useful running)) ::reserved
     :else budget))
+
+(defn- start!
+  "start-budget from done, an atom of its {:finished :useful :running}, which
+  counts the turn as running unless it is ::reserved, in one swap so turns
+  starting together see each other."
+  [done budget share n]
+  (let [picked (volatile! nil)]
+    (swap! done (fn [d] (cond-> d
+                          (not= ::reserved (vreset! picked (start-budget budget share d n))) (update :running inc))))
+    @picked))
 
 (defn- reserve-error
   "The error of a branch turn kept from starting so that what is left of
@@ -652,16 +669,18 @@
   branch-contract: :accepted or :rejected with :problems when the turn
   completed, :interrupted at a usage limit, else :failed. The turn starts
   on the budget start-budget picks from opts' :budget and :share, by :done,
-  an atom of {:finished :useful} over the :branch-count branches, which this
-  updates with the report."
+  an atom of {:finished :useful :running} over the :branch-count branches,
+  which this updates as the turn starts (start!) and with the report."
   [cwd question ctx {:keys [branch] :as where} {:keys [max-sources fragment budget share done branch-count] :as opts}]
-  (let [report
+  (let [started? (volatile! false)
+        report
         (step! ctx [:branch branch] where opts
                (fn []
-                 (let [turn-budget (start-budget budget share @done branch-count)
-                       _ (when (= ::reserved turn-budget)
+                 (let [turn-budget (start! done budget share branch-count)
+                       _ (if (= ::reserved turn-budget)
                            (throw (turn/skip (assoc where :provider (:provider fragment) :status :failed
-                                                    :error (reserve-error budget)))))
+                                                    :error (reserve-error budget))))
+                           (vreset! started? true))
                        work (branch-contract)
                        input (assoc where :question question :max-sources max-sources)
                        report (run-turn! cwd #(work/prepare work input %) :web 900000 (assoc opts :budget turn-budget))
@@ -678,7 +697,9 @@
                                                              [{:path [] :problem "the turn returned no structured data"}]
                                                              problems))
                      (= :error (:status verdict)) (assoc :error (:error verdict))))))]
-    (swap! done #(cond-> (update % :finished inc) (useful? report) (update :useful inc)))
+    (swap! done #(cond-> (update % :finished inc)
+                   @started? (update :running dec)
+                   (useful? report) (update :useful inc)))
     report))
 
 (defn- synthesize!
@@ -713,10 +734,10 @@
 
 (defn url-key
   "url as cited urls are compared: trimmed, without trailing slashes before
-  any #fragment."
+  any #fragment, and without an empty one."
   [url]
-  (let [[_ page fragment] (re-matches #"(?s)([^#]*)(#.*)?" (str/trim url))]
-    (str (str/replace page #"/+$" "") fragment)))
+  (let [[_ page fragment] (re-matches #"(?s)([^#]*)(?:#(.*))?" (str/trim url))]
+    (str (str/replace page #"/+$" "") (when-not (str/blank? fragment) (str "#" fragment)))))
 
 (defn- page-key "url-key of url without its #fragment." [url]
   (first (str/split (url-key url) #"#" 2)))
@@ -832,7 +853,7 @@
                         ;; With a synthesis turn to follow, the branches leave it its share.
                         branch-opts (assoc opts
                                            :share (when (< 1 (count wheres)) (branch-budget budget (count wheres)))
-                                           :done (atom {:finished 0 :useful 0})
+                                           :done (atom {:finished 0 :useful 0 :running 0})
                                            :branch-count (count wheres))
                         branches (task/map! ctx {:concurrency (or concurrency 2)}
                                             (fn [ctx where] (branch! cwd question ctx where branch-opts))
@@ -849,8 +870,11 @@
                                   :branch (runs/id)
                                   (str "Run it again to continue; with --durable a stopped run keeps the"
                                        " turns that finished and continues with cj resume ID"))
+        branch-sources (cited-sources (map :data useful))
         synthesized (when (and synthesis (not stopped) (= :completed (:status synthesis)))
-                      (normalize-answer (:data synthesis) (cited-sources (map :data useful)) max-sources))
+                      (normalize-answer (:data synthesis) branch-sources max-sources))
+        ;; An unknown url on a page the branches cited is on one they cited at several #fragments.
+        cited-pages (set (map #(page-key (get % "url")) branch-sources))
         ;; Without a synthesis, the answer is the branches' findings, not
         ;; compared, with the gaps and caveats of those accepted with none.
         {:keys [answer unknown] cited :sources}
@@ -863,7 +887,11 @@
         warnings (concat
                   (turn-warnings plan branches synthesis)
                   (for [u unknown]
-                    (str "The synthesis turn cited " u ", which no branch cited; the answer leaves it out"))
+                    (str "The synthesis turn cited " u
+                         (if (cited-pages (page-key u))
+                           ", whose page the branches cited at more than one #fragment, none of them this url"
+                           ", which no branch cited")
+                         "; the answer leaves it out"))
                   (when (and cited (< max-sources cited))
                     [(str "The answer cited " cited " sources; kept the first " max-sources " (--max-sources)")])
                   (when (and synthesis (not stopped) (not synthesized))
@@ -922,12 +950,13 @@
 (defn- inline
   "s as markdown text on one line: whitespace collapsed, so it cannot start
   another block; backslashes, backticks and brackets escaped, so it cannot
-  make code, links or HTML; and a leading heading, list, quote or ~~~ fence
-  marker escaped. A renderer with GFM autolinks still links a bare URL."
+  make code, links or HTML; and a leading heading, list, quote, ~~~ fence
+  or thematic break marker escaped. A renderer with GFM autolinks still
+  links a bare URL."
   [s]
   (-> (str/trim (str/replace (str s) #"\s+" " "))
       (str/replace #"[\\`\[\]<>]" "\\\\$0")
-      (str/replace #"^[#+*=~-]" "\\\\$0")
+      (str/replace #"^[#+*=~_-]" "\\\\$0")
       (str/replace #"^(\d+)([.)])" "$1\\\\$2")))
 
 (defn- paragraphs

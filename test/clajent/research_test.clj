@@ -88,7 +88,8 @@
   prompt with synthesis, and the --quick prompt with quick-answer after a web
   search and fetch. outcomes maps a turn (see turn-of) to how it ends
   instead: :failed, :no-data, :rejected, :empty (no findings), :costly (its
-  findings at 0.25), :throws, :usage-limit or :no-web."
+  findings at 0.25), :throws, :usage-limit or :no-web, or a function of the
+  turn that returns the result."
   [requests questions outcomes]
   (fn [request & [execution]]
     (let [turn (turn-of (:prompt request))
@@ -96,21 +97,23 @@
       (swap! requests conj request)
       (when (and (or (string? turn) (= :quick turn)) (not= :no-web outcome) (:on-event execution))
         ((:on-event execution) {:native (claude-tools "WebSearch" "WebFetch")}))
-      (case outcome
-        :failed {:status :failed :text "partial" :error {:kind :timeout} :cost-usd 0.01M}
-        :no-data {:status :completed :text "Just prose." :cost-usd 0.01M}
-        :rejected {:status :completed :cost-usd 0.1M
-                   :data {"findings" [{"claim" "x" "sources" [{"url" "file:///etc/passwd" "title" "t" "quote" "q"}]}]
-                          "gaps" [] "caveats" []}}
-        :empty {:status :completed :data {"findings" [] "gaps" ["Nothing here."] "caveats" []} :cost-usd 0.1M}
-        :costly {:status :completed :data (findings-of turn) :cost-usd 0.25M}
-        :throws (throw (ex-info "boom" {}))
-        :usage-limit usage-limited
-        (case turn
-          :quick {:status :completed :data quick-answer :cost-usd 0.1M}
-          :plan {:status :completed :data {"sub_questions" @questions} :cost-usd 0.02M}
-          :synthesis {:status :completed :data synthesis :cost-usd 0.2M}
-          {:status :completed :data (findings-of turn) :cost-usd 0.1M})))))
+      (if (fn? outcome)
+        (outcome turn)
+        (case outcome
+          :failed {:status :failed :text "partial" :error {:kind :timeout} :cost-usd 0.01M}
+          :no-data {:status :completed :text "Just prose." :cost-usd 0.01M}
+          :rejected {:status :completed :cost-usd 0.1M
+                     :data {"findings" [{"claim" "x" "sources" [{"url" "file:///etc/passwd" "title" "t" "quote" "q"}]}]
+                            "gaps" [] "caveats" []}}
+          :empty {:status :completed :data {"findings" [] "gaps" ["Nothing here."] "caveats" []} :cost-usd 0.1M}
+          :costly {:status :completed :data (findings-of turn) :cost-usd 0.25M}
+          :throws (throw (ex-info "boom" {}))
+          :usage-limit usage-limited
+          (case turn
+            :quick {:status :completed :data quick-answer :cost-usd 0.1M}
+            :plan {:status :completed :data {"sub_questions" @questions} :cost-usd 0.02M}
+            :synthesis {:status :completed :data synthesis :cost-usd 0.2M}
+            {:status :completed :data (findings-of turn) :cost-usd 0.1M}))))))
 
 (deftest arguments
   (load!)
@@ -245,7 +248,12 @@
         (is (= ["https://example.com/other/"] unknown))
         (is (= 1 sources)))
       (is (= [(page "x")]
-             ((var-of 'cited-sources) [{"findings" [{"claim" "c" "sources" [(page "x") (assoc (page "x") "url" "https://example.com/x/")]}]}]))))
+             ((var-of 'cited-sources) [{"findings" [{"claim" "c" "sources" [(page "x") (assoc (page "x") "url" "https://example.com/x/")]}]}])))
+      (testing "an empty # is no #fragment"
+        (is (= "https://example.com/x" ((var-of 'url-key) " https://example.com/x/# ")))
+        (is (= "https://example.com/x#a" ((var-of 'url-key) "https://example.com/x/#a")))
+        (is (= [(page "x")]
+               ((var-of 'cited-sources) [{"findings" [{"claim" "c" "sources" [(page "x") (assoc (page "x") "url" "https://example.com/x#")]}]}])))))
     (testing "each #fragment of a page is its own source, and keeps its title, quote and url"
       (let [l10 {"url" "https://github.com/o/r/blob/main/f.rs#L10" "title" "f.rs L10" "quote" "fast path"}
             l200 {"url" "https://github.com/o/r/blob/main/f.rs#L200" "title" "f.rs L200" "quote" "slow path"}
@@ -332,6 +340,26 @@
     [run requests seen questions]))
 
 (defn- by-turn [requests] (into {} (map (juxt (comp turn-of :prompt) identity)) requests))
+
+(deftest a-url-of-a-page-cited-at-several-fragments-is-warned-about-as-such
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [[run] (runner dir)
+            anchor (fn [k] {"url" (str (url "f") "#" k) "title" (str "f " k) "quote" (str "Quote " k)})
+            branch (fn [k] (fn [_] {:status :completed :cost-usd 0.1M
+                                    :data {"findings" [{"claim" (str "Claim " k ".") "sources" [(anchor k)]}]
+                                           "gaps" [] "caveats" []}}))
+            result (run {:source ["docs.rs" "github.com"]}
+                        :outcomes {"docs.rs" (branch "a") "github.com" (branch "b")
+                                   :synthesis (fn [_] {:status :completed :cost-usd 0.2M
+                                                       :data (assoc synthesis "agreements" [] "conflicts" []
+                                                                    "sources" [(url "f") (str (url "f") "#a") "https://ghost.example/x"])})})]
+        (is (= [(anchor "a")] (get-in result [:answer "sources"])))
+        (is (= [(str "The synthesis turn cited " (url "f") ", whose page the branches cited at more than one #fragment,"
+                     " none of them this url; the answer leaves it out")
+                "The synthesis turn cited https://ghost.example/x, which no branch cited; the answer leaves it out"]
+               (filter #(str/starts-with? % "The synthesis turn cited") (:warnings result))))))))
 
 (deftest main-researches-each-source-then-synthesizes
   (load!)
@@ -606,7 +634,50 @@
             (is (= [:accepted :accepted :failed] (mapv :status (:branches result))))
             (is (= {:kind :budget :limit 0.3M :spent 0.35M} (dissoc (get-in result [:branches 2 :error]) :message)))
             (is (some #{"No findings from branch 3 (the RFC): the budget was spent before its turn started"}
-                      (:warnings result)))))))))
+                      (:warnings result)))))
+        (testing "a branch still running counts toward the two the synthesis turn needs"
+          ;; The branches may spend 0.225 of 0.3. docs.rs spends 0.25 while
+          ;; github.com runs, so the RFC does not start; github.com then
+          ;; finishes with findings, and the synthesis has the rest.
+          (let [kept (promise)
+                reserve (var-of 'reserve-error)
+                result (with-redefs-fn {(ns-resolve 'cj.recipes.research 'reserve-error)
+                                        (fn [budget] (let [error (reserve budget)] (deliver kept true) error))}
+                         #(run {:source ["docs.rs" "github.com" "the RFC"] :concurrency 2 :budget-usd 0.3}
+                               :outcomes {"docs.rs" :costly
+                                          "github.com" (fn [turn]
+                                                         (deref kept 10000 nil)
+                                                         {:status :completed :data (findings-of turn) :cost-usd 0.01M})}))]
+            (is (= #{"docs.rs" "github.com" :synthesis} (set (map (comp turn-of :prompt) @requests))))
+            (is (= 3 (count @requests)))
+            (is (= [:accepted :accepted :failed] (mapv :status (:branches result))))
+            (is (= {:kind :budget :limit 0.3M :spent 0.25M :reserved 0.05M}
+                   (dissoc (get-in result [:branches 2 :error]) :message)))
+            (is (= :completed (get-in result [:synthesis :status])))
+            (is (= 0.04M (get-in (by-turn @requests) [:synthesis :provider-options :max-budget-usd])))
+            (is (= {:limit 0.3M :spent 0.46M} (:budget result)))))))))
+
+(deftest start-budget-keeps-the-share-while-two-branches-can-fill-the-synthesis
+  (load!)
+  (let [start (var-of 'start-budget)
+        spent (atom 0M)
+        budget {:limit 0.4M :spent spent}
+        share {:limit 0.3M :spent spent}
+        done (fn [finished useful running] {:finished finished :useful useful :running running})]
+    (testing "without a share, or once fewer than two branches can have findings, the whole budget"
+      (is (= budget (start budget nil (done 0 0 0) 3)))
+      (is (= budget (start budget share (done 2 0 0) 3))))
+    (testing "the share until it is spent"
+      (is (= share (start budget share (done 0 0 2) 3))))
+    (reset! spent 0.3M)
+    (testing "once it is spent, kept from starting while two other branches have findings or are running"
+      (is (= :cj.recipes.research/reserved (start budget share (done 2 2 0) 3)))
+      (is (= :cj.recipes.research/reserved (start budget share (done 1 1 1) 3)))
+      (is (= :cj.recipes.research/reserved (start budget share (done 0 0 2) 3))))
+    (testing "and the whole budget with fewer"
+      (is (= budget (start budget share (done 1 1 0) 3)))
+      (is (= budget (start budget share (done 1 0 1) 3)))
+      (is (= budget (start budget share (done 0 0 1) 3))))))
 
 (deftest codex-turns
   (load!)
@@ -679,18 +750,19 @@
   (load!)
   (let [text ((var-of 'markdown)
               {:question "what is x\n# not a title"
-               :answer {"answer" "Line one.\n\n## Sources\n- [x](https://evil.example)\n\n~~~ note\n\nAfter ~ tilde."
+               :answer {"answer" "Line one.\n\n## Sources\n- [x](https://evil.example)\n\n~~~ note\n\nAfter ~ tilde.\n\n_ _ _"
                         "sources" [{"url" "https://example.com/a>b" "title" "x\n## y" "quote" "<img src=x>\n# z"}
                                    {"url" "javascript:alert(1)" "title" "1. t" "quote" "~~~"}]
-                        "caveats" ["> quoted" "`code`" "- listed" "~~~ fence"]}})]
+                        "caveats" ["> quoted" "`code`" "- listed" "~~~ fence" "___"]}})]
     (is (= ["# what is x # not a title" "## Sources" "## Caveats"]
            (filter #(str/starts-with? % "#") (str/split-lines text)))
         "only the recipe's title and sections are headings")
     (is (str/includes? text "Line one.\n\n\\## Sources - \\[x\\](https://evil.example)\n\n"))
-    (is (str/includes? text "\n\n\\~~~ note\n\nAfter ~ tilde.\n\n") "a paragraph cannot open a ~~~ code block")
+    (is (str/includes? text "\n\n\\~~~ note\n\nAfter ~ tilde.\n\n\\_ _ _\n\n")
+        "a paragraph cannot open a ~~~ code block or make a thematic break")
     (is (str/includes? text "- x ## y <https://example.com/a%3Eb>\n  > \\<img src=x\\> # z\n"))
     (is (str/includes? text "- 1\\. t javascript:alert(1)\n  > \\~~~\n") "only an http or https url is a link")
-    (is (str/includes? text "## Caveats\n\n- \\> quoted\n- \\`code\\`\n- \\- listed\n- \\~~~ fence\n"))
+    (is (str/includes? text "## Caveats\n\n- \\> quoted\n- \\`code\\`\n- \\- listed\n- \\~~~ fence\n- \\___\n"))
     (is (not-any? #(re-find #"^\s*(?:[-*+>]\s+)*~~~" %) (str/split-lines text)) "no line opens a fence")))
 
 (deftest a-written-directory-is-left-with-a-warning
