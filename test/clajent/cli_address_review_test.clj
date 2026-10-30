@@ -32,6 +32,8 @@
         skip-warnings (ns-resolve 'cj.recipes.address-review 'skip-warnings)
         read-review (ns-resolve 'cj.recipes.address-review 'read-review)
         prompt (ns-resolve 'cj.recipes.address-review 'prompt)
+        addressed (ns-resolve 'cj.recipes.address-review 'addressed)
+        not-attempted (ns-resolve 'cj.recipes.address-review 'not-attempted)
         args #(recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" "address-review.clj")))) %)
         findings (get-in saved-review [:review "findings"])
         files (fn [selection] (mapv #(get-in % [:finding "file"]) (:selected selection)))]
@@ -61,19 +63,27 @@
         (is (= {:selected [{:number 3 :finding (findings 2)} {:number 4 :finding (findings 3)}]
                 :skipped [{:number 1 :severity "high" :file "src/a.clj"}]}
                (select findings ["high" "medium"] nil numbers))))
-      (is (= [{:number 1 :severity "high" :file "src/a.clj" :matched "a.clj"}]
+      (is (= [{:number 1 :severity "high" :file "src/a.clj"}]
              (:skipped (select findings ["high"] ["a.clj"] [1])))
-          "a finding both options skip is listed once, with the text")
+          "a finding both options skip is listed once, as named by its number")
       (is (= :invalid-input (:kind (error-data #(args ["42" "--review" "r" "--skip-finding" "two"])))))
       (is (= :invalid-input (:kind (error-data #(check-skip nil [0] 4)))))
       (is (= :invalid-input (:kind (error-data #(check-skip nil [1 5] 4)))))
       (is (nil? (check-skip ["x"] [1 4] 4))))
-    (testing "skipped high and medium findings warn; low ones do not"
-      (is (= ["Skipped high finding 1 (src/a.clj), named by --skip-finding."
-              "Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."]
-             (skip-warnings [{:number 1 :severity "high" :file "src/a.clj"}
-                             {:number 2 :severity "low" :file "src/b.clj"}
-                             {:number 4 :severity "medium" :file "docs/naming.md" :matched "naming"}]))))
+    (testing "high and medium findings a --skip text skipped warn, and so does a --skip text no file contains"
+      (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
+              (str "--skip \"Off by one\" matched no finding's file; --skip does not match the summary, "
+                   "so use --skip-finding N for a finding its file does not identify.")]
+             (skip-warnings findings ["naming" "src/" "Off by one" "Off by one"]
+                            [{:number 1 :severity "high" :file "src/a.clj"}
+                             {:number 2 :severity "low" :file "src/b.clj" :matched "src/"}
+                             {:number 4 :severity "medium" :file "docs/naming.md" :matched "naming"}])))
+      (is (= [] (skip-warnings findings nil (:skipped (select findings ["high" "medium"] nil [1 3]))))
+          "findings --skip-finding names are skipped on purpose and do not warn"))
+    (testing "prompt, addressed and not-attempted refuse findings that are not select-findings' :selected entries"
+      (is (= :invalid-input (:kind (error-data #(prompt {} findings {:text ""} false)))))
+      (is (= :invalid-input (:kind (error-data #(addressed findings {"addressed" []})))))
+      (is (= :invalid-input (:kind (error-data #(not-attempted [{:number 1}]))))))
     (with-directory
       (fn [dir]
         (let [path (write! dir "review.edn" (pr-str saved-review))]
@@ -88,6 +98,7 @@
                             (:selected (select (get-in (read-review (str path) 42) [:review "findings"]) ["high" "medium"] ["naming"] nil))
                             {:text "diff --git a/x b/x\n" :truncated? false} false)]
               (is (str/includes? p "1. [high] src/a.clj:10: Off by one in the loop\n3. [medium] src/c.clj:3: Missing nil check\n\n"))
+              (is (str/includes? p "by the number shown before it below (the numbers can have gaps; do not renumber them)"))
               (is (not (str/includes? p "Rename x")))
               (is (not (str/includes? p "Naming is unclear")))
               (is (str/includes? p "Run the project's checks"))
@@ -170,9 +181,15 @@
                     :addressed []}
                    result))
             (is (empty? @seen)))
-          (let [result (run {:findings "high" :skip ["src/a"]})]
+          (let [result (run {:findings "high" :skip-finding [1]})]
+            (is (= [{:number 1 :severity "high" :file "src/a.clj"}] (get-in result [:findings :skipped])))
+            (is (not (contains? result :warnings)) "a finding named by number is skipped on purpose"))
+          (let [result (run {:findings "high" :skip ["src/a" "Off by one"]})]
             (is (= [{:number 1 :severity "high" :file "src/a.clj" :matched "src/a"}] (get-in result [:findings :skipped])))
-            (is (= ["Skipped high finding 1 (src/a.clj), whose file contains --skip \"src/a\"."] (:warnings result)))
+            (is (= ["Skipped high finding 1 (src/a.clj), whose file contains --skip \"src/a\"."
+                    (str "--skip \"Off by one\" matched no finding's file; --skip does not match the summary, "
+                         "so use --skip-finding N for a finding its file does not identify.")]
+                   (:warnings result)))
             (is (empty? @seen))))
         (testing "the structured output maps back to the selected findings by their number in the review"
           (reset! seen [])
@@ -199,7 +216,10 @@
             (is (= "issue-1-fix" (:branch result)))
             (is (= #{"a.txt"} (set (map :path (:diff-stat result)))))
             (is (not (contains? result :data)))
-            (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."]
+            (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
+                    (str "The turn reported on finding numbers 2, 9, which no selected finding has (selected: 1, 3). "
+                         "Those reports are left out of :addressed; if the turn renumbered the findings, "
+                         "its other notes may be paired with the wrong findings.")]
                    (:warnings result)))))
         (testing "findings the turn does not report are unclear"
           (g "checkout" "--" "a.txt")
@@ -211,10 +231,10 @@
           ;; A Claude turn without structured_output fails; a null one completes with nil :data.
           (reset! fixture {"text" "Done." "data" nil})
           (let [result (with-redefs [clajent.cli.config/fallback (constantly {:warning "Fallback tier unusable."})]
-                         (run {:provider :claude :repo "o/r" :skip-finding [4]}))]
+                         (run {:provider :claude :repo "o/r" :skip-finding [3] :skip ["naming"]}))]
             (is (= :completed (:status result)))
-            (is (= [:unclear :unclear] (mapv :status (:addressed result))))
-            (is (= ["Skipped medium finding 4 (docs/naming.md), named by --skip-finding."
+            (is (= [[1 :unclear]] (mapv (juxt :number :status) (:addressed result))))
+            (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
                     "The turn returned no structured output; every finding is :unclear."
                     "Fallback tier unusable."]
                    (:warnings result)))
