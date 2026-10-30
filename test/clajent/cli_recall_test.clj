@@ -107,19 +107,57 @@
     (fn [root]
       (let [ctx (homes! root)]
         (write! root "claude/projects/-invented-project/long.jsonl"
-                (jsonl (for [i (range 1 1201)]
-                         {"type" "user" "sessionId" "claude-long" "cwd" "/invented/project"
-                          "message" {"content" (str "Message " i ".")}})))
+                (jsonl (cons {"type" "mystery" "sessionId" "claude-long"}
+                             (for [i (range 2 1202)]
+                               {"type" "user" "sessionId" "claude-long" "cwd" "/invented/project"
+                                "message" {"content" (str "Message " i ".")}}))))
         (let [r (run ctx "transcript" "claude-long" "--around" "1100" "--limit" "4")]
           (is (= [1098 1099 1100 1101] (mapv :line (:items r))))
           (is (= "Message 1100." (:text (nth (:items r) 2))))
-          (is (true? (:more-before? r))) (is (true? (:more-after? r))))))))
+          (is (true? (:more-before? r))) (is (true? (:more-after? r)))
+          (is (pos? (get-in r [:diagnostic-counts :unknown-record])))
+          (is (= (:diagnostic-counts (run ctx "transcript" "claude-long" "--around" "10" "--limit" "4"))
+                 (:diagnostic-counts r))
+              "every page reads the whole file, so its diagnostics are not counted per page"))
+        (testing "an excerpts tail over two pages counts the file's diagnostics as one page does"
+          (let [real recall/scan
+                pages (atom 0)
+                one-page (recall/excerpts ctx "claude-long" {:lines [10] :limit 4})]
+            (with-redefs [recall/scan (fn [ctx op & more]
+                                        (when (= :transcript op) (swap! pages inc))
+                                        (apply real ctx op more))]
+              (let [r (recall/excerpts ctx "claude-long" {:tail? true :limit 1100})]
+                (is (= 2 @pages))
+                (is (= (range 102 1202) (mapv :line (:items r))))
+                (is (pos? (get-in r [:read :diagnostic-counts :unknown-record])))
+                (is (= (:read one-page) (:read r)))
+                (is (= (select-keys one-page [:complete? :diagnostic-counts])
+                       (select-keys r [:complete? :diagnostic-counts])))))))
+        (testing "a diagnostic only an earlier page saw is kept"
+          (let [real recall/scan
+                pages (atom 0)]
+            (with-redefs [recall/scan (fn [ctx op & more]
+                                        (cond-> (apply real ctx op more)
+                                          (and (= :transcript op) (= 1 (swap! pages inc)))
+                                          (-> (assoc :complete? false) (assoc-in [:diagnostic-counts :archive-changed] 1))))]
+              (let [r (run ctx "transcript" "claude-long" "--around" "1100" "--limit" "4")]
+                (is (= 2 @pages))
+                (is (false? (:complete? r)))
+                (is (= 1 (get-in r [:diagnostic-counts :archive-changed])))
+                (is (pos? (get-in r [:diagnostic-counts :unknown-record]))))
+              (reset! pages 0)
+              (let [r (recall/excerpts ctx "claude-long" {:tail? true :limit 1100})]
+                (is (= 2 @pages))
+                (is (= {:complete? false :archive-changed 1}
+                       {:complete? (:complete? (:read r)) :archive-changed (get-in r [:read :diagnostic-counts :archive-changed])})
+                    "in a tail as well")))))))))
 
 (deftest excerpts-read-windows-with-one-lookup
   (with-directory
     (fn [root]
       (let [ctx (homes! root)
             lookups (atom 0)
+            reads (atom 0)
             real recall/scan
             lines #(mapv :line (:items %))]
         (write! root "claude/projects/-invented-project/long.jsonl"
@@ -127,7 +165,7 @@
                          {"type" "user" "sessionId" "claude-long" "cwd" "/invented/project"
                           "message" {"content" (str "Message " i ".")}})))
         (with-redefs [recall/scan (fn [ctx op & more]
-                                    (when (= :find op) (swap! lookups inc))
+                                    (case op :find (swap! lookups inc) :transcript (swap! reads inc) nil)
                                     (apply real ctx op more))]
           (let [r (recall/excerpts ctx "claude-long" {:provider :claude :lines [10 11 100 1100] :limit 4})]
             (is (= 1 @lookups) "one lookup for every window")
@@ -136,11 +174,28 @@
             (is (= {:state :found :complete? true :diagnostic-counts {} :engine :scan}
                    (select-keys r [:state :complete? :diagnostic-counts :engine])))
             (is (= "claude-long" (get-in r [:session :id])))
-            (is (= "Message 1100." (:text (nth (:items r) 10))))))
+            (is (= "Message 1100." (:text (nth (:items r) 10))))
+            (is (not (contains? r :missed-lines))))
+          (reset! reads 0)
+          (is (= [1197 1198 1199 1200] (lines (recall/excerpts ctx "claude-long" {:tail? true :limit 4}))))
+          (is (= 1 @reads) "the tail of a session past one page is one read")
+          (reset! reads 0)
+          (is (= (range 101 1201) (lines (recall/excerpts ctx "claude-long" {:tail? true :limit 1100})))
+              "a tail longer than a page is read a page at a time")
+          (is (= 2 @reads)))
         (is (= [8 9 10 11 12 13 14] (lines (recall/excerpts ctx "claude-long" {:lines [10 13] :limit 4})))
             "line 13 is past the first window, so it has its own, and overlapping windows merge")
-        (is (= [1197 1198 1199 1200] (lines (recall/excerpts ctx "claude-long" {:tail? true :limit 4}))))
         (is (= [1 2] (lines (recall/excerpts ctx "invented-claude-root" {:tail? true :limit 30}))))
+        (testing "a line past the items read gets no window, and is named"
+          (let [r (recall/excerpts ctx "invented-claude-root" {:lines [2 999] :limit 4})]
+            (is (= [1 2] (lines r)))
+            (is (= [999] (:missed-lines r))))
+          (is (= [50 999] (:missed-lines (recall/excerpts ctx "invented-claude-root" {:lines [999 2 50 999] :limit 4})))
+              "once each, in line order")
+          (is (= {:state :found :items [] :missed-lines [999]}
+                 (select-keys (recall/excerpts ctx "invented-claude-root" {:lines [999] :limit 4})
+                              [:state :items :missed-lines]))
+              "not the last items read instead"))
         (testing "a Codex session recorded in another directory is out of project scope"
           (is (= {:state :not-found :items []}
                  (select-keys (recall/excerpts ctx "invented-codex-root" {:tail? true :limit 4}) [:state :items])))
@@ -165,6 +220,20 @@
         (let [r (run ctx "search" "parser" "--limit" "1")]
           (is (= 1 (count (:hits r)))) (is (true? (:more-results? r))) (is (true? (:complete? r)))
           (is (= #{:session :provider :line :type :timestamp :text :text-truncated?} (set (keys (first (:hits r)))))))
+        (testing ":exclude-sessions leaves sessions out before the page of hits is taken"
+          (is (= #{["codex-here" 2]}
+                 (set (map (juxt :session :line)
+                           (:hits (recall/search ctx ["parser"] {:exclude-sessions [{:provider :claude :id "invented-claude-root"}]}))))))
+          (write! root "claude/projects/-invented-project/a-busy.jsonl"
+                  (jsonl (for [_ (range 1001)]
+                           {"type" "user" "sessionId" "claude-busy" "cwd" "/invented/project" "message" {"content" "zebra"}})))
+          (write! root "claude/projects/-invented-project/z-quiet.jsonl"
+                  (jsonl [{"type" "user" "sessionId" "claude-quiet" "cwd" "/invented/project" "message" {"content" "zebra"}}]))
+          (is (= #{"claude-busy"} (set (map :session (:hits (recall/search ctx ["zebra"] {:limit 2000})))))
+              "the busy session fills the scan's page")
+          (is (= [["claude-quiet" 1]]
+                 (mapv (juxt :session :line)
+                       (:hits (recall/search ctx ["zebra"] {:exclude-sessions [{:provider :claude :id "claude-busy"}]}))))))
         (testing "an incomplete scan with no hits says the archive was not fully searched"
           (with-redefs [recall/scan-options {:max-files 1}]
             (let [r (run ctx "search" "nothing-matches-this" "--all")]
@@ -186,7 +255,12 @@
         (testing "a Codex subagent inside a Claude session sees its own thread"
           (let [r (recall/command (update ctx :env assoc "CLAUDE_CODE_SESSION_ID" "invented-claude-root"
                                           "CODEX_THREAD_ID" "codex-here") ["current"])]
-            (is (= "CODEX_THREAD_ID" (:from r))) (is (= "codex-here" (get-in r [:session :id])))))
+            (is (= "CODEX_THREAD_ID" (:from r))) (is (= "codex-here" (get-in r [:session :id]))))
+          (is (= [{:provider :codex :id "codex-here" :from "CODEX_THREAD_ID"}
+                  {:provider :claude :id "invented-claude-root" :from "CLAUDE_CODE_SESSION_ID"}]
+                 (recall/current-ids {"CLAUDE_CODE_SESSION_ID" "invented-claude-root" "CODEX_THREAD_ID" "codex-here"}))
+              "current-ids names both, the inner one first")
+          (is (= [] (recall/current-ids {"CODEX_THREAD_ID" ""}))))
         (testing "from a subdirectory the session is still found"
           (let [r (recall/command (-> ctx (assoc :cwd "/invented/project/sub/dir")
                                       (assoc-in [:env "CLAUDE_CODE_SESSION_ID"] "invented-claude-root"))

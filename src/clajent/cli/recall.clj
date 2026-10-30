@@ -6,7 +6,8 @@
   and Codex's under $CODEX_HOME (default ~/.codex). A query's result says which
   engine answered in :engine. With a pod-sqlite binary (see `pod-sqlite`) it
   is :index: a SQLite FTS5 index of every archive at `index-path`, refreshed
-  within `refresh-options` before each query, with :index {:fresh? :pending};
+  within `refresh-options` before each query (once for every query in one
+  `answer`), with :index {:fresh? :pending};
   the project scope is sessions whose recorded cwd is this directory or below.
   Without one, or when the index cannot be opened (then :index says why), it
   is :scan, the bounded scan; the project scope is Claude's
@@ -256,26 +257,46 @@ cj recall index [--rebuild]")
     :index (cond-> {:fresh? (:fresh? r) :pending (:pending r)}
              (pos? (:pending r)) (assoc :hint pending-hint))}))
 
+(defn- open-refreshed
+  "{:ix :refresh}: ctx's index and its refresh! within refresh-options. The
+  index is closed when the refresh throws."
+  [ctx]
+  (let [ix (open-index ctx query-deadline-ms)]
+    {:ix ix :refresh (try (index/refresh! ix refresh-options)
+                          (catch Throwable e (index/close! ix) (throw e)))}))
+
 (defn- indexed
   "Call (f index receipt) with ctx's index, refreshed within refresh-options,
-  where receipt is `refreshed`'s with may?; the index is closed after."
+  where receipt is `refreshed`'s with may?. Within answer, the first call
+  opens and refreshes the index and later calls reuse it; otherwise the index
+  is closed after."
   ([ctx f] (indexed ctx any? f))
   ([ctx may? f]
-   (let [ix (open-index ctx query-deadline-ms)]
-     (try (f ix (refreshed (index/refresh! ix refresh-options) may?))
-          (finally (index/close! ix))))))
+   (if-let [shared (::index ctx)]
+     (let [{:keys [ix refresh]} (or @shared (reset! shared (open-refreshed ctx)))]
+       (f ix (refreshed refresh may?)))
+     (let [{:keys [ix refresh]} (open-refreshed ctx)]
+       (try (f ix (refreshed refresh may?))
+            (finally (index/close! ix)))))))
 
 (defn answer
   "(f ctx), or (f ctx) on the scan when ctx's index cannot be opened, with
   :index {:problem :path :hint} saying why. f calls the query functions below
-  (list-sessions, transcript, search) with the ctx it is given."
+  (list-sessions, transcript, excerpts, search) with the ctx it is given; they
+  share one index, opened and refreshed once, and closed when f returns."
   [ctx f]
-  (try (f ctx)
-       (catch clojure.lang.ExceptionInfo e
-         (if (and (:pod ctx) (= :index-unavailable (:kind (ex-data e))))
-           (assoc (f (dissoc ctx :pod)) :index (assoc (select-keys (ex-data e) [:path :hint])
-                                                      :problem (ex-message e)))
-           (throw e)))))
+  (if-not (:pod ctx)
+    (f ctx)
+    (let [shared (atom nil)
+          close! #(when-let [{:keys [ix]} (first (reset-vals! shared nil))] (index/close! ix))]
+      (try (f (assoc ctx ::index shared))
+           (catch clojure.lang.ExceptionInfo e
+             (if (= :index-unavailable (:kind (ex-data e)))
+               (do (close!)
+                   (assoc (f (dissoc ctx :pod)) :index (assoc (select-keys (ex-data e) [:path :hint])
+                                                              :problem (ex-message e))))
+               (throw e)))
+           (finally (close!))))))
 
 ;; Results
 
@@ -409,18 +430,37 @@ cj recall index [--rebuild]")
                                              (select-keys session [:path :subagent? :parent]))))
             :session)))
 
+(defn- read-receipt
+  "The receipt of reads of one file: complete when each read was, with each
+  diagnostic's highest count in any read, since every read parses the whole
+  file."
+  [reads]
+  {:complete? (every? :complete? reads)
+   :diagnostic-counts (or (apply merge-with max (map :diagnostic-counts reads)) {})})
+
 (defn- transcript-items
-  "Items of reference from offset 0, paging until around (a source line) has
-  limit items after it, or the end. Both engines read the archive file, within
-  transcript-options."
+  "[items receipt more?]: items of reference from offset 0, paging until
+  around (a source line) has limit items after it, or the end, and their
+  read-receipt. Both engines read the archive file, within transcript-options."
   [ctx config reference around limit]
-  (loop [offset 0 items [] receipts []]
+  (loop [offset 0 items [] reads []]
     (let [r (scan ctx :transcript config reference (assoc transcript-options :offset offset :limit page))
-          items (into items (:items r)) receipts (conj receipts r)
+          items (into items (:items r)) reads (conj reads r)
           after (count (filter #(>= (get-in % [:source :line]) (or around 0)) items))]
       (if (and (:next-offset r) (< after limit))
-        (recur (:next-offset r) items receipts)
-        [items receipts (boolean (:next-offset r))]))))
+        (recur (:next-offset r) items reads)
+        [items (read-receipt reads) (boolean (:next-offset r))]))))
+
+(defn- transcript-tail
+  "[items receipt]: the last limit items of reference, from one read, or one
+  per page when limit is more than a page."
+  [ctx config reference limit]
+  (loop [options (assoc transcript-options :tail limit :limit (min limit page)) items [] reads []]
+    (let [r (scan ctx :transcript config reference options)
+          items (into items (:items r)) reads (conj reads r)]
+      (if (and (:next-offset r) (< (count items) limit))
+        (recur (assoc transcript-options :offset (:next-offset r) :limit page) items reads)
+        [items (read-receipt reads)]))))
 
 (defn- item-out [item]
   (assoc (select-keys item [:type :name :timestamp :text :text-truncated?])
@@ -443,11 +483,11 @@ cj recall index [--rebuild]")
         {:keys [state result session config]} (lookup ctx id opts)]
     (if (not= :found state)
       (finish (assoc result :state state :scope (scope (:all? opts)) :items []) :items)
-      (let [[items reads more] (transcript-items ctx config (recall/session-ref session) around limit)
+      (let [[items read more] (transcript-items ctx config (recall/session-ref session) around limit)
             at (if around (at-line items around) 0)
             start (window-start items at limit)
             window (subvec items start (min (count items) (+ start limit)))
-            receipt (combine (cons result reads))]
+            receipt (combine [result read])]
         (finish (cond-> (merge result receipt
                                {:state state :scope (scope (:all? opts))
                                 :session (facts session) :items (mapv item-out window)
@@ -462,35 +502,45 @@ cj recall index [--rebuild]")
   "Items of a session's transcript from one lookup and one read, where
   transcript does both per window: the limit items centered on each of lines
   in turn, as transcript --around LINE would read them, skipping a line whose
-  item an earlier window has; or with tail? the last limit items. Returns
+  item an earlier window has; or with tail? the last limit items, in one read
+  up to 1000 items (see transcript-tail). A line with no item read at or after
+  it (the read was cut short, or the file changed since the line was found)
+  gets no window and is listed, once and in order, in :missed-lines. Returns
   transcript's result without :more-before? and :more-after?, with :items in
-  line order."
+  line order, and when the session was found :read, the coverage
+  {:complete? :diagnostic-counts} of the transcript read without its lookup,
+  for a caller that already has the scope's coverage from a search or list."
   [ctx id {:keys [lines tail? limit] :as opts}]
   (let [limit (or limit 20)
         {:keys [state result session config]} (lookup ctx id opts)]
     (if (not= :found state)
       (finish (assoc result :state state :scope (scope (:all? opts)) :items []) :items)
-      (let [[items reads] (transcript-items ctx config (recall/session-ref session)
-                                            (if tail? Long/MAX_VALUE (reduce max 0 lines)) limit)
+      (let [reference (recall/session-ref session)
+            [items read] (if tail?
+                           (transcript-tail ctx config reference limit)
+                           (transcript-items ctx config reference (reduce max 0 lines) limit))
             n (count items)
             window #(let [start (window-start items % limit)] (range start (min n (+ start limit))))
+            missed (when-not tail? (vec (into (sorted-set) (filter #(= n (at-line items %))) lines)))
             kept (if tail?
                    (window n)
                    (reduce (fn [kept line]
                              (let [at (at-line items line)]
-                               (if (contains? kept at) kept (into kept (window at)))))
+                               (if (or (= n at) (contains? kept at)) kept (into kept (window at)))))
                            (sorted-set) lines))]
-        (finish (merge result (combine (cons result reads))
-                       {:state state :scope (scope (:all? opts)) :session (facts session)
-                        :items (mapv #(item-out (items %)) kept)})
+        (finish (cond-> (merge result (combine [result read])
+                               {:state state :scope (scope (:all? opts)) :session (facts session)
+                                :items (mapv #(item-out (items %)) kept) :read read})
+                  (seq missed) (assoc :missed-lines missed))
                 :items)))))
 
 (defn- index-search
   "search on the index: ranked by bm25, best first; :text is a snippet with
   the matches in [brackets]."
-  [ctx text {:keys [all? limit] :as opts}]
+  [ctx text {:keys [all? limit exclude-sessions] :as opts}]
   (indexed ctx (fn [ix receipt]
-                 (let [r (index/search ix text (assoc (index-filters ctx opts) :limit (min limit page)))]
+                 (let [r (index/search ix text (cond-> (assoc (index-filters ctx opts) :limit (min limit page))
+                                                 (seq exclude-sessions) (assoc :exclude-sessions (vec exclude-sessions))))]
                    (finish (assoc receipt :scope (scope all?)
                                   :hits (mapv (fn [h] {:session (get-in h [:session :id])
                                                        :provider (get-in h [:session :provider])
@@ -504,8 +554,10 @@ cj recall index [--rebuild]")
 
 (defn search
   "Hits for the query words in scope, with session, line and text. An argument
-  with whitespace (a phrase the shell kept together) is one phrase term."
-  [ctx words {:keys [all? limit] :as opts}]
+  with whitespace (a phrase the shell kept together) is one phrase term.
+  :exclude-sessions, a collection of {:provider :id}, leaves those sessions'
+  hits out before the engine takes its page of hits."
+  [ctx words {:keys [all? limit exclude-sessions] :as opts}]
   (let [text (str/join " " (map #(if (and (re-find #"\s" %) (not (str/includes? % "\"")))
                                    (str "\"" % "\"")
                                    %)
@@ -523,7 +575,8 @@ cj recall index [--rebuild]")
                      (scan ctx :sessions (recall/archive {:roots (filterv #(= :codex (:provider %)) rs)})
                            nil {:limit page}))
             codex-paths (set (keep #(when (in-scope? ctx all? %) (:path %)) (:items listed)))
-            r (scan ctx :search config text {:limit page})
+            r (scan ctx :search config text (cond-> {:limit page}
+                                              (seq exclude-sessions) (assoc :exclude-sessions (vec exclude-sessions))))
             hits (filterv #(or all? (= :claude (get-in % [:session :provider]))
                                (codex-paths (get-in % [:session :path])))
                           (:items r))]
@@ -540,15 +593,23 @@ cj recall index [--rebuild]")
 (def ^:private session-env
   [["CODEX_THREAD_ID" :codex] ["CLAUDE_CODE_SESSION_ID" :claude]])
 
+(defn current-ids
+  "[{:provider :id :from}] for each session env names as one cj runs inside:
+  CODEX_THREAD_ID (Codex), then CLAUDE_CODE_SESSION_ID (Claude Code). Codex
+  subagents started from a Claude session inherit CLAUDE_CODE_SESSION_ID, so
+  both can be set: CODEX_THREAD_ID is the inner session, and the Claude one
+  the session that started it."
+  [env]
+  (vec (keep (fn [[var provider]]
+               (when-let [id (not-empty (get env var))] {:provider provider :id id :from var}))
+             session-env)))
+
 (defn current-id
   "{:provider :id :from} for the session cj runs inside, from CODEX_THREAD_ID
   (Codex) or CLAUDE_CODE_SESSION_ID (Claude Code) in env, or nil. Codex wins when
-  both are set: Codex subagents started from a Claude session inherit
-  CLAUDE_CODE_SESSION_ID, so CODEX_THREAD_ID is the inner session."
+  both are set, as the inner session (see current-ids)."
   [env]
-  (some (fn [[var provider]]
-          (when-let [id (not-empty (get env var))] {:provider provider :id id :from var}))
-        session-env))
+  (first (current-ids env)))
 
 (defn current
   "The session cj is running inside, as show reports it, or :state :unknown.

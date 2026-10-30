@@ -96,7 +96,9 @@ omit part of a longer matching phrase. No rg dependency is required.
 
 Transcript offset counts projected items in this fresh read, including several
 blocks on the same JSONL line. `:next-offset` avoids dropping remaining blocks;
-it is not a durable cursor if the archive changes. Source lines start at 1 and
+it is not a durable cursor if the archive changes. `:tail N`, instead of
+`:offset`, starts N items before the end of the same read, so the last items
+of a long transcript take one read rather than one per page. Source lines start at 1 and
 item indices at 0. `:more-results?` means additional observed results exist, and
 is independent of whether the underlying scan was complete.
 
@@ -125,6 +127,8 @@ at most 128 projected items per record are retained. Budgets apply before parsin
 or result filtering, so small output limits do not promise cheap scans. Provider
 filters exclude other provider roots. Child sessions are scanned for diagnostics
 but hidden by default; `:include-subagents true` includes them in listing/search.
+Search's `:exclude-sessions`, a collection of `{:provider :id}` identities,
+leaves those sessions' hits out before `:limit`.
 An explicit transcript reference selects that archive directly.
 
 Plain reads capture at most the initial observed file size and the remaining
@@ -282,11 +286,13 @@ index closes.
   match `parser` as the scan's substring match does. Hits are ordered by
   `bm25`, carry the session reference and source line and item, and a snippet
   with matches in `[brackets]`. Options: `:limit`, `:provider`, `:cwd`,
-  `:include-subagents`, `:snippet-tokens`.
+  `:include-subagents`, `:snippet-tokens`, and `:exclude-sessions` (a
+  collection of `{:provider :id}` identities whose hits are left out before
+  `:limit`).
 - `sessions` lists indexed sessions by the time of the last event (else the
   start) as an instant, newest first, then by path, with unparseable times
-  last; the same filters as `search` except `:snippet-tokens`, plus `:id` for
-  the sessions with one exact native id.
+  last; the same filters as `search` except `:snippet-tokens` and
+  `:exclude-sessions`, plus `:id` for the sessions with one exact native id.
 - `search` and `sessions` return only sessions under the index's roots.
 - `:cwd` selects sessions whose recorded working directory is that directory or
   below it.
@@ -305,10 +311,13 @@ message when it is unset.
 `cj recall` (`cj skills cj` lists its forms) answers from the index when it
 finds pod-sqlite and from the scan otherwise, and says which in `:engine`
 (`:index` or `:scan`). The `recall` recipe (`cj doc recall`) gathers with
-the same functions and summarizes what the sessions found and decided in one
-turn: Claude's has no tools, and Codex's has the read-only sandbox with its
-shell turned off but keeps its other built-in tools. Neither turn's session is
-saved, so a later recall does not read it.
+the same functions, opening and refreshing the index once for its search and
+all of its reads, and summarizes what the sessions found and decided in one
+turn: Claude's has no tools and strict MCP config, so no MCP server loads
+even with `--ambient`, and Codex's has the read-only sandbox with its shell,
+connectors (`apps`), sub-agents (`multi_agent`) and `view_image` turned off
+but keeps its other built-in tools. Neither turn's session is saved, so a
+later recall does not read it.
 
 - **Getting the pod.** cj looks up pod-sqlite as `cj run check` does:
   `CLAJENT_POD_SQLITE` when it is set and not blank (an absolute path, or a name

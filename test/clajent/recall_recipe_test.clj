@@ -1,7 +1,8 @@
 (ns clajent.recall-recipe-test
   "The recall recipe. Tests on the index engine are skipped with a message
   when CLAJENT_POD_SQLITE is unset."
-  (:require [clajent.cli.config :as config]
+  (:require [clajent.cli :as cli]
+            [clajent.cli.config :as config]
             [clajent.cli.recall :as recall]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
@@ -61,8 +62,8 @@
 
 (deftest arguments
   (load!)
-  (is (= {:query ["parser" "tests"] :limit 10} (args ["parser" "tests"])))
-  (is (= {:recent 3 :limit 10} (args ["--recent" "3"])))
+  (is (= {:query ["parser" "tests"]} (args ["parser" "tests"])) "no :limit default, so -main can tell it was not given")
+  (is (= {:recent 3} (args ["--recent" "3"])))
   (is (= {:query ["x"] :all true :archive :codex :limit 5 :brief "notes/x"}
          (args ["x" "--all" "--archive" "codex" "--limit" "5" "--brief" "notes/x"])))
   (is (= :invalid-input (:kind (error-data #(args ["--recent" "x"]))))))
@@ -129,7 +130,19 @@
           (is (= ["codex-here"] (session-ids (gather (assoc-in ctx [:env "CLAUDE_CODE_SESSION_ID"] "invented-claude-root")
                                                      {:query ["parser"]}))))
           (is (= ["invented-claude-root"] (session-ids (gather (assoc-in ctx [:env "CODEX_THREAD_ID"] "codex-here")
-                                                               {:query ["parser"]})))))
+                                                               {:query ["parser"]}))))
+          (is (= [] (session-ids (gather (update ctx :env assoc "CODEX_THREAD_ID" "codex-here"
+                                                 "CLAUDE_CODE_SESSION_ID" "invented-claude-root")
+                                         {:query ["parser"]})))
+              "a Codex sub-agent started from Claude Code leaves out both sessions")
+          (testing "and from --recent, listing one more session for each left out"
+            (is (= ["claude-elsewhere"] (session-ids (gather (update ctx :env assoc "CODEX_THREAD_ID" "codex-here"
+                                                                     "CLAUDE_CODE_SESSION_ID" "invented-claude-root")
+                                                             {:recent 1 :all true}))))
+            (is (= ["invented-codex-root"] (session-ids (gather (update ctx :env assoc "CODEX_THREAD_ID" "codex-here"
+                                                                        "CLAUDE_CODE_SESSION_ID" "claude-elsewhere")
+                                                                {:recent 1 :all true})))
+                "the two newest sessions are the current ones")))
         (testing "on the scan, many hits in one provider's sessions do not crowd out the other's"
           (write! root "claude/projects/-invented-project/many.jsonl"
                   (str/join (for [i (range 12)]
@@ -138,6 +151,123 @@
           (let [g (gather ctx {:query ["parser"]})]
             (is (= 10 (count (:hits g))))
             (is (= ["claude-many" "invented-claude-root" "codex-here"] (session-ids g)))))))))
+
+(deftest gather-bounds-the-sessions-it-reads
+  (load!)
+  (with-directory
+    (fn [root]
+      (let [ctx (homes! root)
+            session (fn [id n]
+                      (str/join (for [i (range n)]
+                                  (str "{\"type\": \"user\", \"sessionId\": \"" id "\", \"cwd\": \"/invented/project\", "
+                                       "\"timestamp\": \"2026-10-02T00:00:00Z\", \"message\": {\"content\": \"zebra note " i ".\"}}\n"))))]
+        (testing "sessions are read only until their item lines fill material-chars"
+          ;; invented-claude-root, the older of the two, has lines of 53 and 42 characters.
+          (with-redefs-fn {(ns-resolve 'cj.recipes.recall 'material-chars) 60}
+            (fn []
+              (let [g (gather ctx {:recent 2})]
+                (is (= ["invented-claude-root"] (session-ids g)))
+                (is (= 1 (count (:reads g))) "codex-here is not read")
+                (is (= 1 (:not-read g))))
+              (let [[result] (run-recall root ctx {:recent 2} {} {:status :completed :data summary})]
+                (is (= {:items 1 :omitted 1 :sessions-not-read 1} (select-keys (:material result) [:items :omitted :sessions-not-read])))))))
+        (testing "a search reads at most max-sessions sessions, those with the best hits"
+          (doseq [i (range 7)]
+            (write! root (str "claude/projects/-invented-project/z" i ".jsonl") (session (str "claude-z" i) (inc i))))
+          (let [g (gather ctx {:query ["zebra"] :limit 50})]
+            (is (= (var-of 'max-sessions) (count (:reads g))))
+            (is (= ["claude-z6" "claude-z5" "claude-z4" "claude-z3" "claude-z2"] (session-ids g)) "by hit count")
+            (is (= (+ 7 6 5 4 3) (count (:hits g))) "every hit of those sessions, within --limit")))
+        (testing "the session cj runs inside does not crowd others out of the search's page of hits"
+          (write! root "claude/projects/-invented-project/a-busy.jsonl" (session "claude-busy" 1001))
+          (is (= ["claude-busy"] (session-ids (gather ctx {:query ["zebra"]}))) "the busy session fills the page")
+          (is (= ["claude-z6" "claude-z5" "claude-z4" "claude-z3" "claude-z2"]
+                 (session-ids (gather (assoc-in ctx [:env "CLAUDE_CODE_SESSION_ID"] "claude-busy") {:query ["zebra"]})))))))))
+
+(deftest gather-names-what-it-could-not-read
+  (load!)
+  (with-directory
+    (fn [root]
+      (let [ctx (homes! root)
+            real recall/search]
+        (testing "hit lines past the items read get no excerpt, and :warnings names them"
+          (with-redefs [recall/search (fn [& args]
+                                        (update (apply real args) :hits
+                                                (fn [hits]
+                                                  (conj (mapv #(cond-> % (= "codex-here" (:session %)) (assoc :line 999)) hits)
+                                                        {:session "invented-claude-root" :provider :claude :line 50}))))]
+            (let [g (gather ctx {:query ["parser"]})]
+              (is (= ["invented-claude-root"] (session-ids g)))
+              (is (= [[1 2]] (mapv #(mapv :line (:items %)) (:sessions g))) "not the last items read instead")
+              (is (= [{:id "invented-claude-root" :provider :claude :lines [50]}
+                      {:id "codex-here" :provider :codex :lines [999]}]
+                     (:missed g)))
+              (is (= [] (:unread g))))
+            (let [[result requests] (run-recall root ctx {:query ["parser"]} {} {:status :completed :data summary})]
+              (is (= 1 (count requests)))
+              (is (= ["Session invented-claude-root (claude) has no excerpt around hit line 50: the items read from it end before it"
+                      "Session codex-here (codex) has no excerpt around hit line 999: the items read from it end before it"]
+                     (:warnings result))))))
+        (testing "a session found with no items is named, not dropped silently"
+          (write! root "codex/sessions/2026/10/09/rollout-empty.jsonl"
+                  (str "{\"type\": \"session_meta\", \"timestamp\": \"2026-10-09T00:00:00Z\", "
+                       "\"payload\": {\"id\": \"codex-empty\", \"cwd\": \"/invented/project\"}}\n"))
+          (let [g (gather ctx {:recent 1})]
+            (is (= [] (session-ids g)))
+            (is (= [{:id "codex-empty" :provider :codex :state :empty}] (:unread g))))
+          (let [[result requests] (run-recall root ctx {:recent 1} {} nil)]
+            (is (empty? requests))
+            (is (= ["Session codex-empty (codex) was not read: no transcript items were read from it"] (:warnings result)))
+            (is (= (var-of 'unread-note) (:note result)))))))))
+
+(deftest gather-names-sessions-without-an-id
+  (load!)
+  (with-directory
+    (fn [root]
+      (let [ctx (homes! root)
+            warning "Sessions with no session id (claude) were not read: a transcript is looked up by its id"]
+        (write! root "claude/projects/-invented-project/no-id.jsonl"
+                (str "{\"type\": \"user\", \"cwd\": \"/invented/project\", \"timestamp\": \"2026-10-10T00:00:00Z\", "
+                     "\"message\": {\"content\": \"A parser note without a session id.\"}}\n"))
+        (testing "a search hit in a session with no id is not looked up"
+          (let [g (gather ctx {:query ["parser"]})]
+            (is (= ["invented-claude-root" "codex-here"] (session-ids g)))
+            (is (every? :session (:hits g)))
+            (is (= [{:provider :claude :state :no-id}] (:unread g))))
+          (let [[result requests] (run-recall root ctx {:query ["parser"]} {} {:status :completed :data summary})]
+            (is (= 1 (count requests)))
+            (is (= [warning] (:warnings result)))))
+        (testing "nor is a recent session with no id"
+          (let [g (gather ctx {:recent 2})]
+            (is (= ["codex-here"] (session-ids g)) "the newest session has no id")
+            (is (= [{:provider :claude :state :no-id}] (:unread g))))
+          (let [[result requests] (run-recall root ctx {:recent 1} {} nil)]
+            (is (empty? requests))
+            (is (= :nothing-found (:status result)))
+            (is (= [warning] (:warnings result)))
+            (is (= (var-of 'unread-note) (:note result)))))))))
+
+(deftest coverage-counts-the-scope-once
+  (load!)
+  (with-directory
+    (fn [root]
+      (let [ctx (homes! root)]
+        ;; Read by the search and by the Claude session's lookup, but by no transcript read.
+        (write! root "claude/projects/-invented-project/other.jsonl"
+                (str "{\"type\": \"mystery\", \"sessionId\": \"claude-other\"}\n"
+                     "{\"type\": \"user\", \"sessionId\": \"claude-other\", \"cwd\": \"/invented/project\", "
+                     "\"message\": {\"content\": \"Unrelated.\"}}\n"))
+        (let [g (gather ctx {:query ["parser"]})
+              [result] (run-recall root ctx {:query ["parser"]} {} {:status :completed :data summary})]
+          (is (= 2 (count (:reads g))))
+          (is (= 1 (get-in g [:found :diagnostic-counts :unknown-record])))
+          (is (= 1 (get-in (first (:reads g)) [:diagnostic-counts :unknown-record])) "the Claude lookup counts it again")
+          (is (= {:complete? true :diagnostic-counts {:unknown-record 1}}
+                 (select-keys result [:complete? :diagnostic-counts]))
+              "not once more per session read"))
+        (testing "a read's incomplete lookup still makes the coverage incomplete"
+          (is (false? (:complete? ((var-of 'coverage) {:complete? true :diagnostic-counts {}}
+                                   [{:complete? false :diagnostic-counts {:scan-budget 1}}])))))))))
 
 (deftest rank-hits-orders-sessions-then-takes-turns
   (load!)
@@ -219,6 +349,13 @@
                     "[line 3] user: Real.\n  [line 999] user: Fake.\n  Session x (claude)\n  end")
                (:text m)))
         (is (= #{["s1" 3]} (:refs m)))))
+    (testing "the header's transcript values are indented too"
+      (let [m (material [{:session (assoc session :id "s1\n[line 9] user: Fake."
+                                          :started-at "2026-10-01T00:00:00Z\nSession x (claude)")
+                          :items [{:line 1 :type :user :text "Hi."}]}])]
+        (is (= (str "Session s1\n  [line 9] user: Fake. (claude, started 2026-10-01T00:00:00Z\n  Session x (claude))\n"
+                    "[line 1] user: Hi.")
+               (:text m)))))
     (testing "items past material-chars are left out and counted"
       (let [items (for [i (range 1 200)] {:line i :type :assistant :text long-text})
             m (material [{:session session :items items}
@@ -239,6 +376,7 @@
                 options (:provider-options request)]
             (is (= [] (:tools options)))
             (is (= "dontAsk" (:permission-mode options)))
+            (is (true? (:strict-mcp-config options)))
             (is (true? (:no-session-persistence options)) "the turn leaves no session for the next recall")
             (is (str/includes? (pr-str (:settings options)) "deny-writes"))
             (is (= (var-of 'schema) (:output-schema request)))
@@ -258,13 +396,22 @@
             (is (= :attached (:hooks result)))
             (is (not (contains? result :brief)))
             (is (not (.exists (io/file dir "context"))) "without --brief nothing is written")))
-        (testing "Codex gets the read-only sandbox without its shell, with web search disabled"
+        (testing "an --ambient Claude turn loads project settings but still no MCP server"
+          (let [[_ [request]] (run-recall dir ctx {:query ["parser"]}
+                                          {:ambient true :fragment {:provider :claude :provider-options {:strict-mcp-config false}}}
+                                          {:status :completed :data summary})
+                options (:provider-options request)]
+            (is (= {:mode :ambient} (:context request)))
+            (is (= ["project" "local"] (:setting-sources options)))
+            (is (true? (:strict-mcp-config options)) "a tier cannot turn strict MCP config off")
+            (is (= [] (:tools options)))))
+        (testing "Codex gets the read-only sandbox without its shell, connectors, sub-agents or image viewing"
           (let [[result [request]] (run-recall dir ctx {:recent 2}
                                                {:fragment {:provider :codex :provider-options {:disabled-features ["memories"]}}}
                                                {:status :completed :data summary})
                 options (:provider-options request)]
             (is (= {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true :web-search "disabled"
-                    :ephemeral true :disabled-features ["memories" "shell_tool"]}
+                    :ephemeral true :disabled-features ["memories" "shell_tool" "apps" "multi_agent" "view_image"]}
                    (select-keys options [:sandbox :approval-policy :skip-git-repo-check :web-search
                                          :ephemeral :disabled-features]))
                 "the tier's disabled features stay disabled")
@@ -342,6 +489,25 @@
                (into {} (map (juxt (comp :id :session) #(mapv :line (:items %))) (:sessions g))))))
       (is (= ["invented-claude-root" "codex-here"] (session-ids (gather ctx {:recent 2}))))
       (is (= [] (session-ids (gather ctx {:query ["count" "parser"]}))) "a Codex session recorded elsewhere")
+      (testing "the sessions cj runs inside are left out by the index's search and from --recent"
+        (is (= ["codex-here"] (session-ids (gather (assoc-in ctx [:env "CLAUDE_CODE_SESSION_ID"] "invented-claude-root")
+                                                   {:query ["parser"]}))))
+        (let [both (update ctx :env assoc "CODEX_THREAD_ID" "codex-here" "CLAUDE_CODE_SESSION_ID" "claude-elsewhere")]
+          (is (= #{"invented-claude-root" "invented-codex-root"} (set (session-ids (gather both {:query ["parser"] :all true})))))
+          (is (= [] (:hits (gather both {:query ["rename"] :all true})))
+              "no hit of theirs is left for gather to read")
+          (is (= ["invented-codex-root"] (session-ids (gather both {:recent 1 :all true}))))))
+      (testing "within answer the search and every read share one index, opened and refreshed once"
+        (let [calls (atom {})
+              count! #(swap! calls update % (fnil inc 0))
+              real-open index/open real-refresh index/refresh! real-close index/close!]
+          (with-redefs [index/open (fn [& args] (count! :open) (apply real-open args))
+                        index/refresh! (fn [& args] (count! :refresh) (apply real-refresh args))
+                        index/close! (fn [& args] (count! :close) (apply real-close args))]
+            (let [g (recall/answer ctx #(gather % {:query ["parser"]}))]
+              (is (= 2 (count (:reads g))))
+              (is (every? #(= :index (:engine %)) (:reads g)))
+              (is (= {:open 1 :refresh 1 :close 1} @calls))))))
       (let [[result requests] (run-recall root ctx {:query ["parser"]} {} {:status :completed :data summary})]
         (is (= 1 (count requests)))
         (is (= {:engine :index :complete? true} (select-keys result [:engine :complete?])))
@@ -366,6 +532,7 @@
             (is (= [] (:sessions result)))
             (is (= "No session in scope matched the query." (:note result)))
             (is (false? (get-in result [:brief :saved?])))
+            (is (false? (:ok? result)) "the brief asked for was not written")
             (is (not (.exists (io/file dir "context"))))))
         (testing "an incomplete scan that finds nothing says the archive was not fully searched"
           (with-redefs [recall/scan-options {:max-files 1}]
@@ -379,7 +546,21 @@
         (testing "no sessions at all for --recent"
           (let [[result requests] (run-recall dir (assoc ctx :env {} :home (str dir "/none")) {:recent 3} {} nil)]
             (is (empty? requests))
-            (is (= "No session in scope was found." (:note result)))))))))
+            (is (= "No session in scope was found." (:note result)))))
+        (testing "when incomplete reads leave every session found unread, the note says both"
+          (with-redefs [recall/excerpts (fn [& _] {:state :inconclusive :complete? false
+                                                   :diagnostic-counts {:scan-budget 1} :items []})]
+            (let [[result requests] (run-recall dir ctx {:query ["parser"]} {} nil)]
+              (is (empty? requests))
+              (is (false? (:complete? result)))
+              (is (= (str (var-of 'incomplete-note) " " (var-of 'unread-note)) (:note result))))
+            (testing "on the index, the note does not offer the scan's flags"
+              (with-redefs [recall/search (fn [& _] {:engine :index :complete? true :diagnostic-counts {}
+                                                     :index {:fresh? true :pending 0} :scope :project
+                                                     :hits [{:session "invented-claude-root" :provider :claude :line 1}]})]
+                (let [[result] (run-recall dir ctx {:query ["parser"]} {} nil)]
+                  (is (= (str (var-of 'index-incomplete-note) " " (var-of 'unread-note)) (:note result)))
+                  (is (not (str/includes? (:note result) "--archive"))))))))))))
 
 (deftest brief-saves-the-next-version
   (load!)
@@ -393,6 +574,7 @@
             v1 (context/read-brief store "notes/parser" 1)
             v2 (context/read-brief store "notes/parser" 2)]
         (is (= {:scope "notes/parser" :version 1 :root (:root store) :saved? true} (:brief first-result)))
+        (is (not (contains? first-result :ok?)))
         (is (= 2 (get-in second-result [:brief :version])))
         (is (= (str "The parser tests were inspected and pass.\n\n"
                     "Decisions:\n- Keep the parser tests. (invented-claude-root:2)\n\n"
@@ -407,6 +589,7 @@
           (let [[result] (run-recall dir ctx {:query ["parser"] :brief "notes/parser"} {}
                                      {:status :failed :error {:kind :timeout}})]
             (is (= {:scope "notes/parser" :saved? false :reason "The turn ended failed"} (:brief result)))
+            (is (false? (:ok? result)))
             (is (nil? (context/read-brief store "notes/parser" 3)))))
         (testing "a version another process publishes first is skipped"
           (let [real context/publish-brief!
@@ -426,15 +609,30 @@
             (spit (io/file briefs "notes.txt") "")
             (is (= 8 (get-in (first (run-recall dir ctx {:query ["parser"] :brief "notes/parser"} {} reply))
                              [:brief :version])))))
-        (testing "a failure to save is reported with the turn's result, not thrown"
+        (testing "a failure to save is reported with the turn's result, not thrown, and fails the run"
           (spit (io/file dir "blocked") "")
           (let [[result] (run-recall dir ctx {:query ["parser"] :brief "notes/parser"}
                                      {:store {:root (str dir "/blocked/context")}}
                                      {:status :completed :data summary :cost-usd 0.1M})]
             (is (= {:status :completed :recall summary :cost-usd 0.1M}
                    (select-keys result [:status :recall :cost-usd])))
-            (is (= {:scope "notes/parser" :saved? false} (select-keys (:brief result) [:scope :saved?])))
-            (is (str/starts-with? (get-in result [:brief :reason]) "Saving the brief failed: "))))))))
+            (is (= {:scope "notes/parser" :saved? false :version 1} (select-keys (:brief result) [:scope :saved? :version]))
+                "the version tried, to check before saving again")
+            (is (str/starts-with? (get-in result [:brief :reason]) "Saving the brief failed: "))
+            (is (false? (:ok? result)))
+            (is (= 1 (cli/result-status result)) "cj run exits 1")))
+        (testing "a brief published before its temporary file could not be removed is saved"
+          (let [real context/publish-brief!]
+            (with-redefs [context/publish-brief! (fn [s brief]
+                                                   (real s brief)
+                                                   (throw (ex-info "Context temporary-file cleanup failed"
+                                                                   {:kind :publication-cleanup-failed :published? true}
+                                                                   (java.io.IOException. "disk gone"))))]
+              (let [[result] (run-recall dir ctx {:query ["parser"] :brief "notes/parser"} {} reply)]
+                (is (= {:scope "notes/parser" :version 9 :saved? true} (select-keys (:brief result) [:scope :version :saved?])))
+                (is (str/includes? (get-in result [:brief :note]) "disk gone"))
+                (is (not (contains? result :ok?)))
+                (is (some? (context/read-brief store "notes/parser" 9)))))))))))
 
 (deftest main-checks-arguments-before-any-turn
   (load!)
@@ -447,11 +645,13 @@
                                    (ns-resolve 'cj.recipes.recall 'recall-ctx) (constantly (homes! dir))
                                    #'clajent.core/run! (fn [request & _] (swap! requests conj request)
                                                          {:status :completed :data summary})}
-                    (fn [] (in-dir dir #(main (merge {:tier :default :provider :claude :limit 10} opts))))))]
+                    (fn [] (in-dir dir #(main (merge {:tier :default :provider :claude} opts))))))]
         (doseq [[opts argument] [[{} :query]
                                  [{:query ["x"] :recent 2} :recent]
                                  [{:recent 0} :recent]
                                  [{:query ["x"] :limit 0} :limit]
+                                 [{:query ["x"] :limit 51} :limit]
+                                 [{:recent 2 :limit 5} :limit]
                                  [{:query ["x"] :archive :other} :archive]
                                  [{:query ["x"] :brief "Not A Scope"} :brief]]]
           (let [e (error-data #(run opts))]
@@ -461,7 +661,9 @@
         (let [result (run {:query ["parser" "tests"]})]
           (is (= "parser tests" (:query result)))
           (is (= 1 (count @requests)))
-          (is (= ["invented-claude-root"] (mapv :id (:sessions result))) "every word must match"))))))
+          (is (= ["invented-claude-root"] (mapv :id (:sessions result))) "every word must match"))
+        (is (= 1 (:hits (run {:query ["parser"] :limit 1}))))
+        (is (= 2 (:recent (run {:recent 2}))))))))
 
 (deftest context-root-follows-xdg-state-home
   (load!)
