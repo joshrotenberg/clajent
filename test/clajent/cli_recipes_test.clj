@@ -127,7 +127,7 @@
         found-skills (skills/winners (skills/all-entries :skills root))
         found-recipes (skills/winners (skills/all-entries :recipes root))]
     (is (= ["cj" "examples" "run"] (mapv :name found-skills)))
-    (is (= ["address-review" "ask" "plan-issue" "plan-issues" "prepare-issue" "research" "review-pr" "triage" "work-issue" "work-issues"] (mapv :name found-recipes)))
+    (is (= ["address-review" "ask" "extract" "plan-issue" "plan-issues" "prepare-issue" "research" "review-pr" "triage" "work-issue" "work-issues"] (mapv :name found-recipes)))
     (is (every? :description (concat found-skills found-recipes)))))
 
 (deftest rest-only-on-the-last-positional
