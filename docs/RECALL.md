@@ -226,7 +226,8 @@ index closes.
                      :roots [{:provider :claude :path "/home/me/.claude/projects"}
                              {:provider :codex :path "/home/me/.codex/sessions"}]}))
 (index/refresh! ix {:max-files 100 :max-bytes 67108864})
-;; => {:fresh? true :pending 0 :indexed 33 :items 1397 :removed 0 :files 33 :skipped 0 :diagnostics []}
+;; => {:fresh? true :pending 0 :indexed 33 :items 1397 :removed 0 :files 33 :skipped 0 :skipped-files []
+;;     :diagnostics []}
 (index/search ix "work-issues \"parser tests\"" {:cwd "/home/me/project" :limit 10})
 (index/sessions ix {:cwd "/home/me/project"})
 (index/close! ix)
@@ -237,12 +238,18 @@ index closes.
   and changed files (by size, mtime and file key, compressed or not) are read
   in full, line by line, and replace that file's rows, in path order until
   `:max-files` or `:max-bytes` (compressed files count at their compressed
-  size) is reached; at least one file is read per call. `:pending` counts the
-  files left, and `:fresh?` is false while any remain, a file could not be
-  read, or compressed files were skipped (see `:diagnostics`). Only rows under
-  the index's roots are compared and dropped, so callers with different roots
-  can share one index file. `:exclude` names files to leave alone in this call:
-  not read and not counted as pending.
+  size) is reached; at least one file is read per call. A plain `.jsonl` file
+  that kept its file key and grew, as a running session's does, is read from
+  the end of the last line that ended in `\n` when it was last read, provided
+  that line is unchanged (by length and CRC32), and counts toward `:max-bytes`
+  by the bytes after it; only its rows from that line on are replaced. A last
+  line without `\n`, which the writer may not have finished, is indexed and
+  read again on the next refresh. `:pending` counts the files left, and
+  `:fresh?` is false while any remain, a file could not be read, or compressed
+  files were skipped for want of a decompressor (see `:diagnostics`). Only
+  rows under the index's roots are compared and dropped, so callers with
+  different roots can share one index file. `:exclude` names files to leave
+  alone in this call: not read and not counted as pending.
 - `.jsonl.zst` files are indexed only when `open` is given
   `:zstd {:binary "/abs/zstd" :memory-mib 64 :deadline-ms 600000}`. The
   command and its argv are the scan's, but the output is streamed through the
@@ -251,15 +258,19 @@ index closes.
   supported 1..1 GiB) bounds how much of one file's output is read; plain
   files are not limited. `:deadline-ms` (default 600,000; supported
   1..3,600,000) covers reading the whole file, after which the process and its
-  descendants are killed. Stderr is discarded. A launch failure, a nonzero exit,
-  the deadline or the size limit leaves the file unindexed with a
-  `:decompressor-unavailable`, `:decompression-failed` (with `:exit`),
-  `:decompression-deadline` or `:expanded-file-byte-budget` diagnostic, and it
-  is tried again on the next refresh. After a launch failure or the deadline,
-  that refresh decompresses no more files and leaves them pending, so a hung
-  decompressor costs one deadline per call. Without `:zstd`, new and changed
-  compressed files are counted in `:skipped` and reported in one
-  `:compressed-unsupported` diagnostic with a `:hint`.
+  descendants are killed. Stderr is discarded. A launch failure, a nonzero
+  exit or the deadline leaves the file unindexed with a
+  `:decompressor-unavailable`, `:decompression-failed` (with `:exit`) or
+  `:decompression-deadline` diagnostic, and it is tried again on the next
+  refresh. After a launch failure or the deadline, that refresh decompresses
+  no more files and leaves them pending, so a hung decompressor costs one
+  deadline per call. A file whose output passes the size limit is recorded as
+  skipped: it is counted in `:skipped`, listed in `:skipped-files` with
+  `:path`, `:kind :expanded-file-byte-budget`, `:message` and the `:limit`,
+  and read again only when it changes or a refresh passes a larger limit. It
+  is neither pending nor a diagnostic, so `:fresh?` can be true. Without
+  `:zstd`, new and changed compressed files are counted in `:skipped` and
+  reported in one `:compressed-unsupported` diagnostic with a `:hint`.
 - `search` reads only the index. Each word or quoted phrase of the query
   becomes an FTS5 phrase, so `work-issues` is text rather than query syntax,
   and every phrase must match the same item. FTS5's `unicode61` tokenizer
@@ -276,7 +287,7 @@ index closes.
 - `:cwd` selects sessions whose recorded working directory is that directory or
   below it.
 - `rebuild!` drops every row, under any root, and refreshes from scratch. An
-  index written by another schema version (this is version 2) is recreated
+  index written by another schema version (this is version 3) is recreated
   empty on `open`. The file can be deleted at any time.
 
 The pod tests read the binary from `CLAJENT_POD_SQLITE` and print a skip
@@ -307,14 +318,17 @@ finds pod-sqlite and from the scan otherwise, and says which in `:engine`
   `:index-unavailable`.
 - **Freshness.** Each command runs `refresh!` with its default bounds (100
   files, 64 MiB, and a 30 second zstd deadline per file) before it queries,
-  and reports `:index {:fresh? :pending}`; `:complete?` is `:fresh?`. When
+  and reports `:index {:fresh? :pending}`. `:complete?` is `:fresh?` when no
+  file is skipped; files the index skipped (an archive whose output passes 256
+  MiB) leave it false and are counted by kind in `:diagnostic-counts`. When
   files are left, `:index` has a `:hint`, and an empty result a `:note`, to
-  run `cj recall index`. When none are left but some could not be read, the
-  `:note` points at `:diagnostic-counts` instead. `cj recall index` refreshes
-  in batches of the same size, with the library's zstd deadline, until nothing
-  is pending, printing progress to stderr, and `--rebuild` recreates the index
-  first. A file that cannot be read is left out of later batches, so it is
-  read once.
+  run `cj recall index`. When none are left but some could not be read or
+  were skipped, the `:note` points at `:diagnostic-counts` instead. `cj recall
+  index` refreshes in batches of the same size, with the library's zstd
+  deadline, until nothing is pending, printing progress to stderr, and
+  `--rebuild` recreates the index first. A file that cannot be read is left
+  out of later batches, so it is read once. Its result has `:skipped` and the
+  first 20 `:skipped-files`.
 - **Queries.** `list` reads the sessions table, `show` and `current` look the
   id up there (children included; `:inconclusive` rather than `:not-found`
   while the index is not fresh), and `transcript` reads the archive file the

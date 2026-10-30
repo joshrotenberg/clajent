@@ -5,8 +5,9 @@
   library must be on the classpath. Nothing is loaded until open.
 
   refresh! indexes new and changed archive files (by size, mtime and file key)
-  and drops rows for deleted ones, bounded per call; search and sessions read
-  only the index, so call refresh! first and check :fresh? and :pending.
+  and drops rows for deleted ones, bounded per call; a plain file that only
+  grew is read from where the last read ended. search and sessions read only
+  the index, so call refresh! first and check :fresh? and :pending.
   refresh!, search and sessions see only rows under the roots the index was
   opened with, so one index file can be shared by callers with different
   roots. Compressed .jsonl.zst files are indexed only when open is given a
@@ -16,15 +17,16 @@
             [clajent.internal.process :as worker]
             [clajent.internal.recall-projection :as p]
             [clajent.recall :as recall]
-            [clojure.java.io :as io] [clojure.string :as str])
-  (:import [java.io BufferedInputStream ByteArrayOutputStream InputStream IOException]
+            [clojure.edn :as edn] [clojure.java.io :as io] [clojure.string :as str])
+  (:import [java.io BufferedInputStream ByteArrayOutputStream EOFException InputStream IOException]
            [java.lang ProcessBuilder$Redirect]
            [java.nio.charset StandardCharsets]
            [java.nio.file Files LinkOption OpenOption StandardOpenOption]
            [java.nio.file.attribute BasicFileAttributes]
-           [java.util.concurrent TimeUnit]))
+           [java.util.concurrent TimeUnit]
+           [java.util.zip CRC32]))
 
-(def ^:private schema-version 2)
+(def ^:private schema-version 3)
 
 ;; One pod-sqlite process per runtime: loading a second binary would rebind
 ;; the pod namespace under connections opened through the first.
@@ -74,7 +76,8 @@
      id integer primary key, path text not null unique, provider text not null, root text not null,
      native_id text, cwd text, title text, started_at text, last_event_at text, event_ms integer,
      parent text, parent_basis text, subagent integer not null,
-     size integer not null, mtime integer not null, file_key text, items integer not null);
+     size integer not null, mtime integer not null, file_key text, items integer not null,
+     resume_at integer, resume text, skipped text);
    create index if not exists sessions_cwd on sessions(cwd);
    create table if not exists items (
      id integer primary key, session integer not null, line integer not null, item integer not null,
@@ -213,28 +216,51 @@
               :else result))
       (finally (stop! process)))))
 
+(defn- crc [^bytes data newline?]
+  (let [c (CRC32.)] (.update c data 0 (alength data)) (when newline? (.update c (int 10))) (.getValue c)))
+
+(defn- ends-at?
+  "Whether in, a plain file at offset 0, still holds the line from ended with
+  just before (:at from), by its length and CRC32; in is then at (:at from)."
+  [^InputStream in {:keys [at tail] :as from}]
+  (try (.skipNBytes in (- at tail))
+       (let [line (.readNBytes in (int tail))]
+         (and (= tail (alength line)) (= (:crc from) (crc line false))))
+       (catch EOFException _ false)))
+
 (defn- with-archive
-  "Call f with an InputStream of source's JSONL: the file itself, opened without
-  following symlinks, or for .jsonl.zst the output of the index's :zstd."
-  [index source f]
+  "Call (f in from) with an InputStream of source's JSONL: the file itself,
+  opened without following symlinks, or for .jsonl.zst the output of the
+  index's :zstd. Given from, a plain file that still ends a line where from
+  says is read from (:at from) on; otherwise from is nil and the file is read
+  from the start."
+  [index source from f]
   (if (compressed? source)
-    (decompressed (:zstd index) (:path source) f)
-    (with-open [in (Files/newInputStream (.toPath (io/file (:path source)))
-                                         (into-array OpenOption [StandardOpenOption/READ LinkOption/NOFOLLOW_LINKS]))]
-      (f in))))
+    (decompressed (:zstd index) (:path source) #(f % nil))
+    (let [open #(Files/newInputStream (.toPath (io/file (:path source)))
+                                      (into-array OpenOption [StandardOpenOption/READ LinkOption/NOFOLLOW_LINKS]))]
+      (with-open [in (open)]
+        (if (and from (ends-at? in from))
+          (f in from)
+          (with-open [in (open)] (f in nil)))))))
 
 (defn- read-archive
-  "Stream one archive's JSONL into session metadata and projected items. Lines
-  end at \\n bytes only and records keep at most 128 items, as in the scan, so
-  lines and items match clajent.recall/transcript. As in the scan, a Claude
-  child marker after root content is skipped rather than turning the root
-  session into a subagent. Throws :expanded-file-byte-budget once more than
-  limit bytes have been read."
-  [source ^InputStream in limit]
+  "Stream one archive's JSONL into session metadata and projected items, from
+  the start or, given from, from an earlier read's :resume. Lines end at \\n
+  bytes only and records keep at most 128 items, as in the scan, so lines and
+  items match clajent.recall/transcript. As in the scan, a Claude child marker
+  after root content is skipped rather than turning the root session into a
+  subagent. :resume is where a later read can go on from: the byte offset
+  after the last line that ended in \\n, the next line number, the state
+  there, and that line's length and CRC32. A last line without \\n, which a
+  writer may not have finished, is read but not passed. Throws
+  :expanded-file-byte-budget once more than limit bytes have been read."
+  [source ^InputStream in limit from]
   (let [claude? (= :claude (:provider source))
         in (BufferedInputStream. in)
         buffer (ByteArrayOutputStream.)
         seen (volatile! 0)
+        ended (volatile! nil)
         next-line (fn []
                     (.reset buffer)
                     (let [room (- limit @seen)]
@@ -242,35 +268,50 @@
                         (cond
                           (neg? b) (when (pos? n)
                                      (vswap! seen + n)
+                                     (vreset! ended nil)
                                      (String. (.toByteArray buffer) StandardCharsets/UTF_8))
                           (>= n room) (throw (ex-info (str "Expanded output exceeded " limit " bytes")
                                                       {:kind :expanded-file-byte-budget}))
-                          (= 10 b) (do (vswap! seen + n 1)
-                                       (String. (.toByteArray buffer) StandardCharsets/UTF_8))
-                          :else (do (.write buffer (int b)) (recur (.read in) (inc n)))))))]
-    (loop [session (p/initial-session (select-keys source [:provider :root :path]))
-           items (transient []) line 1 root-content? false]
+                          (= 10 b) (let [line (.toByteArray buffer)]
+                                     (vswap! seen + n 1)
+                                     (vreset! ended line)
+                                     (String. line StandardCharsets/UTF_8))
+                          :else (do (.write buffer (int b)) (recur (.read in) (inc n)))))))
+        place (select-keys source [:provider :root :path])
+        start (:at from 0)]
+    (loop [session (if from (merge (:session from) place) (p/initial-session place))
+           items (transient []) line (:line from 1) root-content? (boolean (:root-content? from))
+           resume from]
       (if-let [raw (next-line)]
-        (let [m (try (json/read-document raw) (catch Exception _ nil))]
-          (if (or (not (map? m)) (and claude? root-content? (p/claude-child-marker? m)))
-            (recur session items (inc line) root-content?)
-            (let [session (p/metadata session m)
-                  projected (keep-indexed
-                              (fn [index item]
-                                (let [text (:text item) name (:name item)]
-                                  (when (and item (not= :unknown (:type item))
-                                             (or (string? text) (string? name)))
-                                    [line index (clojure.core/name (:type item)) (p/cut name 512)
-                                     (p/cut (get m "timestamp") 128) (when (string? text) text)])))
-                              (take 128 (p/project (:provider source) m)))
-                  title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
-                              projected)]
-              (recur (cond-> session (and title (nil? (:title session))) (assoc :title title))
-                     (reduce conj! items projected) (inc line)
-                     (or root-content?
-                         (boolean (and claude? (seq projected) (not (:subagent? session))
-                                       (#{"user" "assistant"} (get m "type")))))))))
-        {:session session :items (persistent! items)}))))
+        (let [m (try (json/read-document raw) (catch Exception _ nil))
+              read? (and (map? m) (not (and claude? root-content? (p/claude-child-marker? m))))
+              session (if read? (p/metadata session m) session)
+              projected (when read?
+                          (keep-indexed
+                            (fn [index item]
+                              (let [text (:text item) name (:name item)]
+                                (when (and item (not= :unknown (:type item))
+                                           (or (string? text) (string? name)))
+                                  [line index (clojure.core/name (:type item)) (p/cut name 512)
+                                   (p/cut (get m "timestamp") 128) (when (string? text) text)])))
+                            (take 128 (p/project (:provider source) m))))
+              title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
+                          projected)
+              root-content? (or root-content?
+                                (boolean (and claude? (seq projected) (not (:subagent? session))
+                                              (#{"user" "assistant"} (get m "type")))))
+              session (cond-> session (and title (nil? (:title session))) (assoc :title title))]
+          (recur session (reduce conj! items projected) (inc line) root-content?
+                 (if-let [last-line @ended]
+                   {:at (+ start @seen) :line (inc line) :session session :root-content? root-content?
+                    :ended last-line}
+                   resume)))
+        {:session session :items (persistent! items)
+         :resume (when resume
+                   (cond-> (update resume :session #(apply dissoc % (keys place)))
+                     (:ended resume) (-> (dissoc :ended)
+                                         (assoc :tail (inc (alength ^bytes (:ended resume)))
+                                                :crc (crc (:ended resume) true)))))}))))
 
 (defn- epoch-ms
   "Epoch milliseconds of an ISO-8601 timestamp with Z or an offset, or nil."
@@ -279,35 +320,79 @@
     (try (.toEpochMilli (.toInstant (java.time.OffsetDateTime/parse s)))
          (catch Exception _ nil))))
 
+(defn- marks [values] (str/join ", " (repeat (count values) "?")))
+
 (defn- remove-session! [index id]
   (execute! index "delete from items where session = ?" [id])
   (execute! index "delete from sessions where id = ?" [id]))
 
+(def ^:private session-columns
+  "The sessions columns written for a file, besides path, provider, root and items."
+  ["native_id" "cwd" "title" "started_at" "last_event_at" "event_ms" "parent" "parent_basis" "subagent"
+   "size" "mtime" "file_key" "resume_at" "resume" "skipped"])
+
+(defn- session-values
+  "Values for session-columns: source's stamp, session's metadata, where a later
+  read can resume (a plain file's :resume), and why the file was skipped."
+  [source session resume skipped]
+  [(:id session) (:cwd session) (:title session) (:started-at session) (:last-event-at session)
+   (some epoch-ms [(:last-event-at session) (:started-at session)])
+   (get-in session [:parent :id]) (some-> (get-in session [:parent :basis]) name)
+   (boolean (:subagent? session)) (:size source) (:mtime source) (:file-key source)
+   (:at resume) (some-> resume (dissoc :at) t/encode) (some-> skipped t/encode)])
+
+(defn- insert-items! [index id items]
+  (many! index "insert into items (session, line, item, type, name, timestamp, text) values (?, ?, ?, ?, ?, ?, ?)"
+         (mapv #(into [id] %) items)))
+
+(defn- replace-session!
+  "Replace the row and items for source's path with a row of values and items."
+  [index source values items]
+  (when-let [old (first (select index "select id from sessions where path = ?" [(:path source)]))]
+    (remove-session! index (:id old)))
+  (let [{id :last-insert-id}
+        (execute! index (str "insert into sessions (path, provider, root, items, " (str/join ", " session-columns)
+                             ") values (?, ?, ?, ?, " (marks session-columns) ")")
+                  (into [(:path source) (name (:provider source)) (:root source) (count items)] values))]
+    (insert-items! index id items)))
+
+(defn- resume-at
+  "The byte offset a plain file can be read on from: its row's, when the file
+  kept its file key and grew. Else nil."
+  [source row]
+  (when (and row (:resume_at row) (= (:file-key source) (:file_key row)) (> (:size source) (:size row)))
+    (:resume_at row)))
+
 (defn- index-file!
-  "Index source, reading at most expanded-limit bytes of a compressed file's
-  output; a plain file is read in full."
-  [index source expanded-limit]
-  (let [limit (if (compressed? source) expanded-limit Long/MAX_VALUE)
-        {:keys [session items]} (with-archive index source #(read-archive source % limit))]
+  "Index source and return the number of items read. A plain file is read in
+  full, unless it only grew since row was written: then it is read from the
+  end of its last whole line, and only items from there on are replaced. A
+  compressed file's output is read up to expanded-limit bytes."
+  [index source row expanded-limit]
+  (let [compressed (compressed? source)
+        limit (if compressed expanded-limit Long/MAX_VALUE)
+        stored (when-let [at (resume-at source row)]
+                 (some-> (:resume (first (select index "select resume from sessions where id = ?" [(:id row)])))
+                         edn/read-string (assoc :at at)))
+        {:keys [from session items resume]}
+        (with-archive index source stored #(assoc (read-archive source %1 limit %2) :from %2))
+        values (session-values source session (when-not compressed resume) nil)]
     (transact! index
       (fn []
-        (when-let [old (first (select index "select id from sessions where path = ?" [(:path source)]))]
-          (remove-session! index (:id old)))
-        (let [{id :last-insert-id}
-              (execute! index
-                        "insert into sessions (path, provider, root, native_id, cwd, title, started_at,
-                           last_event_at, event_ms, parent, parent_basis, subagent, size, mtime, file_key, items)
-                         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                        [(:path source) (name (:provider source)) (:root source) (:id session) (:cwd session)
-                         (:title session) (:started-at session) (:last-event-at session)
-                         (some epoch-ms [(:last-event-at session) (:started-at session)])
-                         (get-in session [:parent :id]) (some-> (get-in session [:parent :basis]) name)
-                         (boolean (:subagent? session)) (:size source) (:mtime source) (:file-key source)
-                         (count items)])]
-          (many! index "insert into items (session, line, item, type, name, timestamp, text)
-                        values (?, ?, ?, ?, ?, ?, ?)"
-                 (mapv #(into [id] %) items)))))
+        (if-not from
+          (replace-session! index source values items)
+          ;; Another process may have rewritten the row since it was read.
+          (when (= [(:id row) (:at from)]
+                   ((juxt :id :resume_at)
+                    (first (select index "select id, resume_at from sessions where path = ?" [(:path source)]))))
+            (execute! index "delete from items where session = ? and line >= ?" [(:id row) (:line from)])
+            (insert-items! index (:id row) items)
+            (execute! index (str "update sessions set items = (select count(*) from items where session = ?), "
+                                 (str/join ", " (map #(str % " = ?") session-columns)) " where id = ?")
+                      (-> [(:id row)] (into values) (conj (:id row))))))))
     (count items)))
+
+(defn- skip-of [row] (some-> (:skipped row) edn/read-string))
 
 (def ^:private refresh-defaults {:max-files 100 :max-bytes 67108864 :max-expanded-file-bytes 268435456})
 (defn- refresh-options! [options]
@@ -320,8 +405,6 @@
       (t/invalid! "exclude must be a collection of paths" {:argument :exclude}))
     opts))
 
-(defn- marks [values] (str/join ", " (repeat (count values) "?")))
-
 ;; A decompressor that cannot start or misses its deadline will most likely do
 ;; the same for the next file, so one refresh! stops decompressing after it.
 (def ^:private blocking #{:decompressor-unavailable :decompression-deadline})
@@ -330,28 +413,51 @@
   "Said when .jsonl.zst files were skipped for want of a decompressor."
   "Compressed .jsonl.zst files were not indexed; pass :zstd {:binary \"/absolute/path/to/zstd\"} to open to index them.")
 
+(defn- index-or-skip!
+  "{:items n} after indexing source, {:diagnostic d} when it could not be
+  read, or when its output passed expanded-limit, {:skip d} after recording
+  it as skipped, with d the diagnostic and :limit."
+  [index source row expanded-limit]
+  (try {:items (index-file! index source row expanded-limit)}
+       (catch Exception e
+         (let [d (merge {:kind :unreadable-file} (select-keys (ex-data e) [:kind :exit])
+                        {:path (:path source) :message (.getMessage e)})]
+           (if (= :expanded-file-byte-budget (:kind d))
+             (let [skip (assoc d :limit expanded-limit)]
+               (transact! index #(replace-session! index source (session-values source {} nil (dissoc skip :path)) []))
+               {:skip skip})
+             {:diagnostic d})))))
+
 (defn refresh!
   "Bring the index up to date with the archive roots: drop rows for files that
   are gone, then index new and changed files in path order until :max-files or
-  :max-bytes (at least one file per call). Only rows under the index's roots
+  :max-bytes (at least one file per call). A plain file that kept its file key
+  and grew is read from the end of the last whole line read before, and counts
+  toward :max-bytes by the bytes after it. Only rows under the index's roots
   are compared and dropped; rows under other roots are left as they are. A
   .jsonl.zst file whose output passes :max-expanded-file-bytes (default 256
-  MiB) is not indexed. After a decompressor fails to start or misses its
-  deadline, the call decompresses no more files and leaves them pending.
-  :exclude is a collection of file paths to leave alone in this call: not
-  indexed and not counted as pending. Returns
-  {:fresh? :pending :indexed :items :removed :files :skipped :diagnostics};
-  :pending counts files still to index and :skipped the new or changed
-  .jsonl.zst files left unindexed because the index has no :zstd."
+  MiB) is not indexed; it is recorded as skipped and read again only when it
+  changes or a later call passes a larger limit. After a decompressor fails to
+  start or misses its deadline, the call decompresses no more files and leaves
+  them pending. :exclude is a collection of file paths to leave alone in this
+  call: not indexed and not counted as pending. Returns
+  {:fresh? :pending :indexed :items :removed :files :skipped :skipped-files
+  :diagnostics}; :pending counts files still to index and :skipped files left
+  unindexed: the new or changed .jsonl.zst files when the index has no :zstd,
+  and the files recorded as skipped, which :skipped-files lists by :path with
+  the :kind and :message that skipped them and the :limit they were read
+  with. :fresh? is true when nothing is pending and no file failed, though
+  files may be skipped."
   ([index] (refresh! index {}))
   ([index options]
    (let [opts (refresh-options! options)
+         expanded-limit (:max-expanded-file-bytes opts)
          roots (mapv :path (:roots index))
          excluded (set (:exclude opts))
          found (discover (:roots index))
          by-path (into {} (map (juxt :path identity)) found)
-         rows (select index (str "select id, path, size, mtime, file_key from sessions where root in ("
-                                 (marks roots) ")")
+         rows (select index (str "select id, path, size, mtime, file_key, resume_at, skipped from sessions"
+                                 " where root in (" (marks roots) ")")
                       roots)
          gone (remove #(contains? by-path (:path %)) rows)
          current (into {} (map (juxt :path identity)) rows)
@@ -359,35 +465,42 @@
                             (let [row (current path)]
                               (not (or (excluded path)
                                        (and row (= (:size source) (:size row)) (= (:mtime source) (:mtime row))
-                                            (= (:file-key source) (:file_key row)))))))
+                                            (= (:file-key source) (:file_key row))
+                                            (<= expanded-limit (:limit (skip-of row) expanded-limit)))))))
                           found)
-         skipped (if (:zstd index) 0 (count (filter compressed? changed)))
+         unsupported (if (:zstd index) 0 (count (filter compressed? changed)))
          stale (if (:zstd index) changed (filterv (complement compressed?) changed))
          _ (when (seq gone) (transact! index #(doseq [row gone] (remove-session! index (:id row)))))
+         cost (fn [source] (max 0 (- (:size source) (or (resume-at source (current (:path source))) 0))))
          batch (loop [left stale taken [] bytes 0]
                  (let [source (first left)]
                    (if (and source (< (count taken) (:max-files opts))
-                            (or (empty? taken) (<= (+ bytes (:size source)) (:max-bytes opts))))
-                     (recur (rest left) (conj taken source) (+ bytes (:size source)))
+                            (or (empty? taken) (<= (+ bytes (cost source)) (:max-bytes opts))))
+                     (recur (rest left) (conj taken source) (+ bytes (cost source)))
                      taken)))
          results (loop [left batch out [] blocked? false]
                    (if-let [source (first left)]
                      (if (and blocked? (compressed? source))
                        (recur (rest left) out blocked?)
-                       (let [r (try {:items (index-file! index source (:max-expanded-file-bytes opts))}
-                                    (catch Exception e
-                                      {:diagnostic (merge {:kind :unreadable-file}
-                                                          (select-keys (ex-data e) [:kind :exit])
-                                                          {:path (:path source) :message (.getMessage e)})}))]
+                       (let [r (index-or-skip! index source (current (:path source)) expanded-limit)]
                          (recur (rest left) (conj out r)
                                 (or blocked? (contains? blocking (get-in r [:diagnostic :kind]))))))
                      out))
          pending (- (count stale) (count results))
+         changed? (set (map :path changed))
+         skips (->> rows
+                    (keep (fn [{:keys [path] :as row}]
+                            (when-let [skip (and (by-path path) (not (changed? path)) (skip-of row))]
+                              (assoc skip :path path))))
+                    (concat (keep :skip results))
+                    (sort-by :path)
+                    vec)
          diagnostics (cond-> (vec (keep :diagnostic results))
-                       (pos? skipped) (conj {:kind :compressed-unsupported :count skipped :hint compressed-hint}))]
+                       (pos? unsupported) (conj {:kind :compressed-unsupported :count unsupported :hint compressed-hint}))]
      {:fresh? (and (zero? pending) (empty? diagnostics)) :pending pending
-      :indexed (count (remove :diagnostic results)) :items (reduce + 0 (keep :items results))
-      :removed (count gone) :files (count found) :skipped skipped :diagnostics diagnostics})))
+      :indexed (count (filter :items results)) :items (reduce + 0 (keep :items results))
+      :removed (count gone) :files (count found) :skipped (+ unsupported (count skips)) :skipped-files skips
+      :diagnostics diagnostics})))
 
 (defn rebuild!
   "Drop every indexed row, under any root, and refresh! from scratch with the
@@ -413,12 +526,13 @@
     opts))
 (defn- filters
   "SQL conditions and params for the index's roots, native id, provider,
-  subagent and cwd (the directory or below)."
+  subagent and cwd (the directory or below). Rows of skipped files are left
+  out."
   [index opts]
   (let [roots (mapv :path (:roots index))
         cwd (some-> (:cwd opts) (str/replace #"(?<=.)/+$" ""))
         under (when cwd (if (str/ends-with? cwd "/") cwd (str cwd "/")))]
-    [(cond-> [(str "s.root in (" (marks roots) ")")]
+    [(cond-> [(str "s.root in (" (marks roots) ")") "s.skipped is null"]
        (:id opts) (conj "s.native_id = ?")
        (:provider opts) (conj "s.provider = ?")
        (not (:include-subagents opts)) (conj "s.subagent = 0")
@@ -479,7 +593,9 @@
    (let [opts (read-options! options #{:id})
          [conditions params] (filters index opts)
          rows (select index
-                     (str "select * from sessions s where 1 = 1" (where conditions)
+                     (str "select s.provider, s.native_id, s.root, s.path, s.cwd, s.title, s.started_at,
+                             s.last_event_at, s.subagent, s.parent, s.parent_basis, s.items, s.size
+                           from sessions s where 1 = 1" (where conditions)
                           " order by s.event_ms is null, s.event_ms desc, s.path limit ?")
                      (conj params (inc (:limit opts))))]
      (assoc (page rows (:limit opts)

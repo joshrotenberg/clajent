@@ -62,8 +62,11 @@
   (with-index
     (fn [root ix]
       (let [built (index/refresh! ix)]
-        (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :diagnostics []} built))
-        (is (= {:fresh? true :pending 0 :indexed 0 :items 0 :removed 0 :files 3 :skipped 0 :diagnostics []}
+        (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :skipped-files []
+                :diagnostics []}
+               built))
+        (is (= {:fresh? true :pending 0 :indexed 0 :items 0 :removed 0 :files 3 :skipped 0 :skipped-files []
+                :diagnostics []}
                (index/refresh! ix))))
       (testing "search returns refs, line and item provenance, and snippets"
         (let [result (index/search ix "count parser")
@@ -114,17 +117,62 @@
         (testing "add"
           (is (= {:indexed 1 :removed 0 :files 4} (select-keys (index/refresh! ix) [:indexed :removed :files])))
           (is (= [added] (hit-paths (index/search ix "quartz")))))
-        (testing "change replaces the file's rows"
+        (testing "an appended line is read on its own"
           (spit added (jsonl [(claude-record "added" "/invented/added" "a basalt note")]) :append true)
-          (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+          (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items])))
           (is (= [added added] (hit-paths (index/search ix "note"))))
           (is (= [added] (hit-paths (index/search ix "quartz"))) "no duplicate quartz row")
           (is (= {:line 2 :item 0} (select-keys (:source (first (:items (index/search ix "basalt")))) [:line :item]))))
+        (testing "a rewrite replaces the file's rows"
+          (spit added (jsonl [(claude-record "added" "/invented/added" "an onyx note")
+                              (claude-record "added" "/invented/added" "a jasper note")
+                              (claude-record "added" "/invented/added" "a garnet note")]))
+          (is (= {:indexed 1 :items 3} (select-keys (index/refresh! ix) [:indexed :items])))
+          (is (= [added added added] (hit-paths (index/search ix "note"))))
+          (is (empty? (:items (index/search ix "quartz")))))
         (testing "delete"
           (io/delete-file added)
           (is (= {:indexed 0 :removed 1 :files 3} (select-keys (index/refresh! ix) [:indexed :removed :files])))
           (is (empty? (:items (index/search ix "note"))))
           (is (= 2 (count (:items (index/sessions ix))))))))))
+
+(deftest a-growing-file-is-read-from-its-last-whole-line
+  ;; A live session is appended to while it is queried; only the new lines are
+  ;; read, and a last line without \n is read again once it is finished.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [record #(assoc (claude-record "grow" "/invented/grow" %1) "timestamp" %2)
+            file (write! root "archive/claude/grow/grow.jsonl"
+                         (str (jsonl [(record "first quartz" "2026-10-03T00:00:00Z")])
+                              (json/write-str (record "unfinished basalt" "2026-10-03T00:01:00Z"))))
+            lines #(mapv (fn [hit] (get-in hit [:source :line])) (:items (index/search ix %)))
+            session #(select-keys (first (:items (index/sessions ix {:cwd "/invented/grow"})))
+                                  [:title :last-event-at :items])]
+        (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+        (is (= [2] (lines "basalt")))
+        (testing "the line without \n is read again with what follows it"
+          (spit file (str "\n" (jsonl [(record "a garnet note" "2026-10-03T00:02:00Z")])) :append true)
+          (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+          (is (= [2] (lines "basalt")) "no duplicate row")
+          (is (= [3] (lines "garnet")))
+          (is (= {:title "first quartz" :last-event-at "2026-10-03T00:02:00Z" :items 3} (session))))
+        (testing "a half-written line is indexed once it is finished"
+          (let [whole (json/write-str (record "a jasper note" "2026-10-03T00:03:00Z"))]
+            (spit file (subs whole 0 20) :append true)
+            (is (= {:indexed 1 :items 0} (select-keys (index/refresh! ix) [:indexed :items])))
+            (spit file (str (subs whole 20) "\n") :append true)
+            (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items])))
+            (is (= [4] (lines "jasper")))
+            (is (= {:title "first quartz" :last-event-at "2026-10-03T00:03:00Z" :items 4} (session)))))
+        (testing "a file whose last read line changed is read in full"
+          (let [text (slurp file)]
+            (spit file (str (str/replace text "jasper" "zircon")
+                            (jsonl [(record "an onyx note" "2026-10-03T00:04:00Z")])))
+            (is (= {:indexed 1 :items 5} (select-keys (index/refresh! ix) [:indexed :items])))
+            (is (empty? (:items (index/search ix "jasper"))))
+            (is (= [4] (lines "zircon")))
+            (is (= [2] (lines "basalt")))))))))
 
 (deftest refresh-is-bounded-and-reports-pending
   (with-index
@@ -210,7 +258,8 @@
   (with-index
     (fn [root ix]
       (index/refresh! ix)
-      (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :diagnostics []}
+      (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :skipped-files []
+              :diagnostics []}
              (index/rebuild! ix)))
       (is (= 0 (:indexed (index/refresh! ix))))
       (is (= 4 (count (:items (index/search ix "parser")))))
