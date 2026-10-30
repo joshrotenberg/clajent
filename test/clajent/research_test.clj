@@ -276,6 +276,17 @@
         (is (= 1 sources))
         (is (= ["https://github.com/o/r/blob/main/f.rs" "https://github.com/o/r/blob/main/f.rs#L300"] unknown)
             "a url that names the page, or an anchor no branch cited, matches none of its anchors")))
+    (testing "a #fragment no branch cited matches the page as a branch cited it without one"
+      (let [xa (assoc (page "x") "url" (str (url "x") "#a") "title" "Page x a")
+            {:keys [answer unknown sources]}
+            ((var-of 'normalize-answer)
+             {"answer" "A." "agreements" [{"claim" "c" "sources" [(str (url "x") "#b")]}] "conflicts" []
+              "sources" [(str (url "x") "#b") (url "x")] "caveats" [] "confidence" "low"}
+             [xa (page "x")] 5)]
+        (is (= [(url "x")] (get-in answer ["agreements" 0 "sources"])))
+        (is (= [(page "x")] (get answer "sources")))
+        (is (= 1 sources))
+        (is (= [] unknown))))
     (is (nil?((var-of 'normalize-answer) "text" cited 5))))
   (testing "one branch's answer is its claims, sources, caveats and gaps"
     (is (= {:answer {"answer" "Claim of a." "agreements" [] "conflicts" []
@@ -287,7 +298,13 @@
     (is (= {"answer" "Claim of a. Claim of b." "agreements" [] "conflicts" []
             "sources" [(page "a") (page "shared") (page "b")]
             "caveats" ["Caveat of a" "Caveat of b" "Gap of a" "Gap of b"]}
-           (:answer ((var-of 'branch-answer) [(findings-of "a") (findings-of "b")] 5))))))
+           (:answer ((var-of 'branch-answer) [(findings-of "a") (findings-of "b")] 5)))))
+  (testing "a branch accepted with no findings adds its caveats and gaps in branch order"
+    (is (= ["Caveat of empty" "Caveat of a" "Gap of empty" "Gap of a"]
+           (get-in ((var-of 'branch-answer) [{"findings" [] "gaps" ["Gap of empty"] "caveats" ["Caveat of empty"]}
+                                             (findings-of "a")]
+                                            5)
+                   [:answer "caveats"])))))
 
 (deftest tool-calls-and-warnings
   (load!)
@@ -638,16 +655,21 @@
             (is (some #{"No findings from branch 3 (the RFC): the budget was spent before its turn started"}
                       (:warnings result)))))
         (testing "a branch still running counts toward the two the synthesis turn needs"
-          ;; The branches may spend 0.225 of 0.3. docs.rs spends 0.25 while
-          ;; github.com runs, so the RFC does not start; github.com then
-          ;; finishes with findings, and the synthesis has the rest.
-          (let [kept (promise)
+          ;; The branches may spend 0.225 of 0.3. docs.rs's turn spends 0.25
+          ;; and ends only once github.com's has started, so the RFC finds
+          ;; github.com running and does not start; github.com's turn ends
+          ;; only then, with findings, and the synthesis has the rest.
+          (let [running (promise)
+                kept (promise)
                 reserve (var-of 'reserve-error)
                 result (with-redefs-fn {(ns-resolve 'cj.recipes.research 'reserve-error)
                                         (fn [budget] (let [error (reserve budget)] (deliver kept true) error))}
                          #(run {:source ["docs.rs" "github.com" "the RFC"] :concurrency 2 :budget-usd 0.3}
-                               :outcomes {"docs.rs" :costly
+                               :outcomes {"docs.rs" (fn [turn]
+                                                      (deref running 10000 nil)
+                                                      {:status :completed :data (findings-of turn) :cost-usd 0.25M})
                                           "github.com" (fn [turn]
+                                                         (deliver running true)
                                                          (deref kept 10000 nil)
                                                          {:status :completed :data (findings-of turn) :cost-usd 0.01M})}))]
             (is (= #{"docs.rs" "github.com" :synthesis} (set (map (comp turn-of :prompt) @requests))))

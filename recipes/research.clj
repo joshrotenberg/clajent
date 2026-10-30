@@ -31,12 +31,13 @@
      findings and why, with the gaps and caveats of one accepted with none,
      so the caveats and the confidence can count it as a gap. With one
      branch with findings there is no synthesis turn: the answer is that
-     branch's claims joined, its sources, and its caveats then its gaps, with
-     no agreements, conflicts or confidence. When the synthesis turn fails,
-     returns no structured data or is kept from starting by the budget, the
-     answer is made the same way from every branch with findings, and a
-     warning says they were not compared. Either way the caveats and gaps of
-     branches accepted with no findings follow theirs.
+     branch's claims joined and its sources, with no agreements, conflicts
+     or confidence. When the synthesis turn fails, returns no structured
+     data or is kept from starting by the budget, the answer is made the
+     same way from every branch with findings, and a warning says they were
+     not compared. Either way the answer's caveats are the caveats of every
+     accepted branch, with findings or not, in branch order, then their
+     gaps in the same order.
 
   So a run is 2 turns for a narrow planned question (the plan and one
   branch), N+2 for N planned sub-questions (the plan, N branches and the
@@ -136,10 +137,11 @@
      in surrounding space, trailing slashes before any #fragment, or an
      empty # (see url-key), so each #fragment of a page the branches cited
      is its own source; a url whose #fragment no branch cited, or with none,
-     matches the page when the branches cited it at one url only. The result
-     warns about each url the synthesis cited that matches no url a branch
-     cited, saying so when the branches cited its page at more than one
-     #fragment, and when the answer cited more sources than --max-sources.
+     matches the page as a branch cited it without a #fragment, or else when
+     the branches cited the page at one url only. The result warns about
+     each url the synthesis cited that matches no url a branch cited, saying
+     so when the branches cited its page at more than one #fragment, and
+     when the answer cited more sources than --max-sources.
      :tool-calls are the tool calls observed in a turn, best effort; the
      result warns when a completed branch showed no web search or fetch,
      when a turn used another tool, and about each branch with no findings.
@@ -757,8 +759,9 @@
 (defn normalize-answer
   "The synthesis turn's data as the answer, with urls limited to cited
   (cited-sources), matched by url-key, or for a url whose #fragment no
-  branch cited, by page when the branches cited that page at one url only:
-  agreements' and conflict sides' sources are the cited urls they name, as
+  branch cited, by page: the entry a branch cited without a #fragment, else
+  the only one for that page. Agreements' and conflict sides' sources are
+  the cited urls they name, as
   the branch wrote them, once each, and the answer's sources the cited
   entries for the urls it names, once each, at most max-sources. Returns
   {:answer :unknown :sources}: unknown are the urls the data names that
@@ -769,6 +772,7 @@
     (let [by-key (into {} (map (juxt #(url-key (get % "url")) identity)) cited)
           by-page (group-by #(page-key (get % "url")) cited)
           entry (fn [u] (or (by-key (url-key u))
+                            (by-key (page-key u))
                             (let [[e & more] (by-page (page-key u))] (when-not more e))))
           urls (fn [v] (distinct-by url-key (for [u (items v) :when (string? u)] (str/trim u))))
           entries (fn [v k] (filter #(and (map? %) (string? (get % k))) (items v)))
