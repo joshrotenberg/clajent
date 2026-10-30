@@ -405,30 +405,40 @@
             (is (= :interrupted (get-in result [:merge :status])))
             (is (= {:finished ["a.md" "b.md" "c.md" "d.md"] :interrupted [:merge] :not-started []}
                    (select-keys (:stopped result) [:finished :interrupted :not-started])))
-            (is (not (contains? result :brief)))))))))
+            (is (not (contains? result :brief)))
+            (is (= 0.05M (get-in result [:merge :cost-usd])))
+            (is (= 0.45M (:cost-usd result)) "what the interrupted merge spent counts")))))))
+
+(defn- durable
+  "A cj in dir that keeps its runs under dir, with clajent.core/run! answering
+  as provider does except that the first turn of each item in limited, a file
+  or :merge, stops at the usage limit. Returns {:cj :requests :turns}, turns
+  the items of the requests in order."
+  [dir limited]
+  (let [root (str dir "/runs")
+        requests (atom [])
+        limited (atom limited)
+        answer (provider requests {})
+        stub (fn [request & _]
+               (let [file (file-of (:prompt request))]
+                 (if (contains? @limited file)
+                   (do (swap! limited disj file)
+                       (swap! requests conj request)
+                       usage-limited)
+                   (answer request))))]
+    {:cj (fn [& args]
+           (with-redefs [runs/root (constantly root)
+                         skills/config-dir (constantly (io/file dir "no-user"))
+                         clajent.core/run! stub]
+             (apply cj! dir args)))
+     :requests requests
+     :turns #(mapv (comp file-of :prompt) @requests)}))
 
 (deftest durable-run-resumes-after-a-usage-limit
   (load!)
   (with-directory
     (fn [dir]
-      (let [root (str dir "/runs")
-            requests (atom [])
-            limited (atom #{"b.md"})
-            answer (provider requests {})
-            ;; Only the first turn of a limited file stops at the limit.
-            stub (fn [request & _]
-                   (let [file (file-of (:prompt request))]
-                     (if (contains? @limited file)
-                       (do (swap! limited disj file)
-                           (swap! requests conj request)
-                           usage-limited)
-                       (answer request))))
-            cj (fn [& args]
-                 (with-redefs [runs/root (constantly root)
-                               skills/config-dir (constantly (io/file dir "no-user"))
-                               clajent.core/run! stub]
-                   (apply cj! dir args)))
-            turns #(mapv (comp file-of :prompt) @requests)]
+      (let [{:keys [cj requests turns]} (durable dir #{"b.md"})]
         (doseq [file ["a.md" "b.md" "c.md"]]
           (write! dir (str "docs/" file) (str "# " file)))
         (let [data (error-data #(cj "run" "summarize" "--durable" "docs" "--provider" "claude" "--concurrency" "1"
@@ -450,3 +460,52 @@
             (testing "what the interrupted turn spent counts against the budget again"
               (is (= 0.15M (get-in result [:summaries 1 :cost-usd])) "both of its turns")
               (is (= {:limit 5M :spent 0.55M} (:budget result))))))))))
+
+(deftest durable-run-resumes-an-interrupted-merge
+  (load!)
+  (with-directory
+    (fn [dir]
+      (doseq [file ["a.md" "b.md"]]
+        (write! dir (str "docs/" file) (str "# " file)))
+      (let [;; Starts a durable run whose merge turn stops at the limit, and returns its id.
+            start! (fn [cj turns limit]
+                     (let [data (error-data #(cj "run" "summarize" "--durable" "docs" "--provider" "claude"
+                                                 "--concurrency" "1" "--budget-usd" (str limit)))]
+                       (testing "a merge turn the limit stops stops the durable run"
+                         (is (= :usage-limit (:kind data)))
+                         (is (= ["a.md" "b.md" :merge] (turns)))
+                         (is (= {:finished ["a.md" "b.md"] :interrupted [:merge] :not-started []}
+                                (select-keys (:stopped data) [:finished :interrupted :not-started])))
+                         (is (= 0.25M (:cost-usd data)))
+                         (is (= {:limit limit :spent 0.25M} (:budget data))))
+                       (:run-id data)))]
+        (let [{:keys [cj requests turns]} (durable dir #{:merge})
+              id (start! cj turns 5M)]
+          (reset! requests [])
+          (let [result (edn/read-string (:out (cj "resume" id)))]
+            (testing "cj resume runs only the merge turn, keeping the file summaries"
+              (is (= [:merge] (turns)))
+              (is (= :completed (:status result)))
+              (is (= :completed (get-in result [:merge :status])))
+              (is (map? (:brief result))))
+            (testing "what the interrupted merge spent counts in the cost and against the budget"
+              (is (= 4.75M (get-in (last @requests) [:provider-options :max-budget-usd]))
+                  "the retried merge is capped at what is left after the interrupted one")
+              (is (= 0.25M (get-in result [:merge :cost-usd])) "both of its turns")
+              (is (= 0.45M (:cost-usd result)))
+              (is (= {:limit 5M :spent 0.45M} (:budget result))))))
+        (let [{:keys [cj requests turns]} (durable dir #{:merge})
+              id (start! cj turns 0.25M)]
+          (reset! requests [])
+          (let [result (edn/read-string (:out (cj "resume" id)))]
+            (testing "a resume whose earlier turns spent the budget starts no merge turn"
+              (is (= [] (turns)))
+              (is (= :failed (:status result)))
+              (is (= :budget (get-in result [:merge :error :kind])))
+              (is (= 0.05M (get-in result [:merge :cost-usd])))
+              (is (not (contains? result :stopped)))
+              (is (= 0.25M (:cost-usd result)))
+              (is (= {:limit 0.25M :spent 0.25M} (:budget result)))
+              (is (some #{(str "No brief from the merge turn: the budget was spent before its turn started;"
+                               " :summaries has each file's summary")}
+                        (:warnings result))))))))))
