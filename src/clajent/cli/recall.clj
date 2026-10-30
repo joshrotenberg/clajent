@@ -265,9 +265,10 @@ cj recall index [--rebuild]")
      (try (f ix (refreshed (index/refresh! ix refresh-options) may?))
           (finally (index/close! ix))))))
 
-(defn- answer
+(defn answer
   "(f ctx), or (f ctx) on the scan when ctx's index cannot be opened, with
-  :index {:problem :path :hint} saying why."
+  :index {:problem :path :hint} saying why. f calls the query functions below
+  (list-sessions, transcript, search) with the ctx it is given."
   [ctx f]
   (try (f ctx)
        (catch clojure.lang.ExceptionInfo e

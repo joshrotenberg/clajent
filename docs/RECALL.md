@@ -304,7 +304,9 @@ message when it is unset.
 
 `cj recall` (`cj skills cj` lists its forms) answers from the index when it
 finds pod-sqlite and from the scan otherwise, and says which in `:engine`
-(`:index` or `:scan`).
+(`:index` or `:scan`). The `recall` recipe (`cj doc recall`) gathers with
+the same functions and summarizes what the sessions found and decided in one
+turn without tools.
 
 - **Getting the pod.** cj looks up pod-sqlite as `cj run check` does:
   `CLAJENT_POD_SQLITE` when it is set and not blank (an absolute path, or a name
