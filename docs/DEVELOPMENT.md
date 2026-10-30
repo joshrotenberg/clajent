@@ -84,7 +84,8 @@ and its usage in the ns docstring rather than parsing arguments by hand;
 (for example `cli_review_pr_test.clj`; `work-issue` and `work-issues` share
 `cli_work_issue_test.clj`, `work-issues --plan` has `work_issues_plan_test.clj`,
 `plan-issue` and `plan-issues` have `plan_issue_test.clj` and
-`plan_issues_test.clj`, `triage` has `triage_test.clj`, and `recall` has
+`plan_issues_test.clj`, `triage` has `triage_test.clj`, `extract` has
+`extract_test.clj`, `summarize` has `summarize_test.clj`, and `recall` has
 `recall_recipe_test.clj`, since `cli_recall_test.clj` tests `cj recall`) check a built-in recipe's arguments and helpers
 without running a provider. The other `cli_*_test.clj` files are grouped by
 area (dispatch, eval, nrepl and the REPL API, init, config, source roots,

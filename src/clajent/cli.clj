@@ -52,10 +52,11 @@ Usage:
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
   cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
   cj doctor                 check tools on PATH, provider sign-in, plugin state and config
-  cj project init [--dry-run] [--dir DIR]
+  cj project init [--dry-run] [--check] [--dir DIR]
                             write the check recipe, .cj/cj.edn and AGENTS.md a
                             repository lacks, on a new branch with a draft pull
-                            request; prints the plan as EDN first
+                            request; prints the plan as EDN first; --check runs
+                            the new check there
   cj hook [--turn NAME]     handle one Claude Code or Codex hook event (JSON on stdin)
   cj init [--dry-run] [--host claude|codex] [--dir DIR] [--stop-timeout-s N]
 
