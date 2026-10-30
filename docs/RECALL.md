@@ -213,8 +213,9 @@ clojure -Srepro -M:repl -m clajent.recall-example /absolute/clajent-checkout
 `clajent.recall-index` keeps a persistent full-text index of the same archives
 in a SQLite file, through
 [pod-sqlite](https://github.com/joshrotenberg/babashka-pod/tree/main/pods/sqlite)
-(SQLite with FTS5 compiled in). The caller passes the index file and the pod
-binary, both absolute. Under Babashka the pod loads directly; on the JVM the
+(SQLite with FTS5 compiled in). **Getting the pod** under
+[cj recall](#cj-recall) gives the install command. The caller passes the index
+file and the pod binary, both absolute. Under Babashka the pod loads directly; on the JVM the
 `babashka/babashka.pods` library must be on the classpath (the `:test` alias
 includes it). One pod binary is loaded per process and unloaded when its last
 index closes.
@@ -308,9 +309,18 @@ finds pod-sqlite and from the scan otherwise, and says which in `:engine`
 - **Getting the pod.** cj looks up pod-sqlite as `cj run check` does:
   `CLAJENT_POD_SQLITE` when it is set and not blank (an absolute path, or a name
   on PATH), else `pod-sqlite` on PATH. A `CLAJENT_POD_SQLITE` that names no
-  executable is an error (`:pod-unavailable`), not a fallback to PATH. Build
-  or download pod-sqlite from
-  [babashka-pod](https://github.com/joshrotenberg/babashka-pod/tree/main/pods/sqlite).
+  executable is an error (`:pod-unavailable`), not a fallback to PATH.
+  [babashka-pod](https://github.com/joshrotenberg/babashka-pod/tree/main/pods/sqlite)
+  has no pod-sqlite release yet, so build it from source with Rust's `cargo`:
+
+  ```sh
+  cargo install --git https://github.com/joshrotenberg/babashka-pod --locked pod-sqlite
+  ```
+
+  This installs `pod-sqlite` in `$CARGO_HOME/bin` (default `~/.cargo/bin`),
+  which is usually on PATH, so `cj recall` and `cj run check --require-pod`
+  find it without `CLAJENT_POD_SQLITE`. Then run `cj recall index` once. A
+  pod-sqlite release, when babashka-pod publishes one, replaces this build.
 - **The index file** is `$XDG_STATE_HOME/cj/recall/index.sqlite` (default
   `~/.local/state/cj/recall/index.sqlite`). It covers every project: Claude's
   `projects/` and Codex's `sessions/` and `archived_sessions/`, with symlinks
