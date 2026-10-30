@@ -445,7 +445,11 @@ one connection open instead):
 ```
 
 `conversation` takes a request without `:prompt` and the execution options for
-every turn, and validates both without reading files. `turn!` starts a turn
+every turn, and validates both without reading files. A request without
+`:session` is also validated as a resumed turn, so options that cannot be
+combined with `:session`, such as Codex `:fork-from` or `:thread-source` and
+Claude `:continue-session` or `:session-id` without `:fork-session`, are refused
+by `conversation` rather than by the second turn. `turn!` starts a turn
 with that request, the prompt, and the session the previous turn's result
 reports, whatever its status, and returns the turn's handle. A resumed Claude
 turn can report a new session; the next turn resumes that one. The first turn
@@ -456,8 +460,11 @@ unchanged.
 `turn!` throws `:kind :turn-running` while the previous turn has not finished,
 and `:kind :missing-session` (with the previous turn's `:run-id` and `:status`)
 when it finished without a session, for example when its executable was not
-found. To go on from an earlier turn, start a new conversation whose request has
-that turn's `:session`.
+found. It throws `:kind :session-mismatch` (with `:run-id`, `:status` and the
+result's `[:native :session-error]` as `:session-error`) when a resumed Codex
+turn reported a thread other than the one it resumed; that result's `:session`
+is the other thread, which the conversation does not follow. To go on from an
+earlier turn, start a new conversation whose request has that turn's `:session`.
 
 ## Managed connections
 

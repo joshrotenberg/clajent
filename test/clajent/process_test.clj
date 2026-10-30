@@ -998,6 +998,38 @@
                                                                   {:on-event :not-a-function})))))
     (is (= :invalid-input (:kind (thrown-data #(core/turn! (atom {}) "one")))))))
 
+(deftest conversation-stops-at-a-continuation-that-reports-another-session
+  (let [other "72b5dc77-10a0-493c-b1e4-7786c25a8ff8"]
+    (with-fixture [cwd {}]
+      (let [c (core/conversation (dissoc (request :codex cwd) :prompt) {:binary fixture-binary})
+            seen (io/file cwd "seen.json")]
+        (is (= :completed (:status @(core/turn! c "one"))))
+        (spit (io/file cwd "fixture.json") (json/write-str {"session" other}))
+        (let [two @(core/turn! c "two")]
+          (is (= :failed (:status two)))
+          (is (= {:provider :codex :id other} (:session two)))
+          (.delete seen)
+          (is (= {:kind :session-mismatch :run-id (:run-id two) :status :failed
+                  :session-error (get-in two [:native :session-error])}
+                 (thrown-data #(core/turn! c "three"))))
+          (is (= :session-mismatch (get-in two [:native :session-error :reason])))
+          (is (not (.exists seen))))))))
+
+(deftest conversation-refuses-options-that-cannot-resume
+  (with-fixture [cwd {}]
+    (doseq [[provider options keys]
+            [[:codex {:fork-from "72b5dc77-10a0-493c-b1e4-7786c25a8ff8"} [:fork-from :session]]
+             [:codex {:thread-source "user"} nil]
+             [:claude {:continue-session true} [:session :continue-session]]
+             [:claude {:session-id "6f1a3b2c-0d4e-4f5a-9b8c-7d6e5f4a3b2c"}
+              [:session-id :session :fork-session]]]]
+      (let [base (-> (request provider cwd) (dissoc :prompt) (assoc :provider-options options))
+            data (thrown-data #(core/conversation base {:binary fixture-binary}))]
+        ;; The first turn alone is valid; only a resumed turn is not.
+        (is (= :completed (:status (core/run! (assoc base :prompt "one") {:binary fixture-binary}))))
+        (is (= :unsupported-configuration (:kind data)) (pr-str [provider options]))
+        (when keys (is (= keys (:keys data))))))))
+
 (deftest native-failure-retains-raw-error
   (with-fixture [cwd {"mode" "standalone-error"}]
     (let [result (codex/exec! {:cwd cwd :prompt "hi"} {:binary fixture-binary})]

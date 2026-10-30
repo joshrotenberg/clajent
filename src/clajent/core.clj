@@ -47,26 +47,43 @@
 
 (def ^:private conversation-marker (Object.))
 
+(def ^:private resume-placeholder
+  "A session id of the shape both providers accept, for validating a later turn."
+  "00000000-0000-0000-0000-000000000000")
+
 (defn conversation
   "Return a conversation: request without :prompt, and execution options, for
   turns that continue one native session. Each turn! resumes the session the
   previous turn's result reports, whatever its status; the first resumes
   request's :session, if any. start! and run! never resume implicitly; this is
-  the opt-in. Validates the data now; each turn validates again as it starts."
+  the opt-in. Validates the data now, including as a resumed turn, so options
+  that cannot resume (Codex :fork-from, Claude :continue-session) are refused
+  here; each turn validates again as it starts."
   ([request] (conversation request {}))
   ([request execution-options]
    (when (and (map? request) (contains? request :prompt))
      (throw (ex-info "A conversation takes each turn's prompt in turn!; omit :prompt"
                      {:kind :invalid-input :path [:prompt]})))
-   (request/validate-data (cond-> request (map? request) (assoc :prompt "conversation"))
-                          execution-options)
+   (let [turn (cond-> request (map? request) (assoc :prompt "conversation"))]
+     (request/validate-data turn execution-options)
+     (when-not (contains? request :session)
+       (try
+         (request/validate-data (assoc turn :session {:provider (:provider request)
+                                                      :id resume-placeholder})
+                                execution-options)
+         (catch clojure.lang.ExceptionInfo e
+           (throw (ex-info (str "Conversation turns after the first resume a session: "
+                                (ex-message e))
+                           (ex-data e) e))))))
    (atom {:request request :execution-options execution-options :turn nil}
          :meta {::conversation conversation-marker})))
 
 (defn turn!
   "Start the conversation's next turn with prompt and return its handle (see
-  start!). Throws :kind :turn-running while the previous turn has not finished
-  and :kind :missing-session when it finished without a session to resume."
+  start!). Throws :kind :turn-running while the previous turn has not finished,
+  :kind :missing-session when it finished without a session to resume, and
+  :kind :session-mismatch when it reported a session other than the one it
+  resumed."
   [conversation prompt]
   (when-not (identical? conversation-marker (::conversation (meta conversation)))
     (throw (ex-info "Expected a conversation" {:kind :invalid-input})))
@@ -77,11 +94,19 @@
                     (not (realized? turn))
                     (throw (ex-info "The conversation's previous turn has not finished"
                                     {:kind :turn-running :run-id (:run-id (snapshot turn))}))
-                    (:session @turn) (:session @turn)
-                    :else
+                    (nil? (:session @turn))
                     (throw (ex-info "The conversation's previous turn ended without a session"
                                     {:kind :missing-session :run-id (:run-id @turn)
-                                     :status (:status @turn)})))
+                                     :status (:status @turn)}))
+                    ;; A Codex continuation that reports another thread keeps
+                    ;; that thread as :session; following it would leave the
+                    ;; conversation's session.
+                    (get-in @turn [:native :session-error])
+                    (throw (ex-info "The conversation's previous turn did not continue its session"
+                                    {:kind :session-mismatch :run-id (:run-id @turn)
+                                     :status (:status @turn)
+                                     :session-error (get-in @turn [:native :session-error])}))
+                    :else (:session @turn))
           handle (start! (cond-> (assoc request :prompt prompt) session (assoc :session session))
                          execution-options)]
       (swap! conversation assoc :turn handle)
