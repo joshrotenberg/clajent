@@ -450,3 +450,64 @@
             (testing "what the interrupted turn spent counts against the budget again"
               (is (= 0.15M (get-in result [:summaries 1 :cost-usd])) "both of its turns")
               (is (= {:limit 5M :spent 0.55M} (:budget result))))))))))
+
+(deftest durable-run-resumes-an-interrupted-merge
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [root (str dir "/runs")
+            requests (atom [])
+            answer (provider requests {})
+            limited (atom #{})
+            ;; Only the first merge turn after limit! stops at the limit.
+            stub (fn [request & _]
+                   (let [file (file-of (:prompt request))]
+                     (if (contains? @limited file)
+                       (do (swap! limited disj file)
+                           (swap! requests conj request)
+                           usage-limited)
+                       (answer request))))
+            cj (fn [& args]
+                 (with-redefs [runs/root (constantly root)
+                               skills/config-dir (constantly (io/file dir "no-user"))
+                               clajent.core/run! stub]
+                   (apply cj! dir args)))
+            start! (fn [budget]
+                     (reset! requests [])
+                     (reset! limited #{:merge})
+                     (error-data #(cj "run" "summarize" "--durable" "docs" "--provider" "claude" "--concurrency" "1"
+                                      "--budget-usd" budget)))
+            turns #(mapv (comp file-of :prompt) @requests)]
+        (doseq [file ["a.md" "b.md"]]
+          (write! dir (str "docs/" file) (str "# " file)))
+        (let [data (start! "5")
+              id (:run-id data)]
+          (testing "a merge turn the limit stops stops the durable run"
+            (is (= :usage-limit (:kind data)))
+            (is (= ["a.md" "b.md" :merge] (turns)))
+            (is (= {:finished ["a.md" "b.md"] :interrupted [:merge] :not-started []}
+                   (select-keys (:stopped data) [:finished :interrupted :not-started])))
+            (is (= 0.25M (:cost-usd data)))
+            (is (= {:limit 5M :spent 0.25M} (:budget data))))
+          (reset! requests [])
+          (let [result (edn/read-string (:out (cj "resume" id)))]
+            (testing "cj resume runs only the merge turn, keeping the file summaries"
+              (is (= [:merge] (turns)))
+              (is (= :completed (:status result)))
+              (is (= :completed (get-in result [:merge :status])))
+              (is (map? (:brief result))))
+            (testing "what the interrupted merge spent counts in the cost and against the budget"
+              (is (= 0.25M (get-in result [:merge :cost-usd])) "both of its turns")
+              (is (= 0.45M (:cost-usd result)))
+              (is (= {:limit 5M :spent 0.45M} (:budget result))))))
+        (let [id (:run-id (start! "0.25"))]
+          (reset! requests [])
+          (let [result (edn/read-string (:out (cj "resume" id)))]
+            (testing "a resume whose earlier turns spent the budget starts no merge turn"
+              (is (= [] (turns)))
+              (is (= :failed (:status result)))
+              (is (= :budget (get-in result [:merge :error :kind])))
+              (is (= 0.05M (get-in result [:merge :cost-usd])))
+              (is (not (contains? result :stopped)))
+              (is (= 0.25M (:cost-usd result)))
+              (is (= {:limit 0.25M :spent 0.25M} (:budget result))))))))))
