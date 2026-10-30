@@ -387,6 +387,13 @@ Claude turns get `--max-budget-usd` with what is left and fail with
 spent, and results report `:budget {:limit :spent}`. Codex has no spend cap
 and reports no cost, so the cap does not limit Codex turns (see
 [CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md#recipe-spend-budgets)).
+The read-only recipes (`review-pr`, `ask`, `summarize`, `research`,
+`plan-issue`, `triage`) give each Claude turn a turn limit (`review-pr` 80,
+`plan-issue` and `triage` 60, `research` web turns 40, `ask` and `summarize`
+30). `--max-turns N`, or `:recipes NAME {:max-turns N}` in a user or project
+`cj.edn`, sets another from 3 to 200. A turn that reaches it fails with
+`:error {:kind :max-turns}`, keeps its last text as `:text`, and the result
+has a `:hint` naming both settings. Codex has no turn limit.
 `work-issue` and `work-issues` attach the project's `:stop` gate (`--no-gate` turns it off) and
 report `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that

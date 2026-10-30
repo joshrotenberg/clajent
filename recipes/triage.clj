@@ -26,6 +26,11 @@
      --budget-usd N, or :budget-usd under :recipes triage or on the tier in
      the user's cj.edn, caps the spend of all the turns together; a batch that
      would start after it is spent fails with :error {:kind :budget}.
+     A Claude turn gets 60 turns. --max-turns N, or :recipes triage
+     {:max-turns N} in a user or project cj.edn, sets another limit from 3 to
+     200; Codex has no turn limit. A batch whose turn reaches it fails with
+     error kind :max-turns and keeps the turn's last text as :text, and the
+     result has a :hint naming both settings.
   3. Keeps, per issue, labels that exist in the repository (matched without
      case and written as the repository has them) and a duplicate_of that
      names another issue read, and returns:
@@ -66,7 +71,8 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
-             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
+             {:name :max-turns :type :int :doc "Most turns for each Claude turn, from 3 to 200; default 60"}]
    :cj/tier :fast
    :cj/examples ["cj run triage"
                  "cj run triage --unlabeled --limit 20"
@@ -241,9 +247,10 @@
 (defn triage-batch!
   "Run one read-only turn over batch in cwd and return {:report :data}.
   fragment is the resolved tier; budget is nil or (clajent.cli.turn/budget
-  limit) and gets the turn's cost. A spent budget or a turn that throws gives
-  a :failed report with the :error."
-  [cwd batch labels index {:keys [fragment user-settings ambient budget]}]
+  limit) and gets the turn's cost; max-turns is nil or
+  clajent.cli.config/max-turns. A spent budget or a turn that throws gives a
+  :failed report with the :error."
+  [cwd batch labels index {:keys [fragment user-settings ambient budget max-turns]}]
   (let [numbers (mapv #(get % "number") batch)]
     (try
       (if (turn/exhausted? budget)
@@ -251,6 +258,7 @@
         (let [provider (:provider fragment)
               context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
               options (merge (:provider-options fragment) (provider-options provider)
+                             (turn/max-turns-options provider max-turns)
                              (:provider-options (config/isolation provider cwd context user-settings))
                              (turn/budget-options provider budget))
               [result turn-hooks] (hooks/run! (merge fragment
@@ -299,39 +307,43 @@
                    groups)
         triage (vec (mapcat :proposals runs))
         proposed (set (map #(get % "number") triage))
-        edits (commands triage issues repo)]
+        edits (commands triage issues repo)
+        hint (turn/max-turns-hint "triage" (map :report runs))]
     (turn/with-budget
-     {:issues (mapv #(get % "number") issues)
-      :labels (vec names)
-      :triage triage
-      :commands (:commands edits)
-      :dropped (vec (mapcat :dropped runs))
-      :batches (mapv :report runs)
-      :provider (:provider fragment) :tier tier
-      :cost-usd (reduce + 0 (keep (comp :cost-usd :report) runs))
-      :warnings (vec (concat
-                      (when (empty? names)
-                        ["The repository has no labels, so no labels are proposed and :commands is empty"])
-                      (for [{:keys [report]} runs
-                            :when (not= :completed (:status report))]
-                        (str "No proposals for " (str/join ", " (map #(str "#" %) (:issues report)))
-                             ": " (failure report)))
-                      (for [{:keys [report]} runs
-                            :when (= :completed (:status report))
-                            n (:issues report)
-                            :when (not (proposed n))]
-                        (str "No proposal for #" n ": the turn left it out"))
-                      (:warnings edits)))}
+     (cond->
+      {:issues (mapv #(get % "number") issues)
+       :labels (vec names)
+       :triage triage
+       :commands (:commands edits)
+       :dropped (vec (mapcat :dropped runs))
+       :batches (mapv :report runs)
+       :provider (:provider fragment) :tier tier
+       :cost-usd (reduce + 0 (keep (comp :cost-usd :report) runs))
+       :warnings (vec (concat
+                       (when (empty? names)
+                         ["The repository has no labels, so no labels are proposed and :commands is empty"])
+                       (for [{:keys [report]} runs
+                             :when (not= :completed (:status report))]
+                         (str "No proposals for " (str/join ", " (map #(str "#" %) (:issues report)))
+                              ": " (failure report)))
+                       (for [{:keys [report]} runs
+                             :when (= :completed (:status report))
+                             n (:issues report)
+                             :when (not (proposed n))]
+                         (str "No proposal for #" n ": the turn left it out"))
+                       (:warnings edits)))}
+       hint (assoc :hint hint))
      budget [(:provider fragment)])))
 
-(defn -main [{:keys [repo label limit unlabeled provider model tier user-settings ambient budget-usd]
+(defn -main [{:keys [repo label limit unlabeled provider model tier user-settings ambient budget-usd max-turns]
               :or {limit 50}}]
   (when (and label unlabeled)
     (throw (ex-info "--label and --unlabeled cannot be combined" {:kind :invalid-input :argument :unlabeled})))
   (when-not (<= 1 limit max-limit)
     (throw (ex-info (str "--limit must be from 1 to " max-limit) {:kind :invalid-input :argument :limit})))
   (let [cwd (System/getProperty "user.dir")
-        fragment (config/tier tier {:provider provider :model model})]
+        fragment (config/tier tier {:provider provider :model model})
+        max-turns (config/max-turns "triage" max-turns)]
     (turn/check-provider! (:provider fragment))
     (let [labels (gh-json cwd (label-args repo))
           issues (vec (sort-by #(get % "number")
@@ -339,4 +351,5 @@
       (triage! cwd issues labels
                {:repo repo :tier tier :fragment fragment :ambient ambient
                 :user-settings (config/user-settings? "triage" user-settings)
-                :budget (turn/budget (config/budget-usd "triage" tier budget-usd))}))))
+                :budget (turn/budget (config/budget-usd "triage" tier budget-usd))
+                :max-turns max-turns}))))

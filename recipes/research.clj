@@ -90,6 +90,13 @@
   it left.
   Codex reports no cost and has no spend cap; the result warns.
 
+  A Claude branch turn, or the --quick turn, gets 40 turns, and the planning
+  and synthesis turns 3. --max-turns N, or :recipes research {:max-turns N}
+  in a user or project cj.edn (the current directory's), gives the web turns
+  another limit from 3 to 200; Codex has no turn limit. A web turn that
+  reaches it fails with error kind :max-turns and keeps its last text as
+  :text, and the result has a :hint naming both settings.
+
   A turn that stops at a provider usage limit (error kind :usage-limit) has
   :status :interrupted, and the run starts no further turn: those branches,
   and the synthesis turn, have :status :not-started. Turns already running
@@ -170,7 +177,8 @@
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
-             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
+             {:name :max-turns :type :int :doc "Most turns for each Claude web turn, from 3 to 200; default 40"}]
    :cj/tier :default
    :cj/examples ["cj run research what changed in the latest babashka release"
                  "cj run research what is the latest babashka version --quick"
@@ -547,15 +555,17 @@
 
 (defn- run-turn!
   "Run a turn in cwd with the request (prepare execution-options) returns and
-  the provider options of tools, :web or :none; return its report: :status
+  the provider options of tools, :web or :none, a :web turn limited to opts'
+  :max-turns (nil or clajent.cli.config/max-turns); return its report: :status
   (:interrupted at a usage limit), :provider, :tool-calls, the hook report,
   :usage, :cost-usd, :context, and :data, or :text without it, and :error. A
   turn that stops at a usage limit stops the run (opts :limit)."
-  [cwd prepare tools timeout-ms {:keys [fragment ambient budget limit]}]
+  [cwd prepare tools timeout-ms {:keys [fragment ambient budget limit max-turns]}]
   (let [provider (:provider fragment)
         context (dissoc (config/turn-context cwd {:ambient ambient}) :instructions)
         options (merge (:provider-options fragment)
                        (get (if (= :web tools) provider-options no-tool-options) provider)
+                       (when (= :web tools) (turn/max-turns-options provider max-turns))
                        (:provider-options (config/isolation provider cwd context false))
                        (turn/budget-options provider budget))
         uses (atom [])
@@ -842,7 +852,8 @@
   sub-questions without them); :fragment, the resolved tier; :tier;
   :ambient; :concurrency (default 2); :max-sources (default 5); :budget, nil
   or (clajent.cli.turn/budget limit), shared by the turns; :limit, nil or
-  (clajent.cli.turn/usage-limit false), shared by the turns."
+  (clajent.cli.turn/usage-limit false), shared by the turns; :max-turns, nil
+  or clajent.cli.config/max-turns, for the branch turns."
   [cwd question {:keys [sources fragment tier budget max-sources concurrency limit] :as opts}]
   (let [max-sources (sources-limit max-sources)
         provider (:provider fragment)
@@ -889,6 +900,7 @@
           (seq useful) (branch-answer (keep #(when (= :accepted (:status %)) (:data %)) branches) max-sources))
         reports (cond-> (vec branches) plan (conj plan) synthesis (conj synthesis))
         context (some :context reports)
+        hint (turn/max-turns-hint "research" branches)
         warnings (concat
                   (turn-warnings plan branches synthesis)
                   (for [u unknown]
@@ -915,7 +927,8 @@
         answer (assoc :answer answer)
         context (assoc :context context)
         stopped (assoc :stopped stopped)
-        (seq warnings) (assoc :warnings (vec warnings)))
+        (seq warnings) (assoc :warnings (vec warnings))
+        hint (assoc :hint hint))
       budget [provider]))))
 
 ;; Quick
@@ -943,11 +956,13 @@
         report (run-turn! cwd #(assoc % :prompt (quick-prompt question max-sources) :output-schema quick-schema)
                           :web 900000 opts)
         warnings (concat (tool-warnings (:tool-calls report) (:status report))
-                         (when (contains? report :data) (sources-warnings (:data report) max-sources)))]
+                         (when (contains? report :data) (sources-warnings (:data report) max-sources)))
+        hint (turn/max-turns-hint "research" [report])]
     (turn/with-budget
      (cond-> (merge {:question question :max-sources max-sources :tier tier} (dissoc report :data))
        (contains? report :data) (assoc :answer (limit-sources (:data report) max-sources))
-       (seq warnings) (assoc :warnings (vec warnings)))
+       (seq warnings) (assoc :warnings (vec warnings))
+       hint (assoc :hint hint))
      budget [(:provider fragment)])))
 
 ;; Markdown
@@ -1025,12 +1040,13 @@
       (.exists dir) (update :warnings (fnil conj [])
                             (str "The turns' directory " path " was not empty afterwards and was left in place")))))
 
-(defn -main [{:keys [question source concurrency max-sources provider model tier ambient budget-usd]
+(defn -main [{:keys [question source concurrency max-sources provider model tier ambient budget-usd max-turns]
               markdown? :markdown quick? :quick :or {concurrency 2}}]
   (let [max-sources (sources-limit max-sources)
         sources (source-list source)
         fragment (config/tier tier {:provider provider :model model})
-        budget (turn/budget (config/budget-usd "research" tier budget-usd))]
+        budget (turn/budget (config/budget-usd "research" tier budget-usd))
+        max-turns (config/max-turns "research" max-turns)]
     (when-not (<= 1 concurrency max-concurrency)
       (throw (ex-info (str "--concurrency must be from 1 to " max-concurrency)
                       {:kind :invalid-input :argument :concurrency})))
@@ -1042,7 +1058,7 @@
                      % (str/join " " question)
                      {:sources sources :fragment fragment :tier tier :ambient ambient
                       :concurrency concurrency :max-sources max-sources :budget budget
-                      :limit (turn/usage-limit false)}))]
+                      :limit (turn/usage-limit false) :max-turns max-turns}))]
       (if (and markdown? (= :completed (:status result)) (:answer result))
         (do (print (markdown result))
             (binding [*out* *err*] (run! println (:warnings result))))

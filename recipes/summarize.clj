@@ -40,6 +40,11 @@
      --budget-usd N, or :budget-usd under :recipes summarize or on the tier
      in the user's cj.edn, caps the spend of all the turns together; a turn
      that would start after it is spent fails with :error {:kind :budget}.
+     A Claude turn gets 30 turns. --max-turns N, or :recipes summarize
+     {:max-turns N} in a user or project cj.edn (the current directory's),
+     sets another limit from 3 to 200; Codex has no turn limit. A turn that
+     reaches it fails with error kind :max-turns and keeps its last text as
+     :text, and the result has a :hint naming both settings.
 
      A turn that stops at a provider usage limit (error kind :usage-limit;
      see cj doc work-issue) has :status :interrupted, and the run starts no
@@ -95,7 +100,8 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
-             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
+             {:name :max-turns :type :int :doc "Most turns for each Claude turn, from 3 to 200; default 30"}]
    :cj/tier :default
    :cj/examples ["cj run summarize docs"
                  "cj run summarize docs --glob '*.md' --markdown"
@@ -303,10 +309,11 @@
   "Run one read-only turn in dir and return its report, with :data when it
   returned structured output. A turn that stops at a provider usage limit is
   :interrupted and stops the run (opts :limit)."
-  [dir prompt schema {:keys [fragment user-settings ambient budget limit]}]
+  [dir prompt schema {:keys [fragment user-settings ambient budget limit max-turns]}]
   (let [provider (:provider fragment)
         context (config/turn-context dir {:ambient ambient :user-settings user-settings})
         options (merge (:provider-options fragment) (provider-options provider)
+                       (turn/max-turns-options provider max-turns)
                        (:provider-options (config/isolation provider dir context user-settings))
                        (turn/budget-options provider budget))
         [result turn-hooks] (hooks/run! (merge fragment
@@ -436,7 +443,7 @@
   "Summarize path, a canonical file or folder, and return the result map.
   fragment is the resolved tier; budget is nil or (clajent.cli.turn/budget
   limit); limit is nil or (clajent.cli.turn/usage-limit false), shared by the
-  turns."
+  turns; max-turns is nil or clajent.cli.config/max-turns."
   [path {:keys [glob concurrency fragment tier budget] :as opts}]
   (let [{:keys [dir files skipped]} (select-files path glob)]
     (when (empty? files)
@@ -456,7 +463,8 @@
                                     stopped nil
                                     merged (when (= :completed (:status merged))
                                              (normalize-brief (:data merged) (map first summaries)))
-                                    (seq summaries) {:brief (apply file-brief (first summaries))})]
+                                    (seq summaries) {:brief (apply file-brief (first summaries))})
+          hint (turn/max-turns-hint "summarize" (cons merged reports))]
       (turn/finish!
        "summarize"
        (turn/with-budget
@@ -481,7 +489,8 @@
           glob (assoc :glob glob)
           brief (assoc :brief brief)
           merged (assoc :merge (dissoc merged :data))
-          stopped (assoc :stopped stopped))
+          stopped (assoc :stopped stopped)
+          hint (assoc :hint hint))
         budget [(:provider fragment)])))))
 
 (defn- code [path] (str "`" path "`"))
@@ -520,12 +529,13 @@
                             (section "Skipped" (map #(str "- " (code (:file %)) ": " (reason %)) skipped))]))
          "\n")))
 
-(defn -main [{:keys [path glob concurrency provider model tier user-settings ambient budget-usd]
+(defn -main [{:keys [path glob concurrency provider model tier user-settings ambient budget-usd max-turns]
               markdown? :markdown :or {concurrency 2}}]
   (let [cwd (System/getProperty "user.dir")
         ;; PATH is relative to where cj ran; library calls get an absolute path.
         file (.getCanonicalFile (if (.isAbsolute (io/file path)) (io/file path) (io/file cwd path)))
-        fragment (config/tier tier {:provider provider :model model})]
+        fragment (config/tier tier {:provider provider :model model})
+        max-turns (config/max-turns "summarize" max-turns)]
     (turn/check-provider! (:provider fragment))
     (when-not (.exists file)
       (throw (ex-info (str "No such file or folder: " file) {:kind :invalid-input :path (.getPath file)})))
@@ -539,7 +549,8 @@
                               :ambient ambient
                               :user-settings (config/user-settings? "summarize" user-settings)
                               :budget (turn/budget (config/budget-usd "summarize" tier budget-usd))
-                              :limit (turn/usage-limit false)})]
+                              :limit (turn/usage-limit false)
+                              :max-turns max-turns})]
       (if (and markdown? (:brief result))
         (print (markdown result))
         result))))

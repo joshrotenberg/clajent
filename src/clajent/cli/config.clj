@@ -280,6 +280,32 @@
              (some? from-tier)
              (check-budget! from-tier (str "Tier " t " :budget-usd") :invalid-config {:tier t}))))))
 
+(def max-turns-range
+  "[least most] :max-turns a run or config may give a read-only recipe's Claude
+  turns: a turn with no tools needs 3 to return structured output, and a turn
+  that may edit gets 200 (clajent.cli.turn/provider-options)."
+  [3 200])
+
+(defn max-turns
+  "Claude's :max-turns for a read-only recipe run's turns, or nil to keep the
+  recipe's own: explicit (--max-turns), else :recipes NAME :max-turns in config.
+  Unlike :budget-usd, a project's .cj/cj.edn may set it, within
+  max-turns-range. Throws :invalid-input for an explicit value outside the
+  range and :invalid-config for a configured one."
+  ([recipe-name explicit]
+   (max-turns (load-config (System/getProperty "user.dir")) recipe-name explicit))
+  ([config recipe-name explicit]
+   (let [[least most] max-turns-range
+         check! (fn [v what kind data]
+                  (if (and (integer? v) (<= least v most))
+                    (long v)
+                    (throw (ex-info (str what " must be a whole number from " least " to " most ", got " (pr-str v))
+                                    (merge {:kind kind} data)))))]
+     (if (some? explicit)
+       (check! explicit "--max-turns" :invalid-input {:argument :max-turns})
+       (when-let [[v] (recipe-option config recipe-name :max-turns)]
+         (check! v (str ":recipes " recipe-name " :max-turns") :invalid-config {:recipe recipe-name}))))))
+
 (defn settings-options
   "Provider options that keep the user's personal setup out of a recipe's turn,
   unless user-settings?. Claude gets :setting-sources without \"user\" (so

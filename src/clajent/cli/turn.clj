@@ -100,6 +100,25 @@
   [provider budget]
   (if (and budget (= :claude provider)) {:max-budget-usd (remaining budget)} {}))
 
+(defn max-turns-options
+  "Provider options for a read-only recipe run's limit of n turns
+  (config/max-turns): Claude's :max-turns. Codex has no turn limit, so it gets
+  none, and nil n keeps the recipe's own."
+  [provider n]
+  (if (and n (= :claude provider)) {:max-turns n} {}))
+
+(defn max-turns-hint
+  "The :hint of a read-only recipe's result when any of results, its turns
+  that --max-turns limits, stopped at Claude's turn limit (error kind
+  :max-turns): it says so and names the two settings that raise the limit.
+  nil when none did."
+  [recipe results]
+  (when (some #(= :max-turns (get-in % [:error :kind])) results)
+    (let [[least most] config/max-turns-range]
+      (str "A turn used all its turns before it finished; its last text is kept as :text. "
+           "Raise the limit with --max-turns N, or :recipes " recipe " {:max-turns N} in cj.edn, "
+           "N from " least " to " most "."))))
+
 (defn budget-warnings
   "A warning when a run with a budget used Codex, which the budget cannot limit."
   [budget providers]

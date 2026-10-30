@@ -41,6 +41,12 @@
      gets --max-budget-usd and fails with error kind :max-budget when it
      reaches it. Codex reports no cost and has no spend cap, so a budget does
      not limit a Codex turn; the result warns.
+
+     A Claude turn gets 80 turns (--max-turns). --max-turns N, or :recipes
+     review-pr {:max-turns N} in a user or project cj.edn, sets another
+     limit from 3 to 200. A turn that reaches it fails with error kind
+     :max-turns, and the result keeps the turn's last text as :text and has
+     a :hint naming both settings. Codex has no turn limit.
   4. Asks for structured output and returns:
 
      {:pr 42 :title \"...\"
@@ -78,7 +84,8 @@
              {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :add-dir :type :string :rest true
               :doc "Absolute existing directory the Claude turn may also read; repeatable"}
-             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}]
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}
+             {:name :max-turns :type :int :doc "Most turns for a Claude turn, from 3 to 200; default 80"}]
    :cj/tier :strong
    :cj/examples ["cj run review-pr 42"
                  "cj run review-pr 42 --provider codex"
@@ -124,7 +131,7 @@
     review))
 
 (def provider-options
-  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
+  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 80}
    :codex {:sandbox "read-only" :approval-policy "never"}})
 
 (def turn-handlers "Turn hooks for the review turn." [:deny-writes])
@@ -194,7 +201,7 @@
   [view]
   (some->> (get view "url") (re-matches #"https://[^/]+/([^/]+/[^/]+)/pull/[0-9]+") second))
 
-(defn -main [{:keys [pr repo provider focus model tier user-settings ambient add-dir budget-usd]}]
+(defn -main [{:keys [pr repo provider focus model tier user-settings ambient add-dir budget-usd max-turns]}]
   (let [cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
         fragment (config/tier tier {:provider provider :model model})
@@ -203,9 +210,11 @@
     (check-add-dirs! add-dir)
     (let [user-settings (config/user-settings? "review-pr" user-settings)
           budget-usd (config/budget-usd "review-pr" tier budget-usd)
+          max-turns (config/max-turns "review-pr" max-turns)
           context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
           {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
           options (merge (:provider-options fragment) (provider-options provider)
+                         (turn/max-turns-options provider max-turns)
                          isolation-options
                          (add-dir-options provider add-dir)
                          (budget-options provider budget-usd))
@@ -224,7 +233,8 @@
                                                   :timeout-ms 900000
                                                   :context context
                                                   :provider-options options})
-                                          turn-handlers)]
+                                          turn-handlers)
+          hint (turn/max-turns-hint "review-pr" [result])]
       (cond-> {:pr pr :title (get view "title") :checks (select-keys checks [:state :counts])
                :diff (dissoc diff :text)
                :status (:status result) :provider provider :tier tier
@@ -242,4 +252,5 @@
         (contains? result :data) (assoc :review (normalize-review (:data result)))
         (not (contains? result :data)) (assoc :text (:text result))
         (:error result) (assoc :error (:error result))
+        hint (assoc :hint hint)
         budget-usd (merge (budget-report provider budget-usd result))))))

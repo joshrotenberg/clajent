@@ -46,8 +46,8 @@
 (defn- provider
   "A clajent.core/run! that records each request and answers per-file prompts
   with summary-of and the merge prompt with merged. outcomes maps a file, or
-  :merge, to how its turn ends instead: :failed, :no-data, :throws or
-  :usage-limit."
+  :merge, to how its turn ends instead: :failed, :no-data, :throws,
+  :usage-limit or :max-turns."
   [requests outcomes]
   (fn [request & _]
     (let [file (file-of (:prompt request))]
@@ -57,6 +57,8 @@
         :no-data {:status :completed :text "Just prose." :cost-usd 0.01M}
         :throws (throw (ex-info "boom" {}))
         :usage-limit usage-limited
+        :max-turns {:status :failed :text "Still reading." :cost-usd 0.3M
+                    :error {:kind :max-turns :message "Reached maximum number of turns (30)"}}
         (if (= :merge file)
           {:status :completed :data merged :cost-usd 0.2M}
           {:status :completed :data (summary-of file) :cost-usd 0.1M})))))
@@ -408,6 +410,36 @@
             (is (not (contains? result :brief)))
             (is (= 0.05M (get-in result [:merge :cost-usd])))
             (is (= 0.45M (:cost-usd result)) "what the interrupted merge spent counts")))))))
+
+(deftest main-sets-the-turn-limit
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [main (var-of '-main)
+            requests (atom [])
+            run (fn [opts outcomes]
+                  (reset! requests [])
+                  (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                                config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.core/run! (provider requests outcomes)]
+                    (in-dir dir #(main (merge {:path "docs" :tier :default :provider :claude :concurrency 1} opts)))))
+            turns #(mapv (comp :max-turns :provider-options) @requests)]
+        (write! dir "docs/a.md" "# A")
+        (write! dir "docs/b.md" "# B")
+        (testing "every turn gets 30, else --max-turns"
+          (is (not (contains? (run {} {}) :hint)))
+          (is (= [30 30 30] (turns)))
+          (run {:max-turns 45} {})
+          (is (= [45 45 45] (turns)))
+          (is (= :invalid-input (:kind (error-data #(run {:max-turns 300} {})))))
+          (is (empty? @requests)))
+        (testing "a file whose turn reaches the limit keeps its text, and the result hints"
+          (let [result (run {} {"a.md" :max-turns})]
+            (is (= {:file "a.md" :status :failed :text "Still reading."}
+                   (select-keys (first (:summaries result)) [:file :status :text])))
+            (is (= :max-turns (get-in result [:summaries 0 :error :kind])))
+            (is (some #{"No summary of a.md: the turn ended failed (max-turns)"} (:warnings result)))
+            (is (str/includes? (:hint result) ":recipes summarize {:max-turns N}"))))))))
 
 (defn- durable
   "A cj in dir that keeps its runs under dir, with clajent.core/run! answering

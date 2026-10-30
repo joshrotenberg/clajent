@@ -176,3 +176,34 @@
                           (is (= {:kind :provider-failed} (:error result)))
                           (is (= ["src/a.clj" "test/a_test.clj"] (get-in result [:plan "files"])))))]
               (is (= "" out)))))))))
+
+(deftest main-sets-the-turn-limit
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [main (var-of '-main)
+            requests (atom [])
+            run (fn [opts outcome]
+                  (reset! requests [])
+                  (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                                config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.gh/issue-view (fn [n _] (assoc issue "number" n))
+                                clajent.core/run! (fn [request & _] (swap! requests conj request) outcome)]
+                    (in-dir dir #(main (merge {:issue 17 :tier :default :provider :claude} opts)))))
+            completed {:status :completed :data plan :cost-usd 0.3M}
+            turns #(get-in (first @requests) [:provider-options :max-turns])]
+        (testing "60 turns, else --max-turns"
+          (run {} completed)
+          (is (= 60 (turns)))
+          (run {:max-turns 100} completed)
+          (is (= 100 (turns)))
+          (is (= :invalid-input (:kind (error-data #(run {:max-turns 2} completed)))))
+          (is (empty? @requests)))
+        (testing "a turn that reaches the limit keeps its last text and the result hints"
+          (let [result (run {} {:status :failed :text "Still reading." :cost-usd 1M
+                                :error {:kind :max-turns :message "Reached maximum number of turns (60)"}})]
+            (is (= :failed (:status result)))
+            (is (= "Still reading." (:text result)))
+            (is (str/includes? (:hint result) ":recipes plan-issue {:max-turns N}"))))
+        (testing "a completed plan has no hint"
+          (is (not (contains? (run {} completed) :hint))))))))

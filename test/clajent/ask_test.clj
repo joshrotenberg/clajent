@@ -3,7 +3,7 @@
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.core]
-            [clajent.tools-test-support :refer [with-directory error-data]]
+            [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -106,6 +106,33 @@
         (testing "a missing --dir fails before any turn"
           (is (= :invalid-input (:kind (error-data #(run {:provider :claude :dir "nope"})))))
           (is (empty? @requests)))))))
+
+(deftest ask-max-turns
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [requests (atom [])
+            run (fn [opts outcome]
+                  (reset! requests [])
+                  (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                                config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.core/run! (fn [request & _] (swap! requests conj request) outcome)]
+                    (in-dir dir #((var-of '-main) (merge {:question ["why"] :tier :default :provider :claude} opts)))))
+            completed {:status :completed :data answer}
+            turns #(get-in (first @requests) [:provider-options :max-turns])]
+        (testing "30 turns, else --max-turns, else :recipes ask :max-turns in the current directory's cj.edn"
+          (run {} completed)
+          (is (= 30 (turns)))
+          (run {:max-turns 50} completed)
+          (is (= 50 (turns)))
+          (write! dir ".cj/cj.edn" "{:recipes {ask {:max-turns 45}}}")
+          (run {} completed)
+          (is (= 45 (turns)))
+          (is (= :invalid-input (:kind (error-data #(run {:max-turns 201} completed))))))
+        (testing "a turn that reaches the limit keeps its last text and the result hints"
+          (let [result (run {} {:status :failed :text "partial" :error {:kind :max-turns :message "Reached maximum number of turns (45)"}})]
+            (is (= "partial" (:text result)))
+            (is (str/includes? (:hint result) ":recipes ask {:max-turns N}"))))))))
 
 (deftest ask-without-data-keeps-text-error-and-hooks-reason
   (load!)
