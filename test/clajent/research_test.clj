@@ -87,8 +87,9 @@
   its source or sub-question after a web search and fetch, the synthesis
   prompt with synthesis, and the --quick prompt with quick-answer after a web
   search and fetch. outcomes maps a turn (see turn-of) to how it ends
-  instead: :failed, :no-data, :rejected, :empty (no findings), :costly (its
-  findings at 0.25), :throws, :usage-limit or :no-web."
+  instead: :failed, :failed-data (failed, with quick-answer as its data),
+  :no-data, :rejected, :empty (no findings), :costly (its findings at 0.25),
+  :throws, :usage-limit or :no-web."
   [requests questions outcomes]
   (fn [request & [execution]]
     (let [turn (turn-of (:prompt request))
@@ -98,6 +99,7 @@
         ((:on-event execution) {:native (claude-tools "WebSearch" "WebFetch")}))
       (case outcome
         :failed {:status :failed :text "partial" :error {:kind :timeout} :cost-usd 0.01M}
+        :failed-data {:status :failed :data quick-answer :error {:kind :timeout} :cost-usd 0.01M}
         :no-data {:status :completed :text "Just prose." :cost-usd 0.01M}
         :rejected {:status :completed :cost-usd 0.1M
                    :data {"findings" [{"claim" "x" "sources" [{"url" "file:///etc/passwd" "title" "t" "quote" "q"}]}]
@@ -606,7 +608,14 @@
                    out))))
         (testing "without an answer the EDN result is returned"
           (let [result (run {:source ["docs.rs"] :markdown true} :outcomes {"docs.rs" :failed})]
-            (is (= :failed (:status result)))))))))
+            (is (= :failed (:status result)))))
+        (testing "a --quick turn that failed with data returns the EDN result, not markdown"
+          (let [result (atom ::unset)
+                out (binding [*err* (java.io.StringWriter.)]
+                      (with-out-str (reset! result (run {:quick true :markdown true} :outcomes {:quick :failed-data}))))]
+            (is (= "" out))
+            (is (= :failed (:status @result)))
+            (is (= "Yes." (get-in @result [:answer "answer"])))))))))
 
 (deftest markdown-escapes-the-turns-text
   (load!)

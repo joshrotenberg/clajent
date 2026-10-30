@@ -98,8 +98,16 @@ Agents: start with `cj skills cj`.")
     1
     0))
 
-(defn- recipe-result! [result]
-  (out! result)
+(defn- result!
+  "out! value, unless its metadata has :cj/printed true (a recipe printed its
+  own output, such as extract --csv)."
+  [value]
+  (when-not (:cj/printed (meta value)) (out! value)))
+
+(defn- recipe-result!
+  "result! result and return its exit status."
+  [result]
+  (result! result)
   (let [status (result-status result)]
     (when (pos? status)
       (report! (if (failed-statuses (:status result))
@@ -262,7 +270,7 @@ Agents: start with `cj skills cj`.")
                   (out! (promote/promote! (cwd) n opts)))
       "copy" (let [[n opts] (promote/parse-copy-args args)]
                (out! (promote/copy! (cwd) n opts)))
-      "eval" (out! (eval-forms (cwd) (str/join " " args)))
+      "eval" (result! (eval-forms (cwd) (str/join " " args)))
       "nrepl" (let [opts (nrepl/parse-args args)]
                 (if (:jvm? opts) (nrepl/exec-jvm! opts) (nrepl/serve! (cwd) opts)))
       "recall" (if (some #{"--help" "-h"} args)

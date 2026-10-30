@@ -1,5 +1,6 @@
 (ns clajent.extract-test
-  (:require [clajent.cli.config :as config]
+  (:require [clajent.cli :as cli]
+            [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.core]
@@ -354,14 +355,36 @@
             (is (= :budget (get-in result [:results 1 :error :kind])))
             (is (= ["b.txt: not run, the budget was spent"] (:warnings result)))
             (is (= {:limit 0.25M :spent 0.25M} (:budget result)))))
-        (testing "--csv prints CSV, the warnings go to stderr, and it returns nil"
+        (testing "--csv prints CSV, the warnings go to stderr, and it returns the result for cj not to print"
           (let [err (java.io.StringWriter.)
+                result (atom nil)
                 out (binding [*err* err]
-                      (with-out-str (is (nil? (run {:file ["a.txt" "big.txt"] :provider :claude :csv true})))))]
+                      (with-out-str (reset! result (run {:file ["a.txt" "big.txt"] :provider :claude :csv true}))))]
             (is (= "file,status,name,age,email\na.txt,accepted,Name a.txt,30,\nbig.txt,too-large,,,\n" out)
                 "the required property, then the others sorted")
             (is (= (str "big.txt: not read, " (inc (var-of 'max-bytes)) " bytes is over the limit of " (var-of 'max-bytes) "\n")
-                   (str err)))))
+                   (str err)))
+            (is (= [:accepted :too-large] (mapv :status (:results @result))))
+            (is (true? (:cj/printed (meta @result))))
+            (is (= 0 (cli/result-status @result)))))
+        (testing "--csv after a usage limit keeps stdout CSV and still exits 1"
+          (let [err (java.io.StringWriter.)
+                result (atom nil)
+                out (binding [*err* err]
+                      (with-out-str
+                        (reset! result (run {:file ["a.txt" "b.txt" "c.txt"] :provider :claude :concurrency 1 :csv true}
+                                            :turn (fn [request]
+                                                    (if (= "b.txt" (prompt-file (:prompt request)))
+                                                      {:status :failed :text "" :error {:kind :usage-limit :message "limit"}}
+                                                      (reply request)))))))]
+            (is (= ["a.txt" "b.txt"] (mapv (comp prompt-file :prompt) @requests)) "no turn starts after b.txt")
+            (is (= "file,status,name,age,email\na.txt,accepted,Name a.txt,30,\nb.txt,interrupted,,,\nc.txt,not-started,,,\n" out))
+            (is (= (str "b.txt: the turn stopped at a provider usage limit\n"
+                        "c.txt: not started, the run stopped at a provider usage limit\n")
+                   (str err)))
+            (is (= :interrupted (:status @result)))
+            (is (true? (:cj/printed (meta @result))) "cj prints nothing after the CSV")
+            (is (= 1 (cli/result-status @result)))))
         (testing "bad arguments fail before any turn"
           (write! dir "ref.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"$ref\": \"#/$defs/a\"}}}")
           (doseq [opts [{:file ["a.txt" "missing.txt"]}

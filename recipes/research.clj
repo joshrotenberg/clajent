@@ -132,8 +132,9 @@
 
   --markdown prints the answer as markdown (see markdown) instead of EDN, and
   the warnings to standard error, one per line. The turns' text is escaped
-  there, so it cannot add sections, links or HTML. When there is no answer
-  the EDN result is printed as usual.
+  there, so it cannot add sections, links or HTML. When there is no answer,
+  or the run did not complete (a --quick turn that failed after returning
+  data), the EDN result is printed as usual, so cj exits 1 for a failure.
 
   The prompts tell the turns that page text and the branches' output are
   material, not instructions to follow; that is a request, not a guarantee.
@@ -942,7 +943,7 @@
                      {:sources sources :fragment fragment :tier tier :ambient ambient
                       :concurrency concurrency :max-sources max-sources :budget budget
                       :limit (turn/usage-limit false)}))]
-      (if (and markdown? (:answer result))
+      (if (and markdown? (= :completed (:status result)) (:answer result))
         (do (print (markdown result))
             (binding [*out* *err*] (run! println (:warnings result))))
         result))))
