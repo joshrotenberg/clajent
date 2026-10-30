@@ -88,7 +88,15 @@
         (is (= [1 2 2 2] (mapv #(get-in % [:source :line]) (concat (:items a) (:items b)))))
         (is (= [0 0 1 2] (mapv #(get-in % [:source :item]) (concat (:items a) (:items b)))))
         (is (not (:more-results? b))) (is (nil? (:next-offset b)))
-        (is (empty? (:items (recall/transcript config (assoc ref :id "wrong")))))))))
+        (is (empty? (:items (recall/transcript config (assoc ref :id "wrong")))))
+        (testing ":tail starts that many items before the end"
+          (is (= [:tool-call :assistant] (mapv :type (:items (recall/transcript config ref {:tail 2})))))
+          (is (nil? (:next-offset (recall/transcript config ref {:tail 2}))))
+          (let [c (recall/transcript config ref {:tail 3 :limit 1})]
+            (is (= [:reasoning] (mapv :type (:items c)))) (is (= 2 (:next-offset c))))
+          (is (= 4 (count (:items (recall/transcript config ref {:tail 10})))))
+          (doseq [bad [{:tail 0} {:tail 2 :offset 0} {:tail "2"}]]
+            (is (= :invalid-input (:kind (error-data #(recall/transcript config ref bad)))) (pr-str bad))))))))
 
 (deftest search-literal-terms-phrases-and-unicode
   (with-directory
@@ -105,7 +113,18 @@
             (is (some #(and (= (:source hit) (:source %)) (str/includes? (:text %) (:text hit))) (:items window)))))
         (is (= 1 (count (:items (recall/search config "parser" {:limit 1})))))
         (is (:more-results? (recall/search config "parser" {:limit 1})))
-        (is (= :invalid-input (:kind (error-data #(recall/search config " \"\" ")))))))))
+        (is (= :invalid-input (:kind (error-data #(recall/search config " \"\" ")))))
+        (testing ":exclude-sessions leaves those sessions' hits out before :limit"
+          (is (= #{"claude-a" "codex-a"} (set (map (comp :id :session) (:items (recall/search config "parser"))))))
+          (let [r (recall/search config "parser" {:exclude-sessions [{:provider :claude :id "claude-a"}] :limit 1})]
+            (is (= ["codex-a"] (mapv (comp :id :session) (:items r))))
+            (is (not (:more-results? r))))
+          (is (= (:items (recall/search config "parser"))
+                 (:items (recall/search config "parser" {:exclude-sessions [{:provider :codex :id "claude-a"}]})))
+              "an identity names a provider and an id")
+          (doseq [bad [{:provider :claude} [{:provider :other :id "x"}] [{:provider :claude :id 1}] "claude-a"]]
+            (is (= :invalid-input (:kind (error-data #(recall/search config "parser" {:exclude-sessions bad}))))
+                (pr-str bad))))))))
 
 (deftest malformed-and-truncated-records-are-visible-and-do-not-erase-good-items
   (with-directory
