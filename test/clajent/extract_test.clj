@@ -63,8 +63,9 @@
           (write! dir "symbol.edn" "{:type :object :properties {:a {:type string}}}")
           (write! dir "set.edn" "{:type :object :properties {:a {:enum #{:x :y}}}}")
           (write! dir "list.edn" "{:type :object :properties {:a {:enum (:x :y)}}}")
+          (write! dir "null-root.json" "{\"type\": null, \"properties\": {\"a\": {\"type\": \"string\"}}}")
           (doseq [path ["missing.json" "array.json" "empty.edn" "broken.json" "blank.edn" "two.edn" "two.json"
-                        "symbol.edn" "set.edn" "list.edn"]]
+                        "symbol.edn" "set.edn" "list.edn" "null-root.json"]]
             (is (= {:kind :invalid-input :argument :schema :file path}
                    (error-data #(read-schema dir path)))
                 path)))
@@ -80,6 +81,9 @@
                                     ["unknown-type.edn" "{:type :object :properties {:a {:type :date}}}" ["properties" "a"]]
                                     ["null-type.json" "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": null}}, \"required\": [\"name\"]}" ["properties" "name"]]
                                     ["nil-type.edn" "{:type :object :properties {:name {:type nil}} :required [:name]}" ["properties" "name"]]
+                                    ["null-item-type.edn" "{:type :object :properties {:a {:type :array :items {:type nil}}}}" ["properties" "a" "items"]]
+                                    ["null-any-of-type.edn" "{:type :object :properties {:a {:anyOf [{:type nil} {:type :string}]}}}" ["properties" "a" "anyOf" 0]]
+                                    ["null-in-types.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": [\"string\", null]}}}" ["properties" "a"]]
                                     ["tuple.edn" "{:type :object :properties {:a {:type :array :items [{:type :string}]}}}" ["properties" "a" "items"]]]]
             (write! dir file text)
             (is (= {:kind :invalid-input :argument :schema :file file :path path}
@@ -95,7 +99,10 @@
             (is (= {"description" "any value"} (get-in (read-schema dir "no-type.json") ["properties" "name"])))
             (is (= {"description" "any value"} (get-in (read-schema dir "no-type.edn") ["properties" "name"])))
             (is (= {"type" "null"} (get-in (read-schema dir "null-name.json") ["properties" "name"])))
-            (is (= {"type" "null"} (get-in (read-schema dir "null-name.edn") ["properties" "name"])))))
+            (is (= {"type" "null"} (get-in (read-schema dir "null-name.edn") ["properties" "name"])))
+            (is (= {"anyOf" [{"description" "any value"} {"type" "null"}]}
+                   (get-in ((var-of 'strict) (read-schema dir "no-type.edn")) ["properties" "name"]))
+                "strict makes an omitted type nullable with anyOf")))
         (testing "a property named like a keyword is a property"
           (write! dir "names.edn" "{:type :object :properties {:not {:type :string} :$ref {:type :string}}}")
           (is (= ["not" "$ref"] (keys (get (read-schema dir "names.edn") "properties")))))))))
@@ -398,9 +405,11 @@
             (is (= 1 (cli/result-status @result)))))
         (testing "bad arguments fail before any turn"
           (write! dir "ref.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"$ref\": \"#/$defs/a\"}}}")
+          (write! dir "null-type.json" "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": null}}, \"required\": [\"name\"]}")
           (doseq [opts [{:file ["a.txt" "missing.txt"]}
                         {:file ["a.txt"] :schema "missing.json"}
                         {:file ["a.txt"] :schema "ref.json"}
+                        {:file ["a.txt"] :schema "null-type.json"}
                         {:file ["a.txt"] :concurrency 0}
                         {:file ["a.txt"] :concurrency 257}]]
             (is (= :invalid-input (:kind (error-data #(run (assoc opts :provider :claude))))) (pr-str opts))
