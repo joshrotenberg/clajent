@@ -237,19 +237,25 @@ cj recall index [--rebuild]")
   (reduce #(update %1 (:kind %2) (fnil + 0) (:count %2 1)) {} diagnostics))
 
 (defn- refreshed
-  "A result's engine, coverage and :index from a clajent.recall-index refresh!."
-  [r]
-  {:engine :index :complete? (:fresh? r) :diagnostic-counts (counts (:diagnostics r))
-   :index (cond-> {:fresh? (:fresh? r) :pending (:pending r)}
-            (pos? (:pending r)) (assoc :hint pending-hint))})
+  "A result's engine, coverage and :index from a clajent.recall-index refresh!.
+  Files the index skipped are counted by kind in :diagnostic-counts, and those
+  that may? accepts (by default all) leave the result incomplete, though the
+  index is fresh."
+  ([r] (refreshed r any?))
+  ([r may?]
+   {:engine :index :complete? (and (:fresh? r) (not-any? may? (:skipped-files r)))
+    :diagnostic-counts (counts (into (:diagnostics r) (:skipped-files r)))
+    :index (cond-> {:fresh? (:fresh? r) :pending (:pending r)}
+             (pos? (:pending r)) (assoc :hint pending-hint))}))
 
 (defn- indexed
   "Call (f index receipt) with ctx's index, refreshed within refresh-options,
-  where receipt is `refreshed`'s; the index is closed after."
-  [ctx f]
-  (let [ix (open-index ctx query-deadline-ms)]
-    (try (f ix (refreshed (index/refresh! ix refresh-options)))
-         (finally (index/close! ix)))))
+  where receipt is `refreshed`'s with may?; the index is closed after."
+  ([ctx f] (indexed ctx any? f))
+  ([ctx may? f]
+   (let [ix (open-index ctx query-deadline-ms)]
+     (try (f ix (refreshed (index/refresh! ix refresh-options) may?))
+          (finally (index/close! ix))))))
 
 (defn- answer
   "(f ctx), or (f ctx) on the scan when ctx's index cannot be opened, with
@@ -342,18 +348,21 @@ cj recall index [--rebuild]")
 
 (defn- index-lookup
   "lookup on the index: the sessions with this native id in scope, children
-  included. Absence is :inconclusive while the index is not up to date."
+  included. Absence is :inconclusive while the index is not up to date, or
+  while it skips a file whose session has this id or was not read far enough
+  to tell."
   [ctx id opts]
-  (indexed ctx (fn [ix receipt]
-                 (let [matches (:items (index/sessions ix (assoc (index-filters ctx opts)
-                                                                 :id id :include-subagents true :limit 2)))
-                       session (first matches)]
-                   {:result receipt :session session
-                    :config (when session (recall/archive {:roots [{:provider (:provider session) :path (:root session)}]}))
-                    :state (cond (> (count matches) 1) :ambiguous
-                                 (= 1 (count matches)) :found
-                                 (:complete? receipt) :not-found
-                                 :else :inconclusive)}))))
+  (indexed ctx #(contains? #{nil id} (:id %))
+           (fn [ix receipt]
+             (let [matches (:items (index/sessions ix (assoc (index-filters ctx opts)
+                                                             :id id :include-subagents true :limit 2)))
+                   session (first matches)]
+               {:result receipt :session session
+                :config (when session (recall/archive {:roots [{:provider (:provider session) :path (:root session)}]}))
+                :state (cond (> (count matches) 1) :ambiguous
+                             (= 1 (count matches)) :found
+                             (:complete? receipt) :not-found
+                             :else :inconclusive)}))))
 
 (defn- lookup
   "Find one session by id across the providers in scope:
@@ -514,7 +523,8 @@ cj recall index [--rebuild]")
   batch. A file that cannot be read is excluded from later batches, so it is
   read once and every batch reads at least one new file. Returns the last
   refresh with :indexed, :items and :removed summed, and :fresh? and
-  :diagnostics covering every batch's failures."
+  :diagnostics covering every batch's failures. Files the index skipped are
+  in the last refresh's :skipped-files."
   [ix rebuild? progress]
   (loop [failed [] totals {:indexed 0 :items 0 :removed 0} first? true]
     (let [opts (assoc refresh-options :exclude (mapv :path failed))
@@ -531,7 +541,9 @@ cj recall index [--rebuild]")
   "cj recall index: bring the index up to date with every archive file now, or
   with rebuild? recreate it first. ctx's :progress, if any, is called with a
   line of text before the first batch and after each one. With no archive
-  roots on disk there is nothing to index, and rebuild? deletes the index file."
+  roots on disk there is nothing to index, and rebuild? deletes the index file.
+  :skipped counts the files left unindexed and :skipped-files lists the first
+  20 the index recorded, with the reason."
   [ctx {:keys [rebuild?]}]
   (when-not (:pod ctx)
     (throw (ex-info "cj recall index needs pod-sqlite" {:kind :pod-unavailable :hint pod-hint})))
@@ -540,14 +552,16 @@ cj recall index [--rebuild]")
         summary {:path file :rebuilt? (boolean rebuild?)}]
     (if (empty? (index-roots ctx))
       (do (when rebuild? (doseq [f [file (str file "-journal")]] (io/delete-file f true)))
-          (merge (empty-receipt ctx) summary {:files 0 :indexed 0 :items 0 :removed 0 :skipped 0 :diagnostics []}))
+          (merge (empty-receipt ctx) summary
+                 {:files 0 :indexed 0 :items 0 :removed 0 :skipped 0 :skipped-files [] :diagnostics []}))
       (let [ix (open-index ctx nil)
             r (try (progress (str "indexing into " file))
                    (index-all! ix rebuild? progress)
                    (finally (index/close! ix)))]
         (cond-> (merge (refreshed r) summary (select-keys r [:files :indexed :items :removed :skipped])
-                       {:diagnostics (into [] (comp (map #(dissoc % :hint)) (take 20)) (:diagnostics r))})
-          (pos? (:skipped r)) (assoc :hint (compressed-hint)))))))
+                       {:skipped-files (vec (take 20 (:skipped-files r)))
+                        :diagnostics (into [] (comp (map #(dissoc % :hint)) (take 20)) (:diagnostics r))})
+          (some #(= :compressed-unsupported (:kind %)) (:diagnostics r)) (assoc :hint (compressed-hint)))))))
 
 ;; Arguments
 

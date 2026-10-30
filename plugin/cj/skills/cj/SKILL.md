@@ -83,8 +83,9 @@ this directory or below it; for the scan, Claude's directory for this cwd and
 Codex sessions recorded in this cwd. `--all` reads every project.
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` override `~/.claude` and `~/.codex`. Every
 result has `:complete?` and `:diagnostic-counts`, and when `:complete?` is
-false (a scan budget ran out, or the index is not up to date) no hits does not
-mean no matches (`:note` says so). Narrow a scan with `--provider` or by
+false (a scan budget ran out, the index is not up to date, or it skipped an
+archive too large to index) no hits does not mean no matches (`:note` says
+so). Narrow a scan with `--provider` or by
 dropping `--all`. Compressed Codex archives
 (`.jsonl.zst`) are read with `zstd` from PATH, or the absolute path in
 `:recall {:zstd "..."}` in the user's `~/.config/cj/cj.edn`; without one they

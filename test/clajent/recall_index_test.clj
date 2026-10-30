@@ -62,8 +62,11 @@
   (with-index
     (fn [root ix]
       (let [built (index/refresh! ix)]
-        (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :diagnostics []} built))
-        (is (= {:fresh? true :pending 0 :indexed 0 :items 0 :removed 0 :files 3 :skipped 0 :diagnostics []}
+        (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :skipped-files []
+                :diagnostics []}
+               built))
+        (is (= {:fresh? true :pending 0 :indexed 0 :items 0 :removed 0 :files 3 :skipped 0 :skipped-files []
+                :diagnostics []}
                (index/refresh! ix))))
       (testing "search returns refs, line and item provenance, and snippets"
         (let [result (index/search ix "count parser")
@@ -114,17 +117,133 @@
         (testing "add"
           (is (= {:indexed 1 :removed 0 :files 4} (select-keys (index/refresh! ix) [:indexed :removed :files])))
           (is (= [added] (hit-paths (index/search ix "quartz")))))
-        (testing "change replaces the file's rows"
+        (testing "an appended line is read on its own"
           (spit added (jsonl [(claude-record "added" "/invented/added" "a basalt note")]) :append true)
-          (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+          (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items])))
           (is (= [added added] (hit-paths (index/search ix "note"))))
           (is (= [added] (hit-paths (index/search ix "quartz"))) "no duplicate quartz row")
           (is (= {:line 2 :item 0} (select-keys (:source (first (:items (index/search ix "basalt")))) [:line :item]))))
+        (testing "a rewrite replaces the file's rows"
+          (spit added (jsonl [(claude-record "added" "/invented/added" "an onyx note")
+                              (claude-record "added" "/invented/added" "a jasper note")
+                              (claude-record "added" "/invented/added" "a garnet note")]))
+          (is (= {:indexed 1 :items 3} (select-keys (index/refresh! ix) [:indexed :items])))
+          (is (= [added added added] (hit-paths (index/search ix "note"))))
+          (is (empty? (:items (index/search ix "quartz")))))
         (testing "delete"
           (io/delete-file added)
           (is (= {:indexed 0 :removed 1 :files 3} (select-keys (index/refresh! ix) [:indexed :removed :files])))
           (is (empty? (:items (index/search ix "note"))))
           (is (= 2 (count (:items (index/sessions ix))))))))))
+
+(deftest a-growing-file-is-read-from-its-last-whole-line
+  ;; A live session is appended to while it is queried; only the new lines are
+  ;; read, and a last line without \n is read again once it is finished.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [record #(assoc (claude-record "grow" "/invented/grow" %1) "timestamp" %2)
+            file (write! root "archive/claude/grow/grow.jsonl"
+                         (str (jsonl [(record "first quartz" "2026-10-03T00:00:00Z")])
+                              (json/write-str (record "unfinished basalt" "2026-10-03T00:01:00Z"))))
+            lines #(mapv (fn [hit] (get-in hit [:source :line])) (:items (index/search ix %)))
+            session #(select-keys (first (:items (index/sessions ix {:cwd "/invented/grow"})))
+                                  [:title :last-event-at :items])]
+        (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+        (is (= [2] (lines "basalt")))
+        (testing "the line without \n is read again with what follows it"
+          (spit file (str "\n" (jsonl [(record "a garnet note" "2026-10-03T00:02:00Z")])) :append true)
+          (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+          (is (= [2] (lines "basalt")) "no duplicate row")
+          (is (= [3] (lines "garnet")))
+          (is (= {:title "first quartz" :last-event-at "2026-10-03T00:02:00Z" :items 3} (session))))
+        (testing "a half-written line is indexed once it is finished"
+          (let [whole (json/write-str (record "a jasper note" "2026-10-03T00:03:00Z"))]
+            (spit file (subs whole 0 20) :append true)
+            (is (= {:indexed 1 :items 0} (select-keys (index/refresh! ix) [:indexed :items])))
+            (spit file (str (subs whole 20) "\n") :append true)
+            (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items])))
+            (is (= [4] (lines "jasper")))
+            (is (= {:title "first quartz" :last-event-at "2026-10-03T00:03:00Z" :items 4} (session)))))
+        (testing "a file whose last read line changed is read in full"
+          (let [text (slurp file)]
+            (spit file (str (str/replace text "jasper" "zircon")
+                            (jsonl [(record "an onyx note" "2026-10-03T00:04:00Z")])))
+            (is (= {:indexed 1 :items 5} (select-keys (index/refresh! ix) [:indexed :items])))
+            (is (empty? (:items (index/search ix "jasper"))))
+            (is (= [4] (lines "zircon")))
+            (is (= [2] (lines "basalt")))))))))
+
+(deftest appended-claude-records-keep-the-root-session
+  ;; A read from the last line goes on knowing the session has root content,
+  ;; so a child marker appended later is skipped as in a full read.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [file (write! root "archive/claude/mixed/mixed.jsonl"
+                         (jsonl [(claude-record "root" "/invented/mixed" "root garnet")]))
+            listed #(mapv (fn [s] (select-keys s [:id :subagent? :parent :items]))
+                          (:items (index/sessions ix {:cwd "/invented/mixed" :include-subagents true})))]
+        (index/refresh! ix)
+        (spit file (jsonl [(assoc (claude-record "root" "/invented/mixed" "child garnet")
+                                  "isSidechain" true "agentId" "child")])
+              :append true)
+        (is (= {:indexed 1 :items 0} (select-keys (index/refresh! ix) [:indexed :items])))
+        (is (= [{:id "root" :subagent? false :parent nil :items 1}] (listed)))
+        (spit file (jsonl [(claude-record "root" "/invented/mixed" "later garnet")]) :append true)
+        (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items])))
+        (is (= [{:id "root" :subagent? false :parent nil :items 2}] (listed)))
+        (is (= [file file] (hit-paths (index/search ix "garnet"))))))))
+
+(deftest a-replaced-file-that-grew-is-read-in-full
+  ;; A file written to a temporary file and renamed over the old one has a new
+  ;; file key, so its earlier lines are read again even when they are the same.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [before (jsonl [(claude-record "swap" "/invented/swap" "a quartz note")])
+            file (write! root "archive/claude/swap/swap.jsonl" before)]
+        (index/refresh! ix)
+        (let [temp (write! root "archive/claude/swap/swap.jsonl.tmp"
+                           (str before (jsonl [(claude-record "swap" "/invented/swap" "a basalt note")])))]
+          (is (.renameTo (io/file temp) (io/file file))))
+        (is (= {:indexed 1 :items 2} (select-keys (index/refresh! ix) [:indexed :items])))
+        (is (= [file file] (hit-paths (index/search ix "note"))))
+        (is (= [file] (hit-paths (index/search ix "quartz"))) "no duplicate row")))))
+
+(deftest a-grown-file-counts-only-its-new-bytes-toward-max-bytes
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [grown (write! root "archive/claude/budget/a.jsonl"
+                          (jsonl [(claude-record "a" "/invented/budget" (str "a long note " (apply str (repeat 2000 "x"))))]))]
+        (index/refresh! ix)
+        (spit grown (jsonl [(claude-record "a" "/invented/budget" "a short note")]) :append true)
+        (write! root "archive/claude/budget/b.jsonl" (jsonl [(claude-record "b" "/invented/budget" "a short note")]))
+        (is (< 600 (.length (io/file grown))))
+        (is (= {:fresh? true :pending 0 :indexed 2 :items 2}
+               (select-keys (index/refresh! ix {:max-bytes 600}) [:fresh? :pending :indexed :items])))))))
+
+(deftest a-row-rewritten-while-its-file-is-read-is-not-counted
+  ;; Another process read the new lines first, so this read writes nothing.
+  (with-index
+    (fn [root ix]
+      (index/refresh! ix)
+      (let [file (write! root "archive/claude/race/race.jsonl"
+                         (jsonl [(claude-record "race" "/invented/race" "a quartz note")]))
+            read-archive @#'index/read-archive
+            raced (atom false)]
+        (index/refresh! ix)
+        (spit file (jsonl [(claude-record "race" "/invented/race" "a basalt note")]) :append true)
+        (with-redefs-fn {#'index/read-archive
+                         (fn [& args]
+                           (let [r (apply read-archive args)]
+                             (when (compare-and-set! raced false true)
+                               (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items]))))
+                             r))}
+          #(is (= {:indexed 0 :items 0} (select-keys (index/refresh! ix) [:indexed :items]))))
+        (is (= [file] (hit-paths (index/search ix "basalt"))) "no duplicate row")
+        (is (= 2 (:items (first (:items (index/sessions ix {:cwd "/invented/race"}))))))))))
 
 (deftest refresh-is-bounded-and-reports-pending
   (with-index
@@ -179,6 +298,39 @@
              (is (= 3 (:indexed (index/refresh! again))))
              (finally (index/close! again)))))))
 
+(deftest a-version-2-index-is-migrated-in-place
+  ;; Its rows are kept, so a large index is not built again. They have nothing
+  ;; to resume from, so a file that grows is read in full once.
+  (with-index
+    (fn [root ix]
+      (let [file (write! root "archive/claude/grow/grow.jsonl"
+                         (jsonl [(claude-record "grow" "/invented/grow" "a quartz note")]))
+            query (requiring-resolve 'pod.joshrotenberg.sqlite/query)
+            version #(:user_version (first (query (:connection %) "pragma user_version" [])))
+            columns #(mapv :name (query (:connection %) "pragma table_info(sessions)" []))
+            _ (index/refresh! ix)
+            before (index/sessions ix {:include-subagents true})]
+        ((requiring-resolve 'pod.joshrotenberg.sqlite/execute-batch!) (:connection ix)
+         "alter table sessions drop column resume_at; alter table sessions drop column resume;
+          alter table sessions drop column skipped; pragma user_version = 2;")
+        (is (not-any? #{"resume_at" "resume" "skipped"} (columns ix)))
+        (let [again (index/open (select-keys ix [:path :pod :roots]))]
+          (try (is (= 3 (version again)))
+               (is (= ["resume_at" "resume" "skipped"] (take-last 3 (columns again))))
+               (is (= before (index/sessions again {:include-subagents true})))
+               (is (= {:fresh? true :indexed 0} (select-keys (index/refresh! again) [:fresh? :indexed])))
+               (is (= [file] (hit-paths (index/search again "quartz"))))
+               (testing "a second migration, as by a process that opened it too, finds it done"
+                 (#'index/migrate! again)
+                 (is (= 3 (version again))))
+               (testing "a file that grows is read in full once, then from its last line"
+                 (spit file (jsonl [(claude-record "grow" "/invented/grow" "a basalt note")]) :append true)
+                 (is (= {:indexed 1 :items 2} (select-keys (index/refresh! again) [:indexed :items])))
+                 (spit file (jsonl [(claude-record "grow" "/invented/grow" "a garnet note")]) :append true)
+                 (is (= {:indexed 1 :items 1} (select-keys (index/refresh! again) [:indexed :items])))
+                 (is (= [file file file] (hit-paths (index/search again "note")))))
+               (finally (index/close! again))))))))
+
 (deftest refresh-leaves-excluded-files-alone
   (with-index
     (fn [root ix]
@@ -210,7 +362,8 @@
   (with-index
     (fn [root ix]
       (index/refresh! ix)
-      (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :diagnostics []}
+      (is (= {:fresh? true :pending 0 :indexed 3 :items 5 :removed 0 :files 3 :skipped 0 :skipped-files []
+              :diagnostics []}
              (index/rebuild! ix)))
       (is (= 0 (:indexed (index/refresh! ix))))
       (is (= 4 (count (:items (index/search ix "parser")))))
