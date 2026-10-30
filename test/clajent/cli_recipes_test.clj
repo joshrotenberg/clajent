@@ -127,7 +127,7 @@
         found-skills (skills/winners (skills/all-entries :skills root))
         found-recipes (skills/winners (skills/all-entries :recipes root))]
     (is (= ["cj" "examples" "run"] (mapv :name found-skills)))
-    (is (= ["address-review" "ask" "extract" "plan-issue" "plan-issues" "prepare-issue" "research" "review-pr" "triage" "work-issue" "work-issues"] (mapv :name found-recipes)))
+    (is (= ["address-review" "ask" "extract" "plan-issue" "plan-issues" "prepare-issue" "research" "review-pr" "summarize" "triage" "work-issue" "work-issues"] (mapv :name found-recipes)))
     (is (every? :description (concat found-skills found-recipes)))))
 
 (deftest rest-only-on-the-last-positional
@@ -156,11 +156,12 @@
   (let [found (skills/winners (skills/all-entries :recipes [[:built-in (skills/source-root)]]))
         schemas (for [entry found
                       :let [ns-sym (second (skills/ns-form (io/file (:path entry))))
-                            _ (recipes/load-recipe! (:path entry))
-                            schema (some-> (ns-resolve ns-sym 'schema) deref)]
-                      :when schema]
-                  [(:name entry) schema])]
-    (is (some #(= "review-pr" (first %)) schemas))
+                            _ (recipes/load-recipe! (:path entry))]
+                      [sym v] (ns-interns ns-sym)
+                      :when (and (str/ends-with? (name sym) "schema") (map? @v))]
+                  [(str (:name entry) "/" sym) @v])]
+    (is (some #(= "review-pr/schema" (first %)) schemas))
+    (is (some #(= "summarize/brief-schema" (first %)) schemas) "every *schema var holding a map is checked")
     (doseq [[recipe-name schema] schemas]
       (is (= [] (vec (strict-schema-problems schema []))) recipe-name))
     (testing "the checker reports what Codex rejects"
