@@ -841,6 +841,36 @@
             (is (= {:finished [] :interrupted [:plan] :not-started []}
                    (select-keys (:stopped result) [:finished :interrupted :not-started])))))))))
 
+(deftest web-turns-get-the-turn-limit
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [[run* requests] (runner dir)
+            run (fn [& args] (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))] (apply run* args)))
+            limits #(into {} (map (juxt (comp turn-of :prompt) (comp :max-turns :provider-options))) @requests)
+            at-limit (fn [_] {:status :failed :text "Still searching." :cost-usd 0.3M
+                              :error {:kind :max-turns :message "Reached maximum number of turns (40)"}})]
+        (testing "branch turns get 40, else --max-turns; the planning and synthesis turns keep 3"
+          (is (not (contains? (run {}) :hint)))
+          (is (= {:plan 3 "What is A?" 40 "What is B?" 40 :synthesis 3} (limits)))
+          (run {:max-turns 70})
+          (is (= {:plan 3 "What is A?" 70 "What is B?" 70 :synthesis 3} (limits)))
+          (run {:quick true :max-turns 70})
+          (is (= {:quick 70} (limits)))
+          (is (= :invalid-input (:kind (error-data #(run {:max-turns 2})))))
+          (is (empty? @requests)))
+        (testing "a branch that reaches the limit keeps its text, and the result hints"
+          (let [result (run {} :outcomes {"What is A?" at-limit})]
+            (is (= "Still searching." (get-in result [:branches 0 :text])))
+            (is (= :max-turns (get-in result [:branches 0 :error :kind])))
+            (is (str/includes? (:hint result) ":recipes research {:max-turns N}"))))
+        (testing "so does the --quick turn"
+          (let [result (run {:quick true} :outcomes {:quick at-limit})]
+            (is (= "Still searching." (:text result)))
+            (is (str/includes? (:hint result) "--max-turns N"))))
+        (testing "no hint for the planning turn, whose limit --max-turns does not set"
+          (is (not (contains? (run {} :outcomes {:plan at-limit}) :hint))))))))
+
 (deftest research-defaults-and-checks-max-sources
   (load!)
   (with-directory

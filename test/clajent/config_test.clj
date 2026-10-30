@@ -2,6 +2,7 @@
   (:require [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
+            [clajent.cli.turn :as turn]
             [clajent.core]
             [clajent.gh]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
@@ -398,7 +399,7 @@
                   request @seen]
               (is (= :claude (:provider request)))
               (is (= "big" (:model request)))
-              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 40}
+              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 80}
                      (dissoc (:provider-options request) :settings :include-hook-events))
                   "tier tuning plus the recipe's own read-only options")
               (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)))
@@ -511,6 +512,45 @@
       (testing "the command line wins over the user's cj.edn"
         (with-redefs [config/user-file (constantly (io/file dir "user/cj.edn"))]
           (is (= 10M (config/budget-usd "review-pr" :default 10.0))))))))
+
+(deftest recipe-max-turns
+  (testing "explicit, else :recipes NAME :max-turns, else nil for the recipe's own"
+    (let [cfg {:recipes {'review-pr {:max-turns 120}}}]
+      (is (= 50 (config/max-turns cfg "review-pr" 50)))
+      (is (= 120 (config/max-turns cfg "review-pr" nil)))
+      (is (nil? (config/max-turns cfg "ask" nil)))))
+  (testing "from 3, what a turn with no tools needs, to 200"
+    (is (= 3 (config/max-turns {} "ask" 3)))
+    (is (= 200 (config/max-turns {:recipes {'ask {:max-turns 200}}} "ask" nil)))
+    (doseq [[cfg explicit kind] [[{} 2 :invalid-input]
+                                 [{} 201 :invalid-input]
+                                 [{} 0 :invalid-input]
+                                 [{:recipes {'ask {:max-turns 2}}} nil :invalid-config]
+                                 [{:recipes {'ask {:max-turns 500}}} nil :invalid-config]
+                                 [{:recipes {'ask {:max-turns "40"}}} nil :invalid-config]
+                                 [{:recipes {'ask {:max-turns 40.0}}} nil :invalid-config]]]
+      (is (= kind (:kind (error-data #(config/max-turns cfg "ask" explicit)))) (pr-str cfg explicit)))
+    (is (= {:kind :invalid-input :argument :max-turns} (error-data #(config/max-turns {} "ask" 2))))
+    (is (= {:kind :invalid-config :recipe "ask"}
+           (error-data #(config/max-turns {:recipes {'ask {:max-turns 2}}} "ask" nil)))))
+  (testing "a project's cj.edn may set it, over the user's"
+    (with-directory
+      (fn [dir]
+        (write! dir "user/cj.edn" "{:recipes {review-pr {:max-turns 100}}}")
+        (write! dir "project/.cj/cj.edn" "{:recipes {review-pr {:max-turns 120}}}")
+        (is (= 120 (config/max-turns (config/merged (config/read-layers (layers dir))) "review-pr" nil)))))))
+
+(deftest max-turns-options-and-hint
+  (is (= {:max-turns 120} (turn/max-turns-options :claude 120)))
+  (is (= {} (turn/max-turns-options :codex 120)) "Codex has no turn limit")
+  (is (= {} (turn/max-turns-options :claude nil)) "nil keeps the recipe's own")
+  (let [hint (turn/max-turns-hint "review-pr" [{:status :failed :error {:kind :max-turns}}])]
+    (is (str/includes? hint "--max-turns N"))
+    (is (str/includes? hint ":recipes review-pr {:max-turns N}"))
+    (is (str/includes? hint ":text"))
+    (is (str/includes? hint "from 3 to 200")))
+  (is (some? (turn/max-turns-hint "triage" [{:status :completed} nil {:error {:kind :max-turns}}])))
+  (is (nil? (turn/max-turns-hint "ask" [{:status :failed :error {:kind :timeout}} {:status :completed}]))))
 
 (deftest seeded-values-must-be-ones-clajent-accepts
   (with-directory

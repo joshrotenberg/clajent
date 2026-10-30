@@ -70,6 +70,67 @@
             (is (not (contains? result :repo)))
             (is (= sha (:head result)))))))))
 
+(deftest review-pr-max-turns
+  (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            main (ns-resolve 'cj.recipes.review-pr '-main)
+            requests (atom [])
+            views (atom 0)
+            outcome (atom {:status :completed :data {"verdict" "approve" "summary" "ok" "findings" []} :cost-usd 0.3M})
+            run (fn [opts]
+                  (reset! requests [])
+                  (reset! views 0)
+                  (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))
+                                config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.gh/pr-view (fn [n _] (swap! views inc) {"number" n "title" "Fix it" "body" "Body."})
+                                clajent.gh/run (fn [_ _] {:out "diff --git a/a.txt b/a.txt\n"})
+                                clajent.gh/pr-checks (fn [_ _] {:state :pass :counts {}})
+                                clajent.core/run! (fn [request & _] (swap! requests conj request) @outcome)]
+                    (in-dir repo #(main (merge {:pr 42 :tier :strong :provider :claude} opts)))))
+            turns #(get-in (first @requests) [:provider-options :max-turns])
+            project-config (io/file repo ".cj" "cj.edn")]
+        (testing "a Claude turn gets 80 turns"
+          (run {})
+          (is (= 80 (turns))))
+        (testing "--max-turns sets another limit"
+          (run {:max-turns 120})
+          (is (= 120 (turns))))
+        (testing ":recipes review-pr :max-turns in the project's cj.edn sets it, and --max-turns wins"
+          (io/make-parents project-config)
+          (spit project-config "{:recipes {review-pr {:max-turns 150}}}")
+          (try
+            (run {})
+            (is (= 150 (turns)))
+            (run {:max-turns 90})
+            (is (= 90 (turns)))
+            (spit project-config "{:recipes {review-pr {:max-turns 1000}}}")
+            (is (= {:kind :invalid-config :recipe "review-pr"} (error-data #(run {}))))
+            (finally (io/delete-file project-config))))
+        (testing "a limit outside 3 to 200 fails before the PR is read"
+          (is (= {:kind :invalid-input :argument :max-turns} (error-data #(run {:max-turns 2}))))
+          (is (= :invalid-input (:kind (error-data #(run {:max-turns 201})))))
+          (is (zero? @views))
+          (is (empty? @requests)))
+        (testing "Codex has no turn limit"
+          (run {:provider :codex :max-turns 120})
+          (is (not (contains? (:provider-options (first @requests)) :max-turns))))
+        (testing "a turn that reaches the limit keeps its last text, and the result has a hint naming both settings"
+          (reset! outcome {:status :failed :text "Reading turn.clj next." :cost-usd 2.42M
+                           :error {:kind :max-turns :message "Reached maximum number of turns (80)"}})
+          (let [result (run {})]
+            (is (= :failed (:status result)))
+            (is (= :max-turns (get-in result [:error :kind])))
+            (is (= "Reading turn.clj next." (:text result)))
+            (is (= 2.42M (:cost-usd result)))
+            (is (not (contains? result :review)))
+            (is (str/includes? (:hint result) "--max-turns N"))
+            (is (str/includes? (:hint result) ":recipes review-pr {:max-turns N}"))))
+        (testing "another failure has no hint"
+          (reset! outcome {:status :failed :text "partial" :error {:kind :timeout}})
+          (is (not (contains? (run {}) :hint))))))))
+
 (deftest review-pr-diff-preparation
   (load-file (str (skills/source-root) "/recipes/review-pr.clj"))
   (let [check-diff! (ns-resolve 'cj.recipes.review-pr 'check-diff!)

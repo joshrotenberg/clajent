@@ -224,7 +224,21 @@
             (is (= "no" (get-in result [:batches 0 :text])))
             (is (= [] (:commands result)))
             (is (str/starts-with? (first (:warnings result)) "No proposals for #1, #2,"))
-            (is (str/ends-with? (first (:warnings result)) "#20: the turn ended failed (timeout)"))))
+            (is (str/ends-with? (first (:warnings result)) "#20: the turn ended failed (timeout)"))
+            (is (not (contains? result :hint)))))
+        (testing "--max-turns sets each turn's limit; a batch whose turn reaches it keeps its text and the result hints"
+          (let [result (run {:provider :claude :max-turns 90}
+                            :turn (fn [request]
+                                    (if (= 1 (first (prompt-numbers (:prompt request))))
+                                      {:status :failed :text "Still reading." :cost-usd 0.5M
+                                       :error {:kind :max-turns :message "Reached maximum number of turns (90)"}}
+                                      {:status :completed :data (reply request) :cost-usd 0.1M})))]
+            (is (= [90 90] (mapv #(get-in % [:provider-options :max-turns]) @requests)))
+            (is (= :max-turns (get-in result [:batches 0 :error :kind])))
+            (is (= "Still reading." (get-in result [:batches 0 :text])))
+            (is (str/includes? (:hint result) ":recipes triage {:max-turns N}"))
+            (is (= :invalid-input (:kind (error-data #(run {:provider :claude :max-turns 0})))))
+            (is (empty? @requests) "a bad limit fails before any turn")))
         (testing "a turn that throws fails its batch, and the others still run and are reported"
           (let [result (run {:provider :claude :budget-usd 5}
                             :turn (fn [request]

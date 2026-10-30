@@ -26,6 +26,12 @@
      --budget-usd N, or :budget-usd under :recipes plan-issue or on the tier in
      the user's ~/.config/cj/cj.edn, caps a Claude turn with --max-budget-usd.
      Codex reports no cost and has no spend cap; the result warns.
+
+     A Claude turn gets 60 turns. --max-turns N, or :recipes plan-issue
+     {:max-turns N} in a user or project cj.edn, sets another limit from 3 to
+     200; Codex has no turn limit. A turn that reaches it fails with error
+     kind :max-turns, keeps its last text as :text, and the result has a
+     :hint naming both settings.
   3. Asks for structured output (see schema) and returns:
 
      {:issue 17 :title \"...\"
@@ -62,7 +68,8 @@
              {:name :markdown :type :boolean :doc "Print the plan as a pull request body instead of EDN"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
              {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
-             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}]
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}
+             {:name :max-turns :type :int :doc "Most turns for a Claude turn, from 3 to 200; default 60"}]
    :cj/tier :default
    :cj/examples ["cj run plan-issue 17"
                  "cj run plan-issue 17 --markdown"
@@ -175,13 +182,15 @@
   "Run one read-only turn in cwd with prompt and output-schema: the planning
   turn's tools, sandbox, deny-writes hook and settings. fragment is the resolved
   tier; budget is nil or (clajent.cli.turn/budget limit) and gets the turn's
-  cost; ambient is --ambient (see clajent.cli.config/turn-context). Returns
+  cost; ambient is --ambient (see clajent.cli.config/turn-context); max-turns
+  is nil or clajent.cli.config/max-turns. Returns
   {:provider :result :turn-hooks :options :instructions}."
-  [cwd prompt output-schema {:keys [fragment user-settings ambient budget]}]
+  [cwd prompt output-schema {:keys [fragment user-settings ambient budget max-turns]}]
   (let [provider (:provider fragment)
         context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
         {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
         options (merge (:provider-options fragment) (provider-options provider)
+                       (turn/max-turns-options provider max-turns)
                        isolation-options
                        (turn/budget-options provider budget))
         [result turn-hooks] (hooks/run! (merge fragment
@@ -237,15 +246,18 @@
           (:error result) (assoc :error (:error result)))
         (turn/with-budget budget [provider]))))
 
-(defn -main [{:keys [issue repo provider model tier user-settings ambient budget-usd] markdown? :markdown}]
+(defn -main [{:keys [issue repo provider model tier user-settings ambient budget-usd max-turns] markdown? :markdown}]
   (let [cwd (System/getProperty "user.dir")
-        fragment (config/tier tier {:provider provider :model model})]
+        fragment (config/tier tier {:provider provider :model model})
+        max-turns (config/max-turns "plan-issue" max-turns)]
     (turn/check-provider! (:provider fragment))
     (let [result (plan! cwd (work-issue/issue-view issue cwd repo)
                         {:issue issue :fragment fragment :tier tier
                          :user-settings (config/user-settings? "plan-issue" user-settings)
                          :ambient ambient
-                         :budget (turn/budget (config/budget-usd "plan-issue" tier budget-usd))})]
+                         :budget (turn/budget (config/budget-usd "plan-issue" tier budget-usd))
+                         :max-turns max-turns})
+          hint (turn/max-turns-hint "plan-issue" [result])]
       (if (and markdown? (= :completed (:status result)) (map? (:plan result)))
         (print (markdown issue (:plan result)))
-        result))))
+        (cond-> result hint (assoc :hint hint))))))
