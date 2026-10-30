@@ -227,7 +227,7 @@
                 (recall/command (assoc ctx :progress #(swap! lines conj %)) ["index"]))]
         (is (= {:engine :index :path file :rebuilt? false :complete? true :diagnostic-counts {}
                 :index {:fresh? true :pending 0} :files 5 :indexed 5 :items 7 :removed 0 :skipped 0
-                :diagnostics []}
+                :skipped-files [] :diagnostics []}
                r))
         (is (= [(str "indexing into " file) "indexed 2 files (2 items), 3 pending"
                 "indexed 4 files (6 items), 1 pending" "indexed 5 files (7 items), 0 pending"]
@@ -343,6 +343,46 @@
           (is (= recall/unindexed-note (:note r)))
           (is (= (recall/compressed-hint) (:hint r))))))))
 
+(deftest a-file-over-the-expanded-limit-is-read-once-and-reported
+  ;; It is recorded as skipped, so queries neither decompress it again nor
+  ;; count it as pending and ask for cj recall index.
+  (with-ctx
+    (fn [root ctx]
+      (let [big (write! root "codex/archived_sessions/rollout-big.jsonl.zst"
+                        (json/write-str {:text (jsonl [{"type" "session_meta" "timestamp" "2026-10-07T00:00:00Z"
+                                                        "payload" {"id" "codex-big" "cwd" "/invented/project"}}])
+                                         :repeat 10}))
+            log (str root "/decoded.log")
+            zstd (write! root "bin/logging-zstd" (str "#!/bin/sh\necho \"$6\" >> " (python/sh-quote log) "\nexec "
+                                                      (python/sh-quote (decoder! root)) " \"$@\"\n"))
+            _ (.setExecutable (io/file zstd) true)
+            ctx (assoc ctx :zstd zstd)]
+        (with-redefs [recall/refresh-options (assoc recall/refresh-options :max-expanded-file-bytes 200)]
+          (doseq [args [["search" "nothing-matches-this"] ["list"] ["show" "codex-big"]]]
+            (let [r (apply run ctx args)]
+              (is (= {:index {:fresh? true :pending 0} :complete? false
+                      :diagnostic-counts {:expanded-file-byte-budget 1}}
+                     (select-keys r [:index :complete? :diagnostic-counts]))
+                  (pr-str args))))
+          (is (= recall/unindexed-note (:note (run ctx "search" "nothing-matches-this"))))
+          (is (= ["codex-here" "invented-claude-root"] (ids (run ctx "list"))))
+          (testing "a lookup is inconclusive only for the skipped session's id"
+            (is (= :inconclusive (:state (run ctx "show" "codex-big"))))
+            (is (= {:state :not-found :complete? true} (select-keys (run ctx "show" "no-such-id") [:state :complete?])))
+            (is (= {:state :found :complete? true} (select-keys (run ctx "show" "codex-here") [:state :complete?]))))
+          (let [r (run ctx "index")]
+            (is (= {:index {:fresh? true :pending 0} :complete? false :indexed 0 :skipped 1 :diagnostics []}
+                   (select-keys r [:index :complete? :indexed :skipped :diagnostics])))
+            (is (= [{:kind :expanded-file-byte-budget :path big :limit 200 :id "codex-big"}]
+                   (mapv #(dissoc % :message) (:skipped-files r))))
+            (is (nil? (:hint r)) "zstd was found"))
+          (is (= [big] (str/split-lines (slurp log))) "decompressed once")
+          (testing "or for any id while a skipped file's id was not read"
+            (write! root "codex/archived_sessions/rollout-long.jsonl.zst"
+                    (json/write-str {:text (str (apply str (repeat 300 "x")) "\n")}))
+            (is (= {:state :inconclusive :complete? false}
+                   (select-keys (run ctx "show" "no-such-id") [:state :complete?])))))))))
+
 (defn- long-session!
   "A Claude session in the project of 3000 lines of about 1 KiB, then line
   3001 with zircon."
@@ -389,7 +429,10 @@
           (is (= ["codex-here" "invented-claude-root"] (ids r)))
           (is (false? (:complete? r)))
           (is (= {:compressed-unsupported 1} (:diagnostic-counts r)))
-          (is (= (recall/compressed-hint) (:hint r)))))
+          (is (= (recall/compressed-hint) (:hint r))))
+        (let [r (run ctx "index")]
+          (is (= {:skipped 1 :skipped-files []} (select-keys r [:skipped :skipped-files])))
+          (is (= (recall/compressed-hint) (:hint r)) "cj recall index says so too")))
       (testing "with zstd it is indexed"
         (let [r (run (assoc ctx :zstd (decoder! root)) "list")]
           (is (= ["codex-packed" "codex-here" "invented-claude-root"] (ids r)))
