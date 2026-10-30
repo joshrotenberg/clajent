@@ -186,7 +186,10 @@ from message text. Each is a failure: the result has `:status :failed`.
     last root assistant message has `api_error` `usage_limit_reached` (Claude
     Code sends a `<synthetic>` assistant message with it), or after a root
     `rate_limit_event` whose `rate_limit_info.status` is `rejected` (a later
-    event replaces an earlier one). `:resets-at` and `:limit-type` come from
+    event replaces an earlier one) and that does not say overage covers it:
+    with `isUsingOverage` true or `overageStatus` `allowed` or
+    `allowed_warning`, the turn goes on, and a later failure keeps its own
+    kind. `:resets-at` and `:limit-type` come from
     the `rate_limit_info` in the assistant message's `api_error_params`, else
     from a rejected `rate_limit_event`: `resetsAt` and `rateLimitType` (such
     as `"five_hour"` or `"seven_day"`, copied as is). `:native :rate-limit`
@@ -206,7 +209,10 @@ from message text. Each is a failure: the result has `:status :failed`.
     `error.code` `usage_limit_reached` (with `error.resets_at`). Codex gives
     the reset time only in the message text, which is not parsed, so a Codex
     `:usage-limit` usually has no `:resets-at`. Without the rollout's record
-    the message stays `:provider`.
+    the message stays `:provider`. A usage limit from any of these, the
+    `turn.failed` event, the last `error` event or the rollout's record,
+    outranks the kind the others give, such as `:capacity` for a 429 or 503
+    document.
 
   `:resets-at` is an ISO-8601 instant string such as
   `"2026-10-29T20:00:00Z"`, present only when the provider gave the reset

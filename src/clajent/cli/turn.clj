@@ -201,14 +201,18 @@
 (defn run-again?
   "After a turn of the run ended with result: true when it stopped at a
   provider usage limit that pause! waited out, so it can run again. One that
-  stopped at a usage limit with budget spent (exhausted?) marks the run
-  stopped without waiting. False for any other result."
+  stopped at a usage limit with budget spent (exhausted?), before the wait or
+  after it, since other turns of the run can spend it meanwhile, marks the run
+  stopped and stays stopped. False for any other result."
   [limit budget result]
   (boolean
    (when (usage-limited? result)
-     (if (exhausted? budget)
-       (do (stop! limit (:error result)) false)
-       (pause! limit (:error result))))))
+     (let [error (:error result)]
+       (cond
+         (exhausted? budget) (do (stop! limit error) false)
+         (not (pause! limit error)) false
+         (exhausted? budget) (do (stop! limit error) false)
+         :else true)))))
 
 (defn not-started
   "A batch item's result fields when stop-error kept its turn from starting."
@@ -221,9 +225,9 @@
   "The :stopped part of a batch run's result when a usage limit stopped it,
   else nil: the items (by item-key) that :finished, were :interrupted, or
   were :not-started, the latest :resets-at they report, and :continue, the
-  command to continue, cj resume ID, in the durable cj run id; without one, a
-  :hint."
-  [results item-key id]
+  command to continue, cj resume ID, in the durable cj run id; without one,
+  :hint, the recipe's hint, which says how to continue it instead."
+  [results item-key id hint]
   (let [of (fn [pred] (vec (keep #(when (pred (:status %)) (item-key %)) results)))
         stopped #{:interrupted :not-started}
         resets (keep #(when (stopped (:status %)) (get-in % [:error :resets-at])) results)]
@@ -234,8 +238,7 @@
                :not-started (of #{:not-started})}
         (seq resets) (assoc :resets-at (last (sort-by #(java.time.Instant/parse %) resets)))
         id (assoc :continue (str "cj resume " id))
-        (not id) (assoc :hint (str "Run it again to continue; with --durable a stopped run keeps what"
-                                   " finished and continues with cj resume ID"))))))
+        (not id) (assoc :hint hint)))))
 
 (defn finish!
   "result, with :status :interrupted when a usage limit stopped the batch run
@@ -338,6 +341,12 @@
   [(str/trim (git/git cwd "rev-parse" "HEAD"))
    (git/git cwd "status" "--porcelain" "--untracked-files=all")])
 
+(defn- moved-from?
+  "Whether state, a tree-state of cwd, is not a clean checkout of base."
+  [cwd base [head status]]
+  (or (not (str/blank? status))
+      (and (some? base) (not= head (git/resolve-commit cwd base)))))
+
 (defn- turn!
   "Run one provider turn in cwd with a resolved tier fragment. request holds
   :prompt and optionally :output-schema and :session."
@@ -394,7 +403,9 @@
   tier, in the checkout as it was left. A turn that reported no session runs
   request again. resume is nil or an earlier :interrupted result of request
   in cwd: the turn continues its :session on its :tier (the fallback's when
-  that ran it), and does not fall back."
+  that ran it), and does not fall back; if it stops at a usage limit again,
+  the warning counts what the earlier turn left as well, any difference
+  from a clean checkout of base."
   [cwd request {:keys [base fragment tier fallback no-gate user-settings ambient budget limit resume]}]
   (let [opts {:no-gate no-gate :user-settings user-settings :ambient ambient :budget budget}
         attempt! (fn [tier fragment session]
@@ -418,7 +429,11 @@
         {:keys [provider result turn-hooks options instructions] final-tier :tier} (peek attempts)
         result (cond-> result stopped? (assoc :status :failed :error (budget-error budget)))
         status (if (usage-limited? result) :interrupted (:status result))
-        changed? (and (= :interrupted status) (not= before (tree-state cwd)))
+        changed? (and (= :interrupted status)
+                      (or (not= before (tree-state cwd))
+                          ;; A resumed turn starts in the checkout the earlier
+                          ;; turn left, so what that turn left there counts too.
+                          (and resume (moved-from? cwd base before))))
         costs (keep (comp :cost-usd :result) attempts)]
     ;; New files then show in :diff-stat, an interrupted turn's partial ones too.
     (when (#{:completed :interrupted} status)

@@ -59,6 +59,7 @@
       :stopped {:kind :usage-limit         ; only when a usage limit stopped the run
                 :resets-at \"2026-10-29T20:00:00Z\"  ; when the provider gave one
                 :finished [17] :interrupted [18] :not-started [19]
+                ;; outside a durable cj run, :hint, how to continue, instead
                 :continue \"cj resume work-issues-20261029-153012-3fa2c1\"}}
 
   :overlap lists the merges to watch. Review each worktree and run the checks
@@ -304,7 +305,8 @@
 
 (defn read-plan
   "The plan-issues result in file (relative to cwd): {:file absolute :data}.
-  Throws :invalid-input when it is missing or has no :waves."
+  Throws :invalid-input when it is missing, is from a run a usage limit
+  stopped, or has no :waves."
   [cwd file]
   (let [f (let [f (io/file file)] (if (.isAbsolute f) f (io/file cwd file)))]
     (when-not (.isFile f)
@@ -314,6 +316,11 @@
                  (catch Exception e
                    (throw (ex-info (str "Plan file is not valid EDN: " file ": " (ex-message e))
                                    {:kind :invalid-input :argument :plan :file file} e))))]
+      ;; Such a result has no :waves: the issues it did not plan have unknown conflicts.
+      (when (and (map? data) (= :interrupted (:status data)))
+        (throw (ex-info (str "Plan file is the result of a plan-issues run a usage limit stopped, with issues not"
+                             " planned; continue that run or plan them again: " file)
+                        {:kind :invalid-input :argument :plan :file file})))
       (when-not (and (map? data) (vector? (:waves data)) (every? sequential? (:waves data)))
         (throw (ex-info "Plan file is not a plan-issues result with :waves" {:kind :invalid-input :argument :plan :file file})))
       {:file (.getCanonicalPath f) :data data})))
@@ -487,7 +494,14 @@
                         (catch clojure.lang.ExceptionInfo e
                           (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))
               results (mapv #(if-let [body (get pr-bodies (:issue %))] (assoc % :pr-body body) %) results)
-              stopped (turn/stop-report results :issue (runs/id))]
+              ;; Outside a durable cj run the worktrees and branches stay, so
+              ;; running the same issues again refuses them as existing.
+              stopped (turn/stop-report results :issue (runs/id)
+                                        (str "Not a durable cj run, so cj resume cannot continue it, and work-issues"
+                                             " refuses these issues' existing branches. Continue each interrupted or"
+                                             " not-started issue with cj run work-issue NUMBER --branch BRANCH"
+                                             " --existing, after committing or discarding an interrupted one's"
+                                             " partial edits, or run :cleanup and start again."))]
           (turn/finish!
            "work-issues"
            (turn/with-budget

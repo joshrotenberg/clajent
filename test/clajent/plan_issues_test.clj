@@ -257,7 +257,14 @@
             (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :finished [1] :interrupted [2] :not-started [3]}
                    (dissoc (:stopped result) :hint)))
             (is (str/includes? (get-in result [:stopped :hint]) "--durable"))
-            (is (= {:limit 5M :spent 0.15M} (:budget result)) "the budget spent so far")))
+            (is (= {:limit 5M :spent 0.15M} (:budget result)) "the budget spent so far")
+            (is (not (contains? result :waves)) "the issues not planned have unknown conflicts")
+            (testing "and --from refuses the saved result"
+              (spit (io/file dir "stopped.edn") (pr-str result))
+              (let [e (try (in-dir dir #((var-of '-main) {:from "stopped.edn"})) nil
+                           (catch clojure.lang.ExceptionInfo e e))]
+                (is (= {:kind :invalid-input :argument :from :file "stopped.edn"} (ex-data e)))
+                (is (str/includes? (ex-message e) "a run a usage limit stopped"))))))
         (testing "a semantic turn the limit stops is the item :semantic"
           (reset! limited #{:semantic})
           (let [result (run {:issue [1 2]})]
@@ -277,7 +284,24 @@
             (is (= [:completed :completed :completed] (mapv #(get-in result [:plans % :status]) [1 2 3])))
             (is (= 0.15M (get-in result [:plans 2 :cost-usd])) "both of its turns' cost")
             (is (not (contains? result :status)))
-            (is (not (contains? result :stopped)))))
+            (is (not (contains? result :stopped)))
+            (is (seq (:waves result)))))
+        (testing "a budget spent while the run waits stops it after the wait, and the plan stays :interrupted"
+          (reset! limited #{2})
+          (let [clock (atom (- 1793304000000 60000))
+                budget (atom nil)
+                make-budget turn/budget
+                result (with-redefs [turn/budget (fn [limit] (reset! budget (make-budget limit)))
+                                     turn/now-ms (fn [] @clock)
+                                     ;; Other turns of the run spend the rest of it meanwhile.
+                                     turn/sleep! (fn [ms] (swap! clock + ms) (swap! (:spent @budget) + 1M))]
+                         (run {:issue [1 2 3] :wait-for-reset true :budget-usd 1}))]
+            (is (= [1 2] @requests))
+            (is (= [:completed :interrupted :not-started] (mapv #(get-in result [:plans % :status]) [1 2 3])))
+            (is (= 0.05M (get-in result [:plans 2 :cost-usd])) "the interrupted plan's cost")
+            (is (= {:finished [1] :interrupted [2] :not-started [3]}
+                   (select-keys (:stopped result) [:finished :interrupted :not-started])))
+            (is (= {:limit 1M :spent 1.15M} (:budget result)))))
         (testing "with the budget spent, --wait-for-reset stops without waiting, and no further turn starts"
           (reset! limited #{2})
           (let [clock (atom (- 1793304000000 60000))

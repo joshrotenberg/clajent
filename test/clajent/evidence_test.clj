@@ -236,6 +236,13 @@
                                (assoc claude-limit-result "subtype" "error_max_turns")] :max-turns]
                              [[claude-init (dissoc (assoc failure "result" claude-limit-text) "api_error_status")] :provider]]]
         (is (= kind (:kind (error-of events))) (pr-str (butlast events)))))
+    (testing "a rejected rate_limit_event that overage covers lets a later failure keep its own kind"
+      (let [server-error {"type" "result" "subtype" "error_during_execution" "is_error" true "result" "API Error: 500"}]
+        (doseq [info [(assoc claude-limit-info "isUsingOverage" true)
+                      (assoc claude-limit-info "overageStatus" "allowed")
+                      (assoc claude-limit-info "overageStatus" "allowed_warning")]]
+          (is (= :provider (:kind (error-of [claude-init (event info) server-error]))) (pr-str info))
+          (is (= :capacity (:kind (error-of [claude-init (event info) rate-limited failure]))) (pr-str info)))))
     (is (= :completed (:status (project :claude [claude-init (claude-limit-message claude-limit-info) claude-success])))
         "a usage-limit message without a failed result is not a failure")))
 
@@ -267,6 +274,18 @@
       (is (= :usage-limit (:kind (error-of [codex-init {"type" "error" "message" codex-limit-text} codex-success]
                                            {:turn-error turn-error}))))
       (is (= :usage-limit (:kind (error-of [codex-init codex-success] {:last-message "done" :turn-error turn-error})))))
+    (testing "the rollout's usage limit outranks the kind the stream's own errors give"
+      (let [capacity (json/write-str {"type" "error" "status" 429 "error" {"type" "rate_limited"}})
+            overloaded (json/write-str {"type" "error" "status" 503 "error" {"type" "server_error"}})]
+        (doseq [[events context] [[[codex-init {"type" "turn.failed" "error" {"message" capacity}}] {}]
+                                  [[codex-init {"type" "error" "message" overloaded}
+                                    {"type" "turn.failed" "error" {"message" codex-limit-text}}] {}]
+                                  [[codex-init {"type" "error" "message" capacity} codex-success] {}]
+                                  [[codex-init {"type" "error" "message" capacity} codex-success] {:last-message "done"}]]]
+          (is (= :capacity (:kind (error-of events context))) "without the rollout's record")
+          (is (= {:kind :usage-limit :message codex-limit-text}
+                 (select-keys (error-of events (assoc context :turn-error turn-error)) [:kind :message]))
+              (pr-str events)))))
     (testing "another codex_error_info, or none, stays :provider"
       (doseq [e [(assoc turn-error "codex_error_info" "other") (dissoc turn-error "codex_error_info") "usage_limit_exceeded"]]
         (is (= :provider (:kind (error-of stream {:turn-error e}))) (pr-str e))))

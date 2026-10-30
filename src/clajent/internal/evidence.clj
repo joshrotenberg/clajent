@@ -314,7 +314,15 @@
       resets-at (assoc :resets-at resets-at)
       (nonblank-string? limit-type) (assoc :limit-type limit-type))))
 
-(defn- rejected [info] (when (= "rejected" (get info "status")) info))
+(defn- rejected
+  "info, a rate_limit_info, when it says the turn cannot go on: status
+  rejected, and overage neither in use (isUsingOverage true) nor allowed
+  (overageStatus allowed or allowed_warning). Else nil."
+  [info]
+  (when (and (= "rejected" (get info "status"))
+             (not (true? (get info "isUsingOverage")))
+             (not (#{"allowed" "allowed_warning"} (get info "overageStatus"))))
+    info))
 
 (defn- claude-rate-limit
   "The rate_limit_info that explains a Claude usage limit: the last root
@@ -387,17 +395,30 @@
       (when-not (= :provider (:kind class))
         (assoc class :message (provider-error-message native "Codex turn failed"))))))
 
-(defn- classified-error-event
-  "The last Codex error event, else the rollout's turn error, as an error map
-  when its structured fields classify it more specifically than :provider
-  (usage limit, capacity, invalid schema), else nil. Used when a turn fails but
-  its own failure carries no such classification."
+(defn- error-event-class
+  "The last Codex error event as an error map, or nil without one."
   [evidence]
-  (or (when-let [e (:native-error evidence)]
-        (let [class (codex-error-class e)]
-          (when-not (= :provider (:kind class))
-            (assoc class :message (provider-error-message e "Codex reported an error")))))
-      (turn-error-class evidence)))
+  (when-let [e (:native-error evidence)]
+    (assoc (codex-error-class e) :message (provider-error-message e "Codex reported an error"))))
+
+(defn- most-specific
+  "Of the error maps in classes (nils skipped), from the turn's own failure to
+  the rollout's turn error: the first :usage-limit, which outranks every other
+  kind, else the first more specific than :provider, else the first."
+  [classes]
+  (let [classes (remove nil? classes)]
+    (or (some #(when (= :usage-limit (:kind %)) %) classes)
+        (some #(when-not (= :provider (:kind %)) %) classes)
+        (first classes))))
+
+(defn- classified-error-event
+  "The last Codex error event or the rollout's turn error, the most specific
+  (see most-specific), when it classifies more specifically than :provider
+  (usage limit, capacity, invalid schema), else nil. Used when a turn completed
+  but the process failed."
+  [evidence]
+  (let [class (most-specific [(error-event-class evidence) (turn-error-class evidence)])]
+    (when-not (= :provider (:kind class)) class)))
 
 (defn- terminal-error [provider evidence request last-message]
   (let [terminal (:terminal evidence)]
@@ -424,9 +445,9 @@
           :codex
           (cond
             (= "turn.failed" (get terminal "type"))
-            (let [class (codex-error-class terminal)]
-              (or (when (= :provider (:kind class)) (classified-error-event evidence))
-                  (assoc class :message (provider-error-message terminal "Codex turn failed"))))
+            (most-specific [(assoc (codex-error-class terminal) :message (provider-error-message terminal "Codex turn failed"))
+                            (error-event-class evidence)
+                            (turn-error-class evidence)])
             ;; Codex reports stream retries ("Reconnecting... 1/5") as top-level
             ;; error events. A completed turn with a final message outranks the
             ;; ones that came before it; an error after the turn still fails.
@@ -434,9 +455,7 @@
                  (or (:error-after-terminal? evidence)
                      (not (and (= "turn.completed" (get terminal "type"))
                                (nonblank-string? last-message)))))
-            (let [class (codex-error-class (:native-error evidence))]
-              (or (when (= :provider (:kind class)) (turn-error-class evidence))
-                  (assoc class :message (provider-error-message (:native-error evidence) "Codex reported an error"))))
+            (most-specific [(error-event-class evidence) (turn-error-class evidence)])
             (not= "turn.completed" (get terminal "type"))
             {:kind :protocol :message "Codex has no completed turn"}
             (not (nonblank-string? last-message))

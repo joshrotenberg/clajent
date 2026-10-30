@@ -45,7 +45,9 @@
   turn: those plans, and the semantic turn, have :status :not-started. Turns
   already running finish. The result adds :status :interrupted, so cj exits
   1, and :stopped, as work-issues does (see cj doc work-issues), with
-  :semantic standing for the semantic turn. With --durable (cj run
+  :semantic standing for the semantic turn. It has no :waves, since the
+  conflicts of the issues not planned are unknown, so work-issues --plan and
+  --from refuse it. With --durable (cj run
   plan-issues --durable ...), each plan is a step of the durable run, the run
   stops with an error holding the result, and cj resume ID plans only what
   did not finish, counting what interrupted plans spent against the budget;
@@ -56,7 +58,7 @@
   Returns:
 
      {:issues [99 101 104 113 114] :concurrency 2
-      :waves [[99 114] [113 101] [104]]
+      :waves [[99 114] [113 101] [104]]  ; not when a usage limit stopped the run
       :edges [{:issues [101 104] :kind :files :files [\"src/a.clj\"]
                :merge-friendly [] :conflicting [\"src/a.clj\"]}
               {:issues [99 113] :kind :depends :reason \"#113 depends on #99\"}
@@ -77,7 +79,8 @@
   historical costs (including each plan's :cost-usd), dependency and semantic
   edges, and uses saved open-PR snapshots, which may be stale. Legacy results
   warn about omitted overlaps that cannot be recovered. Replay adds no spend.
-  --from cannot be combined with issue numbers or --label.
+  --from cannot be combined with issue numbers or --label, and refuses the
+  result of a run a usage limit stopped.
   The plans and edges are provider output and predictions; check them."
   {:cj/args [{:name :issue :type :int :positional true :rest true :doc "Issue numbers"}
              {:name :from :type :string :doc "Recompute waves from saved EDN without external calls"}
@@ -402,12 +405,13 @@
             stopped (turn/stop-report (cond-> (vec results)
                                         (not= :skipped (:status (:report semantic)))
                                         (conj (assoc (:report semantic) :issue :semantic)))
-                                      :issue (runs/id))]
+                                      :issue (runs/id)
+                                      (str "Run it again to continue; with --durable a stopped run keeps what"
+                                           " finished and continues with cj resume ID"))]
         (turn/finish!
          "plan-issues"
          (turn/with-budget
           (cond-> {:issues numbers :concurrency concurrency
-                   :waves (waves numbers edges concurrency)
                    :edges edges
                    :plans plans
                    :open-prs prs
@@ -418,6 +422,8 @@
                                           pr-warnings
                                           (when-not (#{:completed :skipped} (:status (:report semantic)))
                                             ["The semantic check did not complete; only the computed edges are used"])))}
+            ;; The issues a usage limit kept from planning have unknown conflicts.
+            (not stopped) (assoc :waves (waves numbers edges concurrency))
             stopped (assoc :stopped stopped))
           budget (cons (:provider fragment) (keep :provider results))))))))
 
@@ -459,6 +465,10 @@
                                 (:open-prs saved))))
                (= ::eof (edn/read {:eof ::eof} r)))
           (throw (ex-info "Expected a plan-issues result with :issues, :plans and :edges" {})))
+        (when (or (= :interrupted (:status saved)) (contains? saved :stopped))
+          (throw (ex-info (str "It is the result of a run a usage limit stopped, with issues not planned;"
+                               " continue that run or plan them again")
+                          {})))
         saved))
     (catch Exception e
       (throw (ex-info (str "Cannot replay " path ": " (ex-message e))
