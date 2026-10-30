@@ -82,6 +82,16 @@
       (testing "subagents are excluded unless asked for"
         (is (empty? (:items (index/search ix "edge"))))
         (is (= 1 (count (:items (index/search ix "edge" {:include-subagents true}))))))
+      (testing ":exclude-sessions leaves those sessions' hits out"
+        (is (empty? (:items (index/search ix "count parser"
+                                          {:exclude-sessions [{:provider :claude :id "invented-claude-root"}
+                                                              {:provider :codex :id "invented-codex-root"}]}))))
+        (is (= 1 (count (:items (index/search ix "count parser"
+                                              {:exclude-sessions [{:provider :claude :id "invented-codex-root"}]}))))
+            "an identity names a provider and an id")
+        (is (= :invalid-input (:kind (error-data #(index/search ix "parser" {:exclude-sessions [{:id "x"}]})))))
+        (is (= :invalid-input (:kind (error-data #(index/sessions ix {:exclude-sessions []}))))
+            "sessions takes no :exclude-sessions"))
       (testing "sessions"
         (let [listed (index/sessions ix)]
           (is (= ["invented-codex-root" "invented-claude-root"] (mapv :id (:items listed))))
@@ -97,6 +107,18 @@
                (mapv :id (:items (index/sessions ix {:id "invented-claude-child" :include-subagents true})))))
         (is (= :invalid-input (:kind (error-data #(index/sessions ix {:id " "})))))
         (is (= :invalid-input (:kind (error-data #(index/search ix "parser" {:id "invented-codex-root"})))))))))
+
+(deftest exclude-sessions-keeps-sessions-without-an-id
+  (with-index
+    (fn [root ix]
+      (write! root "archive/claude/other/no-id.jsonl"
+              (jsonl [{"type" "user" "cwd" "/invented/no-id" "timestamp" "2026-10-03T00:00:00Z"
+                       "message" {"content" "a quartz note"}}]))
+      (index/refresh! ix)
+      (let [ids #(mapv (comp :id :session) (:items (index/search ix "quartz" %)))]
+        (is (= [nil] (ids {})))
+        (is (= [nil] (ids {:exclude-sessions [{:provider :claude :id "invented-claude-root"}]}))
+            "a session without a native id is not one of the excluded")))))
 
 (deftest cwd-filter-matches-the-directory-and-below
   (with-index

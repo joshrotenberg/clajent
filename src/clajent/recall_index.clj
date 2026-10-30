@@ -560,24 +560,34 @@
       (t/invalid! "include-subagents must be boolean" {:argument :include-subagents}))
     (when (some? (:cwd opts)) (absolute! (:cwd opts) :cwd))
     (when (some? (:id opts)) (t/text! (:id opts) :id))
+    (let [exclude (:exclude-sessions opts)]
+      (when-not (or (nil? exclude)
+                    (and (coll? exclude)
+                         (every? #(and (map? %) (#{:claude :codex} (:provider %)) (string? (:id %))) exclude)))
+        (t/invalid! "exclude-sessions must be a collection of {:provider :id} identities"
+                    {:argument :exclude-sessions})))
     opts))
 (defn- filters
   "SQL conditions and params for the index's roots, native id, provider,
-  subagent and cwd (the directory or below). Rows of skipped files are left
-  out."
+  subagent, cwd (the directory or below) and excluded {:provider :id}
+  sessions. Rows of skipped files are left out."
   [index opts]
   (let [roots (mapv :path (:roots index))
         cwd (some-> (:cwd opts) (str/replace #"(?<=.)/+$" ""))
-        under (when cwd (if (str/ends-with? cwd "/") cwd (str cwd "/")))]
+        under (when cwd (if (str/ends-with? cwd "/") cwd (str cwd "/")))
+        excluded (seq (:exclude-sessions opts))]
     [(cond-> [(str "s.root in (" (marks roots) ")") "s.skipped is null"]
        (:id opts) (conj "s.native_id = ?")
        (:provider opts) (conj "s.provider = ?")
        (not (:include-subagents opts)) (conj "s.subagent = 0")
-       cwd (conj "(s.cwd = ? or substr(s.cwd, 1, length(?)) = ?)"))
+       cwd (conj "(s.cwd = ? or substr(s.cwd, 1, length(?)) = ?)")
+       ;; is, not =, so that a session without a native id is kept rather than compared as null.
+       excluded (conj (str "not (" (str/join " or " (repeat (count excluded) "(s.provider = ? and s.native_id is ?)")) ")")))
      (cond-> roots
        (:id opts) (conj (:id opts))
        (:provider opts) (conj (name (:provider opts)))
-       cwd (conj cwd under under))]))
+       cwd (conj cwd under under)
+       excluded (into (mapcat (fn [{:keys [provider id]}] [(name provider) id])) excluded))]))
 (defn- where [conditions] (str/join "" (map #(str " and " %) conditions)))
 (defn- session-ref [row]
   {:provider (keyword (:provider row)) :id (:native_id row) :root (:root row) :path (:path row)})
@@ -596,11 +606,13 @@
 (defn search
   "Ranked full-text search of indexed items under the index's roots (bm25,
   best first). Options: :limit, :provider, :cwd (sessions in that directory or
-  below), :include-subagents and :snippet-tokens. Hits carry the session ref,
-  the source line and item, and a snippet with matches in [brackets]."
+  below), :include-subagents, :snippet-tokens and :exclude-sessions (a
+  collection of {:provider :id} identities whose hits are left out before
+  :limit). Hits carry the session ref, the source line and item, and a
+  snippet with matches in [brackets]."
   ([index query] (search index query {}))
   ([index query options]
-   (let [opts (read-options! options #{:snippet-tokens})
+   (let [opts (read-options! options #{:snippet-tokens :exclude-sessions})
          [conditions params] (filters index opts)
          rows (select index
                      (str "select s.provider, s.native_id, s.root, s.path, i.line, i.item, i.type, i.name,
