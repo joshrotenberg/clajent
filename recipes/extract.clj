@@ -11,15 +11,15 @@
      where they are, before any turn: $ref and $defs (inline the definitions),
      oneOf, allOf, not, if and the other keywords in unsupported; a value
      keyword in value-keywords whose value is not what it lists there, such as
-     a null format, a negative minLength or a pattern that does not compile; an
-     object schema without properties, or with additionalProperties other than
-     false, since strict mode cannot express a free-form object; and EDN that
-     is not JSON data (symbols, sets, lists). Other keywords, such as default,
-     examples, $schema or one extract does not know, pass through unchecked
-     and unchanged. Makes the schema strict, as Codex
-     requires (see strict): every object sets additionalProperties false and
-     lists all of its properties in required, and a property the schema did
-     not require may also be null.
+     a null format, a negative minLength or a pattern that does not compile as
+     a Java regular expression; an object schema without properties, or with
+     additionalProperties other than false, since strict mode cannot express a
+     free-form object; and EDN that is not JSON data (symbols, sets, lists).
+     Other keywords, such as default, examples, $schema or one extract does
+     not know, pass through unchecked and unchanged. Makes the schema strict,
+     as Codex requires (see strict): every object sets additionalProperties
+     false and lists all of its properties in required, and a property the
+     schema did not require may also be null.
   2. Reads each FILE (relative to the current directory) as UTF-8 and puts its
      text in the prompt, fenced and marked as data, not instructions. A file
      over max-bytes (200,000 bytes) is not read and not cut: its result has
@@ -203,30 +203,36 @@
 (def unsupported
   "Schema keywords read-schema rejects: the local check (see problems) cannot
   evaluate them, or strict cannot reach the object schemas under them."
-  #{"$ref" "$dynamicRef" "$defs" "definitions" "oneOf" "allOf" "not" "if" "then" "else"
+  #{"$ref" "$dynamicRef" "$recursiveRef" "$defs" "definitions" "oneOf" "allOf" "not" "if" "then" "else"
     "prefixItems" "additionalItems" "contains" "patternProperties" "propertyNames"
     "dependencies" "dependentSchemas" "unevaluatedItems" "unevaluatedProperties"})
 
 (def types "The JSON Schema type names." #{"object" "array" "string" "integer" "number" "boolean" "null"})
 
-(defn- regex? [x]
-  (and (string? x)
-       (try (java.util.regex.Pattern/compile x) true
-            (catch java.util.regex.PatternSyntaxException _ false))))
+(defn- regex-error
+  "nil when text compiles as a Java regular expression, else the first line of
+  why not, such as \"Unclosed group near index 1\"."
+  [text]
+  (try (re-pattern text) nil
+       (catch java.util.regex.PatternSyntaxException e
+         (first (str/split-lines (ex-message e))))))
 
 (def value-keywords
   "The value keywords read-schema checks, as keyword -> [what its value must
-  be, a test of the value]. strict passes them through and the local check
-  (see problems) does not evaluate them, so a bad value would reach the
-  provider. A keyword that is not here, not in unsupported and not one of the
+  be, a test of the value]. pattern must also compile as a Java regular
+  expression, which is close to the ECMA-262 syntax JSON Schema names but not
+  the same: Java rejects some patterns ECMA-262 accepts, such as [^], code
+  point escapes like \\u{1F600} and group names with _, and accepts some it
+  rejects. strict passes these keywords through and the local check (see
+  problems) does not evaluate them, so a bad value would reach the provider.
+  A keyword that is not here, not in unsupported and not one of the
   structural keywords (type, properties, required, items, anyOf, enum, const,
   additionalProperties) passes through unchecked and unchanged: default,
   examples, $schema, $comment, and keywords extract does not know."
   (let [text ["a string" string?]
         size ["a non-negative integer" #(and (integer? %) (not (neg? %)))]
         bound ["a number" number?]]
-    {"title" text "description" text "format" text
-     "pattern" ["a string that compiles as a Java regular expression" regex?]
+    {"title" text "description" text "format" text "pattern" text
      "minLength" size "maxLength" size "minItems" size "maxItems" size
      "minimum" bound "maximum" bound "exclusiveMinimum" bound "exclusiveMaximum" bound
      "multipleOf" ["a number greater than 0" #(and (number? %) (pos? %))]}))
@@ -243,7 +249,8 @@
 
 (defn- schema-errors
   "What the recipe cannot use in s, a schema at path in the schema file, as
-  [path message] pairs, outermost first."
+  [path message] pairs, outermost first. Value keywords are checked by the
+  kind of their value (see value-keywords); other keywords are not looked at."
   [s path]
   (if-not (map? s)
     [[path "expected a schema object"]]
@@ -273,6 +280,8 @@
              :let [[what ok?] (get value-keywords k)]
              :when (and (contains? s k) (not (ok? (get s k))))]
          [path (str "\"" k "\" must be " what)])
+       (when-let [why (and (string? (get s "pattern")) (regex-error (get s "pattern")))]
+         [[path (str "\"pattern\" must compile as a Java regular expression: " why)]])
        (when (map? props)
          (mapcat (fn [[k v]] (schema-errors v (conj path "properties" k))) props))
        (when (contains? s "items")

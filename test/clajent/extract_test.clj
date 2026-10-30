@@ -84,7 +84,8 @@
                                     ["null-item-type.edn" "{:type :object :properties {:a {:type :array :items {:type nil}}}}" ["properties" "a" "items"]]
                                     ["null-any-of-type.edn" "{:type :object :properties {:a {:anyOf [{:type nil} {:type :string}]}}}" ["properties" "a" "anyOf" 0]]
                                     ["null-in-types.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": [\"string\", null]}}}" ["properties" "a"]]
-                                    ["tuple.edn" "{:type :object :properties {:a {:type :array :items [{:type :string}]}}}" ["properties" "a" "items"]]]]
+                                    ["tuple.edn" "{:type :object :properties {:a {:type :array :items [{:type :string}]}}}" ["properties" "a" "items"]]
+                                    ["recursive-ref.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"$recursiveRef\": \"#\"}}}" ["properties" "a"]]]]
             (write! dir file text)
             (is (= {:kind :invalid-input :argument :schema :file file :path path}
                    (error-data #(read-schema dir file)))
@@ -104,8 +105,9 @@
                    (get-in ((var-of 'strict) (read-schema dir "no-type.edn")) ["properties" "name"]))
                 "strict makes an omitted type nullable with anyOf")))
         (testing "a property named like a keyword is a property"
-          (write! dir "names.edn" "{:type :object :properties {:not {:type :string} :$ref {:type :string}}}")
-          (is (= ["not" "$ref"] (keys (get (read-schema dir "names.edn") "properties")))))))))
+          (write! dir "names.edn" (str "{:type :object :properties {:not {:type :string} :$ref {:type :string}"
+                                       " :format {:type :string} :pattern {:type :string} :minLength {:type :integer}}}"))
+          (is (= ["not" "$ref" "format" "pattern" "minLength"] (keys (get (read-schema dir "names.edn") "properties")))))))))
 
 (def ^:private value-cases
   "Per value keyword: wrong values besides null, then values read-schema accepts."
@@ -137,7 +139,8 @@
   (load!)
   (with-directory
     (fn [dir]
-      (let [read-schema (var-of 'read-schema)]
+      (let [read-schema (var-of 'read-schema)
+            strict (var-of 'strict)]
         (is (= (set (keys value-cases)) (set (keys (var-of 'value-keywords)))) "every value keyword has cases")
         (doseq [[k [bad good]] value-cases
                 where [:root :property :items :any-of]]
@@ -149,16 +152,21 @@
                      (error-data #(read-schema dir "s.json")))
                   (pr-str v)))
             (doseq [v good
-                    :let [[schema] (placed where {k v})]]
+                    :let [[schema path] (placed where {k v})]]
               (write! dir "s.json" (json/write-str schema))
-              (is (= schema (read-schema dir "s.json")) (pr-str v)))))
+              (is (= schema (read-schema dir "s.json")) (pr-str v))
+              (is (= v (get-in (strict schema) (conj path k))) (str "strict keeps " (pr-str v))))))
         (testing "the message names the keyword and what its value must be"
           (write! dir "null-format.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"format\": null}}}")
           (is (str/includes? (ex-message (try (read-schema dir "null-format.json") (catch Exception e e)))
                              "at [\"properties\" \"a\"], \"format\" must be a string"))
           (write! dir "bad-pattern.json" "{\"type\": \"object\", \"pattern\": \"(\", \"properties\": {\"a\": {\"type\": \"string\"}}}")
           (is (str/includes? (ex-message (try (read-schema dir "bad-pattern.json") (catch Exception e e)))
-                             "at the root, \"pattern\" must be a string that compiles as a Java regular expression")))
+                             "at the root, \"pattern\" must compile as a Java regular expression: Unclosed group near index 1")))
+        (testing "of two bad value keywords at one path, the first by name is reported"
+          (write! dir "two-bad.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"maxLength\": -1, \"format\": null}}}")
+          (is (str/includes? (ex-message (try (read-schema dir "two-bad.json") (catch Exception e e)))
+                             "at [\"properties\" \"a\"], \"format\" must be a string")))
         (testing "EDN nil is null; an EDN keyword is a string"
           (write! dir "nil-min.edn" "{:type :object :properties {:a {:type :array :items {:type :string} :minItems nil}}}")
           (is (= {:kind :invalid-input :argument :schema :file "nil-min.edn" :path ["properties" "a"]}
@@ -166,12 +174,14 @@
           (write! dir "keyword-format.edn" "{:type :object :properties {:a {:type :string :format :email}}}")
           (is (= "email" (get-in (read-schema dir "keyword-format.edn") ["properties" "a" "format"]))))
         (testing "other keywords pass through unchecked and unchanged"
-          (let [other {"default" nil "examples" [nil 3] "$comment" nil "uniqueItems" "yes" "x-unknown" nil}]
-            (doseq [where [:root :property :items :any-of]
-                    :let [[schema path] (placed where other)]]
-              (write! dir "other.json" (json/write-str schema))
-              (is (= schema (read-schema dir "other.json")) (str where))
-              (is (= other (select-keys (get-in ((var-of 'strict) schema) path) (keys other))) (str where)))))))))
+          (doseq [where [:root :property :items :any-of]
+                  :let [other (cond-> {"default" nil "examples" [nil 3] "$comment" "a note" "deprecated" true
+                                       "uniqueItems" true "x-unknown" nil}
+                                (= :root where) (assoc "$schema" "https://json-schema.org/draft/2020-12/schema"))
+                        [schema path] (placed where other)]]
+            (write! dir "other.json" (json/write-str schema))
+            (is (= schema (read-schema dir "other.json")) (str where))
+            (is (= other (select-keys (get-in (strict schema) path) (keys other))) (str where))))))))
 
 (deftest strict-schema-is-what-codex-requires
   (load!)
