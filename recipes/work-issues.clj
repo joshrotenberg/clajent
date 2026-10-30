@@ -78,11 +78,17 @@
   interrupted (the host died, or a usage limit stopped it), or that did not
   start (budget spent, usage limit, worktree claimed), runs in its worktree
   as it was left; one a usage limit stopped continues its native session as
-  --wait-for-reset does, without a fallback turn. A turn a usage limit stopped is kept, so its cost counts
-  against the budget again too, and the issue's result adds its :attempts
-  and :cost-usd. When a worktree cannot be made, resume once
-  the cause is fixed, or run :cleanup to give the run up: a resume after
-  :cleanup does not make those worktrees again.
+  --wait-for-reset does, without a fallback turn. A turn a usage limit
+  stopped is kept, so its cost counts against the budget again too, and the
+  issue's result adds its :attempts and :cost-usd. When the budget is spent,
+  or the worktree claimed, so that the stopped turn cannot continue, the
+  issue has :status :failed, with :error {:kind :budget} or the claim's
+  error, and keeps that turn's :session, its warning about partial,
+  unchecked edits, and its :changes and :diff-stat; the run then completes,
+  and the provider's own resume can continue that session in the worktree.
+  When a worktree cannot be made, resume once the cause is fixed, or run
+  :cleanup to give the run up: a resume after :cleanup does not make those
+  worktrees again.
 
   --plan FILE, a saved cj run plan-issues result, takes the place of issue
   numbers and runs the plan's next wave not yet done. An issue is done when
@@ -263,6 +269,10 @@
 (defn total-cost [results]
   (reduce + 0 (keep :cost-usd results)))
 
+(defn- thrown [e]
+  (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
+    (ex-data e) (assoc :data (ex-data e))))
+
 (defn- work-one [cwd opts ctx {:keys [issue view branch worktree prepared?]}]
   (let [where (cond-> {:issue issue :worktree worktree :branch branch} prepared? (assoc :prepared? true))
         budget (:budget opts)]
@@ -277,18 +287,23 @@
                              (throw (turn/skip (turn/not-started error))))
                            (when (turn/exhausted? budget)
                              (throw (turn/skip {:status :failed :error (turn/budget-error budget)})))
-                           (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
-                             (fn [_]
-                               ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
-                               ;; A turn an earlier attempt left interrupted continues its session.
-                               (let [opts (cond-> opts
-                                            prepared? (assoc :base (git/resolve-commit worktree "HEAD"))
-                                            interrupted (assoc :resume interrupted))]
-                                 (work-issue/work! worktree view (assoc opts :issue issue :branch branch))))))))
+                           (try
+                             (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
+                               (fn [_]
+                                 ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
+                                 ;; A turn an earlier attempt left interrupted continues its session.
+                                 (let [opts (cond-> opts
+                                              prepared? (assoc :base (git/resolve-commit worktree "HEAD"))
+                                              interrupted (assoc :resume interrupted))]
+                                   (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))
+                             ;; A worktree another process claimed starts no turn, so item! keeps
+                             ;; what an interrupted turn left there.
+                             (catch clojure.lang.ExceptionInfo e
+                               (throw (if (= :worktree-claimed (:kind (ex-data e)))
+                                        (turn/skip {:status :failed :error (thrown e)})
+                                        e)))))))
       (catch Throwable e
-        (let [error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
-                      (ex-data e) (assoc :data (ex-data e)))]
-          (assoc where :status :failed :error error))))))
+        (assoc where :status :failed :error (thrown e))))))
 
 (defn run-all!
   "Run every planned item in its worktree, concurrency at a time; results in

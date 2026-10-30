@@ -933,6 +933,110 @@
             (is (= 1.75M (:cost-usd result)))))
         (is (= :completed (:status (durable/status {:root root :id id}))))))))
 
+(deftest work-issues-resume-keeps-what-an-interrupted-issue-left-when-the-budget-is-spent
+  (with-directory
+    (fn [dir]
+      ;; Issue 1 spends 0.5 of 0.75, and issue 2's turn edits its worktree,
+      ;; spends the rest and stops at the usage limit.
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            ran (atom [])
+            cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :cost 0.5M
+                            :result-of (limited-once (atom #{2}))})
+            data (error-data #(cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1"
+                                  "--no-gate" "--budget-usd" "0.75"))
+            id (:run-id data)]
+        (is (= :usage-limit (:kind data)))
+        (is (= [:completed :interrupted :not-started] (mapv :status (:issues data))))
+        (reset! ran [])
+        (let [result (edn/read-string (:out (cj "resume" id)))
+              issue (get-in result [:issues 1])]
+          (testing "cj resume starts no turn: the interrupted issue fails for the budget instead of stopping again"
+            (is (= [] @ran))
+            (is (= [:completed :failed :failed] (mapv :status (:issues result))))
+            (is (= :budget (get-in issue [:error :kind])))
+            (is (not (contains? result :stopped)))
+            (is (= :completed (:status (durable/status {:root root :id id})))))
+          (testing "the issue keeps its interrupted turn's session, warning, changes and costs"
+            (is (= {:provider :claude :id "session-2"} (:session issue)))
+            (is (some #(str/includes? % "partial, unchecked edits") (:warnings issue)))
+            (is (= ["a.txt"] (map :path (get-in issue [:changes :changes]))))
+            (is (= ["a.txt"] (map :path (:diff-stat issue))))
+            (is (= [:failed] (mapv :status (:attempts issue))))
+            (is (= 0.25M (:cost-usd issue))))
+          (is (= "changed by 2" (slurp (str dir "/repo.worktrees/issue-2-fix-2/a.txt")))
+              "the worktree holds those edits"))))))
+
+(deftest work-issues-resume-keeps-what-an-interrupted-issue-left-when-its-worktree-is-claimed
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            ran (atom [])
+            cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :cost 0.5M
+                            :result-of (limited-once (atom #{2}))})
+            data (error-data #(cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1"
+                                  "--no-gate" "--budget-usd" "5"))
+            id (:run-id data)]
+        (is (= :usage-limit (:kind data)))
+        ;; Another session claims issue 2's worktree before the resume.
+        (clajent.git/git repo "worktree" "lock" "--reason" (parent-lock) (str dir "/repo.worktrees/issue-2-fix-2"))
+        (reset! ran [])
+        (let [result (edn/read-string (:out (cj "resume" id)))
+              issue (get-in result [:issues 1])]
+          (testing "cj resume starts no turn for the claimed issue, which fails, and runs the rest"
+            (is (= [3] (map first @ran)))
+            (is (= [:completed :failed :completed] (mapv :status (:issues result))))
+            (is (= :worktree-claimed (get-in issue [:error :data :kind])))
+            (is (not (contains? result :stopped)))
+            (is (= :completed (:status (durable/status {:root root :id id})))))
+          (testing "the issue keeps its interrupted turn's session, warning, changes and costs"
+            (is (= {:provider :claude :id "session-2"} (:session issue)))
+            (is (some #(str/includes? % "partial, unchecked edits") (:warnings issue)))
+            (is (= ["a.txt"] (map :path (get-in issue [:changes :changes]))))
+            (is (= ["a.txt"] (map :path (:diff-stat issue))))
+            (is (= [:failed] (mapv :status (:attempts issue))))
+            (is (= 0.25M (:cost-usd issue)))))))))
+
+(deftest item-reports-a-turn-it-did-not-start-again-with-what-the-interrupted-one-left
+  (with-directory
+    (fn [root]
+      (let [interrupted {:status :interrupted :summary "partial" :warnings ["Partial, unchecked edits"]
+                         :session {:provider :claude :id "s-1"} :changes {:changes [{:path "a.txt"}]}
+                         :diff-stat [{:path "a.txt"}] :attempts [{:status :failed}] :cost-usd 0.25M}
+            ;; The first attempt of the durable run id stores interrupted and
+            ;; fails, so the second runs the item again with retry.
+            item (fn [id retry]
+                   (let [given (atom ::none)
+                         out (atom nil)
+                         budget (turn/budget 5)
+                         options {:name "item" :id id :root root}
+                         body (fn [f] (fn [ctx]
+                                        (let [result (reset! out (turn/item! ctx [:item] {:n 1} budget f))]
+                                          (when (= :interrupted (:status result))
+                                            (throw (ex-info "stopped" {:kind :test})))
+                                          result)))]
+                     (durable/run! options (body (fn [_] interrupted)))
+                     (durable/run! options (body (fn [i] (reset! given i) (retry))))
+                     {:given @given :result @out :spent @(:spent budget)}))]
+        (testing "a skip such as a spent budget keeps the interrupted turn's session, warnings, changes and costs"
+          (let [{:keys [given result spent]}
+                (item "budget" #(throw (turn/skip {:status :failed :error {:kind :budget} :warnings ["Budget spent"]})))]
+            (is (= interrupted given) "the retry gets the interrupted result")
+            (is (= {:status :failed :error {:kind :budget}
+                    :warnings ["Partial, unchecked edits" "Budget spent"]
+                    :session {:provider :claude :id "s-1"} :changes {:changes [{:path "a.txt"}]}
+                    :diff-stat [{:path "a.txt"}] :attempts [{:status :failed}] :cost-usd 0.25M}
+                   result)
+                "without the interrupted result's other keys")
+            (is (= 0.25M spent) "the stored cost is spent on the budget again")))
+        (testing "a :not-started skip reports the interrupted result, so the item stays to continue"
+          (is (= interrupted (:result (item "not-started" #(throw (turn/skip {:status :not-started :error {:kind :usage-limit}})))))))
+        (testing "a turn that runs again reports its own result after the earlier attempts"
+          (is (= {:status :completed :summary "done" :attempts [{:status :failed} {:status :completed}] :cost-usd 0.75M}
+                 (:result (item "completed" (constantly {:status :completed :summary "done"
+                                                         :attempts [{:status :completed}] :cost-usd 0.5M}))))))))))
+
 (defn- record-at? [type path] #(= {:type type :path path} (select-keys % [:type :path])))
 
 (deftest work-issues-resumes-after-a-crash
