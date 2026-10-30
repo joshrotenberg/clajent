@@ -69,7 +69,33 @@
               (is (= {:executable "cj-receipts-test-cli" :version "v"}
                      (defined-provider-version :cj-receipts-test-cli dir)
                      (defined-provider-version :cj-receipts-test-cli dir)))
-              (is (= ["cj-receipts-test-cli"] @probes)))))))))
+              (is (= ["cj-receipts-test-cli"] @probes)))))
+        (testing "callers that ask at once wait for the one probe"
+          (let [probes (atom 0)
+                entered (promise)
+                release (promise)]
+            (with-redefs [receipts/probe-version (fn [executable _]
+                                                   (swap! probes inc)
+                                                   (deliver entered true)
+                                                   (deref release 5000 nil)
+                                                   {:executable executable :version "v"})]
+              (let [callers (doall (repeatedly 4 #(future (defined-provider-version :cj-receipts-concurrent-cli dir))))]
+                (deref entered 5000 nil)
+                ;; Long enough for the other callers to reach the cache.
+                (Thread/sleep 100)
+                (deliver release true)
+                (is (= (repeat 4 {:executable "cj-receipts-concurrent-cli" :version "v"})
+                       (map #(deref % 5000 :timeout) callers)))
+                (is (= 1 @probes))))))
+        (testing "a probe that is interrupted keeps nothing, so the next caller probes again"
+          (let [probes (atom 0)]
+            (with-redefs [receipts/probe-version (fn [executable _]
+                                                   (when (= 1 (swap! probes inc)) (throw (InterruptedException.)))
+                                                   {:executable executable :version "v"})]
+              (is (thrown? InterruptedException (defined-provider-version :cj-receipts-interrupted-cli dir)))
+              (is (= {:executable "cj-receipts-interrupted-cli" :version "v"}
+                     (defined-provider-version :cj-receipts-interrupted-cli dir)))
+              (is (= 2 @probes)))))))))
 
 (deftest a-receipt-is-one-prefixed-line
   (let [out (java.io.StringWriter.)
@@ -85,12 +111,13 @@
 (defn- turn-with-receipts
   "Run one hooks/run! turn of provider in dir on the provider double with
   fixture, with receipts on for recipe \"r\" and written to out (a fresh
-  StringWriter by default). Returns [result receipts]."
-  [dir provider fixture & [{:keys [out attach-options]}]]
+  StringWriter by default) and version as provider-version (version-double by
+  default). Returns [result receipts]."
+  [dir provider fixture & [{:keys [out attach-options version]}]]
   (.setExecutable (io/file fixture-binary) true)
   (spit (io/file dir "fixture.json") (json/write-str fixture))
   (let [out (or out (java.io.StringWriter.))
-        [result] (with-redefs [receipts/provider-version version-double]
+        [result] (with-redefs [receipts/provider-version (or version version-double)]
                    (receipts/with-receipts out
                      #(receipts/with-recipe "r"
                         (fn [] (hooks/run! {:provider provider :cwd (str dir) :prompt "the secret prompt" :model "m"}
@@ -197,6 +224,39 @@
         (is (= [:start :session :finish] (mapv :cj/receipt rs)))
         (is (= {:status :failed :session {:provider :claude :id "synthetic-session"} :error {:kind :exception}}
                (select-keys (peek rs) [:status :session :error])))))))
+
+(defn- wait-until
+  "True once (pred) is, checked every 10 ms for up to 5 s; false if it never is."
+  [pred]
+  (loop [n 0]
+    (cond (pred) true
+          (< n 500) (do (Thread/sleep 10) (recur (inc n)))
+          :else false)))
+
+(deftest an-interrupt-while-probing-starts-no-turn
+  (with-directory
+    (fn [dir]
+      (let [probing (io/file dir "probing")
+            slow (doto (io/file (write! dir "bin/slow" (str "#!/bin/sh\necho $$ > '" probing "'\nexec sleep 30\n")))
+                   (.setExecutable true))
+            starts (atom 0)
+            thrown (promise)
+            out (java.io.StringWriter.)
+            real clajent.core/start!]
+        ;; A deadline the test outlasts, so only a cancel stops the probe in time.
+        (with-redefs [clajent.core/start! (fn [& args] (swap! starts inc) (apply real args))
+                      receipts/version-timeout-ms 60000]
+          (let [worker (future (deliver thrown (try (turn-with-receipts dir :claude {"text" "done"}
+                                                                        {:out out :version (fn [_ cwd] (receipts/probe-version (str slow) cwd))})
+                                                    (catch Throwable t t))))]
+            (is (wait-until #(str/ends-with? (if (.exists probing) (slurp probing) "") "\n")) "the probe is running")
+            (future-cancel worker)
+            (deref thrown 20000 nil)))
+        (let [pid (parse-long (str/trim (slurp probing)))]
+          (is (instance? InterruptedException (deref thrown 0 nil)) "the interrupt reaches the caller")
+          (is (zero? @starts) "no provider turn starts")
+          (is (= [] (receipts/parse (str out))) "and no receipt is written")
+          (is (wait-until #(not (liveness/alive? pid nil))) "the probe is cancelled, not left to its deadline"))))))
 
 (deftest receipts-owner-is-the-worktree-claim-owner
   (with-directory

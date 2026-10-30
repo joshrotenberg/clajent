@@ -82,7 +82,7 @@
   where :dirty? is whether that checkout has uncommitted changes, when root
   is the top of a Git checkout; {:revision :non-git} when it is not, a
   directory inside some other repository included; and {:revision :unknown}
-  without a root."
+  without a root. An interrupted thread's InterruptedException is rethrown."
   [root]
   (if-not root
     {:revision :unknown}
@@ -90,16 +90,27 @@
            {:revision (str/trim (git/git (str root) "rev-parse" "HEAD"))
             :dirty? (not (str/blank? (git/git (str root) "status" "--porcelain")))}
            {:revision :non-git})
+         (catch InterruptedException e (throw e))
          (catch Exception _ {:revision :non-git}))))
 
-(def ^:private source (delay (source-revision (skills/source-root))))
+(def ^:private once (atom {}))
+
+(defn- once!
+  "(f), computed for key once per process: concurrent callers wait for the
+  first, and a call that throws, an interrupted one included, keeps nothing,
+  so the next caller computes it again."
+  [key f]
+  (locking once
+    (if (contains? @once key)
+      (get @once key)
+      (get (swap! once assoc key (f)) key))))
 
 (defn cj-source
   "source-revision of the cj running now, read the first time it is asked for
   in this process. clajent.cli.turn/run-turn! asks before its first turn, so
   a turn that edits cj's own checkout does not change it."
   []
-  @source)
+  (once! ::cj-source #(source-revision (skills/source-root))))
 
 (defn with-receipts
   "Call (f) with this run's receipts written to out."
@@ -133,32 +144,31 @@
   :executable is its canonical path, or executable as given when it is not
   found, and :version the first line `executable --version` prints in cwd, at
   most 200 characters, or :unknown when it is not found, does not start,
-  exits nonzero, prints nothing or takes over version-timeout-ms."
+  exits nonzero, prints nothing or takes over version-timeout-ms. When the
+  thread is interrupted while it waits, the probe is cancelled and the
+  InterruptedException rethrown."
   [executable cwd]
   (let [path (executable-path executable)
-        version (if-not path
-                  :unknown
-                  (try (let [r (proc/run! {:argv [path "--version"] :cwd cwd
-                                           :deadline-ms version-timeout-ms
-                                           :stdout-limit-bytes 4096 :stderr-limit-bytes 4096})
-                             line (some-> (get-in r [:stdout :text]) str/split-lines first str/trim not-empty)]
-                         (if (and (= :completed (:status r)) line)
-                           (subs line 0 (min 200 (count line)))
-                           :unknown))
-                       (catch Exception _ :unknown)))]
-    {:executable (or path executable) :version version}))
-
-(def ^:private versions (atom {}))
+        probe (when path
+                (try (proc/start! {:argv [path "--version"] :cwd cwd
+                                   :deadline-ms version-timeout-ms
+                                   :stdout-limit-bytes 4096 :stderr-limit-bytes 4096})
+                     (catch Exception _ nil)))
+        r (when probe
+            (try @probe
+                 (catch InterruptedException e (proc/cancel! probe) (throw e))))
+        line (some-> (get-in r [:stdout :text]) str/split-lines first str/trim not-empty)]
+    {:executable (or path executable)
+     :version (if (and (= :completed (:status r)) line)
+                (subs line 0 (min 200 (count line)))
+                :unknown)}))
 
 (defn provider-version
   "probe-version of provider's CLI, claude or codex on PATH, probed once per
-  process."
+  process; concurrent callers wait for the one probe."
   [provider cwd]
   (let [executable (name provider)]
-    (or (get @versions executable)
-        (let [version (probe-version executable cwd)]
-          (swap! versions assoc executable version)
-          version))))
+    (once! [::provider-version executable] #(probe-version executable cwd))))
 
 (defn envelope
   "What turns ran with, to tell how to reproduce them: {:cj (cj-source)
@@ -216,14 +226,17 @@
   provider's result, as clajent.core/run! does. With receipts nil (see
   context), that is clajent.core/run!. Otherwise the turn runs with
   clajent.core/start!, polled every poll-ms, and its receipts are written as
-  it goes; facts gives their :run and :tier. A request start! rejects throws
-  before any receipt. When waiting for the turn throws, the turn is
-  cancelled, its :finish written once the provider has stopped (or after
-  cancel-wait-ms), and the exception rethrown."
+  it goes; facts gives their :run and :tier. The :start receipt's envelope is
+  read before the turn starts, so an interrupt while it is read throws
+  before any provider runs or any receipt is written, as a request start!
+  rejects does. When waiting for the turn throws, the turn is cancelled, its
+  :finish written once the provider has stopped (or after cancel-wait-ms),
+  and the exception rethrown."
   [receipts facts request execution-options]
   (if-not receipts
     (agent/run! request execution-options)
-    (let [handle (agent/start! request execution-options)
+    (let [turn-envelope (envelope [(:provider request)] (:cwd request))
+          handle (agent/start! request execution-options)
           base (merge {:recipe (:recipe receipts) :owner (:owner receipts)}
                       (select-keys facts [:run])
                       {:turn-id (:run-id (agent/snapshot handle))})
@@ -238,7 +251,7 @@
                    (emit! :start (merge (select-keys request [:cwd :provider])
                                         {:model (:model request)}
                                         (select-keys facts [:tier])
-                                        {:envelope (envelope [(:provider request)] (:cwd request))}))
+                                        {:envelope turn-envelope}))
                    (loop [due status-interval-ms]
                      (let [result (deref handle poll-ms ::pending)]
                        (if (not= ::pending result)
