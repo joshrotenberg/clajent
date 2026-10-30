@@ -46,6 +46,28 @@
         (not (:finished? @control))
         (assoc :elapsed-ms (quot (- (System/nanoTime) begun) 1000000))))))
 
+(def event-log-limit
+  "Most events a turn's log keeps; older ones are dropped and counted."
+  256)
+
+(defn events
+  "Logged events with a :cursor above after, oldest first, and the log's
+  accounting. :closed? is true once the turn accepts no more events."
+  [handle after]
+  (let [{::keys [control lock event-log]} (handle-state! handle)]
+    (when-not (and (integer? after) (<= 0 after Long/MAX_VALUE))
+      (throw (ex-info "Event cursor must be a nonnegative integer" {:kind :invalid-input})))
+    (locking lock
+      (let [{:keys [entries cursor dropped truncated]} @event-log]
+        (when (> after cursor)
+          (throw (ex-info "Event cursor is beyond the last logged event"
+                          {:kind :invalid-input :cursor after :last-cursor cursor})))
+        {:events (filterv #(> (:cursor %) after) entries)
+         :next-cursor cursor
+         :closed? (boolean (:evidence-closed? @control))
+         :dropped dropped :truncated truncated
+         :limit event-log-limit :string-limit evidence/retained-string-limit}))))
+
 (defn cancel! [handle]
   (let [{::keys [state control lock]} (handle-state! handle)]
     (locking lock
@@ -211,8 +233,13 @@
                      :progress {:event-count 0 :callback-error-count 0}})
         control (atom {:finished? false :stop nil})
         lock (Object.)
+        ;; The last event-log-limit accepted events, so a turn can be read
+        ;; without a callback. Appended under lock with evidence acceptance.
+        event-log (atom {:entries clojure.lang.PersistentQueue/EMPTY
+                         :cursor 0 :dropped 0 :truncated 0})
         turn (with-meta completion {::marker handle-marker ::state state
-                                    ::control control ::lock lock ::begun begun})
+                                    ::control control ::lock lock ::begun begun
+                                    ::event-log event-log})
         collected (atom (evidence/initial options))
         diagnostic (atom [])
         failure (atom nil)
@@ -231,6 +258,15 @@
                     :enqueued-count 0 :started-count 0 :completed-count 0
                     :overflow-count 0 :discarded-count 0}))
         diagnostic! (fn [data] (swap! diagnostic #(vec (take-last 16 (conj % data)))))
+        log! (fn [[event cut?]]
+               (swap! event-log
+                      (fn [{:keys [entries cursor] :as log}]
+                        (let [cursor (inc cursor)
+                              entries (conj entries (assoc event :cursor cursor))
+                              over? (> (count entries) event-log-limit)]
+                          (cond-> (assoc log :cursor cursor :entries (if over? (pop entries) entries))
+                            over? (update :dropped inc)
+                            cut? (update :truncated inc))))))
         stopped? (atom false)
         stop-done (promise)
         stop-child! (fn [^Process child]
@@ -363,6 +399,8 @@
                                    (try
                                      (let [native (evidence/parse-line provider line)
                                            event (evidence/event provider native)
+                                           logged (evidence/bound-strings
+                                                   (assoc event :run-id run-id :provider provider))
                                            accepted? (locking lock
                                                        (when-not (or @failure (:finished? @control)
                                                                      (:evidence-closed? @control))
@@ -379,6 +417,7 @@
                                                                             (assoc-in [:progress :last-event] (:type event))
                                                                             (assoc-in [:progress :text-preview]
                                                                                       (tail (or (:partial-text observed) "") 240)))))
+                                                               (log! logged)
                                                                true)))))]
                                        (when accepted? (emit! event)))
                                      (catch Throwable t

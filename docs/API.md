@@ -14,8 +14,12 @@ keys must be omitted instead of set to nil. `:session` contains exactly
 `"019b1e96-6935-7a02-a61e-325504b0b832"` (illustrative). Uppercase hex is accepted;
 names, compact/URN/braced UUIDs, whitespace, and nonstrings are rejected without
 trimming or coercion. Claude's ID validation is unchanged. Metadata is an EDN
-data map never sent to the CLI. JSON schemas use string object keys and
-JSON-compatible values.
+data map never sent to the CLI. `:output-schema` is a JSON Schema object or
+boolean as JSON-compatible data (vectors for arrays, finite numbers). Object
+keys are strings or keywords. Keyword keys and keyword values are written to
+the CLI as strings (`{:type :object}` as `{"type":"object"}`, `:a/b` as
+`"a/b"`), and an object with two keys that become the same string is rejected.
+`:data` keeps string keys either way.
 
 The optional second argument to `plan`, `start!`, and `run!` accepts only
 `:binary`, `:on-event`, `:retain-events`, and `:interrupt-grace-ms`. Binary overrides make deployment and deterministic
@@ -230,8 +234,30 @@ Common callbacks receive `{:run-id ... :provider ... :type ... :data ...
 :native ...}`. Types are `:run-state`, `:message`, `:tool`, and `:unknown`; this
 is intentionally loose correspondence between native event systems. Provider
 terminal events can precede process exit: the handle's result is authoritative
-for the library outcome. No unbounded event history is retained. Callers can
-collect their own events in an atom or file.
+for the library outcome.
+
+Every turn also keeps an event log on its handle, so a turn started without
+`:on-event` can be read while it runs or after it ends. `events` returns the
+logged events after a cursor (default 0), oldest first, each the callback map
+plus `:cursor` (1 for the turn's first event):
+
+```clojure
+(agent/events turn)
+;; => {:events [{:cursor 1 :run-id ... :provider :claude :type :run-state ...} ...]
+;;     :next-cursor 4 :closed? true :dropped 0 :truncated 0
+;;     :limit 256 :string-limit 4096}
+(agent/events turn 4)  ; only events after cursor 4
+```
+
+Pass `:next-cursor` back to read only newer events; once `:closed?` is true the
+turn adds no more. The log keeps the last 256 events. `:dropped` counts the
+older ones it removed, so a first event whose `:cursor` is more than the cursor
+asked for plus one means the events between were dropped. As with
+`:retain-events`, strings longer than 4096 characters are cut to their first
+4096, and `:truncated` counts the logged events that had a string cut. A cursor
+beyond `:next-cursor` throws `:invalid-input`. The log is not part of the
+result; use `:retain-events` to keep events in the result. No unbounded event
+history is retained.
 
 Malli is an optional dependency for data boundaries; Spec-compatible work
 checkers are supported. See [data contract direction](DATA-CONTRACTS.md) and
@@ -253,7 +279,7 @@ have separate raw-byte caps as described below.
 
 Handles use built-in promises in both runtimes. Their metadata and delivery are
 private implementation details: use only deref, timed deref, `realized?`,
-`snapshot`, and `cancel!`. Use `snapshot` for a bounded printable view; printing a
+`snapshot`, `events`, and `cancel!`. Use `snapshot` for a bounded printable view; printing a
 realized promise directly can print its full result.
 
 Callbacks run on one separate daemon observer thread per invocation, in admitted
@@ -404,6 +430,41 @@ resolution or inferred tier/cost effects are introduced.
 Turn approval policy and reviewer overrides reuse thread policy validation, retaining
 nullable turn intent and exact granular flags. These settings do not send approval
 responses; pending requests still require explicit scoped decisions and expire normally.
+
+## Conversations
+
+`start!` and `run!` never continue a session on their own; a turn resumes one
+only when its request has `:session`. `conversation` is the opt-in for a series
+of turns in one native session, one process per turn (`clajent.session` keeps
+one connection open instead):
+
+```clojure
+(def chat (agent/conversation (dissoc request :prompt)))
+(:text @(agent/turn! chat "Pick a number from 1 to 10."))
+(:text @(agent/turn! chat "Double it."))  ; resumes the first turn's session
+```
+
+`conversation` takes a request without `:prompt` and the execution options for
+every turn, and validates both without reading files. A request without
+`:session` is also validated as a resumed turn, so options that cannot be
+combined with `:session`, such as Codex `:fork-from` or `:thread-source` and
+Claude `:continue-session` or `:session-id` without `:fork-session`, are refused
+by `conversation` rather than by the second turn. `turn!` starts a turn
+with that request, the prompt, and the session the previous turn's result
+reports, whatever its status, and returns the turn's handle. A resumed Claude
+turn can report a new session; the next turn resumes that one. The first turn
+resumes the request's `:session` if it has one. Each turn is validated as
+`start!` validates, and a turn that fails validation leaves the conversation
+unchanged.
+
+`turn!` throws `:kind :turn-running` while the previous turn has not finished,
+and `:kind :missing-session` (with the previous turn's `:run-id` and `:status`)
+when it finished without a session, for example when its executable was not
+found. It throws `:kind :session-mismatch` (with `:run-id`, `:status` and the
+result's `[:native :session-error]` as `:session-error`) when a resumed Codex
+turn reported a thread other than the one it resumed; that result's `:session`
+is the other thread, which the conversation does not follow. To go on from an
+earlier turn, start a new conversation whose request has that turn's `:session`.
 
 ## Managed connections
 
