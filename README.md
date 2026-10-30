@@ -72,7 +72,7 @@ have to run outside it.
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and `~/.claude/CLAUDE.md` named as house rules for hermetic turns; never overwrites |
 | `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, the source roots, and whether the repository has a check recipe |
-| `cj project init [--dry-run] [--dir DIR]` | Write the `.cj/recipes/check.clj`, `.cj/cj.edn` and `AGENTS.md` a repository lacks, on a new branch in a worktree with a draft pull request, and run the check once; prints the plan as EDN first; never overwrites |
+| `cj project init [--dry-run] [--check] [--dir DIR]` | Write the `.cj/recipes/check.clj`, `.cj/cj.edn` and `AGENTS.md` a repository lacks, on a new branch in a worktree with a draft pull request, and with `--check` run the check once; prints the plan as EDN first; never overwrites |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
 
@@ -94,26 +94,47 @@ directory above it counts as having it):
   run when a pull request opens or updates, or on a push that is not only of
   tags. Each line of a step that is a check command on an allowlist (cargo
   fmt `--check`, clippy, build and test, npm-style `test` and `lint` scripts,
-  pytest, ruff, go vet and test, make `check` or `test`, bb, clojure and lein
-  tests, and the like, never with a flag that writes files or installs
-  packages, such as `--fix`, `--write` or `--install-types`, and never a
-  `package.json` script that passes one) becomes a step of its own, with the
+  pytest, ruff, go vet and test, make `check` or `test`, clojure and lein
+  tests, including `-m cognitect.test-runner` or `kaocha.runner` and
+  `bin/kaocha` beside a `tests.edn`, a `bb` task named `test`, `lint` or
+  `check` or ending in `-test`, `-lint` or `-check` that `bb.edn` defines,
+  and the like, never with a flag
+  that writes files or installs packages, such as `--fix`, `--write` or
+  `--install-types`, and never a `package.json` script that passes one)
+  becomes a step of its own, with the
   workflow, job and step `env:` and the working directory, including
   `defaults.run` and `cd` lines. Steps in a job with an `environment:`, steps
   or jobs with an `if:` or `continue-on-error`, steps that use `${{ }}` in
   `run`, `env` or `working-directory`, or a shell other than bash or sh
   (including a Windows runner's default), the lines inside and after a
   multi-line `if`, loop or heredoc, and every other line, such as installs and
-  deploys, are left out and listed under `:skipped-steps` with a reason.
+  deploys, are left out and listed under `:skipped-steps` with a reason. For
+  a `bb` task, only the literal calls in `bb.edn` are checked: in the task,
+  the tasks it `:depends` on or runs with `run` or a nested `bb`, and the
+  `:init`, `:enter` and `:leave` hooks, each `shell`, `process` or `clojure`
+  call must have string arguments that form a check command, under the same
+  `package.json` rule, and no call may name a function on a best-effort list
+  of ones that write files, such as `spit` or `fs/delete-tree`. A task that
+  writes files is `:writes-files`; one that runs another command, a computed
+  one, one a threading macro such as `->>` adds arguments to, or an
+  `:exec-fn` is `:not-a-gate`, and so is a step whose env sets
+  `BABASHKA_EDN`. Code the task loads through `:requires`,
+  `requiring-resolve`, `load-file` or Java interop is not analyzed, so a task
+  that passes can still do anything. This filters for sensible gates and is
+  no safety boundary, which is why the check runs only with `--check`.
   Without such lines the commands come from the toolchain: Cargo (`fmt
   --check`, `clippy -D warnings`, `build`, `test`, with `--workspace` for a
-  workspace), `bb.edn`'s `test` task and `deps.edn`'s `:test` alias when it
-  has `:main-opts` or `:exec-fn`, `package.json`'s `lint` and `test` scripts
-  that write no files,
+  workspace), `bb.edn`'s `test` task by the same rule and
+  `deps.edn`'s `:test` alias when it has `:main-opts` or `:exec-fn`,
+  `package.json`'s `lint` and `test` scripts that write no files,
   `ruff` and `pytest` when `pyproject.toml` configures them (through `uv run`
   or `poetry run` when there is a lockfile), `go vet` and `go test`, and, when
   none of those is found, a Makefile `check` or `test` target. Em dash and
-  commit message steps follow.
+  commit message steps follow. When the commit has a check recipe already
+  (`:detected :check-recipe? true`: the file, or a symbolic link at its path
+  or to a directory that has it), the plan says `:gates-unused
+  :check-exists`, and `AGENTS.md` and the pull request point to that recipe
+  instead of listing the commands.
 - `.cj/cj.edn`, with the README, CHANGELOG and test-list files it finds as
   `plan-issues` `:merge-friendly` files, and `:stop {:recipe check :when
   :dirty}` commented out: with it, a failing check blocks every agent stop
@@ -125,11 +146,13 @@ directory above it counts as having it):
 With `--dry-run` it stops after the plan. Otherwise it needs an `origin`
 remote. It makes the branch `cj-project-init` from that commit in a worktree
 under `../REPO.worktrees`, commits the files there, pushes the branch to
-`origin`, opens a draft pull request against the default branch, runs
-`cj run check` in the worktree once, and prints the result as a second EDN
-value, with the check's `:ok?`, `:failed` and `:skipped` under `:check`. The
-worktree has no installed dependencies, so a failing `:check` has a `:note`
-saying a step may pass in a checkout that has them. A failure after the
+`origin`, opens a draft pull request against the default branch, and prints
+the result as a second EDN value. It does not run the gates it found, since
+they are not reviewed yet: `:check` is `{:ran? false :hint ...}`. With
+`--check` it runs `cj run check` in the worktree once and puts the check's
+`:ok?`, `:failed` and `:skipped` under `:check`. The worktree has no
+installed dependencies, so a failing `:check` has a `:note` saying a step may
+pass in a checkout that has them. A failure after the
 worktree exists lists the commands that remove it and the branch under
 `:cleanup`. The checkout it runs from is not changed. `--dir DIR` names the
 repository when it is not the current directory. `cj doctor` reports `:project`
@@ -166,9 +189,11 @@ Built-ins:
   `examples` (example recipes for common patterns)
 - `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip-finding N] [--skip TEXT]` runs one `work-issue`-style turn in the worktree of the PR's branch (made from the local or remote branch when there is none) that fixes or declines each finding of a saved `review-pr` result and reports `:addressed` per finding; `--skip-finding` leaves out a finding by its number in the review and `--skip` those whose file contains TEXT, and the result lists them under `:findings :skipped`; commits, pushes and posts nothing
 - `ask` (recipe): `cj run ask QUESTION... [--dir DIR]` runs one read-only turn in a directory and prints the answer with sources (path, line, quote) and a confidence as EDN; changes nothing. It is the short template to `cj copy` for a first recipe
+- `extract` (recipe): `cj run extract FILE... --schema FILE [--csv] [--concurrency N]` pulls fields out of text files with a JSON Schema object the caller supplies (JSON, or EDN with keywords read as strings), made strict for Codex (`additionalProperties` false, every property required, a property the schema did not require nullable). A schema with `$ref`, `oneOf`, `allOf`, `not` or a free-form object is `:invalid-input` before any turn. It runs one structured turn per file through `task/map!`, with the file's text in the prompt marked as data; Claude gets no tools, and Codex gets the read-only sandbox, which can still read local files. A file over 200,000 bytes gets `:status :too-large`, and one that is not UTF-8 text `:status :not-text`, with no turn; after a turn stops at a provider usage limit the remaining files are `:not-started`. A work contract checks each turn's data against the strict schema: `:accepted` with `:data`, or `:rejected` with `:problems`. Prints `{:results [{:file :status :data ...}] ...}` as EDN, or with `--csv` one row per file and one column per top-level property, with the warnings on stderr; changes nothing
 - `plan-issue` (recipe): `cj run plan-issue NUMBER [--markdown]` runs one read-only turn over an issue and the code it touches and prints an implementation plan (summary, files, steps, tests, risks, open questions) as EDN, or as a pull request body with `--markdown`; changes nothing
 - `plan-issues` (recipe): `cj run plan-issues NUMBER... [--label NAME] [--concurrency N]` plans issues using the `:fast` tier (`--tier` overrides), reports per-plan and total costs, and orders work into concurrent waves. Shared-file edges list `:files`, `:merge-friendly` and `:conflicting`; only conflicting paths separate waves. Configure `:recipes {plan-issues {:merge-friendly [...]}}` in user or project `cj.edn` (project vectors replace user vectors; default `["CHANGELOG.md"]`). Literals match exactly or by path suffix; Java NIO globs match repository-relative paths (`*` within a directory, `**` across directories). `cj run plan-issues --from PLAN.edn [--concurrency N]` recomputes waves without new turns or GitHub calls, retaining historical costs and saved dependency, semantic and open-PR information. Legacy results warn about missing overlap information. Prints `{:waves :edges :plans ...}` as EDN; changes nothing
 - `prepare-issue` (recipe): `cj run prepare-issue NUMBER [--plan FILE]` makes a worktree and branch with an empty kickoff commit, pushes it, and opens a draft pull request whose body is the issue's plan, from a saved `plan-issues` or `plan-issue` result or a new planning turn; runs no implementation turn
+- `research` (recipe): `cj run research QUESTION... [--max-sources N]` runs one turn with web search and fetch only, no file tools and no project instructions, in a new empty temporary directory (Claude: WebSearch and WebFetch, no MCP servers; Codex: live web search with its shell, apps, multi_agent and view_image features disabled and the read-only sandbox), and prints the answer with sources (url, title, quote), caveats, the tool calls it observed and warnings as EDN; changes nothing
 - `review-pr` (recipe): `cj run review-pr NUMBER` runs one read-only review turn and prints findings as EDN; posts nothing
 - `summarize` (recipe): `cj run summarize PATH [--glob PATTERN] [--concurrency N] [--markdown]` summarizes a file or a folder into a brief. The recipe reads each file and puts its text in the prompt, skipping symbolic links and files that are empty, unreadable, not UTF-8 text, over 100,000 bytes, past the first 100, or over 1,000,000 bytes in total, and lists them under `:skipped`. For a folder it runs one read-only turn per file (`summary`, `key_points`, `decisions`, `open_questions`), `--concurrency` at a time, then one merge turn over those results; for a single file, one turn. At a provider usage limit it starts no further turn and makes no brief; with `--durable`, `cj resume` continues it. Prints the brief, with the files each point came from, as EDN, or as markdown with `--markdown`; changes nothing
 - `triage` (recipe): `cj run triage [--repo OWNER/REPO] [--label NAME] [--limit N] [--unlabeled]` reads open issues and the repository's labels with gh and runs one read-only structured turn per batch of issues using the `:fast` tier (`--tier` overrides). A batch holds at most 20 issues and 40,000 characters of issue text; each prompt also carries the label list and, with more than one batch, the number and title of every issue read. Prints, per issue, `kind`, `area`, `priority`, `size`, `labels` (only labels the repository has; others are listed under `:dropped`), `duplicate_of` and `reason`, plus the `gh issue edit` commands that would add the labels, as EDN; changes nothing
