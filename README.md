@@ -83,7 +83,8 @@ and adds a `:provider-sign-in-unknown` warning.
 `cj project init` sets up a repository for cj. It reads the files of the remote
 default branch's commit (`origin/HEAD`, else `origin/main` or `origin/master`,
 else HEAD), not the checkout, prints its plan as EDN, then writes each of these
-that the commit does not have:
+that the commit does not have (a symbolic link or submodule at the path or a
+directory above it counts as having it):
 
 - `.cj/recipes/check.clj`, a check recipe over `clajent.checks`. Its commands
   come from the `run:` steps of the `.github/workflows/*.yml` workflows that
@@ -91,17 +92,21 @@ that the commit does not have:
   tags. Each line of a step that is a check command on an allowlist (cargo
   fmt `--check`, clippy, build and test, npm-style `test` and `lint` scripts,
   pytest, ruff, go vet and test, make `check` or `test`, bb, clojure and lein
-  tests, and the like, never with `--fix`) becomes a step of its own, with the
+  tests, and the like, never with a flag that writes files or installs
+  packages, such as `--fix`, `--write` or `--install-types`, and never a
+  `package.json` script that passes one) becomes a step of its own, with the
   workflow, job and step `env:` and the working directory, including
   `defaults.run` and `cd` lines. Steps in a job with an `environment:`, steps
-  or jobs with an `if:`, steps that use `${{ }}` in `run`, `env` or
-  `working-directory`, or a shell other than bash or sh (including a Windows
-  runner's default), and every other line, such as installs and deploys, are
-  left out and listed under `:skipped-steps` with a reason. Without such lines
-  the commands come from the toolchain: Cargo (`fmt --check`,
-  `clippy -D warnings`, `build`, `test`, with `--workspace` for a workspace),
-  `bb.edn`'s `test` task and `deps.edn`'s `:test` alias when it has
-  `:main-opts` or `:exec-fn`, `package.json`'s `lint` and `test` scripts,
+  or jobs with an `if:` or `continue-on-error`, steps that use `${{ }}` in
+  `run`, `env` or `working-directory`, or a shell other than bash or sh
+  (including a Windows runner's default), the lines inside and after a
+  multi-line `if`, loop or heredoc, and every other line, such as installs and
+  deploys, are left out and listed under `:skipped-steps` with a reason.
+  Without such lines the commands come from the toolchain: Cargo (`fmt
+  --check`, `clippy -D warnings`, `build`, `test`, with `--workspace` for a
+  workspace), `bb.edn`'s `test` task and `deps.edn`'s `:test` alias when it
+  has `:main-opts` or `:exec-fn`, `package.json`'s `lint` and `test` scripts
+  that write no files,
   `ruff` and `pytest` when `pyproject.toml` configures them (through `uv run`
   or `poetry run` when there is a lockfile), `go vet` and `go test`, and, when
   none of those is found, a Makefile `check` or `test` target. Em dash and

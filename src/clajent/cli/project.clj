@@ -11,13 +11,15 @@
     requests or branch pushes. Each line of a run: step that is a command on
     the check allowlist (check-command?) becomes a step of its own, with the
     workflow, job and step env and the working directory. Steps in a job with
-    an environment:, steps or jobs with an if:, steps that use a ${{ }}
-    expression or a shell other than bash or sh, and every other line are
-    left out and listed under :skipped-steps. Without allowlisted lines the
-    commands come from the toolchain: Cargo (fmt, clippy -D warnings, build,
-    test, with --workspace for a workspace), bb.edn's test task and deps.edn's
-    :test alias when it has :main-opts or :exec-fn, package.json's lint and
-    test scripts, pytest and ruff when pyproject.toml configures them (through
+    an environment:, steps or jobs with an if: or continue-on-error, steps
+    that use a ${{ }} expression or a shell other than bash or sh, lines in
+    and after a compound command or heredoc, package.json scripts that write
+    files, and every other line are left out and listed under :skipped-steps.
+    Without allowlisted lines the commands come from the toolchain: Cargo
+    (fmt, clippy -D warnings, build, test, with --workspace for a workspace),
+    bb.edn's test task and deps.edn's :test alias when it has :main-opts or
+    :exec-fn, package.json's lint and test scripts that write no files,
+    pytest and ruff when pyproject.toml configures them (through
     uv run or poetry run when there is a lockfile), go vet and go test, and
     when none of those is found a Makefile check or test target. Em dash and
     commit message steps follow.
@@ -155,6 +157,22 @@
 
 (def ^:private make-targets #{"check" "test" "lint" "build" "ci" "verify"})
 
+(def ^:private make-flag
+  "make flags that take no file or directory: jobs, keep going, silent,
+  directory messages and output sync."
+  #"-[ksw]+|-j\d*|--jobs(?:=\d+)?|--keep-going|--silent|--quiet|--(?:no-)?print-directory|-O\w*|--output-sync(?:=\w+)?")
+
+(def ^:private writing-flag
+  "Flags that change the files they check or install packages: --fix,
+  --fix-only, --write, ruff's --add-noqa, clj-kondo's --copy-configs and
+  mypy's --install-types."
+  #"--(?:fix|fix-only|write|add-noqa|copy-configs|install-types)(?:=.*)?")
+
+(def ^:private clojure-main-flag
+  "clojure.main options that run code other than an alias's :main-opts: a
+  main namespace, an expression, an init file, a REPL or a script."
+  #"-m|--main|-e|--eval|-i|--init|-r|--repl|-|.*\.cljc?")
+
 (defn check-command?
   "Whether argv is a command a check recipe may copy from a workflow: cargo
   fmt with --check, clippy, build, test, check, doc or nextest run; npm, pnpm,
@@ -162,15 +180,17 @@
   or for pnpm and yarn that script name alone; pytest, python -m pytest, mypy
   and ruff check or ruff format --check, each also under uv run or poetry
   run; go vet, test or build, and golangci-lint run; make with no target or
-  check, test, lint, build, ci or verify; bb test, lint, check or ci, clojure
-  or clj with a -M or -X alias named test, lint or check, lein test and
-  clj-kondo --lint. Never one with --fix or --write."
+  check, test, lint, build, ci or verify, and only flags that name no file or
+  directory; bb test, lint, check or ci, clojure or clj with a -M or -X alias
+  chain whose last alias is test, lint or check and no -m, -e, script or
+  function after it, lein test and clj-kondo --lint. Never one with a flag
+  that writes files or installs packages (writing-flag)."
   [argv]
   (let [argv (vec (if (and (#{"uv" "poetry"} (first argv)) (= "run" (second argv))) (drop 2 argv) argv))
         [cmd sub arg] argv]
     (boolean
      (and (seq argv)
-          (not-any? #(re-matches #"--(?:fix|write)(?:=.*)?" %) argv)
+          (not-any? #(re-matches writing-flag %) argv)
           (case cmd
             "cargo" (let [[sub & more] (cond->> (rest argv) (some-> sub (str/starts-with? "+")) rest)]
                       (case sub
@@ -186,10 +206,15 @@
             "ruff" (or (= "check" sub) (and (= "format" sub) (some #{"--check"} argv)))
             "go" (#{"vet" "test" "build"} sub)
             "golangci-lint" (= "run" sub)
-            "make" (every? #(or (str/starts-with? % "-") (re-matches assignment %) (make-targets %)) (rest argv))
+            "make" (every? #(or (re-matches make-flag %) (re-matches assignment %) (make-targets %)) (rest argv))
             "bb" (#{"test" "lint" "check" "ci"} sub)
-            ("clojure" "clj") (let [[_ aliases] (re-matches #"-[MX]((?::[A-Za-z0-9_.-]+)+)" (str sub))]
-                                (and aliases (some #{"test" "lint" "check"} (str/split aliases #":"))))
+            ("clojure" "clj") (let [[_ mode aliases] (re-matches #"-([MX])((?::[A-Za-z0-9_.-]+)+)" (str sub))
+                                    more (drop 2 argv)]
+                                (and aliases
+                                     (#{"test" "lint" "check"} (last (str/split aliases #":")))
+                                     (if (= "X" mode)
+                                       (or (empty? more) (str/starts-with? (first more) ":"))
+                                       (not-any? #(re-matches clojure-main-flag %) more))))
             "lein" (= "test" sub)
             "clj-kondo" (some #{"--lint"} argv)
             false)))))
@@ -225,6 +250,9 @@
     (cond
       (contains? job "environment") :environment
       (or (contains? job "if") (contains? step "if")) :conditional
+      ;; CI tolerates such a step failing, so it is no gate.
+      (some #(let [v (get % "continue-on-error")] (and (some? v) (not= "false" (str/trim (str v))))) [job step])
+      :continue-on-error
       (some #(str/includes? (pr-str %) "${{") (concat [(get step "run") wd (get step "shell")] envs)) :expression
       (some #(and (some? %) (not (map? %))) envs) :env
       (not (contains? #{nil "bash" "sh"} (shell-name wf job step))) :shell
@@ -240,13 +268,24 @@
 
 (defn- assignments [tokens] (into {} (map #(vec (rest (re-matches assignment %)))) tokens))
 
+(defn- opens-block?
+  "Whether a run: line starts a command that goes on over the lines after it:
+  a compound command (if, for, while, until, case, select, a { } group or a
+  ( ) subshell), a function definition, a heredoc, or a line ending in &&,
+  || or |."
+  [line]
+  (boolean (or (re-find #"^(?:(?:if|for|while|until|case|select|function)(?:\s|$)|[{(])" line)
+               (re-find #"^[A-Za-z_][A-Za-z0-9_-]*\s*\(\s*\)" line)
+               (str/includes? line "<<")
+               (re-find #"(?:&&|\|)\s*$" line))))
+
 (defn- line-results
   "[{:run line :gate {:argv :dir :env}} or {:run line :reason}] for each line
   of a step's run text, starting in dir with env. cd DIR and export NAME=VALUE
   lines carry into the lines after them; a line that changes the directory or
-  environment any other way leaves the rest of the step :shell-state. A line
-  with shell syntax is :shell-syntax, and a command not on the allowlist
-  :not-a-gate."
+  environment any other way, or opens a compound command or heredoc
+  (opens-block?), leaves the rest of the step :shell-state. A line with shell
+  syntax is :shell-syntax, and a command not on the allowlist :not-a-gate."
   [run dir env]
   (loop [[line & more :as lines] (run-lines run) dir dir env env out []]
     (if-not line
@@ -258,7 +297,7 @@
           cd (recur more cd env out)
           (and (= "export" (first tokens)) (next tokens) (every? #(re-matches assignment %) (rest tokens)))
           (recur more dir (merge env (assignments (rest tokens))) out)
-          (re-find #"^(?:cd|pushd|popd|export|source|unset|\.)(?:\s|$)" line)
+          (or (re-find #"^(?:cd|pushd|popd|export|source|unset|\.)(?:\s|$)" line) (opens-block? line))
           (into out (for [l lines] {:run l :reason :shell-state}))
           (nil? tokens) (recur more dir env (conj out {:run line :reason :shell-syntax}))
           (and (seq argv) (check-command? argv))
@@ -301,6 +340,51 @@
                                (failures-for (str/join " " argv)) (assoc :failures (failures-for (str/join " " argv))))))
             r))))))
 
+(defn- read-json [text]
+  (when text
+    (try (json/read-str text) (catch Exception _ nil))))
+
+(defn- script-texts
+  "The text of package.json script s in scripts, with its pre and post
+  scripts and the scripts those run through npm, pnpm, yarn or bun, each once."
+  [scripts s]
+  (loop [todo [s] seen #{} out []]
+    (if-let [[n & more] (seq todo)]
+      (if (seen n)
+        (recur more seen out)
+        (let [texts (filter string? (map #(get scripts %) [(str "pre" n) n (str "post" n)]))
+              runs (for [t texts
+                         [_ r] (re-seq #"\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([A-Za-z0-9][A-Za-z0-9:._-]*)" t)]
+                     r)]
+          (recur (concat more runs) (conj seen n) (into out texts))))
+      out)))
+
+(defn- writes-files?
+  "Whether package.json script s in scripts, or a script it runs, passes a
+  flag that writes files, such as eslint --fix or prettier --write."
+  [scripts s]
+  (boolean (some (fn [text] (some #(re-matches writing-flag %) (str/split text #"[\s;&|()'\"]+")))
+                 (script-texts scripts s))))
+
+(defn- script-run
+  "The package.json script an npm, pnpm, yarn or bun argv runs, or nil (bun
+  test is bun's own test runner)."
+  [[cmd sub arg]]
+  (when (#{"npm" "pnpm" "yarn" "bun"} cmd)
+    (cond (= "run" sub) arg
+          (and (= "bun" cmd) (= "test" sub)) nil
+          :else sub)))
+
+(defn- unless-script-writes
+  "A line result r, or a :writes-files skip when its gate runs a package.json
+  script, from the package.json in the gate's directory, that writes files."
+  [tree {:keys [gate] :as r}]
+  (let [s (some-> gate :argv script-run)
+        scripts (when s (get (read-json ((:read tree) (str (some-> (:dir gate) (str "/")) "package.json"))) "scripts"))]
+    (if (and (map? scripts) (writes-files? scripts s))
+      {:run (:run r) :reason :writes-files}
+      r)))
+
 (defn workflow-gates
   "Gates from tree's workflows under .github/workflows (.yml and .yaml), in
   file, job, step and line order, without repeats: {:gates :used :ignored
@@ -322,7 +406,7 @@
                          :let [steps (get job "steps")]
                          step (when (sequential? steps) steps)
                          :when (and (map? step) (string? (get step "run")) (not (str/blank? (get step "run"))))
-                         r (step-results workflow job step)]
+                         r (map #(unless-script-writes tree %) (step-results workflow job step))]
                      (merge {:file file :job job-name} (when (get step "name") {:step (get step "name")}) r))]
     {:gates (->> (keep #(some-> (:gate %) (assoc :source (:file %))) considered)
                  (reduce (fn [[acc seen] g]
@@ -339,10 +423,6 @@
 (defn- read-clojure [text]
   (when text
     (try (binding [*read-eval* false] (read-string text)) (catch Exception _ nil))))
-
-(defn- read-json [text]
-  (when text
-    (try (json/read-str text) (catch Exception _ nil))))
 
 (defn- make-target [tree]
   (some (fn [name]
@@ -376,7 +456,8 @@
                  (or (has? "bun.lockb") (has? "bun.lock")) "bun" :else "npm")
         node (vec (for [s ["lint" "test"]
                         :let [v (get scripts s)]
-                        :when (and (string? v) (not (str/includes? v "no test specified")))]
+                        :when (and (string? v) (not (str/includes? v "no test specified"))
+                                   (not (writes-files? scripts s)))]
                     (gate (keyword (str pm "-" s)) [pm "run" s] "package.json")))
         pyproject (text "pyproject.toml")
         runner (cond (has? "uv.lock") ["uv" "run"] (has? "poetry.lock") ["poetry" "run"])
@@ -415,15 +496,26 @@
 
 (defn base-tree
   "The files of commit in the repository at root, as the tree plan reads:
-  {:paths (sorted set of file paths) :read (fn [path] text or nil)}. Symlinks
-  and submodules are left out; :read reads each file once, when asked."
+  {:paths (sorted set of file paths) :links {path :symlink|:submodule} :read
+  (fn [path] text or nil)}. Symlinks and submodules are only in :links; :read
+  reads each file once, when asked."
   [root commit]
-  (let [paths (into (sorted-set)
-                    (keep #(let [[_ mode type path] (re-matches #"(?s)(\d+) (\w+) \S+\t(.*)" %)]
-                             (when (and (= "blob" type) (not= "120000" mode)) path)))
-                    (str/split (git/git root "ls-tree" "-r" "-z" commit) #"\u0000"))]
+  (let [entries (keep #(let [[_ mode type path] (re-matches #"(?s)(\d+) (\w+) \S+\t(.*)" %)]
+                         (when path [path (cond (= "commit" type) :submodule (= "120000" mode) :symlink (= "blob" type) :file)]))
+                      (str/split (git/git root "ls-tree" "-r" "-z" commit) #"\u0000"))
+        paths (into (sorted-set) (keep (fn [[p kind]] (when (= :file kind) p))) entries)]
     {:paths paths
+     :links (into (sorted-map) (filter (comp #{:symlink :submodule} second)) entries)
      :read (memoize #(when (contains? paths %) (git/git root "cat-file" "blob" (str commit ":" %))))}))
+
+(defn- in-the-way
+  "The path at or above path p that tree has as a file, symlink or submodule,
+  or nil when p and every directory above it are free or directories."
+  [tree p]
+  (let [parts (str/split p #"/")]
+    (some #(let [q (str/join "/" (take % parts))]
+             (when (or (contains? (:paths tree) q) (contains? (:links tree) q)) q))
+          (range 1 (inc (count parts))))))
 
 (defn merge-friendly
   "The files plan-issues may let concurrent changes share: root README,
@@ -574,7 +666,8 @@
   from the workflows when they give any (:source the workflow file), else the
   toolchain (:source its file). :detected also has :ignored-workflows, and
   the plan :skipped-steps and :notes, when there are any. A file the base
-  commit has is :exists and is not written."
+  commit has is :exists and is not written, and so is one the base commit
+  has a symlink, submodule or file at or above, with a note."
   [dir]
   (let [root (checks/repo-root dir)
         remote (default-branch root)
@@ -593,15 +686,17 @@
         commits-base (or remote "origin/main")
         mf (merge-friendly files)
         pathspecs (em-dash-pathspecs (:toolchains tc))
-        repo (.getName (io/file root))
+        ;; The main checkout's name, as the worktree path uses, also from a linked worktree.
+        repo (str/replace (.getName (io/file (worktree/main-path root))) #"\.git$" "")
         source (cond from-workflows? (str "from the run: steps of " (str/join ", " (distinct (map :source gates))))
                      (seq gates) (str "from " (str/join ", " (distinct (map :source gates))))
                      :else "with no project commands; add the project's tests as steps")
         texts {check-path #(check-text {:repo repo :gates gates :source source :pathspecs pathspecs :base commits-base})
                config-path #(config-text mf)
                agents-path #(agents-text {:repo repo :files files :gates gates :pathspecs pathspecs :base commits-base})}
+        in-way (into {} (for [p [check-path config-path agents-path] :let [q (in-the-way tree p)] :when q] [p q]))
         planned (vec (for [p [check-path config-path agents-path]]
-                       (if (contains? (:paths tree) p)
+                       (if (in-way p)
                          {:path p :action :exists}
                          {:path p :action :create :text ((texts p))})))
         notes (concat
@@ -609,6 +704,12 @@
                  ["There is no origin/HEAD, origin/main or origin/master, so the branch starts at HEAD and gh picks the pull request's base."])
                (when-not (origin? root)
                  ["There is no origin remote. cj project init pushes its branch to origin, so only --dry-run works here."])
+               ;; Writing there would write through a symlink or into a submodule or file.
+               (for [[p q] in-way
+                     :let [kind (get (:links tree) q :file)]
+                     :when (or (not= p q) (not= :file kind))]
+                 (str q " is a " (case kind :symlink "symbolic link" :submodule "submodule" "file") " in " (:ref base)
+                      (if (= p q) ", so cj project init leaves it alone." (str ", so " p " is not written."))))
                (for [{:keys [path action]} planned :when (and (= :create action) (.exists (io/file root path)))]
                  (str path " is in this checkout but not in " (:ref base) ", so the branch adds its own."))
                (when (empty? gates)
@@ -674,7 +775,8 @@
     {:root :branch :worktree :commit :pr {:number :url} :written [path] :check {...}}
 
   or {:root :written [] :note} when there is nothing to write. :check has a
-  :note when the check fails. Throws :missing-remote without an origin remote,
+  :note when the check fails, and is {:ok? false :error} when run-check
+  throws. Throws :missing-remote without an origin remote,
   and :already-exists when the branch exists here or on origin or its worktree
   path does, before anything is made. A failure after the worktree exists
   rethrows with :cleanup, the commands that remove what was made. :gh holds
@@ -707,9 +809,14 @@
                         (throw (if-let [created (:created (ex-data e))]
                                  (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup root created)) e)
                                  e))))
-               check (run-check-fn (:path made))]
+               ;; The commit and pull request exist by now, so a check that throws is reported, not rethrown.
+               check (try (let [c (run-check-fn (:path made))]
+                            (cond-> c (false? (:ok? c)) (assoc :note check-note)))
+                          (catch Exception e
+                            (cond-> {:ok? false :error (or (ex-message e) (str (class e)))}
+                              (:kind (ex-data e)) (assoc :kind (:kind (ex-data e))))))]
            {:root root :branch branch :worktree (:path made) :commit (:kickoff made) :pr (:pr made)
-            :written written :check (cond-> check (false? (:ok? check)) (assoc :note check-note))}))))))
+            :written written :check check}))))))
 
 (defn parse-args
   "Options from cj project init's arguments after init: :dry-run? and :dir."

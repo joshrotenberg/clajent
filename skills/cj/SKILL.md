@@ -284,5 +284,6 @@ that as write access.
   with `:status` in `#{:failed :cancelled :timed-out}` or `:ok? false`; stderr
   then says `cj: recipe reported :status :failed` (or `:ok? false`).
 - Recipes that change things (branches, worktrees, files) say so in their
-  description. Only `prepare-issue` pushes, and it opens a draft pull request;
-  nothing built in merges or posts comments.
+  description. Only `prepare-issue` and `cj project init` without `--dry-run`
+  push, and each opens a draft pull request; nothing built in merges or posts
+  comments.

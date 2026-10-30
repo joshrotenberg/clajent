@@ -392,6 +392,15 @@
 (defn- pr-number [url]
   (some->> url (re-find #"/pull/(\d+)") second parse-long))
 
+(defn- symlink-on
+  "The first path along rel, a relative path under dir, that is a symbolic
+  link in dir, or nil."
+  [dir rel]
+  (let [parts (str/split rel #"/")]
+    (some #(let [p (str/join "/" (take % parts))]
+             (when (Files/isSymbolicLink (.toPath (io/file dir p))) p))
+          (range 1 (inc (count parts))))))
+
 (defn prepare!
   "Start work on a new branch with its draft pull request open before any
   implementation: create a worktree for :branch from :base (create!, default
@@ -402,11 +411,14 @@
   repository's default branch), in :repo (OWNER/REPO) when given. :gh holds
   clajent.gh/run's :binary and :env. The kickoff commit is empty unless
   :files, a map of repository-relative path to text, names files to write
-  and add (git add -f) before it; they replace any the base has.
+  and add (git add -f) before it; they replace any the base has. A path that
+  runs through a symbolic link in the base is :invalid-input, as writing it
+  would change the link's target.
 
   Returns {:path :branch :base :kickoff :remote :pr {:number :url}}. A failure
-  after the worktree exists rethrows with :created, what had been done
-  ({:path :branch :kickoff :pushed?}), so the caller can clean up."
+  after the worktree exists, of any kind, rethrows as ex-info with :created,
+  what had been done ({:path :branch :kickoff :pushed?}), so the caller can
+  clean up."
   [cwd {:keys [branch base path message remote title body pr-base repo gh files]
         :or {remote "origin"}}]
   (tools/text! title :title)
@@ -420,6 +432,9 @@
         {wt :path} (create! cwd {:branch branch :base base-sha :path path})
         done (atom {:path wt :branch branch :pushed? false})]
     (try
+      (doseq [[rel _] files]
+        (when-let [link (symlink-on wt rel)]
+          (tools/invalid! (str rel " runs through the symbolic link " link " in the base") {:argument :files :path rel :link link})))
       (doseq [[rel text] files]
         (let [f (io/file wt rel)]
           (io/make-parents f)
@@ -437,6 +452,7 @@
             url (last (remove str/blank? (map str/trim (str/split-lines (str out)))))]
         {:path wt :branch branch :base base-sha :kickoff (:kickoff @done) :remote remote
          :pr {:number (pr-number url) :url url}})
-      (catch clojure.lang.ExceptionInfo e
-        (throw (ex-info (str "Preparing " branch " failed after its worktree was created: " (ex-message e))
-                        (assoc (ex-data e) :created @done) e))))))
+      ;; Not only ExceptionInfo: an IOException from writing :files leaves the worktree too.
+      (catch Exception e
+        (throw (ex-info (str "Preparing " branch " failed after its worktree was created: " (or (ex-message e) (str (class e))))
+                        (merge {:kind :failed} (ex-data e) {:created @done}) e))))))

@@ -95,8 +95,9 @@
                 ["cargo" "nextest" "run"] ["npm" "test"] ["npm" "run" "lint"] ["pnpm" "typecheck"] ["bun" "test"]
                 ["pytest" "-q"] ["python" "-m" "pytest"] ["uv" "run" "pytest"] ["poetry" "run" "mypy" "src"]
                 ["ruff" "check" "."] ["ruff" "format" "--check"] ["go" "vet" "./..."] ["golangci-lint" "run"]
-                ["make"] ["make" "-j4" "check"] ["make" "test" "CI=1"] ["bb" "test"] ["clojure" "-M:dev:test"]
-                ["clj" "-X:test"] ["lein" "test"] ["clj-kondo" "--lint" "src"]]]
+                ["make"] ["make" "-j4" "check"] ["make" "test" "CI=1"] ["make" "-k" "-s" "--jobs=2" "test"]
+                ["mypy" "src"] ["bb" "test"] ["clojure" "-M:dev:test"] ["clojure" "-M:test" "--focus" "a.b-test"]
+                ["clj" "-X:test"] ["clojure" "-X:test" ":dirs" "test"] ["lein" "test"] ["clj-kondo" "--lint" "src"]]]
     (is (project/check-command? argv) (pr-str argv)))
   (doseq [argv [["npx" "wrangler" "deploy"] ["npm" "run" "deploy"] ["make" "deploy"] ["./scripts/deploy.sh"]
                 ["kubectl" "apply" "-f" "k8s"] ["terraform" "apply"] ["fly" "deploy"] ["firebase" "deploy"]
@@ -104,7 +105,20 @@
                 ["cargo" "clippy" "--fix"] ["ruff" "check" "--fix"] ["ruff" "format"] ["npm" "ci"] ["npm" "lint"]
                 ["python" "--version"] ["python" "-m" "pip" "install" "."] ["make" "-C" "sub" "test"]
                 ["clojure" "-T:build" "jar"] ["clojure" "-M:dev"] []]]
-    (is (not (project/check-command? argv)) (pr-str argv))))
+    (is (not (project/check-command? argv)) (pr-str argv)))
+  (testing "a clojure alias chain runs its last alias's main, and -m, -e, a script or a function runs other code"
+    (doseq [argv [["clojure" "-M:test:release"] ["clojure" "-M:test" "-m" "my.deploy"] ["clj" "-M:test" "-e" "(deploy)"]
+                  ["clojure" "-M:test" "scripts/release.clj"] ["clojure" "-X:test" "my.release/publish"]]]
+      (is (not (project/check-command? argv)) (pr-str argv))))
+  (testing "make flags that name another makefile or directory, or touch targets"
+    (doseq [argv [["make" "--file=release.mk"] ["make" "-frelease.mk"] ["make" "-Cdeploy"]
+                  ["make" "--directory=infra" "build"] ["make" "-t" "test"]]]
+      (is (not (project/check-command? argv)) (pr-str argv))))
+  (testing "flags that write files or install packages"
+    (doseq [argv [["mypy" "--install-types" "--non-interactive"] ["uv" "run" "python" "-m" "mypy" "--install-types"]
+                  ["ruff" "check" "--fix-only"] ["ruff" "check" "--add-noqa"] ["clj-kondo" "--lint" "src" "--copy-configs"]
+                  ["npm" "run" "lint" "--" "--fix"] ["npm" "run" "lint" "--" "--write=true"]]]
+      (is (not (project/check-command? argv)) (pr-str argv)))))
 
 (def ci
   (str "on: [push, pull_request]\n"
@@ -180,6 +194,41 @@
     (is (= {:file ".github/workflows/ci.yml" :job "test" :step "Token" :run "cargo test" :reason :expression}
            (nth (:skipped result) 5)))))
 
+(deftest tolerated-steps-blocks-and-writing-scripts-are-not-gates
+  (let [result (project/workflow-gates
+                (tree {".github/workflows/ci.yml"
+                       (str "on: [push, pull_request]\n"
+                            "jobs:\n"
+                            "  a:\n"
+                            "    steps:\n"
+                            "      - continue-on-error: true\n        run: cargo clippy\n"
+                            "      - continue-on-error: false\n        run: cargo test\n"
+                            "      - run: |\n          if [ -f x ]; then\n            cargo build\n          fi\n"
+                            "      - run: |\n          while true\n          do\n            cargo doc\n          done\n"
+                            "      - run: |\n          ssh host <<EOF\n          make test\n          EOF\n"
+                            "      - run: |\n          cargo fmt --all -- --check &&\n            cargo check\n"
+                            "      - run: npm run lint\n"
+                            "      - run: npm run check\n"
+                            "      - working-directory: web\n        run: npm test\n"
+                            "  b:\n"
+                            "    continue-on-error: true\n"
+                            "    steps:\n      - run: go test ./...\n")
+                       "package.json" (str "{\"scripts\": {\"lint\": \"eslint . --fix\", \"check\": \"tsc --noEmit\","
+                                           " \"precheck\": \"npm run format\", \"format\": \"prettier --write .\"}}")
+                       "web/package.json" "{\"scripts\": {\"test\": \"vitest run\"}}"}))]
+    (is (= [[["cargo" "test"] nil] [["npm" "test"] "web"]] (mapv (juxt :argv :dir) (:gates result)))
+        "the web package's test script writes nothing")
+    (is (= [["cargo clippy" :continue-on-error]
+            ["if [ -f x ]; then" :shell-state] ["cargo build" :shell-state] ["fi" :shell-state]
+            ["while true" :shell-state] ["do" :shell-state] ["cargo doc" :shell-state] ["done" :shell-state]
+            ["ssh host <<EOF" :shell-state] ["make test" :shell-state] ["EOF" :shell-state]
+            ["cargo fmt --all -- --check &&" :shell-state] ["cargo check" :shell-state]
+            ["npm run lint" :writes-files]
+            ["npm run check" :writes-files]
+            ["go test ./..." :continue-on-error]]
+           (mapv (juxt :run :reason) (:skipped result)))
+        "a step or job CI lets fail, lines in and after a block or heredoc, and scripts that run --fix or --write")))
+
 (deftest gates-from-each-toolchain
   (let [gates #(:gates (project/toolchain-gates (tree %)))]
     (testing "Cargo: fmt, clippy with -D warnings, build and test, with --workspace for a workspace"
@@ -202,7 +251,13 @@
              (argvs (gates {"package.json" "{\"scripts\": {\"test\": \"vitest\", \"lint\": \"eslint .\"}}"
                             "pnpm-lock.yaml" ""}))))
       (is (= [] (argvs (gates {"package.json" "{\"scripts\": {\"test\": \"echo \\\"Error: no test specified\\\" && exit 1\"}}"})))
-          "npm's placeholder test script is not a gate"))
+          "npm's placeholder test script is not a gate")
+      (is (= [["npm" "run" "test"]]
+             (argvs (gates {"package.json" "{\"scripts\": {\"test\": \"jest\", \"lint\": \"eslint . --fix\"}}"})))
+          "a script that writes files is not a gate")
+      (is (= [] (argvs (gates {"package.json" (str "{\"scripts\": {\"test\": \"jest\", \"pretest\": \"npm run fmt\","
+                                                   " \"fmt\": \"prettier --write .\"}}")})))
+          "nor one whose pre script runs a script that does"))
     (testing "pytest and ruff only when pyproject.toml configures them, through uv or poetry with their lockfile"
       (let [pyproject "[project]\nname = \"x\"\n\n[tool.ruff]\n\n[tool.pytest.ini_options]\n"]
         (is (= [["uv" "run" "ruff" "check" "."] ["uv" "run" "pytest"]]
@@ -255,7 +310,28 @@
                    (mapv (juxt :path :action) (:files plan)))
                 "a file deleted from the checkout but in the base commit exists")
             (is (some #(str/includes? % "AGENTS.md is in this checkout but not in HEAD") (:notes plan)))
-            (is (some #(str/includes? % "no origin remote") (:notes plan)))))))))
+            (is (some #(str/includes? % "no origin remote") (:notes plan))))))
+      (testing "a symbolic link at a planned path, or at a directory above it, is left alone, not written through"
+        (let [repo (repo! dir "links" {"CLAUDE.md" "# Claude\n" "shared/x.clj" ""})
+              link! #(java.nio.file.Files/createSymbolicLink (.toPath (io/file repo %1)) (.toPath (io/file %2))
+                                                             (make-array java.nio.file.attribute.FileAttribute 0))]
+          (io/make-parents (io/file repo ".cj/recipes"))
+          (link! "AGENTS.md" "CLAUDE.md")
+          (link! ".cj/recipes" "../shared")
+          (git/git repo "add" "-A")
+          (git/git repo "commit" "-q" "-m" "links")
+          (let [plan (project/plan repo)]
+            (is (= [[".cj/recipes/check.clj" :exists] [".cj/cj.edn" :create] ["AGENTS.md" :exists]]
+                   (mapv (juxt :path :action) (:files plan))))
+            (is (some #{".cj/recipes is a symbolic link in HEAD, so .cj/recipes/check.clj is not written."} (:notes plan)))
+            (is (some #{"AGENTS.md is a symbolic link in HEAD, so cj project init leaves it alone."} (:notes plan))))))
+      (testing "the repository is named after the main checkout, also from a linked worktree"
+        (let [repo (repo! dir "named" {"go.mod" "module x\n"})
+              linked (str dir "/issue-1-elsewhere")]
+          (git/git repo "worktree" "add" "-q" "-b" "side" linked)
+          (let [plan (project/plan linked)]
+            (is (str/starts-with? (:text (file-entry plan "AGENTS.md")) "# Working on named\n"))
+            (is (str/includes? (:text (file-entry plan ".cj/recipes/check.clj")) "Run the checks for named and"))))))))
 
 (defn- load-check!
   "Load generated check recipe text under a fresh namespace, so it does not
@@ -430,7 +506,14 @@
               (is (:ok? (checks/command dir ["sh" "-c" c])) c))
             (is (not (.exists (io/file wt))))
             (is (not (worktree/branch-exists? repo "cj-project-init")))
-            (is (str/blank? (git/git remote "branch" "--list" "cj-project-init")))))))))
+            (is (str/blank? (git/git remote "branch" "--list" "cj-project-init")))
+            (testing "a check that throws is reported beside the commit and pull request already made"
+              (let [result (with-redefs [clajent.gh/run (fn [_ _] {:exit 0 :out "https://github.com/o/r/pull/9\n"})]
+                             (project/command repo ["init"] identity
+                                              {:run-check (fn [_] (throw (ex-info "boom" {:kind :command-failed})))}))]
+                (is (= {:ok? false :error "boom" :kind :command-failed} (:check result)))
+                (is (= {:number 9 :url "https://github.com/o/r/pull/9"} (:pr result)))
+                (is (= (:commit result) (git/resolve-commit remote "refs/heads/cj-project-init")))))))))))
 
 (deftest doctor-suggests-project-init
   (with-directory

@@ -388,4 +388,19 @@
                        (error-data #(worktree/prepare! repo {:branch "issue-8-fix" :title "T" :body ""})))]
             (is (= :command-failed (:kind data)))
             (is (= {:path (str dir "/repo.worktrees/issue-8-fix") :branch "issue-8-fix" :pushed? true}
-                   (dissoc (:created data) :kickoff)))))))))
+                   (dissoc (:created data) :kickoff)))))
+        (testing "an IOException writing :files also says what was made"
+          (let [data (error-data #(worktree/prepare! repo {:branch "io-fail" :title "T" :body "" :files {"a.txt/b" "x"}}))]
+            (is (= :failed (:kind data)))
+            (is (= {:path (str dir "/repo.worktrees/io-fail") :branch "io-fail" :pushed? false} (:created data)))))
+        (testing ":files are not written through a symbolic link in the base"
+          (java.nio.file.Files/createSymbolicLink (.toPath (io/file repo "link.txt")) (.toPath (io/file "a.txt"))
+                                                  (make-array java.nio.file.attribute.FileAttribute 0))
+          (g repo "add" "link.txt")
+          (g repo "commit" "-q" "-m" "link")
+          (let [data (error-data #(worktree/prepare! repo {:branch "linked" :title "T" :body "" :files {"link.txt" "x"}}))
+                wt (str dir "/repo.worktrees/linked")]
+            (is (= :invalid-input (:kind data)))
+            (is (= "link.txt" (:link data)))
+            (is (= wt (get-in data [:created :path])))
+            (is (= (git/git repo "show" "HEAD:a.txt") (slurp (io/file wt "a.txt"))) "the link's target is unchanged")))))))
