@@ -172,8 +172,9 @@
 ;;   checks fail.
 ;; - `work-issues`: a workflow (chapter 5) that fans work-issue out over git
 ;;   worktrees and reports which files the issues share.
-;; - `address-review`: reads a saved review-pr result and runs one turn to fix
-;;   the findings it selects.
+;; - `address-review`: reads a review packet, a saved review-pr result or
+;;   another review's findings in the same shape, and runs one turn to fix the
+;;   findings it selects.
 ;;
 ;; From a shell in a repository you are working on, `cj run review-pr 42` and
 ;; `cj run work-issue 17` each run one real turn and spend usage.

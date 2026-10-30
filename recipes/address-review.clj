@@ -1,13 +1,15 @@
 (ns cj.recipes.address-review
-  "Apply a saved review-pr result's findings to the PR's branch with one provider turn; print what was addressed as EDN. Does not commit, push or post anything.
+  "Apply a review packet's findings, such as a saved review-pr result, to the PR's branch with one provider turn; print what was addressed as EDN. Does not commit, push or post anything.
 
   Run from any checkout of the repository. The turn runs in the worktree that
   has the PR's head branch checked out (the current checkout when it does), so
   the checkout the recipe runs from is not switched. The recipe:
 
-  1. Reads --review FILE, the EDN that cj run review-pr printed for this PR.
-     Nothing is re-run or reposted. A review whose :pr names another PR is
-     refused.
+  1. Reads --review FILE, a review packet (see Review packets below): the EDN
+     that cj run review-pr printed for this PR, or another review's findings
+     in the same shape. Nothing is re-run or reposted. A packet that is not
+     well-formed, or whose :pr names another PR, is refused with :kind
+     :invalid-input.
   2. Keeps the findings whose severity is in --findings (default high,medium;
      add low to include lows) and skips those that --skip-finding N names by
      their 1-based number in the review's findings, and those whose file
@@ -18,9 +20,10 @@
      that no finding's file contains; a finding --skip-finding names does not
      warn. When no finding is left, no turn runs and :status is
      :nothing-to-do.
-  3. Reads the PR (title, body, branches, head commit) with gh and finds the
-     worktree of its head branch. When no worktree has the branch, it creates
-     one at ../REPO.worktrees/BRANCH (see cj worktree): on the local branch
+  3. Reads the PR (title, body, branches, head commit) with gh. A packet whose
+     :repo is not the PR's repository is refused with :kind :invalid-input.
+     Finds the worktree of the PR's head branch. When no worktree has it, it
+     creates one at ../REPO.worktrees/BRANCH (see cj worktree): on the local branch
      when there is one, otherwise on a new branch tracking the PR's branch,
      fetched from the remote whose URL identifies the PR's head repository.
      With neither a local branch nor such a remote it stops with :kind
@@ -33,8 +36,14 @@
      commit mismatch, fetches the configured upstream branch only when its
      remote identifies the PR's head repository; if it matches HEAD, retries
      the PR view once a second up to ten times to allow GitHub to catch up
-     after a push. When it stops before the turn, it removes a worktree it
-     created in step 3, and the branch when it created that too.
+     after a push. A packet whose :head is another commit than the PR's head
+     stops it with :kind :stale-review, naming both, unless
+     --allow-stale-review says to apply its findings to the PR's head anyway;
+     then the prompt tells the turn which commit the findings were made at,
+     and :warnings says so. A packet with no :head runs, and :warnings says
+     its findings were not checked against the PR's head. When it stops
+     before the turn, it removes a worktree it created in step 3, and the
+     branch when it created that too.
   5. Runs one turn with the same isolation, instructions, Stop gate and
      capacity fallback as work-issue (see cj doc work-issue), and the same
      --budget-usd, or :budget-usd under :recipes address-review or on the tier
@@ -47,6 +56,8 @@
      {:pr 42 :title \"...\" :branch \"issue-17-...\" :base \"<sha>\"
       :worktree \"/abs/repo.worktrees/issue-17-...\"  ; where the turn ran
       :created? true                  ; only when the recipe made the worktree
+      :review-packet {:pr 42 :head \"<sha>\" :review-source :native-reviewers
+                      :head-status :current}  ; the packet's metadata; see below
       :findings {:selected 3 :total 5 :severities [\"high\" \"medium\"]
                  :skipped [{:number 4 :severity \"medium\" :file \"docs/a.md\" :matched \"docs/\"}]}
       :addressed [{:number 1          ; the finding's number in the review
@@ -69,15 +80,62 @@
   says whether the worktree holds the turn's partial, unchecked edits. Once
   the limit resets, commit or discard them, since the recipe refuses a
   worktree with uncommitted changes, and run it again. Review the diff and
-  run the checks yourself before committing."
+  run the checks yourself before committing.
+
+  Review packets
+
+  A review packet is an EDN map whose :review holds \"findings\", a vector
+  of findings. Nothing else is required, so findings from reviewers other
+  than review-pr can be applied without it:
+
+     {:review {\"findings\" [{\"severity\" \"high\" \"file\" \"src/a.clj\" \"line\" 10
+                             \"summary\" \"Off by one in the loop\"}]}}
+
+  Each finding is a map with string keys: \"severity\" (\"high\", \"medium\"
+  or \"low\"), \"file\" (a string) and \"summary\" (non-blank text) are
+  required, and \"line\" (a positive integer) is optional. Other keys are kept
+  in :addressed :finding but not used, as are the :review map's other keys,
+  such as review-pr's \"verdict\" and \"summary\", and the packet's other
+  top-level keys. A finding is numbered by its 1-based place in \"findings\":
+  the prompt shows that number, --skip-finding takes it and :addressed
+  reports it. Adding, removing or reordering findings in a packet renumbers
+  the findings after the change, so take numbers from the packet you pass,
+  and use --skip-finding rather than deleting a finding to keep the others'
+  numbers.
+
+  Optional metadata, checked when present and kept as given in the result's
+  :review-packet (also on a :nothing-to-do result):
+
+     :version 1                   ; the packet format; no other version is read
+     :repo \"OWNER/REPO\"           ; refused unless it is the PR's repository
+     :pr 42                       ; refused unless it is the PR argument
+     :head \"<sha>\"                ; the commit the findings were made at,
+                                  ; 7 to 64 hex digits; the full SHA is best
+     :review-source :native-reviewers  ; where the findings came from,
+                                       ; a keyword or non-blank text
+     :reviewers [\"...\"]           ; who made them, a vector of non-blank strings
+     :provider :claude            ; the provider that made a review-pr result;
+                                  ; not checked, and apart from the result's
+                                  ; :provider, which made the fixes
+
+  Once the PR's head commit is read, :review-packet adds :head-status:
+  :current when :head is that commit (or abbreviates it), :stale when it is
+  another commit and --allow-stale-review applied the findings anyway, and
+  :unknown when the packet has no :head. review-pr records the :repo and
+  :head it reviewed, so its result is :stale once a later push moves the PR's
+  head; one saved before review-pr recorded them has no :head and is
+  :unknown."
   {:cj/args [{:name :pr :type :int :positional true :required true :doc "PR number"}
-             {:name :review :type :string :required true :doc "File holding the review-pr result EDN"}
+             {:name :review :type :string :required true
+              :doc "File holding the review packet EDN, such as a review-pr result"}
              {:name :findings :type :string :default "high,medium"
               :doc "Comma-separated severities to address: high, medium, low"}
              {:name :skip-finding :type :int :rest true
               :doc "Skip the finding with this 1-based number in the review; repeatable"}
              {:name :skip :type :string :rest true
               :doc "Skip findings whose file contains TEXT (the summary is not matched); repeatable"}
+             {:name :allow-stale-review :type :boolean
+              :doc "Apply a review whose :head is not the PR's head commit instead of refusing it"}
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
@@ -88,7 +146,8 @@
    :cj/tier :default
    :cj/examples ["cj run review-pr 42 > review.edn && cj run address-review 42 --review review.edn"
                  "cj run address-review 42 --review review.edn --findings high,medium,low"
-                 "cj run address-review 42 --review review.edn --skip-finding 3 --skip docs/ --provider codex"]}
+                 "cj run address-review 42 --review review.edn --skip-finding 3 --skip docs/ --provider codex"
+                 "cj run address-review 42 --review native-review.edn --allow-stale-review"]}
   (:require [clajent.cli.config :as config]
             [clajent.cli.diff :as diff]
             [clajent.cli.turn :as turn]
@@ -132,20 +191,93 @@
       (invalid! "--findings names no severity" {:argument :findings :value s}))
     (filterv named severities)))
 
+(def packet-keys
+  "The optional metadata of a review packet, kept as given in the result's
+  :review-packet. :provider is the provider that made a review-pr result."
+  [:version :repo :pr :head :review-source :reviewers :provider])
+
+(defn- text? [x] (and (string? x) (not (str/blank? x))))
+
+(defn- finding-problem
+  "What is wrong with a review packet's finding f, or nil."
+  [f]
+  (cond
+    (not (map? f)) "is not a map with string keys"
+    (not (some #{(get f "severity")} severities)) "has no \"severity\" of \"high\", \"medium\" or \"low\""
+    (not (string? (get f "file"))) "has no string \"file\""
+    (not (text? (get f "summary"))) "has no \"summary\" text"
+    (not (or (nil? (get f "line")) (pos-int? (get f "line")))) "has a \"line\" that is not a positive integer"))
+
 (defn read-review
-  "The review-pr result saved in path, checked to be for pr."
+  "The review packet saved in path, a review-pr result or an external review in
+  the same shape, checked to be for pr and to hold well-formed findings and
+  metadata (see the recipe's doc)."
   [path pr]
-  (let [file (io/file path)]
+  (let [file (io/file path)
+        refuse (fn [message data] (invalid! (str path " " message) (merge {:argument :review :path path} data)))]
     (when-not (.isFile file)
       (invalid! (str "--review must be a file, got " (pr-str path)) {:argument :review :path path}))
-    (let [result (edn/read-string (slurp file))]
+    (let [result (try (edn/read-string (slurp file))
+                      (catch Exception e (refuse (str "is not EDN: " (ex-message e)) {})))
+          {:keys [version repo head review-source reviewers] review-pr :pr} (when (map? result) result)]
       (when-not (and (map? result) (map? (:review result)) (sequential? (get-in result [:review "findings"])))
-        (invalid! (str path " does not hold a review-pr result with :review findings")
-                  {:argument :review :path path}))
-      (when (and (:pr result) (not= pr (:pr result)))
-        (invalid! (str path " is a review of PR " (:pr result) ", not PR " pr)
-                  {:argument :review :path path :review-pr (:pr result) :pr pr}))
+        (refuse "does not hold a review packet with :review findings" {}))
+      (when (and (contains? result :version) (not= 1 version))
+        (refuse (str "is review packet version " (pr-str version) "; only version 1 is supported") {:version version}))
+      (when (and (contains? result :pr) (not (pos-int? review-pr)))
+        (refuse (str "has :pr " (pr-str review-pr) "; it takes the PR's number") {:review-pr review-pr}))
+      (when (and (contains? result :pr) (not= pr review-pr))
+        (refuse (str "is a review of PR " review-pr ", not PR " pr) {:review-pr review-pr :pr pr}))
+      (when (and (contains? result :repo) (not (and (string? repo) (re-matches #"[^/\s]+/[^/\s]+" repo))))
+        (refuse (str "has :repo " (pr-str repo) "; it takes \"OWNER/REPO\"") {:repo repo}))
+      (when (and (contains? result :head) (not (and (string? head) (re-matches #"[0-9a-fA-F]{7,64}" head))))
+        (refuse (str "has :head " (pr-str head) "; it takes the reviewed commit's SHA, 7 to 64 hex digits") {:head head}))
+      (when (and (contains? result :review-source) (not (or (keyword? review-source) (text? review-source))))
+        (refuse (str "has :review-source " (pr-str review-source) "; it takes a keyword or non-blank text")
+                {:review-source review-source}))
+      (when (and (contains? result :reviewers) (not (and (vector? reviewers) (every? text? reviewers))))
+        (refuse (str "has :reviewers " (pr-str reviewers) "; it takes a vector of non-blank strings")
+                {:reviewers reviewers}))
+      (when-let [[n problem] (first (keep-indexed (fn [i f] (some->> (finding-problem f) (vector (inc i))))
+                                                  (get-in result [:review "findings"])))]
+        (refuse (str "finding " n " " problem) {:finding n}))
       result)))
+
+(defn- pr-repository
+  "OWNER/REPO, lower-cased, of the PR whose view has this URL, or nil."
+  [view]
+  (some->> (get view "url") (re-matches #"https://[^/]+/([^/]+/[^/]+)/pull/[0-9]+") second str/lower-case))
+
+(defn check-repository!
+  "Refuse a review packet whose :repo is not the repository of the PR that
+  view (gh pr view with url) describes."
+  [packet view]
+  (when-let [repo (:repo packet)]
+    (let [target (pr-repository view)]
+      (when (not= (str/lower-case repo) target)
+        (invalid! (str "The review is of " repo ", not " (or target "the PR's repository, which gh did not name"))
+                  {:argument :review :review-repo repo :repo target})))))
+
+(defn head-status
+  "How a review packet's :head compares with sha, the PR's head commit:
+  :current when it is sha or an abbreviation of it, :stale when it is another
+  commit, :unknown when the packet names no :head."
+  [packet sha]
+  (if-let [head (:head packet)]
+    (if (str/starts-with? (str/lower-case (str sha)) (str/lower-case head)) :current :stale)
+    :unknown))
+
+(defn check-head!
+  "head-status of packet against sha. A :stale packet is refused with :kind
+  :stale-review unless allow-stale? (--allow-stale-review) says to apply its
+  findings to sha anyway."
+  [packet sha allow-stale?]
+  (let [status (head-status packet sha)]
+    (when (and (= :stale status) (not allow-stale?))
+      (throw (ex-info (str "The review was made at " (:head packet) " but the PR's head is " sha
+                           "; review the current head, or pass --allow-stale-review to apply its findings anyway")
+                      {:kind :stale-review :review-head (:head packet) :head-sha sha})))
+    status))
 
 (defn check-skip!
   "Refuse a blank --skip TEXT, which every file contains, and a --skip-finding
@@ -205,12 +337,19 @@
 (defn prompt
   "The turn's prompt: the selected findings (see select-findings) by their
   number in the review, then the PR and its diff. check? says the project
-  defines a check recipe (see clajent.cli.turn/check-recipe?)."
-  [view findings {:keys [text truncated?]} check?]
+  defines a check recipe (see clajent.cli.turn/check-recipe?). reviewed-head,
+  when given, is the other commit a stale review was made at
+  (--allow-stale-review)."
+  ([view findings diff check?] (prompt view findings diff check? nil))
+  ([view findings {:keys [text truncated?]} check? reviewed-head]
   (check-entries! findings)
   (str "Address these review findings on the current branch, which is the head branch of the "
-       "pull request below. The findings are another model's review: read the code at each "
-       "location and check the finding before acting on it. Fix each finding with the smallest "
+       "pull request below. The findings are another reviewer's: read the code at each "
+       "location and check the finding before acting on it. "
+       (when reviewed-head
+         (str "They were made at commit " reviewed-head ", not at the branch's current head, so a "
+              "finding's file and line may have moved, or it may no longer apply. "))
+       "Fix each finding with the smallest "
        "complete change, adding or updating tests where it applies, or leave the code as it is "
        "and explain why. " (turn/checks-instruction check?)
        "Run the checks in the foreground and "
@@ -231,7 +370,7 @@
        "Branch: " (get view "headRefName") " -> " (get view "baseRefName") "\n\n"
        "Description:\n" (get view "body") "\n\n"
        "Diff" (when truncated? " (truncated)") ":\n"
-       text))
+       text)))
 
 (defn addressed
   "One entry per selected finding (see select-findings), in order, from the
@@ -368,11 +507,12 @@
 (defn address!
   "Run the findings' turn in cwd, a clean checkout of the PR's head branch, and
   return the result map. opts are clajent.cli.turn/run-turn!'s plus :pr,
-  :findings (select-findings' :selected), :selection and :diff (prepared with
-  clajent.cli.diff/prepare-diff)."
-  [cwd view {:keys [pr findings selection diff] :as opts}]
+  :findings (select-findings' :selected), :selection, :diff (prepared with
+  clajent.cli.diff/prepare-diff) and :reviewed-head (see prompt)."
+  [cwd view {:keys [pr findings selection diff reviewed-head] :as opts}]
   (let [base (str/trim (git/git cwd "rev-parse" "HEAD"))
-        report (turn/run-turn! cwd {:prompt (prompt view findings diff (turn/check-recipe? cwd)) :output-schema schema}
+        report (turn/run-turn! cwd {:prompt (prompt view findings diff (turn/check-recipe? cwd) reviewed-head)
+                                    :output-schema schema}
                                      (assoc opts :base base))
         interrupted? (= :interrupted (:status report))
         stray (when-not interrupted? (unselected-numbers findings (:data report)))]
@@ -392,17 +532,18 @@
                    "). Those reports are left out of :addressed; if the turn renumbered the findings, "
                    "its other notes may be paired with the wrong findings.")))))
 
-(defn -main [{:keys [pr review findings skip skip-finding repo provider model tier no-gate user-settings ambient budget-usd]}]
+(defn -main [{:keys [pr review findings skip skip-finding allow-stale-review repo provider model tier no-gate user-settings ambient budget-usd]}]
   (let [cwd (System/getProperty "user.dir")
         wanted (parse-severities findings)
         saved (read-review review pr)
+        packet (select-keys saved packet-keys)
         all (get-in saved [:review "findings"])
         _ (check-skip! skip skip-finding (count all))
         {:keys [selected skipped]} (select-findings all wanted skip skip-finding)
         selection {:selected (count selected) :total (count all) :severities wanted :skipped skipped}
         warnings (skip-warnings all skip skipped)]
     (if (empty? selected)
-      (cond-> {:pr pr :status :nothing-to-do :findings selection :addressed []}
+      (cond-> {:pr pr :status :nothing-to-do :review-packet packet :findings selection :addressed []}
         (seq warnings) (assoc :warnings warnings))
       (let [ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
             fragment (config/tier tier {:provider provider :model model})
@@ -412,6 +553,7 @@
         (some-> fallback :fragment :provider turn/check-provider!)
         (let [view-opts (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid" "headRepository"))
               first-view (gh/pr-view pr view-opts)
+              _ (check-repository! saved first-view)
               target (pr-worktree! cwd first-view)
               started (atom false)]
           (try
@@ -419,17 +561,29 @@
               (fn [{checkout :path}]
                 (turn/check-clean! checkout)
                 (let [view (check-branch! checkout first-view pr view-opts)
+                      head-sha (get view "headRefOid")
+                      status (check-head! saved head-sha allow-stale-review)
+                      stale? (= :stale status)
+                      warnings (cond-> warnings
+                                 (= :unknown status)
+                                 (conj (str "The review does not record the commit it was made at (:head), so its "
+                                            "findings were not checked against the PR's head commit."))
+                                 stale? (conj (str "The review was made at " (:head saved) ", not at the PR's head "
+                                                   head-sha "; --allow-stale-review applied its findings there, "
+                                                   "where their files and lines may have moved.")))
                       diff (str (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd})))
                       _ (diff/check-diff! pr diff)
                       _ (reset! started true)
                       result (cond-> (assoc (address! checkout view {:pr pr :findings selected :selection selection
                                                                      :diff (diff/prepare-diff diff)
+                                                                     :reviewed-head (when stale? (:head saved))
                                                                      :fragment fragment :tier tier :fallback fallback
                                                                      :no-gate no-gate
                                                                      :user-settings (config/user-settings? "address-review" user-settings)
                                                                      :ambient ambient
                                                                      :budget budget})
-                                            :worktree checkout)
+                                            :worktree checkout
+                                            :review-packet (assoc packet :head-status status))
                                (:created? target) (assoc :created? true)
                                (seq warnings) (update :warnings #(into warnings %))
                                (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]

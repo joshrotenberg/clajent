@@ -179,11 +179,17 @@ copying it. Built-in recipes are not on the classpath; `cj run` loads each
 |---|---|
 | `cj.recipes.review-pr` | `prompt`, `schema`, `normalize-review`, `provider-options`, `turn-handlers`, `prepare-diff`, `check-diff!` |
 | `cj.recipes.work-issue` | `prompt`, `comments-section`, `issue-view`, `default-branch`, `slug`, `work!` |
-| `cj.recipes.address-review` | `prompt`, `schema`, `read-review`, `select-findings`, `addressed` |
+| `cj.recipes.address-review` | `prompt`, `schema`, `read-review`, `check-repository!`, `check-head!`, `select-findings`, `addressed` |
 
-In `cj.recipes.address-review`, `select-findings` takes the review's findings,
-the severities, the `--skip` texts and the `--skip-finding` numbers, and
-returns `{:selected [{:number N :finding F}] :skipped [...]}`, where N is the
+In `cj.recipes.address-review`, `read-review` reads and checks a review packet
+(a saved `review-pr` result or another review's findings in the same shape;
+`cj doc address-review` describes it), `check-repository!` refuses a packet
+whose `:repo` is not the repository of a PR view, and `check-head!` returns
+the packet's `:head-status` against the PR's head commit, refusing a stale
+packet with `:kind :stale-review` unless told to allow it. `select-findings`
+takes the review's findings, the severities, the `--skip` texts and the
+`--skip-finding` numbers, and returns
+`{:selected [{:number N :finding F}] :skipped [...]}`, where N is the
 finding's 1-based number in the review. `prompt` and `addressed` take the
 `:selected` entries and refuse any other shape with `:invalid-input`. Each
 `addressed` entry is `{:number N :finding F :status S :note "..."}`.

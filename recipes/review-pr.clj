@@ -3,7 +3,8 @@
 
   Run from a checkout of the repository. The recipe:
 
-  1. Reads the PR (title, body, branches) and its checks with gh.
+  1. Reads the PR (title, body, branches, head commit, URL) and its checks
+     with gh.
   2. Reads the diff with gh pr diff. Stops with :kind :empty-diff when it is
      blank. Replaces each fully deleted file with `deleted: PATH (N lines)`,
      then truncates at 200,000 characters.
@@ -42,7 +43,10 @@
      not limit a Codex turn; the result warns.
   4. Asks for structured output and returns:
 
-     {:pr 42 :title \"...\" :checks {:state :pass :counts {...}}
+     {:pr 42 :title \"...\"
+      :repo \"OWNER/REPO\"            ; from the PR's URL; absent when it has none
+      :head \"<sha>\"                 ; the PR's head commit when the PR was read
+      :checks {:state :pass :counts {...}}
       :diff {:chars 1234 :deleted-files 0 :truncated? false}
       :status :completed            ; provider status, not a judgment of the review
       :review {\"verdict\" \"approve|comment|request-changes\"
@@ -58,6 +62,10 @@
       :settings-sources [\"project\" \"local\"]  ; Claude, --ambient only
       :usage {...} :cost-usd 0.12
       :budget {:limit 1M :spent 0.12M}}  ; only with a budget; BigDecimal
+
+  The result is a review packet that cj run address-review --review reads (see
+  cj doc address-review); it refuses one whose :head is no longer the PR's
+  head commit unless given --allow-stale-review.
 
   The review is provider output. Check findings against the code before acting
   on them. Nothing is posted to GitHub; to comment, use gh pr review yourself."
@@ -181,6 +189,11 @@
       (= :codex provider)
       (assoc :warnings ["Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turn"]))))
 
+(defn- view-repository
+  "OWNER/REPO of the PR whose view has this URL, or nil."
+  [view]
+  (some->> (get view "url") (re-matches #"https://[^/]+/([^/]+/[^/]+)/pull/[0-9]+") second))
+
 (defn -main [{:keys [pr repo provider focus model tier user-settings ambient add-dir budget-usd]}]
   (let [cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
@@ -196,7 +209,10 @@
                          isolation-options
                          (add-dir-options provider add-dir)
                          (budget-options provider budget-usd))
-          view (gh/pr-view pr ghopts)
+          ;; Read before the diff, so a push in between makes :head older than
+          ;; the reviewed code (a false :stale-review), never newer.
+          view (gh/pr-view pr (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid")))
+          reviewed-repo (view-repository view)
           diff (:out (gh/run (cond-> ["pr" "diff" (str pr)] repo (into ["--repo" repo])) {:cwd cwd}))
           _ (check-diff! pr diff)
           diff (prepare-diff diff)
@@ -216,6 +232,8 @@
                :user-settings user-settings
                :instructions instructions
                :usage (:usage result) :cost-usd (:cost-usd result)}
+        reviewed-repo (assoc :repo reviewed-repo)
+        (get view "headRefOid") (assoc :head (get view "headRefOid"))
         (seq add-dir) (assoc :add-dir (if (= :claude provider) (vec add-dir) :unsupported))
         (:context result) (assoc :context (:context result))
         (:setting-sources options) (assoc :settings-sources (:setting-sources options))
