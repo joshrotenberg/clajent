@@ -229,7 +229,7 @@
       (concat
        (when (seq bad)
          [[path (str "uses " (str/join ", " bad) ", which extract does not support")]])
-       (when-not (or (nil? t) (contains? types t) (and (vector? t) (seq t) (every? types t)))
+       (when-not (or (not (contains? s "type")) (contains? types t) (and (vector? t) (seq t) (every? types t)))
          [[path (str "\"type\" must be one of " (str/join ", " (sort types)) ", or an array of them")]])
        (when (and (contains? s "enum") (not (vector? (get s "enum"))))
          [[path "\"enum\" must be an array"]])
