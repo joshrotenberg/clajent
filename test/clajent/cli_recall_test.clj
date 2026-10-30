@@ -115,6 +115,37 @@
           (is (= "Message 1100." (:text (nth (:items r) 2))))
           (is (true? (:more-before? r))) (is (true? (:more-after? r))))))))
 
+(deftest excerpts-read-windows-with-one-lookup
+  (with-directory
+    (fn [root]
+      (let [ctx (homes! root)
+            lookups (atom 0)
+            real recall/scan
+            lines #(mapv :line (:items %))]
+        (write! root "claude/projects/-invented-project/long.jsonl"
+                (jsonl (for [i (range 1 1201)]
+                         {"type" "user" "sessionId" "claude-long" "cwd" "/invented/project"
+                          "message" {"content" (str "Message " i ".")}})))
+        (with-redefs [recall/scan (fn [ctx op & more]
+                                    (when (= :find op) (swap! lookups inc))
+                                    (apply real ctx op more))]
+          (let [r (recall/excerpts ctx "claude-long" {:provider :claude :lines [10 11 100 1100] :limit 4})]
+            (is (= 1 @lookups) "one lookup for every window")
+            (is (= (concat [8 9 10 11] [98 99 100 101] [1098 1099 1100 1101]) (lines r))
+                "line 11 is in the window around line 10")
+            (is (= {:state :found :complete? true :diagnostic-counts {} :engine :scan}
+                   (select-keys r [:state :complete? :diagnostic-counts :engine])))
+            (is (= "claude-long" (get-in r [:session :id])))
+            (is (= "Message 1100." (:text (nth (:items r) 10))))))
+        (is (= [8 9 10 11 12 13 14] (lines (recall/excerpts ctx "claude-long" {:lines [10 13] :limit 4})))
+            "line 13 is past the first window, so it has its own, and overlapping windows merge")
+        (is (= [1197 1198 1199 1200] (lines (recall/excerpts ctx "claude-long" {:tail? true :limit 4}))))
+        (is (= [1 2] (lines (recall/excerpts ctx "invented-claude-root" {:tail? true :limit 30}))))
+        (testing "a Codex session recorded in another directory is out of project scope"
+          (is (= {:state :not-found :items []}
+                 (select-keys (recall/excerpts ctx "invented-codex-root" {:tail? true :limit 4}) [:state :items])))
+          (is (= [2 3] (lines (recall/excerpts ctx "invented-codex-root" {:all? true :tail? true :limit 4})))))))))
+
 (deftest search-scopes-and-hits
   (with-directory
     (fn [root]

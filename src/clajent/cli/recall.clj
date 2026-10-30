@@ -426,6 +426,16 @@ cj recall index [--rebuild]")
   (assoc (select-keys item [:type :name :timestamp :text :text-truncated?])
          :line (get-in item [:source :line])))
 
+(defn- at-line
+  "The index of the first of items at or after source line, or (count items)."
+  [items line]
+  (or (first (keep-indexed #(when (>= (get-in %2 [:source :line]) line) %1) items)) (count items)))
+
+(defn- window-start
+  "The index of the first of limit items centered on index at."
+  [items at limit]
+  (max 0 (min (- at (quot limit 2)) (- (count items) limit))))
+
 (defn transcript
   "A window of a session's transcript: from the start, or centered on --around LINE."
   [ctx id {:keys [around limit] :as opts}]
@@ -434,11 +444,8 @@ cj recall index [--rebuild]")
     (if (not= :found state)
       (finish (assoc result :state state :scope (scope (:all? opts)) :items []) :items)
       (let [[items reads more] (transcript-items ctx config (recall/session-ref session) around limit)
-            at (if around
-                 (or (first (keep-indexed #(when (>= (get-in %2 [:source :line]) around) %1) items))
-                     (count items))
-                 0)
-            start (max 0 (min (- at (quot limit 2)) (- (count items) limit)))
+            at (if around (at-line items around) 0)
+            start (window-start items at limit)
             window (subvec items start (min (count items) (+ start limit)))
             receipt (combine (cons result reads))]
         (finish (cond-> (merge result receipt
@@ -449,6 +456,33 @@ cj recall index [--rebuild]")
                   (and around (= at (count items)) (not (:complete? receipt)))
                   (assoc :note (str "No item at or after line " around " was read: the transcript was read"
                                     " only in part, so these are the last items read. See :diagnostic-counts.")))
+                :items)))))
+
+(defn excerpts
+  "Items of a session's transcript from one lookup and one read, where
+  transcript does both per window: the limit items centered on each of lines
+  in turn, as transcript --around LINE would read them, skipping a line whose
+  item an earlier window has; or with tail? the last limit items. Returns
+  transcript's result without :more-before? and :more-after?, with :items in
+  line order."
+  [ctx id {:keys [lines tail? limit] :as opts}]
+  (let [limit (or limit 20)
+        {:keys [state result session config]} (lookup ctx id opts)]
+    (if (not= :found state)
+      (finish (assoc result :state state :scope (scope (:all? opts)) :items []) :items)
+      (let [[items reads] (transcript-items ctx config (recall/session-ref session)
+                                            (if tail? Long/MAX_VALUE (reduce max 0 lines)) limit)
+            n (count items)
+            window #(let [start (window-start items % limit)] (range start (min n (+ start limit))))
+            kept (if tail?
+                   (window n)
+                   (reduce (fn [kept line]
+                             (let [at (at-line items line)]
+                               (if (contains? kept at) kept (into kept (window at)))))
+                           (sorted-set) lines))]
+        (finish (merge result (combine (cons result reads))
+                       {:state state :scope (scope (:all? opts)) :session (facts session)
+                        :items (mapv #(item-out (items %)) kept)})
                 :items)))))
 
 (defn- index-search
