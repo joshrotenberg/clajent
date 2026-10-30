@@ -39,6 +39,9 @@
                                    "done" {:status :completed :ok? true} "empty" nil "vector" [:failed]}]
         (recipe! dir recipe-name (str "(ns t.exit-" recipe-name " \"Exit.\")\n(defn -main [& _] " (pr-str value) ")")))
       (recipe! dir "throws" "(ns t.exit-throws \"Exit.\")\n(defn -main [& _] (throw (ex-info \"boom\" {:kind :boom})))")
+      (doseq [[recipe-name status] {"printed-interrupted" :interrupted "printed-done" :completed}]
+        (recipe! dir recipe-name (str "(ns t.exit-" recipe-name " \"Exit.\")\n"
+                                      "(defn -main [& _] (print \"a,b\\n\") (with-meta {:status " status "} {:cj/printed true}))")))
       (let [main (fn [recipe-name]
                    (let [status (atom nil)
                          err (java.io.StringWriter.)
@@ -56,6 +59,10 @@
             (is (= (str "cj: recipe reported " reported "\n") err) recipe-name)))
         (doseq [recipe-name ["done" "empty" "vector"]]
           (is (= {:status 0 :err ""} (select-keys (main recipe-name) [:status :err])) recipe-name))
+        (testing "a result marked :cj/printed is not printed, and still sets the exit status"
+          (is (= {:status 1 :out "a,b\n" :err "cj: recipe reported :status :interrupted\n"}
+                 (main "printed-interrupted")))
+          (is (= {:status 0 :out "a,b\n" :err ""} (main "printed-done"))))
         (let [{:keys [status err]} (main "throws")]
           (is (= 1 status))
           (is (str/starts-with? err "cj: boom\n") "an exception reports its message, not a result"))))))

@@ -60,3 +60,8 @@
     (fn [dir]
       (is (= (.getAbsolutePath (io/file dir))
              (edn/read-string (in-dir dir #(with-out-str (cli/dispatch ["eval" "cwd"])))))))))
+
+(deftest eval-command-does-not-print-a-printed-result
+  (is (= "a,b\n" (with-out-str (cli/dispatch ["eval" "(print \"a,b\\n\") (with-meta {:status :interrupted} {:cj/printed true})"])))
+      "a value marked :cj/printed, as extract --csv returns, is not printed after the output")
+  (is (= "{:status :interrupted}\n" (with-out-str (cli/dispatch ["eval" "{:status :interrupted}"])))))

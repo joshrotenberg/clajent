@@ -47,10 +47,12 @@
      :not-started. Turns already running finish. The result has no brief,
      :status :interrupted, so cj exits 1, and :stopped, as work-issues does
      (see cj doc work-issues), with :merge standing for the merge turn. With
-     --durable (cj run summarize --durable ...), each file's turn is a step
-     of the durable run, the run stops with an error holding the result, and
-     cj resume ID summarizes only the files that did not finish; without it,
-     :stopped has a :hint instead of :continue.
+     --durable (cj run summarize --durable ...), each file's turn and the
+     merge turn are steps of the durable run, the run stops with an error
+     holding the result, and cj resume ID runs only the turns that did not
+     finish, counting what the interrupted turns spent in :cost-usd and
+     against the budget; without it, :stopped has a :hint instead of
+     :continue.
   4. Returns:
 
      {:path \"/abs/docs\" :glob \"*.md\"      ; :glob only when given
@@ -355,31 +357,39 @@
         (assoc where :status :failed :error (thrown e))))))
 
 (defn summarize-files!
-  "One turn per file of files in dir, concurrency at a time; reports in file
-  order. In a durable cj run (clajent.cli.runs/context) each file's turn is a
-  step of that run."
-  [dir files concurrency opts]
-  (let [summarize #(task/map! % {:concurrency concurrency} (fn [ctx f] (summarize-file! dir ctx f opts)) files)]
-    (if-let [ctx (runs/context)]
-      (summarize ctx)
-      (let [record (run/run! {:name "summarize" :input (mapv :file files)} summarize)]
-        (when-not (= :completed (:status record))
-          (throw (ex-info "summarize run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
-        (:value record)))))
+  "One turn per file of files in dir under ctx, concurrency at a time; reports
+  in file order."
+  [dir ctx files concurrency opts]
+  (task/map! ctx {:concurrency concurrency} (fn [ctx f] (summarize-file! dir ctx f opts)) files))
 
 (defn- merge!
-  "The merge turn's report over summaries, or nil for fewer than two. A run
-  stopped at a usage limit, or a spent budget, starts no turn."
-  [dir summaries {:keys [fragment limit budget] :as opts}]
+  "The merge turn's report over summaries as the task [:merge] under ctx (see
+  clajent.cli.turn/item!), or nil for fewer than two. A run stopped at a usage
+  limit, or a spent budget, starts no turn."
+  [dir ctx summaries {:keys [fragment limit budget] :as opts}]
   (when (< 1 (count summaries))
-    (let [provider (:provider fragment)]
+    (let [where {:provider (:provider fragment)}]
       (try
-        (if-let [error (turn/stop-error limit)]
-          (assoc (turn/not-started error) :provider provider)
-          (if (turn/exhausted? budget)
-            {:status :failed :provider provider :error (turn/budget-error budget)}
-            (turn! dir (merge-prompt summaries) brief-schema opts)))
-        (catch Throwable e {:status :failed :provider provider :error (thrown e)})))))
+        (turn/item! ctx [:merge] {:files (mapv first summaries)} budget
+                    (fn [_]
+                      (when-let [error (turn/stop-error limit)]
+                        (throw (turn/skip (merge where (turn/not-started error)))))
+                      (when (turn/exhausted? budget)
+                        (throw (turn/skip (assoc where :status :failed :error (turn/budget-error budget)))))
+                      (turn! dir (merge-prompt summaries) brief-schema opts)))
+        (catch Throwable e (assoc where :status :failed :error (thrown e)))))))
+
+(defn- in-run
+  "(f ctx) under the context of the durable cj run (clajent.cli.runs/context),
+  so each task under it is a step of that run, or else of a new clajent.run
+  run."
+  [files f]
+  (if-let [ctx (runs/context)]
+    (f ctx)
+    (let [record (run/run! {:name "summarize" :input (mapv :file files)} f)]
+      (when-not (= :completed (:status record))
+        (throw (ex-info "summarize run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
+      (:value record))))
 
 (defn- points [v] (if (sequential? v) v []))
 
@@ -431,9 +441,12 @@
   (let [{:keys [dir files skipped]} (select-files path glob)]
     (when (empty? files)
       (throw (ex-info (str "No files to summarize in " path) {:kind :invalid-input :path path :skipped skipped})))
-    (let [reports (vec (summarize-files! dir files concurrency opts))
-          summaries (vec (for [r reports :when (:summary r)] [(:file r) (:summary r)]))
-          merged (merge! dir summaries opts)
+    (let [{:keys [reports summaries merged]}
+          (in-run files
+                  (fn [ctx]
+                    (let [reports (vec (summarize-files! dir ctx files concurrency opts))
+                          summaries (vec (for [r reports :when (:summary r)] [(:file r) (:summary r)]))]
+                      {:reports reports :summaries summaries :merged (merge! dir ctx summaries opts)})))
           ;; The merge turn counts as the item :merge when it ran or was kept from starting.
           stopped (turn/stop-report (cond-> reports merged (conj (assoc merged :file :merge)))
                                     :file (runs/id)
