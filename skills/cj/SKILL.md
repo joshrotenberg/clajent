@@ -19,6 +19,7 @@ Babashka and prints EDN.
 | `cj run NAME ARGS...` | Run a recipe and print its return value as EDN |
 | `cj run NAME --help` | Same as `cj doc NAME` |
 | `cj run NAME --durable ARGS...` | Run a recipe as a durable run; see Durable runs below |
+| `cj run NAME --receipts ARGS...` | Also write a `cj: receipt {...}` line on stderr as each provider turn starts, reports its session, runs and finishes; stdout keeps the result. `cj resume ID --receipts` too; see `cj doc clajent.cli.receipts` |
 | `cj runs [--all]`, `cj resume ID`, `cj respond ID GATE CHOICE` | List, continue and answer durable runs; see Durable runs below |
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
@@ -128,8 +129,10 @@ A tier may name a `:fallback` tier, for example
 `work-issue` and `work-issues` run a turn once more on the fallback when it
 fails with error kind `:capacity` and left HEAD and `git status` unchanged; a
 turn that changed the checkout is never retried, and `--provider` or `--model`
-turns the fallback off. Results list every turn in `:attempts` and report the
-tier that finally ran. `(clajent.cli.config/fallback tier overrides)` returns
+turns the fallback off. Results list every turn in `:attempts`, each with its
+`:model`, native `:session` (nil when the provider reported none) and
+`:turn-id`, report the tier and `:session` that finally ran, and give the cj
+revision and provider CLI versions the turns ran with in `:envelope`. `(clajent.cli.config/fallback tier overrides)` returns
 `{:tier :fragment}` or nil for other recipes. `cj config` (on stderr) and
 `cj doctor` (`:config :problems`) flag fallbacks that name no configured tier
 and fallback cycles.

@@ -25,10 +25,17 @@
   - a shared budget (see budget) capping Claude turns;
   - status :interrupted, not :completed or :failed, when the turn stops at a
     provider usage limit (error kind :usage-limit), with a warning that says
-    whether the checkout holds partial, unchecked edits, and its native
-    :session. A batch run shares a limit (see usage-limit): the first such
-    turn stops the run, or with --wait-for-reset the turn continues its
-    session on its tier once the limit resets.
+    whether the checkout holds partial, unchecked edits. A batch run shares a
+    limit (see usage-limit): the first such turn stops the run, or with
+    --wait-for-reset the turn continues its session on its tier once the
+    limit resets;
+  - the native :session, {:provider :id}, of the last turn and of each of
+    :attempts, nil when the provider reported none; each attempt's :model
+    (nil: the provider's default) and :turn-id, the id its receipts carry;
+  - :envelope, the cj source and provider CLIs the turns ran with (see
+    clajent.cli.receipts/envelope);
+  - lifecycle receipts on stderr when the cj run asked for them with
+    --receipts (see clajent.cli.receipts).
 
   checks-instruction and check-recipe? word the prompt's sentence about the
   project's checks. check-provider! and check-clean! are the usual preflight
@@ -38,6 +45,7 @@
   finish!."
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
+            [clajent.cli.receipts :as receipts]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
@@ -365,9 +373,10 @@
       (and (some? base) (not= head (git/resolve-commit cwd base)))))
 
 (defn- turn!
-  "Run one provider turn in cwd with a resolved tier fragment. request holds
-  :prompt and optionally :output-schema and :session."
-  [cwd request fragment {:keys [no-gate user-settings ambient budget]}]
+  "Run one provider turn in cwd with a resolved tier fragment, writing its
+  receipts, with tier, when they are on (see clajent.cli.receipts). request
+  holds :prompt and optionally :output-schema and :session."
+  [cwd request tier fragment {:keys [no-gate user-settings ambient budget]}]
   (let [provider (:provider fragment)
         context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
         {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
@@ -383,12 +392,14 @@
                                         handlers
                                         {}
                                         {:timeouts (when-let [t (:timeout-s (:stop (project-config cwd)))]
-                                                     {:stop-gate t})})]
+                                                     {:stop-gate t})
+                                         :receipt {:tier tier}})]
     (spend! budget result)
     {:provider provider :result result :turn-hooks turn-hooks :options options :instructions instructions}))
 
-(defn- attempt-report [{:keys [tier provider result]}]
-  (cond-> {:tier tier :provider provider :status (:status result)}
+(defn- attempt-report [{:keys [tier provider fragment result]}]
+  (cond-> {:tier tier :provider provider :model (:model fragment) :status (:status result) :session (:session result)}
+    (:run-id result) (assoc :turn-id (:run-id result))
     (:error result) (assoc :error (select-keys (:error result) [:kind :message :resets-at]))
     (:cost-usd result) (assoc :cost-usd (:cost-usd result))))
 
@@ -405,7 +416,10 @@
 (defn run-turn!
   "Run request (:prompt, optional :output-schema) as one turn in cwd and return
   the turn's part of the result map, with :data when the turn returned
-  structured output. base is the commit to diff against; fragment is the
+  structured output, and :session, the native session of the last turn that
+  ran, as each of :attempts has its own; nil when the provider reported none.
+  :envelope says what the turns ran with (clajent.cli.receipts/envelope).
+  base is the commit to diff against; fragment is the
   resolved tier; fallback is nil or {:tier :fragment}, run once when the turn
   fails with :capacity and left the checkout as it found it; user-settings is
   already resolved against config; ambient is --ambient (see
@@ -414,7 +428,7 @@
   when nothing is left the fallback turn is not started and the result fails
   with error kind :budget. A turn that stops at a usage limit makes the result
   :status :interrupted with a warning that says whether it changed the
-  checkout, and :session, its native session; limit is nil or (usage-limit
+  checkout; :session is the session to continue. limit is nil or (usage-limit
   wait?), shared by the turns of a batch run, and when run-again? says the
   limit has reset the turn continues that session (see continuing) on its
   tier, in the checkout as it was left. A turn that reported no session runs
@@ -424,9 +438,11 @@
   the warning counts what the earlier turn left as well, any difference
   from a clean checkout of base."
   [cwd request {:keys [base fragment tier fallback no-gate user-settings ambient budget limit resume]}]
+  ;; cj's revision as it is before a turn can edit cj's own checkout.
+  (receipts/cj-source)
   (let [opts {:no-gate no-gate :user-settings user-settings :ambient ambient :budget budget}
         attempt! (fn [tier fragment session]
-                   (assoc (turn! cwd (continuing request session (:provider fragment)) fragment opts)
+                   (assoc (turn! cwd (continuing request session (:provider fragment)) tier fragment opts)
                           :tier tier :fragment fragment))
         start (if (and (:tier fallback) (= (:tier resume) (:tier fallback))) fallback {:tier tier :fragment fragment})
         before (tree-state cwd)
@@ -456,7 +472,9 @@
     (when (#{:completed :interrupted} status)
       (git/git cwd "add" "--intent-to-add" "."))
     (cond-> {:status status :provider provider :tier final-tier :summary (:text result)
+             :session (:session result)
              :attempts (mapv attempt-report attempts)
+             :envelope (receipts/envelope (distinct (map :provider attempts)) cwd)
              :changes (git/status cwd) :diff-stat (git/diff-stat cwd base)
              :hooks (:hooks turn-hooks)
              :gate (case (:hooks turn-hooks) :attached (:gate turn-hooks) :off :off :unsupported :unsupported)
@@ -468,5 +486,4 @@
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (contains? result :data) (assoc :data (:data result))
       (:error result) (assoc :error (:error result))
-      (and (= :interrupted status) (:session result)) (assoc :session (:session result))
       (= :interrupted status) (assoc :warnings [(interrupted-warning (:error result) changed?)]))))
