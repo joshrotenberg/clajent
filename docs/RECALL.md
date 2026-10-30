@@ -311,7 +311,8 @@ message when it is unset.
 `cj recall` (`cj skills cj` lists its forms) answers from the index when it
 finds pod-sqlite and from the scan otherwise, and says which in `:engine`
 (`:index` or `:scan`). The `recall` recipe (`cj doc recall`) gathers with
-the same functions and summarizes what the sessions found and decided in one
+the same functions, opening and refreshing the index once for its search and
+all of its reads, and summarizes what the sessions found and decided in one
 turn: Claude's has no tools and strict MCP config, so no MCP server loads
 even with `--ambient`, and Codex's has the read-only sandbox with its shell,
 connectors (`apps`), sub-agents (`multi_agent`) and `view_image` turned off

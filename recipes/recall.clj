@@ -9,8 +9,9 @@
      $CLAUDE_CONFIG_DIR/projects, default ~/.claude, and Codex sessions under
      $CODEX_HOME, default ~/.codex, whose recorded cwd is this directory), or
      every project's with --all, and only one provider's with --archive. The
-     reads use cj recall's index when it finds pod-sqlite, else its bounded
-     scan. The sessions cj runs inside (CLAUDE_CODE_SESSION_ID and
+     reads use cj recall's index when it finds pod-sqlite, opened and
+     refreshed once for the search and every read, else its bounded scan.
+     The sessions cj runs inside (CLAUDE_CODE_SESSION_ID and
      CODEX_THREAD_ID, as cj recall current reads them; a Codex sub-agent
      started from Claude Code has both) are left out, before the search
      takes its page of hits.

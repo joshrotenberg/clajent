@@ -118,7 +118,19 @@
           (is (pos? (get-in r [:diagnostic-counts :unknown-record])))
           (is (= (:diagnostic-counts (run ctx "transcript" "claude-long" "--around" "10" "--limit" "4"))
                  (:diagnostic-counts r))
-              "every page reads the whole file, so its diagnostics are not counted per page"))))))
+              "every page reads the whole file, so its diagnostics are not counted per page"))
+        (testing "a diagnostic only an earlier page saw is kept"
+          (let [real recall/scan
+                pages (atom 0)]
+            (with-redefs [recall/scan (fn [ctx op & more]
+                                        (cond-> (apply real ctx op more)
+                                          (and (= :transcript op) (= 1 (swap! pages inc)))
+                                          (-> (assoc :complete? false) (assoc-in [:diagnostic-counts :archive-changed] 1))))]
+              (let [r (run ctx "transcript" "claude-long" "--around" "1100" "--limit" "4")]
+                (is (= 2 @pages))
+                (is (false? (:complete? r)))
+                (is (= 1 (get-in r [:diagnostic-counts :archive-changed])))
+                (is (pos? (get-in r [:diagnostic-counts :unknown-record])))))))))))
 
 (deftest excerpts-read-windows-with-one-lookup
   (with-directory
@@ -146,7 +158,11 @@
             (is (not (contains? r :missed-lines))))
           (reset! reads 0)
           (is (= [1197 1198 1199 1200] (lines (recall/excerpts ctx "claude-long" {:tail? true :limit 4}))))
-          (is (= 1 @reads) "the tail of a session past one page is one read"))
+          (is (= 1 @reads) "the tail of a session past one page is one read")
+          (reset! reads 0)
+          (is (= (range 101 1201) (lines (recall/excerpts ctx "claude-long" {:tail? true :limit 1100})))
+              "a tail longer than a page is read a page at a time")
+          (is (= 2 @reads)))
         (is (= [8 9 10 11 12 13 14] (lines (recall/excerpts ctx "claude-long" {:lines [10 13] :limit 4})))
             "line 13 is past the first window, so it has its own, and overlapping windows merge")
         (is (= [1 2] (lines (recall/excerpts ctx "invented-claude-root" {:tail? true :limit 30}))))
@@ -154,6 +170,8 @@
           (let [r (recall/excerpts ctx "invented-claude-root" {:lines [2 999] :limit 4})]
             (is (= [1 2] (lines r)))
             (is (= [999] (:missed-lines r))))
+          (is (= [50 999] (:missed-lines (recall/excerpts ctx "invented-claude-root" {:lines [999 2 50 999] :limit 4})))
+              "once each, in line order")
           (is (= {:state :found :items [] :missed-lines [999]}
                  (select-keys (recall/excerpts ctx "invented-claude-root" {:lines [999] :limit 4})
                               [:state :items :missed-lines]))

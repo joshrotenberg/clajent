@@ -432,6 +432,17 @@
                (into {} (map (juxt (comp :id :session) #(mapv :line (:items %))) (:sessions g))))))
       (is (= ["invented-claude-root" "codex-here"] (session-ids (gather ctx {:recent 2}))))
       (is (= [] (session-ids (gather ctx {:query ["count" "parser"]}))) "a Codex session recorded elsewhere")
+      (testing "within answer the search and every read share one index, opened and refreshed once"
+        (let [calls (atom {})
+              count! #(swap! calls update % (fnil inc 0))
+              real-open index/open real-refresh index/refresh! real-close index/close!]
+          (with-redefs [index/open (fn [& args] (count! :open) (apply real-open args))
+                        index/refresh! (fn [& args] (count! :refresh) (apply real-refresh args))
+                        index/close! (fn [& args] (count! :close) (apply real-close args))]
+            (let [g (recall/answer ctx #(gather % {:query ["parser"]}))]
+              (is (= 2 (count (:reads g))))
+              (is (every? #(= :index (:engine %)) (:reads g)))
+              (is (= {:open 1 :refresh 1 :close 1} @calls))))))
       (let [[result requests] (run-recall root ctx {:query ["parser"]} {} {:status :completed :data summary})]
         (is (= 1 (count requests)))
         (is (= {:engine :index :complete? true} (select-keys result [:engine :complete?])))

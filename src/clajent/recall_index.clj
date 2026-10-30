@@ -581,7 +581,8 @@
        (:provider opts) (conj "s.provider = ?")
        (not (:include-subagents opts)) (conj "s.subagent = 0")
        cwd (conj "(s.cwd = ? or substr(s.cwd, 1, length(?)) = ?)")
-       excluded (conj (str "not (" (str/join " or " (repeat (count excluded) "(s.provider = ? and s.native_id = ?)")) ")")))
+       ;; is, not =, so that a session without a native id is kept rather than compared as null.
+       excluded (conj (str "not (" (str/join " or " (repeat (count excluded) "(s.provider = ? and s.native_id is ?)")) ")")))
      (cond-> roots
        (:id opts) (conj (:id opts))
        (:provider opts) (conj (name (:provider opts)))

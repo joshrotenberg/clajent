@@ -6,7 +6,8 @@
   and Codex's under $CODEX_HOME (default ~/.codex). A query's result says which
   engine answered in :engine. With a pod-sqlite binary (see `pod-sqlite`) it
   is :index: a SQLite FTS5 index of every archive at `index-path`, refreshed
-  within `refresh-options` before each query, with :index {:fresh? :pending};
+  within `refresh-options` before each query (once for every query in one
+  `answer`), with :index {:fresh? :pending};
   the project scope is sessions whose recorded cwd is this directory or below.
   Without one, or when the index cannot be opened (then :index says why), it
   is :scan, the bounded scan; the project scope is Claude's
@@ -256,26 +257,46 @@ cj recall index [--rebuild]")
     :index (cond-> {:fresh? (:fresh? r) :pending (:pending r)}
              (pos? (:pending r)) (assoc :hint pending-hint))}))
 
+(defn- open-refreshed
+  "{:ix :refresh}: ctx's index and its refresh! within refresh-options. The
+  index is closed when the refresh throws."
+  [ctx]
+  (let [ix (open-index ctx query-deadline-ms)]
+    {:ix ix :refresh (try (index/refresh! ix refresh-options)
+                          (catch Throwable e (index/close! ix) (throw e)))}))
+
 (defn- indexed
   "Call (f index receipt) with ctx's index, refreshed within refresh-options,
-  where receipt is `refreshed`'s with may?; the index is closed after."
+  where receipt is `refreshed`'s with may?. Within answer, the first call
+  opens and refreshes the index and later calls reuse it; otherwise the index
+  is closed after."
   ([ctx f] (indexed ctx any? f))
   ([ctx may? f]
-   (let [ix (open-index ctx query-deadline-ms)]
-     (try (f ix (refreshed (index/refresh! ix refresh-options) may?))
-          (finally (index/close! ix))))))
+   (if-let [shared (::index ctx)]
+     (let [{:keys [ix refresh]} (or @shared (reset! shared (open-refreshed ctx)))]
+       (f ix (refreshed refresh may?)))
+     (let [{:keys [ix refresh]} (open-refreshed ctx)]
+       (try (f ix (refreshed refresh may?))
+            (finally (index/close! ix)))))))
 
 (defn answer
   "(f ctx), or (f ctx) on the scan when ctx's index cannot be opened, with
   :index {:problem :path :hint} saying why. f calls the query functions below
-  (list-sessions, transcript, search) with the ctx it is given."
+  (list-sessions, transcript, excerpts, search) with the ctx it is given; they
+  share one index, opened and refreshed once, and closed when f returns."
   [ctx f]
-  (try (f ctx)
-       (catch clojure.lang.ExceptionInfo e
-         (if (and (:pod ctx) (= :index-unavailable (:kind (ex-data e))))
-           (assoc (f (dissoc ctx :pod)) :index (assoc (select-keys (ex-data e) [:path :hint])
-                                                      :problem (ex-message e)))
-           (throw e)))))
+  (if-not (:pod ctx)
+    (f ctx)
+    (let [shared (atom nil)
+          close! #(when-let [{:keys [ix]} (first (reset-vals! shared nil))] (index/close! ix))]
+      (try (f (assoc ctx ::index shared))
+           (catch clojure.lang.ExceptionInfo e
+             (if (= :index-unavailable (:kind (ex-data e)))
+               (do (close!)
+                   (assoc (f (dissoc ctx :pod)) :index (assoc (select-keys (ex-data e) [:path :hint])
+                                                              :problem (ex-message e))))
+               (throw e)))
+           (finally (close!))))))
 
 ;; Results
 
@@ -410,10 +431,12 @@ cj recall index [--rebuild]")
             :session)))
 
 (defn- read-receipt
-  "The receipt of reads of one file: complete when each read was, with the
-  last read's diagnostic counts, since every read parses the whole file."
+  "The receipt of reads of one file: complete when each read was, with each
+  diagnostic's highest count in any read, since every read parses the whole
+  file."
   [reads]
-  {:complete? (every? :complete? reads) :diagnostic-counts (:diagnostic-counts (peek reads))})
+  {:complete? (every? :complete? reads)
+   :diagnostic-counts (or (apply merge-with max (map :diagnostic-counts reads)) {})})
 
 (defn- transcript-items
   "[items receipt more?]: items of reference from offset 0, paging until
@@ -429,10 +452,15 @@ cj recall index [--rebuild]")
         [items (read-receipt reads) (boolean (:next-offset r))]))))
 
 (defn- transcript-tail
-  "[items receipt]: the last limit items of reference, from one read."
+  "[items receipt]: the last limit items of reference, from one read, or one
+  per page when limit is more than a page."
   [ctx config reference limit]
-  (let [r (scan ctx :transcript config reference (assoc transcript-options :tail limit :limit limit))]
-    [(:items r) (read-receipt [r])]))
+  (loop [options (assoc transcript-options :tail limit :limit (min limit page)) items [] reads []]
+    (let [r (scan ctx :transcript config reference options)
+          items (into items (:items r)) reads (conj reads r)]
+      (if (and (:next-offset r) (< (count items) limit))
+        (recur (assoc transcript-options :offset (:next-offset r) :limit page) items reads)
+        [items (read-receipt reads)]))))
 
 (defn- item-out [item]
   (assoc (select-keys item [:type :name :timestamp :text :text-truncated?])
@@ -474,10 +502,10 @@ cj recall index [--rebuild]")
   "Items of a session's transcript from one lookup and one read, where
   transcript does both per window: the limit items centered on each of lines
   in turn, as transcript --around LINE would read them, skipping a line whose
-  item an earlier window has; or with tail? the last limit items, in one read.
-  A line with no item read at or after it (the read was cut short, or the file
-  changed since the line was found) gets no window and is listed in
-  :missed-lines. Returns transcript's result without :more-before? and
+  item an earlier window has; or with tail? the last limit items, in one read
+  up to 1000 items (see transcript-tail). A line with no item read at or after
+  it (the read was cut short, or the file changed since the line was found)
+  gets no window and is listed, once and in order, in :missed-lines. Returns transcript's result without :more-before? and
   :more-after?, with :items in line order."
   [ctx id {:keys [lines tail? limit] :as opts}]
   (let [limit (or limit 20)
@@ -490,7 +518,7 @@ cj recall index [--rebuild]")
                            (transcript-items ctx config reference (reduce max 0 lines) limit))
             n (count items)
             window #(let [start (window-start items % limit)] (range start (min n (+ start limit))))
-            missed (when-not tail? (filterv #(= n (at-line items %)) lines))
+            missed (when-not tail? (vec (into (sorted-set) (filter #(= n (at-line items %))) lines)))
             kept (if tail?
                    (window n)
                    (reduce (fn [kept line]

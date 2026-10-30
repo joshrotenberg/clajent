@@ -302,6 +302,42 @@
                    (select-keys (error-data #(run ctx "index")) [:kind :path :hint])))
             (is (= {:binary "/invented/zstd"} (:zstd @seen)) "with the library's deadline")))))))
 
+(deftest queries-in-one-answer-share-one-index
+  (with-directory
+    (fn [root]
+      (let [calls (atom {})
+            count! #(swap! calls update % (fnil inc 0))
+            ctx (-> (homes! root) (assoc :pod "/invented/pod-sqlite")
+                    (assoc-in [:env "XDG_STATE_HOME"] (str root "/state")))
+            list! #(recall/list-sessions % {})
+            fresh {:fresh? true :pending 0 :skipped-files [] :diagnostics []}]
+        (with-redefs [index/open (fn [_] (count! :open) {})
+                      index/refresh! (fn [& _] (count! :refresh) fresh)
+                      index/sessions (fn [& _] {:items [] :more-results? false})
+                      index/close! (fn [_] (count! :close))]
+          (is (= [:index :index] (mapv :engine (recall/answer ctx (fn [ctx] [(list! ctx) (list! ctx)])))))
+          (is (= {:open 1 :refresh 1 :close 1} @calls) "opened and refreshed by the first query, closed after the last")
+          (reset! calls {})
+          (is (= :stop (:kind (error-data #(recall/answer ctx (fn [ctx] (list! ctx) (throw (ex-info "stop" {:kind :stop}))))))))
+          (is (= {:open 1 :refresh 1 :close 1} @calls) "closed when f throws")
+          (reset! calls {})
+          (let [r (recall/answer ctx (fn [ctx]
+                                       (if (:pod ctx)
+                                         (do (list! ctx) (throw (ex-info "gone" {:kind :index-unavailable})))
+                                         (list! ctx))))]
+            (is (= :scan (:engine r))) (is (= "gone" (get-in r [:index :problem]))))
+          (is (= {:open 1 :refresh 1 :close 1} @calls) "closed before the fallback")
+          (reset! calls {})
+          (list! ctx) (list! ctx)
+          (is (= {:open 2 :refresh 2 :close 2} @calls) "outside answer each query opens and closes its own"))
+        (testing "a refresh that throws closes the index"
+          (reset! calls {})
+          (with-redefs [index/open (fn [_] (count! :open) {})
+                        index/refresh! (fn [& _] (count! :refresh) (throw (ex-info "disk gone" {:kind :io})))
+                        index/close! (fn [_] (count! :close))]
+            (is (= :io (:kind (error-data #(recall/answer ctx list!)))))
+            (is (= {:open 1 :refresh 1 :close 1} @calls))))))))
+
 (deftest a-corrupt-index-file-falls-back-to-the-scan
   (with-ctx
     (fn [root ctx]
