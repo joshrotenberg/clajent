@@ -9,8 +9,14 @@
      Nothing is re-run or reposted. A review whose :pr names another PR is
      refused.
   2. Keeps the findings whose severity is in --findings (default high,medium;
-     add low to include lows) and drops those whose file or summary contains a
-     --skip TEXT. When no finding is left, no turn runs and :status is
+     add low to include lows) and skips those that --skip-finding N names by
+     their 1-based number in the review's findings, and those whose file
+     contains a --skip TEXT. --skip does not match the summary. :findings
+     :skipped lists each finding skipped this way, with :matched the --skip
+     TEXT its file contains when no --skip-finding names it. :warnings names
+     each high or medium finding a --skip TEXT skipped, and each --skip TEXT
+     that no finding's file contains; a finding --skip-finding names does not
+     warn. When no finding is left, no turn runs and :status is
      :nothing-to-do.
   3. Reads the PR (title, body, branches, head commit) with gh and finds the
      worktree of its head branch. When no worktree has the branch, it creates
@@ -32,8 +38,8 @@
   5. Runs one turn with the same isolation, instructions, Stop gate and
      capacity fallback as work-issue (see cj doc work-issue), and the same
      --budget-usd, or :budget-usd under :recipes address-review or on the tier
-     in the user's cj.edn. The prompt lists
-     the findings with their file and line and asks the provider to fix each
+     in the user's cj.edn. The prompt lists the findings with their number
+     in the review, file and line and asks the provider to fix each
      one or explain why not, then run the checks (cj run check when the
      project defines a check recipe, as in work-issue).
   6. Asks for structured output and returns:
@@ -41,8 +47,10 @@
      {:pr 42 :title \"...\" :branch \"issue-17-...\" :base \"<sha>\"
       :worktree \"/abs/repo.worktrees/issue-17-...\"  ; where the turn ran
       :created? true                  ; only when the recipe made the worktree
-      :findings {:selected 3 :total 5 :severities [\"high\" \"medium\"]}
-      :addressed [{:finding {\"severity\" \"high\" \"file\" \"src/a.clj\" \"line\" 10 \"summary\" \"...\"}
+      :findings {:selected 3 :total 5 :severities [\"high\" \"medium\"]
+                 :skipped [{:number 4 :severity \"medium\" :file \"docs/a.md\" :matched \"docs/\"}]}
+      :addressed [{:number 1          ; the finding's number in the review
+                   :finding {\"severity\" \"high\" \"file\" \"src/a.clj\" \"line\" 10 \"summary\" \"...\"}
                    :status :fixed       ; or :declined, :unclear, :not-attempted
                    :note \"...\"}]
       :status :completed              ; provider status, not acceptance; or :failed,
@@ -52,8 +60,10 @@
       :gate {...} :attempts [...] :usage {...} :cost-usd 0.40
       :budget {:limit 2M :spent 0.40M} ...}  ; as work-issue
 
-  Every selected finding appears once in :addressed, in review order; one the
-  turn did not report on is :unclear. When the turn stops at a provider usage
+  Every selected finding appears once in :addressed, in review order, with
+  the number --skip-finding takes; one the turn did not report on is
+  :unclear. :warnings names any number the turn reported that no selected
+  finding has. When the turn stops at a provider usage
   limit (error kind :usage-limit; see cj doc work-issue), :status is
   :interrupted, cj exits 1, every finding is :not-attempted, and :warnings
   says whether the worktree holds the turn's partial, unchecked edits. Once
@@ -64,8 +74,10 @@
              {:name :review :type :string :required true :doc "File holding the review-pr result EDN"}
              {:name :findings :type :string :default "high,medium"
               :doc "Comma-separated severities to address: high, medium, low"}
+             {:name :skip-finding :type :int :rest true
+              :doc "Skip the finding with this 1-based number in the review; repeatable"}
              {:name :skip :type :string :rest true
-              :doc "Skip findings whose file or summary contains TEXT; repeatable"}
+              :doc "Skip findings whose file contains TEXT (the summary is not matched); repeatable"}
              {:name :provider :type :keyword :doc "claude or codex; overrides the tier's provider"}
              {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
@@ -76,7 +88,7 @@
    :cj/tier :default
    :cj/examples ["cj run review-pr 42 > review.edn && cj run address-review 42 --review review.edn"
                  "cj run address-review 42 --review review.edn --findings high,medium,low"
-                 "cj run address-review 42 --review review.edn --skip \"naming\" --provider codex"]}
+                 "cj run address-review 42 --review review.edn --skip-finding 3 --skip docs/ --provider codex"]}
   (:require [clajent.cli.config :as config]
             [clajent.cli.diff :as diff]
             [clajent.cli.turn :as turn]
@@ -136,31 +148,66 @@
       result)))
 
 (defn check-skip!
-  "Refuse a blank --skip TEXT, which every file and summary contains."
-  [skip]
+  "Refuse a blank --skip TEXT, which every file contains, and a --skip-finding
+  number that is not one of a review's total findings."
+  [skip skip-finding total]
   (when (some str/blank? skip)
-    (invalid! "--skip takes non-empty text" {:argument :skip :value skip})))
+    (invalid! "--skip takes non-empty text" {:argument :skip :value skip}))
+  (when-let [bad (seq (remove #(<= 1 % total) skip-finding))]
+    (invalid! (str "--skip-finding takes a finding number from 1 to " total ", got " (str/join ", " bad))
+              {:argument :skip-finding :value skip-finding :total total})))
 
 (defn select-findings
-  "Findings with a severity in severities and no skip text in their file or
-  summary, in review order."
-  [findings severities skip]
-  (let [wanted (set severities)]
-    (filterv (fn [f]
-               (and (wanted (get f "severity"))
-                    (not-any? #(or (str/includes? (str (get f "file")) %)
-                                   (str/includes? (str (get f "summary")) %))
-                              skip)))
-             findings)))
+  "Split findings, in review order, into :selected, those to address, and
+  :skipped, those with a severity in severities that skip-finding numbers or
+  whose file contains a skip text. A selected entry is {:number N :finding F},
+  N the finding's 1-based number in findings; a skipped one is {:number N
+  :severity S :file F}, with :matched the first skip text the file contains
+  when skip-finding does not number it."
+  [findings severities skip skip-finding]
+  (let [wanted (set severities)
+        numbers (set skip-finding)
+        numbered (keep-indexed (fn [i f] (when (wanted (get f "severity")) [(inc i) f])) findings)
+        matched (fn [f] (first (filter #(str/includes? (str (get f "file")) %) skip)))
+        skipped? (fn [[n f]] (or (contains? numbers n) (some? (matched f))))]
+    {:selected (vec (for [[n f] (remove skipped? numbered)] {:number n :finding f}))
+     :skipped (vec (for [[n f] (filter skipped? numbered)
+                         :let [text (when-not (contains? numbers n) (matched f))]]
+                     (cond-> {:number n :severity (get f "severity") :file (get f "file")}
+                       text (assoc :matched text))))}))
+
+(defn skip-warnings
+  "A warning for each high or medium finding in skipped (see select-findings)
+  that a skip text matched, and for each skip text that no file in findings
+  contains. A finding skip-finding numbers is skipped on purpose and does not
+  warn."
+  [findings skip skipped]
+  (into (vec (for [{:keys [number severity file matched]} skipped
+                   :when (and matched (#{"high" "medium"} severity))]
+               (str "Skipped " severity " finding " number " (" file "), whose file contains --skip "
+                    (pr-str matched) ".")))
+        (for [text (distinct skip)
+              :when (not-any? #(str/includes? (str (get % "file")) text) findings)]
+          (str "--skip " (pr-str text) " matched no finding's file; --skip does not match the "
+               "summary, so use --skip-finding N for a finding its file does not identify."))))
+
+(defn- check-entries!
+  "Refuse findings that are not select-findings' :selected entries, such as
+  the review's own finding maps."
+  [findings]
+  (when-let [bad (first (remove #(and (map? %) (integer? (:number %)) (map? (:finding %))) findings))]
+    (invalid! "Findings must be select-findings' :selected entries, {:number N :finding F}"
+              {:argument :findings :value bad})))
 
 (defn- location [f]
   (str (get f "file") (when-let [line (get f "line")] (str ":" line))))
 
 (defn prompt
-  "The turn's prompt: the findings numbered from 1, then the PR and its diff.
-  check? says the project defines a check recipe (see
-  clajent.cli.turn/check-recipe?)."
+  "The turn's prompt: the selected findings (see select-findings) by their
+  number in the review, then the PR and its diff. check? says the project
+  defines a check recipe (see clajent.cli.turn/check-recipe?)."
   [view findings {:keys [text truncated?]} check?]
+  (check-entries! findings)
   (str "Address these review findings on the current branch, which is the head branch of the "
        "pull request below. The findings are another model's review: read the code at each "
        "location and check the finding before acting on it. Fix each finding with the smallest "
@@ -169,15 +216,16 @@
        "Run the checks in the foreground and "
        "finish only after they complete; do not start them as background tasks. "
        "Do not commit, push, or comment on the pull request.\n\n"
-       "Report every finding by its number in addressed, with status fixed, declined (you "
+       "Report every finding in addressed by the number shown before it below (the numbers "
+       "can have gaps; do not renumber them), with status fixed, declined (you "
        "decided not to change it, with the reason in note) or unclear (you could not tell what "
        "it asks or could not resolve it), and a note saying what you did. Put a short summary "
        "of the changes and the result of the checks in summary.\n\n"
        "Findings:\n"
-       (str/join "\n" (map-indexed (fn [i f]
-                                     (str (inc i) ". [" (get f "severity") "] " (location f) ": "
-                                          (get f "summary")))
-                                   findings))
+       (str/join "\n" (map (fn [{:keys [number finding]}]
+                             (str number ". [" (get finding "severity") "] " (location finding) ": "
+                                  (get finding "summary")))
+                           findings))
        "\n\n"
        "Title: " (get view "title") "\n"
        "Branch: " (get view "headRefName") " -> " (get view "baseRefName") "\n\n"
@@ -186,30 +234,40 @@
        text))
 
 (defn addressed
-  "One entry per selected finding, in order, from the turn's structured output.
-  A finding the output does not report, or reports with an unknown status, is
-  :unclear."
+  "One entry per selected finding (see select-findings), in order, from the
+  turn's structured output, which reports each by its number. A finding the
+  output does not report, or reports with an unknown status, is :unclear."
   [findings data]
+  (check-entries! findings)
   (let [reported (reduce (fn [m e]
                            (let [n (get e "finding")]
                              (if (and (integer? n) (not (contains? m n))) (assoc m n e) m)))
                          {} (get data "addressed"))]
-    (vec (map-indexed
-          (fn [i f]
-            (if-let [e (reported (inc i))]
-              {:finding f
+    (mapv (fn [{:keys [number finding]}]
+            (if-let [e (reported number)]
+              {:number number :finding finding
                :status (if (statuses (get e "status")) (keyword (get e "status")) :unclear)
                :note (str (get e "note"))}
-              {:finding f :status :unclear :note "The turn did not report on this finding."}))
-          findings))))
+              {:number number :finding finding :status :unclear
+               :note "The turn did not report on this finding."}))
+          findings)))
 
 (defn not-attempted
   "One :not-attempted entry per selected finding, for a turn that stopped at a
   provider usage limit before it could report on them."
   [findings]
-  (mapv (fn [f] {:finding f :status :not-attempted
-                 :note "The turn stopped at a provider usage limit before it reported on this finding."})
+  (check-entries! findings)
+  (mapv (fn [{:keys [number finding]}]
+          {:number number :finding finding :status :not-attempted
+           :note "The turn stopped at a provider usage limit before it reported on this finding."})
         findings))
+
+(defn- unselected-numbers
+  "The finding numbers the turn's structured output reports that no selected
+  finding has."
+  [findings data]
+  (let [numbers (set (map :number findings))]
+    (vec (distinct (remove numbers (keep #(when (map? %) (get % "finding")) (get data "addressed")))))))
 
 (defn- repository-id [url]
   ;; Accept explicit HTTPS/SSH hosts, not local paths or SSH aliases whose
@@ -309,32 +367,43 @@
 
 (defn address!
   "Run the findings' turn in cwd, a clean checkout of the PR's head branch, and
-  return the result map. opts are clajent.cli.turn/run-turn!'s plus :pr
-  :findings :selection and :diff (prepared with clajent.cli.diff/prepare-diff)."
+  return the result map. opts are clajent.cli.turn/run-turn!'s plus :pr,
+  :findings (select-findings' :selected), :selection and :diff (prepared with
+  clajent.cli.diff/prepare-diff)."
   [cwd view {:keys [pr findings selection diff] :as opts}]
   (let [base (str/trim (git/git cwd "rev-parse" "HEAD"))
         report (turn/run-turn! cwd {:prompt (prompt view findings diff (turn/check-recipe? cwd)) :output-schema schema}
-                                     (assoc opts :base base))]
+                                     (assoc opts :base base))
+        interrupted? (= :interrupted (:status report))
+        stray (when-not interrupted? (unselected-numbers findings (:data report)))]
     (cond-> (merge {:pr pr :title (get view "title") :branch (get view "headRefName") :base base
                     :findings selection
-                    :addressed (if (= :interrupted (:status report))
+                    :addressed (if interrupted?
                                  (not-attempted findings)
                                  (addressed findings (:data report)))
                     :diff (dissoc diff :text)}
                    (dissoc report :data))
       (and (= :completed (:status report)) (nil? (:data report)))
-      (assoc :warnings ["The turn returned no structured output; every finding is :unclear."]))))
+      (assoc :warnings ["The turn returned no structured output; every finding is :unclear."])
+      (seq stray)
+      (update :warnings (fnil conj [])
+              (str "The turn reported on finding numbers " (str/join ", " stray)
+                   ", which no selected finding has (selected: " (str/join ", " (map :number findings))
+                   "). Those reports are left out of :addressed; if the turn renumbered the findings, "
+                   "its other notes may be paired with the wrong findings.")))))
 
-(defn -main [{:keys [pr review findings skip repo provider model tier no-gate user-settings ambient budget-usd]}]
-  (check-skip! skip)
+(defn -main [{:keys [pr review findings skip skip-finding repo provider model tier no-gate user-settings ambient budget-usd]}]
   (let [cwd (System/getProperty "user.dir")
         wanted (parse-severities findings)
         saved (read-review review pr)
         all (get-in saved [:review "findings"])
-        selected (select-findings all wanted skip)
-        selection {:selected (count selected) :total (count all) :severities wanted}]
+        _ (check-skip! skip skip-finding (count all))
+        {:keys [selected skipped]} (select-findings all wanted skip skip-finding)
+        selection {:selected (count selected) :total (count all) :severities wanted :skipped skipped}
+        warnings (skip-warnings all skip skipped)]
     (if (empty? selected)
-      {:pr pr :status :nothing-to-do :findings selection :addressed []}
+      (cond-> {:pr pr :status :nothing-to-do :findings selection :addressed []}
+        (seq warnings) (assoc :warnings warnings))
       (let [ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
             fragment (config/tier tier {:provider provider :model model})
             fallback (config/fallback tier {:provider provider :model model})
@@ -362,6 +431,7 @@
                                                                      :budget budget})
                                             :worktree checkout)
                                (:created? target) (assoc :created? true)
+                               (seq warnings) (update :warnings #(into warnings %))
                                (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]
                   (turn/with-budget result budget (map :provider (:attempts result))))))
             (catch clojure.lang.ExceptionInfo e

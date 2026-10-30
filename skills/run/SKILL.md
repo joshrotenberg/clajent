@@ -177,6 +177,13 @@ copying it. Built-in recipes are not on the classpath; `cj run` loads each
 | `cj.recipes.work-issue` | `prompt`, `comments-section`, `issue-view`, `default-branch`, `slug`, `work!` |
 | `cj.recipes.address-review` | `prompt`, `schema`, `read-review`, `select-findings`, `addressed` |
 
+In `cj.recipes.address-review`, `select-findings` takes the review's findings,
+the severities, the `--skip` texts and the `--skip-finding` numbers, and
+returns `{:selected [{:number N :finding F}] :skipped [...]}`, where N is the
+finding's 1-based number in the review. `prompt` and `addressed` take the
+`:selected` entries and refuse any other shape with `:invalid-input`. Each
+`addressed` entry is `{:number N :finding F :status S :note "..."}`.
+
 The editing turn the work recipes share is library code, `clajent.cli.turn`:
 `run-turn!` (tier fallback, the hermetic `:context` or `--ambient`, the
 Stop gate, budgets), `checks-instruction`, `check-recipe?`, `check-provider!`,

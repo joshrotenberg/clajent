@@ -28,10 +28,15 @@
   (load-file (str (skills/source-root) "/recipes/address-review.clj"))
   (let [parse (ns-resolve 'cj.recipes.address-review 'parse-severities)
         select (ns-resolve 'cj.recipes.address-review 'select-findings)
+        check-skip (ns-resolve 'cj.recipes.address-review 'check-skip!)
+        skip-warnings (ns-resolve 'cj.recipes.address-review 'skip-warnings)
         read-review (ns-resolve 'cj.recipes.address-review 'read-review)
         prompt (ns-resolve 'cj.recipes.address-review 'prompt)
+        addressed (ns-resolve 'cj.recipes.address-review 'addressed)
+        not-attempted (ns-resolve 'cj.recipes.address-review 'not-attempted)
         args #(recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file (skills/source-root) "recipes" "address-review.clj")))) %)
-        findings (get-in saved-review [:review "findings"])]
+        findings (get-in saved-review [:review "findings"])
+        files (fn [selection] (mapv #(get-in % [:finding "file"]) (:selected selection)))]
     (testing "severities"
       (is (= "high,medium" (:findings (args ["42" "--review" "r.edn"]))))
       (is (= ["high" "medium"] (parse "medium, high")))
@@ -39,13 +44,46 @@
       (is (= :invalid-input (:kind (error-data #(parse "high,critical")))))
       (is (= :invalid-input (:kind (error-data #(parse ",")))))
       (is (= :invalid-input (:kind (error-data #(args ["42"])))) "--review is required"))
-    (testing "filtering keeps review order and drops skipped text"
-      (is (= ["src/a.clj" "src/c.clj" "docs/naming.md"] (mapv #(get % "file") (select findings ["high" "medium"] nil))))
-      (is (= 4 (count (select findings ["high" "medium" "low"] nil))))
-      (is (= ["src/a.clj" "src/c.clj"] (mapv #(get % "file") (select findings ["high" "medium"] ["naming"]))))
-      (let [skip (:skip (args ["42" "--review" "r" "--skip" "nil" "--skip" "naming"]))]
-        (is (= ["nil" "naming"] skip))
-        (is (= ["src/a.clj"] (mapv #(get % "file") (select findings ["high" "medium"] skip))))))
+    (testing "filtering keeps review order and numbers findings by their place in the review"
+      (is (= {:selected [{:number 1 :finding (findings 0)} {:number 3 :finding (findings 2)} {:number 4 :finding (findings 3)}]
+              :skipped []}
+             (select findings ["high" "medium"] nil nil)))
+      (is (= 4 (count (:selected (select findings ["high" "medium" "low"] nil nil))))))
+    (testing "--skip matches the file, not the summary, and the result says which text matched"
+      (is (= {:selected [{:number 1 :finding (findings 0)} {:number 3 :finding (findings 2)}]
+              :skipped [{:number 4 :severity "medium" :file "docs/naming.md" :matched "naming"}]}
+             (select findings ["high" "medium"] ["naming"] nil)))
+      (is (= ["src/a.clj" "src/c.clj" "docs/naming.md"] (files (select findings ["high" "medium"] ["nil check" "Off by one"] nil))))
+      (let [skip (:skip (args ["42" "--review" "r" "--skip" "src/c" "--skip" "naming"]))]
+        (is (= ["src/c" "naming"] skip))
+        (is (= ["src/a.clj"] (files (select findings ["high" "medium"] skip nil))))))
+    (testing "--skip-finding skips by number; a finding --findings already leaves out is not listed as skipped"
+      (let [numbers (:skip-finding (args ["42" "--review" "r" "--skip-finding" "1" "--skip-finding" "2"]))]
+        (is (= [1 2] numbers))
+        (is (= {:selected [{:number 3 :finding (findings 2)} {:number 4 :finding (findings 3)}]
+                :skipped [{:number 1 :severity "high" :file "src/a.clj"}]}
+               (select findings ["high" "medium"] nil numbers))))
+      (is (= [{:number 1 :severity "high" :file "src/a.clj"}]
+             (:skipped (select findings ["high"] ["a.clj"] [1])))
+          "a finding both options skip is listed once, as named by its number")
+      (is (= :invalid-input (:kind (error-data #(args ["42" "--review" "r" "--skip-finding" "two"])))))
+      (is (= :invalid-input (:kind (error-data #(check-skip nil [0] 4)))))
+      (is (= :invalid-input (:kind (error-data #(check-skip nil [1 5] 4)))))
+      (is (nil? (check-skip ["x"] [1 4] 4))))
+    (testing "high and medium findings a --skip text skipped warn, and so does a --skip text no file contains"
+      (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
+              (str "--skip \"Off by one\" matched no finding's file; --skip does not match the summary, "
+                   "so use --skip-finding N for a finding its file does not identify.")]
+             (skip-warnings findings ["naming" "src/" "Off by one" "Off by one"]
+                            [{:number 1 :severity "high" :file "src/a.clj"}
+                             {:number 2 :severity "low" :file "src/b.clj" :matched "src/"}
+                             {:number 4 :severity "medium" :file "docs/naming.md" :matched "naming"}])))
+      (is (= [] (skip-warnings findings nil (:skipped (select findings ["high" "medium"] nil [1 3]))))
+          "findings --skip-finding names are skipped on purpose and do not warn"))
+    (testing "prompt, addressed and not-attempted refuse findings that are not select-findings' :selected entries"
+      (is (= :invalid-input (:kind (error-data #(prompt {} findings {:text ""} false)))))
+      (is (= :invalid-input (:kind (error-data #(addressed findings {"addressed" []})))))
+      (is (= :invalid-input (:kind (error-data #(not-attempted [{:number 1}]))))))
     (with-directory
       (fn [dir]
         (let [path (write! dir "review.edn" (pr-str saved-review))]
@@ -55,11 +93,12 @@
             (is (= :invalid-input (:kind (error-data #(read-review (str dir "/missing.edn") 42)))))
             (write! dir "bad.edn" "{:pr 42 :text \"no structured output\"}")
             (is (= :invalid-input (:kind (error-data #(read-review (str dir "/bad.edn") 42))))))
-          (testing "the prompt numbers the selected findings with file and line"
+          (testing "the prompt lists the selected findings by their number in the review, with file and line"
             (let [p (prompt {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Closes #1."}
-                            (select (get-in (read-review (str path) 42) [:review "findings"]) ["high" "medium"] ["naming"])
+                            (:selected (select (get-in (read-review (str path) 42) [:review "findings"]) ["high" "medium"] ["naming"] nil))
                             {:text "diff --git a/x b/x\n" :truncated? false} false)]
-              (is (str/includes? p "1. [high] src/a.clj:10: Off by one in the loop\n2. [medium] src/c.clj:3: Missing nil check\n\n"))
+              (is (str/includes? p "1. [high] src/a.clj:10: Off by one in the loop\n3. [medium] src/c.clj:3: Missing nil check\n\n"))
+              (is (str/includes? p "by the number shown before it below (the numbers can have gaps; do not renumber them)"))
               (is (not (str/includes? p "Rename x")))
               (is (not (str/includes? p "Naming is unclear")))
               (is (str/includes? p "Run the project's checks"))
@@ -128,46 +167,75 @@
         (testing "a blank --skip is refused rather than skipping every finding"
           (is (= :invalid-input (:kind (error-data #(run {:skip [""]})))))
           (is (= :invalid-input (:kind (error-data #(run {:skip ["naming" " "]}))))))
-        (testing "nothing selected runs no turn"
+        (testing "a --skip-finding number the review does not have is refused before any turn"
           (reset! seen [])
-          (let [result (run {:findings "low" :skip ["Rename"]})]
-            (is (= {:pr 42 :status :nothing-to-do :findings {:selected 0 :total 4 :severities ["low"]} :addressed []} result))
+          (is (= {:kind :invalid-input :argument :skip-finding :value [2 5] :total 4}
+                 (error-data #(run {:skip-finding [2 5]}))))
+          (is (empty? @seen)))
+        (testing "nothing selected runs no turn, and says what was skipped"
+          (reset! seen [])
+          (let [result (run {:findings "low" :skip-finding [2]})]
+            (is (= {:pr 42 :status :nothing-to-do
+                    :findings {:selected 0 :total 4 :severities ["low"]
+                               :skipped [{:number 2 :severity "low" :file "src/b.clj"}]}
+                    :addressed []}
+                   result))
+            (is (empty? @seen)))
+          (let [result (run {:findings "high" :skip-finding [1]})]
+            (is (= [{:number 1 :severity "high" :file "src/a.clj"}] (get-in result [:findings :skipped])))
+            (is (not (contains? result :warnings)) "a finding named by number is skipped on purpose"))
+          (let [result (run {:findings "high" :skip ["src/a" "Off by one"]})]
+            (is (= [{:number 1 :severity "high" :file "src/a.clj" :matched "src/a"}] (get-in result [:findings :skipped])))
+            (is (= ["Skipped high finding 1 (src/a.clj), whose file contains --skip \"src/a\"."
+                    (str "--skip \"Off by one\" matched no finding's file; --skip does not match the summary, "
+                         "so use --skip-finding N for a finding its file does not identify.")]
+                   (:warnings result)))
             (is (empty? @seen))))
-        (testing "the structured output maps back to the selected findings"
+        (testing "the structured output maps back to the selected findings by their number in the review"
           (reset! seen [])
           (reset! fixture {"write_file" "a.txt"
                            "data" {"summary" "Fixed one; checks pass."
-                                   "addressed" [{"finding" 2 "status" "declined" "note" "Already checked by the caller."}
+                                   "addressed" [{"finding" 3 "status" "declined" "note" "Already checked by the caller."}
                                                 {"finding" 1 "status" "fixed" "note" "Loop bound corrected."}
+                                                {"finding" 2 "status" "fixed" "note" "Not a selected finding."}
                                                 {"finding" 9 "status" "fixed" "note" "Not a finding."}]}})
           (let [result (run {:skip ["naming"]})]
             (is (= :completed (:status result)))
             (is (= [:codex] (keep #(when (= :request (first %)) (:provider (second %))) @seen)))
             (is (= @(ns-resolve 'cj.recipes.address-review 'schema)
                    (some #(when (= :request (first %)) (:output-schema (second %))) @seen)))
+            (is (str/includes? (some #(when (= :request (first %)) (:prompt (second %))) @seen)
+                               "1. [high] src/a.clj:10: Off by one in the loop\n3. [medium] src/c.clj:3: Missing nil check\n\n"))
             (is (some #(= [:gh ["pr" "diff" "42"]] %) @seen))
-            (is (= {:selected 2 :total 4 :severities ["high" "medium"]} (:findings result)))
-            (is (= [{:finding (get-in saved-review [:review "findings" 0]) :status :fixed :note "Loop bound corrected."}
-                    {:finding (get-in saved-review [:review "findings" 2]) :status :declined :note "Already checked by the caller."}]
+            (is (= {:selected 2 :total 4 :severities ["high" "medium"]
+                    :skipped [{:number 4 :severity "medium" :file "docs/naming.md" :matched "naming"}]}
+                   (:findings result)))
+            (is (= [{:number 1 :finding (get-in saved-review [:review "findings" 0]) :status :fixed :note "Loop bound corrected."}
+                    {:number 3 :finding (get-in saved-review [:review "findings" 2]) :status :declined :note "Already checked by the caller."}]
                    (:addressed result)))
             (is (= "issue-1-fix" (:branch result)))
             (is (= #{"a.txt"} (set (map :path (:diff-stat result)))))
             (is (not (contains? result :data)))
-            (is (not (contains? result :warnings)))))
+            (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
+                    (str "The turn reported on finding numbers 2, 9, which no selected finding has (selected: 1, 3). "
+                         "Those reports are left out of :addressed; if the turn renumbered the findings, "
+                         "its other notes may be paired with the wrong findings.")]
+                   (:warnings result)))))
         (testing "findings the turn does not report are unclear"
           (g "checkout" "--" "a.txt")
           (reset! fixture {"data" {"summary" "Ran out of time."
                                    "addressed" [{"finding" 1 "status" "maybe" "note" "?"}]}})
           (is (= [:unclear :unclear :unclear] (mapv :status (:addressed (run {}))))))
-        (testing "no structured output warns, alongside a fallback warning, and --repo reaches gh pr diff"
+        (testing "no structured output warns, alongside skip and fallback warnings, and --repo reaches gh pr diff"
           (reset! seen [])
           ;; A Claude turn without structured_output fails; a null one completes with nil :data.
           (reset! fixture {"text" "Done." "data" nil})
           (let [result (with-redefs [clajent.cli.config/fallback (constantly {:warning "Fallback tier unusable."})]
-                         (run {:provider :claude :repo "o/r"}))]
+                         (run {:provider :claude :repo "o/r" :skip-finding [3] :skip ["naming"]}))]
             (is (= :completed (:status result)))
-            (is (= [:unclear :unclear :unclear] (mapv :status (:addressed result))))
-            (is (= ["The turn returned no structured output; every finding is :unclear."
+            (is (= [[1 :unclear]] (mapv (juxt :number :status) (:addressed result))))
+            (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
+                    "The turn returned no structured output; every finding is :unclear."
                     "Fallback tier unusable."]
                    (:warnings result)))
             (is (some #(= [:gh ["pr" "diff" "42" "--repo" "o/r"]] %) @seen))))
@@ -196,6 +264,7 @@
                 (is (= :interrupted (:status result)) provider)
                 (is (= error (select-keys (:error result) [:kind :resets-at])) provider)
                 (is (= [:not-attempted :not-attempted :not-attempted] (mapv :status (:addressed result))))
+                (is (= [1 3 4] (mapv :number (:addressed result))))
                 (is (= (get-in saved-review [:review "findings" 0]) (get-in result [:addressed 0 :finding])))
                 (is (some #(str/includes? % "partial, unchecked edits") (:warnings result)))
                 (is (not-any? #(str/includes? % ":unclear") (:warnings result)))

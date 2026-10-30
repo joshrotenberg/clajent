@@ -87,7 +87,7 @@
         review-prompt (ns-resolve 'cj.recipes.address-review 'prompt)
         issue {"number" 7 "title" "Fix it" "body" "Do the thing."}
         view {"title" "Fix it" "headRefName" "issue-1" "baseRefName" "main" "body" "Body."}
-        finding [{"severity" "high" "file" "src/a.clj" "line" 1 "summary" "Bug"}]
+        finding [{:number 1 :finding {"severity" "high" "file" "src/a.clj" "line" 1 "summary" "Bug"}}]
         diff {:text "" :truncated? false}
         check-src "(ns cj.project.check \"Run the checks.\")\n(defn -main [_] {:ok? true})\n"
         run-checks-once? #(= 1 (clojure.core/count (re-seq #"(?i)run the project's checks" %)))]
