@@ -341,6 +341,12 @@
             (is (str/includes? out "## Files\n\n- `a.md`\n- `notes/b.md`"))
             (is (str/includes? out (str "## Skipped\n\n- `big.md`: " (inc (var-of 'file-bytes)) " bytes, over "
                                         (var-of 'file-bytes))))))
+        (testing "file turns running together each hold a share and leave one for the merge turn"
+          (let [result (run {:concurrency 2 :budget-usd 0.3})]
+            (is (= [0.1M 0.1M 0.1M] (mapv #(get-in % [:provider-options :max-budget-usd]) @requests))
+                "a third each for the two files, then what is left for the merge")
+            (is (= :completed (get-in result [:merge :status])))
+            (is (= {:limit 0.3M :spent 0.4M} (:budget result)))))
         (testing "a budget stops turns once it is spent"
           (let [result (run {:concurrency 1 :budget-usd 0.15})]
             (is (= 2 (count @requests)) "the merge turn does not start")

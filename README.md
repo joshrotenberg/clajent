@@ -382,7 +382,13 @@ and, for ambient Claude turns, `:settings-sources` (see
 `--budget-usd N`, or `:budget-usd` under `:recipes NAME` or on a tier in your
 user `cj.edn` (a project's cannot set it), caps what a recipe run spends:
 Claude turns get `--max-budget-usd` with what is left and fail with
-`:max-budget` when they reach it, recipes that run several turns stop with
+`:max-budget` when they reach it. In the recipes that run turns together
+(`work-issues`, `plan-issues`, `summarize`, `extract` and the `research`
+branches), a turn holds a share instead: what is left, neither spent nor
+held by running turns, divided among the items that have not started, and
+it gives back what it did not spend when it ends, so turns running together
+stay within the cap; a final merge, semantic or synthesis turn keeps a
+share for itself. Recipes that run several turns stop with
 `:status :failed :error {:kind :budget}` before starting one once the cap is
 spent, and results report `:budget {:limit :spent}`. Codex has no spend cap
 and reports no cost, so the cap does not limit Codex turns (see

@@ -23,11 +23,16 @@
 
      --budget-usd N, or :budget-usd under :recipes work-issues or on the tier
      in the user's ~/.config/cj/cj.edn (not a project's), caps the spend of
-     all the turns together, as in work-issue. Each Claude turn gets
-     --max-budget-usd with what is left when it starts; turns already running
-     are not stopped. An issue whose turn would start after the budget is
-     spent is not run and has :status :failed :error {:kind :budget}, unless
-     a usage limit stopped the run (below).
+     all the turns together, as in work-issue. An issue whose turn starts
+     holds a share of the budget: what is left, neither spent nor held by
+     running turns, divided among the issues that have not started, itself
+     included. Its Claude turns, the fallback and any continued after a
+     usage limit included, get --max-budget-usd with what the share has
+     left, and it returns the rest when it ends; so turns running together
+     cannot spend more than the budget between them, beyond what a turn
+     spends past its cap. An issue whose turn would start after the budget
+     is spent is not run and has :status :failed :error {:kind :budget},
+     unless a usage limit stopped the run (below).
 
      A turn that stops at a provider usage limit (error kind :usage-limit;
      see cj doc work-issue) has :status :interrupted, and its worktree is
@@ -285,31 +290,35 @@
                          (fn [interrupted]
                            (when-let [error (turn/stop-error (:limit opts))]
                              (throw (turn/skip (turn/not-started error))))
-                           (when (turn/exhausted? budget)
-                             (throw (turn/skip {:status :failed :error (turn/budget-error budget)})))
-                           (try
-                             (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
-                               (fn [_]
-                                 ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
-                                 ;; A turn an earlier attempt left interrupted continues its session.
-                                 (let [opts (cond-> opts
-                                              prepared? (assoc :base (git/resolve-commit worktree "HEAD"))
-                                              interrupted (assoc :resume interrupted))]
-                                   (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))
-                             ;; A worktree another process claimed starts no turn, so item! keeps
-                             ;; what an interrupted turn left there.
-                             (catch clojure.lang.ExceptionInfo e
-                               (throw (if (= :worktree-claimed (:kind (ex-data e)))
-                                        (turn/skip {:status :failed :error (thrown e)})
-                                        e)))))))
+                           (turn/with-hold
+                            budget #(throw (turn/skip {:status :failed :error %}))
+                            (fn [hold]
+                              (try
+                                (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
+                                  (fn [_]
+                                    ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
+                                    ;; A turn an earlier attempt left interrupted continues its session.
+                                    (let [opts (cond-> (assoc opts :budget hold)
+                                                 prepared? (assoc :base (git/resolve-commit worktree "HEAD"))
+                                                 interrupted (assoc :resume interrupted))]
+                                      (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))
+                                ;; A worktree another process claimed starts no turn, so item! keeps
+                                ;; what an interrupted turn left there.
+                                (catch clojure.lang.ExceptionInfo e
+                                  (throw (if (= :worktree-claimed (:kind (ex-data e)))
+                                           (turn/skip {:status :failed :error (thrown e)})
+                                           e)))))))))
       (catch Throwable e
         (assoc where :status :failed :error (thrown e))))))
 
 (defn run-all!
   "Run every planned item in its worktree, concurrency at a time; results in
   input order. cwd is the checkout the recipe runs from. In a durable cj run
-  (clajent.cli.runs/context) each issue is a step of that run."
+  (clajent.cli.runs/context) each issue is a step of that run. Each issue
+  whose turn starts holds its share of opts' :budget (see
+  clajent.cli.turn/reserve!)."
   [cwd items concurrency opts]
+  (turn/expect! (:budget opts) (count items))
   (let [work #(task/map! % {:concurrency concurrency} (partial work-one cwd opts) items)]
     (if-let [ctx (runs/context)]
       (work ctx)

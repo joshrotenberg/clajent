@@ -294,7 +294,7 @@
                 result (with-redefs [turn/budget (fn [limit] (reset! budget (make-budget limit)))
                                      turn/now-ms (fn [] @clock)
                                      ;; Other turns of the run spend the rest of it meanwhile.
-                                     turn/sleep! (fn [ms] (swap! clock + ms) (swap! (:spent @budget) + 1M))]
+                                     turn/sleep! (fn [ms] (swap! clock + ms) (turn/spend! @budget {:cost-usd 1M}))]
                          (run {:issue [1 2 3] :wait-for-reset true :budget-usd 1}))]
             (is (= [1 2] @requests))
             (is (= [:completed :interrupted :not-started] (mapv #(get-in result [:plans % :status]) [1 2 3])))

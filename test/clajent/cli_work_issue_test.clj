@@ -571,7 +571,7 @@
     (testing "a usage limit with the budget spent stops the run without waiting"
       (let [limit (turn/usage-limit true)
             budget (turn/budget 1)
-            _ (reset! (:spent budget) 1M)
+            _ (swap! (:ledger budget) assoc :spent 1M)
             [again sleeps] (with-clock (- reset-ms 600000)
                              #(turn/run-again? limit budget {:status :failed :error error}))]
         (is (false? again))
@@ -582,7 +582,7 @@
             budget (turn/budget 1)
             clock (atom (- reset-ms 600000))
             again (with-redefs [turn/now-ms (fn [] @clock)
-                                turn/sleep! (fn [ms] (swap! clock + ms) (reset! (:spent budget) 1M))]
+                                turn/sleep! (fn [ms] (swap! clock + ms) (swap! (:ledger budget) assoc :spent 1M))]
                     (turn/run-again? limit budget {:status :failed :error error}))]
         (is (false? again))
         (is (= error (turn/stop-error limit)))))
@@ -712,7 +712,7 @@
                 limit (turn/usage-limit true)
                 clock (atom (- reset-ms 3600000))
                 [result calls] (with-redefs [turn/now-ms (fn [] @clock)
-                                             turn/sleep! (fn [ms] (swap! clock + ms) (swap! (:spent budget) + 1M))]
+                                             turn/sleep! (fn [ms] (swap! clock + ms) (turn/spend! budget {:cost-usd 1M}))]
                                  (work "spent-while-waiting"
                                        [{"mode" "usage-limit" "resets_at" 1793304000 "write_file" "half.txt" "cost" 0.25}
                                         {"text" "fixed"}]
@@ -811,7 +811,7 @@
       (let [b (budget 1M)]
         (doseq [cost [0.7 0.2 0.1]] (spend! b {:cost-usd cost}))
         (is (exhausted? b) "double costs are summed as BigDecimal too")
-        (is (decimal? @(:spent b)))))
+        (is (decimal? (turn/spent b)))))
     (with-directory
       (fn [dir]
         (testing "each Claude turn is capped at what is left and its cost is counted"
@@ -820,7 +820,7 @@
                                                   {:budget b})]
             (is (= [2M 1.25M] (mapv #(get-in % [:provider-options :max-budget-usd]) requests)))
             (is (= :completed (:status result)))
-            (is (= 1.25M @(:spent b) (:cost-usd result)))))
+            (is (= 1.25M (turn/spent b) (:cost-usd result)))))
         (testing "a fallback turn the spent budget cannot cover is not started"
           (let [b (budget 0.5M)
                 [result requests] (work-with-stub dir "spent" [capacity] {:budget b})]
@@ -848,7 +848,7 @@
                                                     (get-in request [:provider-options :max-budget-usd])])
                                    {:status :completed :text "done" :cost-usd 0.6M})]
                      (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 1 :budget-usd 1.0})))]
-        (is (= [[1 1M] [2 0.4M]] @ran) "the third issue's turn is not started")
+        (is (= [[1 0.333333M] [2 0.2M]] @ran) "the third issue's turn is not started")
         (is (= [:completed :completed :failed] (mapv :status (:issues result))))
         (is (= :budget (get-in result [:issues 2 :error :kind])))
         (is (= {:limit 1M :spent 1.2M} (:budget result)))
@@ -860,22 +860,71 @@
     (fn [dir]
       (let [repo (issues-repo! dir)
             main (ns-resolve 'cj.recipes.work-issues '-main)
-            ran (atom [])
-            both (java.util.concurrent.CountDownLatch. 2)
+            caps (atom [])
+            all (java.util.concurrent.CountDownLatch. 3)
             result (with-redefs [clajent.gh/issue-view fake-issue-view
                                  config/user-file (constantly (io/file dir "missing.edn"))
                                  clajent.core/run!
                                  (fn [request & _]
-                                   (swap! ran conj [(issue-of (:prompt request))
-                                                    (get-in request [:provider-options :max-budget-usd])])
-                                   (.countDown both)
-                                   (.await both 10 java.util.concurrent.TimeUnit/SECONDS)
-                                   {:status :completed :text "done" :cost-usd 0.75M})]
-                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 2 :budget-usd 1.0})))]
-        (is (= #{[1 1M] [2 1M]} (set @ran)) "turns that start together each get the whole remainder")
-        (is (= [:completed :completed :failed] (mapv :status (:issues result))))
-        (is (= :budget (get-in result [:issues 2 :error :kind])))
-        (is (= {:limit 1M :spent 1.5M} (:budget result)) "running turns can overshoot the cap")))))
+                                   (let [cap (get-in request [:provider-options :max-budget-usd])]
+                                     (swap! caps conj cap)
+                                     ;; All three turns are running before any ends.
+                                     (.countDown all)
+                                     (.await all 10 java.util.concurrent.TimeUnit/SECONDS)
+                                     ;; Each would spend 0.75; Claude stops a turn at its cap.
+                                     {:status :completed :text "done" :cost-usd (min 0.75M cap)}))]
+                     (in-dir repo #(main {:issue [1 2 3] :provider :claude :concurrency 3 :budget-usd 1.0})))]
+        (is (= [0.333333M 0.333333M 0.333334M] (sort @caps)) "turns that start together each hold a share")
+        (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+        (is (= {:limit 1M :spent 1M} (:budget result)) "and together spend no more than the budget")))))
+
+(deftest turns-that-start-together-hold-shares-of-the-budget
+  (testing "two turns starting together at a 1.00 budget each get at most 0.50"
+    (let [b (turn/budget 1)
+          _ (turn/expect! b 2)
+          one (turn/reserve! b)
+          two (turn/reserve! b)]
+      (is (= {:max-budget-usd 0.5M} (turn/budget-options :claude one)))
+      (is (= {:max-budget-usd 0.5M} (turn/budget-options :claude two)))
+      (is (turn/exhausted? b) "the running turns hold all of it")
+      (is (nil? (turn/reserve! b)) "so no other turn can start")
+      (is (= {:kind :budget :limit 1M :spent 0M :held 1M} (dissoc (turn/budget-error b) :message)))))
+  (testing "a turn that spends less releases the rest to the next one"
+    (let [b (turn/budget 1)
+          _ (turn/expect! b 3)
+          one (turn/reserve! b)]
+      (is (= 0.333333M (turn/remaining one)))
+      (turn/spend! one {:cost-usd 0.1M})
+      (is (= 0.233333M (turn/remaining one)))
+      (turn/release! one)
+      (turn/done! b)
+      (let [two (turn/reserve! b)]
+        (is (= 0.45M (turn/remaining two)) "what is left, 0.9, shared with the turn still to start")
+        (turn/spend! two {:cost-usd 0.2M})
+        (turn/release! two)
+        (turn/done! b)
+        (is (= 0.7M (turn/remaining (turn/reserve! b))) "the last turn holds all that is left"))
+      (is (= {:limit 1M :spent 0.3M} (turn/budget-report b)))))
+  (testing "a turn that spends past its share takes it from the others, and is released once"
+    (let [b (turn/budget 1)
+          _ (turn/expect! b 2)
+          one (turn/reserve! b)
+          two (turn/reserve! b)]
+      (turn/spend! one {:cost-usd 0.6M})
+      (is (turn/exhausted? one))
+      (is (= 0.4M (turn/remaining two)))
+      (turn/release! one)
+      (turn/release! one)
+      (is (= {:spent 0.6M :held 0.5M :pending 2 :holding 1} @(:ledger b)))
+      (is (= "The turn's share of the budget of 1 USD is spent (0.6 USD reported, 0.5 USD held by running turns); no further turn was started"
+             (:message (turn/budget-error one))))))
+  (testing "with-hold releases the hold however its turn ends, and does not start one with nothing to hold"
+    (let [b (turn/budget 1)]
+      (is (thrown? clojure.lang.ExceptionInfo (turn/with-hold b identity (fn [_] (throw (ex-info "boom" {}))))))
+      (is (= {:spent 0M :held 0M :pending 0 :holding 0} @(:ledger b)))
+      (is (= :ran (turn/with-hold nil identity (fn [hold] (when (nil? hold) :ran)))) "without a budget there is no hold")
+      (turn/spend! b {:cost-usd 1M})
+      (is (= :budget (:kind (turn/with-hold b identity (fn [_] :ran))))))))
 
 (defn- usage-limited
   "A usage-limited result of issue n's turn, in the session session-N."
@@ -1013,7 +1062,7 @@
                                   "--no-gate" "--budget-usd" "5"))
             id (:run-id data)]
         (testing "the durable run stops with its result as the error and the command to continue"
-          (is (= [[1 5M] [2 4.5M]] @ran))
+          (is (= [[1 1.666666M] [2 2.25M]] @ran) "each issue holds its share of what is left")
           (is (= :usage-limit (:kind data)))
           (is (= :interrupted (:status data)))
           (is (= [:completed :interrupted :not-started] (mapv :status (:issues data))))
@@ -1033,7 +1082,7 @@
             (is (= ["done 1" "done 2" "done 3"] (mapv :summary (:issues result))))
             (is (not (contains? result :stopped))))
           (testing "what the interrupted turn spent counts against the budget again"
-            (is (= [[2 4.25M] [3 3.75M]] @ran) "each turn is capped at what is really left")
+            (is (= [[2 2.125M] [3 3.75M]] @ran) "each turn is capped at its share of what is really left")
             (is (= 0.75M (get-in result [:issues 1 :cost-usd])) "both of the issue's turns")
             (is (= [:failed :completed] (mapv :status (get-in result [:issues 1 :attempts]))))
             (is (= {:limit 5M :spent 1.75M} (:budget result)))
@@ -1125,7 +1174,7 @@
                                           result)))]
                      (durable/run! options (body (fn [_] interrupted)))
                      (durable/run! options (body (fn [i] (reset! given i) (retry))))
-                     {:given @given :result @out :spent @(:spent budget)}))]
+                     {:given @given :result @out :spent (turn/spent budget)}))]
         (testing "a skip such as a spent budget keeps the interrupted turn's session, warnings, changes and costs"
           (let [{:keys [given result spent]}
                 (item "budget" #(throw (turn/skip {:status :failed :error {:kind :budget} :warnings ["Budget spent"]})))]
@@ -1159,7 +1208,7 @@
             journal (io/file root id "journal.edn")]
         (testing "every cj run of work-issues is durable"
           (is (string? id))
-          (is (= [[1 5M] [2 4.5M] [3 4M]] @ran))
+          (is (= [[1 1.666666M] [2 2.25M] [3 4M]] @ran))
           (is (= :completed (status))))
         ;; What a host killed during issue 3's turn leaves: the journal up to that step's start.
         (cut-journal! journal (record-at? :step/started [[:issue 3]]))
@@ -1244,7 +1293,7 @@
             id (run-id (:err (cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1" "--no-gate")))
             journal (io/file root id "journal.edn")
             issue-3 #(get-in (durable/status {:root root :id id}) [:steps [[:issue 3]]])]
-        (is (= [[1 1M] [2 0.25M]] @ran) "the first two turns spend more than the budget; the third does not start")
+        (is (= [[1 0.333333M] [2 0.125M]] @ran) "the first two turns spend more than the budget; the third does not start")
         ;; A host killed after issue 3 stopped on the budget, before the run finished.
         (cut-journal! journal (record-at? :step/failed [[:issue 3]]))
         (reset! ran [])

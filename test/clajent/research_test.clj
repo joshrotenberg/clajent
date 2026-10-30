@@ -603,9 +603,9 @@
       (let [[run requests] (runner dir)
             caps #(mapv (comp :max-budget-usd :provider-options) @requests)
             sources ["docs.rs" "github.com"]]
-        (testing "each Claude turn is capped at what is left, and the branches leave the synthesis an equal share"
+        (testing "each branch turn holds its share of what the branches may spend, and they leave the synthesis an equal share"
           (let [result (run {:source sources :concurrency 1 :budget-usd 0.3})]
-            (is (= [0.2M 0.1M 0.1M] (caps)) "two branches may spend 2/3 of 0.3 together")
+            (is (= [0.1M 0.1M 0.1M] (caps)) "two branches may spend 2/3 of 0.3 together")
             (is (= :completed (get-in result [:synthesis :status])))
             (is (= {:limit 0.3M :spent 0.4M} (:budget result)))))
         (testing "a synthesis the budget keeps from starting leaves the branches' findings as the answer"
@@ -620,19 +620,19 @@
                              " the answer joins the branches' findings without comparing them")}
                       (:warnings result)))))
         (testing "a branch the synthesis cannot run without starts on the synthesis turn's share"
-          ;; The branches may spend 0.1 of 0.15, and the first spends it all.
+          ;; The branches may spend 0.1 of 0.15, and the first, holding half of it, spends it all.
           (let [result (run {:source sources :concurrency 1 :budget-usd 0.15})]
-            (is (= [0.1M 0.05M] (caps)))
+            (is (= [0.05M 0.05M] (caps)))
             (is (= [:accepted :accepted] (mapv :status (:branches result))))
             (is (= :budget (get-in result [:synthesis :error :kind])))
             (is (= (:answer ((var-of 'branch-answer) [(findings-of "docs.rs") (findings-of "github.com")] 5))
                    (:answer result)))
             (is (= {:limit 0.15M :spent 0.2M} (:budget result)))))
         (testing "once two branches have findings, a branch the spent share keeps from starting leaves the rest to the synthesis"
-          ;; The branches may spend 0.3 of 0.4.
+          ;; The branches may spend 0.3 of 0.4, and the first, holding a third of it, spends 0.25.
           (let [result (run {:source ["docs.rs" "github.com" "the RFC"] :concurrency 1 :budget-usd 0.4}
                             :outcomes {"docs.rs" :costly})]
-            (is (= [0.3M 0.05M 0.05M] (caps)) "the third request is the synthesis")
+            (is (= [0.1M 0.025M 0.05M] (caps)) "the third request is the synthesis")
             (is (= [:accepted :accepted :failed] (mapv :status (:branches result))))
             (is (= {:kind :budget :limit 0.4M :spent 0.35M :reserved 0.05M
                     :message (str "The branches' share of the 0.4 USD budget is spent; the 0.05 USD left is kept"
@@ -643,22 +643,24 @@
                       (:warnings result)))))
         (testing "a branch turn sees all that is left once the synthesis cannot run"
           (let [result (run {:source sources :concurrency 1 :budget-usd 0.3} :outcomes {"docs.rs" :failed})]
-            (is (= [0.2M 0.29M] (caps)))
+            (is (= [0.1M 0.29M] (caps)))
             (is (= [:failed :accepted] (mapv :status (:branches result))))
             (is (not (contains? result :synthesis)))))
         (testing "a branch the spent budget keeps from starting has no findings"
           (let [result (run {:source ["docs.rs" "github.com" "the RFC"] :concurrency 1 :budget-usd 0.3}
                             :outcomes {"docs.rs" :costly})]
-            (is (= [0.225M 0.05M] (caps)))
+            (is (= [0.075M 0.025M] (caps)))
             (is (= [:accepted :accepted :failed] (mapv :status (:branches result))))
             (is (= {:kind :budget :limit 0.3M :spent 0.35M} (dissoc (get-in result [:branches 2 :error]) :message)))
             (is (some #{"No findings from branch 3 (the RFC): the budget was spent before its turn started"}
                       (:warnings result)))))
         (testing "a branch still running counts toward the two the synthesis turn needs"
-          ;; The branches may spend 0.225 of 0.3. docs.rs's turn spends 0.25
-          ;; and ends only once github.com's has started, so the RFC finds
-          ;; github.com running and does not start; github.com's turn ends
-          ;; only then, with findings, and the synthesis has the rest.
+          ;; The branches may spend 0.225 of 0.3, and docs.rs's and
+          ;; github.com's turns each hold 0.075 of it. docs.rs's turn spends
+          ;; 0.2 and ends only once github.com's has started, so the RFC finds
+          ;; the branches' share spent or held and github.com running, and
+          ;; does not start; github.com's turn ends only then, with findings,
+          ;; and the synthesis has the rest.
           (let [running (promise)
                 kept (promise)
                 reserve (var-of 'reserve-error)
@@ -667,7 +669,7 @@
                          #(run {:source ["docs.rs" "github.com" "the RFC"] :concurrency 2 :budget-usd 0.3}
                                :outcomes {"docs.rs" (fn [turn]
                                                       (deref running 10000 nil)
-                                                      {:status :completed :data (findings-of turn) :cost-usd 0.25M})
+                                                      {:status :completed :data (findings-of turn) :cost-usd 0.2M})
                                           "github.com" (fn [turn]
                                                          (deliver running true)
                                                          (deref kept 10000 nil)
@@ -675,25 +677,25 @@
             (is (= #{"docs.rs" "github.com" :synthesis} (set (map (comp turn-of :prompt) @requests))))
             (is (= 3 (count @requests)))
             (is (= [:accepted :accepted :failed] (mapv :status (:branches result))))
-            (is (= {:kind :budget :limit 0.3M :spent 0.25M :reserved 0.05M}
+            (is (= {:kind :budget :limit 0.3M :spent 0.2M :held 0.075M :reserved 0.025M}
                    (dissoc (get-in result [:branches 2 :error]) :message)))
             (is (= :completed (get-in result [:synthesis :status])))
-            (is (= 0.04M (get-in (by-turn @requests) [:synthesis :provider-options :max-budget-usd])))
-            (is (= {:limit 0.3M :spent 0.46M} (:budget result)))))))))
+            (is (= 0.09M (get-in (by-turn @requests) [:synthesis :provider-options :max-budget-usd])))
+            (is (= {:limit 0.3M :spent 0.41M} (:budget result)))))))))
 
 (deftest start-budget-keeps-the-share-while-two-branches-can-fill-the-synthesis
   (load!)
   (let [start (var-of 'start-budget)
-        spent (atom 0M)
-        budget {:limit 0.4M :spent spent}
-        share {:limit 0.3M :spent spent}
+        ledger (atom {:spent 0M :held 0M :pending 0 :holding 0})
+        budget {:limit 0.4M :ledger ledger}
+        share {:limit 0.3M :ledger ledger}
         done (fn [finished useful running] {:finished finished :useful useful :running running})]
     (testing "without a share, or once fewer than two branches can have findings, the whole budget"
       (is (= budget (start budget nil (done 0 0 0) 3)))
       (is (= budget (start budget share (done 2 0 0) 3))))
     (testing "the share until it is spent"
       (is (= share (start budget share (done 0 0 2) 3))))
-    (reset! spent 0.3M)
+    (swap! ledger assoc :spent 0.3M)
     (testing "once it is spent, kept from starting while two other branches have findings or are running"
       (is (= :cj.recipes.research/reserved (start budget share (done 2 2 0) 3)))
       (is (= :cj.recipes.research/reserved (start budget share (done 1 1 1) 3)))
@@ -1014,9 +1016,9 @@
   (load!)
   (with-directory
     (fn [dir]
-      ;; The branches may spend 0.1 of 0.15, and a spends it all. b's turn
-      ;; starts on the synthesis turn's share, spends it and stops at the
-      ;; usage limit.
+      ;; The branches may spend 0.1 of 0.15, and a, holding half of it,
+      ;; spends it all. b's turn starts on the synthesis turn's share,
+      ;; spends it and stops at the usage limit.
       (let [[cj requests] (durable-cj dir #{"b.example"} {})
             turns #(mapv (comp turn-of :prompt) @requests)
             data (error-data #(apply cj "run" "research" "--durable" "is" "x" "fast" "--provider" "claude"
@@ -1025,7 +1027,7 @@
             id (:run-id data)]
         (is (= :usage-limit (:kind data)))
         (is (= ["a.example" "b.example"] (turns)))
-        (is (= [0.1M 0.05M] (mapv (comp :max-budget-usd :provider-options) @requests)))
+        (is (= [0.05M 0.05M] (mapv (comp :max-budget-usd :provider-options) @requests)))
         (is (= {:limit 0.15M :spent 0.15M} (:budget data)))
         (reset! requests [])
         (let [result (edn/read-string (:out (cj "resume" id)))]

@@ -445,7 +445,8 @@
         (testing "a spent budget starts no further turn"
           (let [result (run {:file ["a.txt" "b.txt"] :provider :claude :concurrency 1 :budget-usd 0.25})]
             (is (= 1 (count @requests)))
-            (is (= 0.25M (:max-budget-usd (:provider-options (first @requests)))))
+            (is (= 0.125M (:max-budget-usd (:provider-options (first @requests))))
+                "the first file holds half of it, and spends all of it")
             (is (= :budget (get-in result [:results 1 :error :kind])))
             (is (= ["b.txt: not run, the budget was spent"] (:warnings result)))
             (is (= {:limit 0.25M :spent 0.25M} (:budget result)))))

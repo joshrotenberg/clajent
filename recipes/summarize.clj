@@ -40,7 +40,13 @@
      --budget-usd N, or :budget-usd under :recipes summarize or on the tier
      in the user's cj.edn, caps the spend of all the turns together; a turn
      that would start after it is spent fails with :error {:kind :budget}.
-     A Claude turn gets 30 turns. --max-turns N, or :recipes summarize
+     A file's turn holds a share of the budget when it starts: what is left,
+     neither spent nor held by running turns, divided among the files that
+     have not started, itself included, and the merge turn when there are
+     two or more files. A Claude turn gets --max-budget-usd with that share
+     and returns what it did not spend when it ends, so turns running
+     together cannot spend more than the budget between them; the merge
+     turn gets what is left. A Claude turn gets 30 turns. --max-turns N, or :recipes summarize
      {:max-turns N} in a user or project cj.edn (the current directory's),
      sets another limit from 3 to 200; Codex has no turn limit. A turn that
      reaches it fails with error kind :max-turns and keeps its last text as
@@ -355,18 +361,22 @@
                   (fn [_]
                     (when-let [error (turn/stop-error limit)]
                       (throw (turn/skip (merge where (turn/not-started error)))))
-                    (when (turn/exhausted? budget)
-                      (throw (turn/skip (assoc where :status :failed :error (turn/budget-error budget)))))
-                    (let [{:keys [data] :as report} (turn! dir (file-prompt file text) file-schema opts)]
-                      (cond-> (assoc (dissoc report :data) :file file)
-                        (and (= :completed (:status report)) (map? data)) (assoc :summary data)))))
+                    (turn/with-hold
+                     budget #(throw (turn/skip (assoc where :status :failed :error %)))
+                     (fn [hold]
+                       (let [{:keys [data] :as report} (turn! dir (file-prompt file text) file-schema
+                                                              (assoc opts :budget hold))]
+                         (cond-> (assoc (dissoc report :data) :file file)
+                           (and (= :completed (:status report)) (map? data)) (assoc :summary data)))))))
       (catch Throwable e
         (assoc where :status :failed :error (thrown e))))))
 
 (defn summarize-files!
   "One turn per file of files in dir under ctx, concurrency at a time; reports
-  in file order."
+  in file order. Each file whose turn starts holds its share of opts'
+  :budget (see clajent.cli.turn/reserve!)."
   [dir ctx files concurrency opts]
+  (turn/expect! (:budget opts) (count files))
   (task/map! ctx {:concurrency concurrency} (fn [ctx f] (summarize-file! dir ctx f opts)) files))
 
 (defn- merge!
@@ -451,6 +461,8 @@
     (let [{:keys [reports summaries merged]}
           (in-run files
                   (fn [ctx]
+                    ;; The files leave a share for the merge turn that can follow them.
+                    (when (< 1 (count files)) (turn/expect! budget 1))
                     (let [reports (vec (summarize-files! dir ctx files concurrency opts))
                           summaries (vec (for [r reports :when (:summary r)] [(:file r) (:summary r)]))]
                       {:reports reports :summaries summaries :merged (merge! dir ctx summaries opts)})))
