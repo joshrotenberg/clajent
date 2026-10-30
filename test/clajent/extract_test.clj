@@ -78,13 +78,24 @@
                                     ["open-schema.edn" "{:type :object :properties {:a {:type :object :properties {:b {:type :string}} :additionalProperties {:type :string}}}}" ["properties" "a"]]
                                     ["draft-3.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\", \"required\": true}}}" ["properties" "a"]]
                                     ["unknown-type.edn" "{:type :object :properties {:a {:type :date}}}" ["properties" "a"]]
+                                    ["null-type.json" "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": null}}, \"required\": [\"name\"]}" ["properties" "name"]]
+                                    ["nil-type.edn" "{:type :object :properties {:name {:type nil}} :required [:name]}" ["properties" "name"]]
                                     ["tuple.edn" "{:type :object :properties {:a {:type :array :items [{:type :string}]}}}" ["properties" "a" "items"]]]]
             (write! dir file text)
             (is (= {:kind :invalid-input :argument :schema :file file :path path}
                    (error-data #(read-schema dir file)))
                 file))
           (is (str/includes? (ex-message (try (read-schema dir "one-of.edn") (catch Exception e e)))
-                             "at [\"properties\" \"a\"], uses oneOf")))
+                             "at [\"properties\" \"a\"], uses oneOf"))
+          (testing "an omitted type, or the type \"null\", is not an explicit null type"
+            (write! dir "no-type.json" "{\"type\": \"object\", \"properties\": {\"name\": {\"description\": \"any value\"}}}")
+            (write! dir "no-type.edn" "{:type :object :properties {:name {:description \"any value\"}}}")
+            (write! dir "null-name.json" "{\"type\": \"object\", \"properties\": {\"name\": {\"type\": \"null\"}}}")
+            (write! dir "null-name.edn" "{:type :object :properties {:name {:type :null}}}")
+            (is (= {"description" "any value"} (get-in (read-schema dir "no-type.json") ["properties" "name"])))
+            (is (= {"description" "any value"} (get-in (read-schema dir "no-type.edn") ["properties" "name"])))
+            (is (= {"type" "null"} (get-in (read-schema dir "null-name.json") ["properties" "name"])))
+            (is (= {"type" "null"} (get-in (read-schema dir "null-name.edn") ["properties" "name"])))))
         (testing "a property named like a keyword is a property"
           (write! dir "names.edn" "{:type :object :properties {:not {:type :string} :$ref {:type :string}}}")
           (is (= ["not" "$ref"] (keys (get (read-schema dir "names.edn") "properties")))))))))
