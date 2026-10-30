@@ -47,11 +47,12 @@
 
   Every cj run of work-issues is durable (:cj/durable; see cj skills cj): cj
   prints the run's id on stderr first and journals it. After an interruption,
-  cj resume ID runs it again with the same arguments. The worktrees are not
-  created again, and an issue whose turn finished, failed or not, keeps its
-  result without running again; its cost counts against the budget again. An
-  issue whose turn was interrupted, or that did not start (budget spent,
-  worktree claimed), runs in its worktree as it was left.
+  cj resume ID runs it again with the same arguments, issues (or wave) and
+  base. The checkout is not checked for changes again, a worktree already
+  made is not created again, and an issue whose turn finished, failed or not,
+  keeps its result without running again; its cost counts against the budget
+  again. An issue whose turn was interrupted, or that did not start (budget
+  spent, worktree claimed), runs in its worktree as it was left.
 
   --plan FILE, a saved cj run plan-issues result, takes the place of issue
   numbers and runs the plan's next wave not yet done. An issue is done when
@@ -160,16 +161,23 @@
 
 (defn add-worktrees!
   "Create each item's worktree on its new branch from base, or for a prepared
-  item on its existing branch unless a worktree has it already. On a failure,
-  throw with the cleanup commands for the worktrees already created."
+  item on its existing branch unless a worktree has it already. Each is a step
+  of a durable cj run (clajent.cli.runs/step), and a worktree already at its
+  path on its branch counts as created, so a resumed run creates none twice.
+  On a failure, throw with the cleanup commands for the worktrees already
+  created."
   [cwd base items]
   (let [created (atom [])]
-    (doseq [{:keys [branch worktree prepared? existing?] :as item} items
+    (doseq [{:keys [issue branch worktree prepared? existing?] :as item} items
             :when (not existing?)]
       (try
-        (if prepared?
-          (worktree/create! cwd {:branch branch :path worktree})
-          (git/git cwd "worktree" "add" "-q" "-b" branch worktree base))
+        (runs/step [:worktree issue]
+                   (fn []
+                     (when-not (= branch (:branch (worktree/find cwd {:path worktree})))
+                       (if prepared?
+                         (worktree/create! cwd {:branch branch :path worktree})
+                         (git/git cwd "worktree" "add" "-q" "-b" branch worktree base)))
+                     nil))
         (swap! created conj item)
         (catch Exception e
           (throw (ex-info (str "Could not create the worktree for issue " (:issue item) ": " (ex-message e))
@@ -380,32 +388,32 @@
                       {:kind :invalid-input :argument :concurrency :concurrency concurrency})))
     (when (= (boolean plan-file) (boolean (seq issues)))
       (throw (ex-info "Give issue numbers or --plan FILE, not both" {:kind :invalid-input :argument :issue})))
-    (turn/check-clean! cwd)
     (let [view (memoize #(work-issue/issue-view % cwd repo))
           drafts (open-drafts cwd repo)
           {plan-data :data :as saved} (when plan-file (read-plan cwd plan-file))
           plans (:plans plan-data)
-          ;; A step, so a resumed durable run keeps the wave and worktrees it chose.
+          ;; A step, so a resumed durable run keeps the wave and worktrees it
+          ;; chose, and does not check the checkout its worktrees may dirty.
           {:keys [wave dir base items]}
-          (runs/step :worktrees
+          (runs/step :plan
                      (fn []
+                       (turn/check-clean! cwd)
                        (let [wave (when saved (next-wave (:waves plan-data) (partial issue-status cwd view drafts)))
                              issues (if saved (:issues wave) issues)]
                          (if (and saved (empty? issues))
                            {:wave wave :items []}
                            (let [dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
                                                             (io/file (worktree/default-root cwd))))
-                                 prepared (into {} (for [n (:prepared wave)] [n (prepared-branch cwd drafts n)]))
-                                 items (plan cwd dir (mapv (fn [n] [n (view n)]) issues) prepared)
-                                 base (str/trim (git/git cwd "rev-parse" "HEAD"))]
-                             (add-worktrees! cwd base items)
-                             {:wave wave :dir dir :base base :items items})))))
+                                 prepared (into {} (for [n (:prepared wave)] [n (prepared-branch cwd drafts n)]))]
+                             {:wave wave :dir dir :base (str/trim (git/git cwd "rev-parse" "HEAD"))
+                              :items (plan cwd dir (mapv (fn [n] [n (view n)]) issues) prepared)})))))
           plan-report (when saved (cond-> {:file (:file saved) :wave (:wave wave) :waves (count (:waves plan-data))}
                                     (seq (:prepared wave)) (assoc :prepared (:prepared wave))
                                     (seq (:waiting wave)) (assoc :waiting (:waiting wave))))]
       (if (and saved (empty? items))
         {:plan plan-report :issues [] :warnings (vec (waiting-warnings wave))}
-        (let [results (try
+        (let [_ (add-worktrees! cwd base items)
+              results (try
                         (run-all! cwd items concurrency
                                   {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
                                    :user-settings (config/user-settings? "work-issues" user-settings)

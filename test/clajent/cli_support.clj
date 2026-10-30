@@ -4,7 +4,9 @@
             [clajent.cli.skills :as skills]
             [clajent.git]
             [clajent.tools-test-support :refer [write!]]
-            [clojure.java.io :as io]))
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
 
 (defn skill! [root skill-name description]
   (write! root (str "skills/" skill-name "/SKILL.md")
@@ -30,6 +32,19 @@
         out (binding [*err* err]
               (with-out-str (reset! status (in-dir dir #(cli/dispatch args)))))]
     {:out out :err (str err) :status @status}))
+
+(defn run-id
+  "The durable run id cj printed first on stderr err."
+  [err]
+  (second (re-find #"^cj: durable run (\S+)\n" err)))
+
+(defn cut-journal!
+  "Keep the durable journal file only up to its first record that matches
+  pred, as a host killed right after writing that record leaves it."
+  [file pred]
+  (let [lines (str/split-lines (slurp file))
+        n (count (take-while #(not (pred (edn/read-string %))) lines))]
+    (spit file (str (str/join "\n" (take (inc n) lines)) "\n"))))
 
 (defn issues-repo!
   "A git repository at dir/repo with one commit; returns its path."

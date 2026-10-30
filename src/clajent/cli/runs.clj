@@ -7,21 +7,25 @@
   clajent.durable/run!), and its :input records the recipe, its argument
   strings and the directory it started in. cj resume ID runs the recipe again
   with those arguments, from that directory, under the same id, so steps that
-  completed return their stored values. The recipe's result is printed, not
-  journaled.
+  completed return their stored values. The recipe's result is realized inside
+  the run (a lazy seq in it becomes a list) and journaled when it is plain EDN;
+  cj resume of a completed run prints it without running the recipe again.
 
   A recipe takes part through context, the run's durable context (nil when the
-  run is not durable), and step. task/run!, task/map!, task/agent! and
-  task/process! on that context are memoized by task path, and
-  clajent.durable/gate! on it survives a restart. Code outside steps runs
-  again on every resume and must be safe to repeat."
-  (:require [clajent.cli.api :as api]
-            [clajent.cli.recipes :as recipes]
+  run is not durable), and step. task/run!, task/agent! and task/process! on
+  that context, including those inside task/map!, are memoized by task path,
+  and clajent.durable/gate! on it survives a restart. task/map! itself is not
+  a step. Code outside steps runs again on every resume and must be safe to
+  repeat."
+  (:require [clajent.cli.recipes :as recipes]
+            [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
+            [clajent.internal.toolkit :as t]
             [clajent.task :as task]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [clojure.string :as str])
+            [clojure.string :as str]
+            [clojure.walk :as walk])
   (:import (java.time Instant ZoneOffset)
            (java.time.format DateTimeFormatter)))
 
@@ -34,6 +38,11 @@
                          state
                          (io/file home ".local" "state"))
                        "cj" "runs"))))
+
+(defn default-root
+  "root for this process's environment and user.home."
+  []
+  (root (System/getenv) (System/getProperty "user.home")))
 
 (def ^:dynamic *context* nil)
 
@@ -108,10 +117,18 @@
   (or (durable/status {:root root :id id})
       (throw (ex-info (str "No durable run " (pr-str id)) {:kind :not-found :id id :hint "cj runs --all"}))))
 
+(defn- progress?
+  "Whether a run kept something a resume would not do again: a completed step
+  or a gate."
+  [status]
+  (boolean (or (some #(= :completed (:status %)) (vals (:steps status)))
+               (seq (:gates status)))))
+
 (defn- outcome
   "What cj prints for a durable run's status: value when it completed, its
   summary with a hint when it waits at a gate. Any other status throws with
-  the run's :id."
+  the run's :id, and a cj resume hint when the error has none and the run
+  kept progress; without progress a resume would only start over."
   [root status value]
   (let [id (:id status)]
     (case (:status status)
@@ -120,13 +137,25 @@
                       :hint (str "cj respond " id " GATE CHOICE, then cj resume " id))
       (let [{:keys [message data]} (:error status)]
         (throw (ex-info (if (str/blank? message) (str "Durable run " id " " (name (:status status))) message)
-                        (merge {:hint (str "cj resume " id)} data {:id id})))))))
+                        (merge (when (progress? status) {:hint (str "cj resume " id)}) data {:id id})))))))
+
+(defn- realized
+  "value with every seq in it that is not a list, such as a lazy seq, made a
+  list, so it is realized now and prints as it would have."
+  [value]
+  (walk/postwalk #(if (and (seq? %) (not (list? %))) (apply list %) %) value))
+
+(defn- storable
+  "value when the journal can keep it (plain EDN), else nil."
+  [value]
+  (try (t/data! value) (catch clojure.lang.ExceptionInfo _ nil)))
 
 (defn- execute! [root id cwd entry args main]
   (let [value (atom nil)
         status (durable/run! {:name (:name entry) :id id :root root
                               :input {:recipe (:name entry) :args args :cwd cwd}}
-                             (fn [ctx] (reset! value (binding [*context* ctx] (main))) nil))]
+                             ;; Realized in the run, so steps a lazy result calls are journaled.
+                             (fn [ctx] (storable (reset! value (binding [*context* ctx] (realized (main)))))))]
     (outcome root status @value)))
 
 (defn run-recipe!
@@ -145,7 +174,8 @@
   "cj resume ID: run the durable run id under root again with the recipe and
   arguments it started with, so its completed steps return their stored
   values. cwd must be the directory it started in. Returns as run-recipe!
-  does."
+  does. A completed run is not run again: this returns its journaled result,
+  nil when that was not plain EDN, and notes it on stderr."
   [{:keys [root cwd id]}]
   (let [status (status! root id)
         {:keys [recipe args] started :cwd} (:input status)
@@ -155,8 +185,12 @@
     (when (not= started here)
       (throw (ex-info (str "Durable run " id " started in " started "; run cj resume there")
                       {:kind :wrong-directory :id id :cwd started})))
-    (let [entry (api/find-entry! here :recipes recipe)]
-      (execute! root id here entry args (recipes/recipe-main entry args)))))
+    (if (= :completed (:status status))
+      (do (binding [*out* *err*] (println "cj: durable run" id "already completed; this is its result"))
+          (:value status))
+      (let [entry (or (skills/find-entry (skills/discover here :recipes) recipe)
+                      (throw (ex-info (str "No recipe named " (pr-str recipe)) {:kind :not-found :id id :hint "cj run"})))]
+        (execute! root id here entry args (recipes/recipe-main entry args))))))
 
 (defn- find-gate
   "The path of the pending gate of status that gate names: its path in EDN

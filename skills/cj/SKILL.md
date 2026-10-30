@@ -175,13 +175,15 @@ Journals are kept under `$XDG_STATE_HOME/cj/runs/`, default
 | Command | Does |
 |---|---|
 | `cj runs [--all]` | Durable runs started in this directory (`--all` for every directory), newest first: `:id`, `:recipe`, `:args`, `:cwd`, `:status` (`:running`, `:waiting`, `:interrupted`, `:completed`, `:failed`), `:started-at`, `:updated-at`, `:gates` (pending ones) and `:error` |
-| `cj resume ID` | Run it again, from the directory it started in, with the arguments it started with; steps that completed return their stored values |
+| `cj resume ID` | Run it again, from the directory it started in, with the arguments it started with; steps that completed return their stored values. A completed run prints its stored result instead |
 | `cj respond ID GATE CHOICE` | Answer a pending gate from any directory; GATE is the gate's path as `cj runs` prints it (`'[:merge]'`) or its last key (`:merge`) |
 
 `:interrupted` means the process that owned the run is gone. A run that stops
 at a gate prints its `cj runs` entry with `:status :waiting`; answer it with
 `cj respond`, then `cj resume`. A failed durable run exits 1 with its `:id` in
-the error. `cj skills run` covers writing a durable recipe.
+the error, and with a `cj resume ID` hint when it completed a step or reached
+a gate; without one, a resume would only start over. `cj skills run` covers
+writing a durable recipe.
 
 ## Past sessions
 

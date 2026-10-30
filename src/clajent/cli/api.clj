@@ -5,6 +5,7 @@
   They find recipes and skills from the directory the process runs in
   (user.dir), as cj run does. cj nrepl refers them into cj.user."
   (:require [clajent.cli.recipes :as recipe]
+            [clajent.cli.runs :as runs]
             [clajent.cli.skills :as discovery]
             [clajent.cli.src :as src]
             [clojure.java.io :as io]))
@@ -61,14 +62,18 @@
 (defn recipe-args
   "cj run argument strings for args. A map of argument name to value gives
   --name=VALUE per entry, one per element for a sequential value, and leaves
-  out entries whose value is nil. A sequence is taken as the argument strings
-  themselves. Values are strings, numbers, booleans or keywords (written
-  without the colon); any other value, a set or map included, is
-  :invalid-input."
+  out entries whose value is nil. :durable true gives the bare --durable flag
+  that makes cj run durable, and :durable false nothing. A sequence is taken as
+  the argument strings themselves. Values are strings, numbers, booleans or
+  keywords (written without the colon); any other value, a set or map
+  included, is :invalid-input."
   [args]
   (cond
-    (map? args) (vec (for [[k v] args :when (some? v) x (if (sequential? v) v [v])]
-                       (str "--" (name k) "=" (arg-text k x))))
+    (map? args) (let [durable (:durable args)
+                      args (cond-> args (boolean? durable) (dissoc :durable))]
+                  (into (if (true? durable) ["--durable"] [])
+                        (for [[k v] args :when (some? v) x (if (sequential? v) v [v])]
+                          (str "--" (name k) "=" (arg-text k x)))))
     (or (nil? args) (sequential? args)) (mapv #(arg-text nil %) args)
     :else (throw (ex-info "Recipe arguments must be a map or a sequence of argument strings"
                           {:kind :invalid-input :args args :hint "(run-recipe \"review-pr\" {:pr 42})"}))))
@@ -79,14 +84,19 @@
   {:pr 42 :tier :strong}, or a sequence of cj run's argument strings (see
   recipe-args). Lookup, argument checks and their errors, the tier and
   :user-settings go through the same code as cj run. A result with
-  :status :failed is returned, not thrown."
+  :status :failed is returned, not thrown. A recipe with :cj/durable true, or
+  args with :durable true, runs as a durable run as cj run does (see
+  clajent.cli.runs): its id is printed on *err*, and a failed durable run
+  throws with its :id."
   ([recipe-name] (run-recipe recipe-name {}))
   ([recipe-name args]
    (let [dir (cwd)
          entry (find-entry! dir :recipes recipe-name)
-         argv (recipe-args args)]
+         [durable? argv] (runs/durable-args entry (recipe-args args))]
      (src/add-to-classpath! (src/roots dir))
-     (recipe/run-recipe entry argv))))
+     (if durable?
+       (runs/run-recipe! {:root (runs/default-root) :cwd dir :entry entry :args argv})
+       (recipe/run-recipe entry argv)))))
 
 (defn recipe-doc
   "cj doc's text for the recipe named recipe-name: layer, path, usage,

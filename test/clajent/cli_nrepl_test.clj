@@ -42,6 +42,8 @@
   (is (= #{"--pr=42" "--tier=strong" "--flag=false" "--tags=a" "--tags=b" "--kind=x/y"}
          (set (api/recipe-args {:pr 42 :tier :strong :flag false :tags ["a" "b"] :kind :x/y :skipped nil}))))
   (is (= ["--q=a=b" "--q=--x"] (api/recipe-args {:q ["a=b" "--x"]})))
+  (is (= ["--durable" "--pr=42"] (api/recipe-args {:pr 42 :durable true})) ":durable true is the bare --durable flag")
+  (is (= ["--pr=42"] (api/recipe-args {:pr 42 :durable false})))
   (is (= ["1" "--flag" "2"] (api/recipe-args ["1" "--flag" 2])))
   (is (= [] (api/recipe-args nil)))
   (is (= :invalid-input (:kind (second (failure #(api/recipe-args "review-pr 42"))))))

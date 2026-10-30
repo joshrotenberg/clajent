@@ -1,5 +1,6 @@
 (ns clajent.cli-runs-test
-  (:require [clajent.cli-support :refer [cj! recipe!]]
+  (:require [clajent.cli-support :refer [cj! in-dir recipe!]]
+            [clajent.cli.api :as api]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
@@ -61,6 +62,73 @@
         (is (str/includes? (:out (cj! dir "doc" "meta")) "Durable: every run is journaled")))
       (testing "arguments are checked before a run is created"
         (is (= :invalid-input (:kind (error-data #(cj! dir "run" "plain" "x" "--durable")))))
+        (is (= 2 (count (durable/runs root)))))
+      (testing "--help with --durable prints the docs and starts no run"
+        (doseq [args [["--durable" "--help"] ["-h" "--durable"]]]
+          (let [r (apply cj! dir "run" "plain" args)]
+            (is (str/includes? (:out r) "Usage: cj run plain") (pr-str args))
+            (is (= "" (:err r)))))
+        (is (str/includes? (:out (cj! dir "run" "meta" "--help")) "Durable: every run is journaled"))
+        (is (= 2 (count (durable/runs root))))))))
+
+(deftest step-outside-a-durable-run
+  (with-runs
+    (fn [_ root]
+      (is (nil? (runs/context)))
+      (is (= 3 (runs/step :k (fn [] 3))) "calls f directly")
+      (is (= [] (durable/runs root)) "and journals nothing"))))
+
+(deftest durable-results-are-realized-in-the-run
+  (with-runs
+    (fn [dir root]
+      (recipe! (str dir "/.cj") "lazy"
+               (str "(ns t.runs-lazy \"Lazy steps.\" {:cj/durable true}\n"
+                    "  (:require [clajent.cli.runs :as runs]))\n"
+                    "(defn -main [& _]\n"
+                    "  {:steps (for [n [1 2]] (runs/step [:n n] (fn [] (swap! clajent.cli-runs-test/calls conj n) (* n 10))))\n"
+                    "   :keys (keys {:a 1})})\n"))
+      (recipe! (str dir "/.cj") "handle"
+               "(ns t.runs-handle \"Returns a handle.\" {:cj/durable true})\n(defn -main [& _] {:file (java.io.File. \"x\")})\n")
+      (reset! calls [])
+      (let [r (cj! dir "run" "lazy")
+            id (id-of (:err r))
+            status (durable/status {:root root :id id})]
+        (testing "steps a lazy result calls run inside the run and are journaled"
+          (is (= "{:steps (10 20), :keys (:a)}\n" (:out r)) "printed as a non-durable run prints it")
+          (is (= [1 2] @calls))
+          (is (= {[[:n 1]] :completed [[:n 2]] :completed} (update-vals (:steps status) :status)))
+          (is (= {:steps '(10 20) :keys '(:a)} (:value status)) "the result is journaled"))
+        (testing "resuming it prints the stored result"
+          (reset! calls [])
+          (is (= {:steps '(10 20) :keys '(:a)} (value (cj! dir "resume" id))))
+          (is (= [] @calls))))
+      (testing "a result that is not plain EDN is printed, not journaled"
+        (let [r (cj! dir "run" "handle")
+              status (durable/status {:root root :id (id-of (:err r))})]
+          (is (= 0 (:status r)))
+          (is (str/includes? (:out r) "java.io.File"))
+          (is (= :completed (:status status)))
+          (is (nil? (:value status))))))))
+
+(deftest repl-run-recipe-runs-durably-as-cj-run-does
+  (with-runs
+    (fn [dir root]
+      (recipe! (str dir "/.cj") "plain" plain)
+      (recipe! (str dir "/.cj") "meta"
+               (str "(ns t.runs-meta \"Durable by metadata.\" {:cj/durable true}\n"
+                    "  (:require [clajent.cli.runs :as runs]))\n"
+                    "(defn -main [& args] {:args (vec args) :durable? (some? (runs/context))})\n"))
+      (let [run (fn [& args]
+                  (let [err (java.io.StringWriter.)
+                        result (binding [*err* err] (in-dir dir #(apply api/run-recipe args)))]
+                    [result (id-of (str err))]))]
+        (is (= [{:n 4 :durable? false} nil] (run "plain" {:n 4})))
+        (let [[result id] (run "plain" {:n 4 :durable true})]
+          (is (= {:n 4 :durable? true} result))
+          (is (= ["--n=4"] (get-in (durable/status {:root root :id id}) [:input :args]))))
+        (let [[result id] (run "meta" ["a"])]
+          (is (= {:args ["a"] :durable? true} result))
+          (is (= :completed (:status (durable/status {:root root :id id})))))
         (is (= 2 (count (durable/runs root))))))))
 
 (deftest lists-runs
@@ -73,10 +141,10 @@
             data (error-data #(cj! dir "run" "boom"))
             failed (:id data)
             other (str (io/file (.getParentFile (io/file dir)) "elsewhere"))]
-        (testing "a failed run throws with its id and a resume hint"
+        (testing "a failed run throws with its id, and no resume hint when it kept no progress"
           (is (= :boom (:kind data)))
           (is (string? failed))
-          (is (= (str "cj resume " failed) (:hint data))))
+          (is (not (contains? data :hint))))
         (recipe! (str other "/.cj") "plain" plain)
         (let [elsewhere (id-of (:err (cj! other "run" "plain" "--durable" "2")))
               here (value (cj! dir "runs"))
@@ -110,6 +178,7 @@
       (let [data (error-data #(cj! dir "run" "steps" "4"))
             id (:id data)]
         (is (= :test (:kind data)))
+        (is (= (str "cj resume " id) (:hint data)) "a run with a completed step hints at resuming it")
         (is (= [[:a 4] [:b 4]] @calls))
         (is (= :failed (:status (durable/status {:root root :id id}))))
         (reset! calls [])
@@ -121,6 +190,16 @@
             (is (= [[:b 4]] @calls))))
         (is (= {:id id :status :completed} (select-keys (first (value (cj! dir "runs"))) [:id :status])))
         (is (= 2 (:attempts (durable/status {:root root :id id}))))
+        (testing "resuming a completed run prints its stored result without running the recipe"
+          (reset! calls [])
+          (reset! fail? true)
+          (let [r (cj! dir "resume" id)]
+            (is (= {:sum 41} (value r)))
+            (is (= 0 (:status r)))
+            (is (str/includes? (:err r) (str "cj: durable run " id " already completed"))))
+          (is (= [] @calls))
+          (is (= {:status :completed :attempts 2} (select-keys (durable/status {:root root :id id}) [:status :attempts])))
+          (reset! fail? false))
         (testing "resume refuses another directory and an unknown id"
           (is (= {:kind :wrong-directory :cwd dir} (select-keys (error-data #(cj! root "resume" id)) [:kind :cwd])))
           (is (= :not-found (:kind (error-data #(cj! dir "resume" "no-such-run")))))
