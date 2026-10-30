@@ -1,5 +1,5 @@
 (ns clajent.cli-runs-test
-  (:require [clajent.cli-support :refer [cj! in-dir recipe!]]
+  (:require [clajent.cli-support :refer [cj! cut-journal! in-dir recipe!]]
             [clajent.cli.api :as api]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
@@ -76,6 +76,7 @@
     (fn [_ root]
       (is (nil? (runs/context)))
       (is (= 3 (runs/step :k (fn [] 3))) "calls f directly")
+      (is (false? (runs/step :k (fn [] (runs/retry?)))))
       (is (= [] (durable/runs root)) "and journals nothing"))))
 
 (deftest durable-results-are-realized-in-the-run
@@ -108,7 +109,11 @@
           (is (= 0 (:status r)))
           (is (str/includes? (:out r) "java.io.File"))
           (is (= :completed (:status status)))
-          (is (nil? (:value status))))))))
+          (is (nil? (:value status)))
+          (testing "and resuming it says it stored none"
+            (let [r (cj! dir "resume" (id-of (:err r)))]
+              (is (= "" (:out r)))
+              (is (str/includes? (:err r) "already completed; it stored no result, since its result was nil or not plain EDN")))))))))
 
 (deftest repl-run-recipe-runs-durably-as-cj-run-does
   (with-runs
@@ -139,9 +144,9 @@
                "(ns t.runs-boom \"Fails.\" {:cj/durable true})\n(defn -main [& _] (throw (ex-info \"boom\" {:kind :boom})))\n")
       (let [done (id-of (:err (cj! dir "run" "plain" "--durable" "1")))
             data (error-data #(cj! dir "run" "boom"))
-            failed (:id data)
+            failed (:run-id data)
             other (str (io/file (.getParentFile (io/file dir)) "elsewhere"))]
-        (testing "a failed run throws with its id, and no resume hint when it kept no progress"
+        (testing "a failed run throws with its :run-id, and no resume hint when it kept no progress"
           (is (= :boom (:kind data)))
           (is (string? failed))
           (is (not (contains? data :hint))))
@@ -170,16 +175,16 @@
                     "  (:require [clajent.cli.runs :as runs]))\n"
                     "(defn -main [{:keys [n]}]\n"
                     "  (let [a (runs/step :a (fn [] (swap! clajent.cli-runs-test/calls conj [:a n]) (* n 10)))]\n"
-                    "    (runs/step :b (fn [] (swap! clajent.cli-runs-test/calls conj [:b n])\n"
+                    "    (runs/step :b (fn [] (swap! clajent.cli-runs-test/calls conj [:b n (runs/retry?)])\n"
                     "                    (when @clajent.cli-runs-test/fail? (throw (ex-info \"b failed\" {:kind :test})))\n"
                     "                    {:sum (+ a 1)}))))\n"))
       (reset! calls [])
       (reset! fail? true)
       (let [data (error-data #(cj! dir "run" "steps" "4"))
-            id (:id data)]
+            id (:run-id data)]
         (is (= :test (:kind data)))
         (is (= (str "cj resume " id) (:hint data)) "a run with a completed step hints at resuming it")
-        (is (= [[:a 4] [:b 4]] @calls))
+        (is (= [[:a 4] [:b 4 false]] @calls))
         (is (= :failed (:status (durable/status {:root root :id id}))))
         (reset! calls [])
         (reset! fail? false)
@@ -187,7 +192,7 @@
           (let [r (cj! dir "resume" id)]
             (is (= {:sum 41} (value r)))
             (is (= 0 (:status r)))
-            (is (= [[:b 4]] @calls))))
+            (is (= [[:b 4 true]] @calls) "the step an earlier attempt started is a retry")))
         (is (= {:id id :status :completed} (select-keys (first (value (cj! dir "runs"))) [:id :status])))
         (is (= 2 (:attempts (durable/status {:root root :id id}))))
         (testing "resuming a completed run prints its stored result without running the recipe"
@@ -204,6 +209,36 @@
           (is (= {:kind :wrong-directory :cwd dir} (select-keys (error-data #(cj! root "resume" id)) [:kind :cwd])))
           (is (= :not-found (:kind (error-data #(cj! dir "resume" "no-such-run")))))
           (is (= :invalid-input (:kind (error-data #(cj! dir "resume"))))))))))
+
+(deftest failed-runs-keep-the-recipe-error
+  (with-runs
+    (fn [dir root]
+      (recipe! (str dir "/.cj") "ids"
+               (str "(ns t.runs-ids \"Fails with its own :id.\" {:cj/durable true}\n"
+                    "  (:require [clajent.cli.runs :as runs]))\n"
+                    "(defn -main [& _] (runs/step :a (fn [] 1)) (throw (ex-info \"no comment\" {:kind :gone :id 77})))\n"))
+      (recipe! (str dir "/.cj") "npe"
+               "(ns t.runs-npe \"Fails without a message.\" {:cj/durable true})\n(defn -main [& _] (throw (NullPointerException.)))\n")
+      (recipe! (str dir "/.cj") "limited"
+               (str "(ns t.runs-limited \"A step that may not restart.\" {:cj/durable true}\n"
+                    "  (:require [clajent.cli.runs :as runs] [clajent.task :as task]))\n"
+                    "(defn -main [& _]\n"
+                    "  (runs/step :a (fn [] 1))\n"
+                    "  (task/run! (runs/context) {:key :b :restart-limit 0} (fn [_] 2)))\n"))
+      (testing "the recipe's :id stays, and the run's id is :run-id"
+        (let [data (error-data #(cj! dir "run" "ids"))]
+          (is (= {:kind :gone :id 77} (select-keys data [:kind :id])))
+          (is (re-matches #"ids-.*" (:run-id data)))
+          (is (= (str "cj resume " (:run-id data)) (:hint data)))))
+      (testing "an error without a message names its class"
+        (let [e (try (cj! dir "run" "npe") nil (catch clojure.lang.ExceptionInfo e e))]
+          (is (= (str "Durable run " (:run-id (ex-data e)) " failed: java.lang.NullPointerException") (ex-message e)))))
+      (testing "a step past its restart limit gets no resume hint, since a resume fails the same way"
+        (let [id (id-of (:err (cj! dir "run" "limited")))]
+          (cut-journal! (io/file root id "journal.edn") #(= {:type :step/started :path [:b]} (select-keys % [:type :path])))
+          (let [data (error-data #(cj! dir "resume" id))]
+            (is (= {:kind :durable-restart-limit :run-id id} (select-keys data [:kind :run-id])))
+            (is (not (contains? data :hint)))))))))
 
 (deftest respond-then-resume
   (with-runs

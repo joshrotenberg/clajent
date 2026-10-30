@@ -92,12 +92,14 @@ durable run, as `--durable` does for any recipe (see Durable runs in
 including those that `task/map!` calls (`task/map!` itself is not a step), and
 `clajent.durable/gate!` asks a question that `cj respond` answers.
 `(clajent.cli.runs/step KEY f)` calls `f` as a step when there is a context and
-calls it directly when there is not. `cj resume ID` calls `-main` again with
-the same arguments; code outside steps runs again and must be safe to repeat.
-The result is realized inside the run, lazy seqs included, and journaled when
-it is plain EDN; `cj resume` of a completed run prints it without calling
-`-main`. `work-issues` chooses its issues in one step, makes each worktree in
-another and runs each issue as another.
+calls it directly when there is not. Inside `f`, `(clajent.cli.runs/retry?)` is
+true when an earlier attempt started the step and did not complete it, so `f`
+can finish or undo what that attempt left half done. `cj resume ID` calls
+`-main` again with the same arguments; code outside steps runs again and must
+be safe to repeat. The result is realized inside the run, lazy seqs included,
+and journaled when it is plain EDN; `cj resume` of a completed run prints it
+without calling `-main`. `work-issues` chooses its issues in one step, makes
+each worktree in another and runs each issue as another.
 
 `:cj/examples` is a vector of command lines. `cj doc NAME` and
 `cj run NAME --help` print the docstring, a usage line, the argument table and

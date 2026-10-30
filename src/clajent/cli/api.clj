@@ -87,7 +87,7 @@
   :status :failed is returned, not thrown. A recipe with :cj/durable true, or
   args with :durable true, runs as a durable run as cj run does (see
   clajent.cli.runs): its id is printed on *err*, and a failed durable run
-  throws with its :id."
+  throws with its :run-id."
   ([recipe-name] (run-recipe recipe-name {}))
   ([recipe-name args]
    (let [dir (cwd)

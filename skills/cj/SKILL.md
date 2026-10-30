@@ -180,10 +180,11 @@ Journals are kept under `$XDG_STATE_HOME/cj/runs/`, default
 
 `:interrupted` means the process that owned the run is gone. A run that stops
 at a gate prints its `cj runs` entry with `:status :waiting`; answer it with
-`cj respond`, then `cj resume`. A failed durable run exits 1 with its `:id` in
-the error, and with a `cj resume ID` hint when it completed a step or reached
-a gate; without one, a resume would only start over. `cj skills run` covers
-writing a durable recipe.
+`cj respond`, then `cj resume`. A failed durable run exits 1 with its id as
+`:run-id` in the error, and with a `cj resume ID` hint when it completed a step
+or reached a gate (without one, a resume would only start over) and the error
+is not `:durable-restart-limit`, which a resume runs into again. `cj skills run`
+covers writing a durable recipe.
 
 ## Past sessions
 

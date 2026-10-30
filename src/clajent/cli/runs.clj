@@ -12,14 +12,16 @@
   cj resume of a completed run prints it without running the recipe again.
 
   A recipe takes part through context, the run's durable context (nil when the
-  run is not durable), and step. task/run!, task/agent! and task/process! on
-  that context, including those inside task/map!, are memoized by task path,
-  and clajent.durable/gate! on it survives a restart. task/map! itself is not
-  a step. Code outside steps runs again on every resume and must be safe to
-  repeat."
+  run is not durable), and step, whose body can ask retry? whether an earlier
+  attempt started it and left it unfinished. task/run!, task/agent! and
+  task/process! on that context, including those inside task/map!, are
+  memoized by task path, and clajent.durable/gate! on it survives a restart.
+  task/map! itself is not a step. Code outside steps runs again on every
+  resume and must be safe to repeat."
   (:require [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
+            [clajent.internal.durable :as durable-runtime]
             [clajent.internal.toolkit :as t]
             [clajent.task :as task]
             [clojure.edn :as edn]
@@ -52,12 +54,23 @@
   []
   *context*)
 
+(def ^:private ^:dynamic *retry* false)
+
+(defn retry?
+  "Within f of (step key f), whether an earlier attempt of the durable cj run
+  started the step and did not complete it, so f may find what that attempt
+  left half done. False outside a durable run."
+  []
+  *retry*)
+
 (defn step
   "(f) run as the step key of the current durable cj run, so a resumed run
-  returns its stored value without calling f; outside a durable run, (f)."
+  returns its stored value without calling f; outside a durable run, (f).
+  Within f, retry? says whether an earlier attempt started the step."
   [key f]
   (if-let [ctx (context)]
-    (task/run! ctx {:key key} (fn [_] (f)))
+    (let [started (get-in @(:state (durable-runtime/runtime ctx)) [:steps (conj (:path ctx) key) :starts] 0)]
+      (task/run! ctx {:key key} (fn [_] (binding [*retry* (pos? started)] (f)))))
     (f)))
 
 (defn durable-args
@@ -124,20 +137,29 @@
   (boolean (or (some #(= :completed (:status %)) (vals (:steps status)))
                (seq (:gates status)))))
 
+(def ^:private final-kinds
+  "Error kinds a resume runs into again: the step's restart counts stay."
+  #{:durable-restart-limit :durable-interrupted})
+
 (defn- outcome
   "What cj prints for a durable run's status: value when it completed, its
   summary with a hint when it waits at a gate. Any other status throws with
-  the run's :id, and a cj resume hint when the error has none and the run
-  kept progress; without progress a resume would only start over."
+  the error's data and the run's :run-id, and a cj resume hint when the error
+  has none, the run kept progress (without it a resume would only start
+  over), and the error is not one a resume runs into again."
   [root status value]
   (let [id (:id status)]
     (case (:status status)
       :completed value
       :waiting (assoc (summary root status)
                       :hint (str "cj respond " id " GATE CHOICE, then cj resume " id))
-      (let [{:keys [message data]} (:error status)]
-        (throw (ex-info (if (str/blank? message) (str "Durable run " id " " (name (:status status))) message)
-                        (merge (when (progress? status) {:hint (str "cj resume " id)}) data {:id id})))))))
+      (let [{:keys [message data] error-class :class} (:error status)]
+        (throw (ex-info (if (str/blank? message)
+                          (str "Durable run " id " " (name (:status status)) (some->> error-class (str ": ")))
+                          message)
+                        (merge (when (and (progress? status) (not (final-kinds (:kind data))))
+                                 {:hint (str "cj resume " id)})
+                               data {:run-id id})))))))
 
 (defn- realized
   "value with every seq in it that is not a list, such as a lazy seq, made a
@@ -162,8 +184,8 @@
   "Run the recipe entry with argument strings args from directory cwd as a new
   durable run under root, after checking args. Prints `cj: durable run ID` on
   stderr before it starts. Returns the recipe's value when the run completes,
-  or its summary with :hint when it waits at a gate; throws with :id when it
-  fails."
+  or its summary with :hint when it waits at a gate; throws with :run-id
+  when it fails."
   [{:keys [root cwd entry args]}]
   (let [main (recipes/recipe-main entry args)
         id (new-id root (:name entry))]
@@ -186,7 +208,11 @@
       (throw (ex-info (str "Durable run " id " started in " started "; run cj resume there")
                       {:kind :wrong-directory :id id :cwd started})))
     (if (= :completed (:status status))
-      (do (binding [*out* *err*] (println "cj: durable run" id "already completed; this is its result"))
+      (do (binding [*out* *err*]
+            (println "cj: durable run" id "already completed;"
+                     (if (some? (:value status))
+                       "this is its result"
+                       "it stored no result, since its result was nil or not plain EDN")))
           (:value status))
       (let [entry (or (skills/find-entry (skills/discover here :recipes) recipe)
                       (throw (ex-info (str "No recipe named " (pr-str recipe)) {:kind :not-found :id id :hint "cj run"})))]

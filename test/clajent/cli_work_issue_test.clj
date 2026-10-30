@@ -576,28 +576,60 @@
             (is (= 1.5M (:cost-usd result)))))
         (is (= :completed (status)))))))
 
+(defn- resume-after-killed-add
+  "Run work-issues 1 2 3 durably in dir, then do what a host killed during
+  issue 2's worktree step leaves: the journal up to that step's start, no
+  worktree or branch for issue 3, and for issue 2 what (leave! repo worktree)
+  makes of the worktree git had made. Resume, and check that every issue
+  completes in its worktree. Returns {:repo :wt}."
+  [dir leave!]
+  (let [repo (issues-repo! dir)
+        root (str dir "/runs")
+        ran (atom [])
+        cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :cost 0.5M})
+        id (run-id (:err (cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "2" "--no-gate")))
+        wt #(str dir "/repo.worktrees/issue-" % "-fix-" %)]
+    (cut-journal! (io/file root id "journal.edn") (record-at? :step/started [[:worktree 2]]))
+    (clajent.git/git repo "worktree" "remove" "--force" (wt 3))
+    (clajent.git/git repo "branch" "-D" "issue-3-fix-3")
+    (leave! repo (wt 2))
+    (reset! ran [])
+    (let [result (edn/read-string (:out (cj "resume" id)))]
+      (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+      (is (= #{1 2 3} (set (map first @ran))))
+      (is (= (mapv wt [1 2 3]) (mapv :worktree (:issues result))))
+      (doseq [n [2 3]]
+        (is (= (str "issue-" n "-fix-" n) (:branch (worktree/find repo {:path (wt n)})))))
+      (is (= 6 (count (:cleanup result)))))
+    {:repo repo :wt wt}))
+
 (deftest work-issues-resumes-after-a-crash-while-making-worktrees
+  (testing "a worktree git made before the host died is kept"
+    (with-directory #(resume-after-killed-add % (fn [_ _]))))
+  (testing "a branch an interrupted git worktree add kept, without its worktree, is checked out"
+    (with-directory #(resume-after-killed-add % (fn [repo path] (clajent.git/git repo "worktree" "remove" "--force" path)))))
+  (testing "a worktree a killed git worktree add left locked and half checked out is made again"
+    (with-directory
+      (fn [dir]
+        (let [{:keys [repo wt]} (resume-after-killed-add
+                                 dir
+                                 (fn [repo path]
+                                   (write! path "partial.txt" "left by the killed checkout")
+                                   (clajent.git/git repo "worktree" "lock" "--reason" "initializing" path)))]
+          (is (not (.exists (io/file (wt 2) "partial.txt"))))
+          (is (nil? (:owner (worktree/find repo {:path (wt 2)}))) "and not left locked"))))))
+
+(deftest work-issues-durable-worktree-failure-names-both-ways-on
   (with-directory
     (fn [dir]
       (let [repo (issues-repo! dir)
-            root (str dir "/runs")
-            ran (atom [])
-            cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :cost 0.5M})
-            id (run-id (:err (cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "2" "--no-gate")))
-            wt #(str dir "/repo.worktrees/issue-" % "-fix-" %)]
-        ;; A host killed after git made issue 2's worktree, before its step was
-        ;; recorded, and before issue 3's worktree was made.
-        (cut-journal! (io/file root id "journal.edn") (record-at? :step/started [[:worktree 2]]))
-        (clajent.git/git repo "worktree" "remove" "--force" (wt 3))
-        (clajent.git/git repo "branch" "-D" "issue-3-fix-3")
-        (reset! ran [])
-        (let [result (edn/read-string (:out (cj "resume" id)))]
-          (testing "resume keeps the worktree made before the crash and makes the missing one"
-            (is (= [:completed :completed :completed] (mapv :status (:issues result))))
-            (is (= #{1 2 3} (set (map first @ran))))
-            (is (= (mapv wt [1 2 3]) (mapv :worktree (:issues result))))
-            (is (= "issue-3-fix-3" (:branch (worktree/find repo {:path (wt 3)}))))
-            (is (= 6 (count (:cleanup result))))))))))
+            not-a-dir (str (write! dir "not-a-dir" ""))
+            cj (durable-cj {:repo repo :root (str dir "/runs") :user-dir (io/file dir "no-user") :ran (atom []) :cost 0.5M})
+            data (error-data #(cj "run" "work-issues" "1" "--provider" "claude" "--no-gate" "--dir" not-a-dir))]
+        (is (= :worktree-failed (:kind data)))
+        (is (string? (:run-id data)))
+        (is (str/includes? (:hint data) "a resume after :cleanup cannot make those worktrees again")
+            "resuming and :cleanup are alternatives")))))
 
 (deftest work-issues-resumes-with-the-budget-already-spent
   (with-directory
@@ -678,12 +710,19 @@
               wt #(str dir "/wt dir/" %)
               items [{:issue 1 :branch "issue-1-a" :worktree (wt "issue-1-a")}
                      {:issue 2 :branch "issue-1-a" :worktree (wt "issue-2-b")}]
-              data (error-data #(add! repo base items))]
+              ;; Outside a retried durable step, no worktree is listed (each listing
+              ;; runs git status in every worktree) and none is adopted.
+              data (with-redefs [worktree/list (fn [& _] (throw (ex-info "listed" {})))]
+                     (error-data #(add! repo base items)))]
           (is (= :worktree-failed (:kind data)))
           (is (= [1] (:created data)))
           (is (= [(str "git worktree remove '" (wt "issue-1-a") "'") "git branch -D 'issue-1-a'"] (:cleanup data))
               "quoted, and only for what was created")
-          (is (= (:cleanup data) (cleanup [(first items)]))))))))
+          (is (= (:cleanup data) (cleanup [(first items)])))
+          (is (not (contains? data :hint)) "outside a durable run there is no resume to offer")
+          (testing "a worktree another run made on the branch is not taken as made"
+            (is (= {:kind :worktree-failed :created []}
+                   (select-keys (error-data #(add! repo base [(first items)])) [:kind :created])))))))))
 
 (deftest work-issues-falls-back-on-capacity-through-main
   (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
