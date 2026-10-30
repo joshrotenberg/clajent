@@ -39,7 +39,9 @@ prints the result, then exits 1 with `cj: recipe reported :status :failed` (or
 some library results carry (`:error`, `:rejected`) do not count; map them to
 `:status :failed` or `:ok? false` in the recipe. Any other result, including
 nil and non-map values, exits 0. An exception also exits 1 but prints its
-message instead, so callers can tell the two apart.
+message instead, so callers can tell the two apart. A recipe that prints its
+own output, such as CSV, returns `(vary-meta result assoc :cj/printed true)`:
+cj does not print the result, and still exits 1 when it failed.
 
 ## Arguments
 

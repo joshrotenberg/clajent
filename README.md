@@ -172,7 +172,10 @@ A recipe signals failure through `:status` or `:ok?` in the map it returns.
 `cj run` prints the result and exits 1 when `:status` is `:failed`,
 `:cancelled` or `:timed-out`, or `:ok?` is false, with
 `cj: recipe reported ...` on stderr. Other results, including nil and non-map
-values, exit 0. A thrown exception also exits 1 and prints its message.
+values, exit 0. A thrown exception also exits 1 and prints its message. A
+recipe that printed its own output (`extract --csv`) returns its result with
+`:cj/printed true` in the metadata: cj does not print it, and its `:status`
+or `:ok?` still sets the exit status.
 
 Recipes that write do not switch the checkout they run from (unless
 `work-issue --here` asks for it): `work-issue`, `work-issues` and

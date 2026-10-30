@@ -98,8 +98,11 @@ Agents: start with `cj skills cj`.")
     1
     0))
 
-(defn- recipe-result! [result]
-  (out! result)
+(defn- recipe-result!
+  "Print result, unless its metadata has :cj/printed true (the recipe printed
+  its own output, such as extract --csv), and return its exit status."
+  [result]
+  (when-not (:cj/printed (meta result)) (out! result))
   (let [status (result-status result)]
     (when (pos? status)
       (report! (if (failed-statuses (:status result))
