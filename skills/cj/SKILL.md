@@ -205,7 +205,11 @@ covers writing a durable recipe.
 `cj recall` reads past Claude and Codex sessions from their local archives and
 prints EDN. Look there when the user refers to earlier work ("what did we decide
 about X", "last time"), when resuming a task another session started, or before
-redoing an investigation that may already have been done.
+redoing an investigation that may already have been done. For a summary of
+what past sessions found and decided, with `{session, line}` sources to check,
+run `cj run recall QUERY...` or `cj run recall --recent N` (`cj doc recall`).
+That recipe filters by provider with `--archive claude|codex`, since its
+`--provider` picks the turn's provider as in other recipes.
 
 | Command | Does |
 |---|---|
