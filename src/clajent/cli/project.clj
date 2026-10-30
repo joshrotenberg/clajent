@@ -896,8 +896,14 @@
                       (if (= p q) ", so cj project init leaves it alone." (str ", so " p " is not written."))))
                (for [{:keys [path action]} planned :when (and (= :create action) (.exists (io/file root path)))]
                  (str path " is in this checkout but not in " (:ref base) ", so the branch adds its own."))
+               ;; The fallback recipe is described only when it is written.
                (when (empty? gates)
-                 ["No CI workflow steps or toolchain found, so the check runs only the em dash and commit steps. Add the project's own commands to .cj/recipes/check.clj."]))]
+                 (cond
+                   check-exists?
+                   [(str "No CI workflow steps or toolchain found. cj run check runs the existing " check-path
+                         ", which cj project init leaves as it is.")]
+                   (not (in-way check-path))
+                   ["No CI workflow steps or toolchain found, so the check runs only the em dash and commit steps. Add the project's own commands to .cj/recipes/check.clj."])))]
     (cond-> {:root root
              :base base
              :detected (cond-> {:toolchains (:toolchains tc) :workflows (:used wf) :merge-friendly mf

@@ -458,6 +458,18 @@
           (is (some #(str/includes? % "No CI workflow steps or toolchain found") (:notes plan)))
           (is (str/includes? (:text (file-entry plan ".cj/recipes/check.clj"))
                              "[[:em-dashes #(checks/em-dashes root"))))
+      (testing "with nothing detected and a check recipe in the base commit, the note points to that recipe"
+        (let [plan (project/plan (repo! dir "none-checked" {".cj/recipes/check.clj" "(ns x)\n"}))]
+          (is (= [] (:gates plan)))
+          (is (true? (get-in plan [:detected :check-recipe?])))
+          (is (not-any? #(str/includes? % "em dash and commit steps") (:notes plan)))
+          (is (some #{"No CI workflow steps or toolchain found. cj run check runs the existing .cj/recipes/check.clj, which cj project init leaves as it is."}
+                    (:notes plan)))))
+      (testing "with nothing detected and the recipe's path blocked, no note describes a recipe"
+        (let [plan (project/plan (repo! dir "none-blocked" {".cj" "x"}))]
+          (is (= [] (:gates plan)))
+          (is (false? (get-in plan [:detected :check-recipe?])))
+          (is (not-any? #(str/includes? % "No CI workflow steps or toolchain found") (:notes plan)))))
       (testing "the base commit decides, not the checkout's uncommitted files"
         (let [repo (repo! dir "dirty" {"go.mod" "module x\n" "README.md" "# x\n" ".cj/cj.edn" "{}"})
               head (git/resolve-commit repo "HEAD")]
@@ -642,7 +654,10 @@
           (is (empty? @gh-calls)))
         (testing "nothing to write makes no branch"
           (let [full (repo! dir "full" {".cj/recipes/check.clj" "(ns cj.project.check)" ".cj/cj.edn" "{}" "AGENTS.md" "x"})
-                result (project/apply! (project/plan full) {:run-check (fn [_] (throw (ex-info "not run" {})))})]
+                plan (project/plan full)
+                result (project/apply! plan {:run-check (fn [_] (throw (ex-info "not run" {})))})]
+            (is (not-any? #(str/includes? % "em dash and commit steps") (:notes plan))
+                "the existing recipe is not described as the fallback")
             (is (= [] (:written result)))
             (is (not (worktree/branch-exists? full "cj-project-init")))))
         (testing "arguments"
