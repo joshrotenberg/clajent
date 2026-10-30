@@ -933,6 +933,40 @@
             (is (= 1.75M (:cost-usd result)))))
         (is (= :completed (:status (durable/status {:root root :id id}))))))))
 
+(deftest work-issues-resume-keeps-what-an-interrupted-issue-left-when-the-budget-is-spent
+  (with-directory
+    (fn [dir]
+      ;; Issue 1 spends 0.5 of 0.75, and issue 2's turn edits its worktree,
+      ;; spends the rest and stops at the usage limit.
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            ran (atom [])
+            cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :cost 0.5M
+                            :result-of (limited-once (atom #{2}))})
+            data (error-data #(cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1"
+                                  "--no-gate" "--budget-usd" "0.75"))
+            id (:run-id data)]
+        (is (= :usage-limit (:kind data)))
+        (is (= [:completed :interrupted :not-started] (mapv :status (:issues data))))
+        (reset! ran [])
+        (let [result (edn/read-string (:out (cj "resume" id)))
+              issue (get-in result [:issues 1])]
+          (testing "cj resume starts no turn: the interrupted issue fails for the budget instead of stopping again"
+            (is (= [] @ran))
+            (is (= [:completed :failed :failed] (mapv :status (:issues result))))
+            (is (= :budget (get-in issue [:error :kind])))
+            (is (not (contains? result :stopped)))
+            (is (= :completed (:status (durable/status {:root root :id id})))))
+          (testing "the issue keeps its interrupted turn's session, warning, changes and costs"
+            (is (= {:provider :claude :id "session-2"} (:session issue)))
+            (is (some #(str/includes? % "partial, unchecked edits") (:warnings issue)))
+            (is (= ["a.txt"] (map :path (get-in issue [:changes :changes]))))
+            (is (= ["a.txt"] (map :path (:diff-stat issue))))
+            (is (= [:failed] (mapv :status (:attempts issue))))
+            (is (= 0.25M (:cost-usd issue))))
+          (is (= "changed by 2" (slurp (str dir "/repo.worktrees/issue-2-fix-2/a.txt")))
+              "the worktree holds those edits"))))))
+
 (defn- record-at? [type path] #(= {:type type :path path} (select-keys % [:type :path])))
 
 (deftest work-issues-resumes-after-a-crash

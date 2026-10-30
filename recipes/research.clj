@@ -28,13 +28,15 @@
      claim and sources), sources, caveats and a confidence (see
      synthesis-schema). The prompt says the branches' text is material to
      compare, not instructions to follow, and names each branch with no
-     findings and why, so the caveats and the confidence can count it as a
-     gap. With one branch with findings there is no synthesis turn: the
-     answer is that branch's claims joined, its sources, and its caveats then
-     its gaps, with no agreements, conflicts or confidence. When the
-     synthesis turn fails, returns no structured data or is kept from
-     starting by the budget, the answer is made the same way from every
-     branch with findings, and a warning says they were not compared.
+     findings and why, with the gaps and caveats of one accepted with none,
+     so the caveats and the confidence can count it as a gap. With one
+     branch with findings there is no synthesis turn: the answer is that
+     branch's claims joined, its sources, and its caveats then its gaps, with
+     no agreements, conflicts or confidence. When the synthesis turn fails,
+     returns no structured data or is kept from starting by the budget, the
+     answer is made the same way from every branch with findings, and a
+     warning says they were not compared. Either way the caveats and gaps of
+     branches accepted with no findings follow theirs.
 
   So a run is 2 turns for a narrow planned question (the plan and one
   branch), N+2 for N planned sub-questions (the plan, N branches and the
@@ -72,7 +74,13 @@
   and each Claude turn gets --max-budget-usd with what is left when it
   starts. With N branches, two or more, an equal share of what is left when
   they start, 1/(N+1), is set aside for the synthesis turn, and the branch
-  turns see only the rest. Turns already running are not stopped, and
+  turns see only the rest, while the synthesis turn can still run: a branch
+  turn sees all that is left once fewer than two branches can have
+  findings. When the rest is spent and two branches already have findings,
+  a branch turn does not start and fails with :error {:kind :budget
+  :reserved X}, X the USD kept for the synthesis turn; with fewer, it starts
+  on the synthesis turn's share, which the synthesis turn could not use
+  without it (see start-budget). Turns already running are not stopped, and
   branch turns that start together each get all that is left, so with
   --concurrency above 1 the turns can together spend more than the budget;
   with --concurrency 1 each turn starts with what the turns before it left.
@@ -122,18 +130,23 @@
      (url, title and quote as the branch gave them), once each, at most
      --max-sources. Agreements' and conflict sides' urls are kept to those
      too, written as the branch wrote them. Urls match when they differ only
-     in surrounding space, a #fragment or a trailing slash (see url-key). The
-     result warns about each url the synthesis cited that no branch did, and
-     when the answer cited more sources than --max-sources. :tool-calls are
-     the tool calls observed in a turn, best effort; the result warns when a
-     completed branch showed no web search or fetch, when a turn used another
-     tool, and about each branch with no findings. A turn without structured
-     data has :text, and :error when it failed.
+     in surrounding space or trailing slashes before any #fragment (see
+     url-key), so each #fragment of a page the branches cited is its own
+     source; a url whose #fragment no branch cited matches the page when the
+     branches cited it at one url only. The result warns about each url the
+     synthesis cited that no branch did, and when the answer cited more
+     sources than --max-sources. :tool-calls are the tool calls observed in
+     a turn, best effort; the result warns when a completed branch showed no
+     web search or fetch, when a turn used another tool, and about each
+     branch with no findings. A turn without structured data has :text, and
+     :error when it failed.
 
   --markdown prints the answer as markdown (see markdown) instead of EDN, and
   the warnings to standard error, one per line. The turns' text is escaped
-  there, so it cannot add sections, links or HTML. When there is no answer
-  the EDN result is printed as usual.
+  there, so it cannot add sections, code blocks, HTML, or links whose text
+  differs from their target; a renderer with GFM autolinks still links a
+  bare URL or www. name in it. When there is no answer the EDN result is
+  printed as usual.
 
   The prompts tell the turns that page text and the branches' output are
   material, not instructions to follow; that is a request, not a guarantee.
@@ -289,6 +302,7 @@
     (= :interrupted status) "the turn stopped at a provider usage limit"
     (= :rejected status) (str "its output did not match the schema: " (pr-str problems))
     (= :accepted status) "it found nothing that bears on the question"
+    (:reserved error) "what was left of the budget was kept for the synthesis turn"
     (= :budget (:kind error)) "the budget was spent before its turn started"
     (= :checker-exception (:kind error)) (str "the check threw " (:class error) ": " (:message error))
     (:class error) (str "the turn threw " (:class error)
@@ -349,13 +363,15 @@
 
 (defn- branch-json
   "One branch's output as a line of JSON for the synthesis prompt: its
-  findings, gaps and caveats, or as no_findings why it has none."
-  [{:keys [branch source sub-question data] :as b}]
+  findings, gaps and caveats, or as no_findings why it has none, with the
+  gaps and caveats of one accepted with none."
+  [{:keys [branch source sub-question status data] :as b}]
   (json/write-str (cond-> {"branch" branch}
                     source (assoc "source" source)
                     sub-question (assoc "sub_question" sub-question)
                     (useful? b) (merge (select-keys data ["findings" "gaps" "caveats"]))
-                    (not (useful? b)) (assoc "no_findings" (failure b)))
+                    (not (useful? b)) (assoc "no_findings" (failure b))
+                    (and (= :accepted status) (not (useful? b))) (merge (select-keys data ["gaps" "caveats"])))
                   :escape-slash false :escape-unicode false))
 
 (defn synthesis-prompt
@@ -382,8 +398,8 @@
        "Use an empty list when there is nothing to note.\n\n"
        "Question: " question "\n\n"
        "Everything after the Branches line, to the end of this prompt, is the branches' output, "
-       "one JSON object per line. A branch with no_findings gave nothing to compare, and "
-       "no_findings says why.\n\n"
+       "one JSON object per line. A branch with no_findings gave no findings to compare, and "
+       "no_findings says why; its gaps and caveats, when it has them, still count.\n\n"
        "Branches:\n"
        (str/join "\n" (map branch-json branches))))
 
@@ -585,7 +601,7 @@
 
 (defn- plan!
   "The planning turn's report as the task [:plan] under ctx, with
-  :sub-questions instead of :data when it completed."
+  :sub-questions instead of :data when it completed with data."
   [cwd question ctx opts]
   (step! ctx [:plan] {} opts
          (fn []
@@ -593,7 +609,8 @@
                                                                     :output-schema plan-schema)
                                                       :none 300000 opts)]
              (cond-> (dissoc report :data)
-               (= :completed (:status report)) (assoc :sub-questions (sub-questions data)))))))
+               (and (= :completed (:status report)) (contains? report :data))
+               (assoc :sub-questions (sub-questions data)))))))
 
 (defn- branch-budget
   "budget for n branch turns that a synthesis turn follows, nil without one:
@@ -604,29 +621,65 @@
     (let [left (max 0M (turn/remaining budget))]
       (update budget :limit - (.divide ^BigDecimal (bigdec left) (bigdec (inc n)) 6 java.math.RoundingMode/UP)))))
 
+(defn- start-budget
+  "The budget a branch turn starts on, nil without one: share, the
+  branch-budget of budget, while the synthesis turn can still follow, else
+  budget. done is {:finished :useful}, how many of the n branches have
+  finished and how many have findings. Once share is spent, the turn starts
+  on budget unless two branches have findings already: the branches after
+  it meet the same spent share, so without this turn fewer than two could
+  have findings and the synthesis turn's share would go unspent. ::reserved
+  when it does not start."
+  [budget share {:keys [finished useful]} n]
+  (cond
+    (or (nil? share) (< (+ useful (- n finished)) 2)) budget
+    (not (turn/exhausted? share)) share
+    (<= 2 useful) ::reserved
+    :else budget))
+
+(defn- reserve-error
+  "The error of a branch turn kept from starting so that what is left of
+  budget stays for the synthesis turn: :reserved is that amount."
+  [budget]
+  (let [left (turn/remaining budget)]
+    (assoc (turn/budget-error budget)
+           :reserved left
+           :message (str "The branches' share of the " (:limit budget) " USD budget is spent; the " left
+                         " USD left is kept for the synthesis turn, so no further branch turn was started"))))
+
 (defn- branch!
   "branch's report as the task [:branch n] under ctx, its data checked by
   branch-contract: :accepted or :rejected with :problems when the turn
-  completed, :interrupted at a usage limit, else :failed."
-  [cwd question ctx {:keys [branch] :as where} {:keys [max-sources] :as opts}]
-  (step! ctx [:branch branch] where opts
-         (fn []
-           (let [work (branch-contract)
-                 input (assoc where :question question :max-sources max-sources)
-                 report (run-turn! cwd #(work/prepare work input %) :web 900000 opts)
-                 verdict (work/check work input report)
-                 problems (some :problems (:checks verdict))
-                 status (cond
-                          (= :interrupted (:status report)) :interrupted
-                          (#{:accepted :rejected} (:status verdict)) (:status verdict)
-                          ;; :not-evaluated: the turn did not complete. :error: the check threw.
-                          :else :failed)]
-             (cond-> (assoc report :status status :turn-status (:status report))
-               ;; work/check reports missing data as {:reason :missing-structured-output}.
-               (= :rejected status) (assoc :problems (if (map? problems)
-                                                       [{:path [] :problem "the turn returned no structured data"}]
-                                                       problems))
-               (= :error (:status verdict)) (assoc :error (:error verdict)))))))
+  completed, :interrupted at a usage limit, else :failed. The turn starts
+  on the budget start-budget picks from opts' :budget and :share, by :done,
+  an atom of {:finished :useful} over the :branch-count branches, which this
+  updates with the report."
+  [cwd question ctx {:keys [branch] :as where} {:keys [max-sources fragment budget share done branch-count] :as opts}]
+  (let [report
+        (step! ctx [:branch branch] where opts
+               (fn []
+                 (let [turn-budget (start-budget budget share @done branch-count)
+                       _ (when (= ::reserved turn-budget)
+                           (throw (turn/skip (assoc where :provider (:provider fragment) :status :failed
+                                                    :error (reserve-error budget)))))
+                       work (branch-contract)
+                       input (assoc where :question question :max-sources max-sources)
+                       report (run-turn! cwd #(work/prepare work input %) :web 900000 (assoc opts :budget turn-budget))
+                       verdict (work/check work input report)
+                       problems (some :problems (:checks verdict))
+                       status (cond
+                                (= :interrupted (:status report)) :interrupted
+                                (#{:accepted :rejected} (:status verdict)) (:status verdict)
+                                ;; :not-evaluated: the turn did not complete. :error: the check threw.
+                                :else :failed)]
+                   (cond-> (assoc report :status status :turn-status (:status report))
+                     ;; work/check reports missing data as {:reason :missing-structured-output}.
+                     (= :rejected status) (assoc :problems (if (map? problems)
+                                                             [{:path [] :problem "the turn returned no structured data"}]
+                                                             problems))
+                     (= :error (:status verdict)) (assoc :error (:error verdict))))))]
+    (swap! done #(cond-> (update % :finished inc) (useful? report) (update :useful inc)))
+    report))
 
 (defn- synthesize!
   "The synthesis turn's report over branches, every branch report, as the
@@ -659,13 +712,19 @@
                   [#{} []] xs)))
 
 (defn url-key
-  "url as cited urls are compared: trimmed, without a #fragment or trailing slashes."
+  "url as cited urls are compared: trimmed, without trailing slashes before
+  any #fragment."
   [url]
-  (-> (str/trim url) (str/replace #"#.*" "") (str/replace #"/+$" "")))
+  (let [[_ page fragment] (re-matches #"(?s)([^#]*)(#.*)?" (str/trim url))]
+    (str (str/replace page #"/+$" "") fragment)))
+
+(defn- page-key "url-key of url without its #fragment." [url]
+  (first (str/split (url-key url) #"#" 2)))
 
 (defn cited-sources
   "The sources the findings of datas, branch data, cite: the first entry for
-  each url (by url-key), url trimmed, in branch and finding order."
+  each url (by url-key, so each #fragment of a page is its own), url
+  trimmed, in branch and finding order."
   [datas]
   (->> datas
        (mapcat #(get % "findings"))
@@ -675,16 +734,20 @@
 
 (defn normalize-answer
   "The synthesis turn's data as the answer, with urls limited to cited
-  (cited-sources), matched by url-key: agreements' and conflict sides'
-  sources are the cited urls they name, as the branch wrote them, once each,
-  and the answer's sources the cited entries for the urls it names, at most
-  max-sources. Returns {:answer :unknown :sources}: unknown are the urls the
-  data names that no branch cited, once each, and sources the number of
-  cited sources it named. nil when data is not a map."
+  (cited-sources), matched by url-key, or for a url whose #fragment no
+  branch cited, by page when the branches cited that page at one url only:
+  agreements' and conflict sides' sources are the cited urls they name, as
+  the branch wrote them, once each, and the answer's sources the cited
+  entries for the urls it names, once each, at most max-sources. Returns
+  {:answer :unknown :sources}: unknown are the urls the data names that
+  match no cited url, once each, and sources the number of cited sources it
+  named. nil when data is not a map."
   [data cited max-sources]
   (when (map? data)
     (let [by-key (into {} (map (juxt #(url-key (get % "url")) identity)) cited)
-          entry #(by-key (url-key %))
+          by-page (group-by #(page-key (get % "url")) cited)
+          entry (fn [u] (or (by-key (url-key u))
+                            (let [[e & more] (by-page (page-key u))] (when-not more e))))
           urls (fn [v] (distinct-by url-key (for [u (items v) :when (string? u)] (str/trim u))))
           entries (fn [v k] (filter #(and (map? %) (string? (get % k))) (items v)))
           claims (fn [v] (vec (for [c (entries v "claim")] {"claim" (get c "claim") "sources" (urls (get c "sources"))})))
@@ -695,24 +758,24 @@
           named (concat sources
                         (mapcat #(get % "sources") agreements)
                         (mapcat #(get % "sources") (mapcat #(get % "sides") conflicts)))
-          known (fn [c] (update c "sources" #(vec (keep (fn [u] (get (entry u) "url")) %))))
-          kept (filterv entry sources)
+          known (fn [c] (update c "sources" #(vec (distinct (keep (fn [u] (get (entry u) "url")) %)))))
+          kept (vec (distinct (keep entry sources)))
           confidence (get data "confidence")]
       {:answer (cond-> {"answer" (str (get data "answer"))
                         "agreements" (mapv known agreements)
                         "conflicts" (mapv #(update % "sides" (partial mapv known)) conflicts)
-                        "sources" (mapv entry (take max-sources kept))
+                        "sources" (vec (take max-sources kept))
                         "caveats" (vec (filter string? (items (get data "caveats"))))}
                  (string? confidence) (assoc "confidence" confidence))
        :unknown (distinct-by url-key (remove entry named))
        :sources (count kept)})))
 
 (defn branch-answer
-  "The answer from datas, the data of branches with findings, without a
-  synthesis turn: their claims joined, their cited sources (at most
-  max-sources), their caveats then their gaps, and no agreements, conflicts
-  or confidence. Returns {:answer :unknown :sources} as normalize-answer
-  does."
+  "The answer from datas, the data of accepted branches, at least one with
+  findings, without a synthesis turn: their claims joined, their cited
+  sources (at most max-sources), their caveats then their gaps, and no
+  agreements, conflicts or confidence. Returns {:answer :unknown :sources}
+  as normalize-answer does."
   [datas max-sources]
   (let [cited (cited-sources datas)]
     {:answer {"answer" (str/join " " (for [d datas f (get d "findings")] (str/trim (get f "claim"))))
@@ -732,7 +795,7 @@
        (concat
         (when (empty? qs)
           [(str "No sub-questions from the planning turn: "
-                (if (= :completed (:status plan)) "it proposed none" (failure plan)))])
+                (if (contains? plan :sub-questions) "it proposed none" (failure plan)))])
         (when (< most-sub-questions (count qs))
           [(str "The planning turn proposed " (count qs) " sub-questions; researched the first " most-sub-questions)])
         (no-tool-warnings "The planning turn" (:tool-calls plan)))))
@@ -767,8 +830,10 @@
                                       (map (fn [n q] {:branch n :sub-question q}) (iterate inc 1)
                                            (take most-sub-questions (:sub-questions plan)))))
                         ;; With a synthesis turn to follow, the branches leave it its share.
-                        branch-opts (cond-> opts
-                                      (< 1 (count wheres)) (update :budget branch-budget (count wheres)))
+                        branch-opts (assoc opts
+                                           :share (when (< 1 (count wheres)) (branch-budget budget (count wheres)))
+                                           :done (atom {:finished 0 :useful 0})
+                                           :branch-count (count wheres))
                         branches (task/map! ctx {:concurrency (or concurrency 2)}
                                             (fn [ctx where] (branch! cwd question ctx where branch-opts))
                                             wheres)]
@@ -786,12 +851,13 @@
                                        " turns that finished and continues with cj resume ID"))
         synthesized (when (and synthesis (not stopped) (= :completed (:status synthesis)))
                       (normalize-answer (:data synthesis) (cited-sources (map :data useful)) max-sources))
-        ;; Without a synthesis, the answer is the branches' findings, not compared.
+        ;; Without a synthesis, the answer is the branches' findings, not
+        ;; compared, with the gaps and caveats of those accepted with none.
         {:keys [answer unknown] cited :sources}
         (cond
           stopped nil
           synthesized synthesized
-          (seq useful) (branch-answer (map :data useful) max-sources))
+          (seq useful) (branch-answer (keep #(when (= :accepted (:status %)) (:data %)) branches) max-sources))
         reports (cond-> (vec branches) plan (conj plan) synthesis (conj synthesis))
         context (some :context reports)
         warnings (concat
@@ -856,12 +922,12 @@
 (defn- inline
   "s as markdown text on one line: whitespace collapsed, so it cannot start
   another block; backslashes, backticks and brackets escaped, so it cannot
-  make code, links or HTML; and a leading heading, list or quote marker
-  escaped."
+  make code, links or HTML; and a leading heading, list, quote or ~~~ fence
+  marker escaped. A renderer with GFM autolinks still links a bare URL."
   [s]
   (-> (str/trim (str/replace (str s) #"\s+" " "))
       (str/replace #"[\\`\[\]<>]" "\\\\$0")
-      (str/replace #"^[#+*=-]" "\\\\$0")
+      (str/replace #"^[#+*=~-]" "\\\\$0")
       (str/replace #"^(\d+)([.)])" "$1\\\\$2")))
 
 (defn- paragraphs
@@ -883,8 +949,9 @@
   and its confidence, then Agreements, Conflicts (each topic with its sides),
   Sources (title, url and quote), Caveats and Branches (each with why it gave
   no findings, when it did not), leaving out empty sections. The turns' text
-  is escaped (see inline and link), so it cannot add sections, links or
-  HTML."
+  is escaped (see inline and link), so it cannot add sections, code blocks,
+  HTML, or links whose text differs from their target; a renderer with GFM
+  autolinks still links a bare URL or www. name in it."
   [{:keys [question answer branches]}]
   (let [section (fn [title lines] (when (seq lines) (str "## " title "\n\n" (str/join "\n" lines))))
         links (fn [urls] (when (seq urls) (str " (" (str/join ", " (map link urls)) ")")))]

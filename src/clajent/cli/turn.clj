@@ -270,6 +270,16 @@
       (seq attempts) (assoc :attempts (vec attempts))
       (seq costs) (assoc :cost-usd (reduce + costs)))))
 
+(defn- with-interrupted
+  "result, of a turn not started, with what interrupted, the latest earlier
+  interrupted result of the same item, says about the session and checkout
+  it left: its :session, :changes and :diff-stat, and its :warnings before
+  result's."
+  [result interrupted]
+  (let [warnings (concat (:warnings interrupted) (:warnings result))]
+    (cond-> (merge (select-keys interrupted [:session :changes :diff-stat]) result)
+      (seq warnings) (assoc :warnings (vec warnings)))))
+
 (defn item!
   "One batch item's turn: (f) run as the task key under ctx (task/run!, a
   step of a durable cj run when ctx is one, with input), returning its result.
@@ -285,7 +295,9 @@
   reports that interrupted result instead, so the item stays to continue; any
   other skip, such as a spent budget, is reported with the earlier turns'
   :attempts and :cost-usd, so a resume that cannot run the turn ends instead
-  of stopping again."
+  of stopping again, and with the latest interrupted result's :session,
+  :changes, :diff-stat and :warnings, since its session and what it left in
+  the checkout remain."
   [ctx key input budget f]
   (let [run (fn [k interrupted]
               (let [ran? (volatile! false)]
@@ -303,6 +315,7 @@
           (and stored? (= :interrupted (:status result))) (recur (inc n) (conj earlier result))
           (empty? earlier) result
           (and skipped? (= :not-started (:status result))) (with-earlier (peek earlier) (pop earlier))
+          skipped? (with-earlier (with-interrupted result (peek earlier)) earlier)
           :else (with-earlier result earlier))))))
 
 (defn- project-config [cwd]
