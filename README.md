@@ -519,8 +519,10 @@ check relative Markdown links. `run-steps` runs them in order and returns
 ## Development
 
 Requirements: Babashka 1.13.225 or later, or JDK 17+ with the Clojure CLI;
-Python 3 for the synthetic CLI doubles used by tests; `git`. Live runs need
-`claude` and/or `codex` on PATH and logged in.
+Python 3 for the synthetic CLI doubles used by tests; `git`; pod-sqlite for the
+recall-index tests that `cj run check --require-pod` runs
+([RECALL.md](docs/RECALL.md#cj-recall) gives the install command). Live runs
+need `claude` and/or `codex` on PATH and logged in.
 
 ```sh
 bb test                    # Babashka
