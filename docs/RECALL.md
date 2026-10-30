@@ -289,9 +289,12 @@ index closes.
 - `search` and `sessions` return only sessions under the index's roots.
 - `:cwd` selects sessions whose recorded working directory is that directory or
   below it.
-- `rebuild!` drops every row, under any root, and refreshes from scratch. An
-  index written by another schema version (this is version 3) is recreated
-  empty on `open`. The file can be deleted at any time.
+- `rebuild!` drops every row, under any root, and refreshes from scratch. This
+  is schema version 3. `open` migrates a version 2 index in place and keeps
+  its rows; those rows have no line to resume from, so a file that grows
+  after the upgrade is read in full once. An index written by any other
+  schema version is recreated empty on `open`. The file can be deleted at any
+  time.
 
 The pod tests read the binary from `CLAJENT_POD_SQLITE` and print a skip
 message when it is unset.

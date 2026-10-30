@@ -298,6 +298,39 @@
              (is (= 3 (:indexed (index/refresh! again))))
              (finally (index/close! again)))))))
 
+(deftest a-version-2-index-is-migrated-in-place
+  ;; Its rows are kept, so a large index is not built again. They have nothing
+  ;; to resume from, so a file that grows is read in full once.
+  (with-index
+    (fn [root ix]
+      (let [file (write! root "archive/claude/grow/grow.jsonl"
+                         (jsonl [(claude-record "grow" "/invented/grow" "a quartz note")]))
+            query (requiring-resolve 'pod.joshrotenberg.sqlite/query)
+            version #(:user_version (first (query (:connection %) "pragma user_version" [])))
+            columns #(mapv :name (query (:connection %) "pragma table_info(sessions)" []))
+            _ (index/refresh! ix)
+            before (index/sessions ix {:include-subagents true})]
+        ((requiring-resolve 'pod.joshrotenberg.sqlite/execute-batch!) (:connection ix)
+         "alter table sessions drop column resume_at; alter table sessions drop column resume;
+          alter table sessions drop column skipped; pragma user_version = 2;")
+        (is (not-any? #{"resume_at" "resume" "skipped"} (columns ix)))
+        (let [again (index/open (select-keys ix [:path :pod :roots]))]
+          (try (is (= 3 (version again)))
+               (is (= ["resume_at" "resume" "skipped"] (take-last 3 (columns again))))
+               (is (= before (index/sessions again {:include-subagents true})))
+               (is (= {:fresh? true :indexed 0} (select-keys (index/refresh! again) [:fresh? :indexed])))
+               (is (= [file] (hit-paths (index/search again "quartz"))))
+               (testing "a second migration, as by a process that opened it too, finds it done"
+                 (#'index/migrate! again)
+                 (is (= 3 (version again))))
+               (testing "a file that grows is read in full once, then from its last line"
+                 (spit file (jsonl [(claude-record "grow" "/invented/grow" "a basalt note")]) :append true)
+                 (is (= {:indexed 1 :items 2} (select-keys (index/refresh! again) [:indexed :items])))
+                 (spit file (jsonl [(claude-record "grow" "/invented/grow" "a garnet note")]) :append true)
+                 (is (= {:indexed 1 :items 1} (select-keys (index/refresh! again) [:indexed :items])))
+                 (is (= [file file file] (hit-paths (index/search again "note")))))
+               (finally (index/close! again))))))))
+
 (deftest refresh-leaves-excluded-files-alone
   (with-index
     (fn [root ix]

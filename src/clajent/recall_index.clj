@@ -96,6 +96,23 @@
 (defn- create! [index]
   (batch! index (str create-schema "pragma user_version = " schema-version ";")))
 (defn- recreate! [index] (batch! index drop-schema) (create! index))
+(defn- user-version [index] (:user_version (first (select index "pragma user_version" []))))
+
+(defn- migrate!
+  "Bring a version 2 index to this version in place: add the sessions columns
+  a read resumes from and a skip is recorded in. Rows already there leave them
+  null, so their files are read in full when they next change. The write lock
+  is taken before the version is read again, so a process opening the file at
+  the same time waits and then finds it migrated."
+  [index]
+  (batch! index "begin immediate;")
+  (try (when (= 2 (user-version index))
+         (batch! index (str "alter table sessions add column resume_at integer;
+                             alter table sessions add column resume text;
+                             alter table sessions add column skipped text;
+                             pragma user_version = " schema-version ";")))
+       ((sql "commit!") (:connection index))
+       (catch Throwable e ((sql "rollback!") (:connection index)) (throw e))))
 
 (defn- absolute! [value key]
   (t/text! value key)
@@ -122,7 +139,8 @@
   (absolute pod-sqlite binary), :roots (as clajent.recall/archive) and
   optional :zstd {:binary absolute :memory-mib n :deadline-ms n} to index
   .jsonl.zst files. Returns a plain map to pass to the other functions; close!
-  it when done. An index written by another schema version is recreated empty."
+  it when done. An index written by schema version 2 is migrated in place and
+  keeps its rows; one written by any other version is recreated empty."
   [options]
   (t/options! options #{:path :pod :roots :zstd}) (t/data! options)
   (let [path (absolute! (:path options) :path) binary (absolute! (:pod options) :pod)
@@ -135,8 +153,10 @@
                    :connection ((sql "open") path) :closed (atom false)}]
         (try
           (batch! index "pragma busy_timeout = 5000;")
-          (let [version (:user_version (first (select index "pragma user_version" [])))]
-            (if (= version schema-version) (create! index) (recreate! index)))
+          (let [version (user-version index)]
+            (cond (= version schema-version) (create! index)
+                  (= version 2) (migrate! index)
+                  :else (recreate! index)))
           index
           (catch Throwable e ((sql "close!") (:connection index)) (throw e))))
       (catch Throwable e (release-pod!) (throw e)))))
