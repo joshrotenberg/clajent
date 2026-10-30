@@ -505,8 +505,11 @@ cj recall index [--rebuild]")
   item an earlier window has; or with tail? the last limit items, in one read
   up to 1000 items (see transcript-tail). A line with no item read at or after
   it (the read was cut short, or the file changed since the line was found)
-  gets no window and is listed, once and in order, in :missed-lines. Returns transcript's result without :more-before? and
-  :more-after?, with :items in line order."
+  gets no window and is listed, once and in order, in :missed-lines. Returns
+  transcript's result without :more-before? and :more-after?, with :items in
+  line order, and when the session was found :read, the coverage
+  {:complete? :diagnostic-counts} of the transcript read without its lookup,
+  for a caller that already has the scope's coverage from a search or list."
   [ctx id {:keys [lines tail? limit] :as opts}]
   (let [limit (or limit 20)
         {:keys [state result session config]} (lookup ctx id opts)]
@@ -527,7 +530,7 @@ cj recall index [--rebuild]")
                            (sorted-set) lines))]
         (finish (cond-> (merge result (combine [result read])
                                {:state state :scope (scope (:all? opts)) :session (facts session)
-                                :items (mapv #(item-out (items %)) kept)})
+                                :items (mapv #(item-out (items %)) kept) :read read})
                   (seq missed) (assoc :missed-lines missed))
                 :items)))))
 

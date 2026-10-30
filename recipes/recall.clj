@@ -29,7 +29,8 @@
      material-chars; the rest are not read. A session whose lookup is not
      :found (ambiguous, inconclusive or gone), or that gives no items, is
      not read, and :warnings names it, as it names hits past the items read
-     from their session.
+     from their session and sessions with no session id, which cannot be
+     looked up to read them.
   2. When that finds nothing, stops without a turn: :status :nothing-found
      with a :note, which says the archive was not fully searched when the
      reads were incomplete.
@@ -57,7 +58,7 @@
       :scope :project                   ; :all with --all
       :engine :scan                     ; or :index, as cj recall says
       :complete? true                   ; false when a read was cut short
-      :diagnostic-counts {}
+      :diagnostic-counts {}             ; see coverage
       :hits 7                           ; search hits read around; QUERY only
       :sessions [{:id \"...\" :provider :claude :title \"...\" :cwd \"...\"
                   :started-at \"...\" :last-event-at \"...\"}]
@@ -268,9 +269,11 @@
   clajent.cli.recall/excerpts result, :sessions [{:session facts :items
   [...]}] for the sessions with items, :unread [{:id :provider :state}] for
   those whose lookup was not :found or whose read gave no items (:state
-  :empty), :missed [{:id :provider :lines}] for hit lines past the items read
-  from their session, and :not-read the count of sessions left unread because
-  the material was full."
+  :empty), and {:provider :state :no-id} for each provider with sessions found
+  that have no session id, which excerpts cannot look up, :missed [{:id
+  :provider :lines}] for hit lines past the items read from their session,
+  and :not-read the count of sessions left unread because the material was
+  full."
   [ctx {:keys [query recent all archive limit]}]
   (let [opts (cond-> {} all (assoc :all? true) archive (assoc :provider archive))
         current (current-sessions ctx)
@@ -280,12 +283,14 @@
                 (recall/search ctx query (assoc opts :limit search-hits
                                                 :exclude-sessions (mapv (fn [[id provider]] {:id id :provider provider})
                                                                         current))))
+        listed (when recent (reverse (take recent (remove #(current [(:id %) (:provider %)]) (:sessions found)))))
         hits (when-not recent
-               (let [ranked (rank-hits (= :index (:engine found)) (:hits found))
+               (let [ranked (rank-hits (= :index (:engine found)) (filter :session (:hits found)))
                      best (set (take max-sessions (distinct (map session-key ranked))))]
                  (into [] (comp (filter (comp best session-key)) (take limit)) ranked)))
+        no-id (distinct (map :provider (if recent (remove :id listed) (remove :session (:hits found)))))
         targets (if recent
-                  (for [s (reverse (take recent (remove #(current [(:id %) (:provider %)]) (:sessions found))))]
+                  (for [s listed :when (:id s)]
                     [(:id s) (:provider s) {:tail? true :limit tail-items}])
                   (for [[id provider :as k] (distinct (map session-key hits))]
                     [id provider {:lines (keep #(when (= k (session-key %)) (:line %)) hits)
@@ -298,21 +303,27 @@
         read (map vector targets reads)]
     {:found found :hits hits :reads reads
      :sessions (vec (for [r reads :when (seq (:items r))] (select-keys r [:session :items])))
-     :unread (vec (for [[[id provider] r] read
-                        :let [state (cond (not= :found (:state r)) (:state r)
-                                          (and (empty? (:items r)) (empty? (:missed-lines r))) :empty)]
-                        :when state]
-                    {:id id :provider provider :state state}))
+     :unread (into (vec (for [[[id provider] r] read
+                              :let [state (cond (not= :found (:state r)) (:state r)
+                                                (and (empty? (:items r)) (empty? (:missed-lines r))) :empty)]
+                              :when state]
+                          {:id id :provider provider :state state}))
+                   (map (fn [provider] {:provider provider :state :no-id}))
+                   no-id)
      :missed (vec (for [[[id provider] r] read :when (seq (:missed-lines r))]
                     {:id id :provider provider :lines (:missed-lines r)}))
      :not-read (- (count targets) (count reads))}))
 
 (defn coverage
-  "The coverage of results: :complete? only when each is, and their
-  :diagnostic-counts summed."
-  [results]
-  {:complete? (every? :complete? results)
-   :diagnostic-counts (or (apply merge-with + (keep :diagnostic-counts results)) {})})
+  "The coverage of gather's found and reads: :complete? only when each is, and
+  the :diagnostic-counts of found summed with each read's transcript read
+  alone (its :read). A read's lookup goes over the files found did (the scope
+  on the scan, the one shared refresh on the index), so its counts would
+  repeat found's once per session read. A read session's own file can still
+  be counted by both found and its read."
+  [found reads]
+  {:complete? (every? :complete? (cons found reads))
+   :diagnostic-counts (or (apply merge-with + (keep :diagnostic-counts (cons found (keep :read reads)))) {})})
 
 (defn- header
   "A session's header line. Its id and start time come from the transcript, so
@@ -498,12 +509,14 @@
          (when (seq unread) (str " " unread-note)))))
 
 (defn- unread-warning [{:keys [id provider state]}]
-  (str "Session " id " (" (name provider) ") was not read: "
-       (case state
-         :ambiguous "more than one archive file has its id"
-         :inconclusive "the archive was not read far enough to find it"
-         :empty "no transcript items were read from it"
-         "it is no longer in scope")))
+  (if (= :no-id state)
+    (str "Sessions with no session id (" (name provider) ") were not read: a transcript is looked up by its id")
+    (str "Session " id " (" (name provider) ") was not read: "
+         (case state
+           :ambiguous "more than one archive file has its id"
+           :inconclusive "the archive was not read far enough to find it"
+           :empty "no transcript items were read from it"
+           "it is no longer in scope"))))
 
 (defn- missed-warning [{:keys [id provider lines]}]
   (str "Session " id " (" (name provider) ") has no excerpt around hit " (if (next lines) "lines " "line ")
@@ -521,7 +534,7 @@
   summarize!'s, plus :store, the context store config --brief saves in."
   [cwd ctx {:keys [query recent all archive brief] :as request} {:keys [fragment budget store] :as opts}]
   (let [{:keys [found hits reads sessions unread missed not-read] :as gathered} (recall/answer ctx #(gather % request))
-        covered (coverage (cons found reads))
+        covered (coverage found reads)
         query (when query (str/join " " query))
         warnings (into (mapv unread-warning unread) (map missed-warning missed))
         base (cond-> (merge (if recent {:recent recent} {:query query})

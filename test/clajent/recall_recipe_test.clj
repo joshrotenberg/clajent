@@ -134,7 +134,15 @@
           (is (= [] (session-ids (gather (update ctx :env assoc "CODEX_THREAD_ID" "codex-here"
                                                  "CLAUDE_CODE_SESSION_ID" "invented-claude-root")
                                          {:query ["parser"]})))
-              "a Codex sub-agent started from Claude Code leaves out both sessions"))
+              "a Codex sub-agent started from Claude Code leaves out both sessions")
+          (testing "and from --recent, listing one more session for each left out"
+            (is (= ["claude-elsewhere"] (session-ids (gather (update ctx :env assoc "CODEX_THREAD_ID" "codex-here"
+                                                                     "CLAUDE_CODE_SESSION_ID" "invented-claude-root")
+                                                             {:recent 1 :all true}))))
+            (is (= ["invented-codex-root"] (session-ids (gather (update ctx :env assoc "CODEX_THREAD_ID" "codex-here"
+                                                                        "CLAUDE_CODE_SESSION_ID" "claude-elsewhere")
+                                                                {:recent 1 :all true})))
+                "the two newest sessions are the current ones")))
         (testing "on the scan, many hits in one provider's sessions do not crowd out the other's"
           (write! root "claude/projects/-invented-project/many.jsonl"
                   (str/join (for [i (range 12)]
@@ -211,6 +219,55 @@
             (is (empty? requests))
             (is (= ["Session codex-empty (codex) was not read: no transcript items were read from it"] (:warnings result)))
             (is (= (var-of 'unread-note) (:note result)))))))))
+
+(deftest gather-names-sessions-without-an-id
+  (load!)
+  (with-directory
+    (fn [root]
+      (let [ctx (homes! root)
+            warning "Sessions with no session id (claude) were not read: a transcript is looked up by its id"]
+        (write! root "claude/projects/-invented-project/no-id.jsonl"
+                (str "{\"type\": \"user\", \"cwd\": \"/invented/project\", \"timestamp\": \"2026-10-10T00:00:00Z\", "
+                     "\"message\": {\"content\": \"A parser note without a session id.\"}}\n"))
+        (testing "a search hit in a session with no id is not looked up"
+          (let [g (gather ctx {:query ["parser"]})]
+            (is (= ["invented-claude-root" "codex-here"] (session-ids g)))
+            (is (every? :session (:hits g)))
+            (is (= [{:provider :claude :state :no-id}] (:unread g))))
+          (let [[result requests] (run-recall root ctx {:query ["parser"]} {} {:status :completed :data summary})]
+            (is (= 1 (count requests)))
+            (is (= [warning] (:warnings result)))))
+        (testing "nor is a recent session with no id"
+          (let [g (gather ctx {:recent 2})]
+            (is (= ["codex-here"] (session-ids g)) "the newest session has no id")
+            (is (= [{:provider :claude :state :no-id}] (:unread g))))
+          (let [[result requests] (run-recall root ctx {:recent 1} {} nil)]
+            (is (empty? requests))
+            (is (= :nothing-found (:status result)))
+            (is (= [warning] (:warnings result)))
+            (is (= (var-of 'unread-note) (:note result)))))))))
+
+(deftest coverage-counts-the-scope-once
+  (load!)
+  (with-directory
+    (fn [root]
+      (let [ctx (homes! root)]
+        ;; Read by the search and by the Claude session's lookup, but by no transcript read.
+        (write! root "claude/projects/-invented-project/other.jsonl"
+                (str "{\"type\": \"mystery\", \"sessionId\": \"claude-other\"}\n"
+                     "{\"type\": \"user\", \"sessionId\": \"claude-other\", \"cwd\": \"/invented/project\", "
+                     "\"message\": {\"content\": \"Unrelated.\"}}\n"))
+        (let [g (gather ctx {:query ["parser"]})
+              [result] (run-recall root ctx {:query ["parser"]} {} {:status :completed :data summary})]
+          (is (= 2 (count (:reads g))))
+          (is (= 1 (get-in g [:found :diagnostic-counts :unknown-record])))
+          (is (= 1 (get-in (first (:reads g)) [:diagnostic-counts :unknown-record])) "the Claude lookup counts it again")
+          (is (= {:complete? true :diagnostic-counts {:unknown-record 1}}
+                 (select-keys result [:complete? :diagnostic-counts]))
+              "not once more per session read"))
+        (testing "a read's incomplete lookup still makes the coverage incomplete"
+          (is (false? (:complete? ((var-of 'coverage) {:complete? true :diagnostic-counts {}}
+                                   [{:complete? false :diagnostic-counts {:scan-budget 1}}])))))))))
 
 (deftest rank-hits-orders-sessions-then-takes-turns
   (load!)
@@ -432,6 +489,14 @@
                (into {} (map (juxt (comp :id :session) #(mapv :line (:items %))) (:sessions g))))))
       (is (= ["invented-claude-root" "codex-here"] (session-ids (gather ctx {:recent 2}))))
       (is (= [] (session-ids (gather ctx {:query ["count" "parser"]}))) "a Codex session recorded elsewhere")
+      (testing "the sessions cj runs inside are left out by the index's search and from --recent"
+        (is (= ["codex-here"] (session-ids (gather (assoc-in ctx [:env "CLAUDE_CODE_SESSION_ID"] "invented-claude-root")
+                                                   {:query ["parser"]}))))
+        (let [both (update ctx :env assoc "CODEX_THREAD_ID" "codex-here" "CLAUDE_CODE_SESSION_ID" "claude-elsewhere")]
+          (is (= #{"invented-claude-root" "invented-codex-root"} (set (session-ids (gather both {:query ["parser"] :all true})))))
+          (is (= [] (:hits (gather both {:query ["rename"] :all true})))
+              "no hit of theirs is left for gather to read")
+          (is (= ["invented-codex-root"] (session-ids (gather both {:recent 1 :all true}))))))
       (testing "within answer the search and every read share one index, opened and refreshed once"
         (let [calls (atom {})
               count! #(swap! calls update % (fnil inc 0))

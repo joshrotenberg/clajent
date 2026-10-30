@@ -119,6 +119,20 @@
           (is (= (:diagnostic-counts (run ctx "transcript" "claude-long" "--around" "10" "--limit" "4"))
                  (:diagnostic-counts r))
               "every page reads the whole file, so its diagnostics are not counted per page"))
+        (testing "an excerpts tail over two pages counts the file's diagnostics as one page does"
+          (let [real recall/scan
+                pages (atom 0)
+                one-page (recall/excerpts ctx "claude-long" {:lines [10] :limit 4})]
+            (with-redefs [recall/scan (fn [ctx op & more]
+                                        (when (= :transcript op) (swap! pages inc))
+                                        (apply real ctx op more))]
+              (let [r (recall/excerpts ctx "claude-long" {:tail? true :limit 1100})]
+                (is (= 2 @pages))
+                (is (= (range 102 1202) (mapv :line (:items r))))
+                (is (pos? (get-in r [:read :diagnostic-counts :unknown-record])))
+                (is (= (:read one-page) (:read r)))
+                (is (= (select-keys one-page [:complete? :diagnostic-counts])
+                       (select-keys r [:complete? :diagnostic-counts])))))))
         (testing "a diagnostic only an earlier page saw is kept"
           (let [real recall/scan
                 pages (atom 0)]
@@ -130,7 +144,13 @@
                 (is (= 2 @pages))
                 (is (false? (:complete? r)))
                 (is (= 1 (get-in r [:diagnostic-counts :archive-changed])))
-                (is (pos? (get-in r [:diagnostic-counts :unknown-record])))))))))))
+                (is (pos? (get-in r [:diagnostic-counts :unknown-record]))))
+              (reset! pages 0)
+              (let [r (recall/excerpts ctx "claude-long" {:tail? true :limit 1100})]
+                (is (= 2 @pages))
+                (is (= {:complete? false :archive-changed 1}
+                       {:complete? (:complete? (:read r)) :archive-changed (get-in r [:read :diagnostic-counts :archive-changed])})
+                    "in a tail as well")))))))))
 
 (deftest excerpts-read-windows-with-one-lookup
   (with-directory
