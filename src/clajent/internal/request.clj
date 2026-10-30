@@ -58,6 +58,28 @@
   (when-not (and (integer? x) (pos? x) (<= x Long/MAX_VALUE))
     (invalid! "Expected a positive integer within signed 64-bit range" {:path path})))
 
+(defn- keyword-text [x]
+  (if (keyword? x) (subs (str x) 1) x))
+
+(defn output-schema
+  "The request's :output-schema with keyword object keys and keyword values
+  written as strings: :type becomes \"type\", :a/b becomes \"a/b\". Other
+  values are unchanged, so the result still needs the JSON check. Throws
+  :invalid-input when two keys of one object become the same string."
+  [schema]
+  (cond
+    (keyword? schema) (keyword-text schema)
+    (and (map? schema) (not (record? schema)))
+    (reduce-kv (fn [m k v]
+                 (let [k (keyword-text k)]
+                   (when (contains? m k)
+                     (invalid! "output-schema has two keys that are the same string"
+                               {:path [:output-schema] :key k}))
+                   (assoc m k (output-schema v))))
+               {} schema)
+    (vector? schema) (mapv output-schema schema)
+    :else schema))
+
 (defn validate-data
   "Validate request/options data without filesystem access or provider launch.
   Optional keys must be omitted, rather than present with nil. Returns request."
@@ -92,9 +114,9 @@
          (exact-codex-session! (:id session))
          (option-value! (:id session) [:session :id]))))
    (when (contains? request :output-schema)
-     (let [schema (:output-schema request)]
+     (let [schema (output-schema (:output-schema request))]
        (when-not (and (or (map? schema) (boolean? schema)) (json-data? schema))
-         (invalid! "output-schema must be a JSON object or boolean; object keys must be strings"
+         (invalid! "output-schema must be a JSON object or boolean; object keys must be strings or keywords"
                    {:path [:output-schema]}))))
    (when (contains? request :context)
      (hermetic/validate! (:context request)))
@@ -149,7 +171,8 @@
   ([request] (plan request {}))
   ([request execution-options]
    (validate request execution-options)
-   (let [{:keys [provider model session output-schema]} request
+   (let [{:keys [provider model session]} request
+         schema (output-schema (:output-schema request))
          prepared (hermetic/prepare request (System/getenv))
          raw-options (or (:provider-options request) {})
          context-prompt (when (and (:env prepared) (= provider :claude))
@@ -165,7 +188,7 @@
                 (into (cond-> ["--print" "--output-format" "stream-json" "--verbose"]
                         model (into ["--model" model])
                         session (into ["--resume" (:id session)])
-                        schema? (into ["--json-schema" (json/write-str output-schema)]))
+                        schema? (into ["--json-schema" (json/write-str schema)]))
                       (claude-options/argv provider-options request))
                 :codex
                 (cond-> (into (cond-> (into ["exec"]
@@ -187,7 +210,7 @@
                      (conj {:id :last-message :placeholder last-placeholder})
                      (and (= provider :codex) schema?)
                      (conj {:id :output-schema :placeholder schema-placeholder
-                            :content (json/write-str output-schema)})
+                            :content (json/write-str schema)})
                      context-prompt
                      (conj {:id :context-prompt :placeholder hermetic/context-prompt-placeholder
                             :file hermetic/prompt-file-name :content context-prompt}))]

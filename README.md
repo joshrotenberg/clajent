@@ -403,9 +403,14 @@ request map) and returns plain data. Requiring a namespace starts nothing.
 (agent/plan request)               ; validate and inspect; launches nothing
 (def turn (agent/start! request))  ; derefable handle
 (agent/snapshot turn)              ; small printable progress map
+(agent/events turn)                ; the turn's events so far, no callback needed
 @turn                              ; terminal result
 ;; (agent/cancel! turn)
 ;; (agent/run! request)            ; start and wait in one call
+
+(def chat (agent/conversation (dissoc request :prompt)))
+@(agent/turn! chat "Pick a number.")  ; each turn resumes the previous turn's session
+@(agent/turn! chat "Double it.")
 ```
 
 For Codex use `:provider :codex` with native options such as

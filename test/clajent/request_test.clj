@@ -85,7 +85,8 @@
                (assoc (base :claude) :metadata {:callback identity})
                (assoc (base :claude) :metadata [])
                (assoc (base :claude) :output-schema {"x" ##NaN})
-               (assoc (base :claude) :output-schema {:type "object"})
+               (assoc (base :claude) :output-schema {'type "object"})
+               (assoc (base :claude) :output-schema {:type "object" "type" "array"})
                (assoc (base :claude) :output-schema nil)
                (assoc (base :claude) :output-schema {"x" 1/2})
                (assoc (base :claude) :provider-options nil)
@@ -114,6 +115,28 @@
                      {:interrupt-grace-ms nil} {:interrupt-grace-ms -1} {:interrupt-grace-ms 1.5}
                      {:interrupt-grace-ms 60001}]]
     (is (= :invalid-input (:kind (error-data #(request/plan (base :claude) execution)))))))
+
+(deftest keyword-schema-keys-and-values-are-written-as-strings
+  (let [keyword-schema {:type :object :required [:revision :review/verdict]
+                        :properties {:revision {"type" "string"}
+                                     :review/verdict {:enum [:pass "fail" 1 nil true]}}}
+        string-schema {"type" "object" "required" ["revision" "review/verdict"]
+                       "properties" {"revision" {"type" "string"}
+                                     "review/verdict" {"enum" ["pass" "fail" 1 nil true]}}}]
+    (is (= string-schema (request/output-schema keyword-schema)))
+    (is (= schema (request/output-schema schema)))
+    (doseq [provider [:claude :codex]]
+      (let [req (assoc (base provider) :output-schema keyword-schema)
+            p (request/plan req)
+            written (case provider
+                      :claude (nth (:argv p) (inc (.indexOf ^java.util.List (:argv p) "--json-schema")))
+                      :codex (:content (first (filter #(= :output-schema (:id %)) (:artifacts p)))))]
+        (is (= req (request/validate-data req)))
+        (is (= string-schema (json/read-str written))))))
+  (is (= {:kind :invalid-input :path [:output-schema] :key "type"}
+         (error-data #(request/plan (assoc (base :claude) :output-schema {:type "object" "type" "array"})))))
+  (is (= {:kind :invalid-input :path [:output-schema] :key "a/b"}
+         (error-data #(request/plan (assoc (base :codex) :output-schema {"properties" {:a/b {} "a/b" {}}}))))))
 
 (deftest retain-events-is-host-only
   (doseq [provider [:claude :codex] n [1 10000]]
