@@ -14,7 +14,8 @@
 
 (def default-on-failure
   "Failed agent result statuses and error kinds a rerun retries unless
-  :on-failure is given: #{:timed-out :cancelled :capacity :timeout :protocol}.
+  :on-failure is given: #{:timed-out :cancelled :capacity :usage-limit :timeout
+  :protocol}.
   Each retried result, including a cancelled or timed-out turn, counts against
   :restart-limit."
   durable/default-on-failure)

@@ -134,6 +134,15 @@ if claude:
                         result=config.get("error", "native failed"))
     if mode == "capacity":
         terminal.update(is_error=True, api_error_status=529, result="API Error: 529 overloaded")
+    if mode == "usage-limit":
+        # A rejected rate_limit_event, then the assistant's rate_limit error and a failed result.
+        info = {"status": "rejected", "rateLimitType": "five_hour"}
+        if "resets_at" in config:
+            info["resetsAt"] = config["resets_at"]
+        emit({"type": "rate_limit_event", "rate_limit_info": info, "session_id": sid})
+        emit({"type": "assistant", "error": "rate_limit", "session_id": sid,
+              "message": {"content": [{"type": "text", "text": "You've hit your limit"}]}})
+        terminal.update(is_error=True, result="You've hit your limit")
     if mode == "continued":
         # A background task notification continues the invocation after a
         # first result. Usage is per segment; total_cost_usd is cumulative.
@@ -155,6 +164,14 @@ else:
     if mode == "capacity":
         emit({"type": "turn.failed", "error": {"message": json.dumps(
             {"type": "error", "status": 503, "error": {"type": "server_error", "message": "overloaded"}})}})
+        sys.exit(1)
+    if mode == "usage-limit":
+        # The API error document in an error event, then a turn.failed with only prose.
+        error = {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "plus"}
+        if "resets_at" in config:
+            error["resets_at"] = config["resets_at"]
+        emit({"type": "error", "message": json.dumps({"type": "error", "status": 429, "error": error})})
+        emit({"type": "turn.failed", "error": {"message": "You've hit your usage limit."}})
         sys.exit(1)
     if mode == "invalid-schema":
         emit({"type": "turn.failed", "error": {"message": json.dumps(
@@ -184,4 +201,4 @@ else:
         emit({"type": "turn.failed", "error": {"message": "native failed"}})
     elif mode != "missing-terminal":
         emit({"type": "turn.completed"})
-sys.exit(7 if mode == "nonzero" else 1 if mode == "capacity" else 0)
+sys.exit(7 if mode == "nonzero" else 1 if mode in ("capacity", "usage-limit") else 0)

@@ -134,6 +134,14 @@ tier that finally ran. `(clajent.cli.config/fallback tier overrides)` returns
 `cj doctor` (`:config :problems`) flag fallbacks that name no configured tier
 and fallback cycles.
 
+A turn that stops at a provider usage limit (error kind `:usage-limit`) has
+`:status :interrupted`: do not treat it as done or commit its partial edits
+as finished work. `address-review` then reports its findings as
+`:not-attempted`. `work-issues` and `plan-issues` start no further turn and
+report `:stopped` with `:finished`, `:interrupted`, `:not-started`,
+`:resets-at` and `:continue` (`cj resume ID` in a durable run); with
+`--wait-for-reset` they wait up to 6 hours for the reset and continue.
+
 ## Sandboxed shells
 
 If `cj` fails before it starts with `java.io.FileNotFoundException` and

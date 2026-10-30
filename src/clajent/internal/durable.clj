@@ -20,7 +20,7 @@
   "Failed agent result statuses and error kinds a rerun retries by default.
   Each retried result, including a :cancelled or :timed-out turn, counts
   against the restart limit."
-  #{:timed-out :cancelled :capacity :timeout :protocol})
+  #{:timed-out :cancelled :capacity :usage-limit :timeout :protocol})
 (def resume-note
   "Your previous turn in this session was interrupted before it finished. Check the current state of the work and complete the original task.")
 (def ^:private id-pattern #"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")

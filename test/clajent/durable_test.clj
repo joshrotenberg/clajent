@@ -459,7 +459,7 @@
                               {:binary fixture/fixture-binary})))
 
 (deftest the-default-retries-capacity-and-keeps-invalid-schema
-  (is (= #{:timed-out :cancelled :capacity :timeout :protocol} durable/default-on-failure))
+  (is (= #{:timed-out :cancelled :capacity :usage-limit :timeout :protocol} durable/default-on-failure))
   (fixture/with-fixture [cwd {"mode" "capacity"}]
     (with-directory
       (fn [root]

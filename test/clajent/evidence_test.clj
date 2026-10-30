@@ -152,7 +152,7 @@
         "an error category without a failed result is not a failure")))
 
 (deftest codex-capacity-comes-only-from-a-decoded-error-document
-  (doseq [[message kind] [[(json/write-str {"type" "error" "status" 429 "error" {"type" "usage_limit_reached"}}) :capacity]
+  (doseq [[message kind] [[(json/write-str {"type" "error" "status" 429 "error" {"type" "rate_limited"}}) :capacity]
                           [(json/write-str {"type" "error" "status" 503 "error" {"type" "server_error"}}) :capacity]
                           [(json/write-str {"error" {"code" "server_is_overloaded"}}) :capacity]
                           [(json/write-str {"error" {"code" "rate_limit_exceeded"}}) :capacity]
@@ -165,6 +165,61 @@
       (is (= :failed (:status result)))
       (is (= kind (get-in result [:error :kind])) message)
       (is (= 1 (get-in result [:error :provider-exit-code]))))))
+
+;; 1793304000 is 2026-10-29T20:00:00Z.
+(def ^:private resets-at "2026-10-29T20:00:00Z")
+
+(deftest claude-usage-limit-comes-only-from-a-rejected-rate-limit-event
+  (let [event (fn [info] {"type" "rate_limit_event" "session_id" "claude-session" "rate_limit_info" info})
+        rejected (event {"status" "rejected" "resetsAt" 1793304000 "rateLimitType" "five_hour"})
+        allowed (event {"status" "allowed" "resetsAt" 1793304000})
+        assistant {"type" "assistant" "error" "rate_limit"
+                   "message" {"content" [{"type" "text" "text" "You've hit your limit"}]}}
+        failure {"type" "result" "subtype" "success" "is_error" true "result" "You've hit your limit"}
+        error-of #(:error (project :claude % {:exit-code 1}))]
+    (testing "a rejected event before a failed result is :usage-limit, with the reset time"
+      (let [result (project :claude [claude-init rejected assistant failure] {:exit-code 1})]
+        (is (= :failed (:status result)))
+        (is (= {:kind :usage-limit :resets-at resets-at :message "You've hit your limit"
+                :native-subtype "success" :provider-exit-code 1}
+               (:error result)))
+        (is (= result (edn/read-string (pr-str result))))))
+    (testing "without a usable reset time there is no :resets-at"
+      (doseq [info [{"status" "rejected"} {"status" "rejected" "resetsAt" "soon"}
+                    {"status" "rejected" "resetsAt" 1793304000.5} {"status" "rejected" "resetsAt" -1}]]
+        (let [error (error-of [claude-init (event info) assistant failure])]
+          (is (= :usage-limit (:kind error)) (pr-str info))
+          (is (not (contains? error :resets-at)) (pr-str info)))))
+    (testing "other events and fields leave the earlier kinds"
+      (doseq [[events kind] [[[claude-init (event {"status" "allowed_warning"}) assistant failure] :capacity]
+                             [[claude-init rejected allowed assistant failure] :capacity]
+                             [[claude-init (assoc rejected "parent_tool_use_id" "t1") assistant failure] :capacity]
+                             [[claude-init (event "rejected") assistant failure] :capacity]
+                             [[claude-init rejected (assoc failure "subtype" "error_max_turns")] :max-turns]
+                             [[claude-init (assoc failure "result" "Claude AI usage limit reached|1793304000")] :provider]]]
+        (is (= kind (:kind (error-of events))) (pr-str (butlast events)))))
+    (is (= :completed (:status (project :claude [claude-init rejected claude-success])))
+        "a rejected event without a failed result is not a failure")))
+
+(deftest codex-usage-limit-comes-only-from-a-decoded-error-document
+  (let [document (fn [error] (json/write-str {"type" "error" "status" 429 "error" error}))
+        limit (document {"type" "usage_limit_reached" "message" "The usage limit has been reached"
+                         "plan_type" "plus" "resets_at" 1793304000})
+        prose "You've hit your usage limit. Try again at 8:00 PM."]
+    (doseq [[events expected] [[[codex-init {"type" "turn.failed" "error" {"message" limit}}]
+                                {:kind :usage-limit :resets-at resets-at}]
+                               [[codex-init {"type" "error" "message" limit} {"type" "turn.failed" "error" {"message" prose}}]
+                                {:kind :usage-limit :resets-at resets-at}]
+                               [[codex-init {"type" "error" "message" limit} codex-success]
+                                {:kind :usage-limit :resets-at resets-at}]
+                               [[codex-init {"type" "turn.failed" "error" {"message" (document {"code" "usage_limit_reached"})}}]
+                                {:kind :usage-limit}]
+                               [[codex-init {"type" "turn.failed" "error" {"message" prose}}]
+                                {:kind :provider}]]]
+      (let [result (project :codex events {:last-message nil :exit-code 1})]
+        (is (= :failed (:status result)))
+        (is (= expected (select-keys (:error result) [:kind :resets-at])) (pr-str (last events)))
+        (is (= 1 (get-in result [:error :provider-exit-code])))))))
 
 (deftest codex-failed-turn-keeps-an-earlier-structured-classification
   (let [capacity {"type" "error" "message" (json/write-str {"error" {"code" "rate_limit_exceeded"}})}

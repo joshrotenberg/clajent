@@ -171,7 +171,8 @@ from the step options or the run options:
   `:status` or its error `:kind`, and keeps the result otherwise.
 
 The default is `durable/default-on-failure`, `#{:timed-out :cancelled :capacity
-:timeout :protocol}`: temporary failures are retried, and `:invalid-schema`,
+:usage-limit :timeout :protocol}`: temporary failures, and a turn stopped by a
+provider usage limit, are retried, and `:invalid-schema`,
 `:max-turns`, `:max-budget` and `:provider` failures are kept. A cancelled or
 timed-out turn is retried like any other, so it counts against
 `:restart-limit`. Either way the

@@ -182,7 +182,19 @@
           (reset! fixture {"data" {"summary" "Nothing to change." "addressed" []}})
           (let [result (run {:budget-usd 1.0})]
             (is (= {:limit 1M :spent 0M} (:budget result)))
-            (is (some #(clojure.string/includes? % "Codex reports no cost") (:warnings result)))))))))
+            (is (some #(clojure.string/includes? % "Codex reports no cost") (:warnings result)))))
+        (testing "a turn stopped at a usage limit is :interrupted and attempted no finding"
+          (doseq [provider [:codex :claude]]
+            (g "checkout" "--" "a.txt")
+            (reset! fixture {"mode" "usage-limit" "resets_at" 1793304000 "write_file" "a.txt"})
+            (let [result (run {:provider provider})]
+              (is (= :interrupted (:status result)) provider)
+              (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z"}
+                     (select-keys (:error result) [:kind :resets-at])))
+              (is (= [:not-attempted :not-attempted :not-attempted] (mapv :status (:addressed result))))
+              (is (= (get-in saved-review [:review "findings" 0]) (get-in result [:addressed 0 :finding])))
+              (is (some #(str/includes? % "partial, unchecked edits") (:warnings result)))
+              (is (= #{"a.txt"} (set (map :path (:diff-stat result)))) "the partial edit is left in place"))))))))
 
 (deftest address-review-waits-only-for-a-freshly-confirmed-push
   (load-file (str (skills/source-root) "/recipes/address-review.clj"))

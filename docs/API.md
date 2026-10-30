@@ -162,7 +162,7 @@ Public error kinds include `:invalid-input` and `:unsupported-configuration`
 `:decode`, `:output-limit`, `:timeout`, `:cancelled` in runtime results. Native failure details
 remain in `:native`; arbitrary prose is not classified into authentication codes.
 
-Four runtime kinds narrow `:provider` from structured native fields only, never
+Five runtime kinds narrow `:provider` from structured native fields only, never
 from message text. Each is a failure: the result has `:status :failed`.
 
 - `:max-turns`: Claude result subtype `error_max_turns`.
@@ -178,6 +178,17 @@ from message text. Each is a failure: the result has `:status :failed`.
   reported only as text (such as "Selected model is at capacity") stays
   `:provider`. Session errors use `:capacity` for local queue bounds; that is a
   different surface.
+- `:usage-limit`: the account's provider usage limit is reached, so the turn
+  stopped before it finished and cannot continue until the limit resets. For
+  Claude, a failed result after a root `rate_limit_event` whose
+  `rate_limit_info.status` is `rejected` (a later event replaces an earlier
+  one). For Codex, a `turn.failed` or `error` event whose message decodes as a
+  JSON API error with `error.type` or `error.code` `usage_limit_reached`. It
+  outranks `:capacity`, so the same Claude turn's assistant `error`
+  `rate_limit` does not make it `:capacity`. The error has `:resets-at`, an
+  ISO-8601 instant string such as `"2026-10-29T20:00:00Z"`, when the provider
+  gave the reset time as Unix seconds (Claude `rate_limit_info.resetsAt`,
+  Codex `error.resets_at`).
 
 Claude failures keep `:native-subtype`, and the native terminal or error event
 stays in `:native`. `:native-subtype` is the `subtype` of Claude's own result

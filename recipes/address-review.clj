@@ -43,17 +43,22 @@
       :created? true                  ; only when the recipe made the worktree
       :findings {:selected 3 :total 5 :severities [\"high\" \"medium\"]}
       :addressed [{:finding {\"severity\" \"high\" \"file\" \"src/a.clj\" \"line\" 10 \"summary\" \"...\"}
-                   :status :fixed       ; or :declined, :unclear
+                   :status :fixed       ; or :declined, :unclear, :not-attempted
                    :note \"...\"}]
-      :status :completed              ; provider status, not acceptance
+      :status :completed              ; provider status, not acceptance; or :failed,
+                                      ; or :interrupted at a usage limit
       :summary \"provider's final message\"
       :changes {...} :diff-stat [...]  ; against the starting HEAD
       :gate {...} :attempts [...] :usage {...} :cost-usd 0.40
       :budget {:limit 2M :spent 0.40M} ...}  ; as work-issue
 
   Every selected finding appears once in :addressed, in review order; one the
-  turn did not report on is :unclear. Review the diff and run the checks
-  yourself before committing."
+  turn did not report on is :unclear. When the turn stops at a provider usage
+  limit (error kind :usage-limit; see cj doc work-issue), :status is
+  :interrupted, every finding is :not-attempted, and :warnings says the
+  worktree holds the turn's partial, unchecked edits: run the recipe again
+  once the limit resets, after keeping or discarding them. Review the diff
+  and run the checks yourself before committing."
   {:cj/args [{:name :pr :type :int :positional true :required true :doc "PR number"}
              {:name :review :type :string :required true :doc "File holding the review-pr result EDN"}
              {:name :findings :type :string :default "high,medium"
@@ -197,6 +202,14 @@
               {:finding f :status :unclear :note "The turn did not report on this finding."}))
           findings))))
 
+(defn not-attempted
+  "One :not-attempted entry per selected finding, for a turn that stopped at a
+  provider usage limit before it could report on them."
+  [findings]
+  (mapv (fn [f] {:finding f :status :not-attempted
+                 :note "The turn stopped at a provider usage limit before it reported on this finding."})
+        findings))
+
 (defn- repository-id [url]
   ;; Accept explicit HTTPS/SSH hosts, not local paths or SSH aliases whose
   ;; relationship to the GitHub host cannot be established here.
@@ -303,7 +316,9 @@
                                      (assoc opts :base base))]
     (cond-> (merge {:pr pr :title (get view "title") :branch (get view "headRefName") :base base
                     :findings selection
-                    :addressed (addressed findings (:data report))
+                    :addressed (if (= :interrupted (:status report))
+                                 (not-attempted findings)
+                                 (addressed findings (:data report)))
                     :diff (dissoc diff :text)}
                    (dissoc report :data))
       (and (= :completed (:status report)) (nil? (:data report)))

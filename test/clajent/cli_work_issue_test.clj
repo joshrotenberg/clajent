@@ -416,6 +416,88 @@
             (is (= :failed (:status result)) name)
             (is (= 1 (count (:attempts result))) name)))))))
 
+(def ^:private reset-ms
+  "1793304000000, 2026-10-29T20:00:00Z: the reset the usage-limit fixtures report."
+  1793304000000)
+
+(def ^:private resets-at "2026-10-29T20:00:00Z")
+
+(defn- with-clock
+  "Call f with clajent.cli.turn's clock at ms and its sleep! advancing the
+  clock instead of sleeping. Returns [f's value, the sleeps in ms]."
+  [ms f]
+  (let [clock (atom ms) sleeps (atom [])]
+    [(with-redefs [turn/now-ms (fn [] @clock)
+                   turn/sleep! (fn [ms] (swap! sleeps conj ms) (swap! clock + ms))]
+       (f))
+     @sleeps]))
+
+(deftest usage-limit-state-and-report
+  (let [error {:kind :usage-limit :resets-at resets-at :message "limit"}]
+    (testing "without waiting, the first limit stops the run"
+      (let [limit (turn/usage-limit false)]
+        (is (nil? (turn/stop-error limit)))
+        (is (false? (turn/pause! limit error)))
+        (is (= error (turn/stop-error limit)))))
+    (is (false? (turn/pause! nil error)) "a run without a shared limit stops")
+    (testing "waiting sleeps until the reset, after which turns start"
+      (let [limit (turn/usage-limit true)
+            [[paused started] sleeps] (with-clock (- reset-ms 600000)
+                                        #(vector (turn/pause! limit error) (turn/stop-error limit)))]
+        (is (true? paused))
+        (is (nil? started))
+        (is (= [600000] sleeps))))
+    (testing "a reset in the past, too far away or unknown stops the run although it waits"
+      (doseq [[ms error] [[(+ reset-ms 1000) error]
+                          [(- reset-ms turn/max-reset-wait-ms 1) error]
+                          [reset-ms (dissoc error :resets-at)]]]
+        (let [limit (turn/usage-limit true)
+              [paused sleeps] (with-clock ms #(turn/pause! limit error))]
+          (is (false? paused))
+          (is (= [] sleeps))
+          (is (= error (turn/stop-error limit))))))
+    (testing "the report lists every item once and the latest reset"
+      (is (nil? (turn/stop-report [{:issue 1 :status :completed} {:issue 2 :status :failed}] :issue nil)))
+      (is (= {:kind :usage-limit :resets-at "2026-10-29T21:00:00Z"
+              :finished [1 4] :interrupted [2] :not-started [3] :continue "cj resume ID"}
+             (turn/stop-report [{:issue 1 :status :completed}
+                                {:issue 2 :status :interrupted :error error}
+                                {:issue 3 :status :not-started :error (assoc error :resets-at "2026-10-29T21:00:00Z")}
+                                {:issue 4 :status :failed}]
+                               :issue "ID")))
+      (is (str/includes? (:hint (turn/stop-report [{:issue 2 :status :interrupted}] :issue nil)) "--durable")))))
+
+(deftest work-issue-is-interrupted-at-a-usage-limit
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (doseq [provider [:codex :claude]]
+        (testing (str "a " (name provider) " usage limit makes the turn :interrupted, without a fallback turn")
+          (let [[result calls] (work-with-double dir (name provider)
+                                                 [{"mode" "usage-limit" "resets_at" 1793304000 "write_file" "half.txt"}]
+                                                 {:fragment {:provider provider}})]
+            (is (= [provider] calls))
+            (is (= :interrupted (:status result)))
+            (is (= {:kind :usage-limit :resets-at resets-at} (select-keys (:error result) [:kind :resets-at])))
+            (is (= [{:tier :default :provider provider :status :failed}] (mapv #(dissoc % :error) (:attempts result)))
+                "an attempt keeps the provider's own status")
+            (is (= resets-at (get-in result [:attempts 0 :error :resets-at])))
+            (is (str/includes? (pr-str (:changes result)) "half.txt") "the partial edit is left in place")
+            (is (= [(str "The turn stopped at a provider usage limit that resets at " resets-at
+                         " before it finished; the checkout holds its partial, unchecked edits.")]
+                   (:warnings result))))))
+      (testing "when the run waits for resets, the turn runs again on its tier once the limit resets"
+        (let [[[result calls] sleeps]
+              (with-clock (- reset-ms 3600000)
+                #(work-with-double dir "waits" [{"mode" "usage-limit" "resets_at" 1793304000} {"text" "fixed"}]
+                                   {:limit (turn/usage-limit true)}))]
+          (is (= [3600000] sleeps))
+          (is (= [:codex :codex] calls))
+          (is (= :completed (:status result)))
+          (is (= "fixed" (:summary result)))
+          (is (= [[:default :failed] [:default :completed]] (mapv (juxt :tier :status) (:attempts result))))
+          (is (not (contains? result :warnings))))))))
+
 (defn- work-with-stub
   "Run work-issue's work! in a fresh repository under dir/name with
   clajent.core/run! returning results in order. Returns [result requests]."
@@ -531,8 +613,9 @@
 (defn- durable-cj
   "A cj! in repo with durable runs under root, the user layer in user-dir,
   fake gh issues, and a provider that appends [issue max-budget-usd] to ran,
-  writes a.txt in its worktree and costs cost."
-  [{:keys [repo root user-dir ran cost]}]
+  writes a.txt in its worktree and costs cost. (result-of issue completed),
+  when given, returns the provider's result instead of the completed one."
+  [{:keys [repo root user-dir ran cost result-of] :or {result-of (fn [_ completed] completed)}}]
   (fn [& args]
     (with-redefs [runs/root (constantly root)
                   skills/config-dir (constantly user-dir)
@@ -541,8 +624,94 @@
                                       (let [n (issue-of (:prompt request))]
                                         (swap! ran conj [n (get-in request [:provider-options :max-budget-usd])])
                                         (spit (str (:cwd request) "/a.txt") (str "changed by " n))
-                                        {:status :completed :text (str "done " n) :cost-usd cost}))]
+                                        (result-of n {:status :completed :text (str "done " n) :cost-usd cost})))]
       (apply cj! repo args))))
+
+(def ^:private usage-limited
+  {:status :failed :error {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :message "limit"} :cost-usd 0.25M})
+
+(defn- limited-once
+  "A result-of for durable-cj, or a provider for work-issues' -main, that
+  returns usage-limited for the first turn of each issue in the atom limited."
+  [limited]
+  (fn [n completed]
+    (if (contains? @limited n)
+      (do (swap! limited disj n) usage-limited)
+      completed)))
+
+(deftest work-issues-stops-at-a-usage-limit
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom [])
+            run (fn [repo limited args]
+                  (with-redefs [clajent.gh/issue-view fake-issue-view
+                                config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.core/run! (fn [request & _]
+                                                    (let [n (issue-of (:prompt request))]
+                                                      (swap! ran conj n)
+                                                      (spit (str (:cwd request) "/a.txt") (str "changed by " n))
+                                                      ((limited-once limited) n {:status :completed :text (str "done " n) :cost-usd 0.5M})))]
+                    (in-dir repo #(main (merge {:issue [1 2 3] :provider :claude :concurrency 1 :no-gate true} args)))))]
+        (testing "the first usage limit stops the batch: no further turn starts and the worktrees stay as they are"
+          (let [repo (issues-repo! (str dir "/stops"))
+                result (run repo (atom #{2}) {:budget-usd 5})
+                wt #(str dir "/stops/repo.worktrees/issue-" % "-fix-" %)]
+            (is (= [1 2] @ran))
+            (is (= [:completed :interrupted :not-started] (mapv :status (:issues result))))
+            (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :finished [1] :interrupted [2] :not-started [3]}
+                   (dissoc (:stopped result) :hint)))
+            (is (str/includes? (get-in result [:stopped :hint]) "cj resume") "outside a durable run there is no id to resume")
+            (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z"
+                    :message "Not started: the run stopped at a provider usage limit"}
+                   (get-in result [:issues 2 :error])))
+            (is (some #(str/includes? % "partial, unchecked edits") (get-in result [:issues 1 :warnings])))
+            (is (= "changed by 2" (slurp (str (wt 2) "/a.txt"))))
+            (is (= "a" (slurp (str (wt 3) "/a.txt"))))
+            (is (= {:limit 5M :spent 0.75M} (:budget result)) "the budget spent so far")
+            (is (= 0.75M (:cost-usd result)))))
+        (testing "--wait-for-reset waits for the reset, runs the interrupted turn again and starts the rest"
+          (reset! ran [])
+          (let [repo (issues-repo! (str dir "/waits"))
+                [result sleeps] (with-clock (- reset-ms 60000) #(run repo (atom #{2}) {:wait-for-reset true}))]
+            (is (= [60000] sleeps))
+            (is (= [1 2 2 3] @ran))
+            (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+            (is (= [:failed :completed] (mapv :status (get-in result [:issues 1 :attempts]))))
+            (is (= 0.75M (get-in result [:issues 1 :cost-usd])) "the interrupted turn's cost counts")
+            (is (not (contains? result :stopped)))))))))
+
+(deftest work-issues-resumes-after-a-usage-limit
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            ran (atom [])
+            cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :cost 0.5M
+                            :result-of (limited-once (atom #{2}))})
+            data (error-data #(cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1"
+                                  "--no-gate" "--budget-usd" "5"))
+            id (:run-id data)]
+        (testing "the durable run stops with its result as the error and the command to continue"
+          (is (= [[1 5M] [2 4.5M]] @ran))
+          (is (= :usage-limit (:kind data)))
+          (is (= [:completed :interrupted :not-started] (mapv :status (:issues data))))
+          (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :finished [1] :interrupted [2] :not-started [3]
+                  :continue (str "cj resume " id)}
+                 (:stopped data)))
+          (is (= (str "cj resume " id) (:hint data)))
+          (is (= {:limit 5M :spent 0.75M} (:budget data)) "the budget spent so far")
+          (is (= :failed (:status (durable/status {:root root :id id})))))
+        (reset! ran [])
+        (let [result (edn/read-string (:out (cj "resume" id)))]
+          (testing "cj resume runs the interrupted issue in its worktree as it was left, and the one not started"
+            (is (= [[2 4.5M] [3 4M]] @ran))
+            (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+            (is (= ["done 1" "done 2" "done 3"] (mapv :summary (:issues result))))
+            (is (not (contains? result :stopped)))
+            (is (= {:limit 5M :spent 1.5M} (:budget result)))))
+        (is (= :completed (:status (durable/status {:root root :id id}))))))))
 
 (defn- record-at? [type path] #(= {:type type :path path} (select-keys % [:type :path])))
 

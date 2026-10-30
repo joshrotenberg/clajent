@@ -27,6 +27,17 @@
      --max-budget-usd with what is left when it starts; turns already running
      are not stopped. An issue whose turn would start after the budget is
      spent is not run and has :status :failed :error {:kind :budget}.
+
+     A turn that stops at a provider usage limit (error kind :usage-limit;
+     see cj doc work-issue) has :status :interrupted, and its worktree is
+     kept as the turn left it, with partial, unchecked edits. The run then
+     starts no further turn: those issues have :status :not-started. Turns
+     already running finish. The result adds :stopped (below), and in a cj
+     run, which is durable, the run stops with an error holding the result,
+     so cj resume ID continues it. --wait-for-reset instead waits until the
+     limit's :resets-at, when the provider gave one at most 6 hours away,
+     and then runs the interrupted turn again on its tier, in its worktree as
+     it was left, and starts the rest.
   5. Returns, with :issues in input order:
 
      {:base \"<sha>\" :dir \"/abs/repo.worktrees\" :concurrency 2
@@ -38,7 +49,11 @@
       :cost-usd 1.70                  ; sum of the issues' :cost-usd
       :budget {:limit 5M :spent 1.70M}  ; only with a budget; BigDecimal
       :overlap {\"docs/API.md\" [17 18]} ; paths changed by more than one issue
-      :cleanup [\"git worktree remove /abs/...\" \"git branch -D issue-17-...\"]}
+      :cleanup [\"git worktree remove /abs/...\" \"git branch -D issue-17-...\"]
+      :stopped {:kind :usage-limit         ; only when a usage limit stopped the run
+                :resets-at \"2026-10-29T20:00:00Z\"  ; when the provider gave one
+                :finished [17] :interrupted [18] :not-started [19]
+                :continue \"cj resume work-issues-20261029-153012-3fa2c1\"}}
 
   :overlap lists the merges to watch. Review each worktree and run the checks
   there before committing. :cleanup lists the commands that remove the
@@ -53,8 +68,9 @@
   interrupted git worktree add left half made is finished), and an issue
   whose turn finished, failed or not, keeps its result without running
   again; its cost counts against the budget again. An issue whose turn was
-  interrupted, or that did not start (budget spent, worktree claimed), runs
-  in its worktree as it was left. When a worktree cannot be made, resume once
+  interrupted (the host died, or a usage limit stopped it), or that did not
+  start (budget spent, usage limit, worktree claimed), runs in its worktree
+  as it was left. When a worktree cannot be made, resume once
   the cause is fixed, or run :cleanup to give the run up: a resume after
   :cleanup does not make those worktrees again.
 
@@ -99,13 +115,15 @@
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
-             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
+             {:name :wait-for-reset :type :boolean :doc "At a provider usage limit, wait for it to reset (up to 6 hours) instead of stopping"}]
    :cj/tier :default
    :cj/durable true
    :cj/examples ["cj run work-issues 17 18"
                  "cj run work-issues 17 18 19 --concurrency 3 --provider codex"
                  "cj run work-issues 17 18 --dir /tmp/worktrees"
                  "cj run work-issues 17 18 19 --budget-usd 5"
+                 "cj run work-issues 17 18 19 --wait-for-reset"
                  "cj run work-issues --plan plan.edn"
                  "cj resume work-issues-20261029-153012-3fa2c1"]}
   (:require [cj.recipes.plan-issue :as plan-issue]
@@ -240,24 +258,32 @@
         budget (:budget opts)
         ran? (volatile! false)]
     (try
-      ;; The budget check and the claim are inside the task, so a durable run
-      ;; that stored this issue's result returns it without either.
+      ;; The budget and usage-limit checks and the claim are inside the task,
+      ;; so a durable run that stored this issue's result returns it without
+      ;; them.
       (let [result (task/run! ctx {:key [:issue issue] :input where}
                               (fn [_]
                                 (vreset! ran? true)
                                 (when (turn/exhausted? budget)
                                   (throw (ex-info "Budget spent" {:kind ::budget :error (turn/budget-error budget)})))
-                                (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
-                                  (fn [_]
-                                    ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
-                                    (let [opts (cond-> opts prepared? (assoc :base (git/resolve-commit worktree "HEAD")))]
-                                      (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))))]
+                                (when-let [error (turn/stop-error (:limit opts))]
+                                  (throw (ex-info "Usage limit" {:kind ::stopped :result (turn/not-started error)})))
+                                (let [result (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
+                                               (fn [_]
+                                                 ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
+                                                 (let [opts (cond-> opts prepared? (assoc :base (git/resolve-commit worktree "HEAD")))]
+                                                   (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))]
+                                  ;; Thrown, not stored, so a resumed durable run runs the turn again.
+                                  (when (= :interrupted (:status result))
+                                    (throw (ex-info "Usage limit" {:kind ::stopped :result result})))
+                                  result)))]
         ;; A result stored by an earlier attempt of a durable run spends its cost again.
         (when-not @ran? (turn/spend! budget result))
         (merge where result))
       (catch Throwable e
-        (if (= ::budget (:kind (ex-data e)))
-          (assoc where :status :failed :error (:error (ex-data e)))
+        (case (:kind (ex-data e))
+          ::budget (assoc where :status :failed :error (:error (ex-data e)))
+          ::stopped (merge where (:result (ex-data e)))
           (let [error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
                         (ex-data e) (assoc :data (ex-data e)))]
             (assoc where :status :failed :error error)))))))
@@ -405,7 +431,7 @@
         rate (fn [k] (let [n (reduce + (map (comp count k) rows))] (when (pos? n) (double (/ hits n)))))]
     {:issues rows :hit-rate (rate :changed) :precision (rate :predicted)}))
 
-(defn -main [{:keys [repo provider model tier no-gate user-settings ambient concurrency dir budget-usd] issues :issue plan-file :plan}]
+(defn -main [{:keys [repo provider model tier no-gate user-settings ambient concurrency dir budget-usd wait-for-reset] issues :issue plan-file :plan}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         fallback (config/fallback tier {:provider provider :model model})
@@ -455,17 +481,22 @@
                                   {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
                                    :user-settings (config/user-settings? "work-issues" user-settings)
                                    :ambient ambient
-                                   :budget budget})
+                                   :budget budget
+                                   :limit (turn/usage-limit wait-for-reset)})
                         (catch clojure.lang.ExceptionInfo e
                           (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))
-              results (mapv #(if-let [body (get pr-bodies (:issue %))] (assoc % :pr-body body) %) results)]
-          (turn/with-budget
-           (cond-> {:base base :dir dir :concurrency concurrency
-                    :issues results
-                    :cost-usd (total-cost results)
-                    :overlap (overlap results)
-                    :cleanup (cleanup-commands items)
-                    :warnings (vec (concat (when-let [w (:warning fallback)] [w]) (waiting-warnings wave)))}
-             plan-report (assoc :plan plan-report
-                          :calibration (calibration plans (map #(assoc % :changed-paths (changed-paths %)) results))))
-           budget (mapcat #(map :provider (:attempts %)) results)))))))
+              results (mapv #(if-let [body (get pr-bodies (:issue %))] (assoc % :pr-body body) %) results)
+              stopped (turn/stop-report results :issue (runs/id))]
+          (turn/finish!
+           "work-issues"
+           (turn/with-budget
+            (cond-> {:base base :dir dir :concurrency concurrency
+                     :issues results
+                     :cost-usd (total-cost results)
+                     :overlap (overlap results)
+                     :cleanup (cleanup-commands items)
+                     :warnings (vec (concat (when-let [w (:warning fallback)] [w]) (waiting-warnings wave)))}
+              stopped (assoc :stopped stopped)
+              plan-report (assoc :plan plan-report
+                           :calibration (calibration plans (map #(assoc % :changed-paths (changed-paths %)) results))))
+            budget (mapcat #(map :provider (:attempts %)) results))))))))

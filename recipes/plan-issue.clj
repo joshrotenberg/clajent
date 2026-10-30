@@ -30,7 +30,8 @@
 
      {:issue 17 :title \"...\"
       :comments {:count 2 :truncated? false}
-      :status :completed              ; provider status, not a judgment of the plan
+      :status :completed              ; provider status, not a judgment of the plan;
+                                      ; :interrupted at a provider usage limit
       :provider :claude :tier :default
       :plan {\"summary\" \"...\"
              \"files\" [\"src/a.clj\" \"test/a_test.clj\"]  ; every path the plan changes, adds or deletes
@@ -194,19 +195,40 @@
     (turn/spend! budget result)
     {:provider provider :result result :turn-hooks turn-hooks :options options :instructions instructions}))
 
+(defn read-only-turns!
+  "read-only-turn!, run again each time it stops at a provider usage limit
+  that clajent.cli.turn/pause! says has reset (opts :limit, nil or shared by a
+  batch run's turns), while the budget lasts. Returns
+  {:turn the last read-only-turn! :status :cost-usd}: :status is
+  :interrupted when the last turn stopped at a usage limit, and :cost-usd
+  sums every turn's."
+  [cwd prompt output-schema {:keys [budget limit] :as opts}]
+  (let [turns (loop [turns [(read-only-turn! cwd prompt output-schema opts)]]
+                (let [result (:result (peek turns))]
+                  (if (and (turn/usage-limited? result) (not (turn/exhausted? budget))
+                           (turn/pause! limit (:error result)))
+                    (recur (conj turns (read-only-turn! cwd prompt output-schema opts)))
+                    turns)))
+        result (:result (peek turns))
+        costs (keep (comp :cost-usd :result) turns)]
+    {:turn (peek turns)
+     :status (if (turn/usage-limited? result) :interrupted (:status result))
+     :cost-usd (when (seq costs) (reduce + costs))}))
+
 (defn plan!
   "Run the planning turn for view, an issue read with comments, in cwd and
   return the result map. fragment is the resolved tier; budget is nil or
-  (clajent.cli.turn/budget limit)."
+  (clajent.cli.turn/budget limit); limit is as in read-only-turns!."
   [cwd view {:keys [issue tier user-settings budget] :as opts}]
-  (let [{:keys [provider result turn-hooks options instructions]} (read-only-turn! cwd (prompt view) schema opts)]
+  (let [{:keys [status cost-usd] {:keys [provider result turn-hooks options instructions]} :turn}
+        (read-only-turns! cwd (prompt view) schema opts)]
     (-> (cond-> {:issue issue :title (get view "title")
                  :comments (select-keys (work-issue/comments-section (get view "comments")) [:count :truncated?])
-                 :status (:status result) :provider provider :tier tier
+                 :status status :provider provider :tier tier
                  :hooks (:hooks turn-hooks)
                  :user-settings user-settings
                  :instructions instructions
-                 :usage (:usage result) :cost-usd (:cost-usd result)}
+                 :usage (:usage result) :cost-usd cost-usd}
           (:context result) (assoc :context (:context result))
           (:setting-sources options) (assoc :settings-sources (:setting-sources options))
           (:denied turn-hooks) (assoc :denied (:denied turn-hooks))

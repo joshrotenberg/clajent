@@ -13,7 +13,8 @@
      Without --plan it runs plan-issue's read-only planning turn (see cj doc
      plan-issue; --provider, --model, --user-settings, --ambient and
      --budget-usd apply to it) and stops, having created nothing, when the
-     turn returns no plan.
+     turn returns no plan (:status :failed) or stops at a provider usage
+     limit (:status :interrupted).
   4. Creates the worktree on a new branch from --base (default the current
      HEAD), commits \"chore: start work on #NUMBER\" with no changes, pushes
      the branch to --remote (default origin) with its upstream set, and opens
@@ -103,7 +104,9 @@
               [(:plan result) :turn result]))]
       (if-not (and (map? plan) (or (nil? turn-result) (= :completed (:status turn-result))))
         (assoc (select-keys turn-result [:status :error :text :cost-usd :budget])
-               :issue issue :status :failed :plan-source source
+               :issue issue :plan-source source
+               ;; A planning turn stopped at a usage limit stays :interrupted.
+               :status (if (= :interrupted (:status turn-result)) :interrupted :failed)
                :error (or (:error turn-result) {:kind :no-plan :message "The planning turn returned no plan; nothing was created"}))
         (let [body (plan-issue/markdown issue plan)
               made (worktree/prepare! cwd {:branch branch :base base :path path :remote remote
