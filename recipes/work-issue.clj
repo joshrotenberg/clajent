@@ -79,11 +79,13 @@
      When the turn stops at a provider usage limit (error kind :usage-limit,
      from the provider's structured fields, with :resets-at when it gave a
      reset time), the result has :status :interrupted, not :completed or
-     :failed, cj exits 1, and :warnings says whether the worktree holds the
-     turn's partial, unchecked edits. To continue once the limit resets,
-     commit or discard them (a dirty worktree is refused), then run the issue
-     on the same branch with --branch BRANCH --existing; without --existing
-     the branch already exists and the recipe refuses.
+     :failed, cj exits 1, :warnings says whether the worktree holds the
+     turn's partial, unchecked edits, and :session is the turn's native
+     session, {:provider :id}, which the provider's own resume can continue
+     there. To run the recipe again once the limit resets, commit or discard
+     the edits (a dirty worktree is refused), then run the issue on the same
+     branch with --branch BRANCH --existing; without --existing the branch
+     already exists and the recipe refuses.
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"

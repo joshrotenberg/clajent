@@ -330,8 +330,9 @@
     (try
       ;; The checks are inside the task, so a durable run that stored this
       ;; issue's plan returns it without them (see clajent.cli.turn/item!).
+      ;; A read-only turn left no partial edits, so an interrupted plan starts afresh.
       (turn/item! ctx [:plan issue] {:issue issue} budget
-                  (fn []
+                  (fn [_]
                     (when-let [error (turn/stop-error (:limit opts))]
                       (throw (turn/skip (merge where (turn/not-started error)))))
                     (when (turn/exhausted? budget)

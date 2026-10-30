@@ -137,13 +137,15 @@ and fallback cycles.
 A turn that stops at a provider usage limit (error kind `:usage-limit`) has
 `:status :interrupted`, and cj exits 1: do not treat it as done or commit its
 partial edits as finished work. Its warning says whether it changed the
-checkout; commit or discard partial edits before running the recipe again,
-which refuses a dirty worktree. `address-review` then reports its findings as
-`:not-attempted`. `work-issues` and `plan-issues` start no further turn and
-report `:status :interrupted` and `:stopped` with `:finished`, `:interrupted`,
-`:not-started`, `:resets-at` and `:continue` (`cj resume ID` in a durable
-run); with `--wait-for-reset` they wait up to 6 hours for the reset and
-continue. Codex gives no reset time, so a Codex limit always stops.
+checkout, and `:session` names its native session; commit or discard partial
+edits before running the recipe again, which refuses a dirty worktree.
+`address-review` then reports its findings as `:not-attempted`. `work-issues`
+and `plan-issues` start no further turn and report `:status :interrupted` and
+`:stopped` with `:finished`, `:interrupted`, `:not-started`, `:resets-at` and
+`:continue` (`cj resume ID` in a durable run); with `--wait-for-reset` they
+wait up to 6 hours for the reset and continue. Either way an interrupted
+`work-issues` turn continues its native session. Codex gives no reset time, so
+a Codex limit always stops.
 
 ## Sandboxed shells
 

@@ -25,9 +25,10 @@
   - a shared budget (see budget) capping Claude turns;
   - status :interrupted, not :completed or :failed, when the turn stops at a
     provider usage limit (error kind :usage-limit), with a warning that says
-    whether the checkout holds partial, unchecked edits. A batch run shares a
-    limit (see usage-limit): the first such turn stops the run, or with
-    --wait-for-reset the turn runs again on its tier once the limit resets.
+    whether the checkout holds partial, unchecked edits, and its native
+    :session. A batch run shares a limit (see usage-limit): the first such
+    turn stops the run, or with --wait-for-reset the turn continues its
+    session on its tier once the limit resets.
 
   checks-instruction and check-recipe? word the prompt's sentence about the
   project's checks. check-provider! and check-clean! are the usual preflight
@@ -39,6 +40,7 @@
             [clajent.cli.hooks :as hooks]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
+            [clajent.durable :as durable]
             [clajent.git :as git]
             [clajent.task :as task]
             [clojure.string :as str]))
@@ -272,14 +274,16 @@
   on budget again. An :interrupted result is stored like any other, so what
   it spent is counted on resume: when an earlier attempt stored one, f runs
   again as the task (conj key 1), then (conj key 2) and so on, and the result
-  adds the earlier turns' :attempts and :cost-usd. f returns a result, or
-  throws (skip result) for a turn it did not start; after an earlier
-  interrupted result, that result is reported instead."
+  adds the earlier turns' :attempts and :cost-usd. (f interrupted) gets the
+  latest of those earlier results, or nil, so its turn can continue that
+  result's :session (see run-turn!'s resume). f returns a result, or throws
+  (skip result) for a turn it did not start; after an earlier interrupted
+  result, that result is reported instead."
   [ctx key input budget f]
-  (let [run (fn [k]
+  (let [run (fn [k interrupted]
               (let [ran? (volatile! false)]
                 (try
-                  (let [result (task/run! ctx {:key k :input input} (fn [_] (vreset! ran? true) (f)))]
+                  (let [result (task/run! ctx {:key k :input input} (fn [_] (vreset! ran? true) (f interrupted)))]
                     (when-not @ran? (spend! budget result))
                     {:result result :stored? (not @ran?)})
                   (catch clojure.lang.ExceptionInfo e
@@ -287,7 +291,7 @@
                       {:result result :skipped? true}
                       (throw e))))))]
     (loop [n 0 earlier []]
-      (let [{:keys [result stored? skipped?]} (run (cond-> key (pos? n) (conj n)))]
+      (let [{:keys [result stored? skipped?]} (run (cond-> key (pos? n) (conj n)) (peek earlier))]
         (cond
           (and stored? (= :interrupted (:status result))) (recur (inc n) (conj earlier result))
           (empty? earlier) result
@@ -336,7 +340,7 @@
 
 (defn- turn!
   "Run one provider turn in cwd with a resolved tier fragment. request holds
-  :prompt and optionally :output-schema."
+  :prompt and optionally :output-schema and :session."
   [cwd request fragment {:keys [no-gate user-settings ambient budget]}]
   (let [provider (:provider fragment)
         context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
@@ -345,7 +349,7 @@
                        (budget-options provider budget))
         handlers (gate-handlers cwd no-gate)
         [result turn-hooks] (hooks/run! (merge fragment
-                                               (select-keys request [:prompt :output-schema])
+                                               (select-keys request [:prompt :output-schema :session])
                                                {:cwd cwd
                                                 :timeout-ms 3600000
                                                 :context context
@@ -362,6 +366,16 @@
     (:error result) (assoc :error (select-keys (:error result) [:kind :message :resets-at]))
     (:cost-usd result) (assoc :cost-usd (:cost-usd result))))
 
+(defn- continuing
+  "The request that continues session, the native session of an interrupted
+  turn of request, on provider: clajent.durable/resume-note as the prompt, so
+  the turn knows the checkout holds its earlier partial work, and request's
+  :output-schema. request itself without a session of provider."
+  [request session provider]
+  (if (and session (= provider (:provider session)))
+    (assoc (select-keys request [:output-schema]) :prompt durable/resume-note :session session)
+    request))
+
 (defn run-turn!
   "Run request (:prompt, optional :output-schema) as one turn in cwd and return
   the turn's part of the result map, with :data when the turn returned
@@ -374,24 +388,32 @@
   when nothing is left the fallback turn is not started and the result fails
   with error kind :budget. A turn that stops at a usage limit makes the result
   :status :interrupted with a warning that says whether it changed the
-  checkout; limit is nil or (usage-limit wait?), shared by the turns of a
-  batch run, and when run-again? says the limit has reset the turn runs again
-  on its tier, in the checkout as it was left."
-  [cwd request {:keys [base fragment tier fallback no-gate user-settings ambient budget limit]}]
+  checkout, and :session, its native session; limit is nil or (usage-limit
+  wait?), shared by the turns of a batch run, and when run-again? says the
+  limit has reset the turn continues that session (see continuing) on its
+  tier, in the checkout as it was left. A turn that reported no session runs
+  request again. resume is nil or an earlier :interrupted result of request
+  in cwd: the turn continues its :session on its :tier (the fallback's when
+  that ran it), and does not fall back."
+  [cwd request {:keys [base fragment tier fallback no-gate user-settings ambient budget limit resume]}]
   (let [opts {:no-gate no-gate :user-settings user-settings :ambient ambient :budget budget}
-        attempt! (fn [tier fragment] (assoc (turn! cwd request fragment opts) :tier tier :fragment fragment))
+        attempt! (fn [tier fragment session]
+                   (assoc (turn! cwd (continuing request session (:provider fragment)) fragment opts)
+                          :tier tier :fragment fragment))
+        start (if (and (:tier fallback) (= (:tier resume) (:tier fallback))) fallback {:tier tier :fragment fragment})
         before (tree-state cwd)
-        first-try (attempt! tier fragment)
+        first-try (attempt! (:tier start) (:fragment start) (:session resume))
         retry? (and (:tier fallback)
+                    (nil? resume)
                     (= :capacity (get-in first-try [:result :error :kind]))
                     (= before (tree-state cwd)))
         stopped? (and retry? (exhausted? budget))
         attempts (cond-> [first-try]
-                   (and retry? (not stopped?)) (conj (attempt! (:tier fallback) (:fragment fallback))))
+                   (and retry? (not stopped?)) (conj (attempt! (:tier fallback) (:fragment fallback) nil)))
         attempts (loop [attempts attempts]
                    (let [{:keys [result] :as last-try} (peek attempts)]
                      (if (run-again? limit budget result)
-                       (recur (conj attempts (attempt! (:tier last-try) (:fragment last-try))))
+                       (recur (conj attempts (attempt! (:tier last-try) (:fragment last-try) (:session result))))
                        attempts)))
         {:keys [provider result turn-hooks options instructions] final-tier :tier} (peek attempts)
         result (cond-> result stopped? (assoc :status :failed :error (budget-error budget)))
@@ -414,4 +436,5 @@
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (contains? result :data) (assoc :data (:data result))
       (:error result) (assoc :error (:error result))
+      (and (= :interrupted status) (:session result)) (assoc :session (:session result))
       (= :interrupted status) (assoc :warnings [(interrupted-warning (:error result) changed?)]))))

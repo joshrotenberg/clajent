@@ -38,8 +38,10 @@
      an error holding the result, so cj resume ID continues it.
      --wait-for-reset instead waits until 30 seconds after the limit's
      :resets-at, when the provider gave one and that is at most 6 hours away,
-     and then runs the interrupted turn again on its tier, in its worktree as
-     it was left, and starts the rest. Codex gives no reset time, so a Codex
+     and then continues the interrupted turn's native session on its tier,
+     in its worktree as it was left, telling it that its previous turn was
+     interrupted (clajent.durable/resume-note), and starts the rest. A turn
+     that reported no session runs its prompt again. Codex gives no reset time, so a Codex
      limit stops the run; so does one that leaves the budget spent.
   5. Returns, with :issues in input order:
 
@@ -74,7 +76,8 @@
   again; its cost counts against the budget again. An issue whose turn was
   interrupted (the host died, or a usage limit stopped it), or that did not
   start (budget spent, usage limit, worktree claimed), runs in its worktree
-  as it was left. A turn a usage limit stopped is kept, so its cost counts
+  as it was left; one a usage limit stopped continues its native session as
+  --wait-for-reset does, without a fallback turn. A turn a usage limit stopped is kept, so its cost counts
   against the budget again too, and the issue's result adds its :attempts
   and :cost-usd. When a worktree cannot be made, resume once
   the cause is fixed, or run :cleanup to give the run up: a resume after
@@ -268,7 +271,7 @@
       ;; them. A run stopped at a usage limit starts no turn, budget or not.
       (merge where
              (turn/item! ctx [:issue issue] where budget
-                         (fn []
+                         (fn [interrupted]
                            (when-let [error (turn/stop-error (:limit opts))]
                              (throw (turn/skip (turn/not-started error))))
                            (when (turn/exhausted? budget)
@@ -276,7 +279,10 @@
                            (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
                              (fn [_]
                                ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
-                               (let [opts (cond-> opts prepared? (assoc :base (git/resolve-commit worktree "HEAD")))]
+                               ;; A turn an earlier attempt left interrupted continues its session.
+                               (let [opts (cond-> opts
+                                            prepared? (assoc :base (git/resolve-commit worktree "HEAD"))
+                                            interrupted (assoc :resume interrupted))]
                                  (work-issue/work! worktree view (assoc opts :issue issue :branch branch))))))))
       (catch Throwable e
         (let [error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
