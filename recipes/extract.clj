@@ -9,10 +9,14 @@
      may use type, properties, required, items, anyOf, enum, const and value
      keywords such as format or minLength. These are :invalid-input, naming
      where they are, before any turn: $ref and $defs (inline the definitions),
-     oneOf, allOf, not, if and the other keywords in unsupported; an object
-     schema without properties, or with additionalProperties other than false,
-     since strict mode cannot express a free-form object; and EDN that is not
-     JSON data (symbols, sets, lists). Makes the schema strict, as Codex
+     oneOf, allOf, not, if and the other keywords in unsupported; a value
+     keyword in value-keywords whose value is not what it lists there, such as
+     a null format, a negative minLength or a pattern that does not compile; an
+     object schema without properties, or with additionalProperties other than
+     false, since strict mode cannot express a free-form object; and EDN that
+     is not JSON data (symbols, sets, lists). Other keywords, such as default,
+     examples, $schema or one extract does not know, pass through unchecked
+     and unchanged. Makes the schema strict, as Codex
      requires (see strict): every object sets additionalProperties false and
      lists all of its properties in required, and a property the schema did
      not require may also be null.
@@ -205,6 +209,28 @@
 
 (def types "The JSON Schema type names." #{"object" "array" "string" "integer" "number" "boolean" "null"})
 
+(defn- regex? [x]
+  (and (string? x)
+       (try (java.util.regex.Pattern/compile x) true
+            (catch java.util.regex.PatternSyntaxException _ false))))
+
+(def value-keywords
+  "The value keywords read-schema checks, as keyword -> [what its value must
+  be, a test of the value]. strict passes them through and the local check
+  (see problems) does not evaluate them, so a bad value would reach the
+  provider. A keyword that is not here, not in unsupported and not one of the
+  structural keywords (type, properties, required, items, anyOf, enum, const,
+  additionalProperties) passes through unchecked and unchanged: default,
+  examples, $schema, $comment, and keywords extract does not know."
+  (let [text ["a string" string?]
+        size ["a non-negative integer" #(and (integer? %) (not (neg? %)))]
+        bound ["a number" number?]]
+    {"title" text "description" text "format" text
+     "pattern" ["a string that compiles as a Java regular expression" regex?]
+     "minLength" size "maxLength" size "minItems" size "maxItems" size
+     "minimum" bound "maximum" bound "exclusiveMinimum" bound "exclusiveMaximum" bound
+     "multipleOf" ["a number greater than 0" #(and (number? %) (pos? %))]}))
+
 (defn- json-data?
   "Whether x is JSON data: string keys, vectors for arrays, finite numbers."
   [x]
@@ -243,6 +269,10 @@
          [[path "an object schema needs properties; strict mode cannot express a free-form object"]])
        (when (and (contains? s "anyOf") (not (and (vector? any-of) (seq any-of))))
          [[path "\"anyOf\" must be a nonempty array"]])
+       (for [k (sort (keys value-keywords))
+             :let [[what ok?] (get value-keywords k)]
+             :when (and (contains? s k) (not (ok? (get s k))))]
+         [path (str "\"" k "\" must be " what)])
        (when (map? props)
          (mapcat (fn [[k v]] (schema-errors v (conj path "properties" k))) props))
        (when (contains? s "items")
