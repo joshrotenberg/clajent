@@ -94,6 +94,12 @@
           (is (= {:pod nil :from :env} (select-keys r [:pod :from])))
           (is (str/includes? (:problem r) "CLAJENT_POD_SQLITE")))))))
 
+(deftest the-pod-hint-and-recall-md-give-the-install-command
+  (is (str/starts-with? recall/pod-install "cargo install --git https://github.com/joshrotenberg/babashka-pod "))
+  (is (str/ends-with? recall/pod-install " pod-sqlite"))
+  (is (str/includes? recall/pod-hint recall/pod-install))
+  (is (str/includes? (slurp "docs/RECALL.md") recall/pod-install)))
+
 (deftest cj-recall-passes-the-pod-and-prints-progress-to-stderr
   (with-directory
     (fn [root]
