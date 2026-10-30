@@ -13,10 +13,13 @@
             [clajent.internal.codex-thread :as thread]
             [clajent.internal.claude-duplex :as claude]
             [clajent.internal.hermetic :as hermetic]
-            [clajent.internal.owned-stdio :as stdio]))
+            [clajent.internal.owned-stdio :as stdio]
+            [clajent.internal.process :as process]))
 
 ;; Opaque printed value; native resources never belong in shared error data.
-(deftype OwnedSession [connection plan thread cleanup-ms])
+;; turns is the local follow-up queue: an atom of {:limit :active :queued :next-id
+;; :draining? :closed?}, where :active is the latest started turn's native result.
+(deftype OwnedSession [connection plan thread cleanup-ms turns])
 
 (defn- error-summary [data transport fallback]
   (let [code (or (:rpc-code data) (get-in data [:rpc-error "code"]))]
@@ -90,7 +93,9 @@
             (throw (ex-info "Connection closed during setup"
                             {:kind :transport :reason :connection-closed})))
           {:status :opened
-           :handle (OwnedSession. conn p owned-thread cleanup-timeout-ms)
+           :handle (OwnedSession. conn p owned-thread cleanup-timeout-ms
+                                  (atom {:limit (get opening-request :follow-up-limit 0) :active nil
+                                         :queued [] :next-id 0 :draining? false :closed? false}))
            :opening-facts (data/validate! data/opening
                                           (cond-> {:provider provider :transport transport :connection facts}
                                             (= provider :codex) (assoc :initialization :completed
@@ -114,12 +119,30 @@
                     {:kind :invalid-input :path [:handle] :reason :invalid-value})))
   handle)
 
+(defn- settle-entry!
+  "Settle a follow-up that will never start natively; no input was written for it."
+  [entry reason]
+  (deliver (:started entry) {:status :settled
+                             :result {:status :not-started :error {:kind :cancelled :reason reason}}}))
+
+(defn- close-queue!
+  "Refuse further follow-ups and settle each still-queued turn as not started."
+  [^OwnedSession handle]
+  (let [turns (.-turns handle)]
+    (doseq [entry (locking turns
+                    (let [queued (:queued @turns)]
+                      (swap! turns assoc :closed? true :queued [])
+                      queued))]
+      (settle-entry! entry :session-closed))))
+
 (defn close!
   "Close admission and wait with the handle's explicit cleanup budget. Repeatable.
   :closed confirms stopped direct child; timeout/incomplete/failed stays explicit.
+  Still-queued follow-up turns settle first as :not-started with :session-closed.
   Does not interrupt a native turn or establish descendant termination."
   [handle]
   (owned-handle! handle)
+  (close-queue! handle)
   (cleanup! (.-connection ^OwnedSession handle) (.-cleanup-ms ^OwnedSession handle)))
 
 (defn- observed-identity [provider connection owned-thread]
@@ -141,21 +164,22 @@
 
 (defn snapshot
   "Current bounded native managed state, not queued-frame consumption or durable
-  liveness/capability proof. Requested ID never supplies the observed ID. No mutation."
+  liveness/capability proof. Requested ID never supplies the observed ID. :queue
+  counts follow-up turns waiting locally behind a running one. No mutation."
   [handle]
   (owned-handle! handle)
   (let [conn (.-connection ^OwnedSession handle)
-        {:keys [provider transport]} (.-plan ^OwnedSession handle)]
+        {:keys [provider transport]} (.-plan ^OwnedSession handle)
+        {:keys [limit queued]} @(.-turns ^OwnedSession handle)]
     (locking (:lock conn)
       (data/validate! data/snapshot
                       {:provider provider :transport transport :connection (connection-facts conn)
                        :identity {:requested-id (when (= provider :claude) (:requested-session-id conn))
-                                  :observed (observed-identity provider conn (.-thread ^OwnedSession handle))}}))))
+                                  :observed (observed-identity provider conn (.-thread ^OwnedSession handle))}
+                       :queue {:limit limit :queued (count queued)}}))))
 
-(defn turn-plan
-  "Read-only literal turn intent plus current local availability checks. No lease,
-  RPC, input, worker or identity adoption. This observation reserves nothing;
-  native execution must validate ownership/state again at admission/write."
+(defn- turn-intent
+  "Literal turn request mapped onto the owned context, without availability checks."
   [handle turn-request-value]
   (owned-handle! handle)
   (turn-request/validate-envelope! turn-request-value)
@@ -166,24 +190,43 @@
       (locking (:lock conn)
         (try (thread/validate-owned! (:connection-id @(:state conn)) owned-thread)
              (catch clojure.lang.ExceptionInfo e (turn-request/native-error! (ex-data e) [:session] :thread-not-owned)))))
-    (let [native (turn-request/native-plan provider (:id owned-thread) turn-request-value)]
-      (locking (:lock conn)
-        (try
-          (stdio/validate-message-consumer! @(:state conn) @(:consumer conn))
-          (case provider
-            :claude (do (claude-control/handover! (:controls conn))
-                        (claude-turn/validate-write-state! @(:state conn)))
-            :codex (experimental/validate-turn-state! @(:state conn) (experimental/turn-feature (:params native))))
-          (catch clojure.lang.ExceptionInfo e
-            (turn-request/native-error! (ex-data e)
-                                        (if (= :experimental-api-required (:reason (ex-data e))) [:provider-options] [:session])
-                                        :connection-not-ready)))
-        {:status :planned :provider provider :transport transport :request turn-request-value
-         :connection-id (:connection-id @(:state conn)) :native-options native}))))
+    {:provider provider :transport transport :request turn-request-value
+     :connection-id (:connection-id @(:state conn))
+     :native-options (turn-request/native-plan provider (:id owned-thread) turn-request-value)}))
 
-(deftype OwnedTurn [session plan operation])
+(defn- availability-error! [e]
+  (turn-request/native-error! (ex-data e)
+                              (if (= :experimental-api-required (:reason (ex-data e))) [:provider-options] [:session])
+                              :connection-not-ready))
 
-(defn start-turn!
+(defn- codex-feature-gate!
+  "Caller holds the connection lock."
+  [conn intent]
+  (experimental/validate-turn-state! @(:state conn) (experimental/turn-feature (get-in intent [:native-options :params]))))
+
+(defn turn-plan
+  "Read-only literal turn intent plus current local availability checks. No lease,
+  RPC, input, worker or identity adoption. This observation reserves nothing;
+  native execution must validate ownership/state again at admission/write."
+  [handle turn-request-value]
+  (let [intent (turn-intent handle turn-request-value)
+        conn (.-connection ^OwnedSession handle)]
+    (locking (:lock conn)
+      (try
+        (stdio/validate-message-consumer! @(:state conn) @(:consumer conn))
+        (case (:provider intent)
+          :claude (do (claude-control/handover! (:controls conn))
+                      (claude-turn/validate-write-state! @(:state conn)))
+          :codex (codex-feature-gate! conn intent))
+        (catch clojure.lang.ExceptionInfo e (availability-error! e)))
+      (into {:status :planned} intent))))
+
+;; queued is nil for a turn started directly, else its follow-up entry
+;; {:id :request :started}. A queued turn has no operation of its own: :started
+;; delivers {:status :started :operation op} or {:status :settled :result r}.
+(deftype OwnedTurn [session plan operation queued])
+
+(defn- start-native!
   "Start once through native admission after read-only preflight. Return an opaque
   native operation, not an acknowledgment/completion. No retry/implicit timeout.
   Unexpected synchronous failures have unknown native effects; caller retains session."
@@ -197,7 +240,7 @@
                         :codex (if (contains? turn-request-value :provider-options)
                                  (codex-turn/start! conn owned-thread (:prompt turn-request-value) (:provider-options turn-request-value))
                                  (codex-turn/start! conn owned-thread (:prompt turn-request-value))))]
-        (OwnedTurn. handle p operation))
+        (OwnedTurn. handle p operation nil))
       (catch clojure.lang.ExceptionInfo e
         (if (contains? #{:invalid-input :busy} (:kind (ex-data e)))
           (turn-request/native-error! (ex-data e)
@@ -211,19 +254,152 @@
                         {:kind :transport :transport (:transport p) :reason :turn-start
                          :stage :turn-start :native-effects :unknown}))))))
 
+(defn- running?
+  "Whether the latest turn started through this session has an unsettled root."
+  [state]
+  (boolean (some-> (:active state) realized? not)))
+
+(def ^:private settle-poll-ms 50)
+
+(defn- start-queued!
+  "Start a dequeued follow-up exactly as start-turn! would. A refusal settles the
+  entry as :not-started; an unexpected failure as :failed with unknown effects.
+  Returns the started turn's native result promise, or nil."
+  [^OwnedSession handle entry]
+  (try
+    (let [op (.-operation ^OwnedTurn (start-native! handle (:request entry)))]
+      (deliver (:started entry) {:status :started :operation op})
+      (:result op))
+    (catch Throwable t
+      (let [data (ex-data t)
+            refused? (contains? #{:invalid-input :busy} (:kind data))]
+        (deliver (:started entry)
+                 {:status :settled
+                  :result {:status (if refused? :not-started :failed)
+                           :error (error-summary data (:transport (.-plan handle))
+                                                 (if refused? :turn-start-rejected :turn-start))}}))
+      nil)))
+
+(defn- drain!
+  "Worker body: start each queued follow-up once the turn ahead settles, in order,
+  and exit when the queue is empty or closed."
+  [^OwnedSession handle]
+  (let [turns (.-turns handle)]
+    (loop []
+      (when-let [result (:active @turns)]
+        (while (not (or (realized? result) (:closed? @turns)))
+          (deref result settle-poll-ms nil)))
+      (when (locking turns
+              (let [state @turns]
+                (cond
+                  (or (:closed? state) (empty? (:queued state)))
+                  (do (swap! turns assoc :draining? false) false)
+                  ;; A direct start won the race to an idle session; wait on it.
+                  (running? state) true
+                  :else (let [entry (first (:queued state))]
+                          (swap! turns update :queued subvec 1)
+                          (when-let [result (start-queued! handle entry)]
+                            (swap! turns assoc :active result))
+                          true))))
+        (recur)))))
+
+(defn- enqueue!
+  "Caller holds the turns lock. Validate the request now; the native start,
+  with its availability checks, happens when the turns ahead have settled."
+  [^OwnedSession handle turn-request-value]
+  (let [intent (turn-intent handle turn-request-value)
+        conn (.-connection handle)
+        turns (.-turns handle)]
+    (when (= :codex (:provider intent))
+      (locking (:lock conn)
+        (try (codex-feature-gate! conn intent)
+             (catch clojure.lang.ExceptionInfo e (availability-error! e)))))
+    (let [{:keys [limit queued next-id draining?]} @turns]
+      (when (>= (count queued) limit)
+        (throw (ex-info "Follow-up queue is full"
+                        {:kind :busy :path [:session] :reason :queue-full :limit limit})))
+      (let [entry {:id next-id :request turn-request-value :started (promise)}]
+        (swap! turns #(-> % (update :queued conj entry) (update :next-id inc) (assoc :draining? true)))
+        (when-not draining?
+          (process/daemon! (str "clajent-follow-up-" (:connection-id intent)) #(drain! handle)))
+        (OwnedTurn. handle intent nil entry)))))
+
+(defn start-turn!
+  "Start one native turn, or queue it as a follow-up when the session was opened
+  with a positive :follow-up-limit and a turn is running or already queued.
+  Either way return an opaque turn. A full queue throws :busy/:queue-full rather
+  than blocking. A queued turn starts, through the same native admission, when the
+  turns ahead settle. Unexpected synchronous failures have unknown native effects."
+  [handle turn-request-value]
+  (owned-handle! handle)
+  (let [turns (.-turns ^OwnedSession handle)]
+    (locking turns
+      (let [state @turns]
+        (if (and (pos? (:limit state)) (not (:closed? state))
+                 (or (seq (:queued state)) (running? state)))
+          (enqueue! handle turn-request-value)
+          (let [turn (start-native! handle turn-request-value)]
+            (swap! turns assoc :active (:result (.-operation ^OwnedTurn turn)))
+            turn))))))
+
 (defn- owned-turn! [turn]
   (when-not (instance? OwnedTurn turn)
     (throw (ex-info "An owned managed turn is required"
                     {:kind :invalid-input :path [:turn] :reason :invalid-value})))
   turn)
 
+(defn cancel-turn!
+  "Remove a queued follow-up turn before it starts; it settles as :not-started
+  with :queue-cancelled. Returns {:status :cancelled}, or {:status :not-queued}
+  when the turn is not waiting in the queue (started, settled or never queued)."
+  [turn]
+  (owned-turn! turn)
+  (let [entry (.-queued ^OwnedTurn turn)
+        turns (.-turns ^OwnedSession (.-session ^OwnedTurn turn))
+        removed? (when entry
+                   (locking turns
+                     (let [queued (:queued @turns)]
+                       (when (some #(= (:id entry) (:id %)) queued)
+                         (swap! turns assoc :queued (filterv #(not= (:id entry) (:id %)) queued))
+                         true))))]
+    (if removed?
+      (do (settle-entry! entry :queue-cancelled) {:status :cancelled})
+      {:status :not-queued})))
+
+(defn- turn-operation
+  "The native operation, or nil while a follow-up waits or when it never started."
+  [^OwnedTurn turn]
+  (or (.-operation turn)
+      (let [started (:started (.-queued turn))]
+        (when (realized? started) (:operation @started)))))
+
+(defn- started-operation! [turn]
+  (or (turn-operation turn)
+      (if (realized? (:started (.-queued ^OwnedTurn turn)))
+        (throw (ex-info "The queued turn never started"
+                        {:kind :invalid-input :path [:turn] :reason :turn-not-started}))
+        (throw (ex-info "The turn is still queued"
+                        {:kind :busy :path [:turn] :reason :turn-queued})))))
+
+(defn- await-start
+  "Wait up to timeout-ms for a queued turn to leave the queue. Returns [outcome
+  remaining-ms]: outcome is ::queued or the delivered :started value."
+  [^OwnedTurn turn timeout-ms]
+  (if-let [entry (.-queued turn)]
+    (let [begin (System/nanoTime)
+          outcome (deref (:started entry) timeout-ms ::queued)]
+      [outcome (max 0 (- timeout-ms (quot (- (System/nanoTime) begin) 1000000)))])
+    [{:status :started :operation (.-operation turn)} timeout-ms]))
+
 (defn turn-signals
   "Provider-scoped native promises only. Deref waiting does not cancel a turn.
   Claude session-context is not a start ack; Codex start-ack/observed-turn are not
-  terminal completion. Raw native values stay in the explicitly native container."
+  terminal completion. Raw native values stay in the explicitly native container.
+  A queued turn has none until it starts: :busy/:turn-queued, or
+  :turn-not-started once it settled without starting."
   [turn]
   (owned-turn! turn)
-  (let [p (.-plan ^OwnedTurn turn) op (.-operation ^OwnedTurn turn)]
+  (let [p (.-plan ^OwnedTurn turn) op (started-operation! turn)]
     {:provider (:provider p) :transport (:transport p)
      :native (cond-> {:written (:written op) :result (:result op)}
                (= :claude (:provider p)) (assoc :session-context (:session op))
@@ -261,14 +437,20 @@
   "Wait only on this operation's native root result, with an explicit bounded budget.
   :pending/:expired means local waiting expired, never cancellation or completion.
   Successful answer is exact; noncompleted text is partial, never an answer. Raw
-  provider evidence/accounting remains accessible through turn-signals, not normalized."
+  provider evidence/accounting remains accessible through turn-signals, not normalized.
+  A queued turn's budget covers its time in the queue; one that never started
+  settles as :not-started (or :failed when its start failed unexpectedly)."
   [turn timeout-ms]
   (owned-turn! turn)
   (when-not (initialize/timeout? timeout-ms)
     (throw (ex-info "A positive bounded turn wait is required"
                     {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
   (let [p (.-plan ^OwnedTurn turn)
-        result (deref (:result (.-operation ^OwnedTurn turn)) timeout-ms ::pending)]
+        [outcome remaining] (await-start turn timeout-ms)
+        result (case (:status outcome)
+                 :started (deref (:result (:operation outcome)) remaining ::pending)
+                 :settled (:result outcome)
+                 ::pending)]
     (if (= ::pending result)
       (data/validate! data/turn-result {:provider (:provider p) :transport (:transport p)
                                       :status :pending :wait-status :expired})
@@ -279,12 +461,13 @@
 (defn interrupt!
   "Request once through this owned turn's native interrupt admission. The returned
   opaque control is not terminal settlement, cancellation proof or host termination.
-  No caller IDs, retry, fallback or implicit waiting; caller retains session on error."
+  No caller IDs, retry, fallback or implicit waiting; caller retains session on error.
+  A queued turn is not interruptible; cancel-turn! removes it from the queue."
   [turn]
   (owned-turn! turn)
   (let [handle (.-session ^OwnedTurn turn)
         conn (.-connection ^OwnedSession handle)
-        op (.-operation ^OwnedTurn turn)
+        op (started-operation! turn)
         {:keys [provider transport]} (.-plan ^OwnedTurn turn)]
     (try
       (OwnedControl. turn (case provider
@@ -343,7 +526,7 @@
      data/control-receipt
      (if (= ::pending result)
        (assoc base :status :pending :wait-status :expired)
-       (let [ref (case provider :claude (:session result) :codex (:thread (.-operation ^OwnedTurn turn)))]
+       (let [ref (case provider :claude (:session result) :codex (:thread (turn-operation turn)))]
          ;; Codex thread is the immutable creation observation on the original native
          ;; operation. Receipt turn ID/local index comes only from that receipt.
          (assoc base :status (:status result)
@@ -360,16 +543,18 @@
   "Poll at most one entry from this operation's native managed side queue. Explicit
   0..Integer/MAX_VALUE local budget; empty is no observation, not root settlement or
   stream closure. Frames retain provider scope and may be unrelated/untrusted. No
-  new lease/worker/RPC/replay and no consumption of root or control promises."
+  new lease/worker/RPC/replay and no consumption of root or control promises.
+  A queued turn's budget covers its time in the queue; until it starts, :empty."
   [turn timeout-ms]
   (owned-turn! turn)
   (when-not (data/poll-timeout? timeout-ms)
     (throw (ex-info "A nonnegative bounded observation poll is required"
                     {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
   (let [{:keys [provider transport connection-id]} (.-plan ^OwnedTurn turn)
-        operation (.-operation ^OwnedTurn turn)
         frame (try
-                ((case provider :claude claude-turn/next-message! :codex codex-turn/next-message!) operation timeout-ms)
+                (let [[outcome remaining] (await-start turn timeout-ms)]
+                  (when-let [operation (:operation outcome)]
+                    ((case provider :claude claude-turn/next-message! :codex codex-turn/next-message!) operation remaining)))
                 (catch InterruptedException _
                   (.interrupt (Thread/currentThread))
                   (throw (ex-info "Observation poll interrupted"
@@ -384,17 +569,45 @@
               :status (if (nil? frame) :empty :observed)}
        (some? frame) (assoc :native {:frame frame})))))
 
+(defn- queued-snapshot
+  "A follow-up without a native operation has local queue state only: :queued
+  with its :queue-position, :starting while it leaves the queue, or its settled
+  :not-started/:failed status."
+  [^OwnedTurn turn]
+  (let [{:keys [provider transport]} (.-plan turn)
+        handle ^OwnedSession (.-session turn)
+        entry (.-queued turn)
+        conn (.-connection handle)
+        settled (let [started (:started entry)] (when (realized? started) (:result @started)))
+        position (when-not settled
+                   (first (keep-indexed #(when (= (:id entry) (:id %2)) %1) (:queued @(.-turns handle)))))]
+    (locking (:lock conn)
+      (data/validate!
+       data/turn-snapshot
+       (cond-> {:provider provider :transport transport :source :local-queue :connection (connection-facts conn)
+                :phase (cond settled (:status settled) position :queued :else :starting)
+                :result-realized? (some? settled) :text-preview "" :event-count 0
+                :identity {:observed {:status :unknown} :native-turn-id {:status :unknown} :local-turn-index nil}
+                :callbacks {:kind (case provider :claude :claude-permission :codex :codex-command-approval)
+                            :observed-count 0 :pending-count 0 :encoding-count 0 :admitted-count 0
+                            :closed? (some? settled)}
+                :error (when-let [cause (:error settled)] (error-summary cause transport :turn-start))}
+         position (assoc :queue-position position))))))
+
 (defn turn-snapshot
   "Read-only bounded local native state of the original owned operation. Phase,
   partial preview and promise realization are separate observations, not terminal
   proof. Historical turn identity is never filled from requested/newer session IDs.
-  No queue/promise consumption, writes, workers, callback responses or permissions."
+  No queue/promise consumption, writes, workers, callback responses or permissions.
+  A follow-up that has not started reports :source :local-queue instead."
   [turn]
   (owned-turn! turn)
   (let [{:keys [provider transport connection-id]} (.-plan ^OwnedTurn turn)
-        op (.-operation ^OwnedTurn turn)
+        op (turn-operation turn)
         conn (.-connection ^OwnedSession (.-session ^OwnedTurn turn))]
-    (locking (:lock conn)
+    (if-not op
+      (queued-snapshot turn)
+      (locking (:lock conn)
       (let [s ((case provider :claude claude-turn/snapshot :codex codex-turn/snapshot) op)
             ref (case provider :claude {:id (:session-id s) :connection-id connection-id} :codex (:thread op))
             callbacks (get s (case provider :claude :permissions :codex :approvals))]
@@ -411,4 +624,4 @@
                      :local-turn-index (when (= provider :claude) (:turn-index s))}
           :callbacks (assoc (select-keys callbacks [:observed-count :pending-count :encoding-count :admitted-count :closed?])
                             :kind (case provider :claude :claude-permission :codex :codex-command-approval))
-          :error (when-let [cause (:error s)] (error-summary cause transport :turn-result))})))))
+          :error (when-let [cause (:error s)] (error-summary cause transport :turn-result))}))))))

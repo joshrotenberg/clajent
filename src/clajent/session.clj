@@ -20,7 +20,8 @@
 
 (defn close!
   "Close admission and await the stored cleanup budget; repeatable. :closed
-  confirms stopped direct child, not native interrupt or descendant termination."
+  confirms stopped direct child, not native interrupt or descendant termination.
+  Queued follow-up turns settle :not-started with :session-closed."
   [handle] (managed/close! handle))
 
 (defn capabilities
@@ -41,8 +42,16 @@
 (defn start-turn!
   "Start exactly one native managed text turn, returning an opaque operation.
   Claude options container is unsupported; Codex uses its typed native authority.
-  No automatic retry/queue/steer fallback, timeout termination or fabricated ID."
+  With an opening :follow-up-limit, a turn requested while one runs is queued and
+  starts when the turns ahead settle; a full queue throws :busy/:queue-full.
+  No automatic retry/steer fallback, timeout termination or fabricated ID."
   [handle turn-request] (managed/start-turn! handle turn-request))
+
+(defn cancel-turn!
+  "Remove a queued follow-up turn before it starts; it settles :not-started with
+  :queue-cancelled. {:status :cancelled}, or {:status :not-queued} for a turn not
+  waiting in the queue. A running turn needs interrupt! instead."
+  [turn] (managed/cancel-turn! turn))
 
 (defn turn-signals
   "Original provider promises under :native: written/result plus Claude

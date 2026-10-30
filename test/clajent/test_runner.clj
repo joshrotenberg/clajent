@@ -57,6 +57,7 @@
             clajent.session-control-test
             clajent.session-result-test
             clajent.session-turn-test
+            clajent.session-queue-test
             clajent.turn-request-test
             clajent.session-data-test
             clajent.session-test
@@ -132,7 +133,7 @@
   ;; Turns record their provider CLI's version (clajent.cli.receipts/envelope);
   ;; a fixed one keeps the suites from running claude or codex --version.
   (let [result (with-redefs [receipts/provider-version (fn [provider _] {:executable (name provider) :version "synthetic"})]
-                 (test/run-tests 'clajent.checks-test 'clajent.durable-test 'clajent.plan-issue-test 'clajent.ask-test 'clajent.research-test 'clajent.triage-test 'clajent.recall-recipe-test 'clajent.extract-test 'clajent.summarize-test 'clajent.plan-issues-test 'clajent.work-issues-plan-test 'clajent.session-work-test 'clajent.common-control-live-harness-test 'clajent.public-session-test 'clajent.session-capabilities-test 'clajent.turn-snapshot-test 'clajent.session-observation-test 'clajent.common-live-harness-test 'clajent.session-control-test 'clajent.session-result-test 'clajent.session-turn-test 'clajent.turn-request-test 'clajent.session-data-test 'clajent.session-test 'clajent.codex-initialize-test 'clajent.session-request-test 'clajent.codex-structured-live-harness-test 'clajent.codex-queue-selection-test 'clajent.codex-queue-mutation-test 'clajent.codex-queue-control-test 'clajent.codex-queue-observe-test 'clajent.codex-queue-live-harness-test 'clajent.codex-interrupt-live-harness-test 'clajent.codex-steer-live-harness-test 'clajent.control-live-harness-test 'clajent.continuation-live-harness-test 'clajent.managed-live-harness-test 'clajent.live-harness-test 'clajent.request-test 'clajent.evidence-test
+                 (test/run-tests 'clajent.checks-test 'clajent.durable-test 'clajent.plan-issue-test 'clajent.ask-test 'clajent.research-test 'clajent.triage-test 'clajent.recall-recipe-test 'clajent.extract-test 'clajent.summarize-test 'clajent.plan-issues-test 'clajent.work-issues-plan-test 'clajent.session-work-test 'clajent.common-control-live-harness-test 'clajent.public-session-test 'clajent.session-capabilities-test 'clajent.turn-snapshot-test 'clajent.session-observation-test 'clajent.common-live-harness-test 'clajent.session-control-test 'clajent.session-result-test 'clajent.session-turn-test 'clajent.session-queue-test 'clajent.turn-request-test 'clajent.session-data-test 'clajent.session-test 'clajent.codex-initialize-test 'clajent.session-request-test 'clajent.codex-structured-live-harness-test 'clajent.codex-queue-selection-test 'clajent.codex-queue-mutation-test 'clajent.codex-queue-control-test 'clajent.codex-queue-observe-test 'clajent.codex-queue-live-harness-test 'clajent.codex-interrupt-live-harness-test 'clajent.codex-steer-live-harness-test 'clajent.control-live-harness-test 'clajent.continuation-live-harness-test 'clajent.managed-live-harness-test 'clajent.live-harness-test 'clajent.request-test 'clajent.evidence-test
                                  'clajent.jsonl-test 'clajent.artifact-test 'clajent.codex-rpc-test
                                  'clajent.codex-connection-test
                                  'clajent.codex-thread-test
