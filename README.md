@@ -94,10 +94,12 @@ directory above it counts as having it):
   run when a pull request opens or updates, or on a push that is not only of
   tags. Each line of a step that is a check command on an allowlist (cargo
   fmt `--check`, clippy, build and test, npm-style `test` and `lint` scripts,
-  pytest, ruff, go vet and test, make `check` or `test`, bb, clojure and lein
-  tests, and the like, never with a flag that writes files or installs
-  packages, such as `--fix`, `--write` or `--install-types`, and never a
-  `package.json` script that passes one) becomes a step of its own, with the
+  pytest, ruff, go vet and test, make `check` or `test`, clojure and lein
+  tests, a `bb` task named `test`, `lint` or `check` or ending in `-test`,
+  `-lint` or `-check` that `bb.edn` defines, and the like, never with a flag
+  that writes files or installs packages, such as `--fix`, `--write` or
+  `--install-types`, and never a `package.json` script or `bb` task that
+  passes one) becomes a step of its own, with the
   workflow, job and step `env:` and the working directory, including
   `defaults.run` and `cd` lines. Steps in a job with an `environment:`, steps
   or jobs with an `if:` or `continue-on-error`, steps that use `${{ }}` in
@@ -107,13 +109,14 @@ directory above it counts as having it):
   deploys, are left out and listed under `:skipped-steps` with a reason.
   Without such lines the commands come from the toolchain: Cargo (`fmt
   --check`, `clippy -D warnings`, `build`, `test`, with `--workspace` for a
-  workspace), `bb.edn`'s `test` task and `deps.edn`'s `:test` alias when it
-  has `:main-opts` or `:exec-fn`, `package.json`'s `lint` and `test` scripts
-  that write no files,
+  workspace), `bb.edn`'s `test` task when it writes no files and
+  `deps.edn`'s `:test` alias when it has `:main-opts` or `:exec-fn`,
+  `package.json`'s `lint` and `test` scripts that write no files,
   `ruff` and `pytest` when `pyproject.toml` configures them (through `uv run`
   or `poetry run` when there is a lockfile), `go vet` and `go test`, and, when
   none of those is found, a Makefile `check` or `test` target. Em dash and
-  commit message steps follow.
+  commit message steps follow. When the commit has a check recipe already,
+  the plan says `:gates-unused :check-exists`.
 - `.cj/cj.edn`, with the README, CHANGELOG and test-list files it finds as
   `plan-issues` `:merge-friendly` files, and `:stop {:recipe check :when
   :dirty}` commented out: with it, a failing check blocks every agent stop

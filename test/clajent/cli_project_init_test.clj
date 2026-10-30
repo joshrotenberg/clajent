@@ -110,6 +110,13 @@
     (doseq [argv [["clojure" "-M:test:release"] ["clojure" "-M:test" "-m" "my.deploy"] ["clj" "-M:test" "-e" "(deploy)"]
                   ["clojure" "-M:test" "scripts/release.clj"] ["clojure" "-X:test" "my.release/publish"]]]
       (is (not (project/check-command? argv)) (pr-str argv))))
+  (testing "bb runs a task named test, lint or check or ending in -test, -lint or -check"
+    (doseq [argv [["bb" "lint"] ["bb" "run" "check"] ["bb" "release-test"] ["bb" "run" "kondo-lint"]
+                  ["bb" "fmt-check" "src"]]]
+      (is (project/check-command? argv) (pr-str argv)))
+    (doseq [argv [["bb" "ci"] ["bb" "deploy"] ["bb" "test:live"] ["bb" "testing"] ["bb" "--release-test"]
+                  ["bb" "run"] ["bb" "run" "deploy"] ["bb" "-m" "my.test"] ["bb" "tasks"] ["bb"]]]
+      (is (not (project/check-command? argv)) (pr-str argv))))
   (testing "make flags that name another makefile or directory, or touch targets"
     (doseq [argv [["make" "--file=release.mk"] ["make" "-frelease.mk"] ["make" "-Cdeploy"]
                   ["make" "--directory=infra" "build"] ["make" "-t" "test"]]]
@@ -229,6 +236,38 @@
            (mapv (juxt :run :reason) (:skipped result)))
         "a step or job CI lets fail, lines in and after a block or heredoc, and scripts that run --fix or --write")))
 
+(deftest bb-tasks-bb-edn-defines-are-gates
+  (let [result (project/workflow-gates
+                (tree {".github/workflows/ci.yml"
+                       (str "on: [push, pull_request]\n"
+                            "jobs:\n"
+                            "  check:\n"
+                            "    steps:\n"
+                            "      - name: release tooling tests\n        run: bb release-test\n"
+                            "      - run: |\n          bb run lint\n          bb check\n          bb kondo-lint\n"
+                            "      - working-directory: web\n        run: bb test\n")
+                       "bb.edn" (str "{:paths [\"release\"]\n"
+                                     " :tasks\n"
+                                     " {:requires ([babashka.fs :as fs])\n"
+                                     "  arch {:exec-fn release/arch}\n"
+                                     "  release-test {:doc \"Run the release tooling tests, never with --fix\"\n"
+                                     "                :extra-paths [\"release/test\"]\n"
+                                     "                :requires ([clojure.test :as t] [release-test])\n"
+                                     "                :task (let [{:keys [fail error]} (t/run-tests 'release-test)]\n"
+                                     "                        (when (pos? (+ fail error))\n"
+                                     "                          (throw (ex-info \"release tests failed\" {:babashka/exit 1}))))}\n"
+                                     "  lint (shell \"clj-kondo --lint src test\")\n"
+                                     "  kondo-config (shell \"clj-kondo\" \"--lint\" \"src\" \"--copy-configs\")\n"
+                                     "  kondo-lint {:depends [kondo-config] :task (shell \"clj-kondo --lint src\")}}}\n")}))]
+    (is (= [{:name :release-tooling-tests :argv ["bb" "release-test"] :failures :clojure-test
+             :source ".github/workflows/ci.yml"}
+            {:name :bb-lint :argv ["bb" "run" "lint"] :failures :clojure-test :source ".github/workflows/ci.yml"}]
+           (:gates result))
+        "a task whose body is code is a gate when none of its strings passes a writing flag")
+    (is (= [["bb check" :not-a-gate] ["bb kondo-lint" :writes-files] ["bb test" :not-a-gate]]
+           (mapv (juxt :run :reason) (:skipped result)))
+        "a task bb.edn does not define, here or in the step's directory, and one whose dependency writes files")))
+
 (deftest gates-from-each-toolchain
   (let [gates #(:gates (project/toolchain-gates (tree %)))]
     (testing "Cargo: fmt, clippy with -D warnings, build and test, with --workspace for a workspace"
@@ -243,6 +282,9 @@
       (is (= [["bb" "test"] ["clojure" "-X:test"]]
              (argvs (gates {"bb.edn" "{:tasks {test {:task (println #(inc %))}}}"
                             "deps.edn" "{:aliases {:test {:exec-fn x/y}}}"}))))
+      (is (= [] (argvs (gates {"bb.edn" "{:tasks {test (shell \"x --write\")}}"}))
+             (argvs (gates {"bb.edn" "{:tasks {test {:depends [fix] :task (shell \"x\")} fix (shell \"x --fix\")}}"})))
+          "not a test task that writes files, or depends on a task that does")
       (is (= [["clojure" "-M:test"]] (argvs (gates {"deps.edn" "{:aliases {:test {:main-opts [\"-m\" \"r\"]}}}"}))))
       (is (= [] (argvs (gates {"deps.edn" "{:aliases {:test {:extra-paths [\"test\"] :extra-deps {}}}}"})))
           "an alias with no main would start a REPL"))
@@ -290,7 +332,13 @@
         (let [plan (project/plan (repo! dir "versions" {"Cargo.toml" "[package]\n"
                                                         ".github/workflows/ci.yml" "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          cargo --version\n          python --version\n"}))]
           (is (= [:cargo-fmt :cargo-clippy :cargo-build :cargo-test] (mapv :name (:gates plan))))
-          (is (= [:not-a-gate :not-a-gate] (mapv :reason (:skipped-steps plan))))))
+          (is (= [:not-a-gate :not-a-gate] (mapv :reason (:skipped-steps plan))))
+          (is (not (contains? plan :gates-unused)))))
+      (testing "with a check recipe in the base commit, the plan says its gates are unused"
+        (let [plan (project/plan (repo! dir "checked" {"Cargo.toml" "[package]\n" ".cj/recipes/check.clj" "(ns x)\n"}))]
+          (is (= [:cargo-fmt :cargo-clippy :cargo-build :cargo-test] (mapv :name (:gates plan))))
+          (is (= [".cj/recipes/check.clj" :exists] ((juxt :path :action) (file-entry plan ".cj/recipes/check.clj"))))
+          (is (= :check-exists (:gates-unused plan)))))
       (testing "with nothing detected the check has only the em dash and commit steps, and a note says so"
         (let [plan (project/plan (repo! dir "none" {"notes.txt" "x"}))]
           (is (= [] (:gates plan)))

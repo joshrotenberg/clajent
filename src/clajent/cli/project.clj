@@ -13,12 +13,14 @@
     workflow, job and step env and the working directory. Steps in a job with
     an environment:, steps or jobs with an if: or continue-on-error, steps
     that use a ${{ }} expression or a shell other than bash or sh, lines in
-    and after a compound command or heredoc, package.json scripts that write
-    files, and every other line are left out and listed under :skipped-steps.
+    and after a compound command or heredoc, package.json scripts and bb
+    tasks that write files, bb tasks bb.edn does not define, and every other
+    line are left out and listed under :skipped-steps.
     Without allowlisted lines the commands come from the toolchain: Cargo
     (fmt, clippy -D warnings, build, test, with --workspace for a workspace),
-    bb.edn's test task and deps.edn's :test alias when it has :main-opts or
-    :exec-fn, package.json's lint and test scripts that write no files,
+    bb.edn's test task when it writes no files and deps.edn's :test alias
+    when it has :main-opts or :exec-fn, package.json's lint and test scripts
+    that write no files,
     pytest and ruff when pyproject.toml configures them (through
     uv run or poetry run when there is a lockfile), go vet and go test, and
     when none of those is found a Makefile check or test target. Em dash and
@@ -173,6 +175,16 @@
   main namespace, an expression, an init file, a REPL or a script."
   #"-m|--main|-e|--eval|-i|--init|-r|--repl|-|.*\.cljc?")
 
+(def ^:private bb-task-name
+  "bb task names a check recipe may run: test, lint or check, or a name
+  ending in -test, -lint or -check."
+  #"(?:\w[\w.:-]*-)?(?:test|lint|check)")
+
+(defn- bb-task
+  "The task a bb argv runs, bb TASK or bb run TASK, or nil."
+  [[cmd sub arg]]
+  (when (= "bb" cmd) (if (= "run" sub) arg sub)))
+
 (defn check-command?
   "Whether argv is a command a check recipe may copy from a workflow: cargo
   fmt with --check, clippy, build, test, check, doc or nextest run; npm, pnpm,
@@ -181,10 +193,12 @@
   and ruff check or ruff format --check, each also under uv run or poetry
   run; go vet, test or build, and golangci-lint run; make with no target or
   check, test, lint, build, ci or verify, and only flags that name no file or
-  directory; bb test, lint, check or ci, clojure or clj with a -M or -X alias
-  chain whose last alias is test, lint or check and no -m, -e, script or
-  function after it, lein test and clj-kondo --lint. Never one with a flag
-  that writes files or installs packages (writing-flag)."
+  directory; bb TASK or bb run TASK for a task named test, lint or check or
+  ending in -test, -lint or -check (workflow-gates also needs bb.edn to
+  define it), clojure or clj with a -M or -X alias chain whose last alias is
+  test, lint or check and no -m, -e, script or function after it, lein test
+  and clj-kondo --lint. Never one with a flag that writes files or installs
+  packages (writing-flag)."
   [argv]
   (let [argv (vec (if (and (#{"uv" "poetry"} (first argv)) (= "run" (second argv))) (drop 2 argv) argv))
         [cmd sub arg] argv]
@@ -207,7 +221,7 @@
             "go" (#{"vet" "test" "build"} sub)
             "golangci-lint" (= "run" sub)
             "make" (every? #(or (re-matches make-flag %) (re-matches assignment %) (make-targets %)) (rest argv))
-            "bb" (#{"test" "lint" "check" "ci"} sub)
+            "bb" (some->> (bb-task argv) (re-matches bb-task-name))
             ("clojure" "clj") (let [[_ mode aliases] (re-matches #"-([MX])((?::[A-Za-z0-9_.-]+)+)" (str sub))
                                     more (drop 2 argv)]
                                 (and aliases
@@ -344,6 +358,15 @@
   (when text
     (try (json/read-str text) (catch Exception _ nil))))
 
+(defn- read-clojure [text]
+  (when text
+    (try (binding [*read-eval* false] (read-string text)) (catch Exception _ nil))))
+
+(defn- writing-text?
+  "Whether command text passes a flag that writes files (writing-flag)."
+  [text]
+  (boolean (some #(re-matches writing-flag %) (str/split text #"[\s;&|()'\"]+"))))
+
 (defn- script-texts
   "The text of package.json script s in scripts, with its pre and post
   scripts and the scripts those run through npm, pnpm, yarn or bun, each once."
@@ -363,8 +386,34 @@
   "Whether package.json script s in scripts, or a script it runs, passes a
   flag that writes files, such as eslint --fix or prettier --write."
   [scripts s]
-  (boolean (some (fn [text] (some #(re-matches writing-flag %) (str/split text #"[\s;&|()'\"]+")))
-                 (script-texts scripts s))))
+  (boolean (some writing-text? (script-texts scripts s))))
+
+(defn- task-writes?
+  "Whether bb.edn task t of tasks, or a task it :depends on, has a string
+  that passes a flag that writes files, such as (shell \"clj-kondo --lint .
+  --copy-configs\"). Its :doc is not read."
+  [tasks t]
+  (loop [todo [t] seen #{}]
+    (if-let [[n & more] (seq todo)]
+      (let [task (get tasks n)
+            task (if (map? task) (dissoc task :doc) task)
+            depends (when (map? task) (:depends task))]
+        (cond
+          (seen n) (recur more seen)
+          (some #(and (string? %) (writing-text? %)) (tree-seq coll? seq task)) true
+          :else (recur (concat more (when (coll? depends) (filter symbol? depends))) (conj seen n))))
+      false)))
+
+(defn- task-skip
+  "Why bb task t, from bb.edn's text, is no gate, or nil: :not-a-gate when
+  bb.edn does not define it, so bb would run a file or expression of that
+  name, and :writes-files when it writes files (task-writes?)."
+  [bb-edn t]
+  (let [tasks (:tasks (read-clojure bb-edn))
+        t (symbol t)]
+    (cond
+      (not (and (map? tasks) (some? (get tasks t)))) :not-a-gate
+      (task-writes? tasks t) :writes-files)))
 
 (defn- script-run
   "The package.json script an npm, pnpm, yarn or bun argv runs, or nil (bun
@@ -375,14 +424,20 @@
           (and (= "bun" cmd) (= "test" sub)) nil
           :else sub)))
 
-(defn- unless-script-writes
-  "A line result r, or a :writes-files skip when its gate runs a package.json
-  script, from the package.json in the gate's directory, that writes files."
+(defn- unless-script-skips
+  "A line result r, or a skip when its gate runs a package.json script or bb
+  task from the package.json or bb.edn in the gate's directory: :writes-files
+  for a script that writes files, and task-skip's reason for a bb task."
   [tree {:keys [gate] :as r}]
-  (let [s (some-> gate :argv script-run)
-        scripts (when s (get (read-json ((:read tree) (str (some-> (:dir gate) (str "/")) "package.json"))) "scripts"))]
-    (if (and (map? scripts) (writes-files? scripts s))
-      {:run (:run r) :reason :writes-files}
+  (let [read #((:read tree) (str (some-> (:dir gate) (str "/")) %))
+        s (some-> gate :argv script-run)
+        t (some-> gate :argv bb-task)
+        scripts (when s (get (read-json (read "package.json")) "scripts"))
+        reason (cond
+                 (and (map? scripts) (writes-files? scripts s)) :writes-files
+                 t (task-skip (read "bb.edn") t))]
+    (if reason
+      {:run (:run r) :reason reason}
       r)))
 
 (defn workflow-gates
@@ -406,7 +461,7 @@
                          :let [steps (get job "steps")]
                          step (when (sequential? steps) steps)
                          :when (and (map? step) (string? (get step "run")) (not (str/blank? (get step "run"))))
-                         r (map #(unless-script-writes tree %) (step-results workflow job step))]
+                         r (map #(unless-script-skips tree %) (step-results workflow job step))]
                      (merge {:file file :job job-name} (when (get step "name") {:step (get step "name")}) r))]
     {:gates (->> (keep #(some-> (:gate %) (assoc :source (:file %))) considered)
                  (reduce (fn [[acc seen] g]
@@ -419,10 +474,6 @@
      :skipped (vec (for [r considered :when (:reason r)] (select-keys r [:file :job :step :run :reason])))}))
 
 ;; Toolchains
-
-(defn- read-clojure [text]
-  (when text
-    (try (binding [*read-eval* false] (read-string text)) (catch Exception _ nil))))
 
 (defn- make-target [tree]
   (some (fn [name]
@@ -446,7 +497,7 @@
                        "Cargo.toml" :cargo)
                  (gate :cargo-build (into ["cargo" "build"] workspace) "Cargo.toml" :cargo)
                  (gate :cargo-test (into ["cargo" "test"] workspace) "Cargo.toml" :cargo)])
-        bb (when (some-> (read-clojure (text "bb.edn")) :tasks (get 'test))
+        bb (when-not (task-skip (text "bb.edn") "test")
              [(gate :bb-test ["bb" "test"] "bb.edn" :clojure-test)])
         deps (let [alias (some-> (read-clojure (text "deps.edn")) :aliases :test)
                    flag (when (map? alias) (cond (:main-opts alias) "-M:test" (:exec-fn alias) "-X:test"))]
@@ -667,7 +718,9 @@
   toolchain (:source its file). :detected also has :ignored-workflows, and
   the plan :skipped-steps and :notes, when there are any. A file the base
   commit has is :exists and is not written, and so is one the base commit
-  has a symlink, submodule or file at or above, with a note."
+  has a symlink, submodule or file at or above, with a note. When the check
+  recipe is :exists and there are :gates, the plan has :gates-unused
+  :check-exists, since no recipe is written with them."
   [dir]
   (let [root (checks/repo-root dir)
         remote (default-branch root)
@@ -721,6 +774,7 @@
              :gates (mapv gate-summary gates)
              :files planned
              :branch branch}
+      (and (seq gates) (in-way check-path)) (assoc :gates-unused :check-exists)
       (seq (:skipped wf)) (assoc :skipped-steps (:skipped wf))
       (seq notes) (assoc :notes (vec notes)))))
 
