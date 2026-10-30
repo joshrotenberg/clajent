@@ -870,6 +870,166 @@
                                   {:binary fixture-binary :retain-events 3})
                      [:event-retention :retained])))))
 
+(defn- thrown-data [f]
+  (try (f) nil (catch clojure.lang.ExceptionInfo e (ex-data e))))
+
+(deftest event-log-reads-a-finished-turn-without-a-callback
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {}]
+      (let [seen (atom [])
+            handle (core/start! (request provider cwd)
+                                {:binary fixture-binary :on-event #(swap! seen conj %)})
+            result @handle
+            log (core/events handle)]
+        (is (= :completed (:status result)))
+        (is (= {:next-cursor 4 :closed? true :dropped 0 :truncated 0 :limit 256 :string-limit 4096}
+               (dissoc log :events)))
+        (is (= [1 2 3 4] (mapv :cursor (:events log))))
+        (is (= @seen (mapv #(dissoc % :cursor) (:events log))))
+        (is (= log (edn/read-string (pr-str log))))
+        (is (= [3 4] (mapv :cursor (:events (core/events handle 2)))))
+        (is (= [] (:events (core/events handle 4))))
+        (is (= :invalid-input (:kind (thrown-data #(core/events handle 5)))))
+        (is (= :invalid-input (:kind (thrown-data #(core/events handle -1)))))
+        (is (= :invalid-input (:kind (thrown-data #(core/events (promise))))))))))
+
+(deftest event-log-follows-a-running-turn
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {"mode" "gated"}]
+      (let [handle (core/start! (request provider cwd) {:binary fixture-binary})]
+        (try
+          (wait-ready! cwd)
+          (let [early (loop [n 0]
+                        (let [page (core/events handle)]
+                          (if (or (= 3 (:next-cursor page)) (> n 300))
+                            page
+                            (do (Thread/sleep 10) (recur (inc n))))))]
+            (is (false? (:closed? early)))
+            (is (= [1 2 3] (mapv :cursor (:events early))))
+            (spit (io/file cwd "release") "")
+            (is (= :completed (:status (deref handle 5000 ::stuck))))
+            (let [later (core/events handle (:next-cursor early))]
+              (is (true? (:closed? later)))
+              (is (= [[4 :run-state]] (mapv (juxt :cursor :type) (:events later))))))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest event-log-bounds-events-and-strings-and-counts-the-loss
+  (let [long-payload (apply str (repeat 5000 "z"))]
+    (with-fixture [cwd {"extra_events" [{"type" "future.native.event" "payload" long-payload}]}]
+      (let [handle (core/start! (request :claude cwd) {:binary fixture-binary})
+            result @handle
+            log (core/events handle)
+            logged (get-in log [:events 3 :native "payload"])]
+        (is (= :completed (:status result)))
+        (is (= 1 (:truncated log)))
+        (is (= (subs long-payload 0 4096) logged))))
+    (with-fixture [cwd {"mode" "flood"}]
+      (let [handle (core/start! (assoc (request :codex cwd) :timeout-ms 5000) {:binary fixture-binary})
+            result @handle
+            log (core/events handle)]
+        (is (= :completed (:status result)) (pr-str (:error result)))
+        (is (= 504 (get-in result [:native :event-count]) (:next-cursor log)))
+        (is (= 256 (count (:events log))))
+        (is (= 248 (:dropped log)))
+        (is (= (range 249 505) (map :cursor (:events log))))
+        (is (= (:events log) (:events (core/events handle 10))))))))
+
+(deftest conversation-turns-resume-the-last-observed-session
+  (with-fixture [cwd {"session" "first-session"}]
+    (let [c (core/conversation (dissoc (request :claude cwd) :prompt) {:binary fixture-binary})
+          seen #(json/read-str (slurp (io/file cwd "seen.json")))
+          resumed #(let [argv (get (seen) "argv") i (.indexOf ^java.util.List argv "--resume")]
+                     (when (<= 0 i) (nth argv (inc i))))
+          one @(core/turn! c "one")]
+      (is (= {:provider :claude :id "first-session"} (:session one)))
+      (is (nil? (resumed)))
+      ;; A resumed Claude turn can report a new session; the next turn follows it.
+      (spit (io/file cwd "fixture.json") (json/write-str {"session" "second-session"}))
+      (let [two @(core/turn! c "two")]
+        (is (= "two" (get (seen) "stdin")))
+        (is (= "first-session" (resumed)))
+        (is (= {:provider :claude :id "second-session"} (:session two))))
+      (is (= :completed (:status @(core/turn! c "three"))))
+      (is (= "second-session" (resumed)))))
+  (with-fixture [cwd {}]
+    (let [c (core/conversation (dissoc (request :codex cwd) :prompt) {:binary fixture-binary})
+          argv #(get (json/read-str (slurp (io/file cwd "seen.json"))) "argv")]
+      (is (= :completed (:status @(core/turn! c "one"))))
+      (is (not-any? #{"resume" codex-session-id} (argv)))
+      (let [two @(core/turn! c "two")]
+        (is (= :completed (:status two)) (pr-str (:error two)))
+        (is (= ["exec" "resume"] (take 2 (argv))))
+        (is (= [codex-session-id "-"] (take-last 2 (argv)))))))
+  (with-fixture [cwd {}]
+    (let [c (core/conversation (-> (request :codex cwd) (dissoc :prompt)
+                                   (assoc :session {:provider :codex :id codex-session-id}))
+                               {:binary fixture-binary})
+          one @(core/turn! c "one")
+          argv (get (json/read-str (slurp (io/file cwd "seen.json"))) "argv")]
+      (is (= :completed (:status one)) (pr-str (:error one)))
+      (is (= ["exec" "resume"] (take 2 argv)))
+      (is (= [codex-session-id "-"] (take-last 2 argv))))))
+
+(deftest conversation-turns-run-one-at-a-time-and-need-a-session
+  (with-fixture [cwd {"mode" "gated"}]
+    (let [c (core/conversation (dissoc (request :claude cwd) :prompt) {:binary fixture-binary})]
+      ;; A turn that fails validation leaves the conversation as it was.
+      (is (= :invalid-input (:kind (thrown-data #(core/turn! c " ")))))
+      (let [one (core/turn! c "one")]
+        (try
+          (wait-ready! cwd)
+          (is (= {:kind :turn-running :run-id (:run-id (core/snapshot one))}
+                 (thrown-data #(core/turn! c "two"))))
+          (spit (io/file cwd "release") "")
+          (is (= :completed (:status (deref one 5000 ::stuck))))
+          (is (= :completed (:status (deref (core/turn! c "two") 5000 ::stuck))))
+          (finally (core/cancel! one) (deref one 5000 nil))))))
+  (with-fixture [cwd {}]
+    (let [c (core/conversation (dissoc (request :claude cwd) :prompt)
+                               {:binary "/definitely/no/such/clajent-binary"})
+          failed @(core/turn! c "one")]
+      (is (= :executable (get-in failed [:error :kind])))
+      (is (= {:kind :missing-session :run-id (:run-id failed) :status :failed}
+             (thrown-data #(core/turn! c "two")))))
+    (is (= {:kind :invalid-input :path [:prompt]}
+           (thrown-data #(core/conversation (request :claude cwd)))))
+    (is (= :invalid-input (:kind (thrown-data #(core/conversation (dissoc (request :claude cwd) :cwd))))))
+    (is (= :invalid-input (:kind (thrown-data #(core/conversation (dissoc (request :claude cwd) :prompt)
+                                                                  {:on-event :not-a-function})))))
+    (is (= :invalid-input (:kind (thrown-data #(core/turn! (atom {}) "one")))))))
+
+(deftest conversation-stops-at-a-continuation-that-reports-another-session
+  (let [other "72b5dc77-10a0-493c-b1e4-7786c25a8ff8"]
+    (with-fixture [cwd {}]
+      (let [c (core/conversation (dissoc (request :codex cwd) :prompt) {:binary fixture-binary})
+            seen (io/file cwd "seen.json")]
+        (is (= :completed (:status @(core/turn! c "one"))))
+        (spit (io/file cwd "fixture.json") (json/write-str {"session" other}))
+        (let [two @(core/turn! c "two")]
+          (is (= :failed (:status two)))
+          (is (= {:provider :codex :id other} (:session two)))
+          (.delete seen)
+          (is (= {:kind :session-mismatch :run-id (:run-id two) :status :failed
+                  :session-error (get-in two [:native :session-error])}
+                 (thrown-data #(core/turn! c "three"))))
+          (is (= :session-mismatch (get-in two [:native :session-error :reason])))
+          (is (not (.exists seen))))))))
+
+(deftest conversation-refuses-options-that-cannot-resume
+  (with-fixture [cwd {}]
+    (doseq [[provider options keys]
+            [[:codex {:fork-from "72b5dc77-10a0-493c-b1e4-7786c25a8ff8"} [:fork-from :session]]
+             [:codex {:thread-source "user"} nil]
+             [:claude {:continue-session true} [:session :continue-session]]
+             [:claude {:session-id "6f1a3b2c-0d4e-4f5a-9b8c-7d6e5f4a3b2c"}
+              [:session-id :session :fork-session]]]]
+      (let [base (-> (request provider cwd) (dissoc :prompt) (assoc :provider-options options))
+            data (thrown-data #(core/conversation base {:binary fixture-binary}))]
+        ;; The first turn alone is valid; only a resumed turn is not.
+        (is (= :completed (:status (core/run! (assoc base :prompt "one") {:binary fixture-binary}))))
+        (is (= :unsupported-configuration (:kind data)) (pr-str [provider options]))
+        (when keys (is (= keys (:keys data))))))))
+
 (deftest native-failure-retains-raw-error
   (with-fixture [cwd {"mode" "standalone-error"}]
     (let [result (codex/exec! {:cwd cwd :prompt "hi"} {:binary fixture-binary})]

@@ -107,7 +107,9 @@
 
 (def ^:private max-error-events "Most Codex error events kept in :native :error-events." 16)
 
-(defn- bound-strings [native]
+(defn bound-strings
+  "[x' cut?]: x with every string longer than retained-string-limit cut to it."
+  [native]
   (let [cut? (volatile! false)
         bounded (walk/postwalk (fn [x]
                                  (if (and (string? x) (> (count x) retained-string-limit))

@@ -70,12 +70,27 @@
   ;; :tool and :unknown. Keep callbacks quick.
   (def seen (atom []))
   (agent/run! request {:binary double-cli :on-event #(swap! seen conj (:type %))})
-  @seen)
+  @seen
+
+  ;; Without a callback, the handle keeps a log of the last 256 events. Read it
+  ;; while the turn runs or after; pass :next-cursor back to read only newer ones.
+  (mapv :type (:events (agent/events turn))))
+
+;; ## A conversation
+;;
+;; A turn resumes a session only when its request has `:session`. A conversation
+;; does that for you: each turn resumes the session the previous turn reported.
+
+(comment
+  (def chat (agent/conversation (dissoc request :prompt) {:binary double-cli}))
+  (:session @(agent/turn! chat "Pick a number."))
+  (:session @(agent/turn! chat "Double it.")))  ; ran with --resume and the first session
 
 ;; ## Structured output
 ;;
-;; Give the request an `:output-schema` (JSON Schema with string keys) and the
-;; result carries the decoded object under `:data`. JSON keys stay strings.
+;; Give the request an `:output-schema` (JSON Schema; keyword keys and values such
+;; as `{:type :object}` are written as strings) and the result carries the decoded
+;; object under `:data`. JSON keys in `:data` stay strings.
 ;; Codex uses strict structured outputs, which require `"additionalProperties"
 ;; false` on every object and every property listed in `"required"`.
 
