@@ -115,6 +115,29 @@
               (is (= "" (:out r)))
               (is (str/includes? (:err r) "already completed; it stored no result, since its result was nil or not plain EDN")))))))))
 
+(deftest printed-results-are-not-printed-on-resume-either
+  (with-runs
+    (fn [dir root]
+      (recipe! (str dir "/.cj") "printed"
+               (str "(ns t.runs-printed \"Prints CSV.\" {:cj/durable true})\n"
+                    "(defn -main [& _] (print \"a,b\\n\") (with-meta {:status :interrupted :rows [1 2]} {:cj/printed true}))\n"))
+      (let [r (cj! dir "run" "printed")
+            id (id-of (:err r))]
+        (testing "a durable run keeps the :cj/printed mark through the run, so cj prints only the recipe's output"
+          (is (= "a,b\n" (:out r)))
+          (is (= 1 (:status r)))
+          (is (str/ends-with? (:err r) "cj: recipe reported :status :interrupted\n")))
+        (testing "the journal keeps the mark with the result"
+          (is (= {:status :completed :value {::runs/printed {:status :interrupted :rows [1 2]}}}
+                 (select-keys (durable/status {:root root :id id}) [:status :value]))))
+        (testing "resuming it prints nothing on stdout and exits as the run did"
+          (let [r (cj! dir "resume" id)]
+            (is (= "" (:out r)))
+            (is (= 1 (:status r)))
+            (is (= (str "cj: durable run " id " already completed; its recipe printed its own output when it ran, so cj prints nothing\n"
+                        "cj: recipe reported :status :interrupted\n")
+                   (:err r)))))))))
+
 (deftest repl-run-recipe-runs-durably-as-cj-run-does
   (with-runs
     (fn [dir root]

@@ -80,6 +80,10 @@
   have values; an object or array value is JSON text. A text cell that starts
   with =, +, -, @, tab or carriage return gets a leading ' so a spreadsheet
   does not run it as a formula. The warnings go to stderr, one per line.
+  -main returns the result with :cj/printed true in its metadata, so cj run,
+  cj eval and cj resume of a completed durable run print nothing more, and
+  cj run and cj resume still exit 1 when :status is :interrupted. A REPL
+  shows the returned result after the CSV.
 
   The data is provider output. Check it before relying on it."
   {:cj/args [{:name :file :positional true :rest true :required true :doc "Text files to extract from"}
@@ -531,5 +535,7 @@
                             :limit (turn/usage-limit false)})]
       (if csv?
         (do (print (csv schema (:results result)))
-            (binding [*out* *err*] (run! println (:warnings result))))
+            (binding [*out* *err*] (run! println (:warnings result)))
+            ;; cj does not print it again, but still exits 1 when it is :interrupted.
+            (vary-meta result assoc :cj/printed true))
         result))))
