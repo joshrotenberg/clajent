@@ -372,13 +372,16 @@
                 result (atom nil)
                 out (binding [*err* err]
                       (with-out-str
-                        (reset! result (run {:file ["a.txt" "b.txt"] :provider :claude :concurrency 1 :csv true}
+                        (reset! result (run {:file ["a.txt" "b.txt" "c.txt"] :provider :claude :concurrency 1 :csv true}
                                             :turn (fn [request]
                                                     (if (= "b.txt" (prompt-file (:prompt request)))
                                                       {:status :failed :text "" :error {:kind :usage-limit :message "limit"}}
                                                       (reply request)))))))]
-            (is (= "file,status,name,age,email\na.txt,accepted,Name a.txt,30,\nb.txt,interrupted,,,\n" out))
-            (is (= "b.txt: the turn stopped at a provider usage limit\n" (str err)))
+            (is (= ["a.txt" "b.txt"] (mapv (comp prompt-file :prompt) @requests)) "no turn starts after b.txt")
+            (is (= "file,status,name,age,email\na.txt,accepted,Name a.txt,30,\nb.txt,interrupted,,,\nc.txt,not-started,,,\n" out))
+            (is (= (str "b.txt: the turn stopped at a provider usage limit\n"
+                        "c.txt: not started, the run stopped at a provider usage limit\n")
+                   (str err)))
             (is (= :interrupted (:status @result)))
             (is (true? (:cj/printed (meta @result))) "cj prints nothing after the CSV")
             (is (= 1 (cli/result-status @result)))))

@@ -9,7 +9,11 @@
   with those arguments, from that directory, under the same id, so steps that
   completed return their stored values. The recipe's result is realized inside
   the run (a lazy seq in it becomes a list) and journaled when it is plain EDN;
-  cj resume of a completed run prints it without running the recipe again.
+  cj resume of a completed run prints it without running the recipe again. A
+  result with :cj/printed true in its metadata (the recipe printed its own
+  output, as extract --csv does) is journaled with that mark, so cj resume
+  prints nothing on stdout for it either, and its :status or :ok? still sets
+  the exit status.
 
   A recipe takes part through context, the run's durable context (nil when the
   run is not durable), id, the run's id, and step, whose body can ask retry? whether an earlier
@@ -175,10 +179,25 @@
   [value]
   (walk/postwalk #(if (and (seq? %) (not (list? %))) (apply list %) %) value))
 
-(defn- storable
-  "value when the journal can keep it (plain EDN), else nil."
+(defn- printed?
+  "Whether value's metadata has :cj/printed true: the recipe printed its own
+  output, so cj does not print value (see clajent.cli)."
   [value]
-  (try (t/data! value) (catch clojure.lang.ExceptionInfo _ nil)))
+  (boolean (:cj/printed (meta value))))
+
+(defn- storable
+  "value as the journal keeps it: nil when it is not plain EDN, and
+  {::printed value} when it is printed?, since the journal drops metadata."
+  [value]
+  (try (t/data! (if (printed? value) {::printed value} value))
+       (catch clojure.lang.ExceptionInfo _ nil)))
+
+(defn- stored
+  "A journaled value as the recipe returned it: the inverse of storable."
+  [value]
+  (if (and (map? value) (= [::printed] (keys value)))
+    (vary-meta (::printed value) assoc :cj/printed true)
+    value))
 
 (defn- execute! [root id cwd entry args main]
   (let [value (atom nil)
@@ -205,7 +224,8 @@
   arguments it started with, so its completed steps return their stored
   values. cwd must be the directory it started in. Returns as run-recipe!
   does. A completed run is not run again: this returns its journaled result,
-  nil when that was not plain EDN, and notes it on stderr."
+  nil when that was not plain EDN, with :cj/printed true in its metadata
+  again when the recipe returned it so, and notes it on stderr."
   [{:keys [root cwd id]}]
   (let [status (status! root id)
         {:keys [recipe args] started :cwd} (:input status)
@@ -216,12 +236,13 @@
       (throw (ex-info (str "Durable run " id " started in " started "; run cj resume there")
                       {:kind :wrong-directory :id id :cwd started})))
     (if (= :completed (:status status))
-      (do (binding [*out* *err*]
-            (println "cj: durable run" id "already completed;"
-                     (if (some? (:value status))
-                       "this is its result"
-                       "it stored no result, since its result was nil or not plain EDN")))
-          (:value status))
+      (let [value (stored (:value status))]
+        (binding [*out* *err*]
+          (println "cj: durable run" id "already completed;"
+                   (cond (printed? value) "its recipe printed its own output when it ran, so cj prints nothing"
+                         (some? value) "this is its result"
+                         :else "it stored no result, since its result was nil or not plain EDN")))
+        value)
       (let [entry (or (skills/find-entry (skills/discover here :recipes) recipe)
                       (throw (ex-info (str "No recipe named " (pr-str recipe)) {:kind :not-found :id id :hint "cj run"})))]
         (execute! root id here entry args (recipes/recipe-main entry args))))))

@@ -41,7 +41,9 @@ some library results carry (`:error`, `:rejected`) do not count; map them to
 nil and non-map values, exits 0. An exception also exits 1 but prints its
 message instead, so callers can tell the two apart. A recipe that prints its
 own output, such as CSV, returns `(vary-meta result assoc :cj/printed true)`:
-cj does not print the result, and still exits 1 when it failed.
+`cj run`, `cj eval` and `cj resume` do not print the result, and `cj run` and
+`cj resume` still exit 1 when it failed. In nREPL, `run-recipe` returns it
+like any other result.
 
 ## Arguments
 

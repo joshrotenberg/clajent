@@ -174,8 +174,10 @@ A recipe signals failure through `:status` or `:ok?` in the map it returns.
 `cj: recipe reported ...` on stderr. Other results, including nil and non-map
 values, exit 0. A thrown exception also exits 1 and prints its message. A
 recipe that printed its own output (`extract --csv`) returns its result with
-`:cj/printed true` in the metadata: cj does not print it, and its `:status`
-or `:ok?` still sets the exit status.
+`:cj/printed true` in the metadata: `cj run`, `cj eval` and `cj resume` of a
+completed durable run do not print it, and for `cj run` and `cj resume` its
+`:status` or `:ok?` still sets the exit status. `run-recipe` in nREPL returns
+it like any other result, so the REPL shows it after the recipe's output.
 
 Recipes that write do not switch the checkout they run from (unless
 `work-issue --here` asks for it): `work-issue`, `work-issues` and
