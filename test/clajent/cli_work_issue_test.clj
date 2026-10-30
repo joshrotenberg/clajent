@@ -1,6 +1,7 @@
 (ns clajent.cli-work-issue-test
   (:require [clajent.cli-support :refer [cj! cut-journal! double-files fake-issue-view in-dir issue-of issues-repo! run-id]]
             [clajent.cli.config :as config]
+            [clajent.cli.receipts :as receipts]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
@@ -398,9 +399,13 @@
           (is (= :completed (:status result)))
           (is (= "fixed" (:summary result)))
           (is (= [:claude :claude-default] [(:provider result) (:tier result)]))
-          (is (= [{:tier :default :provider :codex :status :failed}
-                  {:tier :claude-default :provider :claude :status :completed}]
-                 (mapv #(dissoc % :error) (:attempts result))))
+          (is (= [{:tier :default :provider :codex :status :failed
+                   :session {:provider :codex :id "c5bcce9c-3562-4d6f-b665-447d9b410333"}}
+                  {:tier :claude-default :provider :claude :status :completed
+                   :session {:provider :claude :id "synthetic-session"}}]
+                 (mapv #(dissoc % :error) (:attempts result)))
+              "each attempt, the failed one too, keeps its native session")
+          (is (= {:provider :claude :id "synthetic-session"} (:session result)) "the session of the turn that finally ran")
           (is (= :capacity (get-in result [:attempts 0 :error :kind])))
           (is (not (contains? result :error)))))
       (testing "a turn that changed the checkout is not retried"
@@ -417,7 +422,130 @@
           (let [[result calls] (work-with-double dir name [fixture] opts)]
             (is (= [:codex] calls) name)
             (is (= :failed (:status result)) name)
-            (is (= 1 (count (:attempts result))) name)))))))
+            (is (= 1 (count (:attempts result))) name)
+            (is (= {:provider :codex :id "c5bcce9c-3562-4d6f-b665-447d9b410333"}
+                   (:session result) (get-in result [:attempts 0 :session]))
+                (str name ": a failed turn keeps its session")))))
+      (testing "a turn whose provider reports no session says so with :session nil"
+        (let [[result] (work-with-double dir "no-session" [{"omit_session_start" true "text" "fixed"}] {})]
+          (is (= :completed (:status result)))
+          (is (contains? result :session))
+          (is (nil? (:session result)))
+          (is (= [{:tier :default :provider :codex :status :completed :session nil}] (:attempts result))))))))
+
+(defn- receipts-of
+  "The receipts written to out, one EDN map per line."
+  [out]
+  (mapv edn/read-string (str/split-lines (str out))))
+
+(defn- work-with-receipts
+  "work-with-double with receipts on for the work-issue recipe and a provider
+  version double. Returns [result calls receipts]."
+  [dir name fixtures opts & [prepare]]
+  (let [out (java.io.StringWriter.)
+        [result calls] (with-redefs [receipts/provider-version (fn [executable _] (str executable " 9.9.9 (double)"))]
+                         (receipts/with-receipts out
+                           #(receipts/with-recipe "work-issue"
+                              (fn [] (work-with-double dir name fixtures opts prepare)))))]
+    [result calls (receipts-of out)]))
+
+(deftest work-issue-writes-receipts-when-asked
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (let [codex-session {:provider :codex :id "c5bcce9c-3562-4d6f-b665-447d9b410333"}
+            claude-session {:provider :claude :id "synthetic-session"}
+            pid (.pid (java.lang.ProcessHandle/current))]
+        (testing "without receipts the turn writes none"
+          (is (nil? (receipts/context)))
+          (let [err (java.io.StringWriter.)]
+            (binding [*err* err] (work-with-double dir "off" [{"text" "fixed"}] {}))
+            (is (= "" (str err)))))
+        (testing "a turn writes :start, :session and :finish, which share its :turn"
+          (let [[result _ rs] (work-with-receipts dir "success" [{"text" "fixed"}] {})
+                [start session finish] rs
+                repo (str dir "/success/repo")]
+            (is (= [:start :session :finish] (mapv :cj/receipt rs)))
+            (is (= 1 (count (distinct (map :turn rs)))))
+            (is (every? #(= {:recipe "work-issue" :run nil :pid pid} (select-keys % [:recipe :run :pid])) rs))
+            (is (every? #(java.time.Instant/parse (:at %)) rs))
+            (is (= {:cwd repo :tier :default :provider :codex :model "m" :provider-version "codex 9.9.9 (double)"}
+                   (select-keys start [:cwd :tier :provider :model :provider-version])))
+            (is (or (string? (get-in start [:cj :revision])) (#{:non-git :unknown} (get-in start [:cj :revision])))
+                "the cj source revision, or why there is none")
+            (is (= codex-session (:session session)))
+            (is (= {:status :completed :session codex-session} (select-keys finish [:status :session :error])))
+            (is (nat-int? (:duration-ms finish)))
+            (is (= codex-session (:session result)))
+            (testing "and holds no prompt or model output"
+              (doseq [text ["Resolve this GitHub issue" "Narration" "fixed"]]
+                (is (not (str/includes? (pr-str rs) text)) text)))))
+        (testing "a fallback writes each turn's receipts, the failed one's error kind in its :finish"
+          (let [[_ calls rs] (work-with-receipts dir "fallback" [{"mode" "capacity"} {"text" "fixed"}] {})
+                starts (filter #(= :start (:cj/receipt %)) rs)
+                finishes (filter #(= :finish (:cj/receipt %)) rs)]
+            (is (= [:codex :claude] calls))
+            (is (= [:start :session :finish :start :session :finish] (mapv :cj/receipt rs)))
+            (is (= 2 (count (distinct (map :turn rs)))))
+            (is (= [[:default :codex "m"] [:claude-default :claude nil]] (map (juxt :tier :provider :model) starts))
+                "the fallback tier's provider and model, nil for the provider's default")
+            (is (= [{:status :failed :session codex-session :error {:kind :capacity}}
+                    {:status :completed :session claude-session}]
+                   (map #(select-keys % [:status :session :error]) finishes)))))
+        (testing "a provider that reports no session writes no :session receipt and finishes with :session nil"
+          (let [[_ _ rs] (work-with-receipts dir "no-session" [{"omit_session_start" true}] {})]
+            (is (= [:start :finish] (mapv :cj/receipt rs)))
+            (is (= {:status :completed :session nil} (select-keys (peek rs) [:status :session])))))
+        (testing "a turn stopped at a usage limit finishes :failed with the limit's kind and reset"
+          (let [[result _ rs] (work-with-receipts dir "limited" [{"mode" "usage-limit" "resets_at" 1793304000}]
+                                                  {:fragment {:provider :claude}})]
+            (is (= :interrupted (:status result)))
+            (is (= {:status :failed :session claude-session
+                    :error {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z"}}
+                   (select-keys (peek rs) [:status :session :error])))))
+        (testing "a turn that continues an interrupted one reports the session it continues"
+          (let [earlier {:provider :claude :id "earlier-session"}
+                [result _ rs] (work-with-receipts dir "resumed" [{"session" "earlier-session" "text" "fixed"}]
+                                                  {:resume {:tier :default :session earlier}
+                                                   :fragment {:provider :claude}})]
+            (is (= [:start :session :finish] (mapv :cj/receipt rs)))
+            (is (= [earlier earlier] (keep :session rs)))
+            (is (= earlier (:session result) (get-in result [:attempts 0 :session])))))))))
+
+(deftest receipts-report-status-while-a-turn-runs
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! (str dir "/status"))
+            work! (ns-resolve 'cj.recipes.work-issue 'work!)
+            opts {:issue 9 :branch "main" :base (str/trim (clajent.git/git repo "rev-parse" "HEAD"))
+                  :fragment {:provider :claude} :tier :default :no-gate true :user-settings false}
+            run (fn [provider-run]
+                  (let [out (java.io.StringWriter.)
+                        outcome (with-redefs [receipts/provider-version (constantly :unknown)
+                                              receipts/status-interval-ms 20
+                                              clajent.core/run! provider-run]
+                                  (receipts/with-receipts out
+                                    #(try (work! repo (fake-issue-view 9 nil) opts)
+                                          (catch clojure.lang.ExceptionInfo e (ex-data e)))))]
+                    [outcome (receipts-of out)]))]
+        (testing ":status receipts come at the interval while the turn runs, and none after :finish"
+          (let [[result rs] (run (fn [_ & _] (Thread/sleep 200) {:status :completed :text "done"}))
+                statuses (filter #(= :status (:cj/receipt %)) rs)]
+            (is (= :completed (:status result)))
+            (is (= :start (:cj/receipt (first rs))))
+            (is (= :finish (:cj/receipt (peek rs))))
+            (is (<= 2 (count statuses)))
+            (is (every? #(= {:events 0 :last-event nil} (select-keys % [:events :last-event])) statuses)
+                "a provider double that reports no events")
+            (is (apply <= (map :elapsed-ms statuses)))
+            (is (= {:recipe nil :provider-version :unknown} (select-keys (first rs) [:recipe :provider-version]))
+                "outside a recipe, and with a provider version cj could not read")))
+        (testing "a turn that throws finishes :failed with the exception's kind, and the error propagates"
+          (let [[data rs] (run (fn [_ & _] (throw (ex-info "bad" {:kind :invalid-input}))))]
+            (is (= :invalid-input (:kind data)))
+            (is (= {:cj/receipt :finish :status :failed :session nil :error {:kind :invalid-input}}
+                   (select-keys (peek rs) [:cj/receipt :status :session :error])))))))))
 
 (def ^:private reset-ms
   "1793304000000, 2026-10-29T20:00:00Z: the reset the usage-limit fixtures report."
@@ -574,7 +702,8 @@
               (is (= :interrupted (:status result)))
               (is (= {:provider provider :id session} (:session result)) "the native session, to continue it")
               (is (= error (select-keys (:error result) [:kind :resets-at :limit-type])))
-              (is (= [{:tier :default :provider provider :status :failed}] (mapv #(dissoc % :error) (:attempts result)))
+              (is (= [{:tier :default :provider provider :status :failed :session {:provider provider :id session}}]
+                     (mapv #(dissoc % :error) (:attempts result)))
                   "an attempt keeps the provider's own status")
               (is (= (:resets-at error) (get-in result [:attempts 0 :error :resets-at])))
               (is (str/includes? (pr-str (:changes result)) "half.txt") "the partial edit is left in place")
@@ -598,7 +727,9 @@
             (is (= :completed (:status result)))
             (is (= "fixed" (:summary result)))
             (is (= [[:default :failed] [:default :completed]] (mapv (juxt :tier :status) (:attempts result))))
-            (is (not (contains? result :session)))
+            (is (= [{:provider :claude :id "synthetic-session"}] (distinct (map :session (:attempts result))))
+                "the continued turn keeps the interrupted one's session")
+            (is (= {:provider :claude :id "synthetic-session"} (:session result)))
             (is (not (contains? result :warnings)))))
         (testing "a budget other turns spend while the run waits stops it after the wait, and the turn stays :interrupted"
           (let [budget (turn/budget 1)
@@ -1243,10 +1374,11 @@
         (is (= [:codex :claude] @calls))
         (is (= :completed (:status issue)))
         (is (= :claude-default (:tier issue)))
-        (is (= [{:tier nil :provider :codex :status :failed :error {:kind :capacity :message "overloaded"} :cost-usd 0.01}
-                {:tier :claude-default :provider :claude :status :completed :cost-usd 0.5}]
+        (is (= [{:tier nil :provider :codex :status :failed :session nil
+                 :error {:kind :capacity :message "overloaded"} :cost-usd 0.01}
+                {:tier :claude-default :provider :claude :status :completed :session nil :cost-usd 0.5}]
                (:attempts issue))
-            "attempts keep only the error's kind and message")
+            "attempts keep only the error's kind and message, and say when no session was reported")
         (is (== 0.51 (:cost-usd issue)))
         (is (= [] (:warnings result)))
         (doseq [c (:cleanup result)]

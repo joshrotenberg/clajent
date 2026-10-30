@@ -95,8 +95,11 @@
       :status :completed             ; provider status, not acceptance; or :failed,
                                      ; or :interrupted at a usage limit
       :provider :codex :tier :default  ; the tier that finally ran
-      :attempts [{:tier :default :provider :codex :status :completed}]
+      :session {:provider :codex :id \"...\"}  ; its native session, or nil
+      :attempts [{:tier :default :provider :codex :status :completed
+                  :session {:provider :codex :id \"...\"}}]
                                      ; every turn, with :error and :cost-usd when present
+                                     ; and :session nil when none was reported
       :summary \"provider's final message\"
       :changes {...}                 ; clajent.git/status of the worktree
       :diff-stat [...]               ; against the starting HEAD
