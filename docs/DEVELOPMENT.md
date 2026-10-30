@@ -86,7 +86,8 @@ and its usage in the ns docstring rather than parsing arguments by hand;
 `plan_issues_test.clj`, and `triage` has `triage_test.clj`) check a built-in recipe's arguments and helpers
 without running a provider. The other `cli_*_test.clj` files are grouped by
 area (dispatch, eval, nrepl and the REPL API, init, config, source roots,
-promote, the project's own `.cj` recipes, `cj worktree`), and `test/clajent/cli_support.clj`
+promote, the project's own `.cj` recipes, `cj worktree`, durable runs with
+`cj runs`, `cj resume` and `cj respond`), and `test/clajent/cli_support.clj`
 holds the helpers they share. `cli_nrepl_test.clj` starts an nREPL server in
 the test process on a free 127.0.0.1 port: bb's built-in one under `bb test`,
 and `nrepl/nrepl` from the `:test` alias under the JVM suite. Code more than one recipe needs goes in a library namespace, such as

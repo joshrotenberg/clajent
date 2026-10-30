@@ -1,16 +1,19 @@
 (ns clajent.cli-work-issue-test
-  (:require [clajent.cli-support :refer [double-files fake-issue-view in-dir issue-of issues-repo!]]
+  (:require [clajent.cli-support :refer [cj! cut-journal! double-files fake-issue-view in-dir issue-of issues-repo! run-id]]
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
+            [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.cli.turn :as turn]
             [clajent.core]
+            [clajent.durable :as durable]
             [clajent.gh]
             [clajent.git]
             [clajent.python-fixtures :as python]
             [clajent.worktree :as worktree]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -525,6 +528,142 @@
         (is (= :budget (get-in result [:issues 2 :error :kind])))
         (is (= {:limit 1M :spent 1.5M} (:budget result)) "running turns can overshoot the cap")))))
 
+(defn- durable-cj
+  "A cj! in repo with durable runs under root, the user layer in user-dir,
+  fake gh issues, and a provider that appends [issue max-budget-usd] to ran,
+  writes a.txt in its worktree and costs cost."
+  [{:keys [repo root user-dir ran cost]}]
+  (fn [& args]
+    (with-redefs [runs/root (constantly root)
+                  skills/config-dir (constantly user-dir)
+                  clajent.gh/issue-view fake-issue-view
+                  clajent.core/run! (fn [request & _]
+                                      (let [n (issue-of (:prompt request))]
+                                        (swap! ran conj [n (get-in request [:provider-options :max-budget-usd])])
+                                        (spit (str (:cwd request) "/a.txt") (str "changed by " n))
+                                        {:status :completed :text (str "done " n) :cost-usd cost}))]
+      (apply cj! repo args))))
+
+(defn- record-at? [type path] #(= {:type type :path path} (select-keys % [:type :path])))
+
+(deftest work-issues-resumes-after-a-crash
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            ran (atom [])
+            cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :cost 0.5M})
+            status #(:status (first (edn/read-string (:out (cj "runs")))))
+            started (cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1" "--no-gate" "--budget-usd" "5")
+            id (run-id (:err started))
+            journal (io/file root id "journal.edn")]
+        (testing "every cj run of work-issues is durable"
+          (is (string? id))
+          (is (= [[1 5M] [2 4.5M] [3 4M]] @ran))
+          (is (= :completed (status))))
+        ;; What a host killed during issue 3's turn leaves: the journal up to that step's start.
+        (cut-journal! journal (record-at? :step/started [[:issue 3]]))
+        (is (= :interrupted (status)))
+        (reset! ran [])
+        (let [result (edn/read-string (:out (cj "resume" id)))]
+          (testing "resume makes no worktrees and runs only the interrupted issue, with what the finished ones left of the budget"
+            (is (= [[3 4M]] @ran))
+            (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+            (is (= ["done 1" "done 2" "done 3"] (mapv :summary (:issues result))))
+            (is (= "changed by 3" (slurp (str dir "/repo.worktrees/issue-3-fix-3/a.txt")))))
+          (testing "the finished issues' costs count against the budget"
+            (is (= {:limit 5M :spent 1.5M} (:budget result)))
+            (is (= 1.5M (:cost-usd result)))))
+        (is (= :completed (status)))))))
+
+(defn- resume-after-killed-add
+  "Run work-issues 1 2 3 durably in dir, then do what a host killed during
+  issue 2's worktree step leaves: the journal up to that step's start, no
+  worktree or branch for issue 3, and for issue 2 what (leave! repo worktree)
+  makes of the worktree git had made. Resume, and check that every issue
+  completes in its worktree. Returns {:repo :wt}."
+  [dir leave!]
+  (let [repo (issues-repo! dir)
+        root (str dir "/runs")
+        ran (atom [])
+        cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :cost 0.5M})
+        id (run-id (:err (cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "2" "--no-gate")))
+        wt #(str dir "/repo.worktrees/issue-" % "-fix-" %)]
+    (cut-journal! (io/file root id "journal.edn") (record-at? :step/started [[:worktree 2]]))
+    (clajent.git/git repo "worktree" "remove" "--force" (wt 3))
+    (clajent.git/git repo "branch" "-D" "issue-3-fix-3")
+    (leave! repo (wt 2))
+    (reset! ran [])
+    (let [result (edn/read-string (:out (cj "resume" id)))]
+      (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+      (is (= #{1 2 3} (set (map first @ran))))
+      (is (= (mapv wt [1 2 3]) (mapv :worktree (:issues result))))
+      (doseq [n [2 3]]
+        (is (= (str "issue-" n "-fix-" n) (:branch (worktree/find repo {:path (wt n)})))))
+      (is (= 6 (count (:cleanup result)))))
+    {:repo repo :wt wt}))
+
+(deftest work-issues-resumes-after-a-crash-while-making-worktrees
+  (testing "a worktree git made before the host died is kept"
+    (with-directory #(resume-after-killed-add % (fn [_ _]))))
+  (testing "a branch an interrupted git worktree add kept, without its worktree, is checked out"
+    (with-directory #(resume-after-killed-add % (fn [repo path] (clajent.git/git repo "worktree" "remove" "--force" path)))))
+  (testing "a worktree a killed git worktree add left locked and half checked out is made again"
+    (with-directory
+      (fn [dir]
+        (let [{:keys [repo wt]} (resume-after-killed-add
+                                 dir
+                                 (fn [repo path]
+                                   (write! path "partial.txt" "left by the killed checkout")
+                                   (clajent.git/git repo "worktree" "lock" "--reason" "initializing" path)))]
+          (is (not (.exists (io/file (wt 2) "partial.txt"))))
+          (is (nil? (:owner (worktree/find repo {:path (wt 2)}))) "and not left locked"))))))
+
+(deftest work-issues-durable-worktree-failure-names-both-ways-on
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            not-a-dir (str (write! dir "not-a-dir" ""))
+            cj (durable-cj {:repo repo :root (str dir "/runs") :user-dir (io/file dir "no-user") :ran (atom []) :cost 0.5M})
+            data (error-data #(cj "run" "work-issues" "1" "--provider" "claude" "--no-gate" "--dir" not-a-dir))]
+        (is (= :worktree-failed (:kind data)))
+        (is (string? (:run-id data)))
+        (is (str/includes? (:hint data) "a resume after :cleanup cannot make those worktrees again")
+            "resuming and :cleanup are alternatives")))))
+
+(deftest work-issues-resumes-with-the-budget-already-spent
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            user (io/file dir "user")
+            ran (atom [])
+            cj (durable-cj {:repo repo :root root :user-dir user :ran ran :cost 0.75M})
+            budget! #(write! (str user) "cj.edn" (pr-str {:recipes {'work-issues {:budget-usd %}}}))
+            _ (budget! 1)
+            id (run-id (:err (cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1" "--no-gate")))
+            journal (io/file root id "journal.edn")
+            issue-3 #(get-in (durable/status {:root root :id id}) [:steps [[:issue 3]]])]
+        (is (= [[1 1M] [2 0.25M]] @ran) "the first two turns spend more than the budget; the third does not start")
+        ;; A host killed after issue 3 stopped on the budget, before the run finished.
+        (cut-journal! journal (record-at? :step/failed [[:issue 3]]))
+        (reset! ran [])
+        (testing "stored results come back although their costs exceed the budget, and the issue the budget stopped tries again"
+          (let [result (edn/read-string (:out (cj "resume" id)))]
+            (is (= [] @ran))
+            (is (= [:completed :completed :failed] (mapv :status (:issues result))))
+            (is (= ["done 1" "done 2"] (mapv :summary (take 2 (:issues result)))))
+            (is (= :budget (get-in result [:issues 2 :error :kind])))
+            (is (= {:limit 1M :spent 1.5M} (:budget result)))
+            (is (= {:status :failed :starts 2} (select-keys (issue-3) [:status :starts])))))
+        (testing "with a larger budget, a resume runs it with what is left"
+          (cut-journal! journal (record-at? :step/failed [[:issue 3]]))
+          (budget! 5)
+          (let [result (edn/read-string (:out (cj "resume" id)))]
+            (is (= [[3 3.5M]] @ran))
+            (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+            (is (= {:limit 5M :spent 2.25M} (:budget result)))))))))
+
 (deftest work-issues-refuses-before-creating-anything
   (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
   (with-directory
@@ -571,12 +710,19 @@
               wt #(str dir "/wt dir/" %)
               items [{:issue 1 :branch "issue-1-a" :worktree (wt "issue-1-a")}
                      {:issue 2 :branch "issue-1-a" :worktree (wt "issue-2-b")}]
-              data (error-data #(add! repo base items))]
+              ;; Outside a retried durable step, no worktree is listed (each listing
+              ;; runs git status in every worktree) and none is adopted.
+              data (with-redefs [worktree/list (fn [& _] (throw (ex-info "listed" {})))]
+                     (error-data #(add! repo base items)))]
           (is (= :worktree-failed (:kind data)))
           (is (= [1] (:created data)))
           (is (= [(str "git worktree remove '" (wt "issue-1-a") "'") "git branch -D 'issue-1-a'"] (:cleanup data))
               "quoted, and only for what was created")
-          (is (= (:cleanup data) (cleanup [(first items)]))))))))
+          (is (= (:cleanup data) (cleanup [(first items)])))
+          (is (not (contains? data :hint)) "outside a durable run there is no resume to offer")
+          (testing "a worktree another run made on the branch is not taken as made"
+            (is (= {:kind :worktree-failed :created []}
+                   (select-keys (error-data #(add! repo base [(first items)])) [:kind :created])))))))))
 
 (deftest work-issues-falls-back-on-capacity-through-main
   (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))

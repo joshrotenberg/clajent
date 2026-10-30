@@ -45,6 +45,19 @@
   worktrees and branches; run them yourself when you are done (remove a
   worktree before deleting its branch).
 
+  Every cj run of work-issues is durable (:cj/durable; see cj skills cj): cj
+  prints the run's id on stderr first and journals it. After an interruption,
+  cj resume ID runs it again with the same arguments, issues (or wave) and
+  base. The plan file is not read again, the checkout is not checked for
+  changes again, a worktree already made is not created again (one an
+  interrupted git worktree add left half made is finished), and an issue
+  whose turn finished, failed or not, keeps its result without running
+  again; its cost counts against the budget again. An issue whose turn was
+  interrupted, or that did not start (budget spent, worktree claimed), runs
+  in its worktree as it was left. When a worktree cannot be made, resume once
+  the cause is fixed, or run :cleanup to give the run up: a resume after
+  :cleanup does not make those worktrees again.
+
   --plan FILE, a saved cj run plan-issues result, takes the place of issue
   numbers and runs the plan's next wave not yet done. An issue is done when
   it is closed, or when a local branch issue-NUMBER-... has commits since it
@@ -88,14 +101,17 @@
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
    :cj/tier :default
+   :cj/durable true
    :cj/examples ["cj run work-issues 17 18"
                  "cj run work-issues 17 18 19 --concurrency 3 --provider codex"
                  "cj run work-issues 17 18 --dir /tmp/worktrees"
                  "cj run work-issues 17 18 19 --budget-usd 5"
-                 "cj run work-issues --plan plan.edn"]}
+                 "cj run work-issues --plan plan.edn"
+                 "cj resume work-issues-20261029-153012-3fa2c1"]}
   (:require [cj.recipes.plan-issue :as plan-issue]
             [cj.recipes.work-issue :as work-issue]
             [clajent.cli.config :as config]
+            [clajent.cli.runs :as runs]
             [clajent.cli.turn :as turn]
             [clajent.gh :as gh]
             [clajent.git :as git]
@@ -147,23 +163,55 @@
   (vec (concat (map #(str "git worktree remove " (shell-quote (:worktree %))) items)
                (map #(str "git branch -D " (shell-quote (:branch %))) items))))
 
+(defn- canonical [path] (.getCanonicalPath (io/file path)))
+
+(defn- add-worktree!
+  "Create item's worktree. In a step an earlier attempt of the durable run
+  started (clajent.cli.runs/retry?), first take what its git worktree add
+  left: git makes the branch before the worktree, so a killed add can leave
+  the branch with no worktree, or a worktree still locked \"initializing\"
+  with its checkout half done. A worktree at the path on the branch is kept,
+  a half-made one is removed, and a branch still at base that no worktree has
+  is checked out without -b."
+  [cwd base {:keys [branch worktree prepared?]}]
+  (let [retry? (runs/retry?)
+        listed (when retry? (worktree/parse-list (git/git cwd "worktree" "list" "--porcelain" "-z")))
+        at-path? #(= (canonical worktree) (canonical (:path %)))
+        entry (first (filter at-path? listed))
+        half-made? (= "initializing" (:lock entry))]
+    (when half-made?
+      (git/git cwd "worktree" "remove" "--force" "--force" worktree))
+    (cond
+      (and entry (not half-made?) (not (:prunable? entry)) (= branch (:branch entry))) nil
+      prepared? (worktree/create! cwd {:branch branch :path worktree})
+      (and retry? (worktree/branch-exists? cwd branch)
+           (not-any? #(= branch (:branch %)) (remove at-path? listed))
+           (= base (git/resolve-commit cwd (str "refs/heads/" branch))))
+      (git/git cwd "worktree" "add" "-q" worktree branch)
+      :else (git/git cwd "worktree" "add" "-q" "-b" branch worktree base))))
+
 (defn add-worktrees!
   "Create each item's worktree on its new branch from base, or for a prepared
-  item on its existing branch unless a worktree has it already. On a failure,
-  throw with the cleanup commands for the worktrees already created."
+  item on its existing branch unless a worktree has it already. Each is a step
+  of a durable cj run (clajent.cli.runs/step), so a resumed run creates none
+  twice, and one an interrupted attempt left half made is finished. On a
+  failure, throw with the cleanup commands for the worktrees already created."
   [cwd base items]
   (let [created (atom [])]
-    (doseq [{:keys [branch worktree prepared? existing?] :as item} items
+    (doseq [{:keys [issue existing?] :as item} items
             :when (not existing?)]
       (try
-        (if prepared?
-          (worktree/create! cwd {:branch branch :path worktree})
-          (git/git cwd "worktree" "add" "-q" "-b" branch worktree base))
+        (runs/step [:worktree issue] (fn [] (add-worktree! cwd base item) nil))
         (swap! created conj item)
         (catch Exception e
-          (throw (ex-info (str "Could not create the worktree for issue " (:issue item) ": " (ex-message e))
-                          {:kind :worktree-failed :issue (:issue item)
-                           :created (mapv :issue @created) :cleanup (cleanup-commands @created)}
+          (throw (ex-info (str "Could not create the worktree for issue " issue ": " (ex-message e))
+                          (cond-> {:kind :worktree-failed :issue issue
+                                   :created (mapv :issue @created) :cleanup (cleanup-commands @created)}
+                            ;; The worktrees made are steps, which a resume does not make again.
+                            (runs/context)
+                            (assoc :hint (str "Fix the cause and cj resume the run (:run-id) to make the rest, or run"
+                                              " :cleanup to give it up; a resume after :cleanup cannot make those"
+                                              " worktrees again")))
                           e)))))))
 
 (defn- changed-paths
@@ -188,31 +236,44 @@
   (reduce + 0 (keep :cost-usd results)))
 
 (defn- work-one [cwd opts ctx {:keys [issue view branch worktree prepared?]}]
-  (let [where (cond-> {:issue issue :worktree worktree :branch branch} prepared? (assoc :prepared? true))]
+  (let [where (cond-> {:issue issue :worktree worktree :branch branch} prepared? (assoc :prepared? true))
+        budget (:budget opts)
+        ran? (volatile! false)]
     (try
-      (if (turn/exhausted? (:budget opts))
-        (assoc where :status :failed :error (turn/budget-error (:budget opts)))
-        (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
-          (fn [_]
-            ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
-            (let [opts (cond-> opts prepared? (assoc :base (git/resolve-commit worktree "HEAD")))]
-              (merge where
-                     (task/run! ctx {:key [:issue issue] :input where}
-                                (fn [_] (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))))))
+      ;; The budget check and the claim are inside the task, so a durable run
+      ;; that stored this issue's result returns it without either.
+      (let [result (task/run! ctx {:key [:issue issue] :input where}
+                              (fn [_]
+                                (vreset! ran? true)
+                                (when (turn/exhausted? budget)
+                                  (throw (ex-info "Budget spent" {:kind ::budget :error (turn/budget-error budget)})))
+                                (worktree/with-worktree cwd {:path worktree :what (str "work-issues " issue)}
+                                  (fn [_]
+                                    ;; A prepared branch keeps its kickoff commit; its turn diffs against it.
+                                    (let [opts (cond-> opts prepared? (assoc :base (git/resolve-commit worktree "HEAD")))]
+                                      (work-issue/work! worktree view (assoc opts :issue issue :branch branch)))))))]
+        ;; A result stored by an earlier attempt of a durable run spends its cost again.
+        (when-not @ran? (turn/spend! budget result))
+        (merge where result))
       (catch Throwable e
-        (let [error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
-                      (ex-data e) (assoc :data (ex-data e)))]
-          (assoc where :status :failed :error error))))))
+        (if (= ::budget (:kind (ex-data e)))
+          (assoc where :status :failed :error (:error (ex-data e)))
+          (let [error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
+                        (ex-data e) (assoc :data (ex-data e)))]
+            (assoc where :status :failed :error error)))))))
 
 (defn run-all!
   "Run every planned item in its worktree, concurrency at a time; results in
-  input order. cwd is the checkout the recipe runs from."
+  input order. cwd is the checkout the recipe runs from. In a durable cj run
+  (clajent.cli.runs/context) each issue is a step of that run."
   [cwd items concurrency opts]
-  (let [record (run/run! {:name "work-issues" :input (mapv :issue items)}
-                         (fn [ctx] (task/map! ctx {:concurrency concurrency} (partial work-one cwd opts) items)))]
-    (when-not (= :completed (:status record))
-      (throw (ex-info "work-issues run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
-    (:value record)))
+  (let [work #(task/map! % {:concurrency concurrency} (partial work-one cwd opts) items)]
+    (if-let [ctx (runs/context)]
+      (work ctx)
+      (let [record (run/run! {:name "work-issues" :input (mapv :issue items)} work)]
+        (when-not (= :completed (:status record))
+          (throw (ex-info "work-issues run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
+        (:value record)))))
 
 (defn read-plan
   "The plan-issues result in file (relative to cwd): {:file absolute :data}.
@@ -356,42 +417,55 @@
                       {:kind :invalid-input :argument :concurrency :concurrency concurrency})))
     (when (= (boolean plan-file) (boolean (seq issues)))
       (throw (ex-info "Give issue numbers or --plan FILE, not both" {:kind :invalid-input :argument :issue})))
-    (turn/check-clean! cwd)
     (let [view (memoize #(work-issue/issue-view % cwd repo))
           drafts (open-drafts cwd repo)
-          {plan-data :data :as saved} (when plan-file (read-plan cwd plan-file))
-          plans (:plans plan-data)
-          wave (when saved (next-wave (:waves plan-data) (partial issue-status cwd view drafts)))
-          plan-report (when saved (cond-> {:file (:file saved) :wave (:wave wave) :waves (count (:waves plan-data))}
-                                    (seq (:prepared wave)) (assoc :prepared (:prepared wave))
-                                    (seq (:waiting wave)) (assoc :waiting (:waiting wave))))
-          issues (if saved (:issues wave) issues)]
-      (if (and saved (empty? issues))
+          ;; A step, so a resumed durable run keeps the plan, wave and
+          ;; worktrees it chose: it does not read the plan file again, or
+          ;; check the checkout its worktrees may dirty. A plan may hold tags
+          ;; the journal cannot keep, so the step keeps only what the result
+          ;; uses of it: the report, each issue's :pr-body and predicted files.
+          {:keys [wave dir base items plan-report pr-bodies plans]}
+          (runs/step :plan
+                     (fn []
+                       (turn/check-clean! cwd)
+                       (let [{plan-data :data :as saved} (when plan-file (read-plan cwd plan-file))
+                             wave (when saved (next-wave (:waves plan-data) (partial issue-status cwd view drafts)))
+                             issues (if saved (:issues wave) issues)
+                             plans (:plans plan-data)
+                             planned (cond-> {:wave wave}
+                                       saved (assoc :plan-report (cond-> {:file (:file saved) :wave (:wave wave) :waves (count (:waves plan-data))}
+                                                                   (seq (:prepared wave)) (assoc :prepared (:prepared wave))
+                                                                   (seq (:waiting wave)) (assoc :waiting (:waiting wave)))
+                                                    :pr-bodies (into {} (for [n issues :let [body (pr-body plans n)] :when body] [n body]))
+                                                    :plans (into {} (for [n issues :let [files (get-in plans [n :plan "files"])]
+                                                                          :when (sequential? files)]
+                                                                      [n {:plan {"files" (vec files)}}]))))]
+                         (if (and saved (empty? issues))
+                           (assoc planned :items [])
+                           (let [dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
+                                                            (io/file (worktree/default-root cwd))))
+                                 prepared (into {} (for [n (:prepared wave)] [n (prepared-branch cwd drafts n)]))]
+                             (assoc planned :dir dir :base (str/trim (git/git cwd "rev-parse" "HEAD"))
+                                    :items (plan cwd dir (mapv (fn [n] [n (view n)]) issues) prepared)))))))]
+      (if (and plan-report (empty? items))
         {:plan plan-report :issues [] :warnings (vec (waiting-warnings wave))}
-        (let [dir (.getCanonicalPath (if dir (io/file (let [f (io/file dir)] (if (.isAbsolute f) f (io/file cwd dir))))
-                                         (io/file (worktree/default-root cwd))))
-              prepared (into {} (for [n (:prepared wave)] [n (prepared-branch cwd drafts n)]))
-              items (plan cwd dir (mapv (fn [n] [n (view n)]) issues) prepared)
-              base (str/trim (git/git cwd "rev-parse" "HEAD"))]
-          (add-worktrees! cwd base items)
-          (let [results (try
-                          (run-all! cwd items concurrency
-                                    {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
-                                     :user-settings (config/user-settings? "work-issues" user-settings)
-                                     :ambient ambient
-                                     :budget budget})
-                          (catch clojure.lang.ExceptionInfo e
-                            (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))
-                results (if saved
-                          (mapv #(cond-> % (pr-body plans (:issue %)) (assoc :pr-body (pr-body plans (:issue %)))) results)
-                          results)]
-            (turn/with-budget
-             (cond-> {:base base :dir dir :concurrency concurrency
-                      :issues results
-                      :cost-usd (total-cost results)
-                      :overlap (overlap results)
-                      :cleanup (cleanup-commands items)
-                      :warnings (vec (concat (when-let [w (:warning fallback)] [w]) (waiting-warnings wave)))}
-               saved (assoc :plan plan-report
-                            :calibration (calibration plans (map #(assoc % :changed-paths (changed-paths %)) results))))
-             budget (mapcat #(map :provider (:attempts %)) results))))))))
+        (let [_ (add-worktrees! cwd base items)
+              results (try
+                        (run-all! cwd items concurrency
+                                  {:base base :fragment fragment :tier tier :fallback fallback :no-gate no-gate
+                                   :user-settings (config/user-settings? "work-issues" user-settings)
+                                   :ambient ambient
+                                   :budget budget})
+                        (catch clojure.lang.ExceptionInfo e
+                          (throw (ex-info (ex-message e) (assoc (ex-data e) :cleanup (cleanup-commands items)) e))))
+              results (mapv #(if-let [body (get pr-bodies (:issue %))] (assoc % :pr-body body) %) results)]
+          (turn/with-budget
+           (cond-> {:base base :dir dir :concurrency concurrency
+                    :issues results
+                    :cost-usd (total-cost results)
+                    :overlap (overlap results)
+                    :cleanup (cleanup-commands items)
+                    :warnings (vec (concat (when-let [w (:warning fallback)] [w]) (waiting-warnings wave)))}
+             plan-report (assoc :plan plan-report
+                          :calibration (calibration plans (map #(assoc % :changed-paths (changed-paths %)) results))))
+           budget (mapcat #(map :provider (:attempts %)) results)))))))

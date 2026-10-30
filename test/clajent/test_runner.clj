@@ -14,6 +14,7 @@
             clajent.checks-test
             clajent.cli-promote-test
             clajent.cli-recall-test
+            clajent.cli-runs-test
             clajent.cli-recall-index-test
             clajent.cli-work-issue-test
             clajent.cli-review-pr-test
@@ -170,6 +171,7 @@
                                'clajent.cli-project-test
                                'clajent.cli-promote-test
                                'clajent.cli-recall-test
+                               'clajent.cli-runs-test
                                'clajent.cli-recall-index-test
                                'clajent.cli-work-issue-test
                                'clajent.cli-review-pr-test
