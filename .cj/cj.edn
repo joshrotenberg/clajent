@@ -1,2 +1,3 @@
 {:recipes {plan-issues {:merge-friendly ["CHANGELOG.md" "README.md"
-                                         "test/clajent/test_runner.clj" "docs/DEVELOPMENT.md"]}}}
+                                         "test/clajent/test_runner.clj" "docs/DEVELOPMENT.md"
+                                         "test/clajent/cli_recipes_test.clj" "skills/cj/SKILL.md"]}}}
