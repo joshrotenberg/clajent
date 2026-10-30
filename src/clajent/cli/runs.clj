@@ -12,7 +12,7 @@
   cj resume of a completed run prints it without running the recipe again.
 
   A recipe takes part through context, the run's durable context (nil when the
-  run is not durable), and step, whose body can ask retry? whether an earlier
+  run is not durable), id, the run's id, and step, whose body can ask retry? whether an earlier
   attempt started it and left it unfinished. task/run!, task/agent! and
   task/process! on that context, including those inside task/map!, are
   memoized by task path, and clajent.durable/gate! on it survives a restart.
@@ -53,6 +53,14 @@
   in, or nil when the run is not durable."
   []
   *context*)
+
+(def ^:private ^:dynamic *id* nil)
+
+(defn id
+  "The id of the durable cj run the calling recipe runs in, as cj resume takes
+  it, or nil when the run is not durable."
+  []
+  *id*)
 
 (def ^:private ^:dynamic *retry* false)
 
@@ -177,7 +185,7 @@
         status (durable/run! {:name (:name entry) :id id :root root
                               :input {:recipe (:name entry) :args args :cwd cwd}}
                              ;; Realized in the run, so steps a lazy result calls are journaled.
-                             (fn [ctx] (storable (reset! value (binding [*context* ctx] (realized (main)))))))]
+                             (fn [ctx] (storable (reset! value (binding [*context* ctx *id* id] (realized (main)))))))]
     (outcome root status @value)))
 
 (defn run-recipe!

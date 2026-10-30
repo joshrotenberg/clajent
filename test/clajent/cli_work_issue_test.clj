@@ -9,6 +9,7 @@
             [clajent.durable :as durable]
             [clajent.gh]
             [clajent.git]
+            [clajent.internal.hermetic :as hermetic]
             [clajent.python-fixtures :as python]
             [clajent.worktree :as worktree]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
@@ -363,8 +364,9 @@
 
 (defn- work-with-double
   "Run work-issue's work! in a fresh repository under dir/name with the provider
-  double, one fixture map per provider invocation. Returns [result providers]."
-  [dir name fixtures opts]
+  double, one fixture map per provider invocation, after (prepare repo) when
+  given. Returns [result providers]."
+  [dir name fixtures opts & [prepare]]
   (let [repo (issues-repo! (str dir "/" name))
         binary (python/fixture "provider.py")
         work! (ns-resolve 'cj.recipes.work-issue 'work!)
@@ -372,6 +374,7 @@
         calls (atom [])]
     (.setExecutable (io/file binary) true)
     (write! repo ".gitignore" double-files)
+    (when prepare (prepare repo))
     (let [result (with-redefs [clajent.core/run!
                                (fn [request & [execution-options]]
                                  (spit (str repo "/fixture.json") (json/write-str (nth fixtures (count @calls))))
@@ -415,6 +418,245 @@
             (is (= [:codex] calls) name)
             (is (= :failed (:status result)) name)
             (is (= 1 (count (:attempts result))) name)))))))
+
+(def ^:private reset-ms
+  "1793304000000, 2026-10-29T20:00:00Z: the reset the usage-limit fixtures report."
+  1793304000000)
+
+(def ^:private resets-at "2026-10-29T20:00:00Z")
+
+(defn- with-clock
+  "Call f with clajent.cli.turn's clock at ms and its sleep! advancing the
+  clock instead of sleeping. Returns [f's value, the sleeps in ms]."
+  [ms f]
+  (let [clock (atom ms) sleeps (atom [])]
+    [(with-redefs [turn/now-ms (fn [] @clock)
+                   turn/sleep! (fn [ms] (swap! sleeps conj ms) (swap! clock + ms))]
+       (f))
+     @sleeps]))
+
+(deftest usage-limit-state-and-report
+  (let [error {:kind :usage-limit :resets-at resets-at :message "limit"}
+        margin turn/reset-margin-ms]
+    (testing "without waiting, the first limit stops the run"
+      (let [limit (turn/usage-limit false)]
+        (is (nil? (turn/stop-error limit)))
+        (is (false? (turn/pause! limit error)))
+        (is (= error (turn/stop-error limit)))))
+    (is (false? (turn/pause! nil error)) "a run without a shared limit stops")
+    (testing "waiting sleeps until the reset and a margin, after which turns start"
+      (let [limit (turn/usage-limit true)
+            [[paused started] sleeps] (with-clock (- reset-ms 600000)
+                                        #(vector (turn/pause! limit error) (turn/stop-error limit)))]
+        (is (true? paused))
+        (is (nil? started))
+        (is (= [(+ 600000 margin)] sleeps))))
+    (testing "a reset a few seconds past is still waited out to the margin"
+      (let [[paused sleeps] (with-clock (+ reset-ms 10000) #(turn/pause! (turn/usage-limit true) error))]
+        (is (true? paused))
+        (is (= [(- margin 10000)] sleeps))))
+    (testing "a reset past the margin, too far away or unknown stops the run although it waits"
+      (doseq [[ms error] [[(+ reset-ms margin 1000) error]
+                          [(- reset-ms turn/max-reset-wait-ms 1) error]
+                          [reset-ms (dissoc error :resets-at)]]]
+        (let [limit (turn/usage-limit true)
+              [paused sleeps] (with-clock ms #(turn/pause! limit error))]
+          (is (false? paused))
+          (is (= [] sleeps))
+          (is (= error (turn/stop-error limit))))))
+    (testing "a usage limit with the budget spent stops the run without waiting"
+      (let [limit (turn/usage-limit true)
+            budget (turn/budget 1)
+            _ (reset! (:spent budget) 1M)
+            [again sleeps] (with-clock (- reset-ms 600000)
+                             #(turn/run-again? limit budget {:status :failed :error error}))]
+        (is (false? again))
+        (is (= [] sleeps))
+        (is (= error (turn/stop-error limit)))))
+    (testing "a budget other turns of the run spend during the wait stops the run after it"
+      (let [limit (turn/usage-limit true)
+            budget (turn/budget 1)
+            clock (atom (- reset-ms 600000))
+            again (with-redefs [turn/now-ms (fn [] @clock)
+                                turn/sleep! (fn [ms] (swap! clock + ms) (reset! (:spent budget) 1M))]
+                    (turn/run-again? limit budget {:status :failed :error error}))]
+        (is (false? again))
+        (is (= error (turn/stop-error limit)))))
+    (is (false? (turn/run-again? (turn/usage-limit true) nil {:status :failed :error {:kind :capacity}})))
+    (testing "the report lists every item once and the latest reset"
+      (is (nil? (turn/stop-report [{:issue 1 :status :completed} {:issue 2 :status :failed}] :issue nil "hint")))
+      (is (= {:kind :usage-limit :resets-at "2026-10-29T21:00:00Z"
+              :finished [1 4] :interrupted [2] :not-started [3] :continue "cj resume ID"}
+             (turn/stop-report [{:issue 1 :status :completed}
+                                {:issue 2 :status :interrupted :error error}
+                                {:issue 3 :status :not-started :error (assoc error :resets-at "2026-10-29T21:00:00Z")}
+                                {:issue 4 :status :failed}]
+                               :issue "ID" "hint")))
+      (is (= "hint" (:hint (turn/stop-report [{:issue 2 :status :interrupted}] :issue nil "hint")))
+          "outside a durable run, the recipe's hint"))))
+
+(defn- with-gated-clock
+  "Call (f sleeps gate) with clajent.cli.turn's clock at ms and a sleep! that
+  appends its ms to the atom sleeps and moves the clock to when it began plus
+  ms, as a real sleep would end. The first n sleeps each wait for their gate
+  first: (gate i) is {:begun p :release p}, promises sleep i delivers when it
+  starts and waits on."
+  [ms n f]
+  (let [clock (atom ms) sleeps (atom [])
+        gates (vec (repeatedly n (fn [] {:begun (promise) :release (promise)})))]
+    (with-redefs [turn/now-ms (fn [] @clock)
+                  turn/sleep! (fn [ms]
+                                (let [start @clock
+                                      i (dec (count (swap! sleeps conj ms)))]
+                                  (when-let [{:keys [begun release]} (get gates i)]
+                                    (deliver begun true)
+                                    (deref release 10000 nil))
+                                  (swap! clock max (+ start ms))))]
+      (f sleeps gates))))
+
+(deftest usage-limit-is-shared-by-the-turns-of-a-run
+  (let [error {:kind :usage-limit :resets-at resets-at :message "limit"}
+        later (assoc error :resets-at "2026-10-29T21:00:00Z")
+        margin turn/reset-margin-ms
+        started? #(deref (:begun %) 10000 false)]
+    (testing "a turn waiting for a reset stops when another turn of the run stops the run"
+      (let [limit (turn/usage-limit true)]
+        (with-gated-clock (- reset-ms 600000) 1
+          (fn [sleeps [gate]]
+            (let [waiting (future (turn/pause! limit error))]
+              (is (started? gate))
+              (is (false? (turn/pause! limit (dissoc error :resets-at))) "a limit without a reset time")
+              (deliver (:release gate) true)
+              (is (false? (deref waiting 10000 :timeout)) "the waiting turn does not run again")
+              (is (= [(+ 600000 margin)] @sleeps))
+              (is (= (dissoc error :resets-at) (turn/stop-error limit))))))))
+    (testing "a later reset another turn reports extends the wait of a turn already waiting"
+      (let [limit (turn/usage-limit true)]
+        (with-gated-clock (- reset-ms 600000) 2
+          (fn [sleeps [first-gate second-gate]]
+            (let [first-turn (future (turn/pause! limit error))
+                  _ (is (started? first-gate))
+                  second-turn (future (turn/pause! limit later))]
+              (is (started? second-gate))
+              (deliver (:release first-gate) true)
+              (is (true? (deref first-turn 10000 :timeout)))
+              (deliver (:release second-gate) true)
+              (is (true? (deref second-turn 10000 :timeout)))
+              (is (= [(+ 600000 margin) (+ 4200000 margin) 3600000] @sleeps)
+                  "the first turn waits again, from the first reset to the later one")
+              (is (nil? (turn/stop-error limit))))))))))
+
+(deftest work-issue-is-interrupted-at-a-usage-limit
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (let [work (fn [name fixtures opts & [prepare]]
+                   ;; Codex records the limit's typed cause in its session rollout, under this home.
+                   (let [codex-home (str dir "/codex-home-" name)]
+                     (with-redefs [hermetic/codex-source-home (constantly codex-home)]
+                       (work-with-double dir name (mapv #(assoc % "codex_home" codex-home) fixtures) opts prepare))))
+            partial "the checkout holds its partial, unchecked edits."
+            unchanged "it left the checkout as it found it."
+            ;; The double's session ids, and its record of the last invocation.
+            codex-session "c5bcce9c-3562-4d6f-b665-447d9b410333"
+            seen (fn [name] (json/read-str (slurp (str dir "/" name "/repo/seen.json"))))]
+        (doseq [[provider error warning session]
+                [[:codex {:kind :usage-limit}
+                  (str "The turn stopped at a provider usage limit before it finished; " partial)
+                  codex-session]
+                 [:claude {:kind :usage-limit :resets-at resets-at :limit-type "five_hour"}
+                  (str "The turn stopped at a provider usage limit that resets at " resets-at " before it finished; " partial)
+                  "synthetic-session"]]]
+          (testing (str "a " (name provider) " usage limit makes the turn :interrupted, without a fallback turn")
+            (let [[result calls] (work (name provider) [{"mode" "usage-limit" "resets_at" 1793304000 "write_file" "half.txt"}]
+                                       {:fragment {:provider provider}})]
+              (is (= [provider] calls))
+              (is (= :interrupted (:status result)))
+              (is (= {:provider provider :id session} (:session result)) "the native session, to continue it")
+              (is (= error (select-keys (:error result) [:kind :resets-at :limit-type])))
+              (is (= [{:tier :default :provider provider :status :failed}] (mapv #(dissoc % :error) (:attempts result)))
+                  "an attempt keeps the provider's own status")
+              (is (= (:resets-at error) (get-in result [:attempts 0 :error :resets-at])))
+              (is (str/includes? (pr-str (:changes result)) "half.txt") "the partial edit is left in place")
+              (is (some #(= "half.txt" (:path %)) (:diff-stat result)) "a new file shows in :diff-stat")
+              (is (= [warning] (:warnings result))))))
+        (testing "a turn stopped before it changed anything says so"
+          (let [[result] (work "unchanged" [{"mode" "usage-limit"}] {:fragment {:provider :claude}})]
+            (is (= :interrupted (:status result)))
+            (is (= ["The turn stopped at a provider usage limit before it finished; it left the checkout as it found it."]
+                   (:warnings result)))))
+        (testing "when the run waits for resets, the turn continues its session on its tier once the limit resets"
+          (let [[[result calls] sleeps]
+                (with-clock (- reset-ms 3600000)
+                  #(work "waits" [{"mode" "usage-limit" "resets_at" 1793304000 "write_file" "half.txt"} {"text" "fixed"}]
+                         {:fragment {:provider :claude} :limit (turn/usage-limit true)}))
+                {:strs [argv stdin]} (seen "waits")]
+            (is (= [(+ 3600000 turn/reset-margin-ms)] sleeps))
+            (is (= [:claude :claude] calls))
+            (is (some #{["--resume" "synthetic-session"]} (partition 2 1 argv)) "the interrupted turn's session")
+            (is (= durable/resume-note stdin) "told that its previous turn was interrupted")
+            (is (= :completed (:status result)))
+            (is (= "fixed" (:summary result)))
+            (is (= [[:default :failed] [:default :completed]] (mapv (juxt :tier :status) (:attempts result))))
+            (is (not (contains? result :session)))
+            (is (not (contains? result :warnings)))))
+        (testing "a budget other turns spend while the run waits stops it after the wait, and the turn stays :interrupted"
+          (let [budget (turn/budget 1)
+                limit (turn/usage-limit true)
+                clock (atom (- reset-ms 3600000))
+                [result calls] (with-redefs [turn/now-ms (fn [] @clock)
+                                             turn/sleep! (fn [ms] (swap! clock + ms) (swap! (:spent budget) + 1M))]
+                                 (work "spent-while-waiting"
+                                       [{"mode" "usage-limit" "resets_at" 1793304000 "write_file" "half.txt" "cost" 0.25}
+                                        {"text" "fixed"}]
+                                       {:fragment {:provider :claude} :limit limit :budget budget}))]
+            (is (= [:claude] calls) "no turn starts with nothing left to cap it at")
+            (is (= :interrupted (:status result)))
+            (is (= {:provider :claude :id "synthetic-session"} (:session result)))
+            (is (== 0.25 (:cost-usd result)))
+            (is (= [(str "The turn stopped at a provider usage limit that resets at " resets-at " before it finished; " partial)]
+                   (:warnings result)))
+            (is (= :usage-limit (:kind (turn/stop-error limit))) "the run is stopped")))
+        (testing "a resumed turn that stops again without editing still reports what the earlier turn left"
+          (let [opts {:fragment {:provider :claude} :resume {:tier :default :session {:provider :claude :id "earlier-session"}}}
+                g (fn [repo & args]
+                    (apply clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                           "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" args))
+                ;; Commit the double's .gitignore, so the checkout is clean.
+                clean! (fn [repo] (g repo "add" ".gitignore") (g repo "commit" "-q" "-m" "ignore the double's files"))
+                [result calls] (work "resumes-limited" [{"mode" "usage-limit"}] opts
+                                     #(do (clean! %) (write! % "half.txt" "written by the earlier turn")))
+                [clean] (work "resumes-limited-clean" [{"mode" "usage-limit"}] opts clean!)]
+            (is (= [:claude] calls))
+            (is (= :interrupted (:status result)))
+            (is (= [(str "The turn stopped at a provider usage limit before it finished; " partial)] (:warnings result)))
+            (is (= [(str "The turn stopped at a provider usage limit before it finished; " unchanged)] (:warnings clean))
+                "a clean checkout held nothing")))
+        (testing "a turn that resumes an earlier interrupted one continues its session on the tier that ran it"
+          (let [[result calls] (work "resumes" [{"text" "fixed"}]
+                                     {:resume {:tier :claude-default :session {:provider :claude :id "earlier-session"}}})
+                {:strs [argv stdin]} (seen "resumes")]
+            (is (= [:claude] calls) "the fallback tier, which ran the earlier turn")
+            (is (some #{["--resume" "earlier-session"]} (partition 2 1 argv)))
+            (is (= durable/resume-note stdin))
+            (is (= [[:claude-default :completed]] (mapv (juxt :tier :status) (:attempts result))))))
+        (testing "a resumed turn that fails on capacity does not fall back to a fresh turn"
+          (let [[result calls] (work "resumes-capacity" [{"mode" "capacity"} {"text" "fixed"}]
+                                     {:resume {:tier :default :session {:provider :codex :id codex-session}}})
+                {:strs [argv stdin]} (seen "resumes-capacity")]
+            (is (= [:codex] calls))
+            (is (= ["resume" codex-session] (filterv #{"resume" codex-session} argv)))
+            (is (= durable/resume-note stdin))
+            (is (= :failed (:status result)))
+            (is (= :capacity (get-in result [:error :kind])))))
+        (testing "Codex gives its reset time only in the message, so a run that waits stops at a Codex limit"
+          (let [limit (turn/usage-limit true)
+                [[result calls] sleeps] (with-clock (- reset-ms 3600000)
+                                          #(work "codex-waits" [{"mode" "usage-limit"} {"text" "fixed"}] {:limit limit}))]
+            (is (= [] sleeps))
+            (is (= [:codex] calls))
+            (is (= :interrupted (:status result)))
+            (is (= :usage-limit (:kind (turn/stop-error limit))))))))))
 
 (defn- work-with-stub
   "Run work-issue's work! in a fresh repository under dir/name with
@@ -528,21 +770,168 @@
         (is (= :budget (get-in result [:issues 2 :error :kind])))
         (is (= {:limit 1M :spent 1.5M} (:budget result)) "running turns can overshoot the cap")))))
 
+(defn- usage-limited
+  "A usage-limited result of issue n's turn, in the session session-N."
+  [n]
+  {:status :failed :error {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :message "limit"} :cost-usd 0.25M
+   :session {:provider :claude :id (str "session-" n)}})
+
+(defn- issue-in
+  "The issue a stub provider's request is for: from the prompt, or from the
+  session-N id of a turn that continues an interrupted one (see
+  usage-limited)."
+  [request]
+  (if-let [id (get-in request [:session :id])]
+    (parse-long (str/replace id "session-" ""))
+    (issue-of (:prompt request))))
+
 (defn- durable-cj
   "A cj! in repo with durable runs under root, the user layer in user-dir,
   fake gh issues, and a provider that appends [issue max-budget-usd] to ran,
-  writes a.txt in its worktree and costs cost."
-  [{:keys [repo root user-dir ran cost]}]
+  and [issue session prompt] to resumed, when given, for a turn that
+  continues a session, writes a.txt in its worktree and costs cost.
+  (result-of issue completed), when given, returns the provider's result
+  instead of the completed one."
+  [{:keys [repo root user-dir ran resumed cost result-of] :or {result-of (fn [_ completed] completed)}}]
   (fn [& args]
     (with-redefs [runs/root (constantly root)
                   skills/config-dir (constantly user-dir)
                   clajent.gh/issue-view fake-issue-view
                   clajent.core/run! (fn [request & _]
-                                      (let [n (issue-of (:prompt request))]
+                                      (let [n (issue-in request)]
                                         (swap! ran conj [n (get-in request [:provider-options :max-budget-usd])])
+                                        (when (and resumed (:session request))
+                                          (swap! resumed conj [n (:session request) (:prompt request)]))
                                         (spit (str (:cwd request) "/a.txt") (str "changed by " n))
-                                        {:status :completed :text (str "done " n) :cost-usd cost}))]
+                                        (result-of n {:status :completed :text (str "done " n) :cost-usd cost})))]
       (apply cj! repo args))))
+
+(defn- limited-once
+  "A result-of for durable-cj, or a provider for work-issues' -main, that
+  returns usage-limited for the first turn of each issue in the atom limited."
+  [limited]
+  (fn [n completed]
+    (if (contains? @limited n)
+      (do (swap! limited disj n) (usage-limited n))
+      completed)))
+
+(deftest work-issues-stops-at-a-usage-limit
+  (recipes/load-recipe! (str (skills/source-root) "/recipes/work-issues.clj"))
+  (with-directory
+    (fn [dir]
+      (let [main (ns-resolve 'cj.recipes.work-issues '-main)
+            ran (atom [])
+            resumed (atom [])
+            ;; result-of and resumed are as in durable-cj.
+            run (fn [repo result-of args]
+                  (reset! ran [])
+                  (reset! resumed [])
+                  (with-redefs [clajent.gh/issue-view fake-issue-view
+                                config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.core/run! (fn [request & _]
+                                                    (let [n (issue-in request)]
+                                                      (swap! ran conj n)
+                                                      (when (:session request)
+                                                        (swap! resumed conj [n (:session request) (:prompt request)]))
+                                                      (spit (str (:cwd request) "/a.txt") (str "changed by " n))
+                                                      (result-of n {:status :completed :text (str "done " n) :cost-usd 0.5M})))]
+                    (in-dir repo #(main (merge {:issue [1 2 3] :provider :claude :concurrency 1 :no-gate true} args)))))
+            stopped #(select-keys (:stopped %) [:finished :interrupted :not-started])]
+        (testing "the first usage limit stops the batch: no further turn starts and the worktrees stay as they are"
+          (let [repo (issues-repo! (str dir "/stops"))
+                result (run repo (limited-once (atom #{2})) {:budget-usd 5})
+                wt #(str dir "/stops/repo.worktrees/issue-" % "-fix-" %)]
+            (is (= [1 2] @ran))
+            (is (= :interrupted (:status result)) "so cj exits nonzero")
+            (is (= [:completed :interrupted :not-started] (mapv :status (:issues result))))
+            (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :finished [1] :interrupted [2] :not-started [3]}
+                   (dissoc (:stopped result) :hint)))
+            (is (str/includes? (get-in result [:stopped :hint]) "work-issue NUMBER --branch BRANCH --existing")
+                "outside a durable run there is no id to resume, and the branches exist")
+            (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z"
+                    :message "Not started: the run stopped at a provider usage limit"}
+                   (get-in result [:issues 2 :error])))
+            (is (some #(str/includes? % "partial, unchecked edits") (get-in result [:issues 1 :warnings])))
+            (is (= {:provider :claude :id "session-2"} (get-in result [:issues 1 :session])))
+            (is (= "changed by 2" (slurp (str (wt 2) "/a.txt"))))
+            (is (= "a" (slurp (str (wt 3) "/a.txt"))))
+            (is (= {:limit 5M :spent 0.75M} (:budget result)) "the budget spent so far")
+            (is (= 0.75M (:cost-usd result)))))
+        (testing "--wait-for-reset waits for the reset, continues the interrupted turn's session and starts the rest"
+          (let [repo (issues-repo! (str dir "/waits"))
+                [result sleeps] (with-clock (- reset-ms 60000) #(run repo (limited-once (atom #{2})) {:wait-for-reset true}))]
+            (is (= [(+ 60000 turn/reset-margin-ms)] sleeps))
+            (is (= [1 2 2 3] @ran))
+            (is (= [[2 {:provider :claude :id "session-2"} durable/resume-note]] @resumed))
+            (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+            (is (= [:failed :completed] (mapv :status (get-in result [:issues 1 :attempts]))))
+            (is (= 0.75M (get-in result [:issues 1 :cost-usd])) "the interrupted turn's cost counts")
+            (is (not (contains? result :status)))
+            (is (not (contains? result :stopped)))))
+        (testing "turns running together that hit the limit are all interrupted, and no further turn starts"
+          (let [repo (issues-repo! (str dir "/together"))
+                latch (java.util.concurrent.CountDownLatch. 2)
+                result (run repo
+                            (fn [n completed]
+                              (if (#{1 2} n)
+                                ;; Both turns are running before either reports the limit.
+                                (do (.countDown latch)
+                                    (.await latch 10 java.util.concurrent.TimeUnit/SECONDS)
+                                    (usage-limited n))
+                                completed))
+                            {:concurrency 2})]
+            (is (= #{1 2} (set @ran)))
+            (is (= [:interrupted :interrupted :not-started] (mapv :status (:issues result))))
+            (is (= {:finished [] :interrupted [1 2] :not-started [3]} (stopped result)))))
+        (testing "with the budget spent, --wait-for-reset stops without waiting, and no further turn starts"
+          (let [repo (issues-repo! (str dir "/spent"))
+                [result sleeps] (with-clock (- reset-ms 60000)
+                                  #(run repo (limited-once (atom #{2})) {:budget-usd 0.75 :wait-for-reset true}))]
+            (is (= [] sleeps))
+            (is (= [1 2] @ran))
+            (is (= [:completed :interrupted :not-started] (mapv :status (:issues result))))
+            (is (= {:finished [1] :interrupted [2] :not-started [3]} (stopped result)))
+            (is (= {:limit 0.75M :spent 0.75M} (:budget result)))))))))
+
+(deftest work-issues-resumes-after-a-usage-limit
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            root (str dir "/runs")
+            ran (atom [])
+            resumed (atom [])
+            cj (durable-cj {:repo repo :root root :user-dir (io/file dir "no-user") :ran ran :resumed resumed :cost 0.5M
+                            :result-of (limited-once (atom #{2}))})
+            data (error-data #(cj "run" "work-issues" "1" "2" "3" "--provider" "claude" "--concurrency" "1"
+                                  "--no-gate" "--budget-usd" "5"))
+            id (:run-id data)]
+        (testing "the durable run stops with its result as the error and the command to continue"
+          (is (= [[1 5M] [2 4.5M]] @ran))
+          (is (= :usage-limit (:kind data)))
+          (is (= :interrupted (:status data)))
+          (is (= [:completed :interrupted :not-started] (mapv :status (:issues data))))
+          (is (= {:provider :claude :id "session-2"} (get-in data [:issues 1 :session])))
+          (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :finished [1] :interrupted [2] :not-started [3]
+                  :continue (str "cj resume " id)}
+                 (:stopped data)))
+          (is (= (str "cj resume " id) (:hint data)))
+          (is (= {:limit 5M :spent 0.75M} (:budget data)) "the budget spent so far")
+          (is (= :failed (:status (durable/status {:root root :id id})))))
+        (reset! ran [])
+        (let [result (edn/read-string (:out (cj "resume" id)))]
+          (testing "cj resume runs the interrupted issue in its worktree as it was left, and the one not started"
+            (is (= [[2 {:provider :claude :id "session-2"} durable/resume-note]] @resumed)
+                "the interrupted turn continues its session, told that it was interrupted")
+            (is (= [:completed :completed :completed] (mapv :status (:issues result))))
+            (is (= ["done 1" "done 2" "done 3"] (mapv :summary (:issues result))))
+            (is (not (contains? result :stopped))))
+          (testing "what the interrupted turn spent counts against the budget again"
+            (is (= [[2 4.25M] [3 3.75M]] @ran) "each turn is capped at what is really left")
+            (is (= 0.75M (get-in result [:issues 1 :cost-usd])) "both of the issue's turns")
+            (is (= [:failed :completed] (mapv :status (get-in result [:issues 1 :attempts]))))
+            (is (= {:limit 5M :spent 1.75M} (:budget result)))
+            (is (= 1.75M (:cost-usd result)))))
+        (is (= :completed (:status (durable/status {:root root :id id}))))))))
 
 (defn- record-at? [type path] #(= {:type type :path path} (select-keys % [:type :path])))
 

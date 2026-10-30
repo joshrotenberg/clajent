@@ -106,4 +106,11 @@
             (is (= :no-plan (get-in result [:error :kind])))
             (is (not (worktree/branch-exists? repo "issue-7-none")))
             (is (not (.exists (io/file dir "repo.worktrees" "issue-7-none"))))
+            (is (empty? @gh-calls))))
+        (testing "a planning turn stopped at a usage limit is :interrupted and creates nothing"
+          (reset! turn-result {:status :failed :error {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :message "limit"}})
+          (let [result (run {:branch "issue-7-limited"})]
+            (is (= :interrupted (:status result)))
+            (is (= :usage-limit (get-in result [:error :kind])))
+            (is (not (worktree/branch-exists? repo "issue-7-limited")))
             (is (empty? @gh-calls))))))))

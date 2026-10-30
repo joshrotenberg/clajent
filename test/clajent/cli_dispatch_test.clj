@@ -34,7 +34,8 @@
   (with-directory
     (fn [dir]
       (doseq [[recipe-name value] {"failed" {:status :failed} "cancelled" {:status :cancelled}
-                                   "timed-out" {:status :timed-out} "not-ok" {:ok? false}
+                                   "timed-out" {:status :timed-out} "interrupted" {:status :interrupted}
+                                   "not-ok" {:ok? false}
                                    "done" {:status :completed :ok? true} "empty" nil "vector" [:failed]}]
         (recipe! dir recipe-name (str "(ns t.exit-" recipe-name " \"Exit.\")\n(defn -main [& _] " (pr-str value) ")")))
       (recipe! dir "throws" "(ns t.exit-throws \"Exit.\")\n(defn -main [& _] (throw (ex-info \"boom\" {:kind :boom})))")
@@ -47,7 +48,8 @@
                                  (with-out-str (cli/-main "run" recipe-name))))]
                      {:status @status :out out :err (str err)}))]
         (doseq [[recipe-name reported] {"failed" ":status :failed" "cancelled" ":status :cancelled"
-                                        "timed-out" ":status :timed-out" "not-ok" ":ok? false"}]
+                                        "timed-out" ":status :timed-out" "interrupted" ":status :interrupted"
+                                        "not-ok" ":ok? false"}]
           (let [{:keys [status out err]} (main recipe-name)]
             (is (= 1 status) recipe-name)
             (is (str/includes? out reported) "the result still prints before the failure exit")

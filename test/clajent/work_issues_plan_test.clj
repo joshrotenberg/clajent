@@ -271,3 +271,12 @@
     (fn [dir]
       (spit (str dir "/plan.edn") "{:waves [[1]] :plans {1 {:at #inst \"2026-01-01\" :x #unknown/tag 3}}}")
       (is (= [[1]] (get-in ((var-of 'read-plan) dir "plan.edn") [:data :waves]))))))
+
+(deftest read-plan-refuses-a-run-a-usage-limit-stopped
+  (load!)
+  (with-directory
+    (fn [dir]
+      (spit (str dir "/stopped.edn") "{:status :interrupted :stopped {:kind :usage-limit} :issues [1 2] :plans {}}")
+      (let [e (try ((var-of 'read-plan) dir "stopped.edn") nil (catch clojure.lang.ExceptionInfo e e))]
+        (is (= {:kind :invalid-input :argument :plan :file "stopped.edn"} (ex-data e)))
+        (is (str/includes? (ex-message e) "a usage limit stopped"))))))

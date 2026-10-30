@@ -162,7 +162,7 @@ Public error kinds include `:invalid-input` and `:unsupported-configuration`
 `:decode`, `:output-limit`, `:timeout`, `:cancelled` in runtime results. Native failure details
 remain in `:native`; arbitrary prose is not classified into authentication codes.
 
-Four runtime kinds narrow `:provider` from structured native fields only, never
+Five runtime kinds narrow `:provider` from structured native fields only, never
 from message text. Each is a failure: the result has `:status :failed`.
 
 - `:max-turns`: Claude result subtype `error_max_turns`.
@@ -178,6 +178,45 @@ from message text. Each is a failure: the result has `:status :failed`.
   reported only as text (such as "Selected model is at capacity") stays
   `:provider`. Session errors use `:capacity` for local queue bounds; that is a
   different surface.
+- `:usage-limit`: the account's provider usage limit is reached, so the turn
+  stopped before it finished and cannot continue until the limit resets. It
+  outranks `:capacity`, so the `error` `rate_limit` and `api_error_status` 429
+  of the same Claude turn do not make it `:capacity`.
+  - Claude: a failed result with `api_error` `usage_limit_reached`, or whose
+    last root assistant message has `api_error` `usage_limit_reached` (Claude
+    Code sends a `<synthetic>` assistant message with it), or after a root
+    `rate_limit_event` whose `rate_limit_info.status` is `rejected` (a later
+    event replaces an earlier one) and that does not say overage covers it:
+    with `isUsingOverage` true or `overageStatus` `allowed` or
+    `allowed_warning`, the turn goes on, and a later failure keeps its own
+    kind. `:resets-at` and `:limit-type` come from
+    the `rate_limit_info` in the assistant message's `api_error_params`, else
+    from a rejected `rate_limit_event`: `resetsAt` and `rateLimitType` (such
+    as `"five_hour"` or `"seven_day"`, copied as is). `:native :rate-limit`
+    holds that `rate_limit_info`, or the last root `rate_limit_event`'s.
+  - Codex: `codex exec --json` reports the error as message text only
+    ("You've hit your usage limit..."). The failed turn's own record in its
+    session rollout, the `task_complete` event's `error`, has
+    `codex_error_info` `usage_limit_exceeded`. For a failed Codex turn,
+    clajent reads that record from `CODEX_HOME/sessions/YYYY/MM/DD/`
+    (`CODEX_HOME` of the parent environment, default `~/.codex`; a hermetic
+    turn's generated home links `sessions/` to it), finding the rollout by
+    the turn's thread id, and keeps it as `:native :turn-error`. The record
+    of an earlier turn (one that started before the invocation) and a
+    compressed rollout are not read.
+    `codex_error_info` on a `turn.failed` or `error` event counts too, as
+    does a message that decodes as a JSON API error with `error.type` or
+    `error.code` `usage_limit_reached` (with `error.resets_at`). Codex gives
+    the reset time only in the message text, which is not parsed, so a Codex
+    `:usage-limit` usually has no `:resets-at`. Without the rollout's record
+    the message stays `:provider`. A usage limit from any of these, the
+    `turn.failed` event, the last `error` event or the rollout's record,
+    outranks the kind the others give, such as `:capacity` for a 429 or 503
+    document.
+
+  `:resets-at` is an ISO-8601 instant string such as
+  `"2026-10-29T20:00:00Z"`, present only when the provider gave the reset
+  time as Unix seconds.
 
 Claude failures keep `:native-subtype`, and the native terminal or error event
 stays in `:native`. `:native-subtype` is the `subtype` of Claude's own result

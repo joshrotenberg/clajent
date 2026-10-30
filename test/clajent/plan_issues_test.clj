@@ -1,11 +1,14 @@
 (ns clajent.plan-issues-test
-  (:require [clajent.cli-support :refer [in-dir issue-of]]
+  (:require [clajent.cli-support :refer [cj! in-dir issue-of]]
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
+            [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
+            [clajent.cli.turn :as turn]
             [clajent.core]
             [clajent.gh]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -211,6 +214,137 @@
               (is (= [1 2] (:cycle data)))
               (is (= 0 @turns)))))))))
 
+
+(defn- view-of [n _]
+  {"number" n "title" (str "Fix " n) "state" "OPEN" "body" "Body." "comments" []})
+
+(defn- limited-provider
+  "A clajent.core/run! for plan-issues that appends each turn's item, its
+  issue or :semantic, to requests, and stops the first turn of each item in
+  the atom limited at a usage limit."
+  [requests limited]
+  (fn [request & _]
+    (let [item (if (str/includes? (:prompt request) "Computed edges:") :semantic (issue-of (:prompt request)))]
+      (swap! requests conj item)
+      (cond (contains? @limited item)
+            (do (swap! limited disj item)
+                {:status :failed :cost-usd 0.05M
+                 :error {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :message "limit"}})
+            (= :semantic item) {:status :completed :data {"edges" []} :cost-usd 0.2M}
+            :else {:status :completed :data (plan-for item) :cost-usd 0.1M}))))
+
+(deftest plan-issues-stops-at-a-usage-limit
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [main (var-of '-main)
+            requests (atom [])
+            limited (atom #{})
+            run (fn [opts]
+                  (reset! requests [])
+                  (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                                clajent.gh/issue-view view-of
+                                clajent.gh/pr-list (fn [_] [])
+                                clajent.core/run! (limited-provider requests limited)]
+                    (in-dir dir #(main (merge {:tier :default :provider :claude :concurrency 1} opts)))))]
+        (testing "the plan that hits the limit is :interrupted, and no further turn starts"
+          (reset! limited #{2})
+          (let [result (run {:issue [1 2 3] :budget-usd 5})]
+            (is (= [1 2] @requests))
+            (is (= :interrupted (:status result)) "so cj exits nonzero")
+            (is (= [:completed :interrupted :not-started] (mapv #(get-in result [:plans % :status]) [1 2 3])))
+            (is (= {:status :skipped} (:semantic result)) "fewer than two plans")
+            (is (= {:kind :usage-limit :resets-at "2026-10-29T20:00:00Z" :finished [1] :interrupted [2] :not-started [3]}
+                   (dissoc (:stopped result) :hint)))
+            (is (str/includes? (get-in result [:stopped :hint]) "--durable"))
+            (is (= {:limit 5M :spent 0.15M} (:budget result)) "the budget spent so far")
+            (is (not (contains? result :waves)) "the issues not planned have unknown conflicts")
+            (testing "and --from refuses the saved result"
+              (spit (io/file dir "stopped.edn") (pr-str result))
+              (let [e (try (in-dir dir #((var-of '-main) {:from "stopped.edn"})) nil
+                           (catch clojure.lang.ExceptionInfo e e))]
+                (is (= {:kind :invalid-input :argument :from :file "stopped.edn"} (ex-data e)))
+                (is (str/includes? (ex-message e) "a run a usage limit stopped"))))))
+        (testing "a semantic turn the limit stops is the item :semantic"
+          (reset! limited #{:semantic})
+          (let [result (run {:issue [1 2]})]
+            (is (= [1 2 :semantic] @requests))
+            (is (= :interrupted (get-in result [:semantic :status])))
+            (is (= {:finished [1 2] :interrupted [:semantic] :not-started []}
+                   (select-keys (:stopped result) [:finished :interrupted :not-started])))))
+        (testing "--wait-for-reset waits for the reset and plans the issue again"
+          (reset! limited #{2})
+          (let [clock (atom (- 1793304000000 60000))
+                sleeps (atom [])
+                result (with-redefs [turn/now-ms (fn [] @clock)
+                                     turn/sleep! (fn [ms] (swap! sleeps conj ms) (swap! clock + ms))]
+                         (run {:issue [1 2 3] :wait-for-reset true}))]
+            (is (= [(+ 60000 turn/reset-margin-ms)] @sleeps))
+            (is (= [1 2 2 3 :semantic] @requests))
+            (is (= [:completed :completed :completed] (mapv #(get-in result [:plans % :status]) [1 2 3])))
+            (is (= 0.15M (get-in result [:plans 2 :cost-usd])) "both of its turns' cost")
+            (is (not (contains? result :status)))
+            (is (not (contains? result :stopped)))
+            (is (seq (:waves result)))))
+        (testing "a budget spent while the run waits stops it after the wait, and the plan stays :interrupted"
+          (reset! limited #{2})
+          (let [clock (atom (- 1793304000000 60000))
+                budget (atom nil)
+                make-budget turn/budget
+                result (with-redefs [turn/budget (fn [limit] (reset! budget (make-budget limit)))
+                                     turn/now-ms (fn [] @clock)
+                                     ;; Other turns of the run spend the rest of it meanwhile.
+                                     turn/sleep! (fn [ms] (swap! clock + ms) (swap! (:spent @budget) + 1M))]
+                         (run {:issue [1 2 3] :wait-for-reset true :budget-usd 1}))]
+            (is (= [1 2] @requests))
+            (is (= [:completed :interrupted :not-started] (mapv #(get-in result [:plans % :status]) [1 2 3])))
+            (is (= 0.05M (get-in result [:plans 2 :cost-usd])) "the interrupted plan's cost")
+            (is (= {:finished [1] :interrupted [2] :not-started [3]}
+                   (select-keys (:stopped result) [:finished :interrupted :not-started])))
+            (is (= {:limit 1M :spent 1.15M} (:budget result)))))
+        (testing "with the budget spent, --wait-for-reset stops without waiting, and no further turn starts"
+          (reset! limited #{2})
+          (let [clock (atom (- 1793304000000 60000))
+                sleeps (atom [])
+                result (with-redefs [turn/now-ms (fn [] @clock)
+                                     turn/sleep! (fn [ms] (swap! sleeps conj ms) (swap! clock + ms))]
+                         (run {:issue [1 2 3] :wait-for-reset true :budget-usd 0.15}))]
+            (is (= [] @sleeps))
+            (is (= [1 2] @requests))
+            (is (= [:completed :interrupted :not-started] (mapv #(get-in result [:plans % :status]) [1 2 3])))
+            (is (= {:limit 0.15M :spent 0.15M} (:budget result)))))))))
+
+(deftest plan-issues-durable-run-resumes-after-a-usage-limit
+  (with-directory
+    (fn [dir]
+      (let [root (str dir "/runs")
+            requests (atom [])
+            provider (limited-provider requests (atom #{2}))
+            cj (fn [& args]
+                 (with-redefs [runs/root (constantly root)
+                               skills/config-dir (constantly (io/file dir "no-user"))
+                               clajent.gh/issue-view view-of
+                               clajent.gh/pr-list (fn [_] [])
+                               clajent.core/run! provider]
+                   (apply cj! dir args)))
+            data (error-data #(cj "run" "plan-issues" "--durable" "1" "2" "3" "--provider" "claude" "--concurrency" "1"
+                                  "--budget-usd" "5"))
+            id (:run-id data)]
+        (testing "with --durable the stopped run fails with its result and cj resume ID to continue"
+          (is (= :usage-limit (:kind data)))
+          (is (= [1 2] @requests))
+          (is (= (str "cj resume " id) (get-in data [:stopped :continue]) (:hint data)))
+          (is (= {:limit 5M :spent 0.15M} (:budget data))))
+        (reset! requests [])
+        (let [result (edn/read-string (:out (cj "resume" id)))]
+          (testing "cj resume plans only what did not finish"
+            (is (= [2 3 :semantic] @requests))
+            (is (= [:completed :completed :completed] (mapv #(get-in result [:plans % :status]) [1 2 3])))
+            (is (= :completed (get-in result [:semantic :status])))
+            (is (not (contains? result :stopped))))
+          (testing "what the interrupted plan spent counts against the budget again"
+            (is (= 0.15M (get-in result [:plans 2 :cost-usd])) "both of its turns")
+            (is (= {:limit 5M :spent 0.55M} (:budget result)))))))))
 
 (deftest merge-friendly-globs-and-config
   (load!)

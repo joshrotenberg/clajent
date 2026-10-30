@@ -459,7 +459,7 @@
                               {:binary fixture/fixture-binary})))
 
 (deftest the-default-retries-capacity-and-keeps-invalid-schema
-  (is (= #{:timed-out :cancelled :capacity :timeout :protocol} durable/default-on-failure))
+  (is (= #{:timed-out :cancelled :capacity :usage-limit :timeout :protocol} durable/default-on-failure))
   (fixture/with-fixture [cwd {"mode" "capacity"}]
     (with-directory
       (fn [root]
@@ -484,6 +484,23 @@
         (let [result (agent-run root :codex cwd)]
           (is (= :invalid-schema (get-in result [:value :error :kind])))
           (is (= 1 (get-in result [:steps [:implement] :starts]))))))))
+
+(deftest a-usage-limited-step-reruns-without-using-up-its-restarts
+  (fixture/with-fixture [cwd {"mode" "usage-limit"}]
+    (with-directory
+      (fn [root]
+        (testing "each rerun before the limit resets runs the step again, past the restart limit of 3"
+          (doseq [starts [1 2 3 4 5]]
+            (let [failed (agent-run root :claude cwd)]
+              (is (= :usage-limit (get-in failed [:value :error :kind])))
+              (is (= {:status :failed :result-status :failed :starts starts :interrupted 0}
+                     (select-keys (get-in failed [:steps [:implement]])
+                                  [:status :result-status :failures :starts :interrupted]))
+                  "journaled as failed, with no :failures counted"))))
+        (set-fixture! cwd {"text" "fixed"})
+        (let [result (agent-run root :claude cwd)]
+          (is (= "fixed" (get-in result [:value :text])))
+          (is (= {:status :completed :starts 6} (select-keys (get-in result [:steps [:implement]]) [:status :starts]))))))))
 
 (deftest on-failure-keep-retry-and-kind-sets
   (testing ":keep stores a capacity failure"

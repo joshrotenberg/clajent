@@ -171,10 +171,12 @@ from the step options or the run options:
   `:status` or its error `:kind`, and keeps the result otherwise.
 
 The default is `durable/default-on-failure`, `#{:timed-out :cancelled :capacity
-:timeout :protocol}`: temporary failures are retried, and `:invalid-schema`,
+:usage-limit :timeout :protocol}`: temporary failures, and a turn stopped by a
+provider usage limit, are retried, and `:invalid-schema`,
 `:max-turns`, `:max-budget` and `:provider` failures are kept. A cancelled or
 timed-out turn is retried like any other, so it counts against
-`:restart-limit`. Either way the
+`:restart-limit`. A `:usage-limit` failure does not count against it: a rerun
+before the provider's limit resets fails the same way. Either way the
 step returns the result to the body in the current attempt. A step that throws
 is never stored and always reruns.
 
@@ -188,7 +190,7 @@ A step started by an attempt whose process died is interrupted. Its policy is
 - `:fail` throws `:durable-interrupted` every rerun until the policy changes.
 
 Agent steps record the native session ID (`:step/session`) as soon as the turn
-reports it. Interrupted restarts and retried failures share `:restart-limit`
+reports it. Interrupted restarts and retried failures other than `:usage-limit` share `:restart-limit`
 (default 3, per step or per run): a step whose count of both exceeds it throws
 `:durable-restart-limit` without running.
 

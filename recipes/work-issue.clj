@@ -75,13 +75,25 @@
      fallback turn is not started and the result has :status :failed and
      :error {:kind :budget}. Codex reports no cost and has no spend cap, so a
      budget does not limit Codex turns; the result warns when one ran.
+
+     When the turn stops at a provider usage limit (error kind :usage-limit,
+     from the provider's structured fields, with :resets-at when it gave a
+     reset time), the result has :status :interrupted, not :completed or
+     :failed, cj exits 1, :warnings says whether the worktree holds the
+     turn's partial, unchecked edits, and :session is the turn's native
+     session, {:provider :id}, which the provider's own resume can continue
+     there. To run the recipe again once the limit resets, commit or discard
+     the edits (a dirty worktree is refused), then run the issue on the same
+     branch with --branch BRANCH --existing; without --existing the branch
+     already exists and the recipe refuses.
   4. Returns:
 
      {:issue 17 :title \"...\" :branch \"issue-17-...\"
       :worktree \"/abs/repo.worktrees/issue-17-...\"  ; where the turn ran
       :base \"<sha>\"                  ; HEAD when the turn started
       :comments {:count 2 :truncated? false}
-      :status :completed             ; provider status, not acceptance
+      :status :completed             ; provider status, not acceptance; or :failed,
+                                     ; or :interrupted at a usage limit
       :provider :codex :tier :default  ; the tier that finally ran
       :attempts [{:tier :default :provider :codex :status :completed}]
                                      ; every turn, with :error and :cost-usd when present

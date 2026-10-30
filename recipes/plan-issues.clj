@@ -40,10 +40,25 @@
   the user's ~/.config/cj/cj.edn, caps the spend of all the turns together; a
   turn that would start after it is spent fails with :error {:kind :budget}.
 
+  A turn that stops at a provider usage limit (error kind :usage-limit; see
+  cj doc work-issue) has :status :interrupted, and the run starts no further
+  turn: those plans, and the semantic turn, have :status :not-started. Turns
+  already running finish. The result adds :status :interrupted, so cj exits
+  1, and :stopped, as work-issues does (see cj doc work-issues), with
+  :semantic standing for the semantic turn. It has no :waves, since the
+  conflicts of the issues not planned are unknown, so work-issues --plan and
+  --from refuse it. With --durable (cj run
+  plan-issues --durable ...), each plan is a step of the durable run, the run
+  stops with an error holding the result, and cj resume ID plans only what
+  did not finish, counting what interrupted plans spent against the budget;
+  without it, :stopped has a :hint instead of :continue. --wait-for-reset
+  waits for the limit to reset, as in work-issues, and then runs the
+  interrupted turn again and starts the rest.
+
   Returns:
 
      {:issues [99 101 104 113 114] :concurrency 2
-      :waves [[99 114] [113 101] [104]]
+      :waves [[99 114] [113 101] [104]]  ; not when a usage limit stopped the run
       :edges [{:issues [101 104] :kind :files :files [\"src/a.clj\"]
                :merge-friendly [] :conflicting [\"src/a.clj\"]}
               {:issues [99 113] :kind :depends :reason \"#113 depends on #99\"}
@@ -54,6 +69,7 @@
       :merge-friendly [\"CHANGELOG.md\"]
       :cost-usd 0.62                   ; every turn together
       :budget {:limit 2M :spent 0.62M} ; only with a budget; BigDecimal
+      :stopped {...}                   ; only when a usage limit stopped the run
       :warnings []}
 
   Save it to a file and run the waves with cj run work-issues --plan FILE.
@@ -63,7 +79,8 @@
   historical costs (including each plan's :cost-usd), dependency and semantic
   edges, and uses saved open-PR snapshots, which may be stale. Legacy results
   warn about omitted overlaps that cannot be recovered. Replay adds no spend.
-  --from cannot be combined with issue numbers or --label.
+  --from cannot be combined with issue numbers or --label, and refuses the
+  result of a run a usage limit stopped.
   The plans and edges are provider output and predictions; check them."
   {:cj/args [{:name :issue :type :int :positional true :rest true :doc "Issue numbers"}
              {:name :from :type :string :doc "Recompute waves from saved EDN without external calls"}
@@ -74,15 +91,18 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turns"}
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
-             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
+             {:name :wait-for-reset :type :boolean :doc "At a provider usage limit, wait for it to reset (up to 6 hours) instead of stopping"}]
    :cj/tier :fast
    :cj/examples ["cj run plan-issues 99 101 104 > plan.edn"
                  "cj run plan-issues --label ready --concurrency 3"
                  "cj run plan-issues --from plan.edn --concurrency 3"
-                 "cj run plan-issues 17 18 --provider codex --budget-usd 2"]}
+                 "cj run plan-issues 17 18 --provider codex --budget-usd 2"
+                 "cj run plan-issues --durable --label ready --wait-for-reset"]}
   (:require [cj.recipes.plan-issue :as plan-issue]
             [cj.recipes.work-issue :as work-issue]
             [clajent.cli.config :as config]
+            [clajent.cli.runs :as runs]
             [clajent.cli.turn :as turn]
             [clajent.gh :as gh]
             [clajent.run :as run]
@@ -308,41 +328,56 @@
             prs)))
 
 (defn- plan-one [cwd opts ctx [issue view]]
-  (try
-    (if (turn/exhausted? (:budget opts))
-      {:issue issue :title (get view "title") :status :failed :error (turn/budget-error (:budget opts))}
-      (task/run! ctx {:key [:plan issue] :input {:issue issue}}
-                 (fn [_] (dissoc (plan-issue/plan! cwd view (assoc opts :issue issue)) :budget))))
-    (catch Throwable e
-      {:issue issue :title (get view "title") :status :failed
-       :error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
-                (ex-data e) (assoc :data (ex-data e)))})))
+  (let [where {:issue issue :title (get view "title")}
+        budget (:budget opts)]
+    (try
+      ;; The checks are inside the task, so a durable run that stored this
+      ;; issue's plan returns it without them (see clajent.cli.turn/item!).
+      ;; A read-only turn left no partial edits, so an interrupted plan starts afresh.
+      (turn/item! ctx [:plan issue] {:issue issue} budget
+                  (fn [_]
+                    (when-let [error (turn/stop-error (:limit opts))]
+                      (throw (turn/skip (merge where (turn/not-started error)))))
+                    (when (turn/exhausted? budget)
+                      (throw (turn/skip (assoc where :status :failed :error (turn/budget-error budget)))))
+                    (dissoc (plan-issue/plan! cwd view (assoc opts :issue issue)) :budget)))
+      (catch Throwable e
+        (assoc where :status :failed
+               :error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
+                        (ex-data e) (assoc :data (ex-data e))))))))
 
 (defn plan-all!
-  "plan-issue results for [issue view] pairs, concurrency at a time, in order."
+  "plan-issue results for [issue view] pairs, concurrency at a time, in order.
+  In a durable cj run (clajent.cli.runs/context) each plan is a step of that
+  run."
   [cwd pairs concurrency opts]
-  (let [record (run/run! {:name "plan-issues" :input (mapv first pairs)}
-                         (fn [ctx] (task/map! ctx {:concurrency concurrency} (partial plan-one cwd opts) pairs)))]
-    (when-not (= :completed (:status record))
-      (throw (ex-info "plan-issues run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
-    (:value record)))
+  (let [plan #(task/map! % {:concurrency concurrency} (partial plan-one cwd opts) pairs)]
+    (if-let [ctx (runs/context)]
+      (plan ctx)
+      (let [record (run/run! {:name "plan-issues" :input (mapv first pairs)} plan)]
+        (when-not (= :completed (:status record))
+          (throw (ex-info "plan-issues run did not complete" {:kind :run-failed :run (select-keys record [:status :error])})))
+        (:value record)))))
 
 (defn semantic!
   "Run the semantic turn; returns {:report :edges}. Fewer than two plans skip it."
   [cwd issues plans edges opts]
+  ;; A run stopped at a usage limit starts no turn, budget or not.
   (if (< (count (filter #(map? (:plan (get plans %))) issues)) 2)
     {:report {:status :skipped} :edges []}
-    (if (turn/exhausted? (:budget opts))
-      {:report {:status :failed :error (turn/budget-error (:budget opts))} :edges []}
-      (let [{:keys [provider result]} (plan-issue/read-only-turn!
-                                       cwd (semantic-prompt issues plans edges) semantic-schema opts)]
-        {:report (cond-> {:status (:status result) :provider provider :cost-usd (:cost-usd result)}
-                   (:error result) (assoc :error (:error result)))
-         :edges (if (= :completed (:status result)) (semantic-edges issues edges (:data result)) [])}))))
+    (if-let [error (turn/stop-error (:limit opts))]
+      {:report (turn/not-started error) :edges []}
+      (if (turn/exhausted? (:budget opts))
+        {:report {:status :failed :error (turn/budget-error (:budget opts))} :edges []}
+        (let [{:keys [status cost-usd] {:keys [provider result]} :turn}
+              (plan-issue/read-only-turns! cwd (semantic-prompt issues plans edges) semantic-schema opts)]
+          {:report (cond-> {:status status :provider provider :cost-usd cost-usd}
+                     (:error result) (assoc :error (:error result)))
+           :edges (if (= :completed status) (semantic-edges issues edges (:data result)) [])})))))
 
 (def max-concurrency "task/map!'s limit." 256)
 
-(defn- live! [{:keys [repo provider model tier user-settings ambient budget-usd concurrency label entries friendly?] issues :issue}]
+(defn- live! [{:keys [repo provider model tier user-settings ambient budget-usd concurrency label entries friendly? wait-for-reset] issues :issue}]
   (let [cwd (System/getProperty "user.dir")
         fragment (config/tier tier {:provider provider :model model})
         budget (turn/budget (config/budget-usd "plan-issues" tier budget-usd))]
@@ -354,7 +389,8 @@
             depends (zipmap numbers (map depends-on views))
             _ (check-dependencies! numbers depends)
             opts {:fragment fragment :tier tier :budget budget :ambient ambient
-                  :user-settings (config/user-settings? "plan-issues" user-settings)}
+                  :user-settings (config/user-settings? "plan-issues" user-settings)
+                  :limit (turn/usage-limit wait-for-reset)}
             results (plan-all! cwd (mapv vector numbers views) concurrency opts)
             plans (zipmap numbers results)
             [prs pr-warnings] (open-prs cwd repo)
@@ -364,21 +400,32 @@
                                            :friendly? friendly?})
             semantic (semantic! cwd numbers plans edges opts)
             edges (into edges (:edges semantic))
-            unplanned (remove #(map? (:plan (get plans %))) numbers)]
-        (turn/with-budget
-         {:issues numbers :concurrency concurrency
-          :waves (waves numbers edges concurrency)
-          :edges edges
-          :plans plans
-          :open-prs prs
-          :semantic (:report semantic)
-          :merge-friendly (vec entries)
-          :cost-usd (reduce + 0 (keep :cost-usd (conj results (:report semantic))))
-          :warnings (vec (concat (for [n unplanned] (str "No plan for #" n "; its file conflicts are unknown"))
-                                 pr-warnings
-                                 (when-not (#{:completed :skipped} (:status (:report semantic)))
-                                   ["The semantic check did not complete; only the computed edges are used"])))}
-         budget (cons (:provider fragment) (keep :provider results)))))))
+            unplanned (remove #(map? (:plan (get plans %))) numbers)
+            ;; The semantic turn counts as the item :semantic when it was not skipped.
+            stopped (turn/stop-report (cond-> (vec results)
+                                        (not= :skipped (:status (:report semantic)))
+                                        (conj (assoc (:report semantic) :issue :semantic)))
+                                      :issue (runs/id)
+                                      (str "Run it again to continue; with --durable a stopped run keeps what"
+                                           " finished and continues with cj resume ID"))]
+        (turn/finish!
+         "plan-issues"
+         (turn/with-budget
+          (cond-> {:issues numbers :concurrency concurrency
+                   :edges edges
+                   :plans plans
+                   :open-prs prs
+                   :semantic (:report semantic)
+                   :merge-friendly (vec entries)
+                   :cost-usd (reduce + 0 (keep :cost-usd (conj results (:report semantic))))
+                   :warnings (vec (concat (for [n unplanned] (str "No plan for #" n "; its file conflicts are unknown"))
+                                          pr-warnings
+                                          (when-not (#{:completed :skipped} (:status (:report semantic)))
+                                            ["The semantic check did not complete; only the computed edges are used"])))}
+            ;; The issues a usage limit kept from planning have unknown conflicts.
+            (not stopped) (assoc :waves (waves numbers edges concurrency))
+            stopped (assoc :stopped stopped))
+          budget (cons (:provider fragment) (keep :provider results))))))))
 
 (defn- concurrency! [n]
   (when-not (and (integer? n) (<= 1 n max-concurrency))
@@ -418,6 +465,10 @@
                                 (:open-prs saved))))
                (= ::eof (edn/read {:eof ::eof} r)))
           (throw (ex-info "Expected a plan-issues result with :issues, :plans and :edges" {})))
+        (when (or (= :interrupted (:status saved)) (contains? saved :stopped))
+          (throw (ex-info (str "It is the result of a run a usage limit stopped, with issues not planned;"
+                               " continue that run or plan them again")
+                          {})))
         saved))
     (catch Exception e
       (throw (ex-info (str "Cannot replay " path ": " (ex-message e))
