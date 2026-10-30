@@ -133,6 +133,11 @@
   "Names of the tools that search or fetch the web: Claude's, and Codex's item type."
   #{"WebSearch" "WebFetch" "web_search"})
 
+(def ^:private quiet-tools
+  "Tools that are part of how a turn answers, not research: Claude returns
+  structured output through a StructuredOutput tool call."
+  #{"StructuredOutput"})
+
 (def ^:private codex-tool-items #{"command_execution" "mcp_tool_call" "web_search" "file_change"})
 
 (defn tool-uses
@@ -160,7 +165,7 @@
 (defn tool-warnings
   "Warnings for the tool calls observed in a turn that ended with status."
   [calls status]
-  (let [other (sort (remove web-tools (keys calls)))]
+  (let [other (sort (remove (some-fn web-tools quiet-tools) (keys calls)))]
     (cond-> []
       (and (= :completed status) (not-any? web-tools (keys calls)))
       (conj "No web search or fetch was observed in the turn; its sources may come from the model's memory rather than pages it read")

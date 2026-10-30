@@ -102,7 +102,9 @@
       (is (= [] (warnings {"web_search" 1} :completed))))
     (testing "other tools warn by name"
       (is (= ["The turn used tools other than web search and fetch: Read, command_execution"]
-             (warnings {"web_search" 1 "command_execution" 1 "Read" 1} :completed))))))
+             (warnings {"web_search" 1 "command_execution" 1 "Read" 1} :completed))))
+    (testing "Claude's StructuredOutput call is how the answer comes back, not another tool"
+      (is (= [] (warnings {"WebFetch" 3 "StructuredOutput" 1} :completed))))))
 
 (deftest main-runs-one-web-only-turn-in-an-empty-directory
   (load!)
