@@ -1,5 +1,6 @@
 (ns clajent.cli-project-test
   (:require [clajent.checks :as checks]
+            [clajent.cli-support :refer [in-dir]]
             [clajent.cli.recall :as recall]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
@@ -37,7 +38,50 @@
                                ["--skip-jvm"])))
     (is (= {:require-pod true}
            (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file root ".cj" "recipes" "check.clj"))))
-                               ["--require-pod"])))))
+                               ["--require-pod"])))
+    (is (= {:verbose true}
+           (recipes/parse-args (:cj/args (skills/ns-attrs (skills/ns-form (io/file root ".cj" "recipes" "check.clj"))))
+                               ["--verbose"])))))
+
+(deftest check-recipe-summarizes-unless-verbose
+  (let [root (skills/source-root)]
+    (src/add-to-classpath! [[:project (io/file root ".cj" "src")]])
+    (load-file (str root "/.cj/recipes/check.clj"))
+    (with-directory
+      (fn [dir]
+        (checks/command dir ["git" "init" "-q"])
+        (let [suite (write! dir "suite.sh" (str "#!/bin/sh\n"
+                                                "echo 'Testing a-test'\n"
+                                                "echo 'Ran 3 tests containing 5 assertions.'\n"
+                                                "echo '0 failures, 0 errors.'\n"))
+              failing (write! dir "failing.sh" (str "#!/bin/sh\n"
+                                                    "echo 'FAIL in (adds) (a_test.clj:7)'\n"
+                                                    "echo 'Ran 1 tests containing 1 assertions.'\n"
+                                                    "echo '1 failures, 0 errors.'\n"
+                                                    "exit 1\n"))
+              _ (doseq [f [suite failing]] (.setExecutable (io/file f) true))
+              stub (fn [root _ _]
+                     [[:bb-test #(checks/command root [suite] {:failures checks/clojure-test-failures})]
+                      [:jvm-test #(checks/command root [failing] {:failures checks/clojure-test-failures})]
+                      [:links #(checks/broken-links root)]])
+              main (fn [opts]
+                     (with-redefs-fn {(ns-resolve 'cj.project.check 'steps) stub}
+                       #(in-dir dir (fn [] ((ns-resolve 'cj.project.check '-main) opts)))))
+              summary (main {})
+              verbose (main {:verbose true})]
+          (testing "by default a passing suite reports counts, and a failing one its failures and output"
+            (is (false? (:ok? summary)))
+            (is (= [:jvm-test] (:failed summary)))
+            (is (= {:ok? true :counts {:tests 3 :assertions 5 :fail 0 :error 0}} (get-in summary [:steps :bb-test])))
+            (is (= ["FAIL in (adds) (a_test.clj:7)"] (get-in summary [:steps :jvm-test :failures])))
+            (is (= {:tests 1 :assertions 1 :fail 1 :error 0} (get-in summary [:steps :jvm-test :counts])))
+            (is (str/includes? (get-in summary [:steps :jvm-test :out]) "FAIL in (adds)"))
+            (is (= {:ok? true :checked 0} (get-in summary [:steps :links]))))
+          (testing "--verbose keeps every step's whole result"
+            (is (= (:failed summary) (:failed verbose)))
+            (is (str/includes? (get-in verbose [:steps :bb-test :out]) "Testing a-test"))
+            (is (= [suite] (get-in verbose [:steps :bb-test :argv])))
+            (is (= [] (get-in verbose [:steps :links :broken])))))))))
 
 (deftest check-recipe-finds-pod-sqlite
   (let [root (skills/source-root)]

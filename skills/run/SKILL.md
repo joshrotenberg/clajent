@@ -217,7 +217,9 @@ takes the review's findings, the severities, the `--skip` texts and the
 `{:selected [{:number N :finding F}] :skipped [...]}`, where N is the
 finding's 1-based number in the review. `prompt` and `addressed` take the
 `:selected` entries and refuse any other shape with `:invalid-input`. Each
-`addressed` entry is `{:number N :finding F :status S :note "..."}`.
+`addressed` entry is `{:number N :finding F :status S :note "..."}`; `brief`
+turns one into `{:number N :file "..." :line L :status S :note "..."}`, the
+form the recipe prints without `--full`.
 
 The editing turn the work recipes share is library code, `clajent.cli.turn`:
 `run-turn!` (tier fallback, the hermetic `:context` or `--ambient`, the

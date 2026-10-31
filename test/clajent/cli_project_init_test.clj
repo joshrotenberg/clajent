@@ -6,6 +6,8 @@
             [clajent.cli.hooks :as hooks]
             [clajent.cli.init :as init]
             [clajent.cli.project :as project]
+            [clajent.cli.recipes :as recipes]
+            [clajent.cli.skills :as skills]
             [clajent.gh]
             [clajent.git :as git]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
@@ -559,15 +561,22 @@
         (testing "the check recipe reads as Clojure, documents its steps and runs them"
           (let [text (:text (file-entry plan ".cj/recipes/check.clj"))
                 main (load-check! text)
-                report (in-dir repo #(main))]
+                report (in-dir repo #(main {:verbose true}))
+                summary (in-dir repo #(main {}))]
             (is (str/includes? text "  - :tests      GREETING=hi bb test (in sub)\n"))
             (is (str/includes? text "Written by cj project init from the run: steps of .github/workflows/ci.yml."))
             (is (str/includes? text "(checks/command (str root \"/\" \"sub\") [\"bb\" \"test\"] {:env {\"GREETING\" \"hi\"} :failures checks/clojure-test-failures})"))
             (is (= repo (:root report)))
             (is (true? (:ok? report)) (pr-str report))
             (is (= [:tests :em-dashes :commits] (keys (:steps report))))
-            (is (= "hi sub\n" (get-in report [:steps :tests :out])))
-            (is (= [:commits] (:skipped report)) "origin/main does not exist here")))
+            (is (= "hi sub\n" (get-in report [:steps :tests :out])) "--verbose keeps a passing step's output")
+            (is (= [:commits] (:skipped report)) "origin/main does not exist here")
+            (testing "without --verbose the report is summarized"
+              (is (= (dissoc report :steps) (dissoc summary :steps)))
+              (is (= {:ok? true} (get-in summary [:steps :tests])))
+              (is (= {:ok? true :checked (get-in report [:steps :em-dashes :checked])} (get-in summary [:steps :em-dashes]))))
+            (is (= {:verbose true}
+                   (recipes/parse-args (:cj/args (skills/ns-attrs (read-string text))) ["--verbose"])))))
         (testing "cj.edn lists merge-friendly files and leaves the Stop gate commented out"
           (let [text (:text (file-entry plan ".cj/cj.edn"))]
             (is (= {:recipes {'plan-issues {:merge-friendly ["README.md"]}}} (edn/read-string text)))
