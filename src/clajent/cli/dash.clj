@@ -1,0 +1,516 @@
+(ns clajent.cli.dash
+  "cj dash: a read-only page on 127.0.0.1 of what each project has in flight,
+  over clajent.http. A snapshot is rebuilt every refresh-ms and pushed to the
+  page when it changes.
+
+  The projects are those with a durable run or a receipt turn on the page
+  (see shown-run? and live-turns), each --project DIR, the :projects of
+  :dash in the user's cj.edn, and with --workspace or :dash {:workspace ...}
+  the Git checkouts two levels under the workspace root (see settings). A
+  directory counts as the project of the Git repository it is in, by the
+  repository's main checkout, so runs and turns in REPO.worktrees/NAME are
+  REPO's.
+
+  A snapshot is EDN, {:at :projects [...]}, with :errors {:sessions message}
+  when recent sessions could not be read. Each project is
+
+    {:path \"/abs/repo\" :name \"repo\"
+     :runs [...]       ; durable runs (run-summary)
+     :turns [...]      ; provider turns from receipt files (live-turns)
+     :worktrees [...]  ; clajent.worktree/list, with claims and owner liveness
+     :prs [...]        ; open pull requests (pr-summary), nil until first read
+     :sessions [...]   ; recent Claude and Codex sessions (recent-sessions)
+     :errors {:worktrees message :prs message}}  ; only for those that failed
+
+  Pull requests and sessions are read on another thread at most every
+  remote-ttl-ms, so a slow gh or index refresh never holds up a snapshot.
+
+  Endpoints answer GET only (any other method gets 405), and only requests
+  whose Host is 127.0.0.1 or localhost on the server's port (others get 403,
+  so a page elsewhere cannot read them through DNS rebinding):
+
+    /              the page: scittle (ClojureScript in the browser) and Reagent
+                   from a CDN, with no build step
+    /events        server-sent events: a \"snapshot\" event whose data is the
+                   snapshot's EDN, on connect and on each change, and a
+                   \"ping\" event every heartbeat-ms
+    /snapshot.edn  the latest snapshot
+
+  No endpoint writes. The dash reads durable journals, receipt files and Git
+  (git status without optional locks), and runs gh pr list; the one file it
+  can cause to change is cj's own recall index, which the refresh before a
+  sessions query brings up to date, as cj recall list does."
+  (:require [clajent.cli.config :as config]
+            [clajent.cli.receipts :as receipts]
+            [clajent.cli.recall :as recall]
+            [clajent.cli.runs :as runs]
+            [clajent.durable :as durable]
+            [clajent.gh :as gh]
+            [clajent.http :as http]
+            [clajent.worktree :as worktree]
+            [clojure.java.io :as io]
+            [clojure.pprint :as pprint]
+            [clojure.string :as str])
+  (:import (java.time Instant OffsetDateTime)))
+
+(def usage "cj dash [--port N] [--project DIR]... [--workspace]")
+
+(def host "The address the server listens on; cj dash takes no other." "127.0.0.1")
+
+(def refresh-ms "How often the snapshot is rebuilt." 2000)
+
+(def remote-ttl-ms "How long pull requests and recent sessions are kept before they are read again." 60000)
+
+(def heartbeat-ms "How long an event stream may go without an event before it gets a ping." 15000)
+
+(def run-window-ms
+  "How long a durable run that is not :running, :waiting or :interrupted stays
+  on the page after its last journal record."
+  (* 24 60 60 1000))
+
+(def turn-window-ms "How long a finished turn stays on the page after its last receipt." (* 60 60 1000))
+
+(def sessions-per-project "How many recent sessions each project shows." 5)
+
+(def workspace-root "The workspace layout's root under the home directory, for --workspace." "Code/github.com")
+
+;;;; Arguments and settings
+
+(defn- invalid! [message]
+  (throw (ex-info message {:kind :invalid-input :hint usage})))
+
+(defn parse-args
+  "Options for cj dash arguments: --port N (default 0, a free port), --project
+  DIR (repeatable) and --workspace."
+  [args]
+  (loop [[a & more] args opts {:port 0 :projects [] :workspace? false}]
+    (case a
+      nil opts
+      "--port" (let [n (some-> (first more) parse-long)]
+                 (when-not (and n (<= 0 n 65535)) (invalid! "--port needs an integer from 0 to 65535"))
+                 (recur (rest more) (assoc opts :port n)))
+      "--project" (if-let [dir (first more)]
+                    (recur (rest more) (update opts :projects conj dir))
+                    (invalid! "--project needs a directory"))
+      "--workspace" (recur more (assoc opts :workspace? true))
+      (invalid! (str "Unknown dash option: " a)))))
+
+(defn- home-path
+  "p as an absolute path, with a leading ~/ expanded against home, or nil when
+  it is neither absolute nor starts with ~/."
+  [p home]
+  (cond (not (string? p)) nil
+        (str/starts-with? p "~/") (str home (subs p 1))
+        (.isAbsolute (io/file p)) p))
+
+(defn settings
+  "The :dash settings of user-config, the user's cj.edn, as {:projects [dir]
+  :workspace dir}: :projects a vector of absolute or ~/ paths, and :workspace
+  true for ~/Code/github.com, an absolute or ~/ path for another root, or
+  false (the default) for none; ~/ is expanded against home. Throws
+  :invalid-config otherwise. A project's .cj/cj.edn is not read: it comes from
+  a checkout and does not choose what the dash reads."
+  [user-config home]
+  (let [v (get user-config :dash {})
+        bad! #(throw (ex-info (str ":dash " % " in " (config/user-file)) {:kind :invalid-config :hint "cj config --origin"}))]
+    (when-not (map? v) (bad! (str "must be a map, got " (pr-str v))))
+    (when-let [unknown (seq (remove #{:projects :workspace} (keys v)))]
+      (bad! (str "has unknown keys " (str/join ", " (sort (map pr-str unknown))) "; it takes :projects and :workspace")))
+    (let [{:keys [projects workspace] :or {projects [] workspace false}} v]
+      (when-not (and (vector? projects) (every? #(home-path % home) projects))
+        (bad! (str ":projects must be a vector of absolute or ~/ paths, got " (pr-str projects))))
+      (when-not (or (boolean? workspace) (home-path workspace home))
+        (bad! (str ":workspace must be true, false, or an absolute or ~/ path, got " (pr-str workspace))))
+      {:projects (mapv #(home-path % home) projects)
+       :workspace (cond (true? workspace) (.getPath (io/file home workspace-root))
+                        workspace (home-path workspace home))})))
+
+(defn- canonical [path] (.getCanonicalPath (io/file path)))
+
+(defn workspace-projects
+  "The Git checkouts two levels under root, as in ~/Code/github.com/OWNER/REPO:
+  directories that hold a .git, sorted."
+  [root]
+  (->> (.listFiles (io/file root))
+       (filter #(.isDirectory ^java.io.File %))
+       (mapcat #(.listFiles ^java.io.File %))
+       (filter #(and (.isDirectory ^java.io.File %) (.exists (io/file % ".git"))))
+       (map canonical)
+       sort
+       vec))
+
+(defn projects
+  "The directories the dash shows whether or not anything is in flight there:
+  opts' --project directories (relative to cwd; each must be a directory),
+  the :projects of settings, and with opts' :workspace? or settings'
+  :workspace the workspace-projects of settings' :workspace, else of
+  ~/Code/github.com."
+  [cwd opts settings home]
+  (let [flagged (for [dir (:projects opts)
+                      :let [f (io/file dir) f (if (.isAbsolute f) f (io/file cwd dir))]]
+                  (if (.isDirectory f) (canonical f) (invalid! (str "--project " dir " is not a directory"))))
+        root (or (:workspace settings) (when (:workspace? opts) (.getPath (io/file home workspace-root))))]
+    (vec (distinct (concat flagged (:projects settings) (when root (workspace-projects root)))))))
+
+(defn project-root
+  "The project dir belongs to: the main checkout of the Git repository it is
+  in; when dir no longer exists and its parent is REPO.worktrees, REPO beside
+  it; else dir itself."
+  [dir]
+  (let [f (io/file dir)
+        parent (.getParentFile f)
+        parent-name (some-> parent .getName)
+        suffix ".worktrees"]
+    (cond
+      (.isDirectory f) (canonical (or (try (worktree/main-path (canonical f)) (catch Exception _ nil)) f))
+      (and parent-name (str/ends-with? parent-name suffix) (< (count suffix) (count parent-name)))
+      (project-root (.getPath (io/file (.getParentFile parent) (subs parent-name 0 (- (count parent-name) (count suffix))))))
+      :else (.getPath f))))
+
+(defn- root-of
+  "project-root of dir, kept in cache, since it runs git."
+  [cache dir]
+  (or (get-in @cache [::roots dir])
+      (let [root (project-root dir)]
+        (swap! cache assoc-in [::roots dir] root)
+        root)))
+
+;;;; Sources
+
+(defn- epoch-ms
+  "Epoch milliseconds of an ISO-8601 timestamp with Z or an offset, or nil."
+  [s]
+  (when (string? s)
+    (try (.toEpochMilli (.toInstant (OffsetDateTime/parse s))) (catch Exception _ nil))))
+
+(defn- message [^Throwable e] (or (ex-message e) (.getName (class e))))
+
+(defn- budget-arg
+  "The --budget-usd N (or --budget-usd=N) among a run's argument strings, as
+  a number, or nil."
+  [args]
+  (some (fn [[a b]]
+          (some-> (cond (= "--budget-usd" a) b
+                        (and (string? a) (str/starts-with? a "--budget-usd=")) (subs a (count "--budget-usd=")))
+                  parse-double))
+        (partition-all 2 1 args)))
+
+(defn run-summary
+  "A durable run's clajent.durable/status as the dash shows it: cj runs'
+  summary (clajent.cli.runs/summary) with :current, the paths of its steps
+  that are running, in order; :spent-usd, the :cost-usd its completed steps
+  stored, summed, when one stored one; :budget-usd, the --budget-usd it was
+  started with, when given; and :wave {:wave :waves} when its [:plan] step
+  stored a :plan-report, as work-issues --plan does (:wave counts from 0)."
+  [root status]
+  (let [done (set (keep (fn [[path step]] (when (= :completed (:status step)) path)) (:steps status)))
+        values (into {} (keep #(when (and (= :step/completed (:type %)) (done (:path %))) [(:path %) (:value %)]))
+                     (durable/journal {:root root :id (:id status)}))
+        costs (keep #(let [c (when (map? %) (:cost-usd %))] (when (number? c) c)) (vals values))
+        plan (let [v (get values [:plan])] (when (map? v) (:plan-report v)))
+        budget (budget-arg (get-in status [:input :args]))]
+    (cond-> (assoc (runs/summary root status)
+                   :current (->> (:steps status)
+                                 (keep (fn [[path step]] (when (= :running (:status step)) path)))
+                                 (sort-by pr-str)
+                                 vec))
+      (seq costs) (assoc :spent-usd (double (reduce + costs)))
+      budget (assoc :budget-usd budget)
+      (map? plan) (assoc :wave (select-keys plan [:wave :waves])))))
+
+(defn- journal-stamp [root id]
+  (let [f (io/file root id "journal.edn")] [(.lastModified f) (.length f)]))
+
+(defn durable-runs
+  "run-summary of every durable run under root, newest first. A run whose
+  journal has not changed since cache last summarized it, and that was not
+  :running then, keeps that summary: only a journal record changes any other
+  status. A journal that cannot be read is left out."
+  [root cache]
+  (->> (.listFiles (io/file root))
+       (filter #(.isFile (io/file % "journal.edn")))
+       (map #(.getName ^java.io.File %))
+       (keep (fn [id]
+               (let [stamp (journal-stamp root id)
+                     hit (get-in @cache [::runs id])]
+                 (if (and hit (= stamp (:stamp hit)) (not= :running (:status (:summary hit))))
+                   (:summary hit)
+                   (when-let [summary (try (some->> (durable/status {:root root :id id}) (run-summary root))
+                                           (catch Exception _ nil))]
+                     (swap! cache assoc-in [::runs id] {:stamp stamp :summary summary})
+                     summary)))))
+       (sort-by #(or (epoch-ms (:started-at %)) 0) >)
+       vec))
+
+(defn shown-run?
+  "Whether a run-summary is on the page at now-ms: while it is :running,
+  :waiting or :interrupted, and for run-window-ms after its last record."
+  [run now-ms]
+  (boolean (or (#{:running :waiting :interrupted} (:status run))
+               (some-> (epoch-ms (:updated-at run)) (> (- now-ms run-window-ms))))))
+
+(defn- turn-summary [turn now-ms]
+  (let [start (epoch-ms (:started-at turn))
+        end (case (:state turn) :running now-ms (epoch-ms (:at turn)))]
+    (cond-> (select-keys turn [:turn-id :recipe :run :cwd :provider :model :tier :state :started-at :at
+                               :cj/receipt :last-event :events :status :session :error])
+      (:pid (:owner turn)) (assoc :pid (:pid (:owner turn)))
+      (and start end) (assoc :elapsed-ms (if (= :finished (:state turn))
+                                           (or (:duration-ms turn) (- end start))
+                                           (- end start))))))
+
+(defn live-turns
+  "The turns of the receipt files under root (clajent.cli.receipts/scan) that
+  are :running or :abandoned, or :finished with a last receipt within
+  turn-window-ms of now-ms, newest first. Each has the facts of its receipts
+  (:turn-id :recipe :run :cwd :provider :model :tier :state :started-at, :at
+  and :cj/receipt of its latest receipt, :last-event and :events from its
+  latest :status receipt, and :status :session :error once finished), :pid
+  of the cj process that runs it, and :elapsed-ms: until now while running,
+  its :duration-ms once finished, and until its last receipt when abandoned."
+  [root now-ms]
+  (->> (receipts/scan root)
+       (mapcat :turns)
+       (filter #(or (not= :finished (:state %))
+                    (some-> (epoch-ms (:at %)) (> (- now-ms turn-window-ms)))))
+       (map #(turn-summary % now-ms))
+       (sort-by #(or (epoch-ms (:started-at %)) 0) >)
+       vec))
+
+(defn worktrees
+  "The worktrees of the repository at project (clajent.worktree/list): :path
+  :branch :main? :dirty? :claimed? and, for a claim or lock, :owner with :live?
+  for a cj claim."
+  [project]
+  (mapv #(select-keys % [:path :branch :main? :detached? :prunable? :dirty? :ahead :behind :claimed? :owner])
+        (worktree/list project)))
+
+(def pr-fields
+  "The gh pr list fields open-prs reads."
+  ["number" "title" "url" "isDraft" "headRefName" "reviewDecision" "statusCheckRollup" "updatedAt"])
+
+(defn- check-bucket
+  "The gh pr checks bucket of a statusCheckRollup entry, a check run or a
+  commit status, or nil when its state is not one gh names."
+  [check]
+  (if (= "StatusContext" (get check "__typename"))
+    (case (get check "state")
+      "SUCCESS" "pass"
+      ("PENDING" "EXPECTED") "pending"
+      ("FAILURE" "ERROR") "fail"
+      nil)
+    (if (not= "COMPLETED" (get check "status"))
+      "pending"
+      (case (get check "conclusion")
+        ("SUCCESS" "NEUTRAL") "pass"
+        "SKIPPED" "skipping"
+        "CANCELLED" "cancel"
+        ("FAILURE" "TIMED_OUT" "ACTION_REQUIRED" "STARTUP_FAILURE" "STALE") "fail"
+        nil))))
+
+(defn pr-summary
+  "A gh pr list row with pr-fields as the dash shows it: :number :title :url
+  :draft? :branch :updated-at, :review from reviewDecision (:approved,
+  :changes-requested, :review-required, or nil), and :checks, the
+  clajent.gh/summarize-checks :state of its statusCheckRollup (:none without
+  checks), with :check-counts, its nonzero counts."
+  [row]
+  (let [{:keys [state counts]} (gh/summarize-checks (mapv (fn [c] {"bucket" (check-bucket c)})
+                                                          (or (get row "statusCheckRollup") [])))]
+    {:number (get row "number") :title (get row "title") :url (get row "url")
+     :draft? (boolean (get row "isDraft")) :branch (get row "headRefName") :updated-at (get row "updatedAt")
+     :review (some-> (get row "reviewDecision") not-empty str/lower-case (str/replace "_" "-") keyword)
+     :checks state
+     :check-counts (into {} (filter (comp pos? val)) counts)}))
+
+(defn open-prs
+  "The open pull requests of the repository at project, through gh pr list,
+  as pr-summary maps."
+  [project]
+  (mapv pr-summary (gh/pr-list {:cwd project :state "open" :limit 50 :fields pr-fields})))
+
+(defn- project-sessions [ctx project]
+  (->> [project (str project ".worktrees")]
+       (mapcat #(:sessions (recall/list-sessions (assoc ctx :cwd %) {:recent sessions-per-project})))
+       (sort-by #(or (some epoch-ms [(:last-event-at %) (:started-at %)]) Long/MIN_VALUE) >)
+       (take sessions-per-project)
+       (mapv #(select-keys % [:provider :id :title :cwd :started-at :last-event-at]))))
+
+(defn recent-sessions
+  "The sessions-per-project latest Claude and Codex sessions of each of
+  projects, recorded in the project or below or in its REPO.worktrees, by
+  project: {:provider :id :title :cwd :started-at :last-event-at}. They come
+  from the cj recall index, refreshed first as cj recall list refreshes it
+  (clajent.cli.recall/answer), with the pod-sqlite and zstd cj recall uses
+  from env and user-config. Throws :pod-unavailable without pod-sqlite and
+  :index-unavailable when the index cannot be opened: the dash never falls
+  back to scanning the archives."
+  [projects {:keys [env home user-config]}]
+  (let [pod (or (:binary (recall/pod-sqlite env))
+                (throw (ex-info "Recent sessions need pod-sqlite; see cj doctor" {:kind :pod-unavailable})))
+        r (recall/answer {:cwd (first projects) :env env :home home :pod pod
+                          :zstd (:binary (recall/zstd user-config env))}
+                         (fn [ctx]
+                           (if (:pod ctx)
+                             {:by-project (into {} (for [p projects] [p (project-sessions ctx p)]))}
+                             {})))]
+    (if-let [problem (get-in r [:index :problem])]
+      (throw (ex-info problem {:kind :index-unavailable}))
+      (:by-project r))))
+
+(defn- cached!
+  "cache's entry for key, {:value :at} or {:error message :at}, nil before
+  the first read finishes. When there is none, or it is older than ttl-ms,
+  (f) runs on another thread to replace it, unless such a read is under way."
+  [cache key ttl-ms f]
+  (let [now (System/currentTimeMillis)
+        due? (fn [e] (and (not (:reading? e)) (or (nil? (:at e)) (< ttl-ms (- now (:at e))))))
+        [before _] (swap-vals! cache update key #(if (due? %) (assoc % :reading? true) %))]
+    (when (due? (get before key))
+      (future
+        (let [entry (try {:value (f)} (catch Throwable e {:error (message e)}))]
+          (swap! cache assoc key (assoc entry :at (System/currentTimeMillis))))))
+    (dissoc (get @cache key) :reading?)))
+
+;;;; Snapshot
+
+(defn- project-entry [{:keys [cache] :as sources} path runs turns sessions]
+  (let [wt (try {:value (worktrees path)} (catch Exception e {:error (message e)}))
+        prs (cached! cache [::prs path] remote-ttl-ms #((:open-prs sources open-prs) path))
+        errors (cond-> {}
+                 (:error wt) (assoc :worktrees (:error wt))
+                 (:error prs) (assoc :prs (:error prs)))]
+    (cond-> {:path path :name (.getName (io/file path))
+             :runs (vec runs) :turns (vec turns) :worktrees (:value wt) :prs (:value prs)
+             :sessions sessions}
+      (seq errors) (assoc :errors errors))))
+
+(defn snapshot
+  "The dash's snapshot (see the namespace docstring) from sources: the
+  durable runs under :runs-root, the receipt files under :receipts-root, the
+  :projects directories (see projects), and :env :home :user-config for
+  recent-sessions. :cache, an atom, keeps project roots, run summaries, pull
+  requests and sessions between snapshots. :open-prs and :recent-sessions,
+  when given, replace those functions."
+  [{:keys [runs-root receipts-root cache] :as sources}]
+  (let [now (System/currentTimeMillis)
+        project-of #(root-of cache %)
+        runs (filter #(and (:cwd %) (shown-run? % now)) (durable-runs runs-root cache))
+        turns (filter :cwd (live-turns receipts-root now))
+        runs-by (group-by (comp project-of :cwd) runs)
+        turns-by (group-by (comp project-of :cwd) turns)
+        paths (vec (sort (distinct (concat (map project-of (:projects sources)) (keys runs-by) (keys turns-by)))))
+        sessions (when (seq paths)
+                   (cached! cache [::sessions paths] remote-ttl-ms
+                            #((:recent-sessions sources recent-sessions) paths sources)))]
+    (cond-> {:at (str (Instant/ofEpochMilli now))
+             :projects (mapv #(project-entry sources % (runs-by % []) (turns-by % []) (get-in sessions [:value %])) paths)}
+      (:error sessions) (assoc :errors {:sessions (:error sessions)}))))
+
+(defn changed?
+  "Whether snapshot b says something a does not: they differ other than in :at."
+  [a b]
+  (not= (dissoc a :at) (dissoc b :at)))
+
+;;;; Server
+
+(def ^:private page (delay (slurp (io/resource "clajent/cli/dash.html") :encoding "UTF-8")))
+
+(defn- text [status body]
+  {:status status :headers {"content-type" "text/plain; charset=utf-8"} :body body})
+
+(defn- local-host?
+  "Whether a request's Host header names this server: 127.0.0.1 or localhost
+  on port."
+  [host-header port]
+  (contains? #{(str "127.0.0.1:" port) (str "localhost:" port)} (some-> host-header str/lower-case)))
+
+(defn- stream!
+  "Send state's snapshot as a \"snapshot\" event now and on each change, and a
+  \"ping\" event after heartbeat-ms without one, until the client goes or
+  running? is false."
+  [state running? emit!]
+  (loop [sent nil quiet 0]
+    (let [{:keys [version text]} @state]
+      (cond
+        (not @running?) nil
+        (not= version sent) (when (emit! {:event "snapshot" :data text}) (recur version 0))
+        (<= heartbeat-ms quiet) (when (emit! {:event "ping"}) (recur sent 0))
+        :else (do (Thread/sleep 100) (recur sent (+ quiet 100)))))))
+
+(defn handler
+  "The dash's request handler over state, an atom of {:version :snapshot
+  :text}, for a server on port (a promise or delay of it)."
+  [state running? port]
+  (fn [{:keys [method path headers]}]
+    (cond
+      (not (local-host? (get headers "host") @port)) (text 403 "Forbidden")
+      (not= :get method) (assoc-in (text 405 "Method Not Allowed") [:headers "allow"] "GET")
+      :else (case path
+              "/" {:headers {"content-type" "text/html; charset=utf-8"} :body @page}
+              "/snapshot.edn" {:headers {"content-type" "application/edn; charset=utf-8"} :body (:text @state)}
+              "/events" {:sse #(stream! state running? %)}
+              (text 404 "Not Found")))))
+
+(defn refresh!
+  "Rebuild the snapshot from sources into state, an atom of {:version
+  :snapshot :text}; :version and :text change only when the snapshot does
+  (changed?). A snapshot that throws keeps the last one, with :error."
+  [state sources]
+  (let [built (try (snapshot sources)
+                   (catch Throwable e (assoc (:snapshot @state) :error (message e))))]
+    (swap! state (fn [{:keys [version snapshot] :as current}]
+                   (if (or (nil? version) (changed? snapshot built))
+                     {:version (inc (or version 0)) :snapshot built :text (pr-str built)}
+                     current)))))
+
+(defn start!
+  "Start a dash on 127.0.0.1 and :port (0 picks a free one) over sources (see
+  snapshot; :cache defaults to a new atom), after building the first
+  snapshot, and rebuild it every :refresh-ms (refresh-ms). Returns
+  {:host :port :url}, to pass to stop!."
+  [{:keys [port] :as options}]
+  (let [sources (merge {:cache (atom {})} (dissoc options :port :refresh-ms))
+        interval (get options :refresh-ms refresh-ms)
+        state (atom {})
+        running? (atom true)
+        bound (promise)
+        _ (refresh! state sources)
+        server (http/serve! {:host host :port (or port 0) :handler (handler state running? bound)})
+        _ (deliver bound (:port server))
+        thread (doto (Thread. ^Runnable
+                              (fn []
+                                (try (while @running?
+                                       (Thread/sleep (long interval))
+                                       (refresh! state sources))
+                                     (catch InterruptedException _ nil)))
+                              "cj-dash-refresh")
+                 (.setDaemon true)
+                 (.start))]
+    (with-meta server {::server server ::state state
+                       ::stop (fn [] (reset! running? false) (.interrupt thread) (.join thread 5000))})))
+
+(defn stop!
+  "Stop a dash from start!: its refresh thread, which has stopped when this
+  returns, its event streams and its server."
+  [dash]
+  ((::stop (meta dash)))
+  (http/stop! (::server (meta dash))))
+
+(defn serve!
+  "cj dash in this process: start! over this process's durable runs, receipt
+  files, recall index and the projects (see projects) for cwd and opts, print
+  {:url} as EDN, and block until the process is interrupted, then stop! it."
+  [cwd opts]
+  (let [env (System/getenv)
+        home (System/getProperty "user.home")
+        user-config (config/read-file (config/user-file))
+        dash (start! {:port (:port opts)
+                      :runs-root (runs/default-root)
+                      :receipts-root (receipts/default-root)
+                      :projects (projects cwd opts (settings user-config home) home)
+                      :env env :home home :user-config user-config})]
+    (.addShutdownHook (Runtime/getRuntime) (Thread. #(stop! dash)))
+    (pprint/pprint (select-keys dash [:url]))
+    (flush)
+    @(promise)))

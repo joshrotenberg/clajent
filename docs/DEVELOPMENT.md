@@ -91,7 +91,7 @@ without running a provider. The other `cli_*_test.clj` files are grouped by
 area (dispatch, eval, nrepl and the REPL API, init, config, source roots,
 promote, the project's own `.cj` recipes, `cj project init`, `cj worktree`,
 durable runs with `cj runs`, `cj resume` and `cj respond`, turn receipts with
-`--receipts`), and `test/clajent/cli_support.clj`
+`--receipts`, `cj dash`), and `test/clajent/cli_support.clj`
 holds the helpers they share. Turn results record the provider CLI's version
 (`clajent.cli.receipts/envelope`), so the test runner replaces
 `clajent.cli.receipts/provider-version` with a fixed value and no suite runs

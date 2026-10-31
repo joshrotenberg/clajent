@@ -239,7 +239,7 @@
             live (liveness/current)]
         (is (= [] (receipts/scan root)) "no root, no files")
         (write-receipts! root "r-1" 0
-                         (receipt "t1" :start live {:cwd "/w" :provider :claude :model nil})
+                         (receipt "t1" :start live {:cwd "/w" :provider :claude :model nil :at "2026-10-29T23:00:00Z"})
                          (receipt "t1" :session live {:session {:provider :claude :id "s1"}})
                          (receipt "t2" :start live {:cwd "/w" :provider :codex :model "m"})
                          (receipt "t1" :status live {:elapsed-ms 60000 :events 5 :last-event :tool})
@@ -262,10 +262,11 @@
           (is (= [["t1" :running] ["t2" :finished]] (mapv (juxt :turn-id :state) (:turns one)))
               "each turn, in the order they started")
           (is (= {:cj/receipt :status :cwd "/w" :provider :claude :model nil :session {:provider :claude :id "s1"}
-                  :elapsed-ms 60000 :events 5 :last-event :tool :owner live}
+                  :elapsed-ms 60000 :events 5 :last-event :tool :owner live
+                  :at "2026-10-30T00:00:00Z" :started-at "2026-10-29T23:00:00Z"}
                  (select-keys (first (:turns one)) [:cj/receipt :cwd :provider :model :session :elapsed-ms :events
-                                                    :last-event :owner]))
-              "its receipts merged: the start's facts, the latest session and status")
+                                                    :last-event :owner :at :started-at]))
+              "its receipts merged: the start's facts and time, the latest session and status")
           (is (= [["t3" :abandoned {:provider :claude :id "s3"}]] (mapv (juxt :turn-id :state :session) (:turns two)))
               "a turn without :finish whose owner is gone is abandoned")
           (is (= [["t4" :finished :failed {:kind :exception}]] (mapv (juxt :turn-id :state :status :error) (:turns three)))

@@ -21,6 +21,7 @@ Babashka and prints EDN.
 | `cj run NAME --durable ARGS...` | Run a recipe as a durable run; see Durable runs below |
 | `cj run NAME --receipts ARGS...` | Also write a `cj: receipt {...}` line on stderr as each provider turn starts, reports its session, runs and finishes, and append it to the run's file under `$XDG_STATE_HOME/cj/receipts` (`clajent.cli.receipts/scan` reads them); stdout keeps the result. `cj resume ID --receipts` too; `:receipts {:file true}` in `cj.edn` turns them on for every run, `:receipts {:stderr false}` keeps them off stderr; see `cj doc clajent.cli.receipts` |
 | `cj runs [--all]`, `cj resume ID`, `cj respond ID GATE CHOICE` | List, continue and answer durable runs; see Durable runs below |
+| `cj dash [--port N] [--project DIR]... [--workspace]` | Serve a read-only page on 127.0.0.1 of each project's durable runs, receipt turns, worktrees, open pull requests and recent sessions, updated live, and print its URL as EDN; `/snapshot.edn` serves the same data; see `cj doc clajent.cli.dash` |
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up from where it is active and print the plan as EDN; see `cj skills run` |

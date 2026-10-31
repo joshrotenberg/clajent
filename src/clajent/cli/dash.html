@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cj dash</title>
+<script src="https://cdn.jsdelivr.net/npm/scittle@0.8.33/dist/scittle.js"></script>
+<script crossorigin src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/scittle@0.8.33/dist/scittle.reagent.js"></script>
+<style>
+  :root { color-scheme: light dark; --muted: #6b7280; --line: #d1d5db; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --muted: #9ca3af; --line: #374151; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; } }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 1.5rem; }
+  header { display: flex; gap: 1rem; align-items: baseline; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  h2 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
+  h3 { font-size: 0.9rem; margin: 0.75rem 0 0.25rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .muted, .path { color: var(--muted); font-weight: normal; font-size: 0.85rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 0.2rem 0.6rem 0.2rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; font-size: 0.8rem; color: var(--muted); }
+  code { font-size: 0.8rem; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .error { color: var(--bad); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script type="application/x-scittle">
+(require '[clojure.string :as string] '[reagent.core :as r] '[reagent.dom :as rdom])
+
+(defonce state (r/atom {:connection "connecting"}))
+
+(defn connect! []
+  (let [source (js/EventSource. "/events")]
+    (.addEventListener source "snapshot"
+                       (fn [e] (swap! state assoc :snapshot (read-string (.-data e)) :connection "live")))
+    (set! (.-onopen source) (fn [_] (swap! state assoc :connection "live")))
+    (set! (.-onerror source) (fn [_] (swap! state assoc :connection "reconnecting")))))
+
+(defn label [x] (cond (keyword? x) (name x) (nil? x) "" :else (str x)))
+
+(def tones
+  {:running "ok" :completed "ok" :finished "ok" :pass "ok" :approved "ok"
+   :waiting "warn" :pending "warn" :review-required "warn"
+   :interrupted "bad" :abandoned "bad" :failed "bad" :fail "bad" :cancelled "bad" :changes-requested "bad"})
+
+(defn tone [x] [:span {:class (get tones x "")} (label x)])
+
+(defn duration [ms]
+  (when (number? ms)
+    (let [s (js/Math.floor (/ ms 1000)) h (quot s 3600) m (quot (mod s 3600) 60)]
+      (cond (pos? h) (str h "h " m "m") (pos? m) (str m "m " (mod s 60) "s") :else (str s "s")))))
+
+(defn usd [x] (when (number? x) (str "$" (.toFixed x 2))))
+
+(defn base [path] (when path (last (string/split path #"/"))))
+
+(defn table [cols rows]
+  [:table
+   [:thead [:tr (for [[title] cols] ^{:key title} [:th title])]]
+   [:tbody (for [[i row] (map-indexed vector rows)]
+             ^{:key i} [:tr (for [[title f] cols] ^{:key title} [:td (f row)])])]])
+
+(defn part [title rows cols]
+  (when (seq rows) [:div [:h3 title] [table cols rows]]))
+
+(def run-cols
+  [["run" #(:id %)] ["recipe" #(:recipe %)] ["status" #(tone (:status %))]
+   ["at" #(cond-> (string/join ", " (map pr-str (:current %)))
+            (number? (get-in % [:wave :wave])) (str " wave " (inc (get-in % [:wave :wave])) " of " (get-in % [:wave :waves])))]
+   ["gates" #(for [g (:gates %)] ^{:key (pr-str (:gate g))}
+              [:div [:code (pr-str (:gate g))] " " (:message g) " " [:span.muted (pr-str (:choices g))]])]
+   ["spent" #(str (or (usd (:spent-usd %)) "") (when (:budget-usd %) (str " of " (usd (:budget-usd %)))))]
+   ["updated" #(:updated-at %)]])
+
+(def turn-cols
+  [["recipe" #(:recipe %)] ["provider" #(str (label (:provider %)) (when (:model %) (str " " (:model %))))]
+   ["state" #(tone (:state %))] ["elapsed" #(duration (:elapsed-ms %))]
+   ["latest" #(str (label (:cj/receipt %)) (when (:last-event %) (str " (" (label (:last-event %)) ")")))]
+   ["where" #(base (:cwd %))] ["run" #(:run %)]])
+
+(defn owner [{:keys [pid what live? reason]}]
+  (cond pid [:span (str what " (pid " pid ") ") (tone (if live? :running :abandoned))]
+        reason (str "lock: " reason)))
+
+(def worktree-cols
+  [["branch" #(or (:branch %) "(detached)")] ["path" #(base (:path %))]
+   ["state" #(string/join " " (remove nil? [(when (:main? %) "main") (when (:dirty? %) "dirty")
+                                                     (when (:prunable? %) "gone")]))]
+   ["claim" #(owner (:owner %))]])
+
+(def pr-cols
+  [["#" #(vector :a {:href (:url %) :target "_blank"} (:number %))] ["title" #(:title %)]
+   ["branch" #(:branch %)] ["draft" #(when (:draft? %) "draft")] ["review" #(tone (:review %))]
+   ["checks" #(vector :span (tone (:checks %)) " "
+                      [:span.muted (string/join " " (for [[k n] (:check-counts %)] (str n " " (name k))))])]])
+
+(def session-cols
+  [["provider" #(label (:provider %))] ["title" #(:title %)] ["where" #(base (:cwd %))]
+   ["last activity" #(or (:last-event-at %) (:started-at %))]])
+
+(defn project-view [p]
+  [:section
+   [:h2 (:name p) " " [:span.path (:path p)]]
+   (for [[k message] (:errors p)] ^{:key k} [:div.error (str (name k) ": " message)])
+   [part "Durable runs" (:runs p) run-cols]
+   [part "Turns" (:turns p) turn-cols]
+   [part "Worktrees" (:worktrees p) worktree-cols]
+   (if (nil? (:prs p))
+     (when-not (get-in p [:errors :prs]) [:div [:h3 "Pull requests"] [:span.muted "loading"]])
+     [part "Pull requests" (:prs p) pr-cols])
+   [part "Recent sessions" (:sessions p) session-cols]])
+
+(defn app []
+  (let [{:keys [connection snapshot]} @state]
+    [:main
+     [:header [:h1 "cj dash"] [:span.muted connection] [:span.muted (:at snapshot)]
+      [:a.muted {:href "/snapshot.edn"} "snapshot.edn"]]
+     (when (:error snapshot) [:div.error (:error snapshot)])
+     (for [[k message] (:errors snapshot)] ^{:key k} [:div.error (str (name k) ": " message)])
+     (when (and snapshot (empty? (:projects snapshot)))
+       [:p.muted "No project has a durable run or a receipt turn. Add one with cj dash --project DIR."])
+     (for [p (:projects snapshot)] ^{:key (:path p)} [project-view p])]))
+
+(rdom/render [app] (.getElementById js/document "app"))
+(connect!)
+</script>
+</body>
+</html>

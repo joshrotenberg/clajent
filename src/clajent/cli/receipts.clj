@@ -278,13 +278,16 @@
 
 (defn- turn-state
   "The latest state of a turn from its receipts rs, in order: their maps
-  merged, with :state :finished when the last is :finish, else :running
-  while its :owner is a live process, else :abandoned."
+  merged, with :started-at the first one's :at, and :state :finished when the
+  last is :finish, else :running while its :owner is a live process, else
+  :abandoned."
   [rs]
   (let [{{:keys [pid started]} :owner :as latest} (apply merge rs)]
-    (assoc latest :state (cond (= :finish (:cj/receipt (peek rs))) :finished
-                               (and (pos-int? pid) (liveness/alive? pid started)) :running
-                               :else :abandoned))))
+    (assoc latest
+           :started-at (:at (first rs))
+           :state (cond (= :finish (:cj/receipt (peek rs))) :finished
+                        (and (pos-int? pid) (liveness/alive? pid started)) :running
+                        :else :abandoned))))
 
 (defn- scan-file
   "{:key :path :state :turns} for the receipt file f, or nil when it holds no
@@ -310,7 +313,8 @@
   state of each turn with receipts in it, in the order they started: its
   receipts merged in order, so it has its :start receipt's :cwd, :provider
   and :model, its latest :session and the :cj/receipt and :at of its latest
-  receipt, with :state :finished when that is :finish, else :running while
+  receipt, with :started-at the :at of its first receipt (its :start, unless
+  that line was lost), and :state :finished when that is :finish, else :running while
   its :owner is a live process (clajent.internal.liveness/alive?), else
   :abandoned: the process that wrote it is gone and the turn will not
   finish. The file's :state is :running when a turn's is, else :abandoned
