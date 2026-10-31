@@ -172,16 +172,34 @@
   [id]
   [(hooks/cj-command) "resume" id])
 
+(def ^:private bb-value-options
+  "The bb options that take a value and that cj's launchers pass before -m:
+  --config (bin/cj, cj init's launcher, bbin's), --deps-root (bbin's) and the
+  classpath."
+  #{"--config" "--deps-root" "-cp" "--classpath"})
+
+(defn cj-command-line?
+  "Whether a process whose executable is command, with arguments args, runs
+  cj: command is bb, and args are bb-value-options, each with its value,
+  then -m clajent.cli, as bin/cj, cj init's launcher and bbin's launcher run
+  it. Any other argument before -m, such as a script, -e or --, means bb runs
+  something else, which can take -m clajent.cli as its own arguments."
+  [command args]
+  (boolean
+   (and (string? command) (= "bb" (.getName (io/file ^String command)))
+        (loop [[a v & more] args]
+          (cond (contains? bb-value-options a) (and (string? v) (recur more))
+                (contains? #{"-m" "--main"} a) (= "clajent.cli" v)
+                :else false)))))
+
 (defn cj-process?
-  "Whether the live process pid runs cj: its arguments, as the OS reports
-  them, include -m clajent.cli, as bin/cj and the cj launcher run bb. False
-  when the OS does not report them, so an unknown process is never taken for
-  cj."
+  "Whether the live process pid runs cj (cj-command-line?), by its executable
+  and arguments as the OS reports them. False when the OS does not report
+  them, so an unknown process is never taken for cj."
   [pid]
-  (let [args (some-> ^ProcessHandle (.orElse (ProcessHandle/of pid) nil)
-                     .info .arguments (.orElse nil) vec)]
-    (boolean (some (fn [[flag main]] (and (#{"-m" "--main"} flag) (= "clajent.cli" main)))
-                   (partition 2 1 args)))))
+  (let [info (some-> ^ProcessHandle (.orElse (ProcessHandle/of pid) nil) .info)]
+    (boolean (and info (cj-command-line? (.orElse (.command info) nil)
+                                         (some-> ^java.util.Optional (.arguments info) (.orElse nil) vec))))))
 
 (defn watcher
   "A watch over the durable runs under the absolute :root that started in

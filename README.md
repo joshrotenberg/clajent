@@ -535,9 +535,11 @@ started in the current project, or in each `--project DIR`, counting a run in
   A turn with receipts on writes to the receipt file every minute, so turn
   receipts on (`:receipts {:file true}` in `cj.edn`) for a long turn not to
   read as stalled. The watch stops nothing unless `--restart-stalled` is
-  given. Then it stops the run's owner when that is a cj process (its
-  arguments include `-m clajent.cli`) or a resume the watch started, never a
-  REPL or another host: SIGTERM, so cj stops its provider turns, then SIGKILL
+  given. Then it stops the run's owner when that is a cj process (`bb` with
+  `-m clajent.cli` after only `--config`, `--deps-root` or `-cp` and their
+  values, as `bin/cj` and cj's launchers run it) or a resume the watch
+  started, never a REPL or another host: SIGTERM, so cj stops its provider
+  turns, then SIGKILL
   for it and its descendants after 10 seconds. It resumes the run even when
   the stop left it failed or cancelled, unless it failed with
   `:durable-restart-limit` or `:durable-interrupted`; the stop counts against

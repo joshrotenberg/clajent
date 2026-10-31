@@ -332,6 +332,50 @@
               (is (= ["stuck"] @calls))))
           (finally (.destroyForcibly owner)))))))
 
+(deftest only-bb-running-clajent-cli-is-a-cj-process
+  (testing "the command lines bin/cj, cj init's launcher and bbin's launcher run"
+    (is (watch/cj-command-line? "/opt/homebrew/bin/bb" ["--config" "/c/bb.edn" "-m" "clajent.cli" "resume" "run-1"]))
+    (is (watch/cj-command-line? "/usr/local/bin/bb" ["--deps-root" "/c" "--config" "/tmp/bbin1" "-m" "clajent.cli" "--" "watch"]))
+    (is (watch/cj-command-line? "bb" ["-cp" "src" "--main" "clajent.cli"])))
+  (testing "-m clajent.cli as the arguments of another program, or of a bb script"
+    (doseq [[command args] [["/bin/sh" ["-c" "read x" "unrelated-host" "-m" "clajent.cli"]]
+                            ["/usr/bin/python3" ["host.py" "-m" "clajent.cli"]]
+                            ["/opt/bin/bbx" ["-m" "clajent.cli"]]
+                            ["/opt/bb/bin/host" ["-m" "clajent.cli"]]
+                            ["/opt/homebrew/bin/bb" ["script.clj" "-m" "clajent.cli"]]
+                            ["/opt/homebrew/bin/bb" ["-e" "(host)" "-m" "clajent.cli"]]
+                            ["/opt/homebrew/bin/bb" ["--config" "/c/bb.edn" "--" "-m" "clajent.cli"]]
+                            ["/opt/homebrew/bin/bb" ["--config" "-m" "clajent.cli"]]
+                            ["/opt/homebrew/bin/bb" ["-m" "clajent.cli.watch"]]
+                            ["/opt/homebrew/bin/bb" ["--config"]]
+                            ["/opt/homebrew/bin/bb" []]
+                            ["/opt/homebrew/bin/bb" nil]
+                            [nil ["-m" "clajent.cli"]]]]
+      (is (false? (watch/cj-command-line? command args)) (pr-str command args))))
+  (testing "live processes, by the executable and arguments the OS reports"
+    (with-directory
+      (fn [tmp]
+        (let [host (.start (ProcessBuilder. ^java.util.List ["sh" "-c" "read x" "unrelated-host" "-m" "clajent.cli"]))
+              cj (let [pb (doto (ProcessBuilder. ^java.util.List [(.getCanonicalPath (io/file "bin/cj")) "eval" "(Thread/sleep 60000)"])
+                            (.directory (io/file tmp))
+                            (.redirectErrorStream true)
+                            (.redirectOutput java.lang.ProcessBuilder$Redirect/DISCARD))]
+                   (doto (.environment pb)
+                     (.put "XDG_STATE_HOME" (str tmp "/state"))
+                     (.put "XDG_CONFIG_HOME" (str tmp "/config")))
+                   (.start pb))]
+          (try
+            (is (.isAlive host))
+            (is (false? (watch/cj-process? (.pid host))) "a shell given -m clajent.cli as arguments")
+            ;; bin/cj is bash until it execs bb.
+            (is (wait-for #(watch/cj-process? (.pid cj))) "bin/cj")
+            (is (false? (watch/cj-process? (.pid host))))
+            (finally
+              (.destroyForcibly host)
+              (.destroyForcibly cj)
+              (.waitFor host)
+              (.waitFor cj))))))))
+
 (def ^:private gated
   (str "(ns t.watch-gated \"Asks before merging.\" {:cj/durable true}\n"
        "  (:require [clajent.cli.runs :as runs] [clajent.durable :as durable]))\n"
