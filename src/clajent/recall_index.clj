@@ -117,10 +117,10 @@
                           alter table sessions add column skipped text;"))
          (when (#{2 3} version)
            ;; An mtime of -1 differs from the file's, so refresh! reads it again.
-           (batch! index (str "update sessions set mtime = -1, resume_at = null, resume = null
-                                 where provider = 'codex' and (title glob '# AGENTS.md instructions*'
-                                                               or title glob '<environment_context>*');
-                               pragma user_version = " schema-version ";"))))
+           (many! index "update sessions set mtime = -1, resume_at = null, resume = null where id = ?"
+                  (into [] (comp (filter (comp p/injected-start? :title)) (map (juxt :id)))
+                        (select index "select id, title from sessions where provider = 'codex' and title is not null" [])))
+           (batch! index (str "pragma user_version = " schema-version ";"))))
        ((sql "commit!") (:connection index))
        (catch Throwable e ((sql "rollback!") (:connection index)) (throw e))))
 

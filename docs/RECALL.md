@@ -78,11 +78,12 @@ outputs serialized as JSON remain intact.
 `:complete?` describes scan/read coverage of the supported projection, not a claim
 that every possible native event meaning was understood. Unknown types alone do
 not set it false. Relevant malformed/unsupported content does. Titles use the
-first projected user text, skipping Codex user messages made only of the
-blocks Codex injects before the prompt (`# AGENTS.md instructions ...
-</INSTRUCTIONS>` and `<environment_context>...</environment_context>`). Those
-messages stay in transcripts and search. Other host-injected text is not
-filtered.
+first projected user text, skipping Codex user messages made only of whole
+blocks Codex injects before the prompt and whitespace: a `# AGENTS.md
+instructions` header line followed by `<INSTRUCTIONS>...</INSTRUCTIONS>`, and
+`<environment_context>...</environment_context>`. A message with any other
+text between or around those blocks still titles its session. Those messages
+stay in transcripts and search. Other host-injected text is not filtered.
 
 Search uses case-insensitive literal words and quoted phrases with context-free
 Unicode simple upper-then-lower folding per code point;
@@ -303,11 +304,12 @@ index closes.
 - `rebuild!` drops every row, under any root, and refreshes from scratch. This
   is schema version 4. `open` migrates a version 2 or 3 index in place and
   keeps its rows. Rows from version 2 have no line to resume from, so a file
-  that grows after the upgrade is read in full once. Codex rows titled with
-  an injected instruction block are marked changed, so the next `refresh!`
-  reads those files in full and titles them again. An index written by any
-  other schema version is recreated empty on `open`. The file can be deleted
-  at any time.
+  that grows after the upgrade is read in full once. Codex rows whose title
+  starts, past leading whitespace, as an injected block does (`# AGENTS.md
+  instructions` or `<environment_context>`) are marked changed, so the next
+  `refresh!` reads those files in full and titles them again. An index
+  written by any other schema version is recreated empty on `open`. The file
+  can be deleted at any time.
 
 The pod tests read the binary from `CLAJENT_POD_SQLITE` and print a skip
 message when it is unset.

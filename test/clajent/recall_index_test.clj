@@ -393,7 +393,8 @@
             execute! (requiring-resolve 'pod.joshrotenberg.sqlite/execute!)
             title #(:title (first (:items (index/sessions % {:id "injected"}))))
             _ (index/refresh! ix)
-            stale (str agents-block "\n<environment_context>")
+            ;; The first part had leading whitespace, which version 3 kept.
+            stale (str "\n  " agents-block "\n<environment_context>")
             {:keys [resume]} (first (query (:connection ix) "select resume from sessions where native_id = ?"
                                            ["injected"]))]
         (execute! (:connection ix) "update sessions set title = ?, resume = ? where native_id = ?"

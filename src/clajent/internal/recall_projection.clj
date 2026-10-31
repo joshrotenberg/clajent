@@ -33,11 +33,30 @@
       "tool_use" {:type :tool-call :name (get b "name") :text (json-text (get b "input"))}
       "tool_result" (text-item {:type :tool-result} (get b "content"))
       {:type :unknown})))
-(defn- injected-block? [part]
-  (let [s (when (string? part) (str/trim part))]
-    (boolean (and s (or (and (str/starts-with? s "# AGENTS.md instructions") (str/ends-with? s "</INSTRUCTIONS>"))
-                        (and (str/starts-with? s "<environment_context>")
-                             (str/ends-with? s "</environment_context>")))))))
+(def ^:private injected-starts ["# AGENTS.md instructions" "<environment_context>"])
+(defn injected-start?
+  "Whether text, past leading whitespace, starts as a block Codex injects
+  before a prompt does. A title cut short can end before the block does."
+  [text]
+  (boolean (and (string? text) (some #(str/starts-with? (str/triml text) %) injected-starts))))
+(defn- injected-end
+  "The index just past the complete injected block s starts with, or nil: a
+  header line and <INSTRUCTIONS>...</INSTRUCTIONS>, or
+  <environment_context>...</environment_context>."
+  [s]
+  (letfn [(close [tag from] (some-> (str/index-of s tag from) (+ (count tag))))]
+    (cond (str/starts-with? s "<environment_context>") (close "</environment_context>" 0)
+          (str/starts-with? s "# AGENTS.md instructions")
+          (let [line (or (str/index-of s "\n") (count s)) open (str/index-of s "<INSTRUCTIONS>")]
+            (when (and open (or (< open line) (str/blank? (subs s line open))))
+              (close "</INSTRUCTIONS>" open))))))
+(defn- injected-block?
+  "Whether part is only complete injected blocks and whitespace."
+  [part]
+  (boolean (when (string? part)
+             (loop [s (str/triml part)]
+               (when-let [end (injected-end s)]
+                 (let [more (str/triml (subs s end))] (or (empty? more) (recur more))))))))
 (defn- injected?
   "Whether Codex user content is only the blocks Codex records as user messages
   before a prompt: the AGENTS.md instructions and the environment context."
