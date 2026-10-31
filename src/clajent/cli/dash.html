@@ -24,8 +24,7 @@
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
   .error { color: var(--bad); }
   nav.summary { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin: 0.75rem 0 0; }
-  details.project > summary { cursor: pointer; margin: 1.5rem 0 0.25rem; }
-  details.project > summary h2 { display: inline; margin: 0; }
+  button.toggle { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 </style>
 </head>
 <body>
@@ -34,6 +33,8 @@
 (require '[clojure.string :as string] '[reagent.core :as r] '[reagent.dom :as rdom])
 
 (defonce state (r/atom {:connection "connecting"}))
+
+(defonce expanded (r/atom #{}))
 
 (defonce now (r/atom (js/Date.now)))
 (defonce clock (js/setInterval #(reset! now (js/Date.now)) 1000))
@@ -166,18 +167,27 @@
 
 (defn anchor [i] (str "project-" i))
 
-(defn project-view [i p]
-  (if (= :quiet (:activity p))
-    [:details.project {:id (anchor i)}
-     [:summary [:h2 (:name p) " " [:span.path (:path p)]] " " [:span.muted (quiet-line p)]]
-     [project-body p]]
-    [:section.project {:id (anchor i)}
-     [:h2 (:name p) " " [:span.path (:path p)]]
-     [project-body p]]))
+(defn open!
+  "Open the project at path: add it to expanded."
+  [path]
+  (swap! expanded conj path))
 
-(defn open! [id]
-  (when-let [el (.getElementById js/document id)]
-    (when (= "DETAILS" (.-tagName el)) (set! (.-open el) true))))
+(defn toggle! [path]
+  (swap! expanded #(if (contains? % path) (disj % path) (conj % path))))
+
+(defn project-view
+  "A project's section, the same element whatever its activity. A quiet
+  project shows one line until open?, its path being in expanded, which is
+  kept by path, so a project opened stays open as it moves, and as it turns
+  active and quiet again."
+  [i p open?]
+  [:section.project {:id (anchor i)}
+   (if (= :quiet (:activity p))
+     [:h2 [:button.toggle {:type "button" :aria-expanded open? :on-click #(toggle! (:path p))}
+           (if open? "▾ " "▸ ") (:name p) " " [:span.path (:path p)]]
+      (when-not open? [:span.muted " " (quiet-line p)])]
+     [:h2 (:name p) " " [:span.path (:path p)]])
+   (when (or open? (not= :quiet (:activity p))) [project-body p])])
 
 (defn summary-strip
   "The counts of the snapshot's :summary, each with links to the projects
@@ -192,7 +202,7 @@
         (for [[j [i p c]] (map-indexed vector hits)]
           ^{:key i}
           [:span (when (pos? j) ", ")
-           [:a {:href (str "#" (anchor i)) :on-click #(open! (anchor i))}
+           [:a {:href (str "#" (anchor i)) :on-click #(open! (:path p))}
             (:name p) (when (< 1 (count hits)) (str " " c))]])])]))
 
 (defn app []
@@ -206,7 +216,8 @@
      (notes (:notes snapshot))
      (when (and snapshot (empty? (:projects snapshot)))
        [:p.muted "No project has a durable run or a receipt turn. Add one with cj dash --project DIR."])
-     (for [[i p] (map-indexed vector (:projects snapshot))] ^{:key (:path p)} [project-view i p])]))
+     (for [[i p] (map-indexed vector (:projects snapshot))]
+       ^{:key (:path p)} [project-view i p (contains? @expanded (:path p))])]))
 
 (rdom/render [app] (.getElementById js/document "app"))
 (connect!)
