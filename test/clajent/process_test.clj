@@ -49,11 +49,35 @@
         handle (.orElse (ProcessHandle/of pid) nil)]
     (boolean (and handle (.isAlive ^ProcessHandle handle)))))
 
-(defn wait-file! [cwd name]
-  (loop [n 0]
-    (cond (.exists (io/file cwd name)) true
-          (> n 300) (throw (ex-info "Fixture file did not appear" {:cwd cwd :file name}))
-          :else (do (Thread/sleep 5) (recur (inc n))))))
+(def wait-file-limit-ms
+  "How long wait-file! waits by default. A time limit, not a poll count, and
+  generous: under load, such as several check runs at once, a fixture process
+  can take seconds to write its file."
+  10000)
+
+(defn wait-file!
+  "Poll every 5 ms until the fixture file cwd/name exists. Throws once
+  limit-ms (default wait-file-limit-ms) has passed without it."
+  ([cwd name] (wait-file! cwd name wait-file-limit-ms))
+  ([cwd name limit-ms]
+   (let [deadline (+ (System/nanoTime) (* limit-ms 1000000))]
+     (loop []
+       (cond (.exists (io/file cwd name)) true
+             (> (System/nanoTime) deadline)
+             (throw (ex-info "Fixture file did not appear" {:cwd cwd :file name :limit-ms limit-ms}))
+             :else (do (Thread/sleep 5) (recur)))))))
+
+(deftest wait-file-waits-on-a-time-limit
+  (with-directory
+    (fn [cwd]
+      (spit (io/file cwd "present") "")
+      (is (true? (wait-file! cwd "present" 0)) "a file already there is found without waiting")
+      (let [start (System/nanoTime)
+            e (try (wait-file! cwd "absent" 200) nil (catch clojure.lang.ExceptionInfo e e))]
+        (is (= {:cwd cwd :file "absent" :limit-ms 200} (ex-data e)))
+        (is (<= 200 (quot (- (System/nanoTime) start) 1000000)) "it gives up only after the limit"))
+      (future (Thread/sleep 100) (spit (io/file cwd "later") ""))
+      (is (true? (wait-file! cwd "later" 5000)) "a file written while it waits is found"))))
 
 (deftest normal-termination-allows-cleanup-and-exposes-stopping-facts
   (doseq [provider [:claude :codex] stop [:cancelled :timed-out]]
