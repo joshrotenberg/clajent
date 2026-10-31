@@ -4,7 +4,7 @@
 
 (def common-operations
   {:plan :implemented :open! :implemented :close! :implemented :snapshot :implemented
-   :turn-plan :implemented :start-turn! :implemented :turn-signals :implemented
+   :turn-plan :implemented :start-turn! :implemented :cancel-turn! :implemented :turn-signals :implemented
    :await-turn :implemented :turn-snapshot :implemented :next-observation! :implemented
    :interrupt! :implemented :control-signals :implemented :await-control :implemented
    :capabilities :implemented})

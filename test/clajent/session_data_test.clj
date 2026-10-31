@@ -6,7 +6,8 @@
 (def conn {:connection-id connection-id :pid 42 :phase :ready :closed? false :alive? true :exit-code nil :close-error nil})
 (def opening {:provider :claude :transport :claude-duplex :connection conn})
 (def snapshot {:provider :claude :transport :claude-duplex :connection conn
-               :identity {:requested-id nil :observed {:status :unknown}}})
+               :identity {:requested-id nil :observed {:status :unknown}}
+               :queue {:limit 0 :queued 0}})
 (defrecord Facts [provider])
 (def cases
   [[data/opening opening true]
@@ -29,6 +30,11 @@
    [data/snapshot (assoc-in snapshot [:identity :requested-id] "not-uuid") false]
    [data/snapshot (update snapshot :identity dissoc :observed) false]
    [data/snapshot (assoc-in snapshot [:connection :closed?] nil) false]
+   [data/snapshot (assoc snapshot :queue {:limit 1024 :queued 3}) true]
+   [data/snapshot (dissoc snapshot :queue) false]
+   [data/snapshot (assoc snapshot :queue {:limit 1025 :queued 0}) false]
+   [data/snapshot (assoc snapshot :queue {:limit 2 :queued -1}) false]
+   [data/snapshot (assoc-in snapshot [:queue :prompts] ["private"]) false]
    [data/cleanup {:status :closed :connection (assoc conn :phase :closed :closed? true :alive? false :exit-code 0)} true]
    [data/cleanup {:status :incomplete :connection (assoc conn :phase :closed :closed? true)} true]
    [data/cleanup {:status :timeout :connection (assoc conn :phase :closing :closed? true)} true]
@@ -64,6 +70,11 @@
          [data/turn-result (assoc result :status :failed :answer nil :error {:kind :provider :reason :turn-failed}) true]
          [data/turn-result (assoc result :status :closed :answer nil) true]
          [data/turn-result (assoc result :status :interrupted :answer nil) true]
+         [data/turn-result (assoc result :status :not-started :answer nil :partial-text ""
+                                  :error {:kind :cancelled :reason :queue-cancelled}) true]
+         [data/turn-result (assoc result :status :not-started :answer nil
+                                  :error {:kind :busy :reason :interrupt-pending :transport :claude-duplex}) true]
+         [data/turn-result (assoc result :status :not-started) false]
          [data/turn-result {:status :pending :wait-status :expired :provider :codex :transport :codex-app-server} true]
          [data/turn-result (assoc result :status :failed) false]
          [data/turn-result (assoc result :error {:kind :provider :reason :turn-failed}) false]
@@ -119,11 +130,13 @@
                  :error nil})
 (def cases
   (into cases (concat
-               (for [phase [:starting :running :settling :closing :completed :failed :interrupted :closed]]
+               (for [phase [:queued :not-started :starting :running :settling :closing :completed :failed :interrupted :closed]]
                  [data/turn-snapshot (assoc turn-state :phase phase) true])
                [[data/turn-snapshot (assoc turn-state :phase :completed :result-realized? false) true]
                 [data/turn-snapshot (assoc turn-state :result-realized? true) true]
                 [data/turn-snapshot (assoc turn-state :phase :ready) false]
+                [data/turn-snapshot (assoc turn-state :source :local-queue :phase :queued :queue-position 0) true]
+                [data/turn-snapshot (assoc turn-state :phase :queued :queue-position -1) false]
                 [data/turn-snapshot (assoc turn-state :source :provider-terminal) false]
                 [data/turn-snapshot (assoc turn-state :answer "preview") false]
                 [data/turn-snapshot (assoc turn-state :text-preview (apply str (repeat 241 "x"))) false]
