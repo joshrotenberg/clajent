@@ -140,6 +140,32 @@
         (is (= :connection-not-ready (:reason (turns/error #(session/start-turn! h {:prompt "late"})))))
         (is (= ["first"] (prompts provider cwd)))))))
 
+(deftest a-concurrent-close-returns-after-queued-turns-settle
+  (doseq [provider [:claude :codex]]
+    (with-queue [h cwd provider 1 {"managed" true "turn_cases" [{"mode" "gated"} {}]}]
+      (let [running (session/start-turn! h {:prompt "first"})
+            _ (fixture/wait-file! cwd "turn-ready")
+            queued (session/start-turn! h {:prompt "queued"})
+            settle @#'managed/settle-entry! entered (promise) second-returned (promise)]
+        (with-redefs-fn {#'managed/settle-entry!
+                         (fn [entry reason]
+                           (deliver entered true)
+                           ;; Give a second close! room to return before this settles.
+                           (deref second-returned 500 nil)
+                           (settle entry reason))}
+          (fn []
+            (let [first-close (future (session/close! h))
+                  _ (is (true? (deref entered 2000 ::stuck)))
+                  second-close (future (let [cleanup (session/close! h)
+                                             settled (:status (session/await-turn queued 1))]
+                                         (deliver second-returned true)
+                                         [(:status cleanup) settled]))]
+              (is (= [:closed :not-started] (deref second-close 5000 ::stuck)))
+              (is (= :closed (:status (deref first-close 5000 ::stuck)))))))
+        (is (= :session-closed (get-in (session/await-turn queued 1) [:error :reason])))
+        (is (= :closed (:status (session/await-turn running 2000))))
+        (is (= ["first"] (prompts provider cwd)))))))
+
 (deftest a-refused-follow-up-settles-without-holding-up-the-queue
   (doseq [provider [:claude :codex]]
     (with-queue [h cwd provider 2 {"managed" true "turn_cases" [{"mode" "gated"} {"text" "after refusal"}]}]

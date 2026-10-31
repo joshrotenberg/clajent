@@ -120,20 +120,22 @@
   handle)
 
 (defn- settle-entry!
-  "Settle a follow-up that will never start natively; no input was written for it."
+  "Caller holds the turns lock, so an entry that has left the queue is always
+  settled or started. Settle a follow-up that will never start natively; no input
+  was written for it."
   [entry reason]
   (deliver (:started entry) {:status :settled
                              :result {:status :not-started :error {:kind :cancelled :reason reason}}}))
 
 (defn- close-queue!
-  "Refuse further follow-ups and settle each still-queued turn as not started."
+  "Refuse further follow-ups and settle each still-queued turn as not started.
+  A concurrent close! waits on the lock, so it too returns only after they settle."
   [^OwnedSession handle]
   (let [turns (.-turns handle)]
-    (doseq [entry (locking turns
-                    (let [queued (:queued @turns)]
-                      (swap! turns assoc :closed? true :queued [])
-                      queued))]
-      (settle-entry! entry :session-closed))))
+    (locking turns
+      (doseq [entry (:queued @turns)]
+        (settle-entry! entry :session-closed))
+      (swap! turns assoc :closed? true :queued []))))
 
 (defn close!
   "Close admission and wait with the handle's explicit cleanup budget. Repeatable.
@@ -383,11 +385,10 @@
                    (locking turns
                      (let [queued (:queued @turns)]
                        (when (some #(= (:id entry) (:id %)) queued)
+                         (settle-entry! entry :queue-cancelled)
                          (swap! turns assoc :queued (filterv #(not= (:id entry) (:id %)) queued))
                          true))))]
-    (if removed?
-      (do (settle-entry! entry :queue-cancelled) {:status :cancelled})
-      {:status :not-queued})))
+    (if removed? {:status :cancelled} {:status :not-queued})))
 
 (defn- turn-operation
   "The native operation, or nil while a follow-up waits or when it never started."
