@@ -355,8 +355,8 @@
         (keys (:tiers config))))
 
 (def ^:private helper-keys
-  "What each :key-command gave (see api-key), by command, so it runs once
-  per process."
+  "A delay of what each :key-command gives (see api-key), by command, so it
+  runs once per process, even when turns ask for it at the same time."
   (atom {}))
 
 (def key-command-timeout-ms "How long a :key-command may run." 30000)
@@ -370,6 +370,18 @@
           (= :deadline kind) (str "did not finish in " key-command-timeout-ms " ms")
           :else (str "failed (" (name (or kind (:status r) :unknown)) ")"))))
 
+(defn- run-key-command
+  "What command, provider's :key-command, gives: {:key K} or {:problem P}
+  (see api-key)."
+  [provider command]
+  (let [r (try (proc/run! {:argv command :cwd (System/getProperty "user.home")
+                           :deadline-ms key-command-timeout-ms :stdout-limit-bytes 65536})
+               (catch Exception e {:status :failed :error {:kind (or (:kind (ex-data e)) :exception)}}))
+        key (when (= :completed (:status r)) (str/trim (str (get-in r [:stdout :text]))))]
+    (if (str/blank? key)
+      {:problem (str ":api " provider " :key-command " (key-command-problem r))}
+      {:key key})))
+
 (defn api-key
   "provider's API key: {:key K}, trimmed, from its api-key-vars variable
   when set, else from what settings' (api-settings) :key-command for
@@ -381,16 +393,10 @@
   (if-let [key (not-empty (some-> (api-key-env provider) str/trim))]
     {:key key}
     (when-let [command (get-in settings [provider :key-command])]
-      (or (get @helper-keys command)
-          (let [r (try (proc/run! {:argv command :cwd (System/getProperty "user.home")
-                                   :deadline-ms key-command-timeout-ms :stdout-limit-bytes 65536})
-                       (catch Exception e {:status :failed :error {:kind (or (:kind (ex-data e)) :exception)}}))
-                key (when (= :completed (:status r)) (str/trim (str (get-in r [:stdout :text]))))
-                outcome (if (str/blank? key)
-                          {:problem (str ":api " provider " :key-command " (key-command-problem r))}
-                          {:key key})]
-            (swap! helper-keys assoc command outcome)
-            outcome)))))
+      ;; The first caller's delay goes in before anything runs; every caller
+      ;; derefs that one, so concurrent turns wait on a single run.
+      (let [run (delay (run-key-command provider command))]
+        @(get (swap! helper-keys #(cond-> % (not (contains? % command)) (assoc command run))) command)))))
 
 (def max-turns-range
   "[least most] :max-turns a run or config may give a read-only recipe's Claude

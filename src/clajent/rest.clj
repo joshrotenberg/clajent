@@ -5,7 +5,9 @@
   the prompt carries all it needs, and the reply is text, or data for an
   output schema. run! makes the request through clajent.http/request and
   returns a result shaped like clajent.core/run!'s. price, cost and
-  budget-max-tokens price a turn. Nothing starts on require."
+  budget-max-tokens price a turn. prices has Claude models only: a caller
+  pricing an OpenAI model passes its own entry, with :input, :output and
+  :cached-input. Nothing starts on require."
   (:refer-clojure :exclude [run!])
   (:require [clajent.http :as http]
             [clajent.internal.strict-json :as strict-json]
@@ -27,17 +29,16 @@
 (def default-timeout-ms "How long run! waits for a reply when the request gives no :timeout-ms." 600000)
 
 (def prices-as-of
-  "The date the Claude entries of prices were taken from Anthropic's
-  published first-party prices. The OpenAI entries are older and were not
-  checked against OpenAI's published prices then."
+  "The date the entries of prices were taken from Anthropic's published
+  first-party prices."
   "2026-10-06")
 
 (def prices
-  "US dollars per million tokens by model id (see price? for an entry's
-  keys): the Claude entries as Anthropic published them on prices-as-of,
-  the OpenAI entries as OpenAI published them when this table was first
-  written. A caller passes its own table to price for models this one lacks
-  or prices that changed."
+  "US dollars per million tokens by Claude model id (see price? for an
+  entry's keys), as Anthropic published them on prices-as-of. It has no
+  OpenAI models: a caller passes its own table to price for those, with
+  :input, :output and :cached-input, and for models this one lacks or
+  prices that changed."
   {"claude-fable-5-1" {:input 10M :output 50M}
    "claude-fable-5" {:input 10M :output 50M}
    "claude-opus-5-5" {:input 4M :output 20M}
@@ -49,10 +50,7 @@
    "claude-sonnet-5" {:input 2M :output 10M}
    "claude-sonnet-4-6" {:input 3M :output 15M}
    "claude-haiku-5-5" {:input 0.1M :output 0.5M :long-context {:above 100000 :input 0.5M :output 2.5M}}
-   "claude-haiku-4-5" {:input 1M :output 5M}
-   "gpt-5" {:input 1.25M :output 10M}
-   "gpt-5-mini" {:input 0.25M :output 2M}
-   "gpt-5-nano" {:input 0.05M :output 0.4M}})
+   "claude-haiku-4-5" {:input 1M :output 5M}})
 
 (defn- amount? [x] (and (number? x) (not (ratio? x)) (not (neg? x)) (Double/isFinite (double x))))
 
@@ -215,11 +213,15 @@
                                 :when (nat-int? v)]
                             [k v]))))))
 
-(defn- cut [s] (if (< 2000 (count s)) (subs s 0 2000) s))
+(defn- cut
+  "s cut to the 2000 characters of a message a result keeps. run! cuts once
+  the key is redacted: a key cut short would no longer match."
+  [s]
+  (if (< 2000 (count s)) (subs s 0 2000) s))
 
 (defn- error-message [doc fallback]
   (let [m (when (map? doc) (get-in doc ["error" "message"]))]
-    (if (and (string? m) (not (str/blank? m))) (cut m) fallback)))
+    (if (and (string? m) (not (str/blank? m))) m fallback)))
 
 (def ^:private error-kinds
   "Error kinds by an error document's error.code (OpenAI) or error.type
@@ -265,7 +267,7 @@
   [category explanation]
   (cond-> {:kind :refused
            :message (if (and (string? explanation) (not (str/blank? explanation)))
-                      (cut (str "The model declined the request: " explanation))
+                      (str "The model declined the request: " explanation)
                       "The model declined the request")}
     (string? category) (assoc :category category)))
 
@@ -369,14 +371,17 @@
         begun (System/nanoTime)
         schema (some-> (:output-schema request) json/write-str strict-json/read-document)
         finish (fn [{:keys [text error] :as reply} usage status]
-                 (redact (cond-> {:status (if error :failed :completed) :provider provider :model model
-                                  :text (or text "") :usage usage :cost-usd (cost usage price)
-                                  :session nil :context {:mode :api}
-                                  :duration-ms (quot (- (System/nanoTime) begun) 1000000)}
-                           (contains? reply :data) (assoc :data (:data reply))
-                           error (assoc :error error)
-                           status (assoc :http-status status))
-                         api-key))
+                 (let [result (redact (cond-> {:status (if error :failed :completed) :provider provider :model model
+                                               :text (or text "") :usage usage :cost-usd (cost usage price)
+                                               :session nil :context {:mode :api}
+                                               :duration-ms (quot (- (System/nanoTime) begun) 1000000)}
+                                        (contains? reply :data) (assoc :data (:data reply))
+                                        error (assoc :error error)
+                                        status (assoc :http-status status))
+                                      api-key)]
+                   ;; Cut after redact, so a key that crosses the limit is redacted whole.
+                   (cond-> result
+                     (string? (get-in result [:error :message])) (update-in [:error :message] cut))))
         response (try
                    (http/request (merge (:http request)
                                         {:url (or (:url request) (urls provider)) :method :post

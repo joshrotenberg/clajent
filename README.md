@@ -472,12 +472,14 @@ nothing or runs past 30 seconds, the tier names no `:model` (as after
 `--provider` picks another provider), or the model has no price. The result
 has `:context {:mode :api}`, `:hooks :off`, `:usage` and `:cost-usd` from the
 reply's token counts at the model's price (`clajent.rest/prices`, with
-`:api :prices` over it, US dollars per million tokens). The built-in Claude
-prices are Anthropic's first-party prices as of 2026-10-06
-(`clajent.rest/prices-as-of`); the OpenAI prices are older and were not
-checked then, and have no `:cached-input` price, so cached input is counted at
-the input price unless `:api :prices` gives one. A price entry is
-`{:input :output}` with optional `:cached-input` and
+`:api :prices` over it, US dollars per million tokens). The built-in prices
+are Anthropic's first-party prices for Claude models as of 2026-10-06
+(`clajent.rest/prices-as-of`). There are no built-in OpenAI prices: a Codex
+tier on `:engine :api` needs its model under `:api :prices`, with `:input`,
+`:output` and `:cached-input`, and without one its turns run through the CLI
+with the warning that names the model. A price entry is
+`{:input :output}` with optional `:cached-input` (the input price when not
+given) and
 `:long-context {:above N :input :output}`, the prices of a turn whose prompt
 has more than N tokens. With a budget, `max_tokens` is what the turn's share
 can pay for after its input, counted at most at one token per byte, so the
@@ -798,8 +800,10 @@ prompt and no session, and returns a result shaped like `clajent.core/run!`'s.
 ```
 
 `price`, `cost` and `budget-max-tokens` price a turn and cap its output at
-what a budget can pay for; `prices` is the built-in table, its Claude entries
-as of `prices-as-of`. The `run!` docstring lists the options and error kinds.
+what a budget can pay for; `prices` is the built-in table, Claude models only,
+as of `prices-as-of`. An OpenAI model's price is the caller's to give, with
+`:input`, `:output` and `:cached-input`. The `run!` docstring lists the
+options and error kinds.
 
 ### Project checks
 

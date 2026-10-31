@@ -287,6 +287,30 @@
       (is (= :invalid-input (:kind data)))
       (is (not (str/includes? (pr-str data) api-key))))))
 
+(deftest a-key-at-the-message-limit-is-redacted-whole
+  (let [declined "The model declined the request: "
+        ;; Padding that puts the key across character 2000 of the message.
+        pad (fn [prefix] (apply str (repeat (- 1990 (count prefix)) "x")))
+        message (fn [prefix] (str (pad prefix) api-key " and more"))]
+    (with-api (fn [{:keys [path]}]
+                (case path
+                  "/error" {:status 400 :body {"type" "error" "error" {"type" "invalid_request_error"
+                                                                      "message" (message "")}}}
+                  "/failed" {:body {"status" "failed" "error" {"code" "x" "message" (message "")}}}
+                  "/claude-refusal" {:body {"content" [] "stop_reason" "refusal"
+                                            "stop_details" {"category" "cyber" "explanation" (message declined)}}}
+                  "/codex-refusal" {:body {"status" "completed"
+                                           "output" [{"type" "message"
+                                                      "content" [{"type" "refusal" "refusal" (message declined)}]}]}}))
+      (fn [server _]
+        (doseq [[provider path prefix] [[:claude "/error" ""] [:codex "/failed" ""]
+                                        [:claude "/claude-refusal" declined] [:codex "/codex-refusal" declined]]]
+          (let [result (call server provider :url (str (:url server) path))
+                cut (get-in result [:error :message])]
+            (is (= (str prefix (pad prefix) "[redacted]") cut) path)
+            (is (= 2000 (count cut)) path)
+            (is (not (str/includes? (pr-str result) (subs api-key 0 8))) (str path ": no part of the key"))))))))
+
 (deftest requests-are-checked-before-any-call
   (doseq [bad [{:provider :gemini} {:model ""} {:prompt nil} {:api-key " "} {:max-tokens 0}
                {:output-schema "{}"} {:price {:input -1 :output 1}} {:price {:input 1/3 :output 1}}
@@ -298,18 +322,21 @@
         (pr-str bad))))
 
 (deftest turns-are-priced-and-capped
-  (testing "the table's Claude entries and their date"
+  (testing "the table has Claude entries only, and their date"
     (is (= "2026-10-06" rest/prices-as-of))
     (is (= {"claude-fable-5-1" [10M 50M] "claude-fable-5" [10M 50M] "claude-opus-5-5" [4M 20M]
             "claude-opus-5" [5M 25M] "claude-opus-4-8" [5M 25M] "claude-opus-4-7" [5M 25M]
             "claude-opus-4-6" [5M 25M] "claude-sonnet-5-5" [2M 10M] "claude-sonnet-5" [2M 10M]
             "claude-sonnet-4-6" [3M 15M] "claude-haiku-5-5" [0.1M 0.5M] "claude-haiku-4-5" [1M 5M]}
-           (into {} (for [[m p] rest/prices :when (str/starts-with? m "claude-")] [m [(:input p) (:output p)]]))))
+           (update-vals rest/prices (juxt :input :output))))
     (is (every? rest/price? (vals rest/prices))))
   (testing "price finds an entry, or a dated id's undated entry"
     (is (= {:input 2M :output 10M} (rest/price "claude-sonnet-5-5" rest/prices)))
     (is (= {:input 1M :output 5M} (rest/price "claude-haiku-4-5-20251001" rest/prices)))
-    (is (= {:input 1.25M :output 10M} (rest/price "gpt-5-2025-08-07" rest/prices)))
+    (is (nil? (rest/price "gpt-5" rest/prices)) "an OpenAI model has no built-in price")
+    (let [openai {"gpt-test" {:input 1.25M :output 10M :cached-input 0.125M}}]
+      (is (= {:input 1.25M :output 10M :cached-input 0.125M} (rest/price "gpt-test-2025-08-07" openai))
+          "a caller's table, and an OpenAI-style date"))
     (is (nil? (rest/price "unknown-model" rest/prices)))
     (is (nil? (rest/price "sonnet" rest/prices)) "a CLI alias is not a model id"))
   (testing "price? takes optional cached-input and long-context prices"
@@ -402,6 +429,18 @@
               command ["/bin/sh" "-c" (str "echo x >> '" runs "'; exit 1")]]
           (with-redefs [config/api-key-env (constantly nil)]
             (dotimes [_ 2] (config/api-key :claude {:claude {:key-command command}})))
+          (is (= ["x"] (str/split-lines (slurp runs))))))))
+  (testing "turns that ask at the same time share one run of the command"
+    (with-directory
+      (fn [dir]
+        (let [runs (io/file dir "runs.txt")
+              command ["/bin/sh" "-c" (str "echo x >> '" runs "'; sleep 0.5; echo sk-shared")]
+              start (java.util.concurrent.CountDownLatch. 1)]
+          (with-redefs [config/api-key-env (constantly nil)]
+            (let [calls (doall (for [_ (range 4)]
+                                 (future (.await start) (config/api-key :claude {:claude {:key-command command}}))))]
+              (.countDown start)
+              (is (= (repeat 4 {:key "sk-shared"}) (mapv deref calls)))))
           (is (= ["x"] (str/split-lines (slurp runs)))))))))
 
 (defn- with-engine
@@ -568,6 +607,15 @@
                 (is (empty? @seen))
                 (is (= 1 (count @cli)))
                 (is (fell-back? (:warnings result) "no price is known for sonnet"))))))
+        (testing "an OpenAI model has no built-in price: without :api :prices a Codex tier runs through the CLI"
+          (with-engine dir (assoc-in api-tier [:tiers :default :provider] :codex) api-key (fn [_] (codex-ok {}))
+            {:status :completed :data {"name" "Ada"}}
+            (fn [_ seen cli]
+              (let [result (extract {:file ["a.txt"] :provider :codex :model "gpt-5"})]
+                (is (empty? @seen))
+                (is (= [:codex "gpt-5"] ((juxt :provider :model) (first @cli))))
+                (is (= :accepted (get-in result [:results 0 :status])))
+                (is (fell-back? (:warnings result) "no price is known for gpt-5; give one under :api :prices"))))))
         (testing "a tier on the CLI engine runs through the CLI, without a warning"
           (with-engine dir (assoc-in api-tier [:tiers :default :engine] :cli) api-key (fn [_] (claude-ok {})) {:status :completed}
             (fn [_ seen cli]
