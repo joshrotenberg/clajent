@@ -102,6 +102,7 @@
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
              {:name :wait-for-reset :type :boolean :doc "At a provider usage limit, wait for it to reset (up to 6 hours) instead of stopping"}]
    :cj/tier :fast
+   :cj/capabilities #{:read}
    :cj/examples ["cj run plan-issues 99 101 104 > plan.edn"
                  "cj run plan-issues --label ready --concurrency 3"
                  "cj run plan-issues --from plan.edn --concurrency 3"

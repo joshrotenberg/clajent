@@ -144,6 +144,7 @@
              {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the run's turns"}]
    :cj/tier :default
+   :cj/capabilities #{:edit}
    :cj/examples ["cj run review-pr 42 > review.edn && cj run address-review 42 --review review.edn"
                  "cj run address-review 42 --review review.edn --findings high,medium,low"
                  "cj run address-review 42 --review review.edn --skip-finding 3 --skip docs/ --provider codex"

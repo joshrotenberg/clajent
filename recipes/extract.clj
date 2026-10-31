@@ -28,12 +28,14 @@
      the recipe before any turn.
   3. Runs one structured turn per file, --concurrency at a time (default 2),
      through clajent.task/map!, in the current directory, with the provider
-     and model of the recipe's tier. The turn needs no tools: Claude gets none
-     (:tools []) with dontAsk and the deny-writes PreToolUse hook. Codex gets
-     the read-only sandbox with never approval and the git repository check
-     skipped (:hooks :unsupported); it can still run read-only commands and
-     read any file the user can, so a document that carries instructions
-     could steer it into copying local files into the fields. Turns are
+     and model of the recipe's tier. The turn needs no tools, so it has the
+     #{} capabilities (see cj doc clajent.cli.turn/capability-table): Claude
+     gets none (:tools []) and no MCP servers, with dontAsk and the
+     deny-writes PreToolUse hook. Codex has no switch for all of its tools:
+     it gets the read-only sandbox with never approval, its shell,
+     connectors, sub-agents, image viewing and web search off, and the git
+     repository check skipped (:hooks :unsupported), and keeps its other
+     built-in tools, such as apply_patch, which the sandbox refuses. Turns are
      hermetic unless --ambient (see cj doc work-issue); --user-settings, or
      :recipes extract {:user-settings true} in the user's
      ~/.config/cj/cj.edn, loads the user's provider settings. --budget-usd N,
@@ -71,7 +73,7 @@
                 {:file \"e.txt\" :status :not-started :error {:kind :usage-limit ...}}]
       :schema {...}                   ; the strict schema the turns were given
       :provider :claude :tier :default
-      :context {:mode :hermetic ...}  ; what the turns were given, as in work-issue
+      :context {:mode :hermetic ... :capabilities #{}}  ; what the turns were given, as in work-issue
       :cost-usd 0.02
       :budget {:limit 1M :spent 0.02M}  ; only with a budget; BigDecimal
       :warnings [\"notes/b.txt: rejected ...\"]
@@ -107,6 +109,7 @@
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}]
    :cj/tier :default
+   :cj/capabilities #{}
    :cj/examples ["cj run extract notes/*.txt --schema contact.json"
                  "cj run extract invoices/*.txt --schema invoice.edn --csv > invoices.csv"
                  "cj run extract a.txt b.txt --schema s.json --concurrency 4 --budget-usd 1"
@@ -147,15 +150,12 @@
          "Document: " file "\n\n"
          "<" tag ">\n" text "\n</" tag ">")))
 
-;; No tools: the document is in the prompt. Tiers may tune the model but not
-;; loosen these. Codex's sandbox is read-only, so skipping its git repository
-;; check is safe; it can still read files (see the ns docstring).
-(def provider-options
-  {:claude {:tools [] :permission-mode "dontAsk" :max-turns 3}
-   :codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
+;; No tools: the document is in the prompt.
+(def capabilities "What the turns may do (see clajent.cli.turn/capability-table)."
+  (turn/declared-capabilities *ns*))
 
-;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
-(def turn-handlers [:deny-writes])
+;; Tiers may tune the model but not loosen these.
+(def provider-options (turn/capability-options capabilities {:claude {:max-turns 3}}))
 
 ;; Schema
 
@@ -446,12 +446,12 @@
   (let [provider (:provider fragment)
         work (contract schema)
         input {:file file :text text}
-        options (merge (:provider-options fragment) (provider-options provider)
-                       (:provider-options (config/isolation provider cwd context user-settings))
-                       (turn/budget-options provider budget))
+        options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                    (:provider-options (config/isolation provider cwd context user-settings))
+                                    (turn/budget-options provider budget))
         request (work/prepare work input (merge fragment {:cwd cwd :timeout-ms 600000 :context context
                                                           :provider-options options}))
-        [result turn-hooks] (hooks/run! request turn-handlers)
+        [result turn-hooks] (hooks/run! request (turn/capability-handlers capabilities))
         _ (turn/spend! budget result)
         ;; limit does not wait for a reset, so a usage-limited turn marks the
         ;; run stopped and no further turn starts.
@@ -475,7 +475,7 @@
       (= :error (:status verdict)) (assoc :error (:error verdict))
       (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
-      (:context result) (assoc :context (:context result)))))
+      (:context result) (assoc :context (assoc (:context result) :capabilities capabilities)))))
 
 (defn extract-one!
   "One document's result: :too-large without reading it when it is over

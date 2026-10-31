@@ -180,7 +180,8 @@
   (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
                              init/sign-in-status (constantly {:signed-in? true})]
                  (init/doctor (System/getProperty "user.dir")))]
-    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :config :recall :src :warnings :auth :project}
+    (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :capabilities :config :recall :src :warnings :auth
+             :project}
            (set (keys report))))
     (is (true? (get-in report [:project :check-recipe?])) "this repository has .cj/recipes/check.clj")
     (is (contains? (:recall report) :zstd))
@@ -191,7 +192,24 @@
     (is (= #{:user :project} (set (keys (:src report)))))
     (is (every? #(contains? % :exists?) (vals (:src report))))
     (is (some #{"review-pr"} (:recipes report)))
+    (is (map? (:capabilities report)))
+    (is (every? set? (vals (:capabilities report))))
     (is (some #{"run"} (:skills report)))))
+
+(deftest doctor-warns-about-invalid-capabilities
+  (with-directory
+    (fn [dir]
+      (write! dir ".cj/recipes/bad-caps.clj" "(ns cj.project.bad-caps \"Bad.\" {:cj/capabilities [:read]})\n")
+      (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                                 init/which (constantly nil)
+                                 skills/config-dir (constantly (io/file dir "no-user"))]
+                     (init/doctor dir))
+            warnings (filterv #(= :invalid-capabilities (:kind %)) (:warnings report))]
+        (is (some #{"bad-caps"} (:recipes report)))
+        (is (not (contains? (:capabilities report) "bad-caps")) "an invalid declaration is not listed")
+        (is (= #{:read} (get-in report [:capabilities "ask"])))
+        (is (= ["bad-caps"] (mapv :recipe warnings)))
+        (is (str/ends-with? (:path (first warnings)) ".cj/recipes/bad-caps.clj"))))))
 
 (deftest doctor-reports-provider-sign-in
   (with-directory

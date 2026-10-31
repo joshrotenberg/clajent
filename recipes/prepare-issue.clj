@@ -45,6 +45,7 @@
              {:name :ambient :type :boolean :doc "Run the planning turn with the machine's ambient context"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the planning turn"}]
    :cj/tier :default
+   :cj/capabilities #{:read}
    :cj/examples ["cj run plan-issues 17 18 > plan.edn && cj run prepare-issue 17 --plan plan.edn"
                  "cj run prepare-issue 17"
                  "cj run prepare-issue 17 --remote upstream --branch fix-17"]}

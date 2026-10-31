@@ -6,13 +6,15 @@
 
   1. Joins the remaining words into the question.
   2. Runs one turn in --dir (default: the current directory) with the
-     provider and model of the recipe's tier, with read-only tools: Claude gets
-     Read, Grep and Glob with dontAsk and the deny-writes PreToolUse hook;
-     Codex gets the read-only sandbox with never approval and the git
-     repository check skipped, so --dir need not be a checkout (:hooks
-     :unsupported). The turn is hermetic unless --ambient (see cj doc
-     work-issue), with the instruction files of --dir. The tier comes from the
-     cj config of the current directory, not --dir.
+     provider and model of the recipe's tier, with the #{:read} capabilities
+     (see cj doc clajent.cli.turn/capability-table): Claude gets Read, Grep
+     and Glob with dontAsk, no MCP servers and the deny-writes PreToolUse
+     hook; Codex gets the read-only sandbox with never approval, no web
+     search, connectors or sub-agents, and the git repository check skipped,
+     so --dir need not be a checkout (:hooks :unsupported). The turn is
+     hermetic unless --ambient (see cj doc work-issue), with the instruction
+     files of --dir. The tier comes from the cj config of the current
+     directory, not --dir.
 
      A Claude turn gets 30 turns. --max-turns N, or :recipes ask {:max-turns
      N} in a user or project cj.edn (the current directory's), sets another
@@ -28,7 +30,7 @@
                \"confidence\" \"high\"}   ; high, medium or low
       :hooks :attached              ; :unsupported for Codex
       :denied {:count 0 :last nil}  ; writes the hook denied
-      :context {:mode :hermetic ...}  ; what the turn was given
+      :context {:mode :hermetic ... :capabilities #{:read}}  ; what the turn was given
       :usage {...} :cost-usd 0.02}
 
      Without structured data the result has :text instead of :answer, and
@@ -42,6 +44,7 @@
              {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :max-turns :type :int :doc "Most turns for a Claude turn, from 3 to 200; default 30"}]
    :cj/tier :default
+   :cj/capabilities #{:read}
    :cj/examples ["cj run ask where are recipe arguments parsed"
                  "cj run ask what does the deny-writes hook block --dir ../other"
                  "cj run ask how are tiers resolved --provider codex"]}
@@ -78,15 +81,11 @@
        "- confidence: high, medium or low.\n\n"
        "Question: " question))
 
-;; Read and search only. Tiers may tune the model but not loosen these.
-;; Codex refuses to run outside a git repository without the skip; the
-;; sandbox is read-only, so skipping the check is safe.
-(def provider-options
-  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 30}
-   :codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
+(def capabilities "What the turn may do (see clajent.cli.turn/capability-table)."
+  (turn/declared-capabilities *ns*))
 
-;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
-(def turn-handlers [:deny-writes])
+;; Tiers may tune the model but not loosen these.
+(def provider-options (turn/capability-options capabilities {:claude {:max-turns 30}}))
 
 (defn ask!
   "Run the question as one read-only turn in dir and return the result map.
@@ -95,9 +94,9 @@
   [dir question {:keys [fragment tier ambient max-turns]}]
   (let [provider (:provider fragment)
         context (config/turn-context dir {:ambient ambient})
-        options (merge (:provider-options fragment) (provider-options provider)
-                       (turn/max-turns-options provider max-turns)
-                       (:provider-options (config/isolation provider dir context false)))
+        options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                    (turn/max-turns-options provider max-turns)
+                                    (:provider-options (config/isolation provider dir context false)))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd dir
                                                 :prompt (prompt question)
@@ -105,7 +104,7 @@
                                                 :timeout-ms 600000
                                                 :context context
                                                 :provider-options options})
-                                        turn-handlers)
+                                        (turn/capability-handlers capabilities))
         hint (turn/max-turns-hint "ask" [result])]
     (cond-> {:question question :dir dir
              :status (:status result) :provider provider :tier tier
@@ -114,7 +113,7 @@
       (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
-      (:context result) (assoc :context (:context result))
+      (:context result) (assoc :context (assoc (:context result) :capabilities capabilities))
       (contains? result :data) (assoc :answer (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result))

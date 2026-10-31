@@ -137,6 +137,7 @@
              {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the run's turns"}]
    :cj/tier :default
+   :cj/capabilities #{:edit}
    :cj/examples ["cj run work-issue 17"
                  "cj run work-issue 17 --provider codex --branch fix-17"
                  "cj run work-issue 17 --worktree ../repo.worktrees/issue-17-fix-it"

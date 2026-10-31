@@ -141,6 +141,7 @@
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
              {:name :wait-for-reset :type :boolean :doc "At a provider usage limit, wait for it to reset (up to 6 hours) instead of stopping"}]
    :cj/tier :default
+   :cj/capabilities #{:edit}
    :cj/durable true
    :cj/examples ["cj run work-issues 17 18"
                  "cj run work-issues 17 18 19 --concurrency 3 --provider codex"

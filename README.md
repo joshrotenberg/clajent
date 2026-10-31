@@ -72,7 +72,7 @@ have to run outside it.
 | `cj worktree list\|new\|path\|rm\|prune` | The repository's git worktrees as EDN: `list` with claims, dirty state and pull requests; `new NAME [--base REF]` under `../REPO.worktrees`; `path NAME` prints the path alone, for `cd "$(cj worktree path NAME)"`; `rm NAME [--force] [--delete-branch]`; `prune --merged [--dry-run]` removes clean, unclaimed worktrees whose pull requests merged, squash merges included, with their branches, but not the one it runs from |
 | `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and `~/.claude/CLAUDE.md` named as house rules for hermetic turns; never overwrites |
-| `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, the source roots, and whether the repository has a check recipe |
+| `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, the source roots, and whether the repository has a check recipe; list the capabilities each recipe declares for its turns |
 | `cj project init [--dry-run] [--check] [--dir DIR]` | Write the `.cj/recipes/check.clj`, `.cj/cj.edn` and `AGENTS.md` a repository lacks, on a new branch in a worktree with a draft pull request, and with `--check` run the check once; prints the plan as EDN first; never overwrites |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
@@ -226,7 +226,7 @@ Built-ins:
   `examples` (example recipes for common patterns)
 - `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip-finding N] [--skip TEXT] [--allow-stale-review]` runs one `work-issue`-style turn in the worktree of the PR's branch (made from the local or remote branch when there is none) that fixes or declines each finding of a review packet and reports `:addressed` per finding. The packet is a saved `review-pr` result or another review's findings in the same shape, `{:review {"findings" [{"severity" "high" "file" "src/a.clj" "line" 10 "summary" "..."}]}}`, with optional `:version`, `:repo`, `:pr`, `:head` (the reviewed commit), `:review-source`, `:reviewers` and `:provider` (the provider that made a `review-pr` result); a packet for another repository or PR is refused, one whose `:head` is not the PR's head commit stops with `:kind :stale-review` unless `--allow-stale-review` is given, one with no `:head` runs with a warning, and the result keeps the metadata under `:review-packet` with `:head-status` (`:current`, `:stale` or `:unknown`). Findings are numbered by their place in the packet; `--skip-finding` leaves out a finding by that number and `--skip` those whose file contains TEXT, and the result lists them under `:findings :skipped`; commits, pushes and posts nothing
 - `ask` (recipe): `cj run ask QUESTION... [--dir DIR]` runs one read-only turn in a directory and prints the answer with sources (path, line, quote) and a confidence as EDN; changes nothing. It is the short template to `cj copy` for a first recipe
-- `extract` (recipe): `cj run extract FILE... --schema FILE [--csv] [--concurrency N]` pulls fields out of text files with a JSON Schema object the caller supplies (JSON, or EDN with keywords read as strings), made strict for Codex (`additionalProperties` false, every property required, a property the schema did not require nullable). A schema with `$ref`, `oneOf`, `allOf`, `not`, a free-form object, or a value keyword such as `format`, `pattern` or `minLength` whose value is the wrong kind is `:invalid-input` before any turn; other keywords pass through unchecked. It runs one structured turn per file through `task/map!`, with the file's text in the prompt marked as data; Claude gets no tools, and Codex gets the read-only sandbox, which can still read local files. A file over 200,000 bytes gets `:status :too-large`, and one that is not UTF-8 text `:status :not-text`, with no turn; after a turn stops at a provider usage limit the remaining files are `:not-started`. A work contract checks each turn's data against the strict schema: `:accepted` with `:data`, or `:rejected` with `:problems`. Prints `{:results [{:file :status :data ...}] ...}` as EDN, or with `--csv` one row per file and one column per top-level property, with the warnings on stderr; changes nothing
+- `extract` (recipe): `cj run extract FILE... --schema FILE [--csv] [--concurrency N]` pulls fields out of text files with a JSON Schema object the caller supplies (JSON, or EDN with keywords read as strings), made strict for Codex (`additionalProperties` false, every property required, a property the schema did not require nullable). A schema with `$ref`, `oneOf`, `allOf`, `not`, a free-form object, or a value keyword such as `format`, `pattern` or `minLength` whose value is the wrong kind is `:invalid-input` before any turn; other keywords pass through unchecked. It runs one structured turn per file through `task/map!`, with the file's text in the prompt marked as data; Claude gets no tools and no MCP servers, and Codex gets the read-only sandbox with its shell, connectors, sub-agents, image viewing and web search off, and keeps its other built-in tools. A file over 200,000 bytes gets `:status :too-large`, and one that is not UTF-8 text `:status :not-text`, with no turn; after a turn stops at a provider usage limit the remaining files are `:not-started`. A work contract checks each turn's data against the strict schema: `:accepted` with `:data`, or `:rejected` with `:problems`. Prints `{:results [{:file :status :data ...}] ...}` as EDN, or with `--csv` one row per file and one column per top-level property, with the warnings on stderr; changes nothing
 - `plan-issue` (recipe): `cj run plan-issue NUMBER [--markdown]` runs one read-only turn over an issue and the code it touches and prints an implementation plan (summary, files, steps, tests, risks, open questions) as EDN, or as a pull request body with `--markdown`; changes nothing
 - `plan-issues` (recipe): `cj run plan-issues NUMBER... [--label NAME] [--concurrency N]` plans issues using the `:fast` tier (`--tier` overrides), reports per-plan and total costs, and orders work into concurrent waves. Shared-file edges list `:files`, `:merge-friendly` and `:conflicting`; only conflicting paths separate waves. Configure `:recipes {plan-issues {:merge-friendly [...]}}` in user or project `cj.edn` (project vectors replace user vectors; default `["CHANGELOG.md"]`). Literals match exactly or by path suffix; Java NIO globs match repository-relative paths (`*` within a directory, `**` across directories). `cj run plan-issues --from PLAN.edn [--concurrency N]` recomputes waves without new turns or GitHub calls, retaining historical costs and saved dependency, semantic and open-PR information. Legacy results warn about missing overlap information. Prints `{:waves :edges :plans ...}` as EDN; changes nothing
 - `prepare-issue` (recipe): `cj run prepare-issue NUMBER [--plan FILE]` makes a worktree and branch with an empty kickoff commit, pushes it, and opens a draft pull request whose body is the issue's plan, from a saved `plan-issues` or `plan-issue` result or a new planning turn; runs no implementation turn
@@ -288,7 +288,8 @@ on PATH; a tier without one takes `:default`'s), an optional `:model`, and
 optional `:provider-options` limited to model tuning (`:effort`,
 `:max-thinking-tokens`, `:fallback-model` for Claude; `:reasoning-effort`,
 `:reasoning-summary`, `:verbosity` for Codex). Tiers cannot change tools,
-permissions, sandboxing, settings, or MCP servers; recipes set those. An
+permissions, sandboxing, settings, or MCP servers; recipes set those through
+the capabilities they declare (see below). An
 unconfigured `:fast`, `:default`, or `:strong` falls back to `:default`, and
 `--tier` with any other unconfigured name is an error; the built-in file sets only
 `:default {:provider :auto}` and names no models. For a run, `--tier`,
@@ -418,6 +419,33 @@ The read-only recipes (`review-pr`, `ask`, `summarize`, `research`,
 `cj.edn`, sets another from 3 to 200. A turn that reaches it fails with
 `:error {:kind :max-turns}`, keeps its last text as `:text`, and the result
 has a `:hint` naming both settings. Codex has no turn limit.
+A turn has one of the capability sets in `clajent.cli.turn/capability-table`:
+`#{}`, no tools (`extract`, `recall`, and the `research` planning and
+synthesis turns); `#{:read}`, reading and searching the files (`ask`,
+`summarize`, `triage`, `plan-issue`, `plan-issues`, `prepare-issue`'s
+planning turn, `review-pr`); `#{:web}`, searching and fetching the web (the
+`research` branches); `#{:read :web}`; or `#{:edit}`, a turn that edits its
+worktree (`work-issue`, `work-issues`, `address-review`). A recipe declares
+every capability its turns use as `:cj/capabilities` in its ns metadata, a
+set of `:read`, `:web` and `:edit` (`research` declares `#{:web}`). `cj run`
+checks the declaration before loading the recipe, refusing anything else
+with `:invalid-recipe`, and grants it while the recipe loads and runs: a turn
+whose set is not within it fails with `:capability-denied`. A recipe that
+declares none is not checked. The table gives each set's Claude tools,
+allowed tools, permission mode, strict MCP config and turn hooks, and Codex
+sandbox, approval policy, web search and disabled features;
+`clajent.cli.turn/capability-options` and `capability-handlers` give them to
+a recipe's turn, with the recipe's own options, which may only tune the turn
+(the tier's model tuning, its turn limit, session persistence, and Codex
+features to disable as well); `merge-options` puts them over the tier's or
+caller's options and keeps the Codex features either disables. A set without `:edit` keeps MCP servers out of
+Claude turns, even with `--ambient`, and turns off Codex's connectors and
+sub-agents, and without `:read` its shell and image viewing; Codex has no
+tool list, so its other built-in tools stay on under the read-only sandbox.
+A turn's `:context` in the result has its `:capabilities`, `cj doc NAME`
+shows the declaration, and `cj doctor` lists each recipe's under
+`:capabilities`, with an `:invalid-capabilities` warning for one `cj run`
+would refuse.
 `work-issue` and `work-issues` attach the project's `:stop` gate (`--no-gate` turns it off) and
 report `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that

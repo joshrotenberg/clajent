@@ -7,11 +7,13 @@
      prompt as work-issue puts them: oldest first, keeping the newest 50,000
      characters.
   2. Runs one turn in the current directory with the provider and model of the
-     recipe's tier (:default unless configured; see cj config), with read-only
-     tools: Claude gets Read, Grep and Glob with dontAsk; Codex gets the
-     read-only sandbox with never approval. As a second guard the Claude turn
-     gets a PreToolUse hook (cj hook --turn deny-writes) that denies edit tools
-     and Bash commands that write. Codex turns run without it
+     recipe's tier (:default unless configured; see cj config), with the
+     #{:read} capabilities (see cj doc clajent.cli.turn/capability-table):
+     Claude gets Read, Grep and Glob with dontAsk and no MCP servers; Codex
+     gets the read-only sandbox with never approval and no web search,
+     connectors or sub-agents. As a second guard the Claude turn gets a
+     PreToolUse hook (cj hook --turn deny-writes) that denies edit tools and
+     Bash commands that write. Codex turns run without it
      (:hooks :unsupported).
 
      The turn is hermetic, as in work-issue (see cj doc work-issue): only the
@@ -47,7 +49,7 @@
       :denied {:count 0 :last nil}    ; edits the hook denied
       :user-settings false
       :instructions [\"/repo/AGENTS.md\"]
-      :context {:mode :hermetic ...}  ; what the turn was given, as in work-issue
+      :context {:mode :hermetic ... :capabilities #{:read}}  ; what the turn was given, as in work-issue
       :settings-sources [\"project\" \"local\"]  ; Claude, --ambient only
       :usage {...} :cost-usd 0.12
       :budget {:limit 1M :spent 0.12M}}  ; only with a budget; BigDecimal
@@ -71,6 +73,7 @@
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}
              {:name :max-turns :type :int :doc "Most turns for a Claude turn, from 3 to 200; default 60"}]
    :cj/tier :default
+   :cj/capabilities #{:read}
    :cj/examples ["cj run plan-issue 17"
                  "cj run plan-issue 17 --markdown"
                  "cj run plan-issue 17 --repo owner/name --provider codex"
@@ -121,11 +124,11 @@
          (get issue "body")
          (when text (str "\n\n" text)))))
 
-(def provider-options
-  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 60}
-   :codex {:sandbox "read-only" :approval-policy "never"}})
+(def capabilities "What the planning turn may do (see clajent.cli.turn/capability-table)."
+  (turn/declared-capabilities *ns*))
 
-(def turn-handlers "Turn hooks for the planning turn." [:deny-writes])
+;; Tiers may tune the model but not loosen these.
+(def provider-options (turn/capability-options capabilities {:claude {:max-turns 60}}))
 
 (defn relative-path
   "path relative to the checkout at cwd: without a leading ./ or cwd/, tried
@@ -189,10 +192,10 @@
   (let [provider (:provider fragment)
         context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
         {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
-        options (merge (:provider-options fragment) (provider-options provider)
-                       (turn/max-turns-options provider max-turns)
-                       isolation-options
-                       (turn/budget-options provider budget))
+        options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                    (turn/max-turns-options provider max-turns)
+                                    isolation-options
+                                    (turn/budget-options provider budget))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd cwd
                                                 :prompt prompt
@@ -200,7 +203,7 @@
                                                 :timeout-ms 900000
                                                 :context context
                                                 :provider-options options})
-                                        turn-handlers)]
+                                        (turn/capability-handlers capabilities))]
     (turn/spend! budget result)
     {:provider provider :result result :turn-hooks turn-hooks :options options :instructions instructions}))
 
@@ -237,7 +240,7 @@
                  :user-settings user-settings
                  :instructions instructions
                  :usage (:usage result) :cost-usd cost-usd}
-          (:context result) (assoc :context (:context result))
+          (:context result) (assoc :context (assoc (:context result) :capabilities capabilities))
           (:setting-sources options) (assoc :settings-sources (:setting-sources options))
           (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
           (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))

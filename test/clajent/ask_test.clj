@@ -62,7 +62,8 @@
                   (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
                                 clajent.core/run! (fn [request & _]
                                                     (swap! requests conj request)
-                                                    {:status :completed :data answer :cost-usd 0.1M})]
+                                                    {:status :completed :data answer :cost-usd 0.1M
+                                                     :context {:mode :hermetic}})]
                     (in-dir dir #(main (merge {:question ["where" "is" "x"] :tier :default} opts)))))]
         (.mkdirs sub)
         (testing "Claude gets read-only tools, the deny-writes hook, the cwd and the schema"
@@ -74,7 +75,9 @@
             (is (= ["Read" "Grep" "Glob"] (:tools options)))
             (is (= "dontAsk" (:permission-mode options)))
             (is (not (contains? options :allowed-tools)))
+            (is (true? (:strict-mcp-config options)) "no MCP servers, even with --ambient")
             (is (str/includes? (pr-str (:settings options)) "deny-writes"))
+            (is (= {:mode :hermetic :capabilities #{:read}} (:context result)) "the result says what the turn could do")
             (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)) "no instruction files in dir")
             (is (not (contains? options :setting-sources)))
             (is (= (var-of 'schema) (:output-schema request)))
@@ -90,6 +93,8 @@
             (is (= "never" (:approval-policy options)))
             (is (not (contains? options :ignore-user-config)))
             (is (true? (:skip-git-repo-check options)))
+            (is (= "disabled" (:web-search options)))
+            (is (= ["apps" "multi_agent"] (:disabled-features options)) "the shell stays on to read files")
             (is (empty? (select-keys options [:tools :permission-mode :max-turns])))
             (is (= :unsupported (:hooks result)))))
         (testing "--ambient keeps the user's settings out the way recipe turns did before :context"
@@ -106,6 +111,20 @@
         (testing "a missing --dir fails before any turn"
           (is (= :invalid-input (:kind (error-data #(run {:provider :claude :dir "nope"})))))
           (is (empty? @requests)))))))
+
+(deftest a-callers-disabled-features-stay-disabled
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [requests (atom [])]
+        (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                      clajent.core/run! (fn [request & _] (swap! requests conj request) {:status :completed :data answer})]
+          ((var-of 'ask!) dir "why" {:fragment {:provider :codex
+                                                :provider-options {:disabled-features ["shell_tool" "view_image"]}}
+                                     :tier :default}))
+        (is (= ["shell_tool" "view_image" "apps" "multi_agent"]
+               (get-in (first @requests) [:provider-options :disabled-features]))
+            "the fragment's features and the #{:read} set's")))))
 
 (deftest ask-max-turns
   (load!)

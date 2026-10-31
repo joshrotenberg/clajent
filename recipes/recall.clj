@@ -35,9 +35,10 @@
      with a :note, which says the archive was not fully searched when the
      reads were incomplete.
   3. Otherwise runs one turn in the current directory with the provider and
-     model of the recipe's tier. Claude gets no tools: an empty tool list
-     and strict MCP config, so no MCP server loads even with --ambient, with
-     dontAsk and the deny-writes PreToolUse hook. Codex has no switch for
+     model of the recipe's tier, with the #{} capabilities (see cj doc
+     clajent.cli.turn/capability-table). Claude gets no tools: an empty tool
+     list and strict MCP config, so no MCP server loads even with --ambient,
+     with dontAsk and the deny-writes PreToolUse hook. Codex has no switch for
      all of its tools: it gets the read-only sandbox with never approval,
      its shell, connectors, sub-agents and image viewing turned off (the
      shell_tool, apps, multi_agent and view_image features), web search
@@ -73,7 +74,7 @@
       :brief {:scope \"notes/parser\" :saved? true :version 2 :root \"...\"}  ; --brief only
       :hooks :attached                  ; :unsupported for Codex
       :denied {:count 0 :last nil}
-      :context {:mode :hermetic ...}
+      :context {:mode :hermetic ... :capabilities #{}}
       :usage {...} :cost-usd 0.02
       :budget {:limit 1M :spent 0.02M}} ; only with a budget; BigDecimal
 
@@ -106,6 +107,7 @@
              {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}]
    :cj/tier :default
+   :cj/capabilities #{}
    :cj/examples ["cj run recall parser tests"
                  "cj run recall --recent 5"
                  "cj run recall \"index refresh\" --all --archive codex"
@@ -183,23 +185,17 @@
          "Excerpts:\n\n"
          excerpts)))
 
-;; Tiers may tune the model but not loosen these. The prompt is transcript
-;; text, which can carry prompt injection. Claude gets no tools: --tools limits
-;; only the built-in tools, so strict MCP config keeps MCP servers out of an
-;; --ambient turn too. Codex has no switch for all of its tools: the shell,
-;; connectors (apps), sub-agents (multi_agent) and image viewing (view_image)
-;; are disabled, as in the repository's no-tool Codex probes, and the
-;; read-only sandbox with never approval refuses edits; the sandbox also makes
-;; skipping its git repository check safe. Neither saves the turn's session,
-;; which would otherwise be in this project's scope for the next recall.
-(def provider-options
-  {:claude {:tools [] :permission-mode "dontAsk" :strict-mcp-config true :max-turns 3
-            :no-session-persistence true}
-   :codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true :web-search "disabled"
-           :ephemeral true :disabled-features ["shell_tool" "apps" "multi_agent" "view_image"]}})
+;; The prompt is transcript text, which can carry prompt injection, so the
+;; turn gets no tools.
+(def capabilities "What the turn may do (see clajent.cli.turn/capability-table)."
+  (turn/declared-capabilities *ns*))
 
-;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
-(def turn-handlers [:deny-writes])
+;; Tiers may tune the model but not loosen these. Neither provider saves the
+;; turn's session, which would otherwise be in this project's scope for the
+;; next recall.
+(def provider-options
+  (turn/capability-options capabilities {:claude {:max-turns 3 :no-session-persistence true}
+                                         :codex {:ephemeral true}}))
 
 ;; Gathering
 
@@ -454,12 +450,10 @@
   [cwd prompt-text {:keys [fragment tier ambient budget]}]
   (let [provider (:provider fragment)
         context (config/turn-context cwd {:ambient ambient})
-        options (cond-> (merge (:provider-options fragment) (provider-options provider)
-                               (:provider-options (config/isolation provider cwd context false))
-                               (turn/budget-options provider budget))
-                  ;; Features the tier turns off stay off.
-                  (= :codex provider)
-                  (update :disabled-features #(vec (distinct (concat (get-in fragment [:provider-options :disabled-features]) %)))))
+        ;; Features the tier turns off stay off.
+        options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                    (:provider-options (config/isolation provider cwd context false))
+                                    (turn/budget-options provider budget))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd cwd
                                                 :prompt prompt-text
@@ -467,7 +461,7 @@
                                                 :timeout-ms 600000
                                                 :context context
                                                 :provider-options options})
-                                        turn-handlers)]
+                                        (turn/capability-handlers capabilities))]
     (turn/spend! budget result)
     (cond-> {:status (:status result) :provider provider :tier tier
              :hooks (:hooks turn-hooks)
@@ -475,7 +469,7 @@
       (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
-      (:context result) (assoc :context (:context result))
+      (:context result) (assoc :context (assoc (:context result) :capabilities capabilities))
       (contains? result :data) (assoc :recall (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result)))))

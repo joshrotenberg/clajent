@@ -541,6 +541,31 @@
                 "The synthesis turn cited https://ghost.example/x, which no branch cited; the answer leaves it out"]
                (filter #(str/starts-with? % "The synthesis turn cited") (:warnings result))))))))
 
+(deftest the-result-context-has-the-capabilities-of-the-turns-that-ran
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [[run] (runner dir)
+            with-context (fn [result] (fn [_] (assoc result :context {:mode :hermetic})))]
+        (testing "the branch's web capabilities and the plan's none"
+          (let [result (run {} :outcomes {:plan (with-context {:status :completed :data {"sub_questions" ["What is A?"]}})
+                                          "What is A?" (with-context {:status :completed :data (findings-of "What is A?")})})]
+            (is (= :completed (:status result)))
+            (is (= {:mode :hermetic :capabilities #{:web}} (:context result)))))
+        (testing "a plan with no sub-questions ran only the turn without tools"
+          (let [result (run {} :outcomes {:plan (with-context {:status :completed :data {"sub_questions" []}})})]
+            (is (= {:mode :hermetic :capabilities #{}} (:context result)))))
+        (testing "each turn's report keeps its own capabilities, without its :context"
+          (let [result (run {})
+                reports (conj (:branches result) (:plan result) (:synthesis result))]
+            (is (= :completed (get-in result [:synthesis :status])))
+            (is (= #{} (get-in result [:plan :capabilities])))
+            (is (= [#{:web} #{:web}] (mapv :capabilities (:branches result))))
+            (is (= #{} (get-in result [:synthesis :capabilities])))
+            (is (not-any? :context reports))))
+        (testing "the --quick turn"
+          (is (= #{:web} (:capabilities (run {:quick true})))))))))
+
 (deftest main-researches-each-source-then-synthesizes
   (load!)
   (with-directory
@@ -1066,6 +1091,24 @@
           (is (= :invalid-input (:kind (error-data #((var-of 'research!) dir "why"
                                                      {:fragment {:provider :codex} :max-sources 0})))))
           (is (empty? @requests)))))))
+
+(deftest a-callers-disabled-features-stay-disabled
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [requests (atom [])]
+        (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                      http/request (web {} (atom []))
+                      clajent.core/run! (provider requests (atom ["Q?"]) {})]
+          (is (= :completed (:status ((var-of 'research!) dir "why"
+                                                          {:fragment {:provider :codex
+                                                                      :provider-options {:disabled-features ["memories"]}}
+                                                           :tier :default})))))
+        (is (= ["disabled" "live"] (mapv #(get-in % [:provider-options :web-search]) @requests))
+            "the planning turn without tools and the web branch turn")
+        (doseq [request @requests]
+          (is (= ["memories" "shell_tool" "apps" "multi_agent" "view_image"]
+                 (get-in request [:provider-options :disabled-features]))))))))
 
 (deftest quick-is-one-web-turn
   (load!)
