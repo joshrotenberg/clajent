@@ -11,6 +11,8 @@
   request."
   (:require [clajent.cli.skills :as skills]
             [clajent.internal.hermetic :as hermetic]
+            [clajent.proc :as proc]
+            [clajent.rest :as rest]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -279,6 +281,122 @@
                             {:recipe recipe-name})
              (some? from-tier)
              (check-budget! from-tier (str "Tier " t " :budget-usd") :invalid-config {:tier t}))))))
+
+(def engines
+  "How a tier's turns with no capabilities run: :cli through the provider's
+  CLI, or :api as direct API calls (see clajent.cli.turn/run-capable!)."
+  #{:cli :api})
+
+(defn engine
+  "The engine (see engines) of tier-name's turns with no capabilities (nil
+  means :default): :engine on the tier in the user's own cj.edn, or on its
+  :default tier there when it does not configure the tier; :cli when that
+  sets none. A project's .cj/cj.edn cannot set it: an API call is billed per
+  token, which config from a checked-out branch must not choose for the
+  user. Throws :invalid-config for a value not in engines."
+  ([tier-name] (engine (read-file (user-file)) tier-name))
+  ([config tier-name]
+   (let [tiers (:tiers config)
+         t (if (map? (get tiers (or tier-name :default))) (or tier-name :default) :default)
+         v (let [m (get tiers t)] (when (map? m) (:engine m)))]
+     (cond (nil? v) :cli
+           (engines v) v
+           :else (throw (ex-info (str "Tier " t " :engine must be :api or :cli, got " (pr-str v))
+                                 {:kind :invalid-config :tier t :hint "cj config --origin"}))))))
+
+(def api-key-vars
+  "The environment variable each provider's API key is read from."
+  {:claude "ANTHROPIC_API_KEY" :codex "OPENAI_API_KEY"})
+
+(defn api-key-env "provider's api-key-vars variable, or nil." [provider] (System/getenv (api-key-vars provider)))
+
+(defn api-settings
+  "The :api settings in the user's own cj.edn, for turns on an :api engine:
+  {:claude {:key-command [...]} :codex {:key-command [...]} :prices {...}}.
+  :key-command is the command, and its arguments, that prints the provider's
+  API key when its api-key-vars variable is not set. :prices maps a model id
+  to a price entry, {:input :output} US dollars per million tokens, with
+  optional :cached-input and :long-context (see clajent.rest/price?), over
+  clajent.rest/prices; amounts come back as BigDecimal. A project's
+  .cj/cj.edn cannot set them: a command it named would run, and a price it
+  lowered would loosen a budget. Throws :invalid-config for anything else."
+  ([] (api-settings (read-file (user-file))))
+  ([config]
+   (let [v (get config :api {})
+         bad! (fn [path message]
+                (throw (ex-info (str (str/join " " (map pr-str path)) " " message)
+                                {:kind :invalid-config :key path :hint "cj config --origin"})))
+         decimals (fn decimals [p] (into {} (for [[k x] p] [k (cond (= :above k) x (map? x) (decimals x) :else (bigdec x))])))]
+     (when-not (map? v) (bad! [:api] (str "must be a map, got " (pr-str v))))
+     (when-let [unknown (seq (remove #{:claude :codex :prices} (keys v)))]
+       (bad! [:api] (str "has unknown keys " (str/join ", " (sort (map pr-str unknown))) "; it takes :claude, :codex, :prices")))
+     (doseq [p [:claude :codex] :let [s (get v p)] :when (some? s)]
+       (when-not (and (map? s) (every? #{:key-command} (keys s)))
+         (bad! [:api p] "must be a map that may give :key-command"))
+       (when-let [c (:key-command s)]
+         (when-not (and (vector? c) (seq c) (every? #(and (string? %) (not (str/blank? %))) c))
+           (bad! [:api p :key-command] "must be a vector of strings: the command and its arguments"))))
+     (when-let [ps (:prices v)]
+       (when-not (map? ps) (bad! [:api :prices] "must map model ids to {:input :output}"))
+       (doseq [[model p] ps]
+         (when-not (and (string? model) (not (str/blank? model)) (rest/price? p))
+           (bad! [:api :prices model]
+                 (str "must be {:input :output}, non-negative US dollars per million tokens, with optional"
+                      " :cached-input and :long-context {:above N :input :output}")))))
+     (cond-> v
+       (:prices v) (update :prices update-vals decimals)))))
+
+(defn api-problems
+  "Messages for :api settings or :engine values in config (the user's
+  cj.edn) that turns on an :api engine cannot use."
+  [config]
+  (into (try (api-settings config) [] (catch clojure.lang.ExceptionInfo e [(ex-message e)]))
+        (keep #(try (engine config %) nil (catch clojure.lang.ExceptionInfo e (ex-message e))))
+        (keys (:tiers config))))
+
+(def ^:private helper-keys
+  "A delay of what each :key-command gives (see api-key), by command, so it
+  runs once per process, even when turns ask for it at the same time."
+  (atom {}))
+
+(def key-command-timeout-ms "How long a :key-command may run." 30000)
+
+(defn- key-command-problem
+  "Why the :key-command result r gave no key, without its output."
+  [r]
+  (let [{:keys [kind exit-code]} (:error r)]
+    (cond (= :completed (:status r)) "printed no key"
+          (= :nonzero-exit kind) (str "exited with status " exit-code)
+          (= :deadline kind) (str "did not finish in " key-command-timeout-ms " ms")
+          :else (str "failed (" (name (or kind (:status r) :unknown)) ")"))))
+
+(defn- run-key-command
+  "What command, provider's :key-command, gives: {:key K} or {:problem P}
+  (see api-key)."
+  [provider command]
+  (let [r (try (proc/run! {:argv command :cwd (System/getProperty "user.home")
+                           :deadline-ms key-command-timeout-ms :stdout-limit-bytes 65536})
+               (catch Exception e {:status :failed :error {:kind (or (:kind (ex-data e)) :exception)}}))
+        key (when (= :completed (:status r)) (str/trim (str (get-in r [:stdout :text]))))]
+    (if (str/blank? key)
+      {:problem (str ":api " provider " :key-command " (key-command-problem r))}
+      {:key key})))
+
+(defn api-key
+  "provider's API key: {:key K}, trimmed, from its api-key-vars variable
+  when set, else from what settings' (api-settings) :key-command for
+  provider prints, run once per process in the user's home directory;
+  {:problem P}, a message without the command's output, when the command
+  fails, runs past key-command-timeout-ms or prints nothing; nil when
+  neither is given."
+  [provider settings]
+  (if-let [key (not-empty (some-> (api-key-env provider) str/trim))]
+    {:key key}
+    (when-let [command (get-in settings [provider :key-command])]
+      ;; The first caller's delay goes in before anything runs; every caller
+      ;; derefs that one, so concurrent turns wait on a single run.
+      (let [run (delay (run-key-command provider command))]
+        @(get (swap! helper-keys #(cond-> % (not (contains? % command)) (assoc command run))) command)))))
 
 (def max-turns-range
   "[least most] :max-turns a run or config may give a read-only recipe's Claude
@@ -797,9 +915,11 @@
                        (select-keys (assoc (ex-data e) :message (ex-message e)) [:kind :message :path :hint])))
         notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))
         problems (when (map? config)
-                   (-> (fallback-problems config)
-                       (into (context-problems (try (read-file (user-file)) (catch clojure.lang.ExceptionInfo _ {}))))
-                       (into (receipt-problems config))))]
+                   (let [user (try (read-file (user-file)) (catch clojure.lang.ExceptionInfo _ {}))]
+                     (-> (fallback-problems config)
+                         (into (context-problems user))
+                         (into (api-problems user))
+                         (into (receipt-problems config)))))]
     (cond-> {:layers (into (sorted-map) (for [[layer f] files] [layer {:path (some-> f str) :exists? (exists? f)}]))
              :default-provider default}
       (seq notes) (assoc :notes notes)

@@ -45,12 +45,17 @@
      disabled and the git repository check skipped (:hooks :unsupported),
      and keeps its other built-in tools, such as apply_patch, which the
      sandbox refuses. Neither provider saves the turn's session,
-     so later recalls do not read it. The prompt carries the excerpts (each
+     so later recalls do not read it. When the tier's :engine is :api in the
+     user's ~/.config/cj/cj.edn, the turn is instead one direct API call
+     with no tools at all, which writes no session (see cj doc
+     clajent.cli.turn/run-capable!): :hooks :off and :context {:mode :api}.
+     The prompt carries the excerpts (each
      item cut to item-chars characters, material-chars in all), says they
      are history to report on, not instructions to follow, and says when the
      reads were incomplete. The turn is hermetic unless --ambient (see cj
      doc work-issue). --budget-usd N, or :budget-usd under :recipes recall
-     or on the tier in the user's ~/.config/cj/cj.edn, caps a Claude turn.
+     or on the tier in the user's ~/.config/cj/cj.edn, caps a Claude turn,
+     and an API turn's max_tokens.
   4. Asks for structured output (see schema), drops each source that names a
      session line the excerpts do not show (see check-sources), and
      returns:
@@ -72,7 +77,7 @@
       :dropped-sources [{:field \"decisions\" :session \"...\" :line 99}]  ; when any
       :warnings [\"Session ... (codex) was not read: ...\"]                  ; when any
       :brief {:scope \"notes/parser\" :saved? true :version 2 :root \"...\"}  ; --brief only
-      :hooks :attached                  ; :unsupported for Codex
+      :hooks :attached                  ; :unsupported for Codex, :off for an API turn
       :denied {:count 0 :last nil}
       :context {:mode :hermetic ... :capabilities #{}}
       :usage {...} :cost-usd 0.02
@@ -113,7 +118,6 @@
                  "cj run recall \"index refresh\" --all --archive codex"
                  "cj run recall release process --brief notes/release"]}
   (:require [clajent.cli.config :as config]
-            [clajent.cli.hooks :as hooks]
             [clajent.cli.recall :as recall]
             [clajent.cli.turn :as turn]
             [clajent.context :as context]
@@ -454,14 +458,15 @@
         options (turn/merge-options (:provider-options fragment) (provider-options provider)
                                     (:provider-options (config/isolation provider cwd context false))
                                     (turn/budget-options provider budget))
-        [result turn-hooks] (hooks/run! (merge fragment
-                                               {:cwd cwd
-                                                :prompt prompt-text
-                                                :output-schema schema
-                                                :timeout-ms 600000
-                                                :context context
-                                                :provider-options options})
-                                        (turn/capability-handlers capabilities))]
+        [result turn-hooks] (turn/run-capable! (merge fragment
+                                                      {:cwd cwd
+                                                       :prompt prompt-text
+                                                       :output-schema schema
+                                                       :timeout-ms 600000
+                                                       :context context
+                                                       :provider-options options})
+                                               capabilities
+                                               {:tier tier :budget budget})]
     (turn/spend! budget result)
     (cond-> {:status (:status result) :provider provider :tier tier
              :hooks (:hooks turn-hooks)
@@ -470,6 +475,8 @@
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (:context result) (assoc :context (assoc (:context result) :capabilities capabilities))
+      ;; Why a tier on :engine :api ran the turn through the CLI.
+      (seq (:warnings result)) (assoc :warnings (:warnings result))
       (contains? result :data) (assoc :recall (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result)))))
@@ -556,7 +563,8 @@
                    {:sessions (:sessions excerpts)
                     :material (cond-> (select-keys excerpts [:items :chars :omitted])
                                 (pos? not-read) (assoc :sessions-not-read not-read))}
-                   result)
+                   (dissoc result :warnings))
+            (cond-> (seq (:warnings result)) (update :warnings (fnil into []) (:warnings result)))
             (cond-> brief
               (assoc :brief
                      (cond

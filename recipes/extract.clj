@@ -35,7 +35,11 @@
      it gets the read-only sandbox with never approval, its shell,
      connectors, sub-agents, image viewing and web search off, and the git
      repository check skipped (:hooks :unsupported), and keeps its other
-     built-in tools, such as apply_patch, which the sandbox refuses. Turns are
+     built-in tools, such as apply_patch, which the sandbox refuses. When
+     the tier's :engine is :api in the user's ~/.config/cj/cj.edn, each turn
+     is instead one direct API call with no tools at all (see cj doc
+     clajent.cli.turn/run-capable!): :hooks :off, :context {:mode :api},
+     and :cost-usd from the reply's token counts. Turns are
      hermetic unless --ambient (see cj doc work-issue); --user-settings, or
      :recipes extract {:user-settings true} in the user's
      ~/.config/cj/cj.edn, loads the user's provider settings. --budget-usd N,
@@ -47,7 +51,8 @@
      it, itself included: --concurrency less the files holding a share, and
      no more than the files that have not started. With --concurrency 1 the
      share is all that is left. A Claude turn gets --max-budget-usd with that
-     share and returns what it did not spend when it ends, so turns running
+     share, and an API turn the max_tokens that share can pay for, and each
+     returns what it did not spend when it ends, so turns running
      together cannot spend more than the budget between them. A turn that
      stops at a provider usage limit (error kind :usage-limit) has :status
      :interrupted, and the run starts no further turn: the files after it
@@ -115,7 +120,6 @@
                  "cj run extract a.txt b.txt --schema s.json --concurrency 4 --budget-usd 1"
                  "cj run extract call.txt --schema s.edn --provider codex"]}
   (:require [clajent.cli.config :as config]
-            [clajent.cli.hooks :as hooks]
             [clajent.cli.turn :as turn]
             [clajent.run :as run]
             [clajent.task :as task]
@@ -442,7 +446,7 @@
 
 (defn- extract-turn!
   "The result of one turn over file's text, checked by the contract."
-  [cwd schema {:keys [fragment context user-settings budget limit]} file text]
+  [cwd schema {:keys [fragment tier context user-settings budget limit]} file text]
   (let [provider (:provider fragment)
         work (contract schema)
         input {:file file :text text}
@@ -451,7 +455,7 @@
                                     (turn/budget-options provider budget))
         request (work/prepare work input (merge fragment {:cwd cwd :timeout-ms 600000 :context context
                                                           :provider-options options}))
-        [result turn-hooks] (hooks/run! request (turn/capability-handlers capabilities))
+        [result turn-hooks] (turn/run-capable! request capabilities {:tier tier :budget budget})
         _ (turn/spend! budget result)
         ;; limit does not wait for a reset, so a usage-limited turn marks the
         ;; run stopped and no further turn starts.
@@ -475,6 +479,8 @@
       (= :error (:status verdict)) (assoc :error (:error verdict))
       (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
+      ;; Why a tier on :engine :api ran this turn through the CLI; extract! reports it once.
+      (seq (:warnings result)) (assoc :warnings (:warnings result))
       (:context result) (assoc :context (assoc (:context result) :capabilities capabilities)))))
 
 (defn extract-one!
@@ -538,11 +544,12 @@
                                   (str "Run cj run extract again with the :interrupted and :not-started files"
                                        " once the limit resets"))]
     (turn/with-budget
-     (cond-> {:results (mapv #(dissoc % :context) results)
+     (cond-> {:results (mapv #(dissoc % :context :warnings) results)
               :schema schema
               :provider (:provider fragment) :tier tier
               :cost-usd (reduce + 0 (keep :cost-usd results))
-              :warnings (mapv warning (remove #(= :accepted (:status %)) results))}
+              :warnings (into (vec (distinct (mapcat :warnings results)))
+                              (map warning (remove #(= :accepted (:status %)) results)))}
        context (assoc :context context)
        stopped (assoc :status :interrupted :stopped stopped))
      budget [(:provider fragment)])))

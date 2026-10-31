@@ -34,7 +34,9 @@
   :start is written as the turn starts, with :cwd (the directory it runs in),
   :provider, :model (nil: the provider's default), :tier when the recipe runs
   the turn on a tier, and :envelope (see envelope), the cj source and provider
-  CLI it runs with.
+  CLI it runs with. A turn that runs as a direct API call (see record!) has
+  :engine :api and no provider CLI in its :envelope, and no :session or
+  :status receipts.
 
   :session {:provider :id} follows once the provider reports its native
   session, and again if it changes; a provider that reports none writes no
@@ -381,6 +383,34 @@
   "When the :status receipt after one at elapsed-ms is due."
   [elapsed-ms]
   (* status-interval-ms (inc (quot elapsed-ms status-interval-ms))))
+
+(defn record!
+  "(f) as a turn that runs no provider process, a direct API call (see
+  clajent.cli.turn/run-capable!), returning the result f returns, with a
+  :start and a :finish receipt when receipts is not nil (see context). The
+  :start receipt has request's :cwd, :provider and :model, facts' :tier,
+  :engine :api, and an :envelope without provider CLIs; :turn-id is a new
+  id, and facts' :run the durable run's. When f throws, :finish has :status
+  :failed and the exception's :kind, or :exception, and it is rethrown."
+  [receipts facts request f]
+  (if-not receipts
+    (f)
+    (let [base (merge {:recipe (:recipe receipts) :owner (:owner receipts)}
+                      (select-keys facts [:run])
+                      {:turn-id (str (random-uuid))})
+          emit! (fn [kind facts]
+                  (write! receipts (merge {:cj/receipt kind :at (str (Instant/now))} base facts)))]
+      (emit! :start (merge (select-keys request [:cwd :provider])
+                           {:model (:model request) :engine :api}
+                           (select-keys facts [:tier])
+                           {:envelope (envelope [] (:cwd request))}))
+      (let [result (try (f)
+                        (catch Throwable t
+                          (emit! :finish {:status :failed :session nil :duration-ms nil
+                                          :error {:kind (or (:kind (ex-data t)) :exception)}})
+                          (throw t)))]
+        (emit! :finish (finish-facts result))
+        result))))
 
 (defn run!
   "Run request with execution-options through clajent.core and return the

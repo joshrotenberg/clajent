@@ -447,6 +447,50 @@ A turn's `:context` in the result has its `:capabilities`, `cj doc NAME`
 shows the declaration, and `cj doctor` lists each recipe's under
 `:capabilities`, with an `:invalid-capabilities` warning for one `cj run`
 would refuse.
+
+A `#{}` turn can run as one direct API call instead of through a CLI: the
+Anthropic Messages API for Claude, the OpenAI Responses API for Codex
+(`clajent.rest`). Set `:engine :api` on the tier in your user `cj.edn`
+(a project's cannot set it, since API calls are billed per token and a
+plan covers CLI turns):
+
+```clojure
+{:tiers {:default {:provider :claude :model "MODEL" :engine :api}}
+ :api {:claude {:key-command ["security" "find-generic-password" "-s" "anthropic-api-key" "-w"]}
+       :prices {"MODEL" {:input 3 :output 15}}}}
+```
+
+The turn sends the recipe's prompt, its output schema (the Messages API's
+`json_schema` output format for Claude, a strict JSON schema text format for
+Codex), the tier's model and `max_tokens`, with no tools, no system prompt, no
+thinking or sampling settings and nothing stored, through `clajent.http` with
+no redirects. The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, else
+the output of `:api PROVIDER :key-command`, and never appears in results,
+receipts or journals. The turn runs through the CLI as before, and the result's
+`:warnings` says why, when there is no key, the key command fails, prints
+nothing or runs past 30 seconds, the tier names no `:model` (as after
+`--provider` picks another provider), or the model has no price. The result
+has `:context {:mode :api}`, `:hooks :off`, `:usage` and `:cost-usd` from the
+reply's token counts at the model's price (`clajent.rest/prices`, with
+`:api :prices` over it, US dollars per million tokens). The built-in prices
+are Anthropic's first-party prices for Claude models as of 2026-10-06
+(`clajent.rest/prices-as-of`). There are no built-in OpenAI prices: a Codex
+tier on `:engine :api` needs its model under `:api :prices`, with `:input`,
+`:output` and `:cached-input`, and without one its turns run through the CLI
+with the warning that names the model. A price entry is
+`{:input :output}` with optional `:cached-input` (the input price when not
+given) and
+`:long-context {:above N :input :output}`, the prices of a turn whose prompt
+has more than N tokens. With a budget, `max_tokens` is what the turn's share
+can pay for after its input, counted at most at one token per byte, so the
+turn cannot spend more; a share too small for that fails with `:budget`.
+Errors keep their kinds, by the API's error type or code, else the HTTP
+status: `:capacity` for a rate limit or overload (429, 503, 529),
+`:usage-limit` for a billing or quota error (402), `:invalid-schema`, then
+`:refused` when the model declined (with its `:category`), `:max-tokens` (or
+`:max-budget` when the budget set the cap), and `:provider`. `cj doctor` lists
+a bad `:api` or `:engine` under `:problems`.
+
 `work-issue` and `work-issues` attach the project's `:stop` gate (`--no-gate` turns it off) and
 report `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that
@@ -757,6 +801,29 @@ byte cap and a redirect limit, and by default reaches only `https` URLs whose
 hosts resolve to public addresses, checking each redirect target again.
 `serve!` binds to 127.0.0.1 by default, bounds request bodies, and streams
 server-sent events. See [HTTP.md](docs/HTTP.md).
+
+### Direct API turns
+
+`clajent.rest/run!` runs one turn as a request to the Anthropic Messages API
+(`:claude`) or the OpenAI Responses API (`:codex`), with no tools, no system
+prompt and no session, and returns a result shaped like `clajent.core/run!`'s.
+
+```clojure
+(require '[clajent.rest :as rest])
+(rest/run! {:provider :claude :model "MODEL" :api-key (System/getenv "ANTHROPIC_API_KEY")
+            :prompt "Name the capital of France."
+            :output-schema {"type" "object" "additionalProperties" false
+                            "required" ["city"] "properties" {"city" {"type" "string"}}}
+            :price {:input 3 :output 15}})
+;; => {:status :completed :data {"city" "Paris"} :usage {:input-tokens 410 :output-tokens 20}
+;;     :cost-usd 0.00153 :context {:mode :api} ...}
+```
+
+`price`, `cost` and `budget-max-tokens` price a turn and cap its output at
+what a budget can pay for; `prices` is the built-in table, Claude models only,
+as of `prices-as-of`. An OpenAI model's price is the caller's to give, with
+`:input`, `:output` and `:cached-input`. The `run!` docstring lists the
+options and error kinds.
 
 ### Project checks
 
