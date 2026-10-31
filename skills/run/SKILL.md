@@ -88,6 +88,20 @@ cwd {:ambient ambient})` as the request's `:context` and the
 user-settings)` merged into its options; a request without `:context` runs
 with the machine's ambient context. See `docs/CONTEXT-HERMETICITY.md`.
 
+`:cj/capabilities` in the attribute map says what the recipe's turns may do:
+`#{}` (no tools), `#{:read}`, `#{:web}`, `#{:read :web}` or `#{:edit}` (a
+worktree turn, as `clajent.cli.turn/run-turn!` runs it); a recipe with turns
+of more than one set declares its most capable one. `cj doc NAME` shows it
+and `cj doctor` lists it. `(clajent.cli.turn/declared-capabilities *ns*)`
+returns the set as the recipe loads, or throws `:invalid-recipe` for one
+`clajent.cli.turn/capability-table` does not have.
+`(clajent.cli.turn/capability-options caps {:claude {:max-turns 30}})` maps
+each provider to the options that grant them, over the recipe's own, and
+`(clajent.cli.turn/capability-handlers caps)` gives the turn hooks to pass to
+`clajent.cli.hooks/run!` (`[:deny-writes]` without `:edit`). Merge the
+provider's options after the tier's, so a tier cannot loosen them, and put
+the set in the result's `:context` as `:capabilities`, as the built-ins do.
+
 `:cj/durable true` in the attribute map makes every `cj run` of the recipe a
 durable run, as `--durable` does for any recipe (see Durable runs in
 `cj skills cj`). In `-main`, `(clajent.cli.runs/context)` is the run's
@@ -164,7 +178,8 @@ cj copy work-issue --to user           # ~/.config/cj/recipes/work-issue.clj
 `cj copy NAME` copies the recipe from the highest layer below the target that
 has it (user, else built-in, for `--to project`; built-in for `--to user`). It
 renames the ns to `cj.project.NEW` or `cj.user.NEW` (`NEW` is `--as`, default
-`NAME`) and keeps the docstring, `:cj/args`, `:cj/tier` and `:cj/examples`.
+`NAME`) and keeps the docstring, `:cj/args`, `:cj/tier`, `:cj/capabilities`
+and `:cj/examples`.
 It refuses to overwrite a file with other content and prints the plan as EDN,
 like `cj promote`: `:files`, `:renames`, `:unrewritten`, and `:shadows` with a
 `:note` when the copy hides a recipe of the same name. `--dry-run` writes
@@ -177,7 +192,7 @@ copying it. Built-in recipes are not on the classpath; `cj run` loads each
 
 | Namespace | Functions |
 |---|---|
-| `cj.recipes.review-pr` | `prompt`, `schema`, `normalize-review`, `provider-options`, `turn-handlers`, `prepare-diff`, `check-diff!` |
+| `cj.recipes.review-pr` | `prompt`, `schema`, `normalize-review`, `capabilities`, `provider-options`, `turn-handlers`, `prepare-diff`, `check-diff!` |
 | `cj.recipes.work-issue` | `prompt`, `comments-section`, `issue-view`, `default-branch`, `slug`, `work!` |
 | `cj.recipes.address-review` | `prompt`, `schema`, `read-review`, `check-repository!`, `check-head!`, `select-findings`, `addressed` |
 

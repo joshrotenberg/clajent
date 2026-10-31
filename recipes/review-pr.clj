@@ -9,11 +9,13 @@
      blank. Replaces each fully deleted file with `deleted: PATH (N lines)`,
      then truncates at 200,000 characters.
   3. Runs one turn in the current directory with the provider and model of the
-     recipe's tier (:strong unless configured; see cj config), with read-only
-     tools: Claude gets Read, Grep and Glob with dontAsk; Codex gets the
-     read-only sandbox with never approval. As a second guard the Claude turn
-     gets a PreToolUse hook (cj hook --turn deny-writes) that denies edit tools
-     and Bash commands that write. Codex turns run without it
+     recipe's tier (:strong unless configured; see cj config), with the
+     #{:read} capabilities (see cj doc clajent.cli.turn/capability-table):
+     Claude gets Read, Grep and Glob with dontAsk and no MCP servers; Codex
+     gets the read-only sandbox with never approval and no web search,
+     connectors or sub-agents. As a second guard the Claude turn gets a
+     PreToolUse hook (cj hook --turn deny-writes) that denies edit tools and
+     Bash commands that write. Codex turns run without it
      (:hooks :unsupported).
 
      The turn is hermetic, as in work-issue (see cj doc work-issue): only the
@@ -64,7 +66,7 @@
       :user-settings false
       :add-dir [\"/abs/dep\"]           ; with --add-dir; :unsupported for Codex
       :instructions [\"/repo/AGENTS.md\"]  ; instruction files the turn was given
-      :context {:mode :hermetic ...}  ; what the turn was given, as in work-issue
+      :context {:mode :hermetic ... :capabilities #{:read}}  ; what the turn was given, as in work-issue
       :settings-sources [\"project\" \"local\"]  ; Claude, --ambient only
       :usage {...} :cost-usd 0.12
       :budget {:limit 1M :spent 0.12M}}  ; only with a budget; BigDecimal
@@ -87,6 +89,7 @@
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for the turn"}
              {:name :max-turns :type :int :doc "Most turns for a Claude turn, from 3 to 200; default 80"}]
    :cj/tier :strong
+   :cj/capabilities #{:read}
    :cj/examples ["cj run review-pr 42"
                  "cj run review-pr 42 --provider codex"
                  "cj run review-pr 42 --tier fast"
@@ -130,11 +133,13 @@
                     findings)))
     review))
 
-(def provider-options
-  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 80}
-   :codex {:sandbox "read-only" :approval-policy "never"}})
+(def capabilities "What the review turn may do (see clajent.cli.turn/capability-table)."
+  (turn/declared-capabilities *ns*))
 
-(def turn-handlers "Turn hooks for the review turn." [:deny-writes])
+;; Tiers may tune the model but not loosen these.
+(def provider-options (turn/capability-options capabilities {:claude {:max-turns 80}}))
+
+(def turn-handlers "Turn hooks for the review turn." (turn/capability-handlers capabilities))
 
 (defn check-add-dirs!
   "Throw :invalid-input unless every path is an absolute, existing directory."
@@ -245,7 +250,7 @@
         reviewed-repo (assoc :repo reviewed-repo)
         (get view "headRefOid") (assoc :head (get view "headRefOid"))
         (seq add-dir) (assoc :add-dir (if (= :claude provider) (vec add-dir) :unsupported))
-        (:context result) (assoc :context (:context result))
+        (:context result) (assoc :context (assoc (:context result) :capabilities capabilities))
         (:setting-sources options) (assoc :settings-sources (:setting-sources options))
         (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
         (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))

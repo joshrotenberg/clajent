@@ -60,9 +60,16 @@ returns `(checks/skipped "why")`.
   "Summarize one GitHub issue with one read-only provider turn; print the summary as EDN."
   {:cj/args [{:name :issue :type :int :positional true :required true :doc "Issue number"}
              {:name :provider :type :keyword :default :claude :doc "claude or codex"}]
+   :cj/capabilities #{:read}
    :cj/examples ["cj run summarize-issue 12"]}
-  (:require [clajent.core :as agent]
+  (:require [clajent.cli.turn :as turn]
+            [clajent.core :as agent]
             [clajent.gh :as gh]))
+
+(def capabilities (turn/declared-capabilities *ns*))
+
+;; Read-only tools for either provider, and this recipe's own turn limit.
+(def provider-options (turn/capability-options capabilities {:claude {:max-turns 10}}))
 
 (def schema
   {"type" "object"
@@ -76,16 +83,16 @@ returns `(checks/skipped "why")`.
                             :prompt (str "Summarize this issue and name the next step.\n\n"
                                          (get view "title") "\n\n" (get view "body"))
                             :output-schema schema
-                            :provider-options (case provider
-                                                :claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 10}
-                                                :codex {:sandbox "read-only" :approval-policy "never"})})]
+                            :provider-options (provider-options provider)})]
     (cond-> {:issue issue :status (:status result) :cost-usd (:cost-usd result)}
       (:data result) (assoc :summary (:data result))
       (:error result) (assoc :error (:error result)))))
 ```
 
 `:status :completed` means the provider finished the turn; check `:data`
-before using it.
+before using it. `clajent.cli.hooks/run!` in place of `agent/run!`, with
+`(turn/capability-handlers capabilities)`, also attaches the deny-writes hook
+to a Claude turn, as the built-in read-only recipes do.
 
 ## Wrap a built-in recipe
 

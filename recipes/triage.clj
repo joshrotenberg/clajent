@@ -17,12 +17,14 @@
      every issue read, so duplicates across batches can be found. The labels
      and that index are not counted in the 40,000 characters, so every prompt
      is longer by their size. The turn may read the code to judge area and
-     size, with read-only tools: Claude gets Read, Grep and Glob with dontAsk
-     and the deny-writes PreToolUse hook; Codex gets the read-only sandbox
-     with never approval and the git repository check skipped (:hooks
-     :unsupported). Turns are hermetic unless --ambient (see cj doc
-     work-issue); --user-settings, or :recipes triage {:user-settings true} in
-     the user's ~/.config/cj/cj.edn, loads the user's provider settings.
+     size, with the #{:read} capabilities (see cj doc
+     clajent.cli.turn/capability-table): Claude gets Read, Grep and Glob with
+     dontAsk, no MCP servers and the deny-writes PreToolUse hook; Codex gets
+     the read-only sandbox with never approval, no web search, connectors or
+     sub-agents, and the git repository check skipped (:hooks :unsupported).
+     Turns are hermetic unless --ambient (see cj doc work-issue);
+     --user-settings, or :recipes triage {:user-settings true} in the user's
+     ~/.config/cj/cj.edn, loads the user's provider settings.
      --budget-usd N, or :budget-usd under :recipes triage or on the tier in
      the user's cj.edn, caps the spend of all the turns together; a batch that
      would start after it is spent fails with :error {:kind :budget}.
@@ -74,6 +76,7 @@
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
              {:name :max-turns :type :int :doc "Most turns for each Claude turn, from 3 to 200; default 60"}]
    :cj/tier :fast
+   :cj/capabilities #{:read}
    :cj/examples ["cj run triage"
                  "cj run triage --unlabeled --limit 20"
                  "cj run triage --label needs-triage --repo owner/name"
@@ -165,14 +168,13 @@
        "\n\nIssues:\n\n"
        (str/join "\n\n" (map issue-text batch))))
 
-;; Read and search only. Tiers may tune the model but not loosen these. The
-;; sandbox is read-only, so skipping Codex's git repository check is safe.
-(def provider-options
-  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 60}
-   :codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
+(def capabilities "What the turns may do (see clajent.cli.turn/capability-table)."
+  (turn/declared-capabilities *ns*))
 
-;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
-(def turn-handlers [:deny-writes])
+;; Tiers may tune the model but not loosen these.
+(def provider-options (turn/capability-options capabilities {:claude {:max-turns 60}}))
+
+(def turn-handlers (turn/capability-handlers capabilities))
 
 (defn proposals
   "The turn's data as {:proposals :dropped} for the issues of batch.
@@ -274,7 +276,7 @@
                             :hooks (:hooks turn-hooks) :cost-usd (:cost-usd result)}
                      (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
                      (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
-                     (:context result) (assoc :context (:context result))
+                     (:context result) (assoc :context (assoc (:context result) :capabilities capabilities))
                      (not (contains? result :data)) (assoc :text (:text result))
                      (:error result) (assoc :error (:error result)))
            :data (when (= :completed (:status result)) (:data result))}))

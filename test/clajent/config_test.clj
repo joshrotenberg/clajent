@@ -399,9 +399,10 @@
                   request @seen]
               (is (= :claude (:provider request)))
               (is (= "big" (:model request)))
-              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 80}
+              (is (= {:effort "high" :tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :strict-mcp-config true
+                      :max-turns 80}
                      (dissoc (:provider-options request) :settings :include-hook-events))
-                  "tier tuning plus the recipe's own read-only options")
+                  "tier tuning plus the recipe's #{:read} options and its turn limit")
               (is (= {:mode :hermetic :env-passthrough config/cj-env} (:context request)))
               (is (= :strong (:tier result)))
               (is (= :claude (:provider result)))))

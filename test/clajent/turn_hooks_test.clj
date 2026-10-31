@@ -160,7 +160,7 @@
               (let [seen (atom nil)
                     result (with-redefs [clajent.gh/issue-view (fn [n _] {"number" n "title" "Fix it" "body" "B"})
                                          clajent.core/run! (fn [request & _] (reset! seen request)
-                                                             {:status :completed :text "done"})]
+                                                             {:status :completed :text "done" :context {:mode :hermetic}})]
                              (main (merge {:issue 7} opts)))]
                 [@seen result]))]
     (testing "without :stop config there is no gate"
@@ -171,7 +171,8 @@
                       (is (nil? (gate-handlers (str dir) false)))
                       (is (not (contains? (get-in request [:provider-options :settings]) "hooks")))
                       (is (= :off (:hooks result)))
-                      (is (= :off (:gate result))))))))
+                      (is (= :off (:gate result)))
+                      (is (= {:mode :hermetic :capabilities #{:edit}} (:context result))))))))
     (testing "with :stop config the Claude turn gets the Stop gate unless --no-gate"
       (with-repo-dir
         (fn [dir]
@@ -286,20 +287,23 @@
                                  clajent.gh/pr-view (fn [_ _] {"title" "T" "headRefName" "h" "baseRefName" "main" "body" ""})
                                  clajent.gh/run (fn [_ _] {:out "diff --git a/x b/x\n+y\n"})
                                  clajent.gh/pr-checks (fn [_ _] {:state :none :counts {}})
-                                 clajent.core/run! (fn [request & _] (reset! seen request) {:status :completed :data {}})]
+                                 clajent.core/run! (fn [request & _] (reset! seen request)
+                                                     {:status :completed :data {} :context {:mode :hermetic}})]
                      (main {:pr 1 :provider provider}))
             options (:provider-options @seen)]
         (is (= :hermetic (get-in @seen [:context :mode])))
+        (is (= #{:read} (get-in result [:context :capabilities])))
         (if (= :claude provider)
           (do (is (= :attached (:hooks result)))
               (is (not (contains? options :setting-sources)))
               (is (not (contains? result :settings-sources)))
               (is (= {:count 0 :last nil} (:denied result)))
               (is (= ["Read" "Grep" "Glob"] (:tools options)))
+              (is (true? (:strict-mcp-config options)))
               (is (str/includes? (get-in options [:settings "hooks" "PreToolUse" 0 "hooks" 0 "command"])
                                  "hook --turn deny-writes")))
           (do (is (= :unsupported (:hooks result)))
-              (is (= {:sandbox "read-only" :approval-policy "never"} options))))
+              (is (= (get-in turn/capability-table [#{:read} :codex]) options))))
         (is (false? (:user-settings result)))
         (testing "instructions: this checkout's AGENTS.md for either provider, through :context"
           (let [agents (.getAbsolutePath (io/file (System/getProperty "user.dir") "AGENTS.md"))]

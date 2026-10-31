@@ -541,6 +541,21 @@
                 "The synthesis turn cited https://ghost.example/x, which no branch cited; the answer leaves it out"]
                (filter #(str/starts-with? % "The synthesis turn cited") (:warnings result))))))))
 
+(deftest the-result-context-has-the-capabilities-of-the-turns-that-ran
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [[run] (runner dir)
+            with-context (fn [result] (fn [_] (assoc result :context {:mode :hermetic})))]
+        (testing "the branch's web capabilities and the plan's none"
+          (let [result (run {} :outcomes {:plan (with-context {:status :completed :data {"sub_questions" ["What is A?"]}})
+                                          "What is A?" (with-context {:status :completed :data (findings-of "What is A?")})})]
+            (is (= :completed (:status result)))
+            (is (= {:mode :hermetic :capabilities #{:web}} (:context result)))))
+        (testing "a plan with no sub-questions ran only the turn without tools"
+          (let [result (run {} :outcomes {:plan (with-context {:status :completed :data {"sub_questions" []}})})]
+            (is (= {:mode :hermetic :capabilities #{}} (:context result)))))))))
+
 (deftest main-researches-each-source-then-synthesizes
   (load!)
   (with-directory

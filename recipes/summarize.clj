@@ -28,15 +28,17 @@
      summary, each point citing its file, and there is no merge turn.
 
      The turns run in the folder (for a single file, its directory) with the
-     provider and model of the recipe's tier, with read-only tools: Claude
-     gets Read, Grep and Glob with dontAsk and the deny-writes PreToolUse
-     hook; Codex gets the read-only sandbox with never approval and the git
-     repository check skipped, so the folder need not be a checkout (:hooks
-     :unsupported). Turns are hermetic unless --ambient (see cj doc
-     work-issue), with the instruction files of the folder; --user-settings,
-     or :recipes summarize {:user-settings true} in the user's
-     ~/.config/cj/cj.edn, loads the user's provider settings. The tier comes
-     from the cj config of the current directory, not the folder.
+     provider and model of the recipe's tier, with the #{:read} capabilities
+     (see cj doc clajent.cli.turn/capability-table): Claude gets Read, Grep
+     and Glob with dontAsk, no MCP servers and the deny-writes PreToolUse
+     hook; Codex gets the read-only sandbox with never approval, no web
+     search, connectors or sub-agents, and the git repository check skipped,
+     so the folder need not be a checkout (:hooks :unsupported). Turns are
+     hermetic unless --ambient (see cj doc work-issue), with the instruction
+     files of the folder; --user-settings, or :recipes summarize
+     {:user-settings true} in the user's ~/.config/cj/cj.edn, loads the
+     user's provider settings. The tier comes from the cj config of the
+     current directory, not the folder.
      --budget-usd N, or :budget-usd under :recipes summarize or on the tier
      in the user's cj.edn, caps the spend of all the turns together; a turn
      that would start after it is spent fails with :error {:kind :budget}.
@@ -86,7 +88,7 @@
                    :summary {\"summary\" \"...\" \"key_points\" [\"...\"]
                              \"decisions\" [] \"open_questions\" []}
                    :hooks :attached :denied {:count 0 :last nil}
-                   :context {:mode :hermetic ...} :cost-usd 0.01}]
+                   :context {:mode :hermetic ... :capabilities #{:read}} :cost-usd 0.01}]
       :merge {:status :completed ...}     ; the merge turn, when it ran
       :cost-usd 0.04                     ; every turn together
       :budget {:limit 1M :spent 0.04M}   ; only with a budget; BigDecimal
@@ -114,6 +116,7 @@
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
              {:name :max-turns :type :int :doc "Most turns for each Claude turn, from 3 to 200; default 30"}]
    :cj/tier :default
+   :cj/capabilities #{:read}
    :cj/examples ["cj run summarize docs"
                  "cj run summarize docs --glob '*.md' --markdown"
                  "cj run summarize notes/meeting.md"
@@ -202,14 +205,13 @@
                         (section "Decisions" decisions) "\n"
                         (section "Open questions" open_questions))))))
 
-;; Read and search only. Tiers may tune the model but not loosen these. The
-;; sandbox is read-only, so skipping Codex's git repository check is safe.
-(def provider-options
-  {:claude {:tools ["Read" "Grep" "Glob"] :permission-mode "dontAsk" :max-turns 30}
-   :codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
+(def capabilities "What the turns may do (see clajent.cli.turn/capability-table)."
+  (turn/declared-capabilities *ns*))
 
-;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
-(def turn-handlers [:deny-writes])
+;; Tiers may tune the model but not loosen these.
+(def provider-options (turn/capability-options capabilities {:claude {:max-turns 30}}))
+
+(def turn-handlers (turn/capability-handlers capabilities))
 
 (defn- glob-variants
   "pattern and, for each **/ segment in it, the pattern without that segment,
@@ -343,7 +345,7 @@
              :hooks (:hooks turn-hooks) :cost-usd (:cost-usd result)}
       (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
-      (:context result) (assoc :context (:context result))
+      (:context result) (assoc :context (assoc (:context result) :capabilities capabilities))
       (contains? result :data) (assoc :data (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result)))))

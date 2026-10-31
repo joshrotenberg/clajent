@@ -290,16 +290,29 @@
                         {:kind :provider-sign-in-unknown :provider provider
                          :hint (str "Run " command " to check.")})))}))
 
+(defn recipe-capabilities
+  "cj doctor's :capabilities: the :cj/capabilities each of recipes (entries
+  of clajent.cli.skills/discover) declares, by name, read without loading the
+  recipe (see clajent.cli.turn/capability-table)."
+  [recipes]
+  (into (sorted-map)
+        (for [entry recipes
+              :let [attrs (some-> (:path entry) io/file skills/ns-form skills/ns-attrs)]
+              :when (contains? attrs :cj/capabilities)]
+          [(:name entry) (:cj/capabilities attrs)])))
+
 (defn doctor
   "Report prerequisites, provider sign-in, installation state, config layers,
-  the zstd, pod-sqlite and index file cj recall uses, the repository's check
-  recipe (:project, in a Git work tree), source roots and their warnings as EDN."
+  the capabilities recipes declare for their turns, the zstd, pod-sqlite and
+  index file cj recall uses, the repository's check recipe (:project, in a Git
+  work tree), source roots and their warnings as EDN."
   [cwd]
   (let [dir (data-dir)
         tools (into (sorted-map) (for [t ["bb" "git" "gh" "claude" "codex"]] [t (which t)]))
         auth (auth-report tools cwd)
         src (src/report cwd)
-        project (project/doctor cwd)]
+        project (project/doctor cwd)
+        recipes (skills/discover cwd :recipes)]
     (merge
      (when project {:project project})
      {:bb-version (System/getProperty "babashka.version")
@@ -310,7 +323,8 @@
                :hint "cj init registers it; claude plugin list and codex plugin list show host state"
                :hooks "The plugin runs cj hook at SessionStart, SubagentStart and Stop. Codex runs plugin hooks only after you approve them in /hooks."}
       :skills (mapv :name (skills/discover cwd :skills))
-      :recipes (mapv :name (skills/discover cwd :recipes))
+      :recipes (mapv :name recipes)
+      :capabilities (recipe-capabilities recipes)
       :config (config/doctor cwd)
       ;; cj recall fails on an unreadable user cj.edn, so that is the :problem.
       :recall (assoc (try (recall/doctor (config/read-file (config/user-file)) (System/getenv))

@@ -9,9 +9,11 @@
   - the tier's provider and model, and once more on its :fallback tier when the
     turn fails with error kind :capacity and left HEAD and git status as they
     were;
-  - write access without prompts: Claude gets acceptEdits with Bash allowed
-    and background tasks disabled (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS through
-    --settings env); Codex gets the workspace-write sandbox with never approval;
+  - the #{:edit} capabilities (see capability-table), write access without
+    prompts: Claude gets acceptEdits with Bash allowed, and background tasks
+    disabled (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS through --settings env);
+    Codex gets the workspace-write sandbox with never approval. :context has
+    them as :capabilities;
   - a hermetic :context unless ambient is true or the user's cj.edn sets
     :context :mode :ambient (clajent.cli.config/turn-context): no ambient
     instructions, memory, settings or environment, with the configured house
@@ -46,7 +48,11 @@
   turn with item!, checks stop-error before it starts, holds the item's
   share of the budget with with-hold, reports an item it kept from starting
   with not-started, and ends with stop-report and finish!. set-aside keeps a
-  share of the budget for a turn that follows the items."
+  share of the budget for a turn that follows the items.
+
+  capability-table maps the capabilities a recipe declares for its turns
+  (:cj/capabilities) to each provider's options and turn hooks;
+  capability-options and capability-handlers give them to a turn."
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.receipts :as receipts]
@@ -57,9 +63,94 @@
             [clajent.task :as task]
             [clojure.string :as str]))
 
+(def providers "The providers capability-table grants capabilities on." #{:claude :codex})
+
+(def capability-table
+  "What a recipe turn may do, by its set of capabilities: each provider's
+  options and the :handlers, turn hooks (see clajent.cli.hooks), that grant it.
+  A recipe declares the set of its most capable turn as :cj/capabilities in
+  its ns metadata (see declared-capabilities); cj doc and cj doctor show it,
+  and the turn's :context in the result has it as :capabilities.
+
+  - #{} no tools: the prompt carries all the turn needs.
+  - #{:read} reading and searching the files.
+  - #{:web} searching and fetching the web.
+  - #{:read :web} both.
+  - #{:edit} editing the checkout, as run-turn! runs a worktree turn.
+
+  Claude: --tools lists the built-in tools of a set without :edit, and
+  --allowed-tools those of them that ask for permission (the web tools), with
+  dontAsk denying the rest; strict MCP config keeps MCP servers out, since
+  --tools limits only built-in tools, even with --ambient; the deny-writes
+  PreToolUse hook is a second guard. #{:edit} keeps every tool, with
+  acceptEdits and Bash allowed.
+
+  Codex has no tool list. A set without :edit gets the read-only sandbox with
+  never approval, which refuses writes but not reads; the git repository
+  check skipped, which the sandbox makes safe, so the cwd need not be a
+  checkout; live web search with :web, else none; and connectors (apps) and
+  sub-agents (multi_agent) disabled, and without :read the shell and image
+  viewing (shell_tool, view_image) too. Its other built-in tools stay on,
+  such as apply_patch, which the sandbox refuses. #{:edit} gets the
+  workspace-write sandbox with never approval. Codex turns run without turn
+  hooks (:hooks :unsupported)."
+  (let [read-tools ["Read" "Grep" "Glob"]
+        web-tools ["WebSearch" "WebFetch"]
+        claude {:permission-mode "dontAsk" :strict-mcp-config true}
+        codex {:sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}
+        no-shell ["shell_tool" "apps" "multi_agent" "view_image"]
+        shell ["apps" "multi_agent"]]
+    {#{} {:claude (assoc claude :tools [])
+          :codex (assoc codex :web-search "disabled" :disabled-features no-shell)
+          :handlers [:deny-writes]}
+     #{:read} {:claude (assoc claude :tools read-tools)
+               :codex (assoc codex :web-search "disabled" :disabled-features shell)
+               :handlers [:deny-writes]}
+     #{:web} {:claude (assoc claude :tools web-tools :allowed-tools web-tools)
+              :codex (assoc codex :web-search "live" :disabled-features no-shell)
+              :handlers [:deny-writes]}
+     #{:read :web} {:claude (assoc claude :tools (into read-tools web-tools) :allowed-tools web-tools)
+                    :codex (assoc codex :web-search "live" :disabled-features shell)
+                    :handlers [:deny-writes]}
+     #{:edit} {:claude {:permission-mode "acceptEdits" :allowed-tools ["Bash"]}
+               :codex {:sandbox "workspace-write" :approval-policy "never"}
+               :handlers []}}))
+
+(defn check-capabilities!
+  "caps when capability-table has that set, else throws :invalid-recipe."
+  [caps]
+  (when-not (and (set? caps) (contains? capability-table caps))
+    (throw (ex-info (str "Capabilities must be one of "
+                         (str/join ", " (map pr-str (sort-by (juxt count pr-str) (keys capability-table))))
+                         ", not " (pr-str caps))
+                    {:kind :invalid-recipe :capabilities caps})))
+  caps)
+
+(defn declared-capabilities
+  "The :cj/capabilities a recipe namespace declares in its metadata, checked
+  by check-capabilities!. A recipe calls it as it loads, with *ns*."
+  [ns]
+  (check-capabilities! (:cj/capabilities (meta ns))))
+
+(defn capability-options
+  "Each provider's options for a turn with caps: capability-table's, over
+  the recipe's own in more ({provider options}), such as a turn limit, so a
+  recipe's options cannot change what caps grant."
+  [caps more]
+  (let [grants (capability-table (check-capabilities! caps))]
+    (into {} (for [p providers] [p (merge (get more p) (get grants p))]))))
+
+(defn capability-handlers
+  "The turn handlers (see clajent.cli.hooks) of a turn with caps."
+  [caps]
+  (:handlers (capability-table (check-capabilities! caps))))
+
+(def edit-capabilities "The capabilities of the turn run-turn! runs." #{:edit})
+
 (def provider-options
-  {:claude {:permission-mode "acceptEdits" :allowed-tools ["Bash"] :max-turns 200}
-   :codex {:sandbox "workspace-write" :approval-policy "never"}})
+  "Each provider's options for the turn run-turn! runs: edit-capabilities',
+  and 200 Claude turns."
+  (capability-options edit-capabilities {:claude {:max-turns 200}}))
 
 (def claude-env
   "Disables background Bash tasks, so print mode cannot end a turn waiting on a
@@ -68,9 +159,9 @@
 
 (defn turn-options
   "Provider options for the turn: the tier's (model tuning only, so never
-  :settings), then the recipe's, then isolation-options (the :provider-options
-  of clajent.cli.config/isolation). Claude also gets claude-env through
-  --settings."
+  :settings), then provider-options, then isolation-options (the
+  :provider-options of clajent.cli.config/isolation). Claude also gets
+  claude-env through --settings."
   [provider tier-options isolation-options]
   (cond-> (merge tier-options (provider-options provider) isolation-options)
     (= :claude provider) (assoc :settings {"env" claude-env})))
@@ -505,7 +596,7 @@
     "Run the project's checks with the test commands the project documents. "))
 
 (defn check-provider! [provider]
-  (when-not (provider-options provider)
+  (when-not (providers provider)
     (throw (ex-info "provider must be claude or codex" {:kind :invalid-input :provider provider}))))
 
 (defn check-clean! [cwd]
@@ -535,7 +626,7 @@
         {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
         options (merge (turn-options provider (:provider-options fragment) isolation-options)
                        (budget-options provider budget))
-        handlers (gate-handlers cwd no-gate)
+        handlers (into (capability-handlers edit-capabilities) (gate-handlers cwd no-gate))
         [result turn-hooks] (hooks/run! (merge fragment
                                                (select-keys request [:prompt :output-schema :session])
                                                {:cwd cwd
@@ -635,7 +726,7 @@
              :user-settings user-settings
              :instructions instructions
              :usage (:usage result) :cost-usd (when (seq costs) (reduce + costs))}
-      (:context result) (assoc :context (:context result))
+      (:context result) (assoc :context (assoc (:context result) :capabilities edit-capabilities))
       (:setting-sources options) (assoc :settings-sources (:setting-sources options))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (contains? result :data) (assoc :data (:data result))

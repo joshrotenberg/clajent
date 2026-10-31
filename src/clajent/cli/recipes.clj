@@ -6,7 +6,9 @@
   :cj/tier names the model tier the recipe wants; such a recipe also accepts
   --tier, and -main receives :tier resolved from --tier, the config's
   :recipes NAME :tier, then :cj/tier. :cj/durable true makes every cj run of
-  the recipe a durable run (see clajent.cli.runs).
+  the recipe a durable run (see clajent.cli.runs). :cj/capabilities is the set
+  of what its most capable turn may do (see clajent.cli.turn/capability-table),
+  which cj doc and cj doctor show.
 
   A recipe may require a built-in recipe's namespace, cj.recipes.NAME, to reuse
   its functions: load-recipe! loads the built-ins it requires first."
@@ -232,6 +234,9 @@
                        (if specs (str "Usage: " (usage-line entry specs)) (str "Usage: cj run " (:name entry) " [ARGS...]"))
                        (when-let [t (:cj/tier attrs)]
                          (str "Tier: " t " (--tier or :recipes " (:name entry) " :tier in cj.edn overrides it)"))
+                       (when (contains? attrs :cj/capabilities)
+                         (str "Capabilities: " (pr-str (:cj/capabilities attrs))
+                              " (cj doc clajent.cli.turn/capability-table says what each grants)"))
                        (when (true? (:cj/durable attrs))
                          "Durable: every run is journaled; cj runs lists runs and cj resume ID continues one")
                        (some-> (skills/ns-doc form) skills/dedent)

@@ -80,20 +80,22 @@
   The turns run in a new empty temporary directory, not the current one,
   with the provider and model of the recipe's tier (from the cj config of the
   current directory). They are given no project instructions. The branch
-  turns and the --quick turn have web tools and no file tools: Claude gets
-  only WebSearch and WebFetch, allowed without prompts, with dontAsk, strict
-  MCP config (no MCP servers) and the deny-writes PreToolUse hook; Codex gets
-  live web search, the read-only sandbox, never approval, the git repository
-  check skipped and its shell_tool, apps, multi_agent and view_image features
-  disabled (:hooks :unsupported). Codex has no tool list, so its other
-  built-in tools stay on; the sandbox limits their writes, not their reads.
-  The planning and synthesis turns get no web tools: Claude gets :tools []
-  with the same guards, so no tools at all; Codex gets the same options with
-  web search disabled as well, so it keeps its other built-in tools under the
-  read-only sandbox, and those can read the user's files outside the
-  temporary directory. Turns are hermetic unless --ambient (see cj doc
-  work-issue). The directory is deleted after the run; when something was
-  written to it, it is left and a warning names it.
+  turns and the --quick turn have the #{:web} capabilities (see cj doc
+  clajent.cli.turn/capability-table), web tools and no file tools: Claude
+  gets only WebSearch and WebFetch, allowed without prompts, with dontAsk,
+  strict MCP config (no MCP servers) and the deny-writes PreToolUse hook;
+  Codex gets live web search, the read-only sandbox, never approval, the git
+  repository check skipped and its shell_tool, apps, multi_agent and
+  view_image features disabled (:hooks :unsupported). Codex has no tool
+  list, so its other built-in tools stay on; the sandbox limits their writes,
+  not their reads. The planning and synthesis turns have the #{}
+  capabilities, no web tools: Claude gets :tools [] with the same guards, so
+  no tools at all; Codex gets the same options with web search disabled as
+  well, so it keeps its other built-in tools under the read-only sandbox,
+  and those can read the user's files outside the temporary directory.
+  Turns are hermetic unless --ambient (see cj doc work-issue). The directory
+  is deleted after the run; when something was written to it, it is left
+  and a warning names it.
 
   --budget-usd N, or :budget-usd under :recipes research or on the tier in
   the user's ~/.config/cj/cj.edn, limits what the turns spend together: a
@@ -163,7 +165,7 @@
                \"caveats\" [\"...\"]
                \"confidence\" \"medium\"}  ; high, medium or low
       :quotes {:verified 3 :not-found 1 :unchecked 1}  ; when quotes were checked
-      :context {:mode :hermetic ...}  ; what the turns were given
+      :context {:mode :hermetic ... :capabilities #{:web}}  ; what the turns were given
       :cost-usd 0.2                   ; every turn together
       :budget {:limit 1M :spent 0.2M}  ; only with a budget; BigDecimal
       :stopped {:kind :usage-limit ...}  ; only when a usage limit stopped the run
@@ -221,6 +223,7 @@
              {:name :max-turns :type :int :doc "Most turns for each Claude web turn, from 3 to 200; default 40"}
              {:name :no-verify :type :boolean :doc "Do not fetch the cited pages to check that each quote is on its page"}]
    :cj/tier :default
+   :cj/capabilities #{:web}
    :cj/examples ["cj run research what changed in the latest babashka release"
                  "cj run research what is the latest babashka version --quick"
                  "cj run research how do SQLite FTS5 tokenizers differ --max-sources 3 --markdown"
@@ -476,31 +479,19 @@
 
 ;; Tools
 
-;; Web search and fetch only. Tiers may tune the model but not loosen these.
-;; Claude's dontAsk denies tools that are not allowed, and both web tools ask
-;; for permission, so they are allowed as well as listed. --tools limits only
-;; the built-in tools, so strict MCP config keeps MCP servers out of an
-;; --ambient turn too. Codex has no tool list: the shell, connectors (apps),
-;; sub-agents (multi_agent) and image viewing (view_image) are disabled, as in
-;; the repository's no-tool Codex probes. Its other built-in tools stay on, and
-;; the read-only sandbox limits their writes, not their reads; tool-warnings
-;; reports any that ran. The cwd is a temporary directory, not a checkout, so
-;; the git repository check is skipped.
-(def provider-options
-  {:claude {:tools ["WebSearch" "WebFetch"] :allowed-tools ["WebSearch" "WebFetch"]
-            :permission-mode "dontAsk" :strict-mcp-config true :max-turns 40}
-   :codex {:web-search "live" :disabled-features ["shell_tool" "apps" "multi_agent" "view_image"]
-           :sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
+;; Web search and fetch only, for the branch and --quick turns; Codex's other
+;; built-in tools stay on, and tool-warnings reports any that ran.
+(def capabilities "What the web turns may do (see clajent.cli.turn/capability-table)."
+  (turn/declared-capabilities *ns*))
 
 ;; The planning and synthesis turns: the same guards without web tools.
 ;; Claude gets no tools at all; Codex keeps its other built-in tools.
-(def no-tool-options
-  {:claude {:tools [] :permission-mode "dontAsk" :strict-mcp-config true :max-turns 3}
-   :codex {:web-search "disabled" :disabled-features ["shell_tool" "apps" "multi_agent" "view_image"]
-           :sandbox "read-only" :approval-policy "never" :skip-git-repo-check true}})
+(def no-tool-capabilities "What the planning and synthesis turns may do." #{})
 
-;; Second guard for Claude: a PreToolUse hook that denies edits and writing Bash.
-(def turn-handlers [:deny-writes])
+;; Tiers may tune the model but not loosen these.
+(def provider-options (turn/capability-options capabilities {:claude {:max-turns 40}}))
+
+(def no-tool-options (turn/capability-options no-tool-capabilities {:claude {:max-turns 3}}))
 
 (def web-tools
   "Names of the tools that search or fetch the web: Claude's, and Codex's item type."
@@ -746,14 +737,17 @@
 
 (defn- run-turn!
   "Run a turn in cwd with the request (prepare execution-options) returns and
-  the provider options of tools, :web or :none, a :web turn limited to opts'
-  :max-turns (nil or clajent.cli.config/max-turns); return its report: :status
-  (:interrupted at a usage limit), :provider, :tool-calls, the hook report,
-  :usage, :cost-usd, :context, and :data, or :text without it, and :error. A
+  the capabilities of tools, :web (capabilities) or :none
+  (no-tool-capabilities), a :web turn limited to opts' :max-turns (nil or
+  clajent.cli.config/max-turns); return its report: :status (:interrupted at
+  a usage limit), :provider, :tool-calls, the hook report, :usage, :cost-usd,
+  :context with the turn's :capabilities, and :data, or :text without it,
+  and :error. A
   turn that stops at a usage limit stops the run (opts :limit)."
   [cwd prepare tools timeout-ms {:keys [fragment ambient budget limit max-turns]}]
   (let [provider (:provider fragment)
         context (dissoc (config/turn-context cwd {:ambient ambient}) :instructions)
+        caps (if (= :web tools) capabilities no-tool-capabilities)
         options (merge (:provider-options fragment)
                        (get (if (= :web tools) provider-options no-tool-options) provider)
                        (when (= :web tools) (turn/max-turns-options provider max-turns))
@@ -762,7 +756,7 @@
         uses (atom [])
         [result turn-hooks] (hooks/run! (prepare (merge fragment {:cwd cwd :timeout-ms timeout-ms :context context
                                                                   :provider-options options}))
-                                        turn-handlers
+                                        (turn/capability-handlers caps)
                                         {:on-event #(swap! uses into (tool-uses (:native %)))})]
     (turn/spend! budget result)
     ;; The recipe does not wait for a reset, so at a usage limit run-again?
@@ -776,7 +770,7 @@
       (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
-      (:context result) (assoc :context (:context result))
+      (:context result) (assoc :context (assoc (:context result) :capabilities caps))
       (contains? result :data) (assoc :data (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result)))))
@@ -1132,7 +1126,9 @@
           synthesized synthesized
           (seq useful) (branch-answer (keep #(when (= :accepted (:status %)) (:data %)) branches) max-sources))
         reports (cond-> (vec branches) plan (conj plan) synthesis (conj synthesis))
-        context (some :context reports)
+        ;; What the turns were given, with the capabilities of every turn that ran.
+        context (some-> (some :context reports)
+                        (assoc :capabilities (into #{} (mapcat (comp :capabilities :context)) reports)))
         hint (turn/max-turns-hint "research" branches)
         quotes (when answer (quote-counts (for [b useful f (get-in b [:data "findings"]) s (get f "sources")] s)))
         warnings (concat
