@@ -169,6 +169,8 @@
         (doseq [[args kind] [[["{:prompt \"x\" :nope 1}"] :invalid-input]
                              [["{:prompt \"x\" :provider-options {:no-such-option true}}"] :invalid-input]
                              [["{:prompt \"x\" :cwd \"relative\"}"] :invalid-input]
+                             [["{:prompt \"x\" :context {:mode :hermetic}}"] :invalid-input]
+                             [["{:prompt \"x\" :context {:mode :ambient}}"] :invalid-input]
                              [["--request" "vector.edn" "x"] :invalid-input]
                              [["{:prompt \"x\"" ] :invalid-input]
                              [["--request" "missing.edn"] :invalid-input]

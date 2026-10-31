@@ -7,8 +7,9 @@
   starts with {, or the EDN file --request names (stdin for --request -, so
   the prompt is then words or the map's :prompt), in the library's own shape
   (see clajent.core and docs/API.md): :prompt, :provider, :model, :cwd,
-  :session, :output-schema, :timeout-ms, :provider-options, :metadata and
-  :context. Flags are merged over it, and core/plan validates the request
+  :session, :output-schema, :timeout-ms, :provider-options and :metadata;
+  :context is refused, since cj agent builds the turn's context itself. Flags
+  are merged over it, and core/plan validates the request
   before anything starts. A --provider other than the map's drops the map's
   :model, :provider-options and :session, as a tier's are dropped.
 
@@ -24,7 +25,7 @@
     clajent.cli.config/turn-context), with the house rules and the project's
     instruction files given explicitly; --user-settings, or :recipes agent
     {:user-settings true} in the user's own cj.edn, keeps the user's provider
-    settings. A map's :context is used as given.
+    settings.
   - read-only by default, with the #{:read} capabilities (see
     clajent.cli.turn/capability-table): Claude gets Read, Grep and Glob with
     dontAsk, no MCP servers and the deny-writes turn hook; Codex gets the
@@ -246,6 +247,10 @@ has the details.")
           (invalid! (str source " must be an EDN map, such as {:prompt \"...\"}, got " (pr-str v)) {:argument :request}))
         (when (and (contains? v :provider-options) (not (map? (:provider-options v))))
           (invalid! (str source " :provider-options must be a map") {:argument :request}))
+        (when (contains? v :context)
+          (invalid! (str source " cannot set :context: cj agent builds the turn's context from cj.edn,"
+                         " --ambient and --user-settings")
+                    {:argument :request :key :context}))
         v))))
 
 (defn- prompt-of [{:keys [words stdin?]} base read-stdin]
@@ -405,9 +410,7 @@ has the details.")
   is given."
   [{:keys [opts base prompt caps tools write? budget user-settings output-schema] limit :max-turns} dir fragment]
   (let [provider (:provider fragment)
-        context (if (contains? base :context)
-                  (:context base)
-                  (config/turn-context dir {:ambient (:ambient opts) :user-settings user-settings}))
+        context (config/turn-context dir {:ambient (:ambient opts) :user-settings user-settings})
         isolation (config/isolation provider dir context user-settings)
         options (turn/merge-options (:provider-options fragment)
                                     (options-for caps provider (:provider-options base) tools limit)
