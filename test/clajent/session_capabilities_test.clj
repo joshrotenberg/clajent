@@ -48,7 +48,7 @@
     (let [unreadable (reify clojure.lang.IDeref
                        (deref [_] (throw (AssertionError. "No state read"))))
           handle (session/->OwnedSession {:state unreadable :session-state unreadable}
-                                        {:provider provider} unreadable 1)]
+                                        {:provider provider} unreadable 1 unreadable)]
       (support/no-turn-effects
        (with-redefs [stdio/snapshot (fn [& _] (throw (AssertionError. "No snapshot")))
                      experimental/validate-turn-state! (fn [& _] (throw (AssertionError. "No capability gate")))]

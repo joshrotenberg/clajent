@@ -470,7 +470,10 @@ several turns, with native interrupts and explicit cleanup.
         (finally (session/close! handle))))))
 ```
 
-Codex openings also need `:initialization` and `:thread-timeout-ms`; see
+With `:follow-up-limit n` in the opening request, `start-turn!` on a busy session
+queues up to n follow-up turns that start in order as the turn ahead settles;
+`cancel-turn!` removes one before it starts. Codex openings also need
+`:initialization` and `:thread-timeout-ms`; see
 [UNIFIED-SESSIONS.md](docs/UNIFIED-SESSIONS.md),
 [CLAUDE-DUPLEX.md](docs/CLAUDE-DUPLEX.md), and
 [CODEX-APP-SERVER.md](docs/CODEX-APP-SERVER.md).

@@ -47,14 +47,15 @@
   (get-in (session/snapshot conn) [:connection :phase])  ; => :ready
 
   ;; capabilities lists what this client implements for the provider. Claude has
-  ;; no steering or queued turns, and clajent does not fake them.
+  ;; no native steering or queue, and clajent does not fake them.
   (:unsupported (session/capabilities conn)))
 
 ;; ## Turns
 ;;
 ;; start-turn! sends one prompt and returns a turn handle. await-turn waits for
 ;; that turn's result, with a bound; a wait that runs out does not cancel the
-;; turn. One turn runs at a time on a connection.
+;; turn. One turn runs at a time on a connection. Opened with :follow-up-limit,
+;; a session queues turns started while one runs and starts them in order.
 
 (comment
   (def first-turn (session/start-turn! conn {:prompt "What is 2 + 2? Reply in capitals."}))

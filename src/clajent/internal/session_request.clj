@@ -4,6 +4,7 @@
             [clajent.internal.codex-thread :as codex-thread]
             [clajent.internal.codex-initialize :as initialize]
             [clajent.internal.hermetic :as hermetic]
+            [clajent.internal.session-data :as data]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -35,6 +36,7 @@
    [:thread-timeout-ms false initialize/timeout? [:fn initialize/timeout?]]
    [:provider-options false plain-map? [:fn plain-map?]]
    [:context false context? [:fn context?]]
+   [:follow-up-limit false data/follow-up-limit? [:fn data/follow-up-limit?]]
    [:initialization false #(shape? initialization-fields %) (shape-schema initialization-fields)]])
 (def envelope-schema
   "Optional Malli shape data from the same descriptors; native semantics stay separate."
