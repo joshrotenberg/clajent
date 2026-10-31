@@ -63,6 +63,7 @@ have to run outside it.
 | `cj resume ID [--receipts]` | Run a durable run again with the arguments it started with; completed steps return their stored values, and a completed run prints its stored result |
 | `cj respond ID GATE CHOICE` | Answer a durable run's pending gate, from any directory |
 | `cj dash [--port N] [--project DIR]... [--workspace]` | Serve a read-only page on 127.0.0.1 of what each project has in flight, updated live: durable runs, receipt turns, worktrees with claims, open pull requests with checks and review state, and recent sessions; prints its URL as EDN. [cj dash](#cj-dash) |
+| `cj watch [--every 60s] [--once] [--project DIR]... [--stall 20m] [--restart-stalled] [--notify CMD] [--install]` | Resume this project's interrupted durable runs, report runs that look stalled and gates waiting for an answer, one EDN line per event, with no model calls; `--install` writes a login agent that runs it. [cj watch](#cj-watch) |
 | `cj doc NAME` | Print a recipe's docs, or a library namespace's or var's (`cj doc clajent.gh/pr-view`) |
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up, with the `project.*` code it needs renamed to `user.*`; never deletes the source |
 | `cj copy NAME [--to project\|user] [--as NEW] [--dry-run]` | Copy a built-in or user recipe into `.cj/recipes/` (or `~/.config/cj/recipes/`) to edit, renaming its ns; never overwrites |
@@ -501,6 +502,55 @@ and its Content-Security-Policy allows only those scripts and connections
 back to the dash. No endpoint writes. The dash never creates the recall
 index; when one exists, it brings it up to date before reading sessions, as
 `cj recall index` does. `cj doc clajent.cli.dash` describes the snapshot.
+
+### cj watch
+
+`cj watch` supervises durable runs without calling a model. Every `--every`
+(default 60 seconds), or once with `--once`, it reads the durable runs that
+started in the current project, or in each `--project DIR`, counting a run in
+`REPO.worktrees/NAME` as `REPO`'s, as `cj dash` does, and:
+
+- resumes a run whose owner process is gone (by pid and start time, as
+  `clajent.durable` checks) with `cj resume ID` in the directory it started
+  in, as a child process with stdin closed and its output appended to
+  `resume.log` in the run's directory. The run's restart limit and its
+  `:on-interrupt` and `:on-failure` policies apply, so a run that keeps dying
+  stops with `:durable-restart-limit`, which the watch reports; it resumes
+  only interrupted runs. A watch starts one resume of a run at a time, and
+  the run's owner lock refuses any other while one owns it. A resume that
+  leaves the run where it was (its recipe or directory is gone) is reported
+  and not tried again until the run's attempts change. A run stopped with
+  Ctrl-C reads as interrupted too, so a watch resumes it.
+- reports a running run whose journal has not grown for `--stall` (default 20
+  minutes), with the steps it is in. It stops nothing unless
+  `--restart-stalled` is given; then it stops the run's owner process and that
+  process's descendants (SIGTERM, then SIGKILL after 10 seconds) and resumes
+  the run, which counts against the restart limit of the step it was in.
+- reports each gate waiting for an answer with its message, choices and the
+  `cj respond ID 'GATE' CHOICE` command.
+
+Each event is one EDN line on stdout: `{:event :resumed ...}`, `:completed`
+and `:failed` (with `:kind`, such as `:durable-restart-limit`) for a run the
+watch resumed, `:resume-failed`, `:stalled`, `:restarted`, `:restart-failed`
+and `:waiting`, each with `:at`, `:id`, `:recipe` and `:cwd`. A watch reports
+each one once; a new watch, and each `--once`, reports what is current again.
+`--notify CMD` runs `sh -c CMD` for each event with the event as EDN on stdin,
+such as `--notify 'cat >> ~/cj-events.edn'` or a script that shows a desktop
+notification; a command that fails or runs past 30 seconds is reported on
+stderr. A resume keeps running when the watch exits.
+
+`cj watch --install` writes a login agent that runs `cj watch` with the same
+options and the projects as absolute paths: a launchd agent
+(`~/Library/LaunchAgents/io.github.joshrotenberg.cj-watch.plist`) on macOS, a
+systemd user unit (`~/.config/systemd/user/cj-watch.service`) on Linux. It
+gets `PATH`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME`, `CJ_HOME` and `CJ_BIN` as
+they are when it is installed, appends its output to
+`$XDG_STATE_HOME/cj/watch.log` (default `~/.local/state/cj/watch.log`), runs
+again when it exits, and leaves its resumes running when it is stopped. It
+starts at the next login; the EDN report has `:start`, the command that
+starts it now, and `:remove`, the command that removes it. In a REPL,
+`clajent.cli.watch/watcher` and `pass!` run the same passes under
+`clajent.schedule`; `cj doc clajent.cli.watch` shows how.
 
 ## The library
 
