@@ -1,0 +1,371 @@
+(ns clajent.cli-agent-test
+  (:require [clajent.cli.agent :as agent]
+            [clajent.cli.skills :as skills]
+            [clajent.cli-support :refer [cj! double-files issues-repo!]]
+            [clajent.core]
+            [clajent.git :as git]
+            [clajent.python-fixtures :as python]
+            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clajent.worktree :as worktree]
+            [clojure.data.json :as json]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(def ^:private tiers
+  "{:tiers {:default {:provider :claude :model \"m1\"} :other {:provider :codex :model \"m2\"}}}")
+
+(defn- project!
+  "dir with a .cj/cj.edn of config (default tiers); returns dir."
+  ([dir] (project! dir tiers))
+  ([dir config] (write! dir ".cj/cj.edn" config) dir))
+
+(defn- agent!
+  "Run cj agent with args in dir, with the user's config under
+  dir/user-config and the provider double for each turn, given the fixture
+  maps in order (the last one repeats) and stdin. Returns cj!'s {:out :err
+  :status} with :requests, the requests the turns started with, and :error,
+  the ex-data of an exception cj agent threw."
+  [dir args & {:keys [fixtures stdin] :or {fixtures [{}]}}]
+  (let [binary (python/fixture "provider.py")
+        real clajent.core/start!
+        requests (atom [])]
+    (.setExecutable (io/file binary) true)
+    (with-redefs [skills/config-dir (constantly (io/file dir "user-config"))
+                  clajent.core/start! (fn [request & [options]]
+                                        (spit (io/file (:cwd request) "fixture.json")
+                                              (json/write-str (nth fixtures (min (count @requests) (dec (count fixtures))))))
+                                        (swap! requests conj request)
+                                        (real request (assoc options :binary binary)))]
+      (binding [*in* (java.io.BufferedReader. (java.io.StringReader. (or stdin "")))]
+        (try
+          (assoc (apply cj! dir "agent" args) :requests @requests)
+          (catch clojure.lang.ExceptionInfo e
+            {:error (ex-data e) :message (ex-message e) :requests @requests}))))))
+
+(defn- seen
+  "What the provider double last saw in dir: its argv, cwd and stdin."
+  [dir]
+  (json/read-str (slurp (io/file dir "seen.json"))))
+
+(defn- options [run] (:provider-options (first (:requests run))))
+
+(deftest parses-arguments
+  (is (= {:opts {} :words ["what" "is" "x"] :stdin? false} (agent/parse-args ["what" "is" "x"])))
+  (is (= {:opts {:tier :fast :provider :codex :model "m" :write true :timeout-s 30 :budget-usd 1.5}
+          :words ["fix" "it"] :stdin? false}
+         (agent/parse-args ["--tier" ":fast" "fix" "--provider=codex" "--model" "m" "--write" "it"
+                            "--timeout-s" "30" "--budget-usd" "1.5"]))
+      "options anywhere among the words, with = or a separate value")
+  (is (= {:opts {:text true} :words [] :stdin? true} (agent/parse-args ["-" "--text"])))
+  (is (= {:opts {} :words ["--write" "-" "x"] :stdin? false} (agent/parse-args ["--" "--write" "-" "x"]))
+      "after -- every word is the prompt")
+  (is (= {:tools ["Read" "Grep"] :hooks [:deny-writes :stop-gate]}
+         (:opts (agent/parse-args ["--tools" "Read, Grep" "--hooks" "deny-writes,stop-gate" "x"]))))
+  (is (= {:tools [] :hooks []} (:opts (agent/parse-args ["--tools" "none" "--hooks=" "x"]))))
+  (is (= {:opts {:raw true} :words [] :stdin? false :edn "{:prompt \"x\"}"}
+         (agent/parse-args ["{:prompt \"x\"}" "--raw"]))
+      "a first argument that starts with { is a request map")
+  (is (= {:help? true} (agent/parse-args ["x" "--help"])))
+  (is (= {:help? true} (agent/parse-args ["-h"])))
+  (doseq [bad [["--bogus" "x"] ["x" "--model"] ["--timeout-s" "0" "x"] ["--budget-usd" "lots" "x"]
+               ["--hooks" "nope" "x"] ["--write=yes" "x"] ["-" "x"] ["{:prompt \"x\"}" "--request" "r.edn"]]]
+    (is (= :invalid-input (:kind (error-data #(agent/parse-args bad)))) (pr-str bad))))
+
+(deftest runs-one-turn-from-words-or-stdin
+  (with-directory
+    (fn [dir]
+      (project! dir)
+      (testing "the words are the prompt of one read-only turn on the :default tier"
+        (let [{:keys [out err status requests]} (agent! dir ["what" "is" "this"]
+                                                        :fixtures [{"text" "An answer" "cost" 0.25}])
+              request (first requests)
+              result (edn/read-string out)]
+          (is (= 0 status))
+          (is (= "" err))
+          (is (= 1 (count requests)))
+          (is (= {:provider :claude :model "m1" :prompt "what is this" :cwd dir :timeout-ms agent/read-timeout-ms}
+                 (select-keys request [:provider :model :prompt :cwd :timeout-ms])))
+          (is (= :hermetic (get-in request [:context :mode])) "recipe-turn isolation")
+          (is (= "what is this" (get (seen dir) "stdin")) "the provider got the prompt")
+          (is (= {:status :completed :text "An answer" :session {:provider :claude :id "synthetic-session"}}
+                 (select-keys result [:status :text :session])))
+          (is (== 0.25 (:cost-usd result)))
+          (is (every? (set agent/result-keys) (keys result)) "only the trimmed keys")))
+      (testing "- reads the prompt from stdin"
+        (let [{:keys [status requests]} (agent! dir ["-"] :stdin "from stdin\n")]
+          (is (= 0 status))
+          (is (= "from stdin\n" (:prompt (first requests))))))
+      (testing "the project's AGENTS.md is given to the turn"
+        (write! dir "AGENTS.md" "# Rules\n")
+        (let [{:keys [out requests]} (agent! dir ["--raw" "hi"])]
+          (is (= [(str dir "/AGENTS.md")] (get-in (first requests) [:context :instructions])))
+          (is (= [(str dir "/AGENTS.md")] (:instructions (edn/read-string out))))))
+      (testing "without a prompt nothing starts"
+        (doseq [args [[] ["-"] ["--text"]]]
+          (let [{:keys [error requests]} (agent! dir args :stdin "  ")]
+            (is (= :invalid-input (:kind error)) (pr-str args))
+            (is (empty? requests)))))
+      (testing "--cwd runs the turn in another directory"
+        (.mkdirs (io/file dir "sub"))
+        (let [{:keys [requests]} (agent! dir ["--cwd" "sub" "hi"])]
+          (is (= (str dir "/sub") (:cwd (first requests))))))
+      (testing "cj agent --help prints its usage"
+        (is (str/includes? (:out (cj! dir "agent" "--help")) "cj agent [OPTIONS] PROMPT..."))))))
+
+(deftest edn-request-maps-merge-under-flags
+  (with-directory
+    (fn [dir]
+      (project! dir)
+      (testing "a request map in the library's shape works as given"
+        (let [run (agent! dir ["{:prompt \"Reply OK.\" :metadata {:k 1}
+                                 :provider-options {:tools [] :permission-mode \"dontAsk\" :max-turns 2}}"])
+              request (first (:requests run))]
+          (is (= 0 (:status run)))
+          (is (= "Reply OK." (:prompt request)))
+          (is (= {:k 1} (:metadata request)))
+          (is (= [] (:tools (options run))) "the map's own options win over the read-only defaults")
+          (is (= 2 (:max-turns (options run))))
+          (is (true? (:strict-mcp-config (options run))))))
+      (testing "flags are merged over the map"
+        (write! dir "req.edn" "{:prompt \"from the map\" :model \"map-model\" :timeout-ms 5000}")
+        (let [request (first (:requests (agent! dir ["--request" "req.edn" "--model" "flag-model" "from" "words"])))]
+          (is (= "from words" (:prompt request)))
+          (is (= "flag-model" (:model request)))
+          (is (= 5000 (:timeout-ms request)))
+          (is (= 7000 (:timeout-ms (first (:requests (agent! dir ["--request" "req.edn" "--timeout-s" "7"])))))))
+        (is (= "map-model" (:model (first (:requests (agent! dir ["--request" "req.edn"])))))))
+      (testing "a --provider other than the map's drops the map's model, options and session"
+        (let [request (first (:requests (agent! dir ["{:prompt \"x\" :provider :claude :model \"c\"
+                                                       :provider-options {:max-turns 2}
+                                                       :session {:provider :claude :id \"s\"}}"
+                                                      "--provider" "codex"])))]
+          (is (= :codex (:provider request)))
+          (is (not-any? #(contains? request %) [:model :session]))
+          (is (= "read-only" (get-in request [:provider-options :sandbox])))))
+      (testing "core/plan validates the merged request before any turn"
+        (write! dir "vector.edn" "[1 2]")
+        (doseq [[args kind] [[["{:prompt \"x\" :nope 1}"] :invalid-input]
+                             [["{:prompt \"x\" :provider-options {:no-such-option true}}"] :unsupported-configuration]
+                             [["{:prompt \"x\" :cwd \"relative\"}"] :invalid-input]
+                             [["--request" "vector.edn" "x"] :invalid-input]
+                             [["{:prompt \"x\"" ] :invalid-input]
+                             [["--request" "missing.edn"] :invalid-input]
+                             [["--provider" "codex" "--resume" "not-a-uuid" "x"] :invalid-input]
+                             [["--provider" "gemini" "x"] :invalid-input]
+                             [["--tier" "nope" "x"] :invalid-input]]]
+          (let [{:keys [error requests]} (agent! dir args)]
+            (is (= kind (:kind error)) (pr-str args))
+            (is (empty? requests) (pr-str args)))))
+      (testing "--resume continues the provider's session"
+        (is (= {:provider :claude :id "abc"} (:session (first (:requests (agent! dir ["--resume" "abc" "go" "on"])))))))
+      (testing "--tier picks another tier"
+        (is (= [:codex "m2"] ((juxt :provider :model) (first (:requests (agent! dir ["--tier" "other" "x"]))))))))))
+
+(deftest read-only-unless-asked-to-write
+  (with-directory
+    (fn [dir]
+      (project! dir)
+      (testing "Claude: read and search tools with dontAsk, no MCP servers, and the deny-writes hook"
+        (let [run (agent! dir ["--raw" "look"])
+              o (options run)
+              result (edn/read-string (:out run))]
+          (is (= ["Read" "Grep" "Glob"] (:tools o)))
+          (is (= "dontAsk" (:permission-mode o)))
+          (is (true? (:strict-mcp-config o)))
+          (is (= agent/max-turns (:max-turns o)))
+          (is (str/includes? (pr-str (:settings o)) "deny-writes"))
+          (is (= :attached (:hooks result)))
+          (is (= {:count 0 :last nil} (:denied result)))
+          (is (= #{:read} (get-in result [:context :capabilities])))))
+      (testing "Codex: the read-only sandbox"
+        (let [o (options (agent! dir ["--provider" "codex" "look"]))]
+          (is (= ["read-only" "never"] ((juxt :sandbox :approval-policy) o)))
+          (is (not (contains? o :tools)))))
+      (testing "--write: Claude gets acceptEdits with Bash, background tasks off, and no deny-writes"
+        (let [run (agent! dir ["--write" "edit"])
+              o (options run)]
+          (is (= "acceptEdits" (:permission-mode o)))
+          (is (= ["Bash"] (:allowed-tools o)))
+          (is (not (contains? o :tools)))
+          (is (= "1" (get-in o [:settings "env" "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"])))
+          (is (not (str/includes? (pr-str (:settings o)) "deny-writes")))
+          (is (= agent/write-timeout-ms (:timeout-ms (first (:requests run)))))))
+      (testing "--write: Codex gets the workspace-write sandbox"
+        (is (= ["workspace-write" "never"]
+               ((juxt :sandbox :approval-policy) (options (agent! dir ["--provider" "codex" "--write" "edit"]))))))
+      (testing "--tools sets Claude's tools, which a read-only turn may run without asking"
+        (let [o (options (agent! dir ["--tools" "Read,WebSearch" "look"]))]
+          (is (= ["Read" "WebSearch"] (:tools o) (:allowed-tools o)))
+          (is (= "dontAsk" (:permission-mode o))))
+        (is (= ["Read" "Edit"] (:tools (options (agent! dir ["--write" "--tools" "Read,Edit" "x"])))))
+        (is (= :invalid-input (:kind (:error (agent! dir ["--provider" "codex" "--tools" "Read" "x"]))))
+            "Codex has no tool list"))
+      (testing "--hooks names the turn hooks; a read-only turn keeps deny-writes"
+        (is (str/includes? (pr-str (:settings (options (agent! dir ["--hooks" "none" "x"])))) "deny-writes"))
+        (is (str/includes? (pr-str (:settings (options (agent! dir ["--write" "--hooks" "deny-writes" "x"]))))
+                           "deny-writes")))
+      (testing "a turn that may write gets the project's Stop gate by default"
+        (let [gated (str dir "/gated")]
+          (project! gated "{:tiers {:default {:provider :claude}} :stop {:recipe \"check\" :timeout-s 77}}")
+          (let [settings (pr-str (:settings (options (agent! gated ["--write" "x"]))))]
+            (is (str/includes? settings "stop-gate"))
+            (is (str/includes? settings "77")))
+          (is (not (str/includes? (pr-str (:settings (options (agent! gated ["--write" "--hooks" "none" "x"])))) "stop-gate")))
+          (is (not (str/includes? (pr-str (:settings (options (agent! gated ["x"])))) "stop-gate"))))))))
+
+(deftest worktree-runs-the-turn-on-a-new-branch
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
+                      "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)]
+        (write! repo ".gitignore" double-files)
+        (project! repo)
+        (g "add" ".gitignore" ".cj/cj.edn")
+        (g "commit" "-q" "-m" "config")
+        (let [head (git/resolve-commit repo "HEAD")
+              run (agent! repo ["--worktree" "agent-try" "add" "a" "file"]
+                          :fixtures [{"write_file" "new.txt" "text" "Added it"}])
+              result (edn/read-string (:out run))
+              entry (worktree/find repo {:branch "agent-try"})]
+          (is (= 0 (:status run)))
+          (is (= (:path entry) (:worktree result) (:cwd (first (:requests run)))) "the turn ran in the new worktree")
+          (is (= "acceptEdits" (:permission-mode (options run))) "with --write")
+          (is (= [{:added 1 :deleted 0 :path "new.txt"}] (:diff-stat result)))
+          (is (= "Added it" (:text result)))
+          (is (= head (git/resolve-commit (:worktree result) "HEAD")) "nothing is committed")
+          (is (= head (git/resolve-commit repo "HEAD")))
+          (is (not (.exists (io/file repo "new.txt"))) "the checkout it ran from is untouched")
+          (is (nil? (:owner entry)) "the claim is released"))
+        (testing "an existing branch is refused before any turn"
+          (let [{:keys [error requests]} (agent! repo ["--worktree" "agent-try" "x"])]
+            (is (= :already-exists (:kind error)))
+            (is (empty? requests))))
+        (testing "--dry-run names the worktree it would create and creates nothing"
+          (let [{:keys [out requests]} (agent! repo ["--worktree" "later" "--dry-run" "x"])
+                plan (edn/read-string out)]
+            (is (empty? requests))
+            (is (= {:branch "later" :base (git/resolve-commit repo "HEAD")} (dissoc (:worktree plan) :path)))
+            (is (str/ends-with? (get-in plan [:worktree :path]) "/later"))
+            (is (= #{:edit} (:capabilities plan)))
+            (is (not (worktree/branch-exists? repo "later")))))
+        (testing "--worktree needs a git checkout"
+          (let [plain (str dir "/plain")]
+            (project! plain)
+            (is (= :invalid-input (:kind (:error (agent! plain ["--worktree" "w" "x"])))))))))))
+
+(deftest schema-is-read-as-edn-or-json-and-made-strict
+  (with-directory
+    (fn [dir]
+      (project! dir)
+      (write! dir "s.edn" "{:type :object :required [:name] :properties {:name {:type :string} :age {:type :integer}}}")
+      (let [run (agent! dir ["--schema" "s.edn" "--text" "who"] :fixtures [{"data" {"name" "Ada" "age" nil}}])]
+        (is (= 0 (:status run)))
+        (is (= {"type" "object" "additionalProperties" false "required" ["name" "age"]
+                "properties" {"name" {"type" "string"} "age" {"type" ["integer" "null"]}}}
+               (:output-schema (first (:requests run)))))
+        (is (= {"name" "Ada" "age" nil} (json/read-str (:out run))) "--text prints the data as JSON"))
+      (testing "JSON too, and the EDN result has :data"
+        (write! dir "s.json" "{\"type\": \"object\", \"properties\": {\"n\": {\"type\": \"integer\"}}, \"required\": [\"n\"]}")
+        (let [run (agent! dir ["--schema" "s.json" "count"] :fixtures [{"data" {"n" 3}}])]
+          (is (= ["n"] (get-in (first (:requests run)) [:output-schema "required"])))
+          (is (= {"n" 3} (:data (edn/read-string (:out run)))))))
+      (testing "a map's :output-schema is passed as given"
+        (is (= {:type :object} (:output-schema (first (:requests (agent! dir ["{:prompt \"x\" :output-schema {:type :object}}"]
+                                                                         :fixtures [{"data" {}}])))))))
+      (testing "a schema file that is not an object schema with properties is refused before any turn"
+        (write! dir "bad.json" "{\"type\": \"string\"}")
+        (doseq [path ["bad.json" "missing.edn"]]
+          (let [{:keys [error requests]} (agent! dir ["--schema" path "x"])]
+            (is (= {:kind :invalid-input :argument :schema :file path} error) path)
+            (is (empty? requests))))))))
+
+(deftest text-raw-and-exit-status
+  (with-directory
+    (fn [dir]
+      (project! dir)
+      (testing "--text prints only the final text"
+        (let [{:keys [out status]} (agent! dir ["--text" "hi"] :fixtures [{"text" "Just this"}])]
+          (is (= "Just this\n" out))
+          (is (= 0 status))))
+      (testing "a turn that did not complete exits 1, and --text prints its error message"
+        (let [{:keys [out err status]} (agent! dir ["--text" "hi"] :fixtures [{"mode" "native-failure" "error" "it broke"}])]
+          (is (= 1 status))
+          (is (str/includes? out "it broke"))
+          (is (= "cj: agent turn reported :status :failed\n" err))))
+      (testing "the EDN result of a failed turn has :error"
+        (let [{:keys [out status]} (agent! dir ["hi"] :fixtures [{"mode" "native-failure"}])
+              result (edn/read-string out)]
+          (is (= 1 status))
+          (is (= :failed (:status result)))
+          (is (map? (:error result)))))
+      (testing "a turn stopped at a usage limit is :interrupted"
+        (let [{:keys [out status]} (agent! dir ["hi"] :fixtures [{"mode" "usage-limit"}])]
+          (is (= 1 status))
+          (is (= :interrupted (:status (edn/read-string out))))))
+      (testing "--raw prints the full result"
+        (let [result (edn/read-string (:out (agent! dir ["--raw" "hi"])))]
+          (is (= [:completed :claude :default "m1" :attached false]
+                 ((juxt :status :provider :tier :model :hooks :user-settings) result))))))))
+
+(deftest dry-run-prints-the-plan
+  (with-directory
+    (fn [dir]
+      (project! dir)
+      (let [{:keys [out status requests]} (agent! dir ["--dry-run" "plan" "this"])
+            plan (edn/read-string out)]
+        (is (= 0 status))
+        (is (empty? requests) "nothing runs")
+        (is (not (.exists (io/file dir "seen.json"))))
+        (is (= ["--print" "--output-format" "stream-json" "--verbose" "--model" "m1"] (take 6 (get-in plan [:plan :argv]))))
+        (is (some #{"--strict-mcp-config"} (get-in plan [:plan :argv])))
+        (is (= "plan this" (get-in plan [:plan :stdin])))
+        (is (= dir (get-in plan [:plan :cwd])))
+        (is (= [true :default :claude #{:read} [:deny-writes] :attached]
+               ((juxt :dry-run :tier :provider :capabilities :turn-hooks :hooks) plan))))
+      (testing "for Codex, with --write"
+        (let [plan (edn/read-string (:out (agent! dir ["--dry-run" "--provider" "codex" "--write" "x"])))]
+          (is (= "exec" (first (get-in plan [:plan :argv]))))
+          (is (some #{"sandbox_mode=\"workspace-write\""} (get-in plan [:plan :argv])))
+          (is (= :unsupported (:hooks plan))))))))
+
+(deftest budget-caps-the-turn
+  (with-directory
+    (fn [dir]
+      (project! dir)
+      (let [run (agent! dir ["--budget-usd" "2" "hi"] :fixtures [{"cost" 0.5}])
+            budget (:budget (edn/read-string (:out run)))]
+        (is (== 2 (:max-budget-usd (options run))))
+        (is (== 2 (:limit budget)))
+        (is (== 0.5 (:spent budget))))
+      (testing "the user's own cj.edn sets a budget by tier or under :recipes agent"
+        (write! dir "user-config/cj.edn" "{:tiers {:default {:budget-usd 1}}}")
+        (is (== 1 (:max-budget-usd (options (agent! dir ["hi"])))))
+        (write! dir "user-config/cj.edn" "{:recipes {agent {:budget-usd 0.25}}}")
+        (is (== 0.25 (:max-budget-usd (options (agent! dir ["hi"]))))))
+      (testing "a Codex turn is not capped, and the result says so"
+        (let [result (edn/read-string (:out (agent! dir ["--provider" "codex" "--budget-usd" "2" "hi"])))]
+          (is (some #(str/includes? % "did not limit the Codex turns") (:warnings result))))))))
+
+(deftest falls-back-on-capacity
+  (with-directory
+    (fn [dir]
+      (project! dir "{:tiers {:default {:provider :codex :model \"m2\" :fallback :claude-default}
+                              :claude-default {:provider :claude}}}")
+      (let [run (agent! dir ["--raw" "hi"] :fixtures [{"mode" "capacity"} {"text" "fixed"}])
+            result (edn/read-string (:out run))]
+        (is (= [:codex :claude] (map :provider (:requests run))))
+        (is (= 0 (:status run)))
+        (is (= [:completed "fixed" :claude-default] ((juxt :status :text :tier) result)))
+        (is (= [:default :claude-default] (map :tier (:attempts result))))
+        (is (some #(str/includes? % "fallback tier :claude-default") (:warnings result))))
+      (testing "a turn that names its provider does not fall back"
+        (let [run (agent! dir ["--provider" "codex" "hi"] :fixtures [{"mode" "capacity"}])]
+          (is (= [:codex] (map :provider (:requests run))))
+          (is (= 1 (:status run))))))))
+
+(deftest cj-skills-say-when-to-use-cj-agent
+  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "README.md"]]
+    (is (str/includes? (slurp path) "cj agent") path)))

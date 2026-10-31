@@ -13,13 +13,20 @@ checks the rest).
 2. Read a skill with `cj skills NAME`, and a recipe's arguments and docs with
    `cj doc NAME`, before using it.
 3. Run a recipe with `cj run NAME ARGS...`. It prints its result as EDN.
-4. For one-off work, `cj eval 'FORMS'` evaluates Clojure with `git`, `gh`, `agent`,
+4. For one Claude or Codex turn with no recipe or code, `cj agent PROMPT...`
+   (`-` reads the prompt from stdin) runs it as a recipe turn does, read-only,
+   and prints its result as EDN; `--text` prints only the text, `--write` or
+   `--worktree NAME` let it edit, and `cj agent --help` lists the rest.
+5. For one-off work, `cj eval 'FORMS'` evaluates Clojure with `git`, `gh`, `agent`,
    `run`, `task`, `work` and `proc` aliased to the clajent namespaces, and `cwd`
    bound to the absolute directory `cj` was run from. Library calls take an
    explicit absolute `cwd`: `(git/status cwd)`, `(gh/pr-view 42 {:cwd cwd})`.
    `cj doc clajent.gh` lists a namespace's functions and `cj doc clajent.gh/pr-view`
    shows one.
-5. Use `cj run` and `cj eval` unless something has to stay alive between
+
+   Use `cj agent` for one turn and no code, a recipe for repeatable work, and
+   `cj eval` for code over git, GitHub and JSON.
+6. Use `cj run` and `cj eval` unless something has to stay alive between
    commands, such as a `run/start!` workflow or a pending gate. Then
    `cj nrepl` serves nREPL for a REPL client such as clojure-mcp; the CLI or
    REPL section of `cj skills cj` covers it, including that REPL evaluation is

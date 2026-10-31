@@ -120,15 +120,14 @@
                  "cj run extract a.txt b.txt --schema s.json --concurrency 4 --budget-usd 1"
                  "cj run extract call.txt --schema s.edn --provider codex"]}
   (:require [clajent.cli.config :as config]
+            [clajent.cli.schema :as schema]
             [clajent.cli.turn :as turn]
             [clajent.run :as run]
             [clajent.task :as task]
             [clajent.work :as work]
             [clojure.data.json :as json]
-            [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [clojure.string :as str]
-            [clojure.walk :as walk]))
+            [clojure.string :as str]))
 
 (def max-bytes "Largest file, in bytes, whose text goes in a prompt." 200000)
 (def max-problems "Most problems a rejected result lists." 20)
@@ -163,53 +162,17 @@
 
 ;; Schema
 
-(defn- add [xs x] (if (some #(= x %) xs) (vec xs) (conj (vec xs) x)))
-
-(defn- object? [s]
-  (let [t (get s "type")]
-    (or (map? (get s "properties")) (= "object" t) (and (sequential? t) (some #{"object"} t)))))
-
-(defn- nullable
-  "s allowing null too: \"null\" added to its type, nil to its enum and
-  {\"type\" \"null\"} to its anyOf. A schema with const, or with none of type,
-  enum and anyOf, becomes {\"anyOf\" [s {\"type\" \"null\"}]}."
-  [s]
-  (let [t (get s "type")]
-    (if (or (contains? s "const") (not-any? #(contains? s %) ["type" "enum" "anyOf"]))
-      {"anyOf" [s {"type" "null"}]}
-      (cond-> s
-        (string? t) (assoc "type" (if (= "null" t) t [t "null"]))
-        (sequential? t) (update "type" add "null")
-        (sequential? (get s "enum")) (update "enum" add nil)
-        (sequential? (get s "anyOf")) (update "anyOf" add {"type" "null"})))))
+(def ^:private object? schema/object?)
 
 (defn strict
   "schema, as read-schema returns it, in the strict form Codex requires: every
   object schema sets additionalProperties false and lists all of its
   properties in required, first those it required, in its order, then the
-  others sorted by name. A property it did not require becomes nullable (see
-  nullable), so the turn can say a document lacks it. Applies to nested
-  properties, items and anyOf."
+  others sorted by name. A property it did not require becomes nullable, so
+  the turn can say a document lacks it. Applies to nested properties, items
+  and anyOf. See clajent.cli.schema/strict."
   [schema]
-  (letfn [(strict-1 [s]
-            (if-not (map? s)
-              s
-              (let [s (cond-> s
-                        (contains? s "items") (update "items" strict-1)
-                        (sequential? (get s "anyOf")) (update "anyOf" #(mapv strict-1 %)))]
-                (if-not (object? s)
-                  s
-                  (let [props (let [p (get s "properties")] (if (map? p) p {}))
-                        required (vec (distinct (filter #(contains? props %) (get s "required"))))
-                        names (into required (sort (remove (set required) (keys props))))]
-                    (assoc s
-                           "additionalProperties" false
-                           "required" names
-                           "properties" (reduce-kv (fn [acc k v]
-                                                     (assoc acc k (cond-> (strict-1 v)
-                                                                    (and (map? v) (not (some #{k} required))) nullable)))
-                                                   props props)))))))]
-    (strict-1 schema)))
+  (schema/strict schema))
 
 (def unsupported
   "Schema keywords read-schema rejects: the local check (see problems) cannot
@@ -301,40 +264,18 @@
          (mapcat (fn [i v] (schema-errors v (conj path "anyOf" i))) (range) any-of))))))
 
 (defn- invalid-schema!
-  ([path message] (invalid-schema! path nil message))
-  ([path at message]
-   (throw (ex-info (str "--schema " path ": " (when at (str "at " (if (seq at) (pr-str at) "the root") ", ")) message)
-                   (cond-> {:kind :invalid-input :argument :schema :file path}
-                     at (assoc :path at))))))
-
-(defn- read-one
-  "The one value in text, JSON when json?, else EDN. Throws when text is empty
-  or has more after the value."
-  [text json?]
-  (with-open [r (java.io.PushbackReader. (java.io.StringReader. text) 64)]
-    (let [eof (Object.)
-          read #(if json? (json/read r :eof-error? false :eof-value eof) (edn/read {:eof eof} r))
-          value (read)]
-      (when (identical? eof value) (throw (ex-info "it is empty" {})))
-      (when-not (identical? eof (read)) (throw (ex-info "expected one value, found more after it" {})))
-      value)))
+  ([path message] (schema/invalid! "--schema" path message))
+  ([path at message] (schema/invalid! "--schema" path at message)))
 
 (defn read-schema
   "The JSON Schema in path (relative to cwd, or absolute): JSON when the name
-  ends in .json, else EDN with keywords read as strings. Throws :invalid-input
-  unless it is one value of JSON data, an object schema with at least one
-  property, that uses only what extract supports (see the ns docstring), with
-  :path, where in the schema, when the problem is inside it."
+  ends in .json, else EDN with keywords read as strings (see
+  clajent.cli.schema/read-file). Throws :invalid-input unless it is one value
+  of JSON data, an object schema with at least one property, that uses only
+  what extract supports (see the ns docstring), with :path, where in the
+  schema, when the problem is inside it."
   [cwd path]
-  (let [f (if (.isAbsolute (io/file path)) (io/file path) (io/file cwd path))
-        _ (when-not (.isFile f) (invalid-schema! path "not a file"))
-        text (slurp f :encoding "UTF-8")
-        json? (str/ends-with? (str/lower-case path) ".json")
-        schema (try
-                 (cond->> (read-one text json?)
-                   (not json?) (walk/postwalk #(if (keyword? %) (subs (str %) 1) %)))
-                 (catch Exception e
-                   (invalid-schema! path (str "cannot be read: " (ex-message e)))))
+  (let [schema (schema/read-file cwd "--schema" path)
         props (when (map? schema) (get schema "properties"))]
     (when-not (json-data? schema)
       (invalid-schema! path "expected JSON data: no symbols, sets, lists or non-finite numbers"))
