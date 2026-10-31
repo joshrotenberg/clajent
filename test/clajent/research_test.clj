@@ -6,6 +6,8 @@
             [clajent.cli.skills :as skills]
             [clajent.cli.turn :as turn]
             [clajent.core]
+            [clajent.http :as http]
+            [clajent.run :as run]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -124,6 +126,7 @@
   (is (= {:question ["why"] :max-sources 2 :concurrency 3 :source ["docs.rs" "the RFC"] :markdown true}
          (args ["why" "--source" "docs.rs" "--max-sources" "2" "--source" "the RFC" "--concurrency" "3" "--markdown"])))
   (is (= {:question ["why"] :max-sources 5 :concurrency 2 :quick true} (args ["why" "--quick"])))
+  (is (= {:question ["why"] :max-sources 5 :concurrency 2 :no-verify true} (args ["why" "--no-verify"])))
   (is (= :invalid-input (:kind (error-data #(args [])))))
   (is (= :invalid-input (:kind (error-data #(args ["why" "--max-sources" "two"]))))))
 
@@ -335,19 +338,120 @@
     (testing "Claude's StructuredOutput call is how the answer comes back, not another tool"
       (is (= [] (warnings {"WebFetch" 3 "StructuredOutput" 1} :completed))))))
 
+(deftest quotes-and-pages-compare-as-normalized-text
+  (load!)
+  (let [text (var-of 'quote-text)
+        page (var-of 'page-text)]
+    (testing "whitespace, case, quote marks and dashes do not matter"
+      (is (= "it's \"fast\"-or so... they say"
+             (text "  It\u2019s \u201CFast\u201D \u2014 or\u00A0so\u2026 They\n say ")))
+      (is (= (text "a - b -- c") (text "a\u2013b \u2014 c")))
+      (is (= "cooperate" (text "co\u00ADoper\u200Bate")) "soft hyphens and zero-width characters go"))
+    (testing "HTML and XML are read as their text, other text and JSON as they are"
+      (is (= "Hi there" (page {:headers {"content-type" "text/html; charset=utf-8"}
+                               :body "<script>no()</script><p>Hi <b>there</b></p>"})))
+      (is (= "Hi there" (page {:headers {} :body "<p>Hi there</p>"})) "no Content-Type is read as HTML")
+      (is (= "Hi" (page {:headers {"content-type" "application/rss+xml"} :body "<rss><title>Hi</title></rss>"})))
+      (is (= "a <b>" (page {:headers {"content-type" "text/plain"} :body "a <b>"})))
+      (is (= "{\"a\": 1}" (page {:headers {"content-type" "application/json"} :body "{\"a\": 1}"})))
+      (is (nil? (page {:headers {"content-type" "application/pdf"} :body "%PDF-1.4"}))))))
+
+(defn- verify
+  "verify-sources over sources, under a new run."
+  [sources]
+  (:value (run/run! {:name "verify-test"} (fn [ctx] ((var-of 'verify-sources) ctx sources)))))
+
+(defn- source-at [url quote] {"url" url "title" "t" "quote" quote})
+
+(deftest quotes-are-checked-against-the-pages-they-cite
+  (load!)
+  (let [hits (atom [])
+        script "<script>var note = 'only in a script';</script>"
+        server (http/serve!
+                {:handler (fn [{:keys [path]}]
+                            (swap! hits conj path)
+                            (case path
+                              "/page" {:headers {"content-type" "text/html; charset=utf-8"}
+                                       :body (str "<html><head>" script "</head><body><p>It&rsquo;s a <em>fast</em>\n"
+                                                  "  path &mdash; most of the time.</p></body></html>")}
+                              "/plain" {:headers {"content-type" "text/plain"} :body "Fast <b>enough</b>."}
+                              "/pdf" {:headers {"content-type" "application/pdf"} :body "%PDF-1.4 fast"}
+                              "/away" {:status 302 :headers {"location" "http://127.0.0.2/page"}}
+                              "/big" {:headers {"content-type" "text/html"} :body (apply str (repeat 1000 "filler "))}
+                              {:status 404 :body "no"}))})
+        at #(source-at (str (:url server) %1) %2)
+        ;; The fixture server is plain HTTP on 127.0.0.1, which counts as
+        ;; public here; every other address meets the guard as it is.
+        fetch (fn [url] (http/request (assoc (var-of 'fetch-options) :url url :allow-http? true :max-bytes 4096)))
+        public? (fn [^java.net.InetAddress a] (= "127.0.0.1" (.getHostAddress a)))]
+    (try
+      (with-redefs-fn {(ns-resolve 'cj.recipes.research 'fetch-page) fetch
+                       #'http/public-address? public?}
+        (fn []
+          (let [checked (verify [(at "/page" "It's a FAST path - most of the time.")
+                                 (at "/page#top" "it\u2019s a fast path \u2014 most")
+                                 (at "/page" "a slow path")
+                                 (at "/page" "only in a script")
+                                 (at "/plain" "fast <b>enough</b>")
+                                 (at "/pdf" "fast")
+                                 (at "/missing" "x")
+                                 (source-at "http://127.0.0.1:1/closed" "x")
+                                 (source-at "http://127.0.0.2/page" "fast")
+                                 (at "/away" "fast")
+                                 (at "/big" "filler")
+                                 (at "/page" " ")
+                                 (dissoc (at "/page" "x") "url")
+                                 "not a source"])]
+            (testing "found after normalizing, not found, and each reason it could not be checked"
+              (is (= [true true false false true :not-text :unreachable :unreachable :refused :refused :too-large
+                      :no-quote :refused "not a source"]
+                     (mapv #(if (map? %) (get % "verified") %) checked))))
+            (is (= (at "/page" "a slow path") (dissoc (nth checked 2) "verified")) "the rest of each source is kept")
+            (is (= 1 (count (filter #{"/page"} @hits))) "each page is fetched once, without its #fragment")
+            (is (not-any? #{"/page#top"} @hits)))))
+      (finally (http/stop! server 0))))
+  (testing "a gzip body cut at the byte cap is checked as far as it goes"
+    (with-redefs-fn {(ns-resolve 'cj.recipes.research 'fetch-page)
+                     (fn [_] {:status 200 :headers {"content-type" "text/plain"} :body "The first part" :truncated? true})}
+      #(is (= [true :too-large]
+              (mapv (fn [s] (get s "verified"))
+                    (verify [(source-at "https://example.com/a" "first part") (source-at "https://example.com/a" "the rest")]))))))
+  (testing "the fetch keeps the guard: https only and public addresses only, refused before connecting"
+    (is (= [:refused :refused :refused :refused]
+           (mapv #(get % "verified")
+                 (verify (mapv #(source-at % "q") ["https://127.0.0.1/a" "https://[::1]/a" "https://169.254.169.254/latest"
+                                                   "http://example.com/a"])))))))
+
+(defn- html [text]
+  {:status 200 :headers {"content-type" "text/html; charset=utf-8"} :body (str "<html><body><p>" text "</p></body></html>")})
+
+(defn- web
+  "A clajent.http/request that answers from pages, a map of url to a
+  response, records each request's options in fetched, and fails any other
+  url as unreachable, so no test fetches a page."
+  [pages fetched]
+  (fn [options]
+    (swap! fetched conj options)
+    (or (get pages (:url options))
+        (throw (ex-info "offline" {:kind :transport :url (:url options)})))))
+
 (defn- runner
-  "[run requests seen]: run calls -main in dir with opts merged over a
-  question and the Claude provider, through the provider double; seen gets,
-  per request, whether its cwd was an empty directory and its plan."
+  "[run requests seen questions fetched]: run calls -main in dir with opts
+  merged over a question, the Claude provider and --no-verify, through the
+  provider double, and through web over :pages for the quote checks; seen
+  gets, per request, whether its cwd was an empty directory and its plan."
   [dir]
   (let [requests (atom [])
         seen (atom [])
+        fetched (atom [])
         questions (atom ["What is A?" "What is B?"])
-        run (fn [opts & {:keys [outcomes]}]
+        run (fn [opts & {:keys [outcomes pages]}]
               (reset! requests [])
               (reset! seen [])
+              (reset! fetched [])
               (let [answer (provider requests questions outcomes)]
                 (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                              http/request (web pages fetched)
                               clajent.core/run! (fn [request & more]
                                                   (let [cwd (io/file (:cwd request))]
                                                     (swap! seen conj {:directory? (.isDirectory cwd)
@@ -355,9 +459,9 @@
                                                                       :plan (clajent.core/plan request)}))
                                                   (apply answer request more))]
                   (in-dir dir #((var-of '-main) (merge {:question ["is" "x" "fast"] :tier :default :provider :claude
-                                                        :concurrency 2}
+                                                        :concurrency 2 :no-verify true}
                                                        opts))))))]
-    [run requests seen questions]))
+    [run requests seen questions fetched]))
 
 (defn- by-turn [requests] (into {} (map (juxt (comp turn-of :prompt) identity)) requests))
 
@@ -808,6 +912,7 @@
       (let [left (atom nil)]
         (try
           (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                        http/request (web {} (atom []))
                         clajent.core/run! (fn [request & _]
                                             (reset! left (:cwd request))
                                             (spit (io/file (:cwd request) "note.txt") "written")
@@ -882,6 +987,7 @@
     (fn [dir]
       (let [requests (atom [])]
         (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                      http/request (web {} (atom []))
                       clajent.core/run! (provider requests (atom ["Q?"]) {})]
           (let [result ((var-of 'research!) dir "why" {:fragment {:provider :codex} :tier :default})]
             (is (= 5 (:max-sources result)))
@@ -921,6 +1027,76 @@
             (is (= :usage-limit (get-in result [:error :kind])))
             (is (not (contains? result :answer)))))))))
 
+(deftest research-checks-each-quote-before-the-synthesis
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [[run requests _ _ fetched] (runner dir)
+            sources ["docs.rs" "github.com"]
+            pages {(url "docs-rs") (html "The docs say Quote docs-rs today.")
+                   (url "shared") (html "QUOTE   <em>shared</em>")
+                   (url "github-com") (html "Nothing to see.")}
+            verified (fn [result branch] (mapv #(get % "verified") (get-in result [:branches branch :data "findings" 0 "sources"])))
+            not-found (str "Quotes not found in the fetched HTML of their pages: 1 of 3 (\"verified\" false)."
+                           " A page that renders its text with JavaScript can show a quote its HTML lacks; check them on the page")]
+        (testing "each source of the branches gets verified, each page is fetched once, and the synthesis is told"
+          (let [result (run {:source sources :no-verify false} :pages pages)
+                synth (:prompt (get (by-turn @requests) :synthesis))]
+            (is (= 3 (count @fetched)))
+            (is (= #{(url "docs-rs") (url "shared") (url "github-com")} (set (map :url @fetched))))
+            (is (every? #(= (assoc (var-of 'fetch-options) :url (:url %)) %) @fetched)
+                "with the guard's defaults: https and public addresses only")
+            (is (= [true true] (verified result 0)))
+            (is (= [false true] (verified result 1)))
+            (is (str/includes? synth "\"verified\":false"))
+            (is (str/includes? synth "Each source's verified says whether its quote was found in the page's text"))
+            (is (= [(assoc (page "docs-rs") "verified" true) (assoc (page "shared") "verified" true)]
+                   (get-in result [:answer "sources"]))
+                "the answer's sources keep the flag")
+            (is (= {:verified 2 :not-found 1 :unchecked 0} (:quotes result)))
+            (is (some #{not-found} (:warnings result)))))
+        (testing "a page that cannot be fetched leaves its quote unchecked, with no warning"
+          (let [result (run {:source sources :no-verify false} :pages (dissoc pages (url "github-com")))]
+            (is (= [:unreachable true] (verified result 1)))
+            (is (= {:verified 2 :not-found 0 :unchecked 1} (:quotes result)))
+            (is (not-any? #(str/starts-with? % "Quotes not found") (:warnings result)))))
+        (testing "--no-verify fetches nothing and adds no verified, :quotes or prompt text"
+          (let [result (run {:source sources} :pages pages)]
+            (is (empty? @fetched))
+            (is (= [(page "docs-rs") (page "shared")] (get-in result [:answer "sources"])))
+            (is (not (contains? result :quotes)))
+            (is (not (str/includes? (:prompt (get (by-turn @requests) :synthesis)) "verified")))))
+        (testing "a run a usage limit stopped checks no quote"
+          (let [result (run {:source sources :concurrency 1 :no-verify false} :pages pages
+                            :outcomes {"github.com" :usage-limit})]
+            (is (= :interrupted (:status result)))
+            (is (empty? @fetched))
+            (is (not (contains? result :quotes)))))
+        (testing "markdown says which quotes were not found or not checked"
+          (let [err (java.io.StringWriter.)
+                out (binding [*err* err]
+                      (with-out-str (run {:source ["github.com"] :markdown true :no-verify false} :pages pages)))]
+            (is (str/includes? out (str "## Sources\n\n"
+                                        "- Page github-com <https://example.com/github-com> (quote not found in the fetched HTML)\n"
+                                        "  > Quote github-com\n"
+                                        "- Page shared <https://example.com/shared>\n  > Quote shared\n")))
+            (is (str/includes? (str err) "Quotes not found in the fetched HTML of their pages: 1 of 2"))))
+        (testing "--quick checks its sources' quotes"
+          (let [result (run {:quick true :max-sources 3 :no-verify false} :pages {(url 1) (html "Quote 1") (url 2) (html "no")})]
+            (is (= [true false :unreachable] (mapv #(get % "verified") (get-in result [:answer "sources"]))))
+            (is (= {:verified 1 :not-found 1 :unchecked 1} (:quotes result)))
+            (is (some #(str/starts-with? % "Quotes not found in the fetched HTML of their pages: 1 of 3") (:warnings result))))
+          (is (= (str "# is x fast\n\nYes.\n\n## Sources\n\n- Page 1 <https://example.com/1>\n  > Quote 1\n"
+                      "- Page 2 <https://example.com/2> (quote not checked: unreachable)\n  > Quote 2\n\n"
+                      "## Caveats\n\n- One source only.\n")
+                 (binding [*err* (java.io.StringWriter.)]
+                   (with-out-str (run {:quick true :markdown true :max-sources 2 :no-verify false}
+                                      :pages {(url 1) (html "Quote 1")})))))
+          (testing "but not when the turn failed"
+            (let [result (run {:quick true :no-verify false} :outcomes {:quick :failed-data})]
+              (is (empty? @fetched))
+              (is (not (contains? result :quotes))))))))))
+
 (defn- durable-cj
   "[cj requests]: cj calls cj! in dir, with durable runs kept under dir,
   through the provider double with outcomes, except that the first turn of
@@ -939,6 +1115,7 @@
     [(fn [& args]
        (with-redefs [runs/root (constantly (str dir "/runs"))
                      skills/config-dir (constantly (io/file dir "no-user"))
+                     http/request (web {} (atom []))
                      clajent.core/run! stub]
          (apply cj! dir args)))
      requests]))
