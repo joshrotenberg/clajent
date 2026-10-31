@@ -16,6 +16,7 @@
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
+            [clajent.cli.watch :as watch]
             [clajent.cli.worktree :as worktree]
             [clojure.pprint :as pprint]
             [clojure.string :as str]))
@@ -45,6 +46,11 @@ Usage:
                             durable runs, receipt turns, worktrees, open pull
                             requests and recent sessions, live; prints its URL
                             as EDN (cj doc clajent.cli.dash)
+  cj watch [--every 60s] [--once] [--project DIR]... [--stall 20m] [--restart-stalled]
+           [--notify CMD] [--install]
+                            resume this project's interrupted durable runs, report
+                            stalled ones and pending gates, one EDN line per event;
+                            --install writes a login agent (cj doc clajent.cli.watch)
   cj promote NAME [--to user|built-in] [--dry-run]
                             copy a recipe one layer up; prints the plan as EDN
   cj copy NAME [--to project|user] [--as NEW] [--dry-run]
@@ -252,7 +258,7 @@ Agents: start with `cj skills cj`.")
   [[command & args]]
   (when (#{"run" "resume" "eval" "doc"} command)
     (src/add-to-classpath! (src/roots (cwd))))
-  (if (and (#{"skills" "skill" "run" "runs" "resume" "respond" "doc" "config" "promote" "copy" "nrepl" "dash"} command)
+  (if (and (#{"skills" "skill" "run" "runs" "resume" "respond" "doc" "config" "promote" "copy" "nrepl" "dash" "watch"} command)
            (#{"--help" "-h"} (first args)))
     (println usage)
     (case command
@@ -299,6 +305,7 @@ Agents: start with `cj skills cj`.")
       "nrepl" (let [opts (nrepl/parse-args args)]
                 (if (:jvm? opts) (nrepl/exec-jvm! opts) (nrepl/serve! (cwd) opts)))
       "dash" (dash/serve! (cwd) (dash/parse-args args))
+      "watch" (out! (watch/command (cwd) args))
       "recall" (if (some #{"--help" "-h"} args)
                  (println recall/usage)
                  (let [env (System/getenv)]
