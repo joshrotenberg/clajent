@@ -6,17 +6,23 @@
   checkout when it does), so the checkout the recipe runs from is not
   switched. The recipe:
 
-  1. Reads the PR's checks with gh pr checks. A check is failing when gh puts
-     it in its fail bucket (FAILURE, ERROR, TIMED_OUT, ACTION_REQUIRED);
-     cancelled, skipped and pending checks are not. --check NAME, repeatable,
-     keeps only the failing checks with exactly that name, and :warnings names
-     each NAME that no failing check has. When no failing check is left, no
-     turn runs, nothing is changed, and the result has :status :nothing-to-do
-     and a :reason. :warnings says when checks are still pending.
+  1. Reads the PR's head commit, then its checks with gh pr checks. A check
+     is failing when gh puts it in its fail bucket (FAILURE, ERROR, TIMED_OUT,
+     ACTION_REQUIRED); cancelled, skipped and pending checks are not. --check
+     NAME, repeatable, keeps only the failing checks with exactly that name,
+     and :warnings names each NAME that no failing check has. When no failing
+     check is left, no turn runs, nothing is changed, and the result has
+     :status :nothing-to-do and a :reason. :warnings says when checks are
+     still pending.
   2. Finds or makes the worktree of the PR's head branch and claims it for the
      turn, as address-review does (see cj doc address-review): it refuses a
      worktree with uncommitted changes or whose HEAD is not the PR's head
      commit, and when it stops before the turn it removes a worktree it made.
+     The PR's head is read again before the worktree is made, and the head
+     the worktree is checked against is compared too: when either is not the
+     head read before the checks, the checks may belong to another commit, and
+     the recipe stops with :kind :stale-checks (:checks-head, :head-sha)
+     before any log is read or any turn runs.
   3. Reads the failed steps' log of each selected check with gh run view
      --job ID --log-failed, ID being the job in the check's link. Terminal
      color codes are removed, and only the end of each log is kept, starting
@@ -91,15 +97,17 @@
   share, up to max-log-bytes."
   120000)
 
-(defn- check-section [i {:keys [name workflow conclusion log log-bytes log-truncated? log-error]}]
+(defn- check-section [i {:keys [name workflow conclusion link log log-bytes log-truncated? log-error]}]
   (str (inc i) ". " name (when-not (str/blank? workflow) (str " (workflow " workflow ")")) ": " conclusion "\n"
+       (when-not (str/blank? link) (str "Link: " link "\n"))
        (if log
          (str "Log of the failed steps" (when log-truncated? (str ", last " log-bytes " bytes")) ":\n" log)
          (str "No log: " log-error))))
 
 (defn prompt
-  "The turn's prompt: the PR, then each check read (see read-log) with its log
-  excerpt. check? says the project defines a check recipe (see
+  "The turn's prompt: the PR, then each check read (see read-log) with its
+  link and its log excerpt or why it has none. check? says the project defines
+  a check recipe (see
   clajent.cli.turn/check-recipe?)."
   [view checks check?]
   (str "Fix the failing CI checks of the pull request below on the current branch, which is its "
@@ -205,6 +213,18 @@
   (let [limit (min max-log-bytes (quot max-logs-bytes (max 1 (count checks))))]
     (mapv #(read-log % limit ghopts) checks)))
 
+(defn check-checks-head!
+  "Return view, a PR view, when its head commit is checks-head, the PR's head
+  read before its checks were; throw :stale-checks otherwise, since gh pr
+  checks reads the checks of whichever commit is the head at that moment."
+  [view checks-head]
+  (let [head-sha (get view "headRefOid")]
+    (if (= checks-head head-sha)
+      view
+      (throw (ex-info (str "The PR's head was " checks-head " when its checks were read and is now " head-sha
+                           "; run again once the checks of " head-sha " finish")
+                      {:kind :stale-checks :checks-head checks-head :head-sha head-sha})))))
+
 (defn fix!
   "Run the turn in cwd, a clean checkout of the PR's head branch, and return
   the result map. opts are clajent.cli.turn/run-turn!'s plus :pr and :checks
@@ -220,6 +240,10 @@
 (defn -main [{:keys [pr check repo provider model tier no-gate user-settings ambient budget-usd]}]
   (let [cwd (System/getProperty "user.dir")
         ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
+        view-opts (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid" "headRepository"))
+        ;; gh pr checks reports no commit; read the head first, so the checks
+        ;; belong to this head or a later one (see check-checks-head!).
+        checks-head (get (gh/pr-view pr view-opts) "headRefOid")
         ci (gh/pr-checks pr ghopts)
         summary (select-keys ci [:state :counts])
         {:keys [selected warnings]} (select-checks (:checks ci) check)
@@ -232,15 +256,16 @@
             budget (turn/budget (config/budget-usd "fix-ci" tier budget-usd))]
         (turn/check-provider! (:provider fragment))
         (some-> fallback :fragment :provider turn/check-provider!)
-        (let [view-opts (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid" "headRepository"))
-              first-view (gh/pr-view pr view-opts)
+        (let [first-view (check-checks-head! (gh/pr-view pr view-opts) checks-head)
               target (address-review/pr-worktree! cwd first-view)
               started (atom false)]
           (try
             (worktree/with-worktree cwd {:path (:path target) :what (str "fix-ci " pr)}
               (fn [{checkout :path}]
                 (turn/check-clean! checkout)
-                (let [view (address-review/check-branch! checkout first-view pr view-opts)
+                (let [;; check-branch! can settle on a newer head than the checks'.
+                      view (check-checks-head! (address-review/check-branch! checkout first-view pr view-opts)
+                                               checks-head)
                       checks (read-logs selected ghopts)
                       _ (reset! started true)
                       result (cond-> (assoc (fix! checkout view {:pr pr :checks checks

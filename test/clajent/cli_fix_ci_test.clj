@@ -157,27 +157,27 @@
                                 clajent.cli.turn/run-turn! (fn [& _] (swap! events conj :turn) {})]
                     (in-dir repo #(main (merge {:pr 42 :provider :codex} opts)))))
             pending (check "e2e" "pending" "IN_PROGRESS" (str job "20"))]
-        (testing "no failing check: no turn, no PR view, no worktree, and the result says so"
+        (testing "no failing check: no turn, no worktree, and the result says so"
           (is (= {:pr 42 :status :nothing-to-do :reason "No check of PR 42 is failing."
                   :ci {:state :fail :counts {:pass 1 :fail 0 :pending 0 :skipping 0 :cancel 1}}
                   :checks []}
                  (run [(checks 0) (checks 3)] {})))
           (is (= [["pr" "checks" "42" "--json" "name,state,bucket,workflow,link,startedAt,completedAt"]] @calls))
-          (is (empty? @events)))
+          (is (= [:view] @events) "only the head read before the checks"))
         (testing "pending checks are not failing, and the result warns that they are pending"
           (is (= {:pr 42 :status :nothing-to-do :reason "No check of PR 42 is failing."
                   :ci {:state :pending :counts {:pass 1 :fail 0 :pending 1 :skipping 0 :cancel 0}}
                   :checks []
                   :warnings ["1 check is still pending and not read; run again once it finishes."]}
                  (run [(checks 0) pending] {})))
-          (is (empty? @events)))
+          (is (= [:view] @events) "only the head read before the checks"))
         (testing "gh reporting no checks is not a pass"
           (is (= {:pr 42 :status :nothing-to-do :reason "gh reported no checks for PR 42."
                   :ci {:state :none :counts {:pass 0 :fail 0 :pending 0 :skipping 0 :cancel 0}}
                   :checks []}
                  (run :none {:repo "o/r"})))
           (is (= ["pr" "checks" "42" "--repo" "o/r"] (subvec (first @calls) 0 5)))
-          (is (empty? @events)))
+          (is (= [:view] @events) "only the head read before the checks"))
         (testing "a --check that names no failing check runs no turn and names the failing ones"
           (is (= {:pr 42 :status :nothing-to-do :reason "No check --check names is failing on PR 42."
                   :ci {:state :fail :counts {:pass 1 :fail 3 :pending 0 :skipping 0 :cancel 1}}
@@ -185,7 +185,7 @@
                   :warnings ["--check \"lint\" names no failing check; failing: test, build, coverage."]}
                  (run checks {:check ["lint"]})))
           (is (= 1 (count @calls)) "no log is read")
-          (is (empty? @events)))
+          (is (= [:view] @events) "only the head read before the checks"))
         (is (not (.exists (io/file dir "repo.worktrees"))))
         (is (= "main" (str/trim (clajent.git/git repo "branch" "--show-current"))))))))
 
@@ -247,10 +247,12 @@
               (is (str/includes? prompt "Run the project's checks"))
               (is (str/includes? prompt "Title: Fix it\nBranch: issue-1-fix -> main\n\nDescription:\nCloses #1.\n\n"))
               (is (str/includes? prompt (str "Failing checks:\n\n"
-                                             "1. test (workflow CI): FAILURE\nLog of the failed steps:\n"
+                                             "1. test (workflow CI): FAILURE\nLink: " job "11\nLog of the failed steps:\n"
                                              "test\tRun tests\t2026-10-31T10:04:00Z FAIL clajent.a-test\n\n\n"
-                                             "2. build (workflow CI): TIMED_OUT\nLog of the failed steps:\n")))
-              (is (str/ends-with? prompt "3. coverage (workflow CI): FAILURE\nNo log: Not a GitHub Actions job, so it has no job log"))
+                                             "2. build (workflow CI): TIMED_OUT\nLink: " job "12\nLog of the failed steps:\n")))
+              (is (str/ends-with? prompt (str "3. coverage (workflow CI): FAILURE\n"
+                                              "Link: https://coverage.example/o/r/pull/42\n"
+                                              "No log: Not a GitHub Actions job, so it has no job log")))
               (is (not (str/includes? prompt "e2e")))
               (is (not (str/includes? prompt "deploy")))))
           (testing "--check reads and gives the turn only the checks it names, and --repo reaches gh"
@@ -281,6 +283,83 @@
           (is (empty? @turns))
           (is (not (.exists (io/file (wt "issue-4-fix")))))
           (is (worktree/branch-exists? repo "issue-4-fix")))))))
+
+(deftest fix-ci-gives-the-turn-each-check's-link
+  (load!)
+  (with-redefs [clajent.gh/run (gh-stub (atom []) checks {})]
+    (let [entries ((var-of 'read-logs) [(checks 1) (checks 4)] {:cwd "/nowhere"})
+          text ((var-of 'prompt) {"title" "Fix it" "headRefName" "issue-1-fix" "baseRefName" "main" "body" ""}
+                                 entries false)]
+      (is (= ["gh command failed: log not found" "Not a GitHub Actions job, so it has no job log"]
+             (mapv :log-error entries)))
+      (testing "an Actions check whose log gh cannot read"
+        (is (str/includes? text (str "1. test (workflow CI): FAILURE\nLink: " job "11\n"
+                                     "No log: gh command failed: log not found\n\n"))))
+      (testing "a check that is not an Actions job"
+        (is (str/ends-with? text (str "2. coverage (workflow CI): FAILURE\n"
+                                      "Link: https://coverage.example/o/r/pull/42\n"
+                                      "No log: Not a GitHub Actions job, so it has no job log")))))))
+
+(deftest fix-ci-refuses-checks-read-at-another-head
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            g #(apply clajent.git/git repo %&)
+            remote (str (io/file dir "remote.git"))
+            main (var-of '-main)
+            real-git clajent.git/git
+            stub (gh-stub (atom []) checks logs)
+            events (atom [])
+            views (atom [])
+            ;; Each gh pr view returns the next of responses, then the last one again.
+            run (fn [responses]
+                  (reset! events [])
+                  (reset! views responses)
+                  (with-redefs-fn
+                    {#'clajent.git/git (fn [cwd & args]
+                                         (if (= ["remote" "get-url" "upstream"] (vec args))
+                                           "git@github.com:o/r.git"
+                                           (apply real-git cwd args)))
+                     (ns-resolve 'cj.recipes.address-review 'sleep!) (fn [_] (swap! events conj :sleep))
+                     #'skills/config-dir (constantly (io/file dir "no-user"))
+                     #'clajent.cli.turn/check-provider! (constantly nil)
+                     #'clajent.cli.config/fallback (constantly nil)
+                     #'clajent.gh/pr-view (fn [_ _]
+                                            (swap! events conj :view)
+                                            (let [view (first @views)]
+                                              (swap! views #(if (next %) (next %) %))
+                                              view))
+                     #'clajent.gh/run (fn [args opts]
+                                        (swap! events conj (vec (take 2 args)))
+                                        (stub args opts))
+                     #'clajent.cli.turn/run-turn! (fn [& _]
+                                                    (swap! events conj :turn)
+                                                    {:status :completed :summary "Fixed." :data nil})}
+                    #(in-dir repo (fn [] (main {:pr 42 :provider :codex :no-gate true})))))
+            wt (str dir "/repo.worktrees/issue-1-fix")]
+        ;; The PR's branch is pushed, so check-branch! waits for the PR to reach its HEAD.
+        (g "branch" "issue-1-fix")
+        (g "init" "-q" "--bare" remote)
+        (g "remote" "add" "upstream" remote)
+        (g "push" "-q" "-u" "upstream" "issue-1-fix")
+        (let [sha (clajent.git/resolve-commit repo "issue-1-fix")
+              old {"number" 42 "title" "Fix it" "headRefName" "issue-1-fix" "headRefOid" "old"
+                   "baseRefName" "main" "body" "" "url" "https://github.com/o/r/pull/42"
+                   "headRepository" {"nameWithOwner" "o/r"}}
+              current (assoc old "headRefOid" sha)]
+          (testing "a push between the head read and the checks read stops before any worktree, log or turn"
+            (is (= {:kind :stale-checks :checks-head "old" :head-sha sha} (error-data #(run [old current]))))
+            (is (= [:view ["pr" "checks"] :view] @events))
+            (is (not (.exists (io/file wt)))))
+          (testing "check-branch! settling on a newer head than the checks' removes the worktree, before any log or turn"
+            (is (= {:kind :stale-checks :checks-head "old" :head-sha sha} (error-data #(run [old old current]))))
+            (is (= [:view ["pr" "checks"] :view :sleep :view] @events))
+            (is (not (.exists (io/file wt))))
+            (is (worktree/branch-exists? repo "issue-1-fix")))
+          (testing "the same run with the checks read at HEAD runs the turn"
+            (is (= :completed (:status (run [current]))))
+            (is (= [:view ["pr" "checks"] :view ["run" "view"] ["run" "view"] :turn] @events))))))))
 
 (deftest fix-ci-returns-the-turn's-changes-through-the-double
   (load!)
