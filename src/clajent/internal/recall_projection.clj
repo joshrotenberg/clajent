@@ -33,6 +33,23 @@
       "tool_use" {:type :tool-call :name (get b "name") :text (json-text (get b "input"))}
       "tool_result" (text-item {:type :tool-result} (get b "content"))
       {:type :unknown})))
+(defn- injected-block? [part]
+  (let [s (when (string? part) (str/trim part))]
+    (boolean (and s (or (and (str/starts-with? s "# AGENTS.md instructions") (str/ends-with? s "</INSTRUCTIONS>"))
+                        (and (str/starts-with? s "<environment_context>")
+                             (str/ends-with? s "</environment_context>")))))))
+(defn- injected?
+  "Whether Codex user content is only the blocks Codex records as user messages
+  before a prompt: the AGENTS.md instructions and the environment context."
+  [content]
+  (let [parts (if (string? content) [content] (when (vector? content) (map #(when (map? %) (get % "text")) content)))]
+    (boolean (and (seq parts) (every? injected-block? parts)))))
+(defn title
+  "The title an item gives its session: the start of a user item's text,
+  unless Codex injected that text."
+  [item]
+  (when (and (= :user (:type item)) (string? (:text item)) (not (::injected? item)))
+    (cut (:text item) 200)))
 (defn project [provider m]
   (if (= provider :claude)
     (if (#{"user" "assistant"} (get m "type"))
@@ -48,7 +65,9 @@
         "response_item"
         (case (get p "type")
           "message" (if-let [role ({"user" :user "assistant" :assistant} (get p "role"))]
-                      [(text-item {:type role} (get p "content"))] [])
+                      [(cond-> (text-item {:type role} (get p "content"))
+                         (and (= :user role) (injected? (get p "content"))) (assoc ::injected? true))]
+                      [])
           "reasoning" [(text-item {:type :reasoning} (get p "summary"))]
           ("function_call" "custom_tool_call")
           [{:type :tool-call :name (get p "name") :text (or (get p "arguments") (get p "input"))}]

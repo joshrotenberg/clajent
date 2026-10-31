@@ -64,6 +64,34 @@
         (is (str/includes? (:path (first (:items listed))) "filename.jsonl"))
         (is (every? #(= (get-in % [:observation :before]) (get-in % [:observation :after])) (:items all)))))))
 
+(defn codex-user [& texts]
+  {"type" "response_item" "payload" {"type" "message" "role" "user"
+                                     "content" (mapv #(hash-map "type" "input_text" "text" %) texts)}})
+(def agents-block "# AGENTS.md instructions\n\n<INSTRUCTIONS>\nInvented house rules.\n</INSTRUCTIONS>")
+(def environment-block "<environment_context>\n  <cwd>/invented/codex</cwd>\n</environment_context>")
+
+(deftest codex-titles-skip-injected-instruction-messages
+  (with-directory
+    (fn [root]
+      (let [session-meta (first (codex "c"))]
+        (put! root "codex/injected.jsonl"
+              [(assoc-in session-meta ["payload" "id"] "injected") (codex-user agents-block environment-block)
+               (codex-user environment-block) (codex-user "Count the parser tests.")])
+        (put! root "codex/mixed.jsonl"
+              [(assoc-in session-meta ["payload" "id"] "mixed") (codex-user agents-block "Count the parser tests.")])
+        (put! root "claude/project/agents.jsonl" [(claude "claude-agents" agents-block)])
+        (let [config (cfg root)
+              titles (into {} (map (juxt :id :title)) (:items (recall/sessions config)))
+              items (:items (recall/transcript config (reference config :codex "injected")))]
+          (is (= "Count the parser tests." (titles "injected")))
+          (is (= (str agents-block "\nCount the parser tests.") (titles "mixed"))
+              "a message with a prompt besides the injected blocks still titles the session")
+          (is (= agents-block (titles "claude-agents")) "only Codex messages are skipped")
+          (testing "the injected messages stay in the transcript"
+            (is (= [(str agents-block "\n" environment-block) environment-block "Count the parser tests."]
+                   (mapv :text items)))
+            (is (not-any? #(contains? % :clajent.internal.recall-projection/injected?) items))))))))
+
 (deftest exact-lookups-do-not-claim-absence-or-uniqueness-from-partial-scans
   (with-directory
     (fn [root]
