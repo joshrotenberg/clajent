@@ -42,9 +42,12 @@
      worktree, on its :tier (:strong unless configured), then address-review
      on the review's findings of the --findings severities (default
      high,medium) on its tier. A review or address turn that does not
-     complete stops the branch. When the address turn changed files, commits
-     them (fix: address review findings on #PR), runs the check again and
-     pushes and waits for the head again.
+     complete stops the branch. An address turn that stops at a provider
+     usage limit stops it with :kind :address-interrupted and leaves its
+     partial edits in the worktree; under --durable, cj resume continues that
+     turn's session on them, so leave them uncommitted. When the address turn
+     changed files, commits them (fix: address review findings on #PR), runs
+     the check again and pushes and waits for the head again.
   7. :result. With every branch that got this far: appends a Result section
      to the pull request's body (the findings and what was done with each,
      the last check's counts and the commit it ran on, the batch, choices
@@ -52,8 +55,10 @@
      <!-- cj ship: result --> and <!-- /cj ship: result -->, replacing the
      section an earlier ship run wrote there and keeping the rest of the body,
      and marks a draft ready (gh pr ready) unless a choice for a person holds
-     it (below). When --merge brings a branch up to REMOTE/BASE and checks it
-     again, the section is written again, so its check is the merged commit's.
+     it (below); a held pull request that is ready, as after an earlier run,
+     is made a draft again (gh pr ready --undo). When --merge brings a branch
+     up to REMOTE/BASE and checks it again, the section is written again, so
+     its check is the merged commit's.
 
   Work results. The PR body, the cost and the choices come from the
   work-issue result of each worktree: --result FILE, a saved work-issue or
@@ -68,7 +73,11 @@
   and :any-order?: true when the merges were
   clean and no two branches change the same path (:shared lists those
   that do). Each pull request's Result says whether it merges with the others
-  in any order or in the order listed.
+  in any order or in the order listed. A batch that fails, by a conflict or a
+  failing check, stops each of its branches at :step :batch with :kind
+  :batch-failed: its Result says how, and its pull request stays, or is
+  made, a draft. The failed batch is not stored as a step, so cj resume runs
+  it again, from REMOTE/BASE as it is then, on the same commits.
 
   Merging (--merge). After step 7, the pull requests merge in order, each
   only when all of these hold, checked in code right before the merge:
@@ -81,13 +90,18 @@
   - every selected finding is :fixed, or :declined with a reason;
   - for a batch, the batch passed, and the branch has no commit since the
     one the batch tested other than merges of REMOTE/BASE;
-  - no choice for a person is open (below).
+  - no choice for a person is open (below);
+  - no GitHub check of the pull request (gh pr checks) fails, is pending or
+    is in a state gh does not name; one with no checks passes this. Ship
+    reads them last, once the others hold, up to 60 times 10 seconds apart
+    while one is pending.
 
   A pull request that fails one has :state :blocked and :blockers, each with
   a :kind (:merge-conflict, :nothing-to-ship, :behind-main, :head-not-reported,
   :check-not-passed, :unresolved-findings, :batch-failed, :batch-stale,
-  :decision-open). One that passes is merged with gh pr merge
-  --match-head-commit, by squash unless :recipes ship {:merge-method :merge}
+  :decision-open, :ci-failing, :ci-pending, :ci-unknown). One that passes is
+  merged with gh pr merge --match-head-commit, by squash unless
+  :recipes ship {:merge-method :merge}
   (or :rebase) in cj.edn says otherwise, and ship reads its state up to 30
   times 2 seconds apart until GitHub reports it merged. Then its worktree and
   local branch are removed, and :plugin-changed? says whether it changed
@@ -115,8 +129,11 @@
   and the merge are steps of the run, so cj resume ID after a crash starts at
   the step it reached; a step that failed, such as a failing check, runs
   again. A run in which a branch failed ends :failed, not completed, and cj
-  prints its summary with the result so far under :result: commit the fix in
-  the branch's worktree, then cj resume ID. The batch is a step keyed by the
+  prints its summary with the result so far under :result, with each failed
+  branch's :error (a failed check, a failed batch and an interrupted address
+  turn have a :hint): commit the fix of a failed check in the branch's
+  worktree, leave an interrupted address turn's edits as they are, then cj
+  resume ID. The batch is a step keyed by the
   heads it tests, so a resume that prepares another branch tests a new batch.
   The merge step works out what is left from the branch: a resume after it
   merged REMOTE/BASE in runs the check on the new commit and pushes it.
@@ -443,7 +460,11 @@
 (defn- check! [checkout opts]
   (let [summary (checked checkout opts)]
     (when-not (:ok? summary)
-      (throw (ex-info (str "The check failed on " (:revision summary)) {:kind :check-failed :check summary})))
+      (throw (ex-info (str "The check failed on " (:revision summary))
+                      {:kind :check-failed :check summary
+                       :hint (if-let [id (runs/id)]
+                               (str "Commit the fix in the worktree, then cj resume " id " runs the check again")
+                               "Commit the fix in the worktree and run ship again")})))
     summary))
 
 ;; GitHub steps
@@ -524,6 +545,10 @@
 
 (def merge-poll-ms "How long ship waits between those reads." 2000)
 
+(def ci-polls "How many times ship reads a pull request's checks before a merge while one is pending." 60)
+
+(def ci-poll-ms "How long ship waits between those reads." 10000)
+
 (defn sleep! [ms] (Thread/sleep (long ms)))
 
 (defn wait-for-head!
@@ -558,12 +583,13 @@
   (review-pr/review! checkout args))
 
 (defn address-turn!
-  "Run address-review from the current directory with packet, a review-pr
-  result, saved to a temporary file for its --review."
+  "Run address-review (address-pr!) from the current directory with packet, a
+  review-pr result, saved to a temporary file for its --review. args may hold
+  :resume, an earlier :interrupted result to continue."
   [packet args]
   (let [f (java.io.File/createTempFile "cj-ship-review-" ".edn")]
     (try (spit f (pr-str packet))
-         (address-review/-main (assoc args :review (.getPath f)))
+         (address-review/address-pr! (System/getProperty "user.dir") (assoc args :review (.getPath f)))
          (finally (io/delete-file f true)))))
 
 (defn- reviewed [result]
@@ -572,11 +598,20 @@
                     {:kind :review-failed :status (:status result) :error (:error result)})))
   (select-keys result [:pr :repo :head :status :provider :tier :review :cost-usd]))
 
-(defn- addressed [result]
-  (when-not (#{:completed :nothing-to-do} (:status result))
+(defn- addressed
+  "What ship keeps of an address-review result. One that stopped at a usage
+  limit (:interrupted) keeps its :pr, :session and :tier, which continue it."
+  [result]
+  (when-not (#{:completed :nothing-to-do :interrupted} (:status result))
     (throw (ex-info "The address-review turn did not complete"
                     {:kind :address-failed :status (:status result) :error (:error result)})))
-  (select-keys result [:status :findings :addressed :summary :cost-usd :provider :tier :warnings]))
+  (select-keys result [:pr :status :findings :addressed :summary :cost-usd :provider :tier :session :error :warnings]))
+
+(defn- with-costs
+  "result with :cost-usd the sum of its own and the earlier results'."
+  [result earlier]
+  (let [cs (keep :cost-usd (conj (vec earlier) result))]
+    (cond-> result (seq cs) (assoc :cost-usd (reduce + cs)))))
 
 ;; Choices for a person and the merge rules
 
@@ -639,8 +674,10 @@
   merging REMOTE/BASE in again failed; check the last check; batch nil for a
   single branch, else with the :heads it tested by branch; untested the
   commits head brings that the batch did not test (see untested); decision
-  the answer to decisions."
-  [{:keys [head pr-head includes-main? problem paths check addressed branch batch untested decisions decision]}]
+  the answer to decisions; ci the summary gh/pr-checks returns for the pull
+  request, nil when it was not read. Its :state :pass and :none (no checks)
+  do not block, :fail, :pending and :unknown do."
+  [{:keys [head pr-head includes-main? problem paths check addressed branch batch untested decisions decision ci]}]
   (cond-> []
     (= :merge-conflict problem) (conj {:kind :merge-conflict :paths (vec paths)})
     (= :nothing-to-ship problem) (conj {:kind :nothing-to-ship})
@@ -652,7 +689,10 @@
     (and batch (not (true? (:ok? batch)))) (conj {:kind :batch-failed})
     (and batch (or (not (contains? (:heads batch) branch)) (seq untested)))
     (conj {:kind :batch-stale :tested (get (:heads batch) branch) :commits (vec untested)})
-    (and (seq decisions) (not= "merge" decision)) (conj {:kind :decision-open :decision decision})))
+    (and (seq decisions) (not= "merge" decision)) (conj {:kind :decision-open :decision decision})
+    (= :fail (:state ci)) (conj {:kind :ci-failing :counts (:counts ci)})
+    (= :pending (:state ci)) (conj {:kind :ci-pending :counts (:counts ci)})
+    (= :unknown (:state ci)) (conj {:kind :ci-unknown :counts (:counts ci)})))
 
 ;; The Result section
 
@@ -770,7 +810,34 @@
     (cond-> (assoc p :state :failed :step (::step data)
                    :error (merge {:message (ex-message e)}
                                  (select-keys data [:kind :paths :pr :sha :head :status :error :owner :worktree :hint])))
-      (:check data) (update :checks (fnil conj []) (:check data)))))
+      (:check data) (update :checks (fnil conj []) (:check data))
+      (::address data) (assoc :address (::address data)))))
+
+(defn- address-step!
+  "(f resume), the address turn, as the step [:address branch]. A turn that
+  stops at a usage limit is stored like a finished one, so its session and
+  cost are kept, and the branch stops with :kind :address-interrupted; its
+  partial edits stay in worktree. When an earlier attempt of the durable run
+  stored one, f runs again as [:address branch N], with resume that result, so
+  the turn continues its session on those edits. The result adds the earlier
+  turns' :cost-usd."
+  [worktree branch f]
+  (loop [n 0 earlier []]
+    (let [ran? (volatile! false)
+          result (step! (cond-> [:address branch] (pos? n) (conj n))
+                        #(do (vreset! ran? true) (addressed (f (peek earlier)))))]
+      (cond
+        (not= :interrupted (:status result)) (with-costs result earlier)
+        (not @ran?) (recur (inc n) (conj earlier result))
+        :else (throw (ex-info "The address-review turn stopped at a provider usage limit"
+                              {:kind :address-interrupted ::step :address ::address (with-costs result earlier)
+                               :error (:error result) :worktree worktree
+                               :hint (if (runs/id)
+                                       (str "Once the limit resets, cj resume " (runs/id) " continues the turn;"
+                                            " leave its partial edits in the worktree as they are")
+                                       (str "The worktree holds the turn's partial, unchecked edits; discard them"
+                                            " before running ship again, whose first step commits what it holds,"
+                                            " or run it with --durable to continue such a turn"))}))))))
 
 (defn- issue-facts [cwd repo issue]
   (select-keys (gh/issue-view issue (cond-> {:cwd cwd :fields ["number" "title" "labels"]} repo (assoc :repo repo)))
@@ -793,9 +860,10 @@
             _ (step! [:head branch 1] #(wait-for-head! cwd opts (:number pr) pushed))
             review (step! [:review branch] #(reviewed (review-turn! worktree (sub-args cwd "review-pr" :strong opts {:pr (:number pr)}))))
             _ (swap! p assoc :review review)
-            address (step! [:address branch]
-                           #(addressed (address-turn! review (sub-args cwd "address-review" :default opts
-                                                                       {:pr (:number pr) :findings findings}))))
+            address (address-step! worktree branch
+                                   #(address-turn! review (sub-args cwd "address-review" :default opts
+                                                                    (cond-> {:pr (:number pr) :findings findings}
+                                                                      % (assoc :resume %)))))
             _ (swap! p assoc :address address)
             fixes (step! [:commit branch 2]
                          (in-wt #(commit! worktree (str "fix: address review findings on #" (:number pr)))))]
@@ -851,6 +919,18 @@
         (finally
           (worktree/remove! cwd wt {:force? true :delete-branch :force}))))))
 
+(defn batch-step!
+  "batch! for the prepared branches ps as the step [:batch HEADS], keyed by
+  the heads it tests, so a resume that prepares a branch that failed before
+  tests a new batch. A batch that fails is returned but not stored: the step
+  fails, so cj resume runs it again."
+  [cwd opts ps]
+  (try (runs/step [:batch (batch-heads ps)]
+                  #(let [b (batch! cwd opts ps (or (runs/id) (System/currentTimeMillis)))]
+                     (if (:ok? b) b (throw (ex-info "The batch failed" {:kind :batch-failed ::batch b})))))
+       (catch clojure.lang.ExceptionInfo e
+         (or (::batch (ex-data e)) (throw e)))))
+
 (defn- write-result!
   "Write p's Result section into its pull request's body (with-result).
   Returns the view of the pull request it read, with \"body\" and \"isDraft\"."
@@ -862,14 +942,17 @@
 
 (defn finish!
   "Step 7 for a prepared branch p: the Result section in its pull request's
-  body, and, when ready?, a draft marked ready. A pull request a decision
-  holds (ready? false) stays a draft."
+  body, and, when ready?, a draft marked ready. A pull request that is not to
+  be ready (ready? false), as one a decision holds, is left a draft, or made
+  one again (gh pr ready --undo) when it is ready, as after an earlier run."
   [cwd {:keys [repo] :as opts} batch p ready?]
   (let [number (get-in p [:pr :number])
-        view (write-result! cwd opts batch p)]
-    (when (and ready? (get view "isDraft"))
-      (gh! cwd repo ["pr" "ready" (str number)]))
-    {:was-draft? (boolean (get view "isDraft")) :ready? (boolean ready?)}))
+        view (write-result! cwd opts batch p)
+        draft? (boolean (get view "isDraft"))]
+    (cond
+      (and ready? draft?) (gh! cwd repo ["pr" "ready" (str number)])
+      (and (not ready?) (not draft?)) (gh! cwd repo ["pr" "ready" (str number) "--undo"]))
+    {:was-draft? draft? :ready? (boolean ready?)}))
 
 (defn- merge-flag [method] (str "--" (name method)))
 
@@ -885,10 +968,23 @@
         (< n merge-polls) (do (sleep! merge-poll-ms) (recur (inc n)))
         :else false))))
 
+(defn- await-checks!
+  "The :state and :counts of pull request number's GitHub checks
+  (gh/pr-checks), read up to ci-polls times ci-poll-ms apart while one is
+  pending."
+  [cwd {:keys [repo]} number]
+  (loop [n 1]
+    (let [ci (select-keys (gh/pr-checks number (gh-opts cwd repo)) [:state :counts])]
+      (if (and (= :pending (:state ci)) (< n ci-polls))
+        (do (sleep! ci-poll-ms) (recur (inc n)))
+        ci))))
+
 (defn land!
   "Merge the ready pull request of p when merge-blockers finds nothing, after
   bringing its branch up to REMOTE/BASE when it is behind; then, once GitHub
-  reports it merged, remove its worktree and branch. Returns {:state :merged
+  reports it merged, remove its worktree and branch. GitHub's checks are read
+  (await-checks!) right before the merge, once nothing else blocks it, and
+  are part of the rules then. Returns {:state :merged
   ...}; throws :merge-blocked, with ::blocked holding :blockers and any new
   :check, when it does not merge, and :merge-queued, with ::queued, when gh
   pr merge succeeded but GitHub did not report the pull request merged. A
@@ -936,14 +1032,18 @@
                       (if (and (:on-remote? facts) (not= reported (:head facts)))
                         (:head (wait-for-head! cwd opts number (:head facts)))
                         reported))
-            blockers (merge-blockers {:head (:head facts) :pr-head pr-head
-                                      :includes-main? (:includes-main? facts)
-                                      :problem (:problem facts) :paths (:paths facts)
-                                      :check (or (:check facts) (peek checks)) :addressed (:addressed address)
-                                      :branch branch :batch batch :untested (:untested facts)
-                                      :decisions decisions :decision decision})
+            rules {:head (:head facts) :pr-head pr-head
+                   :includes-main? (:includes-main? facts)
+                   :problem (:problem facts) :paths (:paths facts)
+                   :check (or (:check facts) (peek checks)) :addressed (:addressed address)
+                   :branch branch :batch batch :untested (:untested facts)
+                   :decisions decisions :decision decision}
+            others (merge-blockers rules)
+            ;; GitHub's checks last, right before the merge: no wait on them when something else blocks.
+            ci (when (empty? others) (await-checks! cwd opts number))
+            blockers (if ci (merge-blockers (assoc rules :ci ci)) others)
             fresh (:fresh facts)]
-        (when (seq blockers)
+        (when (or (seq blockers) (nil? ci))
           (throw (ex-info (str "PR " number " was not merged") {:kind :merge-blocked
                                                                ::blocked (cond-> {:blockers blockers}
                                                                            fresh (assoc :check fresh))})))
@@ -1006,6 +1106,23 @@
       ;; the resume after its gate is answered merge.
       (step! [:result (:branch p) ready?] #(finish! cwd opts batch p ready?))
       (assoc p :state (if ready? :ready :held)))
+    (catch clojure.lang.ExceptionInfo e (failed p e))))
+
+(defn batch-failed!
+  "A prepared branch p of a batch that failed: its Result section says how,
+  its pull request stays, or is made, a draft, and p stops at :step :batch.
+  Not a step: each attempt that runs the batch again and sees it fail writes
+  what it saw."
+  [cwd opts batch p]
+  (try
+    (finish! cwd opts batch p false)
+    (assoc p :state :failed :step :batch
+           :error {:kind :batch-failed :message (batch-line (:base opts) batch (get-in p [:pr :number]))
+                   :hint (if-let [id (runs/id)]
+                           (str "cj resume " id " runs the batch again, from " (remote-base opts)
+                                " as it is then, on the same commits")
+                           (str "Running ship again prepares each branch again, review turns included;"
+                                " under --durable, cj resume runs only the batch again"))})
     (catch clojure.lang.ExceptionInfo e (failed p e))))
 
 (defn land-branch!
@@ -1082,11 +1199,11 @@
                                     found))))
         ps (mapv #(prepare-branch! cwd opts %) chosen)
         prepared (filterv #(= :prepared (:state %)) ps)
-        batch (when (< 1 (count prepared))
-                ;; Keyed by the heads it tests: a resume that prepares a branch that failed before tests a new batch.
-                (runs/step [:batch (batch-heads prepared)]
-                           #(batch! cwd opts prepared (or (runs/id) (System/currentTimeMillis)))))
-        ps (mapv #(if (= :prepared (:state %)) (finish-branch! cwd opts merge? batch %) %) ps)
+        batch (when (< 1 (count prepared)) (batch-step! cwd opts prepared))
+        ps (mapv #(cond (not= :prepared (:state %)) %
+                        (and batch (not (:ok? batch))) (batch-failed! cwd opts batch %)
+                        :else (finish-branch! cwd opts merge? batch %))
+                 ps)
         ps (if merge? (mapv #(if (= :ready (:state %)) (land-branch! cwd opts batch %) %) ps) ps)
         result (report opts merge? batch ps)
         ;; Only plain EDN, vectors for seqs, keeps the error's data, and so its :kind, in the journal.
@@ -1100,7 +1217,7 @@
       ;; A returned value would complete the run, and cj resume does not run a completed run
       ;; again. Failing it keeps the failed steps to run again, and :cj/result says what was done.
       (and (pos? failures) (runs/context))
-      (throw (ex-info (str failures (if (= 1 failures) " branch" " branches") " failed; commit the fix in its"
-                           " worktree, then cj resume " (runs/id))
+      (throw (ex-info (str failures (if (= 1 failures) " branch" " branches") " failed; see each one's :error,"
+                           " then cj resume " (runs/id) " runs the failed steps again")
                       {:kind :branches-failed :cj/result (plain result)}))
       :else result)))

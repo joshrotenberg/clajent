@@ -211,7 +211,7 @@
                                                             "headRefOid" (or @head-oid (clojure.string/trim (g "rev-parse" "HEAD")))))
                                 clajent.gh/run (fn [args _] (swap! seen conj [:gh args]) {:out @diff-out})
                                 clajent.core/run! (fn [request & [execution-options]]
-                                                    (swap! seen conj [:request (select-keys request [:provider :output-schema :prompt :provider-options])])
+                                                    (swap! seen conj [:request (select-keys request [:provider :output-schema :prompt :provider-options :session])])
                                                     (spit (str repo "/fixture.json") (json/write-str @fixture))
                                                     (real request (assoc execution-options :binary binary)))]
                     (in-dir repo #(main (merge {:pr 42 :review review :findings "high,medium" :provider :codex :no-gate true} opts)))))]
@@ -397,7 +397,24 @@
                 (is (= (get-in saved-review [:review "findings" 0]) (get-in result [:addressed 0 :finding])))
                 (is (some #(str/includes? % "partial, unchecked edits") (:warnings result)))
                 (is (not-any? #(str/includes? % ":unclear") (:warnings result)))
-                (is (= #{"a.txt"} (set (map :path (:diff-stat result)))) "the partial edit is left in place")))))))))
+                (is (= #{"a.txt"} (set (map :path (:diff-stat result)))) "the partial edit is left in place")))))
+        (testing "an interrupted result as :resume continues its session on the edits it left"
+          (g "checkout" "--" "a.txt")
+          (reset! fixture {"mode" "usage-limit" "resets_at" 1793304000 "write_file" "a.txt"})
+          (let [interrupted (run {:provider :claude})
+                request-of #(some (fn [[k v]] (when (= :request k) v)) @seen)]
+            (is (= :interrupted (:status interrupted)))
+            (is (= :claude (get-in interrupted [:session :provider])))
+            (is (= :dirty-worktree (:kind (error-data #(run {:provider :claude})))) "without :resume the edits are refused")
+            (is (= :invalid-input (:kind (error-data #(run {:provider :claude :resume (assoc interrupted :pr 43)})))))
+            (reset! seen [])
+            (reset! fixture {"data" {"summary" "Finished." "addressed" [{"finding" 1 "status" "fixed" "note" "Done."}]}})
+            (let [result (run {:provider :claude :resume interrupted})]
+              (is (= :completed (:status result)))
+              (is (= (:session interrupted) (:session (request-of))))
+              (is (= @(ns-resolve 'clajent.durable 'resume-note) (:prompt (request-of))))
+              (is (= [[1 :fixed] [3 :unclear] [4 :unclear]] (mapv (juxt :number :status) (:addressed result))))
+              (is (= #{"a.txt"} (set (map :path (:diff-stat result)))) "the earlier turn's edit is in the diff"))))))))
 
 (deftest address-review-waits-only-for-a-freshly-confirmed-push
   (load-file (str (skills/source-root) "/recipes/address-review.clj"))

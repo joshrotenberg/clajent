@@ -61,7 +61,10 @@
   request's head is its branch on the remote, reported (:lag @state) reads
   late after each push. pr merge moves the remote's main to the head, which
   must include main, unless (:queue? @state), when it leaves the pull request
-  open as a merge queue does. Each argv is kept under (:calls @state)."
+  open as a merge queue does. pr checks reports the buckets of the first
+  of (:ci @state), a vector of bucket vectors, one per read with the last
+  repeated (default no checks). pr ready --undo makes a draft. Each argv is
+  kept under (:calls @state)."
   [remote state events]
   (let [flag (fn [args f] (second (drop-while #(not= f %) args)))
         reported (fn [n]
@@ -101,7 +104,10 @@
                                                "body" (:body p)
                                                "isDraft" (:draft? p))]))))
           ["pr" "edit"] (do (swap! state assoc-in [:prs n :body] (flag args "--body")) done)
-          ["pr" "ready"] (do (swap! state assoc-in [:prs n :draft?] false) done)
+          ["pr" "ready"] (do (swap! state assoc-in [:prs n :draft?] (boolean (some #{"--undo"} args))) done)
+          ["pr" "checks"] (let [[now & more] (or (seq (:ci @state)) [[]])]
+                            (when more (swap! state assoc :ci (vec more)))
+                            (out (vec (for [b now] {"name" (str b "-check") "state" (str/upper-case b) "bucket" b}))))
           ["pr" "merge"] (let [sha (flag args "--match-head-commit")]
                            (when-not (= sha (remote-head remote (get-in @state [:prs n :branch])))
                              (throw (ex-info "The head moved" {:kind :command-failed})))
@@ -135,6 +141,14 @@
      :addressed [{:number 1 :finding (first (get-in packet [:review "findings"])) :status :fixed :note "Fixed it."}]
      :summary "Fixed." :cost-usd 0.2M}))
 
+(defn- declining
+  "An address turn that declines its finding with a reason."
+  [packet _]
+  {:status :completed :findings {:selected 1 :total 1 :severities ["high" "medium"]}
+   :addressed [{:number 1 :finding (first (get-in packet [:review "findings"])) :status :declined
+                :note "Renaming it would break the public API."}]
+   :summary "Declined." :cost-usd 0.2M})
+
 (defn- with-ship
   "Call f in repo with gh, the check, the review and address turns and the
   head wait's sleep replaced by doubles that log to events."
@@ -158,6 +172,18 @@
                                              ((or address (fixing repo state)) packet args))
                    (var-of 'sleep!) (fn [_] (swap! events conj :sleep))}
     #(in-dir repo f)))
+
+(defn- durable-run
+  "A function that runs, or resumes, ship with args in the durable run id
+  under dir, inside with-ship's doubles."
+  [{:keys [dir] :as env} state events doubles id args]
+  (let [options {:name "ship" :id id :root (str dir "/runs-root")}]
+    #(with-ship env state events doubles
+       (fn []
+         (durable/run! options
+                       (fn [ctx]
+                         (with-bindings {#'runs/*context* ctx #'clajent.cli.runs/*id* id}
+                           ((v '-main) (merge defaults args)))))))))
 
 (defn- subjects [dir rev]
   (vec (remove str/blank? (str/split-lines (git/git dir "log" "--format=%s" rev)))))
@@ -240,7 +266,13 @@
         (is (= [:decision-open] (kinds (assoc ok :decision nil))))
         (is (= [:decision-open] (kinds (assoc ok :decision "hold"))))
         (is (= [:merge-conflict :behind-main]
-               (kinds (assoc ok :problem :merge-conflict :paths ["a"] :includes-main? false))))))
+               (kinds (assoc ok :problem :merge-conflict :paths ["a"] :includes-main? false))))
+        (testing "GitHub's checks: passing or none pass, failing, pending or unnamed ones block"
+          (is (= [] (kinds (assoc ok :ci {:state :pass}))))
+          (is (= [] (kinds (assoc ok :ci {:state :none}))) "a repository without hosted checks")
+          (is (= [{:kind :ci-failing :counts {:fail 1}}] (merge-blockers (assoc ok :ci {:state :fail :counts {:fail 1}}))))
+          (is (= [:ci-pending] (kinds (assoc ok :ci {:state :pending}))))
+          (is (= [:ci-unknown] (kinds (assoc ok :ci {:state :unknown})))))))
     (testing "outside a durable run a choice has no answer and no gate"
       (is (= {:decision nil} ((v 'decide!) {:pr {:number 12} :decisions [{:kind :turn-choice}]})))
       (is (= {:decision "merge"} ((v 'decide!) {:pr {:number 12} :decisions []}))))))
@@ -378,12 +410,12 @@
                   [:check "issue-7-fix-7"]
                   :pr-view-headRefOid :sleep :pr-view-headRefOid :sleep :pr-view-headRefOid
                   :pr-view-body+isDraft :pr-edit :pr-ready
-                  :pr-view-state+headRefOid :pr-view-state+headRefOid :pr-merge :pr-view-state]
+                  :pr-view-state+headRefOid :pr-view-state+headRefOid :pr-checks :pr-merge :pr-view-state]
                  @events)))
         (testing "--repo goes into each gh argv, and gh/run gets execution options only"
           (is (every? (fn [args] (= ["--repo" "o/r"] (take 2 (drop-while #(not= "--repo" %) args))))
                       (:calls @state)))
-          (is (= #{"list" "create" "view" "edit" "ready" "merge"} (set (map second (:calls @state))))))
+          (is (= #{"list" "create" "view" "edit" "ready" "checks" "merge"} (set (map second (:calls @state))))))
         (testing "the commits, the draft with the work result as its body, and the Result section"
           (is (= ["fix: address review findings on #12" "feat: Fix 7" "chore: add a check" "init"]
                  (subjects remote "refs/heads/main")))
@@ -706,11 +738,6 @@
       (let [{:keys [worktrees] :as env} (setup! dir {7 "seven.txt"})
             state (atom {})
             events (atom [])
-            declining (fn [packet _]
-                        {:status :completed :findings {:selected 1 :total 1 :severities ["high" "medium"]}
-                         :addressed [{:number 1 :finding (first (get-in packet [:review "findings"])) :status :declined
-                                      :note "Renaming it would break the public API."}]
-                         :summary "Declined." :cost-usd 0.2M})
             result (with-ship env state events {:address declining}
                      #((v '-main) (assoc defaults :worktree [(worktrees 7)])))
             p (first (:prs result))]
@@ -720,6 +747,152 @@
         (is (not-any? #{:pr-ready} @events))
         (is (str/includes? (get-in @state [:prs 12 :body]) "- Waiting on a person:"))
         (is (= [{:pr 12 :choices 1}] (:waiting result)))))))
+
+(deftest a-held-pull-request-that-is-ready-is-made-a-draft-again
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [worktrees] :as env} (setup! dir {7 "seven.txt"})
+            ;; An earlier run marked it ready; this run's address turn declines its finding.
+            state (atom {:prs {12 {:branch "issue-7-fix-7" :state "OPEN" :draft? false :body "Plan."}}})
+            events (atom [])
+            result (with-ship env state events {:address declining}
+                     #((v '-main) (assoc defaults :worktree [(worktrees 7)])))
+            p (first (:prs result))]
+        (is (= {:state :held :pr 12 :opened? false} (select-keys p [:state :pr :opened?])))
+        (is (not-any? #{:pr-create} @events))
+        (is (= [["pr" "ready" "12" "--undo"]] (filterv #(= ["pr" "ready"] (take 2 %)) (:calls @state))))
+        (is (true? (get-in @state [:prs 12 :draft?])))
+        (is (str/starts-with? (get-in @state [:prs 12 :body]) "Plan.\n\n<!-- cj ship: result -->\n## Result\n"))))))
+
+(deftest github-checks-that-fail-or-stay-pending-block-the-merge
+  (load!)
+  (doseq [[label ci kind reads] [["a failing check" [["pass" "fail"]] :ci-failing 1]
+                                 ["a check still pending after the last read" [["pending"]] :ci-pending 3]]]
+    (testing label
+      (with-directory
+        (fn [dir]
+          (let [{:keys [remote worktrees] :as env} (setup! dir {7 "seven.txt"})
+                state (atom {:ci ci})
+                events (atom [])
+                main (git/resolve-commit remote "refs/heads/main")
+                result (with-redefs-fn {(var-of 'ci-polls) 3}
+                         #(with-ship env state events {}
+                            (fn [] ((v '-main) (assoc defaults :worktree [(worktrees 7)] :merge true)))))
+                p (first (:prs result))]
+            (is (= :blocked (:state p)))
+            (is (= [kind] (mapv :kind (:blockers p))))
+            (is (= reads (count (filter #{:pr-checks} @events))))
+            (is (= (dec reads) (count (filter #{:sleep} (drop-while #(not= :pr-checks %) @events)))))
+            (is (not-any? #{:pr-merge} @events))
+            (is (nil? (:merged @state)))
+            (is (= main (git/resolve-commit remote "refs/heads/main")))
+            (is (.exists (io/file (worktrees 7))))
+            (when (= :ci-failing kind)
+              (is (= {:pass 1 :fail 1 :pending 0 :skipping 0 :cancel 0} (get-in p [:blockers 0 :counts])))))))))
+  (testing "checks that pass while ship waits on them let it merge"
+    (with-directory
+      (fn [dir]
+        (let [{:keys [worktrees] :as env} (setup! dir {7 "seven.txt"})
+              state (atom {:ci [["pending"] ["pass" "pending"] ["pass" "pass"]]})
+              events (atom [])
+              result (with-ship env state events {}
+                       #((v '-main) (assoc defaults :worktree [(worktrees 7)] :merge true)))]
+          (is (= :merged (get-in result [:prs 0 :state])))
+          (is (= [:pr-checks :sleep :pr-checks :sleep :pr-checks :pr-merge]
+                 (filterv #{:pr-checks :sleep :pr-merge} (drop-while #(not= :pr-checks %) @events))))
+          (is (= [[12 "--squash"]] (:merged @state))))))))
+
+(deftest a-failed-batch-fails-the-durable-run-and-cj-resume-runs-it-again
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [env (setup! dir {7 "seven.txt" 8 "eight.txt"})
+            state (atom {})
+            events (atom [])
+            failed-once (atom false)
+            ;; The batch's check fails once, as a flaky one does.
+            check (fn [checkout]
+                    (if (and (str/starts-with? (branch-of checkout) "ship-batch-")
+                             (compare-and-set! failed-once false true))
+                      {:ok? false :failed [:bb-test] :skipped [] :steps {:bb-test {:ok? false}}}
+                      passing))
+            run (durable-run env state events {:check check} "ship-batch" {:issues ["7,8"] :merge true})
+            first-run (run)
+            batch? #(str/starts-with? (str %) "ship-batch-")]
+        (testing "the run fails, each branch stops at the batch, and its pull request stays a draft"
+          (is (= :failed (:status first-run)))
+          (is (= [[:failed :batch :batch-failed] [:failed :batch :batch-failed]]
+                 (mapv (juxt :state :step (comp :kind :error)) (get-in first-run [:error :data :cj/result :prs]))))
+          (is (= :failed (get-in first-run [:error :data :cj/result :status])))
+          (is (nil? (:merged @state)))
+          (is (not-any? #{:pr-ready} @events))
+          (doseq [n [12 13]]
+            (is (true? (get-in @state [:prs n :draft?])))
+            (is (str/includes? (get-in @state [:prs n :body]) "but the check failed there: Check failed on"))))
+        (testing "cj resume runs the batch again, and nothing before it, then marks both ready and merges them"
+          (reset! events [])
+          (let [second-run (run)]
+            (is (= :completed (:status second-run)))
+            (is (true? (get-in second-run [:value :batch :ok?])))
+            (is (= [:batch "issue-8-fix-8"] (mapv #(if (batch? (second %)) :batch (second %)) (filterv vector? @events)))
+                "the batch's check, then the second branch's after it takes in the first")
+            (is (= [[12 "--squash"] [13 "--squash"]] (:merged @state)))
+            (doseq [n [12 13]]
+              (is (str/includes? (get-in @state [:prs n :body]) "in any order; the check passed on all of them")))))))))
+
+(deftest an-interrupted-address-turn-continues-on-resume
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [remote worktrees] :as env} (setup! dir {7 "seven.txt"})
+            wt (worktrees 7)
+            state (atom {})
+            events (atom [])
+            resumed (atom [])
+            ;; The first turn edits a file and stops at a usage limit; the second continues its session.
+            address (fn [packet {:keys [pr resume]}]
+                      (let [f (io/file wt "fix-12.txt")
+                            found (first (get-in packet [:review "findings"]))
+                            selection {:selected 1 :total 1 :severities ["high" "medium"]}]
+                        (if-not resume
+                          (do (spit f "partial\n")
+                              {:pr pr :status :interrupted :provider :claude :tier :default
+                               :session {:provider :claude :id "s-1"}
+                               :error {:kind :usage-limit :resets-at "2026-10-31T20:00:00Z"}
+                               :findings selection
+                               :addressed [{:number 1 :finding found :status :not-attempted :note ""}]
+                               :warnings ["The turn left partial, unchecked edits."] :cost-usd 0.1M})
+                          (do (swap! resumed conj [(:session resume) (slurp f)])
+                              (spit f "rest\n" :append true)
+                              {:pr pr :status :completed :provider :claude :tier :default :findings selection
+                               :addressed [{:number 1 :finding found :status :fixed :note "Fixed it."}]
+                               :summary "Fixed." :cost-usd 0.2M}))))
+            run (durable-run env state events {:address address} "ship-limit" {:worktree [wt] :merge true})
+            first-run (run)
+            pushed (remote-head remote "issue-7-fix-7")]
+        (testing "the run fails at the address step and keeps the turn's edits, uncommitted"
+          (is (= :failed (:status first-run)))
+          (let [p (first (get-in first-run [:error :data :cj/result :prs]))]
+            (is (= {:state :failed :step :address} (select-keys p [:state :step])))
+            (is (= {:kind :address-interrupted :error {:kind :usage-limit :resets-at "2026-10-31T20:00:00Z"}}
+                   (select-keys (:error p) [:kind :error])))
+            (is (str/includes? (get-in p [:error :hint]) "cj resume ship-limit continues the turn"))
+            (is (= [:not-attempted] (mapv :status (get-in p [:findings :addressed])))))
+          (is (= "?? fix-12.txt" (str/trim (git/git wt "status" "--porcelain"))))
+          (is (= (git/resolve-commit wt "HEAD") pushed))
+          (is (nil? (:merged @state))))
+        (testing "cj resume continues the turn's session on its edits, then commits, checks and merges"
+          (reset! events [])
+          (let [second-run (run)
+                p (first (get-in second-run [:value :prs]))]
+            (is (= :completed (:status second-run)))
+            (is (= [[{:provider :claude :id "s-1"} "partial\n"]] @resumed))
+            (is (= [[:address 12] [:check "issue-7-fix-7"]] (filterv vector? @events)) "no second review")
+            (is (= :merged (:state p)))
+            (is (= [:fixed] (mapv :status (get-in p [:findings :addressed]))))
+            (is (= 0.3M (get-in p [:costs :address])) "both turns' cost")
+            (is (= "partial\nrest\n" (git/git remote "show" "refs/heads/main:fix-12.txt")))))))))
 
 (deftest the-pull-request-is-the-remote-repositorys-into-the-base
   (load!)
