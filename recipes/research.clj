@@ -93,6 +93,10 @@
   no tools at all; Codex gets the same options with web search disabled as
   well, so it keeps its other built-in tools under the read-only sandbox,
   and those can read the user's files outside the temporary directory.
+  When the tier's :engine is :api in the user's ~/.config/cj/cj.edn, the
+  planning and synthesis turns are instead direct API calls with no tools
+  at all (see cj doc clajent.cli.turn/run-capable!), with :hooks :off and
+  their own :context {:mode :api}.
   Turns are hermetic unless --ambient (see cj doc work-issue). The directory
   is deleted after the run; when something was written to it, it is left
   and a warning names it.
@@ -101,7 +105,8 @@
   the user's ~/.config/cj/cj.edn, limits what the turns spend together: a
   turn that would start after it is spent fails with :error {:kind :budget},
   and the planning and synthesis turns, which run alone, get
-  --max-budget-usd with what is left when they start. With N branches, two
+  --max-budget-usd with what is left when they start, or as API turns the
+  max_tokens it can pay for. With N branches, two
   or more, an equal share of what is left when they start, 1/(N+1), is set
   aside for the synthesis turn, and the branch turns see only the rest,
   while the synthesis turn can still run: a branch turn sees all that is
@@ -234,7 +239,6 @@
                  "cj run research current Codex CLI web search options --provider codex"
                  "cj run research which JSON Schema keywords does strict mode reject --budget-usd 0.5 --durable"]}
   (:require [clajent.cli.config :as config]
-            [clajent.cli.hooks :as hooks]
             [clajent.cli.runs :as runs]
             [clajent.cli.turn :as turn]
             [clajent.http :as http]
@@ -747,7 +751,7 @@
   report, :usage, :cost-usd, :context with the :capabilities too, and :data,
   or :text without it, and :error. A turn that stops at a usage limit stops
   the run (opts :limit)."
-  [cwd prepare tools timeout-ms {:keys [fragment ambient budget limit max-turns]}]
+  [cwd prepare tools timeout-ms {:keys [fragment tier ambient budget limit max-turns]}]
   (let [provider (:provider fragment)
         context (dissoc (config/turn-context cwd {:ambient ambient}) :instructions)
         caps (if (= :web tools) capabilities no-tool-capabilities)
@@ -757,10 +761,11 @@
                                     (:provider-options (config/isolation provider cwd context false))
                                     (turn/budget-options provider budget))
         uses (atom [])
-        [result turn-hooks] (hooks/run! (prepare (merge fragment {:cwd cwd :timeout-ms timeout-ms :context context
-                                                                  :provider-options options}))
-                                        (turn/capability-handlers caps)
-                                        {:on-event #(swap! uses into (tool-uses (:native %)))})]
+        [result turn-hooks] (turn/run-capable! (prepare (merge fragment {:cwd cwd :timeout-ms timeout-ms :context context
+                                                                         :provider-options options}))
+                                               caps
+                                               {:tier tier :budget budget}
+                                               {:on-event #(swap! uses into (tool-uses (:native %)))})]
     (turn/spend! budget result)
     ;; The recipe does not wait for a reset, so at a usage limit run-again?
     ;; marks the run stopped and stop-error keeps later turns from starting.
@@ -1071,6 +1076,12 @@
    (when synthesis
      (no-tool-warnings "The synthesis turn" (:tool-calls synthesis)))))
 
+(defn- api-context
+  "report without its :context, unless the turn ran as a direct API call,
+  whose :context {:mode :api} differs from the web turns'."
+  [report]
+  (cond-> report (not= :api (get-in report [:context :mode])) (dissoc :context)))
+
 (defn research!
   "Research question in cwd and return the result map. cwd should be an empty
   directory, as -main gives: a hermetic turn is given no project
@@ -1157,8 +1168,8 @@
                :provider provider :tier tier
                :branches (mapv #(dissoc % :context :turn-status) branches)
                :cost-usd (reduce + 0 (keep :cost-usd reports))}
-        plan (assoc :plan (dissoc plan :context))
-        synthesis (assoc :synthesis (dissoc synthesis :context :data))
+        plan (assoc :plan (api-context plan))
+        synthesis (assoc :synthesis (dissoc (api-context synthesis) :data))
         answer (assoc :answer answer)
         quotes (assoc :quotes quotes)
         context (assoc :context context)

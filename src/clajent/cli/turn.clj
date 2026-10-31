@@ -55,7 +55,9 @@
   and turn hooks; capability-options and capability-handlers give them to a
   turn, within what the running recipe's :cj/capabilities grant (see
   clajent.cli.recipes/check-granted!), and merge-options assembles a turn's
-  options so that Codex features the fragment disables stay disabled."
+  options so that Codex features the fragment disables stay disabled.
+  run-capable! runs a turn with its capabilities, and a turn with none as a
+  direct API call (clajent.rest) when its tier's :engine is :api."
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.receipts :as receipts]
@@ -64,6 +66,7 @@
             [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
             [clajent.git :as git]
+            [clajent.rest :as rest]
             [clajent.task :as task]
             [clojure.string :as str]))
 
@@ -381,16 +384,32 @@
            "N from " least " to " most "."))))
 
 (defn budget-warnings
-  "A warning when a run with a budget used Codex, which the budget cannot limit."
+  "Warnings for what a run with a budget could not limit: Codex turns among
+  providers, unless every Codex turn spend! saw on budget was a direct API
+  call (see run-capable!), and API turns on a model with no known price."
   [budget providers]
-  (if (and budget (some #{:codex} providers))
-    ["Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turns"]
-    []))
+  (let [{:keys [codex unpriced]} (some-> budget :ledger deref)]
+    (cond-> []
+      (and budget (some #{:codex} providers) (or (contains? codex :cli) (not (contains? codex :api))))
+      (conj "Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turns")
+      (seq unpriced)
+      (conj (str "No price is known for " (str/join ", " (sort unpriced))
+                 ", so :budget-usd did not limit its API turns; give one under :api :prices in ~/.config/cj/cj.edn")))))
+
+(defn- api-result? [result] (= :api (get-in result [:context :mode])))
 
 (defn spend!
   "Add a turn result's :cost-usd to budget's spent; for a hold (see
-  reserve!), what it holds pays for it first. Returns result."
+  reserve!), what it holds pays for it first. Returns result. The ledger
+  also notes whether a Codex result ran through the CLI or the API, and the
+  model of an API result that used tokens but has no cost, since its model
+  has no price, for budget-warnings."
   [budget result]
+  (when budget
+    (when (= :codex (:provider result))
+      (swap! (:ledger budget) update :codex (fnil conj #{}) (if (api-result? result) :api :cli)))
+    (when (and (api-result? result) (:usage result) (nil? (:cost-usd result)) (:model result))
+      (swap! (:ledger budget) update :unpriced (fnil conj #{}) (:model result))))
   (when-let [cost (some-> (and budget (:cost-usd result)) bigdec)]
     (let [covered (if-let [hold (:hold budget)]
                     (let [[h] (swap-vals! hold #(when % (max 0M (- % cost))))]
@@ -408,6 +427,86 @@
       (cond-> (assoc result :budget (budget-report budget))
         (seq warnings) (update :warnings (fnil into []) warnings)))
     result))
+
+;; API engine
+
+(defn api-endpoint
+  "Where provider's API turns go: {:url} with clajent.rest's endpoint, and
+  :http, more clajent.http/request options, when there are any."
+  [provider]
+  {:url (rest/urls provider)})
+
+(defn api-turn
+  "What request, a turn with caps on the tier named tier, needs to run as a
+  direct API call, or nil when it runs through the provider's CLI. It is a
+  call when caps is #{}, the tier's engine is :api (see
+  clajent.cli.config/engine), request names a :provider with an API and a
+  :model, and an API key is found for it (clajent.cli.config/api-key):
+  then {:api-key :prices :url :http}, :prices being clajent.rest/prices
+  with the user's :api :prices over them. Holds the key: keep it out of
+  results."
+  [request caps tier]
+  (let [{:keys [provider model]} request]
+    (when (and (= #{} caps) (contains? rest/urls provider) (string? model) (not (str/blank? model))
+               (= :api (config/engine tier)))
+      (let [settings (config/api-settings)]
+        (when-let [key (config/api-key provider settings)]
+          (merge (api-endpoint provider)
+                 {:api-key key :prices (merge rest/prices (:prices settings))}))))))
+
+(defn- api-run!
+  "request as one direct API call with api (see api-turn), capped at what
+  budget leaves (see run-capable!), with receipts when they are on."
+  [request {:keys [api-key prices url http]} budget tier]
+  (let [{:keys [provider model prompt output-schema]} request
+        price (rest/price model prices)
+        left (when budget (remaining budget))
+        cap (if (and left price)
+              (rest/budget-max-tokens request price left rest/default-max-tokens)
+              rest/default-max-tokens)]
+    (if-not cap
+      {:status :failed :provider provider :model model :text "" :session nil :context {:mode :api}
+       :error (assoc (budget-error budget)
+                     :remaining left
+                     :message (str "The " left " USD left of the budget cannot pay for the turn's input and "
+                                   rest/min-output-tokens " output tokens at " model "'s price; no turn was started"))}
+      (let [result (receipts/record!
+                    (receipts/context) {:run (runs/id) :tier tier} request
+                    #(rest/run! (cond-> {:provider provider :model model :prompt prompt :api-key api-key
+                                         :max-tokens cap :timeout-ms (or (:timeout-ms request) rest/default-timeout-ms)
+                                         :url url}
+                                  output-schema (assoc :output-schema output-schema)
+                                  price (assoc :price price)
+                                  http (assoc :http http))))]
+        ;; The budget set the cap, so the turn stopped at the budget.
+        (cond-> result
+          (and (< cap rest/default-max-tokens) (= :max-tokens (get-in result [:error :kind])))
+          (assoc-in [:error :kind] :max-budget))))))
+
+(defn run-capable!
+  "Run request, a turn with caps, and return [result report] as
+  clajent.cli.hooks/run! does with (capability-handlers caps) and
+  execution-options. A turn with no capabilities (#{}) runs instead as one
+  direct API call through clajent.rest/run! when api-turn finds what it
+  needs, on the tier named tier: the request's :prompt, :output-schema,
+  :model and :timeout-ms are sent, and its provider options and :context
+  are not, since there are no tools and no local context to seal. The
+  result is clajent.rest/run!'s, with :context {:mode :api}, and report is
+  {:hooks :off}: there is no tool to guard. Its max_tokens is
+  clajent.rest/default-max-tokens, or, with budget (nil, a budget or a hold
+  of one, see reserve!) and a price for the model, what budget's remaining
+  can pay for (clajent.rest/budget-max-tokens), so the turn cannot spend
+  more; when that is too little the turn does not start and fails with
+  :error {:kind :budget}, and a turn that uses all of a cap the budget set
+  fails with :max-budget. Otherwise, and when no API key is found, the turn
+  runs through the CLI as before. Throws :capability-denied when the
+  running recipe does not grant caps."
+  ([request caps opts] (run-capable! request caps opts {}))
+  ([request caps {:keys [tier budget]} execution-options]
+   (let [handlers (capability-handlers caps)]
+     (if-let [api (api-turn request caps tier)]
+       [(api-run! request api budget tier) {:hooks :off}]
+       (hooks/run! request handlers execution-options)))))
 
 (defn usage-limited?
   "Whether a provider result stopped at a provider usage limit."

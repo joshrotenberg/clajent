@@ -446,6 +446,38 @@ A turn's `:context` in the result has its `:capabilities`, `cj doc NAME`
 shows the declaration, and `cj doctor` lists each recipe's under
 `:capabilities`, with an `:invalid-capabilities` warning for one `cj run`
 would refuse.
+
+A `#{}` turn can run as one direct API call instead of through a CLI: the
+Anthropic Messages API for Claude, the OpenAI Responses API for Codex
+(`clajent.rest`). Set `:engine :api` on the tier in your user `cj.edn`
+(a project's cannot set it, since API calls are billed per token and a
+plan covers CLI turns):
+
+```clojure
+{:tiers {:default {:provider :claude :model "MODEL" :engine :api}}
+ :api {:claude {:key-command ["security" "find-generic-password" "-s" "anthropic-api-key" "-w"]}
+       :prices {"MODEL" {:input 3 :output 15}}}}
+```
+
+The turn sends the recipe's prompt, its output schema (a single forced tool
+call for Claude, a strict JSON schema format for Codex), the tier's model and
+`max_tokens`, with no tools, no system prompt and nothing stored, through
+`clajent.http` with no redirects. The key comes from `ANTHROPIC_API_KEY` or
+`OPENAI_API_KEY`, else the output of `:api PROVIDER :key-command`, and never
+appears in results, receipts or journals. Without a key, or when the tier
+names no `:model` (as after `--provider` picks another provider), the turn
+runs through the CLI as before. The result has `:context {:mode :api}`,
+`:hooks :off`, `:usage` and `:cost-usd` from the reply's token counts at the
+model's price (`clajent.rest/prices`, with `:api :prices` over it, US dollars
+per million tokens). With a budget, `max_tokens` is what the turn's share can
+pay for after its input, counted at most at one token per byte, so the turn
+cannot spend more; a share too small for that fails with `:budget`, and a
+model with no price is not limited and the result warns. Errors keep their
+kinds: `:capacity` for 429, 503 and 529, `:usage-limit` for a billing or
+quota error, `:invalid-schema`, `:max-tokens` (or `:max-budget` when the
+budget set the cap), and `:provider`. `cj doctor` lists a bad `:api` or
+`:engine` under `:problems`.
+
 `work-issue` and `work-issues` attach the project's `:stop` gate (`--no-gate` turns it off) and
 report `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that
@@ -668,6 +700,27 @@ byte cap and a redirect limit, and by default reaches only `https` URLs whose
 hosts resolve to public addresses, checking each redirect target again.
 `serve!` binds to 127.0.0.1 by default, bounds request bodies, and streams
 server-sent events. See [HTTP.md](docs/HTTP.md).
+
+### Direct API turns
+
+`clajent.rest/run!` runs one turn as a request to the Anthropic Messages API
+(`:claude`) or the OpenAI Responses API (`:codex`), with no tools, no system
+prompt and no session, and returns a result shaped like `clajent.core/run!`'s.
+
+```clojure
+(require '[clajent.rest :as rest])
+(rest/run! {:provider :claude :model "MODEL" :api-key (System/getenv "ANTHROPIC_API_KEY")
+            :prompt "Name the capital of France."
+            :output-schema {"type" "object" "additionalProperties" false
+                            "required" ["city"] "properties" {"city" {"type" "string"}}}
+            :price {:input 3 :output 15}})
+;; => {:status :completed :data {"city" "Paris"} :usage {:input-tokens 410 :output-tokens 20}
+;;     :cost-usd 0.00153 :context {:mode :api} ...}
+```
+
+`price`, `cost` and `budget-max-tokens` price a turn and cap its output at
+what a budget can pay for. The `run!` docstring lists the options and error
+kinds.
 
 ### Project checks
 
