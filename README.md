@@ -510,29 +510,46 @@ index; when one exists, it brings it up to date before reading sessions, as
 started in the current project, or in each `--project DIR`, counting a run in
 `REPO.worktrees/NAME` as `REPO`'s, as `cj dash` does, and:
 
-- resumes a run whose owner process is gone (by pid and start time, as
+- resumes a run whose owner process died without recording a stop (a crash,
+  `kill -9`, power loss; the owner is gone by pid and start time, as
   `clajent.durable` checks) with `cj resume ID` in the directory it started
   in, as a child process with stdin closed and its output appended to
   `resume.log` in the run's directory. The run's restart limit and its
   `:on-interrupt` and `:on-failure` policies apply, so a run that keeps dying
-  stops with `:durable-restart-limit`, which the watch reports; it resumes
-  only interrupted runs. A watch starts one resume of a run at a time, and
-  the run's owner lock refuses any other while one owns it. A resume that
-  leaves the run where it was (its recipe or directory is gone) is reported
-  and not tried again until the run's attempts change. A run stopped with
-  Ctrl-C reads as interrupted too, so a watch resumes it.
-- reports a running run whose journal has not grown for `--stall` (default 20
-  minutes), with the steps it is in. It stops nothing unless
-  `--restart-stalled` is given; then it stops the run's owner process and that
-  process's descendants (SIGTERM, then SIGKILL after 10 seconds) and resumes
-  the run, which counts against the restart limit of the step it was in.
+  in a step stops with `:durable-restart-limit`, which the watch reports; it
+  resumes only interrupted runs. A watch runs one pass at a time and starts
+  one resume of a run at a time, and the run's owner lock refuses any other
+  while one owns it. A resume that leaves the run where it was (its recipe or
+  directory is gone) is reported and not tried again until the run's
+  attempts change. So is a run after three resumes in a row that each died
+  before starting a step, which the restart limit does not count.
+- reports a run that was stopped on purpose once, as `:stopped` with its
+  `cj resume ID` command, and does not resume it. A durable run's owner
+  records the stop in its journal when it receives SIGINT, SIGTERM or SIGHUP:
+  Ctrl-C, `kill`, a closed terminal, and also a logout or a clean shutdown,
+  which send SIGTERM. `cj runs` shows the time as `:stopped-at`. Ctrl-C on a
+  foreground `cj watch` reaches the resumes it started too, so they read as
+  stopped.
+- reports a running run whose journal, and its receipt file when it has one,
+  have not grown for `--stall` (default 20 minutes), with the steps it is in.
+  A turn with receipts on writes to the receipt file every minute, so turn
+  receipts on (`:receipts {:file true}` in `cj.edn`) for a long turn not to
+  read as stalled. The watch stops nothing unless `--restart-stalled` is
+  given. Then it stops the run's owner when that is a cj process (its
+  arguments include `-m clajent.cli`) or a resume the watch started, never a
+  REPL or another host: SIGTERM, so cj stops its provider turns, then SIGKILL
+  for it and its descendants after 10 seconds. It resumes the run even when
+  the stop left it failed or cancelled, unless it failed with
+  `:durable-restart-limit` or `:durable-interrupted`; the stop counts against
+  the restart limit of the step it was in.
 - reports each gate waiting for an answer with its message, choices and the
   `cj respond ID 'GATE' CHOICE` command.
 
 Each event is one EDN line on stdout: `{:event :resumed ...}`, `:completed`
 and `:failed` (with `:kind`, such as `:durable-restart-limit`) for a run the
-watch resumed, `:resume-failed`, `:stalled`, `:restarted`, `:restart-failed`
-and `:waiting`, each with `:at`, `:id`, `:recipe` and `:cwd`. A watch reports
+watch resumed, `:resume-failed`, `:stopped`, `:stalled`, `:restarted`,
+`:restart-failed` and `:waiting`, each with `:at`, `:id`, `:recipe` and
+`:cwd`. A watch reports
 each one once; a new watch, and each `--once`, reports what is current again.
 `--notify CMD` runs `sh -c CMD` for each event with the event as EDN on stdin,
 such as `--notify 'cat >> ~/cj-events.edn'` or a script that shows a desktop

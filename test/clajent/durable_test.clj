@@ -380,6 +380,7 @@
               (wait-for #(not (fixture/fixture-alive? crash-cwd)))))
           (let [status (durable/status options)]
             (is (= :interrupted (:status status)))
+            (is (nil? (:stopped-at status)) "SIGKILL runs no shutdown hook, so no stop is recorded")
             (is (= :completed (get-in status [:steps [:plan] :status])))
             (is (= {:path [:implement] :starts 1 :interrupted 1 :status :interrupted
                     :session {:provider :claude :id "synthetic-session"}}
@@ -447,6 +448,43 @@
             (spit release "")
             (.waitFor host)))
         (is (= :completed (:status (durable/run! options (fn [_] :second)))))))))
+
+(deftest a-host-stopped-by-a-signal-records-the-stop
+  (with-directory
+    (fn [root]
+      (let [ready (str (io/file root "ready"))
+            host (.start (doto (ProcessBuilder. ^java.util.List (host-command (holder-code root ready (str (io/file root "never")))))
+                           (.redirectErrorStream true)
+                           (.redirectOutput (io/file root "host.log"))))
+            options {:name "held" :id "job" :root root}]
+        (try
+          (wait-for #(.exists (io/file ready)))
+          (.destroy host)
+          (is (.waitFor host 60 java.util.concurrent.TimeUnit/SECONDS))
+          (finally (.destroyForcibly host)))
+        (let [status (durable/status options)]
+          (is (= :interrupted (:status status)))
+          (is (string? (:stopped-at status)) "SIGTERM runs the shutdown hook, which records the stop")
+          (is (= [:durable/attempt :durable/stopped] (mapv :type (durable/journal options)))))
+        (let [result (durable/run! options (fn [_] :second))]
+          (is (= :completed (:status result)))
+          (is (nil? (:stopped-at result)) "a new attempt is not stopped"))))))
+
+(deftest a-stop-marks-only-the-attempt-that-was-running
+  (with-directory
+    (fn [root]
+      (let [stopped-at #(:stopped-at (durable/status {:root root :id %}))]
+        (write-journal! root "stopped" (conj (dead-attempt 1 [:work]) {:type :durable/stopped :attempt 1}))
+        (is (= "2026-10-29T00:00:00Z" (stopped-at "stopped")))
+        (write-journal! root "earlier" (conj (dead-attempt 1 [:work]) {:type :durable/stopped :attempt 0}))
+        (is (nil? (stopped-at "earlier")))
+        (write-journal! root "finished" (conj (dead-attempt 1 [:work])
+                                              {:type :durable/finished :status :failed :run-id "run-1"}
+                                              {:type :durable/stopped :attempt 1}))
+        (is (= [:failed nil] ((juxt :status :stopped-at) (durable/status {:root root :id "finished"}))))
+        (write-journal! root "again" (concat (dead-attempt 1 [:work]) [{:type :durable/stopped :attempt 1}]
+                                             (dead-attempt 2 [:work])))
+        (is (nil? (stopped-at "again")))))))
 
 ;; Failed agent results
 

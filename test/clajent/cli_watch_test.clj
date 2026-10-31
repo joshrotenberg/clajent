@@ -5,6 +5,7 @@
             [clajent.cli.skills :as skills]
             [clajent.cli.watch :as watch]
             [clajent.durable :as durable]
+            [clajent.internal.liveness :as liveness]
             [clajent.run-test :refer [collect]]
             [clajent.schedule :as schedule]
             [clajent.tools-test-support :refer [with-directory error-data]]
@@ -225,6 +226,21 @@
           (is (= [] (watch/pass! w)) "once for the record it stalls at"))
         (is (= [] (watch/pass! (watch/watcher {:root root :projects [dir] :stall-ms (* 100 365 24 60 60 1000)}))))
         (is (.isAlive parent) "without --restart-stalled nothing is stopped")
+        (testing "a receipt file written within the stall time keeps a long turn from reading as stalled"
+          (let [receipts (str (.getParent (io/file dir)) "/receipts")
+                file (io/file receipts "stuck.edn")
+                w (watch/watcher {:root root :projects [dir] :receipts receipts})]
+            (io/make-parents file)
+            (spit file "{:cj/receipt :status}\n")
+            (is (= [] (watch/pass! w)))
+            (.setLastModified file (- (System/currentTimeMillis) (* 2 watch/default-stall-ms)))
+            (let [[e & more] (watch/pass! w)]
+              (is (nil? more))
+              (is (= [:stalled "2020-01-01T00:00:00Z" (str (java.time.Instant/ofEpochMilli (.lastModified file)))]
+                     ((juxt :event :updated-at :receipt-at) e)))
+              (is (< (* 2 watch/default-stall-ms) (+ (:stalled-ms e) 1000) (* 3 watch/default-stall-ms))
+                  "measured from the receipt, the later of the two"))
+            (is (= [] (watch/pass! w)))))
         (testing "--restart-stalled never stops an ancestor of the watch"
           (is (= [[:stalled nil] [:restart-failed "the run's owner is this process or one of its ancestors"]]
                  (mapv (juxt :event :error) (watch/pass! (watch/watcher {:root root :projects [dir] :restart-stalled? true})))))
@@ -234,12 +250,20 @@
   (with-runs
     (fn [dir root user]
       (let [ready (io/file dir "ready")]
+        ;; On SIGTERM the run journals a failed result, as a turn cancelled by
+        ;; cj's shutdown hook can before its process exits.
         (recipe! (str dir "/.cj") "slow"
                  (str "(ns t.watch-slow \"Hangs in its step until it is restarted.\" {:cj/durable true}\n"
                       "  (:require [clajent.cli.runs :as runs]))\n"
                       "(defn -main [& _]\n"
                       "  (runs/step :work (fn []\n"
                       "                     (when-not (runs/retry?)\n"
+                      "                       (let [journal (java.io.File. " (pr-str root) " (str (runs/id) \"/journal.edn\"))]\n"
+                      "                         (.addShutdownHook (Runtime/getRuntime)\n"
+                      "                           (Thread. #(spit journal (str (pr-str {:type :durable/finished :status :failed :run-id \"shutdown\"\n"
+                      "                                                                 :error {:message \"turn cancelled\" :data {:kind :cancelled}}\n"
+                      "                                                                 :at (str (java.time.Instant/now))}) \"\\n\")\n"
+                      "                                          :append true))))\n"
                       "                       (spit " (pr-str (str ready)) " \"\")\n"
                       "                       (while true (Thread/sleep 50)))\n"
                       "                     :done)))\n"))
@@ -254,15 +278,17 @@
             (let [id (:id (first (durable/runs root)))
                   log (str (io/file root id "resume.log"))
                   w (watch/watcher {:root root :projects [dir] :stall-ms 0 :restart-stalled? true
-                                    :command (resume-command root user)})
+                                    :cj-owner? #(= % (.pid host)) :command (resume-command root user)})
                   [stalled restarted & more] (watch/pass! w)]
-              (testing "the stalled run's owner is stopped and the run resumed"
+              (testing "the stalled run's owner is stopped and the run resumed, though the stop journaled a failure"
                 (is (nil? more))
                 (is (= {:event :stalled :id id :current [[:work]] :pid (.pid host)}
                        (select-keys stalled [:event :id :current :pid])))
                 (is (= {:event :restarted :id id :recipe "slow" :cwd dir :stopped-pid (.pid host) :attempts 1 :log log}
                        (dissoc restarted :at :pid)))
-                (is (not (.isAlive host))))
+                (is (not (.isAlive host)))
+                (is (some #(= [:durable/finished :failed "shutdown"] ((juxt :type :status :run-id) %))
+                          (durable/journal {:root root :id id}))))
               (wait-for #(empty? (watch/resuming w)))
               (testing "and the restart counts as an interrupted start of its step"
                 (is (= [:completed] (mapv :event (watch/pass! w))))
@@ -272,6 +298,39 @@
             (finally
               (.destroyForcibly host)
               (.waitFor host))))))))
+
+(defn- start-sleep! []
+  (.start (ProcessBuilder. ^java.util.List ["sleep" "60"])))
+
+(defn- owned-by!
+  "Write a stalled run id owned by the live process p, started in dir."
+  [root id dir ^Process p]
+  (write-journal! root id [(cond-> {:type :durable/attempt :id id :name id :attempt 1 :run-id "run-1"
+                                    :input {:recipe "stuck" :args [] :cwd dir} :pid (.pid p)}
+                             (liveness/started-at (.toHandle p)) (assoc :pid-started (liveness/started-at (.toHandle p))))
+                           {:type :step/started :path [:work] :attempt 1}]))
+
+(deftest restart-stalled-stops-only-a-cj-owner
+  (with-runs
+    (fn [dir root _]
+      (let [owner (start-sleep!)
+            calls (atom [])
+            command (fn [id] (swap! calls conj id) ["true"])]
+        (try
+          (owned-by! root "stuck" dir owner)
+          (testing "an owner that is not a cj process, such as a REPL, is left running"
+            (let [w (watch/watcher {:root root :projects [dir] :restart-stalled? true :command command})]
+              (is (= [[:stalled nil] [:restart-failed (str "process " (.pid owner) " is not a cj process, so the watch does not stop it")]]
+                     (mapv (juxt :event :error) (watch/pass! w))))
+              (is (.isAlive owner))
+              (is (= [] @calls))))
+          (testing "one that is cj is stopped and the run resumed"
+            (let [w (watch/watcher {:root root :projects [dir] :restart-stalled? true :command command
+                                    :cj-owner? #(= % (.pid owner))})]
+              (is (= [[:stalled "stuck"] [:restarted "stuck"]] (mapv (juxt :event :id) (watch/pass! w))))
+              (is (not (.isAlive owner)))
+              (is (= ["stuck"] @calls))))
+          (finally (.destroyForcibly owner)))))))
 
 (def ^:private gated
   (str "(ns t.watch-gated \"Asks before merging.\" {:cj/durable true}\n"
@@ -381,3 +440,94 @@
           (is (= [:started] (mapv :action (schedule/tick! s))))
           (is (= [[:waiting id]] (mapv (juxt :event :id) (:value (collect (schedule/run-handle s :watch))))))
           (finally (schedule/close! s {:cancel? true})))))))
+
+(deftest concurrent-passes-start-one-resume
+  (with-runs
+    (fn [dir root _]
+      (recipe! (str dir "/.cj") "steps" (steps-recipe (io/file dir "resumed") (io/file dir "release")))
+      (let [id (interrupted-run! dir root "steps")
+            calls (atom 0)
+            w (watch/watcher {:root root :projects [dir] :command (fn [_] (swap! calls inc) ["sleep" "30"])})
+            events (->> (range 8) (mapv (fn [_] (future (watch/pass! w)))) (mapcat deref))]
+        (try
+          (is (= [[:resumed id]] (mapv (juxt :event :id) events)))
+          (is (= 1 @calls))
+          (is (= [id] (keys (watch/resuming w))))
+          (finally
+            (doseq [pid (vals (watch/resuming w))]
+              (some-> (.orElse (java.lang.ProcessHandle/of pid) nil) .destroyForcibly))))))))
+
+(defn- attempt-command
+  "A watch's :command whose resume records the run's next attempt, owned by
+  the shell that writes it, and exits before the run's first step, as a
+  process that dies there leaves the journal."
+  [root]
+  (fn [id]
+    (let [status (durable/status {:root root :id id})
+          n (inc (:attempts status))
+          record (pr-str {:type :durable/attempt :id id :name (:name status) :attempt n :run-id (str "run-" n)
+                          :input (:input status) :at (str (java.time.Instant/now))})]
+      ["sh" "-c" "printf '%s :pid %s}\\n' \"$1\" \"$$\" >> \"$2\"" "sh"
+       (subs record 0 (dec (count record))) (str (io/file root id "journal.edn"))])))
+
+(deftest resumes-that-make-no-progress-stop-after-the-limit
+  (with-runs
+    (fn [dir root _]
+      (recipe! (str dir "/.cj") "steps" (steps-recipe (io/file dir "resumed") (io/file dir "release")))
+      (let [id (interrupted-run! dir root "steps")
+            command (attempt-command root)
+            w (watch/watcher {:root root :projects [dir] :command command})
+            pass! #(let [events (watch/pass! w)] (wait-for (fn [] (empty? (watch/resuming w)))) events)
+            steps #(select-keys (durable/status {:root root :id id}) [:status :attempts :steps])
+            before (steps)]
+        (testing "a resume that records its attempt and dies before its first step is tried again"
+          (is (= [[:resumed 1]] (mapv (juxt :event :attempts) (pass!))))
+          (is (= [[:resumed 2]] (mapv (juxt :event :attempts) (pass!))))
+          (is (= [[:resumed 3]] (mapv (juxt :event :attempts) (pass!)))))
+        (testing (str "until " watch/no-progress-limit " in a row have made no progress, which the restart limit does not count")
+          (is (= [{:event :resume-failed :id id :recipe "steps" :cwd dir :exit 0 :reason :no-progress :resumes 3
+                   :log (str (io/file root id "resume.log"))}]
+                 (facts (pass!))))
+          (is (= (assoc before :attempts 4) (steps)))
+          (is (= [] (pass!))))
+        (testing "a run that has run again since is resumed again"
+          (is (zero? (:exit (apply shell/sh (command id)))))
+          (is (= [[:resumed 5]] (mapv (juxt :event :attempts) (pass!)))))))))
+
+(deftest a-run-stopped-on-purpose-is-reported-not-resumed
+  (with-runs
+    (fn [dir root _]
+      (let [;; This process, with no run active in it, reads as a dead owner.
+            pid (.pid (java.lang.ProcessHandle/current))
+            attempt (fn [id] {:type :durable/attempt :id id :name "slow" :attempt 1 :run-id "run-1"
+                              :input {:recipe "slow" :args [] :cwd dir} :pid pid})
+            calls (atom [])
+            w (watch/watcher {:root root :projects [dir] :command (fn [id] (swap! calls conj id) ["sleep" "30"])})]
+        (write-journal! root "crashed" [(attempt "crashed") {:type :step/started :path [:work] :attempt 1}])
+        (write-journal! root "stopped" [(attempt "stopped") {:type :step/started :path [:work] :attempt 1}
+                                        {:type :durable/stopped :attempt 1 :pid pid}])
+        (let [status (durable/status {:root root :id "stopped"})]
+          (is (= [:interrupted "2020-01-01T00:00:00Z"] ((juxt :status :stopped-at) status)))
+          (is (= "2020-01-01T00:00:00Z" (:stopped-at (runs/summary root status))) "cj runs shows the stop"))
+        (try
+          (testing "a run whose owner died without recording a stop is resumed; one stopped on purpose is reported with the command that resumes it"
+            (is (= [{:event :resumed :id "crashed" :recipe "slow" :cwd dir}
+                    {:event :stopped :id "stopped" :recipe "slow" :cwd dir :stopped-at "2020-01-01T00:00:00Z"
+                     :resume "cj resume stopped"}]
+                   (mapv #(dissoc % :at :pid :log :attempts) (watch/pass! w))))
+            (is (= ["crashed"] @calls)))
+          (testing "once"
+            (is (= [] (watch/pass! w)))
+            (is (= ["crashed"] @calls)))
+          (finally
+            (doseq [pid (vals (watch/resuming w))]
+              (some-> (.orElse (java.lang.ProcessHandle/of pid) nil) .destroyForcibly))))))))
+
+(deftest notify-gives-up-on-a-command-that-does-not-read-its-event
+  (let [err (java.io.StringWriter.)
+        started (System/currentTimeMillis)]
+    (with-redefs [watch/notify-timeout-ms 500]
+      (binding [*err* err]
+        (watch/notify! "sleep 30" {:event :waiting :data (String. (char-array (* 1024 1024) \x))})))
+    (is (< (- (System/currentTimeMillis) started) 10000) "the deadline covers writing the event, more than a pipe holds")
+    (is (= "cj: watch: --notify did not exit within 500ms\n" (str err)))))

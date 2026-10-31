@@ -44,7 +44,11 @@
   passed in the task options.
   Return status with :run, the underlying run's terminal record. Status is
   :completed, :failed, :cancelled or :waiting (stopped at an unanswered gate).
-  Throws :durable-running when a live process already owns the run."
+  Throws :durable-running when a live process already owns the run.
+  While the attempt runs, a JVM shutdown hook records a :durable/stopped
+  journal record if this process begins to shut down (SIGINT, SIGTERM, SIGHUP
+  or System/exit), so status can tell a deliberate stop (:stopped-at) from a
+  crash. SIGKILL and power loss run no hook and record nothing."
   [options f] (durable/run! options f))
 
 (defn gate!
@@ -74,7 +78,10 @@
   :status (:running, :interrupted, :waiting, :completed, :failed, :cancelled),
   :attempts, :steps by path (:status, :starts, :interrupted, :failures,
   :session, and :error with :result-status for a failure) and
-  :gates by path. :interrupted means the last owner process is gone."
+  :gates by path. :interrupted means the last owner process is gone.
+  :stopped-at, when present, is when the owner of the latest attempt recorded
+  that it was shutting down while the attempt ran (see run!): an
+  :interrupted run with it was stopped on purpose, one without it died."
   [options] (durable/status options))
 
 (defn runs

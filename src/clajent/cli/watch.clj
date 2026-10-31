@@ -4,25 +4,37 @@
   A watch reads the durable runs under the runs root (clajent.cli.runs/root)
   that cj run started in one of its projects, a run counting as the project
   of the Git repository it started in, by the repository's main checkout, as
-  cj dash counts them (clajent.cli.dash/project-root). Each pass (pass!):
+  cj dash counts them (clajent.cli.dash/project-root). Each pass (pass!),
+  one at a time for a watch:
 
   - resumes a run that reads :interrupted, because its owner process is gone
-    (by pid and start time, as clajent.durable/status checks), with cj resume
-    ID in the directory it started in (resume-command), as a child process
-    with stdin closed and its output appended to ROOT/ID/resume.log. The
-    run's restart limit and :on-interrupt and :on-failure policies apply, so a
-    run that keeps dying fails with :durable-restart-limit, which the watch
-    reports; it resumes only runs that read :interrupted. A watch starts no
-    second resume of a run while its first is under way, and the run's owner
-    lock refuses any other resume while one owns it. A resume that ends with
-    the run still :interrupted at the attempt it started from never started
-    the run (the recipe or its directory is gone, say); the watch reports it
-    and does not try that run again until its attempts change.
-  - reports a :running run with no pending gate whose journal has not grown
-    for :stall-ms, once for each last record it stalls at. With
-    :restart-stalled?, it stops the run's owner process and that process's
-    descendants (SIGTERM, then SIGKILL after stop-wait-ms) and resumes the
-    run; the step it stopped in counts as interrupted against its restart
+    (by pid and start time, as clajent.durable/status checks) without
+    recording a stop, with cj resume ID in the directory it started in
+    (resume-command), as a child process with stdin closed and its output
+    appended to ROOT/ID/resume.log. The run's restart limit and :on-interrupt
+    and :on-failure policies apply, so a run that keeps dying in a step fails
+    with :durable-restart-limit, which the watch reports; it resumes only
+    runs that read :interrupted. A watch starts no second resume of a run
+    while its first is under way, and the run's owner lock refuses any other
+    resume while one owns it. A resume that ends with the run still
+    :interrupted at the attempt it started from never started the run (the
+    recipe or its directory is gone, say); the watch reports it and does not
+    try that run again until its attempts change. Neither does it after
+    no-progress-limit resumes in a row that each end :interrupted without a
+    step started or a gate asked, which the run's restart limit does not
+    count (the process died before its first step or between steps).
+  - reports a run whose owner recorded a deliberate stop (:stopped-at in
+    clajent.durable/status: it received SIGINT or SIGTERM, such as Ctrl-C)
+    once, with the cj resume command, and does not resume it.
+  - reports a :running run with no pending gate whose journal, and receipt
+    file under :receipts when it has one, have not grown for :stall-ms, once
+    for each point it stalls at. With :restart-stalled?, it stops the run's
+    owner when that is a resume this watch started or a cj process
+    (cj-process?): SIGTERM, so cj's shutdown hooks stop its provider turns,
+    then SIGKILL for it and its descendants after stop-wait-ms. It then
+    resumes the run, whether the stop left it :interrupted, :failed or
+    :cancelled, unless it failed with :durable-restart-limit or
+    :durable-interrupted; the step it stopped counts against its restart
     limit. It never stops this process or one of its ancestors.
   - reports each pending gate of a :running or :waiting run once, with the cj
     respond command that answers it.
@@ -36,13 +48,17 @@
                                             :kind is its error's, such as
                                             :durable-restart-limit
     :resume-failed  :exit :log, or :error   a resume ended without starting
-                                            the run, or could not start
-    :stalled        :updated-at :stalled-ms :current :pid
-                                            :current, the steps running
+                                            the run, or could not start; with
+                                            :reason :no-progress and :resumes,
+                                            resumes in a row made no progress
+    :stopped        :stopped-at :resume     the owner stopped on purpose;
+                                            :resume, the command to resume it
+    :stalled        :updated-at :stalled-ms :current :pid, and :receipt-at
+                    when it has receipts    :current, the steps running
     :restarted      :stopped-pid :pid :log :attempts
                                             a stalled run's owner was stopped
                                             and the run resumed
-    :restart-failed :error                  its owner could not be stopped
+    :restart-failed :error                  its owner was not stopped
     :waiting        :gate :message :choices :respond, and :data when the
                     gate has it             a gate waits for an answer
 
@@ -51,7 +67,8 @@
 
   In a REPL, a schedule can run the passes (clajent.schedule):
 
-    (def w (watch/watcher {:root (runs/default-root) :projects [cwd]}))
+    (def w (watch/watcher {:root (runs/default-root) :projects [cwd]
+                           :receipts (receipts/default-root)}))
     (def s (schedule/create {:handlers {:watch (fn [_ _] (watch/pass! w))}}))
     (schedule/add! s {:id :watch :task :watch :every-ms 60000
                       :at-ms (System/currentTimeMillis)})
@@ -60,6 +77,7 @@
   Each run's value is the events of its pass."
   (:require [clajent.cli.dash :as dash]
             [clajent.cli.hooks :as hooks]
+            [clajent.cli.receipts :as receipts]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
@@ -78,6 +96,12 @@
 (def default-stall-ms "How long a running run's journal may go without a record before it is reported, without --stall." (* 20 60 1000))
 
 (def stop-wait-ms "How long stopping a stalled run's owner waits after SIGTERM, and then after SIGKILL." 10000)
+
+(def no-progress-limit
+  "How many resumes of a run in a row a watch starts that each end
+  :interrupted with no step started and no gate asked, before it stops
+  resuming the run."
+  3)
 
 (def notify-timeout-ms "How long a --notify command may run before it is killed." 30000)
 
@@ -148,24 +172,46 @@
   [id]
   [(hooks/cj-command) "resume" id])
 
+(defn cj-process?
+  "Whether the live process pid runs cj: its arguments, as the OS reports
+  them, include -m clajent.cli, as bin/cj and the cj launcher run bb. False
+  when the OS does not report them, so an unknown process is never taken for
+  cj."
+  [pid]
+  (let [args (some-> ^ProcessHandle (.orElse (ProcessHandle/of pid) nil)
+                     .info .arguments (.orElse nil) vec)]
+    (boolean (some (fn [[flag main]] (and (#{"-m" "--main"} flag) (= "clajent.cli" main)))
+                   (partition 2 1 args)))))
+
 (defn watcher
   "A watch over the durable runs under the absolute :root that started in
   :projects, directories that each count as the project-root they are in.
-  Options: :stall-ms (default-stall-ms), :restart-stalled? (false), and
-  :command, a function of a run id that returns the argv that resumes it
-  (default resume-command). Starts nothing; pass! runs a pass."
-  [{:keys [root projects] :as options}]
-  (when-not (and (string? root) (.isAbsolute (io/file root)))
-    (throw (ex-info "A watch needs an absolute :root" {:kind :invalid-input :argument :root})))
+  Options: :receipts, the absolute directory of receipt files
+  (clajent.cli.receipts/root), whose writes count as a run's activity;
+  :stall-ms (default-stall-ms); :restart-stalled? (false); :cj-owner?, a
+  function of a pid that says whether --restart-stalled may stop it (default
+  cj-process?); and :command, a function of a run id that returns the argv
+  that resumes it (default resume-command). Starts nothing; pass! runs a
+  pass."
+  [{:keys [root projects receipts] :as options}]
+  (doseq [[k v] {:root root :receipts receipts}
+          :when (or (= :root k) (some? v))]
+    (when-not (and (string? v) (.isAbsolute (io/file v)))
+      (throw (ex-info (str "A watch needs an absolute " k) {:kind :invalid-input :argument k}))))
   {:root root
+   :receipts receipts
    :projects (set (map dash/project-root projects))
    :stall-ms (get options :stall-ms default-stall-ms)
    :restart-stalled? (boolean (:restart-stalled? options))
+   :cj-owner? (or (:cj-owner? options) cj-process?)
    :command (or (:command options) #(resume-command %))
+   ;; Held by pass!, so passes of one watch run one at a time.
+   :lock (Object.)
    ;; :children, the resumes this watch started, by run id; :reported, what
-   ;; it has reported once; :unstarted, run id to the attempts a resume left
-   ;; it at without starting it; :roots, directories' project roots.
-   :state (atom {:children {} :reported #{} :unstarted {} :roots {}})})
+   ;; it has reported once; :held, run id to the attempts at which the watch
+   ;; stopped resuming it; :streaks, run id to how many of its resumes in a
+   ;; row made no progress; :roots, directories' project roots.
+   :state (atom {:children {} :reported #{} :held {} :streaks {} :roots {}})})
 
 (defn resuming
   "The resumes watcher w started that are still running, as {run-id pid}."
@@ -213,16 +259,28 @@
 
 ;;;; Resuming
 
+(defn- hold!
+  "Stop resuming run id while its attempts are attempts."
+  [w id attempts]
+  (swap! (:state w) assoc-in [:held id] attempts))
+
+(defn- progress-of
+  "What a resume that leaves a run :interrupted has to change to count as
+  progress: how many times its steps have started, and how many gates it
+  has asked. A step that starts and dies counts against the run's restart
+  limit instead."
+  [status]
+  [(reduce + 0 (keep :starts (vals (:steps status)))) (count (:gates status))])
+
 (defn- spawn!
   "Start the resume of status's run as a child of watcher w, in the directory
   the run started in. Returns [:resumed facts], or [:resume-failed facts]
   when it cannot start; then the run is not tried again at its attempts."
   [w {:keys [id attempts] :as status}]
   (let [cwd (get-in status [:input :cwd])
-        log (str (io/file (:root w) id log-name))
-        unstarted! #(swap! (:state w) assoc-in [:unstarted id] attempts)]
+        log (str (io/file (:root w) id log-name))]
     (if-not (.isDirectory (io/file cwd))
-      (do (unstarted!) [:resume-failed {:error (str cwd " is not a directory")}])
+      (do (hold! w id attempts) [:resume-failed {:error (str cwd " is not a directory")}])
       (try
         (let [argv ((:command w) id)
               _ (spit log (str "cj watch: " (str/join " " argv) " at " (Instant/now) "\n") :append true)
@@ -231,29 +289,44 @@
                                 (.redirectErrorStream true)
                                 (.redirectOutput (ProcessBuilder$Redirect/appendTo (io/file log)))))]
           (.close (.getOutputStream process))
-          (swap! (:state w) assoc-in [:children id] {:process process :attempts attempts :log log})
+          (swap! (:state w) assoc-in [:children id]
+                 {:process process :attempts attempts :progress (progress-of status) :log log})
           [:resumed {:pid (.pid process) :log log :attempts attempts}])
         (catch java.io.IOException e
-          (unstarted!)
+          (hold! w id attempts)
           [:resume-failed {:error (or (ex-message e) (str (class e))) :log log}])))))
+
+(defn- outcome-event
+  "The :completed or :failed event for a run that has ended, with facts, or
+  nil when it has not."
+  [status facts]
+  (case (:status status)
+    :completed (event :completed status facts)
+    (:failed :cancelled)
+    (let [{:keys [message data]} (:error status)]
+      (event :failed status (cond-> (assoc facts :status (:status status))
+                              (:kind data) (assoc :kind (:kind data))
+                              (not (str/blank? message)) (assoc :error message))))
+    nil))
 
 (defn- ended
   "The event for the resume of run id that watcher w started and that has
-  exited, from the run's status now, or nil."
-  [w id {:keys [^Process process attempts log]}]
+  exited, from the run's status now, or nil. A run left :interrupted with a
+  stop recorded is reported by the pass as :stopped."
+  [w id {:keys [^Process process attempts progress log]}]
   (let [status (status-of w id)
-        facts {:exit (.exitValue process) :log log}]
-    (case (:status status)
-      :completed (event :completed status facts)
-      (:failed :cancelled)
-      (let [{:keys [message data]} (:error status)]
-        (event :failed status (cond-> (assoc facts :status (:status status))
-                                (:kind data) (assoc :kind (:kind data))
-                                (not (str/blank? message)) (assoc :error message))))
-      :interrupted (when (= attempts (:attempts status))
-                     (swap! (:state w) assoc-in [:unstarted id] attempts)
+        facts {:exit (.exitValue process) :log log}
+        interrupted? (and (= :interrupted (:status status)) (not (:stopped-at status)))
+        unstarted? (and interrupted? (= attempts (:attempts status)))
+        stuck? (and interrupted? (not unstarted?) (= progress (progress-of status)))
+        streak (if stuck? (inc (get-in @(:state w) [:streaks id] 0)) 0)]
+    (swap! (:state w) #(if (pos? streak) (assoc-in % [:streaks id] streak) (update % :streaks dissoc id)))
+    (cond
+      unstarted? (do (hold! w id attempts)
                      (event :resume-failed status facts))
-      nil)))
+      (>= streak no-progress-limit) (do (hold! w id (:attempts status))
+                                        (event :resume-failed status (assoc facts :reason :no-progress :resumes streak)))
+      :else (outcome-event status facts))))
 
 (defn- collect!
   "Events for the resumes watcher w started that have exited, which it then
@@ -266,12 +339,25 @@
                   (if-let [e (ended w id child)] (conj events e) events))))
           [] (sort-by key (:children @(:state w)))))
 
-(defn- resume! [w status]
-  (let [{:keys [children unstarted]} @(:state w)
+(defn- resume!
+  "Resume status's :interrupted run, unless watcher w has a resume of it under
+  way or holds it at its attempts. A run held at other attempts has been run
+  since, so it is resumed again with its no-progress count cleared."
+  [w status]
+  (let [{:keys [children held]} @(:state w)
         id (:id status)]
-    (when-not (or (contains? children id) (= (:attempts status) (get unstarted id)))
+    (when-not (or (contains? children id) (= (:attempts status) (get held id)))
+      (when (contains? held id)
+        (swap! (:state w) #(-> % (update :held dissoc id) (update :streaks dissoc id))))
       (let [[kind facts] (spawn! w status)]
         [(event kind status facts)]))))
+
+(defn- stopped
+  "The :stopped event for status's run, whose owner recorded a deliberate
+  stop, once for each stop."
+  [w {:keys [id stopped-at] :as status}]
+  (when (once! w [:stopped id stopped-at])
+    [(event :stopped status {:stopped-at stopped-at :resume (str "cj resume " id)})]))
 
 ;;;; Stalled runs
 
@@ -289,49 +375,86 @@
             :else false))))
 
 (defn- stop-process!
-  "Stop process pid, when it is alive and started at started, and its
-  descendants: SIGTERM, then SIGKILL after stop-wait-ms. True once they have
-  exited."
+  "Stop process pid, when it is alive and started at started: SIGTERM, so a
+  cj owner's shutdown hooks stop its provider turns and record the stop,
+  then, if it has not exited after stop-wait-ms, SIGKILL for it and its
+  descendants. True once it has exited."
   [pid started]
   (let [^ProcessHandle handle (.orElse (ProcessHandle/of pid) nil)]
     (if-not (and handle (liveness/alive? pid started))
       true
-      (let [tree (conj (vec (iterator-seq (.iterator (.descendants handle)))) handle)]
-        (run! #(.destroy ^ProcessHandle %) tree)
-        (or (exited? tree stop-wait-ms)
-            (do (run! #(.destroyForcibly ^ProcessHandle %) tree)
-                (exited? tree stop-wait-ms)))))))
+      (do (.destroy handle)
+          (or (exited? [handle] stop-wait-ms)
+              (let [tree (conj (vec (iterator-seq (.iterator (.descendants handle)))) handle)]
+                (run! #(.destroyForcibly ^ProcessHandle %) tree)
+                (exited? [handle] stop-wait-ms)))))))
+
+(def ^:private final-kinds
+  "Error kinds a resume runs into again (clajent.cli.runs): the restart limit
+  and an interrupted step whose policy is :fail."
+  #{:durable-restart-limit :durable-interrupted})
+
+(defn- child-pid?
+  "Whether pid is a resume watcher w started."
+  [w pid]
+  (boolean (some (fn [{:keys [^Process process]}] (= pid (.pid process)))
+                 (vals (:children @(:state w))))))
 
 (defn- restart!
   "Stop the owner of status's stalled run and resume it: a :restarted event,
-  :restart-failed when the owner cannot be stopped, or nil when the run no
-  longer reads :interrupted once it has."
+  :restart-failed when the owner may not or cannot be stopped, the run's
+  :completed or :failed event when the stop left it finished in a way a
+  resume would not change, or nil when the owner had already exited. The
+  watch stopped it, so a stop the owner recorded, or a :failed or :cancelled
+  result its turns ended with as it shut down, does not keep it from being
+  resumed; the restart limit and an :on-interrupt :fail policy still do."
   [w status {:keys [pid pid-started]}]
-  (cond
-    (not (integer? pid)) (event :restart-failed status {:error "the journal records no owner process"})
-    (ancestor-or-self? pid) (event :restart-failed status {:pid pid :error "the run's owner is this process or one of its ancestors"})
-    (not (stop-process! pid pid-started)) (event :restart-failed status {:pid pid :error (str "process " pid " did not exit")})
-    :else (let [now (status-of w (:id status))]
-            (when (= :interrupted (:status now))
+  (let [id (:id status)]
+    (cond
+      (not (integer? pid)) (event :restart-failed status {:error "the journal records no owner process"})
+      (not (liveness/alive? pid pid-started)) nil
+      (ancestor-or-self? pid) (event :restart-failed status {:pid pid :error "the run's owner is this process or one of its ancestors"})
+      (not (or (child-pid? w pid) ((:cj-owner? w) pid)))
+      (event :restart-failed status {:pid pid :error (str "process " pid " is not a cj process, so the watch does not stop it")})
+      (not (stop-process! pid pid-started)) (event :restart-failed status {:pid pid :error (str "process " pid " did not exit")})
+      :else (let [now (status-of w id)]
               ;; The owner may be a resume of this watch's, stopped on purpose.
-              (swap! (:state w) update :children dissoc (:id status))
-              (let [[kind facts] (spawn! w now)]
-                (event (if (= :resumed kind) :restarted kind) now (assoc facts :stopped-pid pid)))))))
+              (swap! (:state w) update :children dissoc id)
+              (if (and (#{:interrupted :failed :cancelled} (:status now))
+                       (not (final-kinds (get-in now [:error :data :kind]))))
+                (let [[kind facts] (spawn! w now)]
+                  (event (if (= :resumed kind) :restarted kind) now (assoc facts :stopped-pid pid)))
+                (outcome-event now {:stopped-pid pid}))))))
 
 (defn- epoch-ms [s]
   (try (.toEpochMilli (Instant/parse s)) (catch Exception _ nil)))
 
-(defn- stalled! [w status]
+(defn- receipt-ms
+  "When the receipt file of run id under watcher w's :receipts was last
+  written, or nil."
+  [w id]
+  (when-let [root (:receipts w)]
+    (let [f (receipts/file root {:run id})]
+      (when (.isFile f) (.lastModified f)))))
+
+(defn- stalled!
+  "The :stalled event for status's :running run when neither its journal nor
+  its receipt file has been written for the watch's :stall-ms, once for each
+  point it stalls at, and the restart's event with :restart-stalled?."
+  [w status]
   (let [records (durable/journal {:root (:root w) :id (:id status)})
         updated (:at (peek records))
-        stalled-ms (some->> (epoch-ms updated) (- (System/currentTimeMillis)))]
-    (when (and stalled-ms (> stalled-ms (:stall-ms w)) (once! w [:stalled (:id status) updated]))
+        receipt (receipt-ms w (:id status))
+        active-ms (some->> [(epoch-ms updated) receipt] (remove nil?) seq (apply max))
+        stalled-ms (some->> active-ms (- (System/currentTimeMillis)))]
+    (when (and stalled-ms (> stalled-ms (:stall-ms w)) (once! w [:stalled (:id status) updated receipt]))
       (let [owner (some #(when (= :durable/attempt (:type %)) %) (rseq records))
             current (->> (:steps status)
                          (keep (fn [[path step]] (when (= :running (:status step)) path)))
                          (sort-by pr-str)
                          vec)]
         (cond-> [(event :stalled status (cond-> {:updated-at updated :stalled-ms stalled-ms :current current}
+                                          receipt (assoc :receipt-at (str (Instant/ofEpochMilli receipt)))
                                           (:pid owner) (assoc :pid (:pid owner))))]
           (:restart-stalled? w) (conj (restart! w status owner)))))))
 
@@ -355,7 +478,7 @@
 (defn- run-events [w status]
   (let [gates (pending-gates status)]
     (case (:status status)
-      :interrupted (resume! w status)
+      :interrupted (if (:stopped-at status) (stopped w status) (resume! w status))
       :running (if (seq gates) (gates! w status gates) (stalled! w status))
       :waiting (gates! w status gates)
       nil)))
@@ -363,33 +486,50 @@
 (defn pass!
   "One pass of watcher w (see the namespace docstring): the events for the
   resumes it started that have ended, then, run by run in id order, for the
-  watched runs under its root. Returns the events, in order."
+  watched runs under its root. Returns the events, in order. Passes of one
+  watcher run one at a time; a second call waits for the first."
   [w]
-  (let [events (collect! w)]
-    (into events
-          (comp (filter #(watched? w %)) (mapcat #(remove nil? (run-events w %))))
-          (statuses (:root w)))))
+  (locking (:lock w)
+    (let [events (collect! w)]
+      (into events
+            (comp (filter #(watched? w %)) (mapcat #(remove nil? (run-events w %))))
+            (statuses (:root w))))))
 
 ;;;; cj watch
 
+(defn- kill-tree!
+  "SIGKILL process and its descendants."
+  [^Process process]
+  (run! #(.destroyForcibly ^ProcessHandle %) (iterator-seq (.iterator (.descendants (.toHandle process)))))
+  (.destroyForcibly process))
+
 (defn notify!
   "Run the shell command cmd (sh -c) with event as one EDN line on stdin,
-  discarding its stdout, for at most notify-timeout-ms. A failure is
+  discarding its stdout, for at most notify-timeout-ms, writing stdin
+  included: the line is written on a thread of its own, so a command that
+  does not read it cannot hold the watch past the deadline. A failure is
   reported on stderr, not thrown."
   [cmd event]
   (let [problem! #(binding [*out* *err*] (println "cj: watch: --notify" %))]
     (try
-      (let [process (.start (doto (ProcessBuilder. ^java.util.List ["sh" "-c" cmd])
+      (let [timeout-ms notify-timeout-ms
+            process (.start (doto (ProcessBuilder. ^java.util.List ["sh" "-c" cmd])
                               (.redirectOutput ProcessBuilder$Redirect/DISCARD)
-                              (.redirectError ProcessBuilder$Redirect/INHERIT)))]
-        (try (with-open [in (io/writer (.getOutputStream process) :encoding "UTF-8")]
-               (.write in (str (pr-str event) "\n")))
-             (catch java.io.IOException _ nil))
-        (if (.waitFor process (long notify-timeout-ms) TimeUnit/MILLISECONDS)
+                              (.redirectError ProcessBuilder$Redirect/INHERIT)))
+            line (str (pr-str event) "\n")]
+        (doto (Thread. ^Runnable (fn []
+                                   (try (with-open [in (io/writer (.getOutputStream process) :encoding "UTF-8")]
+                                          (.write in line))
+                                        ;; The command exited, or was killed, without reading it all.
+                                        (catch java.io.IOException _ nil)))
+                       "cj-watch-notify-stdin")
+          (.setDaemon true)
+          (.start))
+        (if (.waitFor process (long timeout-ms) TimeUnit/MILLISECONDS)
           (when-not (zero? (.exitValue process))
             (problem! (str "exited " (.exitValue process))))
-          (do (.destroyForcibly process)
-              (problem! (str "did not exit within " (duration-text notify-timeout-ms))))))
+          (do (kill-tree! process)
+              (problem! (str "did not exit within " (duration-text timeout-ms))))))
       (catch Exception e (problem! (or (ex-message e) (str (class e))))))))
 
 (defn- emit! [notify event]
@@ -398,13 +538,14 @@
   (when notify (notify! notify event)))
 
 (defn watch!
-  "Run passes of a watcher over :root and :projects with :stall-ms and
-  :restart-stalled?, every :every-ms, or one with :once?, printing each event
-  as one EDN line on stdout and running the :notify command for it. A pass
-  that throws is reported on stderr and the next one runs as usual; with
-  :once? it throws. A resume outlives the watch that started it."
+  "Run passes of a watcher over :root and :projects with :receipts,
+  :stall-ms and :restart-stalled?, every :every-ms, or one with :once?,
+  printing each event as one EDN line on stdout and running the :notify
+  command for it. A pass that throws is reported on stderr and the next one
+  runs as usual; with :once? it throws. A resume outlives the watch that
+  started it."
   [{:keys [once? every-ms notify] :as opts}]
-  (let [w (watcher (select-keys opts [:root :projects :stall-ms :restart-stalled?]))]
+  (let [w (watcher (select-keys opts [:root :projects :receipts :stall-ms :restart-stalled?]))]
     (loop []
       (let [events (if once?
                      (pass! w)
@@ -534,4 +675,4 @@
                  :args (agent-args opts dirs)
                  :env (into {} (keep #(when-let [v (not-empty (System/getenv %))] [% v])) install-env)
                  :log (.getPath (io/file (.getParentFile (io/file (runs/default-root))) "watch.log"))})
-      (watch! (assoc opts :root (runs/default-root) :projects dirs)))))
+      (watch! (assoc opts :root (runs/default-root) :receipts (receipts/default-root) :projects dirs)))))
