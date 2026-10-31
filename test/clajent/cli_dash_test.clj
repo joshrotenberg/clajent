@@ -243,6 +243,19 @@
         (testing "a snapshot is plain EDN"
           (is (= snap (edn/read-string (pr-str snap)))))))))
 
+(deftest a-failed-turn-keeps-its-status-and-error
+  (with-directory
+    (fn [dir]
+      (let [root (str dir "/receipts")]
+        (receipts! root "work-issue-failed"
+                   (receipt "t-failed" :start dead-owner (ago 60000) {:cwd dir :provider :claude})
+                   (receipt "t-failed" :finish dead-owner (ago 30000)
+                            {:status :failed :session nil :error {:kind :provider-failed} :duration-ms 2000}))
+        (is (= [{:turn-id "t-failed" :state :finished :status :failed :error {:kind :provider-failed} :elapsed-ms 2000}]
+               (mapv #(select-keys % [:turn-id :state :status :error :elapsed-ms])
+                     (dash/live-turns root (System/currentTimeMillis))))
+            "the page's outcome column reads :status and :error from the finished turn")))))
+
 (deftest a-failing-remote-read-is-reported-and-kept
   (with-fixture
     (fn [{:keys [repo] :as paths}]
