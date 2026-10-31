@@ -1,0 +1,953 @@
+(ns cj.recipes.ship
+  "Take worktrees that work-issue or work-issues left to reviewed pull requests marked ready, and with --merge merge them; print one result per pull request as EDN. Commits, pushes, opens or updates pull requests and marks them ready; with --merge, merges them and removes their worktrees and branches.
+
+  Run from a checkout of the repository, usually the main one, whose project
+  defines a check recipe (.cj/recipes/check.clj; cj project init writes one).
+  Give the worktrees as paths, or --issues N (comma-separated or repeated) for
+  the worktree on each issue's issue-N-... branch. Each must be a worktree of
+  the repository on a branch, not the main checkout or the one ship runs from,
+  and not claimed by a live process (a turn still running there).
+
+  The branches go one at a time, in the order given. For each, in order, the
+  branch stops at its first failure, with :state :failed, the :step and the
+  :error, and the other branches go on:
+
+  1. :commit. Commits the worktree's changes, new files included, with a
+     conventional message from the issue's title: the title when it is a
+     conventional subject, else feat: TITLE, or fix: TITLE for an issue
+     labeled bug. The issue is N of an issue-N-... branch, else the work
+     result's :issue. A clean worktree commits nothing; a dirty one with no
+     issue stops with :kind :no-issue.
+  2. :merge-main. Fetches --base (default main) from --remote (default
+     origin) and merges it into the branch. A conflict aborts the merge and
+     stops with :kind :merge-conflict and the :paths; a branch that then
+     changes nothing relative to it stops with :kind :nothing-to-ship.
+  3. :check. Runs the project's check recipe in the worktree as
+     cj run check, with :recipes ship {:check-args [...]} from cj.edn, such
+     as [\"--require-pod\"]. A report without :ok? true stops the branch with
+     :kind :check-failed, so nothing is pushed.
+  4. :push and :pr. Pushes the branch to --remote and finds its open pull
+     request (gh pr list --head), such as the draft cj run prepare-issue
+     opened; only when there is none does it open a draft one against
+     --base, titled with the issue's title, whose body comes from the work
+     result: the turn's summary, provider and cost, and the paths it changed
+     that other issues of the same run changed too.
+  5. :head. Waits until GitHub reports the pushed commit as the pull
+     request's head, reading it up to 60 times 2 seconds apart, else stops
+     with :kind :head-not-reported. A review never starts on an older head.
+  6. :review and :address. Runs review-pr on the pull request in the
+     worktree, on its :tier (:strong unless configured), then address-review
+     on the review's findings of the --findings severities (default
+     high,medium) on its tier. A review or address turn that does not
+     complete stops the branch. When the address turn changed files, commits
+     them (fix: address review findings on #PR), runs the check again and
+     pushes and waits for the head again.
+  7. :result. With every branch that got this far: appends a Result section
+     to the pull request's body (the findings and what was done with each,
+     the last check's counts and the commit it ran on, the batch, choices
+     waiting on a person, and the cost), replacing one an earlier ship run
+     wrote, and marks a draft ready (gh pr ready).
+
+  Work results. The PR body, the cost and the choices come from the
+  work-issue result of each worktree: --result FILE, a saved work-issue or
+  work-issues result, or else the newest completed durable work-issues (or
+  work-issue --durable) run whose result has that worktree, under cj runs'
+  state directory. Without one, the body holds the issue reference only.
+
+  Batches. With two or more branches past step 6, before step 7, ship makes a
+  temporary branch from REMOTE/BASE in a worktree, merges each branch into it
+  in order, runs the check there, and removes it. :batch reports :ok?, the
+  check, the first :conflict, and :any-order?: true when the merges were
+  clean and no two branches change the same path (:shared lists those
+  that do). Each pull request's Result says whether it merges with the others
+  in any order or in the order listed.
+
+  Merging (--merge). After step 7, the pull requests merge in order, each
+  only when all of these hold, checked in code right before the merge:
+
+  - the branch includes current REMOTE/BASE. A branch behind it, as one is
+    after an earlier pull request of the batch merged, first merges it again,
+    runs the check and pushes and waits for the head;
+  - GitHub reports the branch's commit as the pull request's head;
+  - the last check passed on that commit;
+  - every selected finding is :fixed, or :declined with a reason;
+  - for a batch, the batch passed;
+  - no choice for a person is open (below).
+
+  A pull request that fails one has :state :blocked and :blockers, each with
+  a :kind (:merge-conflict, :nothing-to-ship, :behind-main, :head-not-reported,
+  :check-not-passed, :unresolved-findings, :batch-failed, :decision-open). One
+  that passes is merged with gh pr merge --match-head-commit, by squash
+  unless :recipes ship {:merge-method :merge} (or :rebase) in cj.edn says
+  otherwise. Then its worktree and local branch are removed, and
+  :plugin-changed? says whether it changed plugin/, so that cj init is due;
+  the result's :hint says so too.
+
+  Choices for a person. A finding the address turn declined with a reason,
+  and the items under a heading or line in the work turn's summary that
+  starts with Decisions, Choices or Open questions, are choices a person
+  makes. They are listed under :waiting-on and in the Result section. With
+  --merge they hold that pull request: in a durable run (--durable), ship
+  opens a gate, :pr-NUMBER, with the choices, merge or hold, and a
+  recommendation (merge for declined findings, hold for the turn's own
+  choices) in its data, and goes on with the other branches. The run then
+  waits at the gate: cj runs lists it, cj dash and cj watch show it, and its
+  summary has the :result so far. cj respond ID :pr-NUMBER merge (or hold)
+  answers it from any shell, and cj resume ID continues: merge lands the pull
+  request under the same rules, hold leaves it open with :state :held.
+  Outside a durable run there is no gate, and the pull request has :state
+  :held.
+
+  Durable. With --durable, each step of each branch, the batch, the Result
+  and the merge are steps of the run, so cj resume ID after a crash starts at
+  the step it reached; a step that failed, such as a failing check, runs
+  again. Fix the cause, then resume.
+
+  Returns, with :prs in the order given:
+
+     {:base \"main\" :remote \"origin\" :merge? true :merge-method :squash
+      :prs [{:pr 42 :url \"https://github.com/o/r/pull/42\" :state :merged
+             :branch \"issue-17-...\" :worktree \"/abs/...\" :issue 17
+             :opened? false                 ; true when ship opened it
+             :head \"<sha>\"                  ; the commit it shipped
+             :checks [{:ok? true :revision \"<sha>\"
+                       :counts {:passed 8 :failed 0 :skipped 1} :skipped [:plugin]}]
+             :review {:verdict \"comment\" :findings 3 :head \"<sha>\"}
+             :findings {:selected 2 :severities [\"high\" \"medium\"]
+                        :addressed [{:number 1 :severity \"high\" :file \"src/a.clj\"
+                                     :status :fixed :note \"...\"}]}
+             :cost-usd 1.2 :costs {:work 0.85 :review 0.12 :address 0.23}
+             :waiting-on [{:kind :declined-finding :finding 3 ...}]  ; choices for a person
+             :decision \"merge\"             ; the gate's answer
+             :plugin-changed? false :cleanup {:path ... :branch-deleted? true}}
+            {:pr 43 :state :held :gate {:path [:pr-43] :respond \"cj respond ID :pr-43 merge\"} ...}
+            {:branch \"issue-18-...\" :state :failed :step :check :error {:kind :check-failed ...}}]
+      :batch {:ok? true :prs [42 43] :check {...} :any-order? true :shared {}}
+      :cost-usd 2.4
+      :status :completed}            ; :failed when a branch failed
+
+  :state is :ready without --merge, and with it :merged, :held or :blocked;
+  :failed is a branch that stopped at a step. The main checkout is not
+  updated, and remote branches are not deleted."
+  {:cj/args [{:name :worktree :type :string :positional true :rest true
+              :doc "Worktrees work-issue or work-issues left, in the order to ship"}
+             {:name :issues :type :string :rest true
+              :doc "Issue numbers whose issue-N-... worktrees to ship; comma-separated or repeated"}
+             {:name :merge :type :boolean :doc "Merge each pull request that meets the merge conditions"}
+             {:name :findings :type :string :default "high,medium"
+              :doc "Comma-separated severities address-review takes: high, medium, low"}
+             {:name :result :type :string :doc "A saved work-issue or work-issues result for the PR bodies"}
+             {:name :remote :type :string :default "origin" :doc "Remote to fetch the base from and push to"}
+             {:name :base :type :string :default "main" :doc "Branch the pull requests merge into"}
+             {:name :repo :type :string :doc "OWNER/REPO when not the current repository"}
+             {:name :provider :type :keyword :doc "claude or codex for the review and address turns"}
+             {:name :model :type :string :doc "Provider model name for the review and address turns"}]
+   :cj/capabilities #{:read :edit}
+   :cj/examples ["cj run ship ../repo.worktrees/issue-17-fix-it"
+                 "cj run ship --issues 17,18 --findings high,medium,low"
+                 "cj run ship --issues 17 --issues 18 --merge --durable"
+                 "cj run ship ../repo.worktrees/issue-17-fix-it --result work.edn"
+                 "cj respond ship-20261031-120000-3fa2c1 :pr-42 merge"]}
+  (:require [cj.recipes.address-review :as address-review]
+            [cj.recipes.review-pr :as review-pr]
+            [clajent.checks :as checks]
+            [clajent.cli.config :as config]
+            [clajent.cli.hooks :as hooks]
+            [clajent.cli.runs :as runs]
+            [clajent.cli.turn :as turn]
+            [clajent.durable :as durable]
+            [clajent.gh :as gh]
+            [clajent.git :as git]
+            [clajent.proc :as proc]
+            [clajent.worktree :as worktree]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.walk :as walk]))
+
+;; Settings and arguments
+
+(def merge-methods "The values :recipes ship :merge-method takes." #{:squash :merge :rebase})
+
+(defn settings
+  "ship's settings from config: :merge-method (default :squash) and
+  :check-args (default []) under :recipes ship. Throws :invalid-config."
+  [config]
+  (let [method (or (first (config/recipe-option config "ship" :merge-method)) :squash)
+        args (or (first (config/recipe-option config "ship" :check-args)) [])]
+    (when-not (merge-methods method)
+      (throw (ex-info (str ":recipes ship :merge-method must be one of " (str/join " " (sort merge-methods))
+                           ", got " (pr-str method))
+                      {:kind :invalid-config :key :merge-method :value method})))
+    (when-not (and (vector? args) (every? string? args))
+      (throw (ex-info (str ":recipes ship :check-args must be a vector of strings, got " (pr-str args))
+                      {:kind :invalid-config :key :check-args :value args})))
+    {:merge-method method :check-args args}))
+
+(defn- invalid! [message data]
+  (throw (ex-info message (assoc data :kind :invalid-input))))
+
+(defn parse-issues
+  "Issue numbers from --issues values, each one number or several separated
+  by commas."
+  [values]
+  (vec (for [v values
+             part (str/split (str v) #",")
+             :let [t (str/trim part)]
+             :when (not (str/blank? t))]
+         (or (some-> (re-matches #"[1-9][0-9]*" t) parse-long)
+             (invalid! (str "--issues takes issue numbers, got " (pr-str t)) {:argument :issues :value t})))))
+
+(defn branch-issue
+  "N of an issue-N-... branch name, or nil."
+  [branch]
+  (some->> branch (re-matches #"issue-([0-9]+)-.*") second parse-long))
+
+(defn- canonical [path] (.getCanonicalPath (io/file path)))
+
+(defn- absolute [cwd path]
+  (let [f (io/file path)] (canonical (if (.isAbsolute f) f (io/file cwd path)))))
+
+(defn targets
+  "One {:worktree :branch} per worktree path, then per issue's issue-N-...
+  worktree, refusing anything ship cannot work on (see the ns doc)."
+  [cwd paths issues]
+  (let [here (canonical (str/trim (git/git cwd "rev-parse" "--show-toplevel")))
+        listed (remove :prunable? (worktree/list cwd))
+        at (fn [p] (first (filter #(= (absolute cwd p) (canonical (:path %))) listed)))
+        entries (vec (concat
+                      (for [p paths]
+                        (or (at p) (throw (ex-info (str "Not a worktree of this repository: " p)
+                                                   {:kind :worktree-not-found :worktree p}))))
+                      (for [n issues
+                            :let [found (filter #(some-> (:branch %) (str/starts-with? (str "issue-" n "-"))) listed)]]
+                        (case (count found)
+                          1 (first found)
+                          0 (throw (ex-info (str "No worktree is on an issue-" n "-... branch")
+                                            {:kind :worktree-not-found :issue n :hint (str "cj run work-issue " n)}))
+                          (throw (ex-info (str "More than one worktree is on an issue-" n "-... branch; give its path")
+                                          {:kind :invalid-input :issue n :worktrees (mapv :path found)}))))))]
+    (when (empty? entries) (invalid! "Give worktree paths or --issues N" {:argument :worktree}))
+    (doseq [{:keys [path branch] :as e} entries]
+      (cond
+        (:main? e) (invalid! (str path " is the main checkout; ship takes the worktrees work-issue makes") {:worktree path})
+        (= here (canonical path)) (invalid! (str path " is the checkout ship runs from") {:worktree path})
+        (nil? branch) (invalid! (str path " has a detached HEAD") {:worktree path})
+        (:claimed? e) (throw (ex-info (str path " is claimed by a live process: " (get-in e [:owner :what]))
+                                      {:kind :worktree-claimed :worktree path :owner (:owner e)}))))
+    (when-let [repeated (seq (keep (fn [[b n]] (when (< 1 n) b)) (frequencies (map :branch entries))))]
+      (invalid! "A worktree is given more than once" {:argument :worktree :branches (vec repeated)}))
+    (mapv (fn [{:keys [path branch]}] {:worktree (canonical path) :branch branch}) entries)))
+
+;; Work results
+
+(defn work-entries
+  "The per-worktree results in a saved work-issue or work-issues result, each
+  with :overlap, the paths it changed that other issues of that run changed
+  too, mapped to those issues."
+  [value]
+  (cond
+    (and (map? value) (vector? (:issues value)))
+    (for [r (:issues value) :when (and (map? r) (:worktree r))]
+      (assoc r :overlap (into (sorted-map)
+                              (for [[path issues] (:overlap value)
+                                    :when (some #{(:issue r)} issues)]
+                                [path (vec (remove #{(:issue r)} issues))]))))
+    (and (map? value) (:worktree value)) [value]
+    :else []))
+
+(defn read-work-result
+  "The work entries (see work-entries) of the saved result in file, relative
+  to cwd. Throws :invalid-input when it is missing, not EDN or holds none."
+  [cwd file]
+  (let [f (io/file (absolute cwd file))]
+    (when-not (.isFile f) (invalid! (str "--result file not found: " file) {:argument :result :file file}))
+    (let [value (try (edn/read-string {:default tagged-literal} (slurp f))
+                     (catch Exception e
+                       (invalid! (str "--result is not EDN: " file ": " (ex-message e)) {:argument :result :file file})))
+          entries (work-entries value)]
+      (when (empty? entries)
+        (invalid! (str file " is not a work-issue or work-issues result") {:argument :result :file file}))
+      entries)))
+
+(defn saved-work-results
+  "The work entries of the completed durable work-issues and work-issue runs
+  under root, newest run first."
+  [root]
+  (->> (try (durable/runs root) (catch Exception _ []))
+       (filter #(and (= :completed (:status %)) (#{"work-issues" "work-issue"} (get-in % [:input :recipe]))))
+       (sort-by #(str (:started-at %)) #(compare %2 %1))
+       (mapcat #(work-entries (:value %)))))
+
+(defn work-for
+  "The first of entries whose :worktree is worktree, as the facts ship keeps."
+  [entries worktree]
+  (some-> (first (filter #(= worktree (some-> (:worktree %) canonical)) entries))
+          (select-keys [:issue :title :summary :status :provider :tier :cost-usd :overlap])))
+
+;; Git steps
+
+(defn commit-message
+  "A conventional commit subject from an issue view (\"title\", \"labels\"),
+  or nil without a title."
+  [{:strs [title labels]}]
+  (when-not (str/blank? title)
+    (if (re-find checks/conventional-subject title)
+      title
+      (str (if (some #(= "bug" (get % "name")) labels) "fix" "feat") ": " title))))
+
+(defn commit!
+  "Commit every change in checkout with message. Returns {:commit sha :head
+  sha}, :commit nil when the checkout was clean."
+  [checkout message]
+  (if (str/blank? (git/git checkout "status" "--porcelain"))
+    {:commit nil :head (git/resolve-commit checkout "HEAD")}
+    (do (when-not message
+          (throw (ex-info (str checkout " has changes to commit, but no issue to name the commit after")
+                          {:kind :no-issue :worktree checkout})))
+        (git/git checkout "add" "-A")
+        (git/git checkout "commit" "-q" "-m" message)
+        (let [sha (git/resolve-commit checkout "HEAD")] {:commit sha :head sha}))))
+
+(defn- remote-base [{:keys [remote base]}] (str remote "/" base))
+
+(defn- fetch-base! [checkout {:keys [remote base]}]
+  (git/git checkout "fetch" "-q" "--no-tags" remote (str "+refs/heads/" base ":refs/remotes/" remote "/" base))
+  (git/resolve-commit checkout (str remote "/" base)))
+
+(defn- includes? [checkout commit]
+  (= "0" (str/trim (git/git checkout "rev-list" "--count" (str "HEAD.." commit)))))
+
+(defn- conflicted [checkout]
+  (vec (remove str/blank? (str/split-lines (git/git checkout "diff" "--name-only" "--diff-filter=U")))))
+
+(defn- merge-in!
+  "Merge rev into checkout's branch; nil when it merged, else abort and
+  return the conflicting paths."
+  [checkout rev]
+  (try (git/git checkout "merge" "-q" "--no-edit" rev) nil
+       (catch clojure.lang.ExceptionInfo _
+         (let [paths (conflicted checkout)]
+           (try (git/git checkout "merge" "--abort") (catch clojure.lang.ExceptionInfo _ nil))
+           paths))))
+
+(defn merge-main!
+  "Fetch REMOTE/BASE and merge it into checkout's branch when the branch does
+  not include it. Returns {:main sha :merged? bool}. Throws :merge-conflict,
+  or :nothing-to-ship when the branch then changes nothing."
+  [checkout opts]
+  (let [main (fetch-base! checkout opts)
+        merged? (not (includes? checkout main))]
+    (when merged?
+      (when-let [paths (merge-in! checkout (remote-base opts))]
+        (throw (ex-info (str "Merging " (remote-base opts) " into " checkout " conflicts in " (str/join ", " paths))
+                        {:kind :merge-conflict :paths paths}))))
+    (when (str/blank? (git/git checkout "diff" "--name-only" main "HEAD"))
+      (throw (ex-info (str checkout " changes nothing relative to " (remote-base opts)) {:kind :nothing-to-ship})))
+    {:main main :merged? merged?}))
+
+(defn push!
+  "Push checkout's branch to the remote, with its upstream set. Returns
+  {:pushed sha :subject}."
+  [checkout {:keys [remote]} branch]
+  (git/git checkout "push" "-q" "-u" remote (str "refs/heads/" branch ":refs/heads/" branch))
+  {:pushed (git/resolve-commit checkout "HEAD")
+   :subject (str/trim (git/git checkout "log" "-1" "--format=%s"))})
+
+(defn changed-paths
+  "Paths branch changes relative to its merge base with REMOTE/BASE."
+  [cwd opts branch]
+  (vec (remove str/blank? (str/split-lines (git/git cwd "diff" "--name-only" (str (remote-base opts) "..." branch))))))
+
+;; Checks
+
+(defn run-check!
+  "Run the project's check recipe in checkout as cj run check args, in a
+  child process, and return the report it printed, or {:ok? false :error}
+  when it printed none."
+  [checkout args]
+  (let [r (proc/run! {:argv (into [(hooks/cj-command) "run" "check"] args) :cwd checkout
+                      :stdout-limit-bytes 16777216 :stderr-limit-bytes 1048576})
+        out (str (get-in r [:stdout :text]))
+        report (try (edn/read-string {:default tagged-literal} out) (catch Exception _ nil))]
+    (if (and (map? report) (contains? report :ok?))
+      report
+      {:ok? false
+       :error (str "cj run check printed no report (exit " (get-in r [:process :exit-code]) "): "
+                   (let [err (str (get-in r [:stderr :text]) (:execution-error r))]
+                     (subs err (max 0 (- (count err) 2000)))))})))
+
+(defn check-summary
+  "What ship keeps of a check report: :ok?, the :revision it ran on, and the
+  :counts of passed, failed and skipped steps, with the :failed and :skipped
+  step names."
+  [report revision]
+  (let [failed (vec (:failed report))
+        skipped (vec (:skipped report))]
+    (cond-> {:ok? (true? (:ok? report)) :revision revision
+             :counts {:passed (max 0 (- (count (:steps report)) (count failed) (count skipped)))
+                      :failed (count failed) :skipped (count skipped)}}
+      (seq failed) (assoc :failed failed)
+      (seq skipped) (assoc :skipped skipped)
+      (:error report) (assoc :error (str (:error report))))))
+
+(defn- checked [checkout {:keys [check-args]}]
+  (let [revision (git/resolve-commit checkout "HEAD")]
+    (check-summary (run-check! checkout check-args) revision)))
+
+(defn- check! [checkout opts]
+  (let [summary (checked checkout opts)]
+    (when-not (:ok? summary)
+      (throw (ex-info (str "The check failed on " (:revision summary)) {:kind :check-failed :check summary})))
+    summary))
+
+;; GitHub steps
+
+(defn- gh-opts [cwd repo] (cond-> {:cwd cwd} repo (assoc :repo repo)))
+
+(defn- repo-args [repo] (when repo ["--repo" repo]))
+
+(defn- pr-number [url] (some->> url (re-find #"/pull/([0-9]+)") second parse-long))
+
+(defn- money [x] (format "$%.2f" (double x)))
+
+(defn pr-body
+  "A new pull request's body from the issue and the work facts (work-for)."
+  [issue {:keys [summary provider tier status cost-usd overlap] :as work}]
+  (str/join "\n"
+            (concat ["## Summary" ""
+                     (cond (nil? work) "No work-issue result was found for this branch."
+                           (str/blank? summary) "The work result has no summary."
+                           :else (str/trim summary))
+                     ""]
+                    (when issue [(str "Closes #" issue ".") ""])
+                    (when work
+                      (concat ["## Work" ""
+                               (str "- Turn: " (if provider (name provider) "unknown provider")
+                                    (when tier (str ", tier " (name tier)))
+                                    (when status (str ", " (name status)))
+                                    (when cost-usd (str ", " (money cost-usd))))]
+                              (for [[path issues] overlap]
+                                (str "- Also changed by " (str/join ", " (map #(str "#" %) issues)) ": `" path "`"))
+                              [""])))))
+
+(defn find-or-open-pr!
+  "The open pull request whose head is branch, or a new draft one against
+  base titled title with body. Returns {:number :url :opened?}."
+  [cwd {:keys [repo base]} branch title body]
+  (let [ghopts (gh-opts cwd repo)
+        found (first (filter #(= branch (get % "headRefName"))
+                             (gh/pr-list (assoc ghopts :head branch :state "open"
+                                                :fields ["number" "url" "headRefName" "isDraft"]))))]
+    (if found
+      {:number (get found "number") :url (get found "url") :opened? false}
+      (let [out (:out (gh/run (vec (concat ["pr" "create" "--draft" "--head" branch "--base" base
+                                            "--title" title "--body" body]
+                                           (repo-args repo)))
+                              ghopts))
+            url (last (remove str/blank? (map str/trim (str/split-lines (str out)))))]
+        (when-not (pr-number url)
+          (throw (ex-info (str "gh pr create printed no pull request URL: " (pr-str out)) {:kind :pr-not-opened})))
+        {:number (pr-number url) :url url :opened? true}))))
+
+(def head-polls "How many times ship reads a pull request's head after a push." 60)
+
+(def head-poll-ms "How long ship waits between those reads." 2000)
+
+(defn sleep! [ms] (Thread/sleep (long ms)))
+
+(defn wait-for-head!
+  "Read the head of pull request number until it is sha, up to head-polls
+  times head-poll-ms apart. Returns {:head sha :polls n}; throws
+  :head-not-reported."
+  [cwd {:keys [repo]} number sha]
+  (loop [n 1]
+    (let [head (get (gh/pr-view number (assoc (gh-opts cwd repo) :fields ["headRefOid"])) "headRefOid")]
+      (cond
+        (= sha head) {:head sha :polls n}
+        (< n head-polls) (do (sleep! head-poll-ms) (recur (inc n)))
+        :else (throw (ex-info (str "GitHub reports " head " as the head of PR " number ", not the pushed " sha
+                                   ", after " n " reads")
+                              {:kind :head-not-reported :pr number :sha sha :head head}))))))
+
+;; Review turns
+
+(defn- sub-args
+  "Arguments for running recipe-name's -main from ship: its configured tier,
+  else declared, and ship's --provider, --model and --repo."
+  [cwd recipe-name declared {:keys [provider model repo]} more]
+  (merge (cond-> {:tier (config/recipe-tier (config/load-config cwd) recipe-name nil declared)}
+           provider (assoc :provider provider)
+           model (assoc :model model)
+           repo (assoc :repo repo))
+         more))
+
+(defn review-turn!
+  "Run review-pr on a pull request in checkout, a worktree of its branch."
+  [checkout args]
+  (review-pr/review! checkout args))
+
+(defn address-turn!
+  "Run address-review from the current directory with packet, a review-pr
+  result, saved to a temporary file for its --review."
+  [packet args]
+  (let [f (java.io.File/createTempFile "cj-ship-review-" ".edn")]
+    (try (spit f (pr-str packet))
+         (address-review/-main (assoc args :review (.getPath f)))
+         (finally (io/delete-file f true)))))
+
+(defn- reviewed [result]
+  (when-not (and (= :completed (:status result)) (sequential? (get-in result [:review "findings"])))
+    (throw (ex-info "The review turn did not complete with findings"
+                    {:kind :review-failed :status (:status result) :error (:error result)})))
+  (select-keys result [:pr :repo :head :status :provider :tier :review :cost-usd]))
+
+(defn- addressed [result]
+  (when-not (#{:completed :nothing-to-do} (:status result))
+    (throw (ex-info "The address-review turn did not complete"
+                    {:kind :address-failed :status (:status result) :error (:error result)})))
+  (select-keys result [:status :findings :addressed :summary :cost-usd :provider :tier :warnings]))
+
+;; Choices for a person and the merge rules
+
+(defn- choice-heading? [line]
+  (let [t (str/trim line)
+        bare (-> t (str/replace #"^#{1,6}\s+" "") (str/replace #"^(\*\*|__)\s*" ""))]
+    (boolean (and (< (count t) 80)
+                  (or (str/starts-with? t "#") (re-find #"^(\*\*|__)" t) (str/ends-with? t ":"))
+                  (re-find #"(?i)^(decisions?|choices|open questions)\b" bare)))))
+
+(def ^:private list-item #"^\s*(?:[-*+]|[0-9]+[.)])\s+(.*\S)\s*$")
+
+(defn summary-choices
+  "The list items under each heading or line of summary that starts with
+  Decisions, Choices or Open questions (a markdown heading, bold text, or a
+  line ending in a colon), up to the next line that is neither an item nor
+  blank. Items that say there are none are left out."
+  [summary]
+  (loop [lines (str/split-lines (str summary)) in? false acc []]
+    (if-let [[line & more] (seq lines)]
+      (let [item (second (re-matches list-item line))]
+        (cond
+          (choice-heading? line) (recur more true acc)
+          (and in? item) (recur more true (cond-> acc
+                                             (not (re-matches #"(?i)(none|n/?a|nothing)\b.*" item)) (conj item)))
+          (and in? (str/blank? line)) (recur more true acc)
+          :else (recur more false acc)))
+      acc)))
+
+(defn decisions
+  "The choices for a person in a branch's results: each finding addressed
+  declined with a reason, and each of summary-choices of the work turn's
+  summary, with the recommended answer."
+  [summary addressed]
+  (vec (concat
+        (for [{:keys [number finding status note]} addressed
+              :when (and (= :declined status) (not (str/blank? note)))]
+          {:kind :declined-finding :finding number :severity (get finding "severity") :file (get finding "file")
+           :summary (get finding "summary") :reason note :recommendation "merge"})
+        (for [c (summary-choices summary)]
+          {:kind :turn-choice :choice c :recommendation "hold"}))))
+
+(defn recommendation
+  "The answer recommended for a set of decisions: hold when any recommends it."
+  [ds]
+  (if (some #(= "hold" (:recommendation %)) ds) "hold" "merge"))
+
+(defn unresolved
+  "Numbers of the addressed findings that are neither :fixed nor :declined
+  with a reason."
+  [addressed]
+  (vec (for [{:keys [number status note]} addressed
+             :when (not (or (= :fixed status) (and (= :declined status) (not (str/blank? note)))))]
+         number)))
+
+(defn merge-blockers
+  "What keeps a pull request from merging, one map with :kind each; empty
+  when it may merge. head is the branch's commit and pr-head the head GitHub
+  reports; problem :merge-conflict (with paths) or :nothing-to-ship when
+  merging REMOTE/BASE in again failed; check the last check; batch nil for a
+  single branch; decision the answer to decisions."
+  [{:keys [head pr-head includes-main? problem paths check addressed batch decisions decision]}]
+  (cond-> []
+    (= :merge-conflict problem) (conj {:kind :merge-conflict :paths (vec paths)})
+    (= :nothing-to-ship problem) (conj {:kind :nothing-to-ship})
+    (not includes-main?) (conj {:kind :behind-main})
+    (not= head pr-head) (conj {:kind :head-not-reported :head head :pr-head pr-head})
+    (not (and (true? (:ok? check)) (= head (:revision check))))
+    (conj {:kind :check-not-passed :head head :revision (:revision check) :ok? (boolean (:ok? check))})
+    (seq (unresolved addressed)) (conj {:kind :unresolved-findings :findings (unresolved addressed)})
+    (and batch (not (true? (:ok? batch)))) (conj {:kind :batch-failed})
+    (and (seq decisions) (not= "merge" decision)) (conj {:kind :decision-open :decision decision})))
+
+;; The Result section
+
+(def result-marker
+  "The line before the Result section ship appends; ship replaces what follows it."
+  "<!-- cj ship: result -->")
+
+(defn with-result
+  "body with section after result-marker, in place of any that followed it."
+  [body section]
+  (let [body (str body)
+        i (str/index-of body result-marker)
+        kept (str/trimr (if i (subs body 0 i) body))]
+    (str (when-not (str/blank? kept) (str kept "\n\n")) result-marker "\n" section "\n")))
+
+(defn- one-line [s] (str/trim (str/replace (str s) #"\s+" " ")))
+
+(defn- short-sha [sha] (subs (str sha) 0 (min 7 (count (str sha)))))
+
+(defn check-line [{:keys [ok? revision counts failed]}]
+  (str "Check " (if ok? "passed" "failed") " on `" (short-sha revision) "`: "
+       (:passed counts 0) " passed, " (:failed counts 0) " failed, " (:skipped counts 0) " skipped"
+       (when (seq failed) (str " (" (str/join ", " (map name failed)) ")"))
+       "."))
+
+(defn- location [{:strs [file line]}] (str file (when line (str ":" line))))
+
+(defn- review-lines [review address]
+  (let [total (count (get-in review [:review "findings"]))
+        {:keys [selected severities]} (:findings address)]
+    (concat
+     [(str "- Review: " (get-in review [:review "verdict"] "no verdict") ", " total
+           (if (= 1 total) " finding" " findings")
+           (if (= :nothing-to-do (:status address))
+             (str ", none of them " (str/join " or " (or severities [])) ".")
+             (str ", " selected " addressed (" (str/join ", " severities) "):")))]
+     (for [{:keys [number finding status note]} (:addressed address)]
+       (str "  - " number ". [" (get finding "severity") "] `" (location finding) "`: " (name status)
+            (when-not (str/blank? note) (str ". " (one-line note))))))))
+
+(defn batch-line
+  "What a batch says about the pull request number."
+  [base {:keys [ok? prs check conflict any-order? shared]} number]
+  (let [others (str/join ", " (map #(str "#" %) (remove #{number} prs)))]
+    (cond
+      conflict (str "Batch: merging the branches onto " base " in order (" (str/join ", " (map #(str "#" %) prs))
+                    ") conflicts at #" (:pr conflict) " in " (str/join ", " (map #(str "`" % "`") (:paths conflict))) ".")
+      (not ok?) (str "Batch: the branches merge onto " base " with " others ", but the check failed there"
+                     (when check (str ": " (check-line check))) )
+      any-order? (str "Batch: merges onto " base " with " others " in any order; the check passed on all of them.")
+      :else (str "Batch: merges onto " base " with " others " in the order listed ("
+                 (str/join ", " (map #(str "#" %) prs)) "); the check passed on all of them. They change the same "
+                 (if (= 1 (count shared)) "file" "files") ": " (str/join ", " (map #(str "`" % "`") (keys shared))) "."))))
+
+(defn decision-text [{:keys [kind finding severity file reason choice recommendation]}]
+  (case kind
+    :declined-finding (str "Finding " finding " [" severity "] `" file "` was declined: " (one-line reason)
+                           " (recommended: " recommendation ")")
+    (str (one-line choice) " (recommended: " recommendation ")")))
+
+(defn- costs [{:keys [work review address]}]
+  (into {} (for [[k x] [[:work (:cost-usd work)] [:review (:cost-usd review)] [:address (:cost-usd address)]]
+                 :when (number? x)]
+             [k x])))
+
+(defn result-section
+  "The Result section for a prepared branch p."
+  [{:keys [base]} batch {:keys [checks review address decisions pr] :as p}]
+  (let [cs (costs p)]
+    (str/join "\n"
+              (concat ["## Result" ""
+                       (str "- " (check-line (peek checks)))]
+                      (review-lines review address)
+                      (when batch [(str "- " (batch-line base batch (:number pr)))])
+                      (when (seq decisions)
+                        (cons "- Waiting on a person:" (map #(str "  - " (decision-text %)) decisions)))
+                      [(str "- Cost: " (if (seq cs)
+                                         (str (money (reduce + (vals cs))) " ("
+                                              (str/join ", " (for [[k x] cs] (str (name k) " " (money x)))) ")")
+                                         "not reported")
+                            ".")]))))
+
+;; Branches
+
+(defn- step!
+  "(f) as the durable step key (clajent.cli.runs/step); an error thrown
+  carries the step's name, key's first element, as ::step."
+  [key f]
+  (try (runs/step key f)
+       (catch clojure.lang.ExceptionInfo e
+         (throw (if (contains? (ex-data e) ::step) e (ex-info (ex-message e) (assoc (ex-data e) ::step (first key)) e))))))
+
+(defn- in-worktree
+  "A function that claims worktree for ship, calls f and releases it."
+  [cwd worktree what f]
+  (fn [] (worktree/with-worktree cwd {:path worktree :what what} (fn [_] (f)))))
+
+(def ^:private stop-kinds
+  "Error kinds a branch does not catch: the run itself is stopping."
+  #{:durable-waiting :workflow-cancelled})
+
+(defn- failed [p e]
+  (let [data (ex-data e)]
+    (when (stop-kinds (:kind data)) (throw e))
+    (cond-> (assoc p :state :failed :step (::step data)
+                   :error (merge {:message (ex-message e)}
+                                 (select-keys data [:kind :paths :pr :sha :head :status :error :owner :worktree :hint])))
+      (:check data) (update :checks (fnil conj []) (:check data)))))
+
+(defn- issue-facts [cwd repo issue]
+  (select-keys (gh/issue-view issue (cond-> {:cwd cwd :fields ["number" "title" "labels"]} repo (assoc :repo repo)))
+               ["number" "title" "labels"]))
+
+(defn prepare-branch!
+  "Steps 1 to 6 for one target; returns it with :state :prepared, or :failed."
+  [cwd {:keys [repo findings] :as opts} {:keys [worktree branch issue work] :as target}]
+  (let [p (atom (assoc target :checks []))
+        in-wt #(in-worktree cwd worktree (str "ship " branch) %)]
+    (try
+      (let [view (when issue (step! [:issue branch] #(issue-facts cwd repo issue)))
+            _ (step! [:commit branch 1] (in-wt #(commit! worktree (commit-message view))))
+            _ (step! [:merge-main branch 1] (in-wt #(merge-main! worktree opts)))
+            _ (swap! p update :checks conj (step! [:check branch 1] (in-wt #(check! worktree opts))))
+            {:keys [pushed subject]} (step! [:push branch 1] (in-wt #(push! worktree opts branch)))
+            title (or (get view "title") subject)
+            pr (step! [:pr branch] #(find-or-open-pr! cwd opts branch title (pr-body issue work)))
+            _ (swap! p assoc :pr pr :head pushed :title title)
+            _ (step! [:head branch 1] #(wait-for-head! cwd opts (:number pr) pushed))
+            review (step! [:review branch] #(reviewed (review-turn! worktree (sub-args cwd "review-pr" :strong opts {:pr (:number pr)}))))
+            _ (swap! p assoc :review review)
+            address (step! [:address branch]
+                           #(addressed (address-turn! review (sub-args cwd "address-review" :default opts
+                                                                       {:pr (:number pr) :findings findings}))))
+            _ (swap! p assoc :address address)
+            fixes (step! [:commit branch 2]
+                         (in-wt #(commit! worktree (str "fix: address review findings on #" (:number pr)))))]
+        ;; The address turn is told not to commit; a commit it made anyway is shipped the same way.
+        (when (not= pushed (:head fixes))
+          (swap! p update :checks conj (step! [:check branch 2] (in-wt #(check! worktree opts))))
+          (let [{again :pushed} (step! [:push branch 2] (in-wt #(push! worktree opts branch)))]
+            (swap! p assoc :head again)
+            (step! [:head branch 2] #(wait-for-head! cwd opts (:number pr) again))))
+        (assoc @p :state :prepared
+               :decisions (decisions (:summary work) (:addressed address))))
+      (catch clojure.lang.ExceptionInfo e (failed @p e)))))
+
+(defn batch!
+  "Merge the prepared branches ps, in order, into a temporary branch from
+  REMOTE/BASE in its own worktree, run the check there unless a merge
+  conflicts, and remove the worktree and branch. Returns the :batch report."
+  [cwd opts ps id]
+  (fetch-base! cwd opts)
+  (let [name (str "ship-batch-" id)
+        prs (mapv #(get-in % [:pr :number]) ps)
+        changed (for [{:keys [branch pr]} ps, path (changed-paths cwd opts branch)] [path (:number pr)])
+        shared (->> changed
+                    (reduce (fn [m [path n]] (update m path (fnil conj []) n)) {})
+                    (filter #(< 1 (count (val %))))
+                    (into (sorted-map)))]
+    ;; A step an earlier attempt started may have left its worktree or branch.
+    (when-let [e (worktree/find cwd {:branch name})] (worktree/remove! cwd (:path e) {:force? true}))
+    (when (worktree/branch-exists? cwd name) (git/git cwd "branch" "-q" "-D" name))
+    (let [{wt :path} (worktree/create! cwd {:branch name :base (remote-base opts)})]
+      (try
+        (let [conflict (reduce (fn [_ {:keys [branch pr]}]
+                                 (when-let [paths (merge-in! wt branch)]
+                                   (reduced {:pr (:number pr) :branch branch :paths paths})))
+                               nil ps)
+              check (when-not conflict (checked wt opts))]
+          (cond-> {:prs prs :ok? (boolean (and (not conflict) (:ok? check)))
+                   :any-order? (boolean (and (not conflict) (:ok? check) (empty? shared)))
+                   :shared shared}
+            check (assoc :check check)
+            conflict (assoc :conflict conflict)))
+        (finally
+          (worktree/remove! cwd wt {:force? true :delete-branch :force}))))))
+
+(defn finish!
+  "Step 7 for a prepared branch p: the Result section in its pull request's
+  body, and a draft marked ready."
+  [cwd {:keys [repo] :as opts} batch p]
+  (let [number (get-in p [:pr :number])
+        ghopts (gh-opts cwd repo)
+        view (gh/pr-view number (assoc ghopts :fields ["body" "isDraft"]))
+        body (with-result (get view "body") (result-section opts batch p))]
+    (gh/run (vec (concat ["pr" "edit" (str number) "--body" body] (repo-args repo))) ghopts)
+    (when (get view "isDraft")
+      (gh/run (vec (concat ["pr" "ready" (str number)] (repo-args repo))) ghopts))
+    {:was-draft? (boolean (get view "isDraft"))}))
+
+(defn- merge-flag [method] (str "--" (name method)))
+
+(defn land!
+  "Merge the ready pull request of p when merge-blockers finds nothing, after
+  bringing its branch up to REMOTE/BASE (merge, check, push, head wait) when
+  it is behind; then remove its worktree and branch. Returns {:state :merged
+  ...}; throws :merge-blocked, with ::blocked holding :blockers and any new
+  :check, when it does not merge."
+  [cwd {:keys [repo merge-method] :as opts} batch decision {:keys [worktree branch pr head checks address decisions]}]
+  (let [ghopts (gh-opts cwd repo)
+        number (:number pr)
+        state #(gh/pr-view number (assoc ghopts :fields ["state" "headRefOid"]))
+        cleanup! #(try (select-keys (worktree/remove! cwd worktree {:delete-branch :force})
+                                    [:path :branch :branch-deleted? :branch-error])
+                       (catch clojure.lang.ExceptionInfo e {:path worktree :error (ex-message e)}))]
+    (if (= "MERGED" (get (state) "state"))
+      ;; An earlier attempt merged it and stopped before it finished.
+      {:state :merged :head head :merge-method merge-method :cleanup (when (.exists (io/file worktree)) (cleanup!))}
+      (let [facts ((in-worktree
+                    cwd worktree (str "ship " branch)
+                    (fn []
+                      (let [main (fetch-base! worktree opts)
+                            up (try (merge-main! worktree opts)
+                                    (catch clojure.lang.ExceptionInfo e
+                                      (if (#{:merge-conflict :nothing-to-ship} (:kind (ex-data e)))
+                                        {:problem (:kind (ex-data e)) :paths (:paths (ex-data e))}
+                                        (throw e))))
+                            check (when (and (:merged? up) (not (:problem up))) (checked worktree opts))
+                            pushed (when (:ok? check) (:pushed (push! worktree opts branch)))]
+                        (assoc up :check check :pushed pushed
+                               :head (git/resolve-commit worktree "HEAD")
+                               :includes-main? (includes? worktree main)
+                               :plugin-changed? (boolean (seq (str/trim (git/git worktree "diff" "--name-only"
+                                                                                 (str (remote-base opts) "...HEAD")
+                                                                                 "--" "plugin/")))))))))
+            _ (when (:pushed facts) (wait-for-head! cwd opts number (:pushed facts)))
+            check (or (:check facts) (peek checks))
+            blockers (merge-blockers {:head (:head facts) :pr-head (get (state) "headRefOid")
+                                      :includes-main? (:includes-main? facts)
+                                      :problem (:problem facts) :paths (:paths facts)
+                                      :check check :addressed (:addressed address) :batch batch
+                                      :decisions decisions :decision decision})]
+        (when (seq blockers)
+          (throw (ex-info (str "PR " number " was not merged") {:kind :merge-blocked
+                                                               ::blocked (cond-> {:blockers blockers}
+                                                                           (:check facts) (assoc :check (:check facts)))})))
+        (gh/run (vec (concat ["pr" "merge" (str number) (merge-flag merge-method) "--match-head-commit" (:head facts)]
+                             (repo-args repo)))
+                ghopts)
+        (cond-> {:state :merged :head (:head facts) :merge-method merge-method
+                 :plugin-changed? (:plugin-changed? facts) :cleanup (cleanup!)}
+          (:check facts) (assoc :check (:check facts)))))))
+
+(defn gate-key
+  "The key of the gate that holds pull request number: :pr-NUMBER."
+  [number]
+  (keyword (str "pr-" number)))
+
+(defn- gate-message [{:keys [pr branch decisions]}]
+  (str "PR #" (:number pr) " (" branch ") has " (count decisions)
+       (if (= 1 (count decisions)) " choice" " choices") " for a person before it merges: "
+       (str/join "; " (map decision-text decisions))
+       ". Answer merge to merge it under the merge rules, or hold to leave it open. Recommended: "
+       (recommendation decisions) "."))
+
+(defn decide!
+  "The answer to p's decisions: \"merge\" when it has none. In a durable run,
+  the choice of its gate (gate-key), or {:gate {...}} while it waits; outside
+  one, {:decision nil}."
+  [p]
+  (let [ds (:decisions p)
+        number (get-in p [:pr :number])]
+    (cond
+      (empty? ds) {:decision "merge"}
+      (runs/context)
+      (try {:decision (durable/gate! (runs/context)
+                                     {:key (gate-key number) :message (gate-message p) :choices ["merge" "hold"]
+                                      :data {:pr number :url (get-in p [:pr :url]) :branch (:branch p)
+                                             :decisions ds :recommendation (recommendation ds)}})}
+           (catch clojure.lang.ExceptionInfo e
+             (if (= :durable-waiting (:kind (ex-data e)))
+               {:gate {:path (:gate (ex-data e))
+                       :respond (str "cj respond " (runs/id) " " (gate-key number) " " (recommendation ds))}}
+               (throw e))))
+      :else {:decision nil})))
+
+(defn land-branch!
+  "The merge for a ready branch p: its decision first, then land!."
+  [cwd opts batch p]
+  (let [{:keys [decision gate]} (decide! p)]
+    (cond
+      gate (assoc p :state :held :gate gate)
+      (and (seq (:decisions p)) (not= "merge" decision))
+      (cond-> (assoc p :state :held) decision (assoc :decision decision))
+      :else
+      (try
+        (let [merged (step! [:land (:branch p)] #(land! cwd opts batch decision p))]
+          (cond-> (merge p (dissoc merged :check))
+            (seq (:decisions p)) (assoc :decision decision)
+            (:check merged) (update :checks conj (:check merged))))
+        (catch clojure.lang.ExceptionInfo e
+          (if-let [{:keys [blockers check]} (::blocked (ex-data e))]
+            (cond-> (assoc p :state :blocked :blockers blockers)
+              (seq (:decisions p)) (assoc :decision decision)
+              check (update :checks conj check))
+            (failed p e)))))))
+
+;; Results
+
+(defn- shown
+  "What the result shows of a branch p."
+  [{:keys [pr review address decisions work] :as p}]
+  (let [cs (costs p)]
+    (cond-> (select-keys p [:state :branch :worktree :issue :head :checks :step :error :gate :decision :blockers
+                            :plugin-changed? :cleanup])
+      pr (assoc :pr (:number pr) :url (:url pr) :opened? (:opened? pr))
+      review (assoc :review {:verdict (get-in review [:review "verdict"])
+                             :findings (count (get-in review [:review "findings"])) :head (:head review)})
+      address (assoc :findings (assoc (select-keys (:findings address) [:selected :severities])
+                                      :addressed (vec (for [{:keys [number finding status note]} (:addressed address)]
+                                                        {:number number :severity (get finding "severity")
+                                                         :file (get finding "file") :status status :note note}))))
+      (seq decisions) (assoc :waiting-on decisions)
+      (seq cs) (assoc :cost-usd (reduce + (vals cs)) :costs cs)
+      (and (nil? pr) (:cost-usd work)) (assoc :cost-usd (:cost-usd work)))))
+
+(defn report
+  "The recipe's result over the branches ps."
+  [{:keys [base remote merge-method]} merge? batch ps]
+  (let [prs (mapv shown ps)
+        plugin (vec (keep #(when (and (= :merged (:state %)) (:plugin-changed? %)) (:pr %)) prs))
+        waiting (vec (for [p prs :when (seq (:waiting-on p)) :when (not= :merged (:state p))]
+                       (cond-> {:pr (:pr p) :choices (count (:waiting-on p))}
+                         (:gate p) (assoc :respond (get-in p [:gate :respond])))))]
+    (cond-> {:base base :remote remote :merge? (boolean merge?) :merge-method merge-method
+             :prs prs
+             :cost-usd (reduce + 0 (keep :cost-usd prs))
+             :status (if (some #(= :failed (:state %)) prs) :failed :completed)}
+      batch (assoc :batch batch)
+      (seq waiting) (assoc :waiting waiting)
+      (seq plugin) (assoc :plugin-changed plugin :hint "plugin/ changed in a merged pull request; run cj init"))))
+
+(defn -main [{:keys [worktree issues findings result remote base repo provider model] merge? :merge}]
+  (let [cwd (System/getProperty "user.dir")
+        {:keys [merge-method check-args]} (settings (config/load-config cwd))
+        _ (address-review/parse-severities findings)
+        _ (some-> provider turn/check-provider!)
+        _ (when-not (turn/check-recipe? cwd)
+            (throw (ex-info "The project defines no check recipe (.cj/recipes/check.clj), which ship runs on every branch"
+                            {:kind :no-check-recipe :hint "cj project init"})))
+        opts {:remote remote :base base :repo repo :provider provider :model model :findings findings
+              :merge-method merge-method :check-args check-args}
+        ;; A step, so a resumed run ships the same worktrees, even once a merged one is removed.
+        chosen (runs/step :targets
+                          (fn []
+                            (let [found (targets cwd worktree (parse-issues issues))
+                                  entries (if result (read-work-result cwd result) (saved-work-results (runs/default-root)))]
+                              (mapv (fn [{:keys [worktree branch] :as t}]
+                                      (let [work (work-for entries worktree)
+                                            issue (or (branch-issue branch) (:issue work))]
+                                        (cond-> t issue (assoc :issue issue) work (assoc :work work))))
+                                    found))))
+        ps (mapv #(prepare-branch! cwd opts %) chosen)
+        prepared (filterv #(= :prepared (:state %)) ps)
+        batch (when (< 1 (count prepared))
+                (runs/step :batch #(batch! cwd opts prepared (or (runs/id) (System/currentTimeMillis)))))
+        ps (mapv (fn [p]
+                   (if (= :prepared (:state p))
+                     (try (step! [:result (:branch p)] #(finish! cwd opts batch p))
+                          (assoc p :state :ready)
+                          (catch clojure.lang.ExceptionInfo e (failed p e)))
+                     p))
+                 ps)
+        ps (if merge? (mapv #(if (= :ready (:state %)) (land-branch! cwd opts batch %) %) ps) ps)
+        result (report opts merge? batch ps)]
+    (if-let [gate (first (keep :gate ps))]
+      ;; The others went on; the run waits at the first open gate (cj respond, then cj resume).
+      ;; Only plain EDN, vectors for seqs, keeps the error's data, and so its :kind, in the journal.
+      (throw (ex-info (str "Waiting for a person to answer " (count (keep :gate ps)) " gate(s); cj runs lists them")
+                      {:kind :durable-waiting :gate (:path gate)
+                       :cj/result (walk/postwalk #(if (seq? %) (vec %) %) result)}))
+      result)))

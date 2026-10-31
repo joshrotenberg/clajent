@@ -64,7 +64,7 @@ Built-in skills: `cj` (this guide), `run` (writing recipes), `examples`
 ## Fit recipes to the project
 
 The built-in recipes (`review-pr`, `work-issue`, `work-issues`,
-`address-review`, `prepare-issue`) are generic starting points. Before using one for recurring
+`address-review`, `prepare-issue`, `ship`) are generic starting points. Before using one for recurring
 work in a repository:
 
 - Check `cj run --all` for a project or user version of it.
@@ -109,6 +109,12 @@ requests. Give each piece of work its own git worktree:
   starts: a worktree and branch with an empty kickoff commit, pushed, with the
   issue's plan as the body. `cj run work-issue N --worktree PATH` then works the
   issue there, and `work-issues --plan` runs prepared issues on their branches.
+- `cj run ship --issues 17,18` takes those worktrees on: it commits, merges
+  main, runs the check recipe, pushes, finds or opens the pull request, waits
+  for GitHub to report the pushed head, runs `review-pr` and `address-review`,
+  checks again, writes a Result section and marks the pull request ready.
+  `--merge` merges each one that meets its merge rules; `--durable` turns a
+  choice for a person into a gate that `cj respond` answers.
 
 ## Config and tiers
 
@@ -335,6 +341,7 @@ that as write access.
   with `:status` in `#{:failed :cancelled :timed-out}` or `:ok? false`; stderr
   then says `cj: recipe reported :status :failed` (or `:ok? false`).
 - Recipes that change things (branches, worktrees, files) say so in their
-  description. Only `prepare-issue` and `cj project init` without `--dry-run`
-  push, and each opens a draft pull request; nothing built in merges or posts
-  comments.
+  description. Only `prepare-issue`, `ship` and `cj project init` without
+  `--dry-run` push. `prepare-issue` and `cj project init` open a draft pull
+  request; `ship` opens or updates one, marks it ready, and merges only with
+  `--merge`, under its merge rules. Nothing built in posts comments.

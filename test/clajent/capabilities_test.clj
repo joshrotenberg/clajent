@@ -219,7 +219,8 @@
   "Each built-in recipe and the capabilities it declares."
   {"ask" #{:read} "triage" #{:read} "summarize" #{:read} "plan-issue" #{:read} "review-pr" #{:read}
    "plan-issues" #{:read} "extract" #{} "recall" #{} "research" #{:web}
-   "prepare-issue" #{:read} "work-issue" #{:edit} "work-issues" #{:edit} "address-review" #{:edit}})
+   "prepare-issue" #{:read} "work-issue" #{:edit} "work-issues" #{:edit} "address-review" #{:edit}
+   "ship" #{:read :edit}})
 
 (defn- recipe-file [n] (io/file (skills/source-root) "recipes" (str n ".clj")))
 

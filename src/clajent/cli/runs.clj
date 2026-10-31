@@ -21,7 +21,12 @@
   task/process! on that context, including those inside task/map!, are
   memoized by task path, and clajent.durable/gate! on it survives a restart.
   task/map! itself is not a step. Code outside steps runs again on every
-  resume and must be safe to repeat."
+  resume and must be safe to repeat.
+
+  A recipe that goes on past a gate that is waiting, as ship does for its other
+  pull requests, can stop at the end by throwing ex-info with :kind
+  :durable-waiting, the gate's :gate path, and :cj/result, what it has done so
+  far: the run waits at that gate, and cj prints its summary with :result."
   (:require [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
@@ -157,7 +162,8 @@
 
 (defn- outcome
   "What cj prints for a durable run's status: value when it completed, its
-  summary with a hint when it waits at a gate. Any other status throws with
+  summary with a hint when it waits at a gate, and with :result value when
+  the recipe stopped there with :cj/result (see the ns doc). Any other status throws with
   the error's data and the run's :run-id, and a cj resume hint when the error
   has none, the run kept progress (without it a resume would only start
   over), and the error is not one a resume runs into again."
@@ -165,8 +171,9 @@
   (let [id (:id status)]
     (case (:status status)
       :completed value
-      :waiting (assoc (summary root status)
-                      :hint (str "cj respond " id " GATE CHOICE, then cj resume " id))
+      :waiting (cond-> (assoc (summary root status)
+                              :hint (str "cj respond " id " GATE CHOICE, then cj resume " id))
+                 (some? value) (assoc :result value))
       (let [{:keys [message data] error-class :class} (:error status)]
         (throw (ex-info (if (str/blank? message)
                           (str "Durable run " id " " (name (:status status)) (some->> error-class (str ": ")))
@@ -206,7 +213,14 @@
         status (durable/run! {:name (:name entry) :id id :root root
                               :input {:recipe (:name entry) :args args :cwd cwd}}
                              ;; Realized in the run, so steps a lazy result calls are journaled.
-                             (fn [ctx] (storable (reset! value (binding [*context* ctx *id* id] (realized (main)))))))]
+                             (fn [ctx]
+                               (binding [*context* ctx *id* id]
+                                 (try (storable (reset! value (realized (main))))
+                                      (catch clojure.lang.ExceptionInfo e
+                                        ;; A recipe that stops at a waiting gate may say what it did first.
+                                        (when (= :durable-waiting (:kind (ex-data e)))
+                                          (reset! value (some-> (:cj/result (ex-data e)) realized)))
+                                        (throw e))))))]
     (outcome root status @value)))
 
 (defn run-recipe!
