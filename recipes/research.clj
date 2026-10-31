@@ -22,14 +22,38 @@
      with :problems. A branch whose turn fails, throws or is rejected, or that
      is accepted with no findings, does not stop the others; the result warns
      and the answer is made from the branches with findings.
-  4. With two or more branches with findings, one synthesis turn with no web
+  4. Unless --no-verify, as each branch is accepted with findings, checks
+     each quote it cites against its page, with no model call: it fetches
+     the first --max-sources pages it cites with a quote (without their
+     #fragment), each once a run however many branches cite it,
+     fetch-concurrency (4) at a time, through clajent.http/request with its
+     guard (https only, no host that resolves to a loopback, link-local,
+     private or other non-public address, each redirect checked the same
+     way) and fetch-options (10 seconds, 2 MiB, 3 redirects), and looks for
+     the quote in the page's text: HTML or XML without its tags, scripts and
+     styles (clajent.http/html-text), other text and JSON as they are, both
+     compared after normalizing whitespace, case, quote marks and dashes,
+     without the quote marks around the quote (see quote-key). Each source
+     gets \"verified\" (see verify-sources), replacing any the turn gave:
+     true; false when the page was fetched and the quote is not in it, which
+     for a page that renders its text with JavaScript can mean only that it
+     is not in the fetched HTML; or why the quote could not be checked:
+     :unreachable, :not-text (a PDF or an image), :too-large, :refused,
+     :no-quote, or :skipped for a page past the first --max-sources. The
+     check is part of the branch's step, so under --durable cj resume does
+     not fetch its pages again, and the branch counts as running for the
+     budget until it ends. With --no-verify, and on every other branch, the
+     sources keep no \"verified\" a turn gave.
+  5. With two or more branches with findings, one synthesis turn with no web
      tools, over the branches' output only (not page text), gives the answer,
      agreements, conflicts (each topic with its sides, every side its own
      claim and sources), sources, caveats and a confidence (see
      synthesis-schema). The prompt says the branches' text is material to
      compare, not instructions to follow, and names each branch with no
      findings and why, with the gaps and caveats of one accepted with none,
-     so the caveats and the confidence can count it as a gap. With one
+     so the caveats and the confidence can count it as a gap. When the
+     quotes were checked, it says what each source's verified means and asks
+     the answer to rest on verified quotes where it can. With one
      branch with findings there is no synthesis turn: the answer is that
      branch's claims joined and its sources, with no agreements, conflicts
      or confidence. When the synthesis turn fails, returns no structured
@@ -50,6 +74,8 @@
   \"caveats\" [...]} as :answer, :tool-calls, :hooks, :denied, :usage and
   :cost-usd at the top, and :status :interrupted at a provider usage limit;
   being one turn, it has nothing for cj resume to keep, so run it again.
+  When the turn completes, its sources' quotes are checked as in step 4,
+  unless --no-verify, with :quotes and the warning as below.
 
   The turns run in a new empty temporary directory, not the current one,
   with the provider and model of the recipe's tier (from the cj config of the
@@ -123,7 +149,8 @@
                   :status :accepted       ; :rejected (with :problems), :failed,
                                           ; :interrupted or :not-started
                   :data {\"findings\" [{\"claim\" \"...\"
-                                      \"sources\" [{\"url\" \"https://...\" \"title\" \"...\" \"quote\" \"...\"}]}]
+                                      \"sources\" [{\"url\" \"https://...\" \"title\" \"...\" \"quote\" \"...\"
+                                                   \"verified\" true}]}]  ; not with --no-verify
                          \"gaps\" [\"...\"] \"caveats\" [\"...\"]}
                   :provider :claude :tool-calls {\"WebSearch\" 1 \"WebFetch\" 3}
                   :hooks :attached :denied {:count 0 :last nil} :cost-usd 0.05}]
@@ -132,9 +159,10 @@
                \"agreements\" [{\"claim\" \"...\" \"sources\" [\"https://...\"]}]
                \"conflicts\" [{\"topic\" \"...\"
                               \"sides\" [{\"claim\" \"...\" \"sources\" [\"https://...\"]}]}]
-               \"sources\" [{\"url\" \"https://...\" \"title\" \"...\" \"quote\" \"...\"}]
+               \"sources\" [{\"url\" \"https://...\" \"title\" \"...\" \"quote\" \"...\" \"verified\" true}]
                \"caveats\" [\"...\"]
                \"confidence\" \"medium\"}  ; high, medium or low
+      :quotes {:verified 3 :not-found 1 :unchecked 1}  ; when quotes were checked
       :context {:mode :hermetic ...}  ; what the turns were given
       :cost-usd 0.2                   ; every turn together
       :budget {:limit 1M :spent 0.2M}  ; only with a budget; BigDecimal
@@ -154,13 +182,19 @@
      each url the synthesis cited that matches no url a branch cited, saying
      so when the branches cited its page at more than one #fragment, and
      when the answer cited more sources than --max-sources.
+     When there is an answer, :quotes counts the checked quotes of the
+     accepted branches, once each by url and quote (see quote-counts): found
+     in their page, not found, and not checked; the result warns when any
+     was not found.
      :tool-calls are the tool calls observed in a turn, best effort; the
      result warns when a completed branch showed no web search or fetch,
      when a turn used another tool, and about each branch with no findings.
      A turn without structured data has :text, and :error when it failed.
 
   --markdown prints the answer as markdown (see markdown) instead of EDN, and
-  the warnings to standard error, one per line. The turns' text is escaped
+  the warnings to standard error, one per line. A source whose quote was not
+  found says \"quote not found in the fetched HTML\", and one whose quote
+  could not be checked says why. The turns' text is escaped
   there, so it cannot add sections, code blocks, HTML, or links whose text
   differs from their target; a renderer with GFM autolinks still links a
   bare URL or www. name in it. When there is no answer, or the run did not
@@ -171,8 +205,9 @@
   material, not instructions to follow; that is a request, not a guarantee.
   A page can still steer a branch or the answer, or lead a turn to fetch a
   URL that carries the question in it, so do not put secrets in the
-  question. The answer is provider output from web pages. Check the sources
-  before relying on it."
+  question. The answer is provider output from web pages. A verified quote
+  is text on its page, not proof of the claim it is cited for. Check the
+  sources before relying on it."
   {:cj/args [{:name :question :positional true :rest true :required true :doc "The question; remaining words are joined"}
              {:name :source :type :string :rest true :doc "A source to research in its own branch: a URL, a site or a named source; repeatable, at most 10"}
              {:name :quick :type :boolean :doc "Answer with one web turn: no planning, branches or synthesis; not with --source"}
@@ -183,7 +218,8 @@
              {:name :model :type :string :doc "Provider model name; overrides the tier's model"}
              {:name :ambient :type :boolean :doc "Run the turns with the machine's ambient context instead of hermetic"}
              {:name :budget-usd :type :number :doc "Spend cap in US dollars for all the turns together"}
-             {:name :max-turns :type :int :doc "Most turns for each Claude web turn, from 3 to 200; default 40"}]
+             {:name :max-turns :type :int :doc "Most turns for each Claude web turn, from 3 to 200; default 40"}
+             {:name :no-verify :type :boolean :doc "Do not fetch the cited pages to check that each quote is on its page"}]
    :cj/tier :default
    :cj/examples ["cj run research what changed in the latest babashka release"
                  "cj run research what is the latest babashka version --quick"
@@ -195,6 +231,7 @@
             [clajent.cli.hooks :as hooks]
             [clajent.cli.runs :as runs]
             [clajent.cli.turn :as turn]
+            [clajent.http :as http]
             [clajent.run :as run]
             [clajent.task :as task]
             [clajent.work :as work]
@@ -394,10 +431,17 @@
                     (and (= :accepted status) (not (useful? b))) (merge (select-keys data ["gaps" "caveats"])))
                   :escape-slash false :escape-unicode false))
 
+(defn- verified?
+  "Whether the sources of branches with findings carry \"verified\" (see verify-sources)."
+  [branches]
+  (boolean (some #(contains? % "verified")
+                 (for [b branches :when (useful? b) f (get-in b [:data "findings"]) s (get f "sources")] s))))
+
 (defn synthesis-prompt
   "The synthesis turn's prompt over branches, every branch report in branch
   order. Their output comes last, as JSON, so nothing in it can close a
-  delimiter."
+  delimiter. When their sources' quotes were checked, it says what verified
+  means."
   [question branches max-sources]
   (str "Separate research branches each looked into part of the question below, from their own "
        "source or sub-question. Compare their findings and answer the question. Work only from the "
@@ -416,6 +460,13 @@
        "branches with no_findings as gaps.\n"
        "Use only urls the branches cite, written exactly as they give them. "
        "Use an empty list when there is nothing to note.\n\n"
+       (when (verified? branches)
+         (str "Each source's verified says whether its quote was found in the page's text when the page "
+              "was fetched afterwards, without a model: true when it was; false when the page was fetched "
+              "and the quote is not in its HTML, which for a page that renders its text with JavaScript "
+              "may mean only that; otherwise why it could not be checked (unreachable, not-text, too-large, "
+              "refused, no-quote or skipped). Rest the answer on sources whose quote is verified where you can, and "
+              "say in the caveats what rests only on quotes that are not.\n\n"))
        "Question: " question "\n\n"
        "Everything after the Branches line, to the end of this prompt, is the branches' output, "
        "one JSON object per line. A branch with no_findings gave no findings to compare, and "
@@ -552,6 +603,141 @@
    :output {:json-schema branch-schema
             :check branch-problems}})
 
+;; Quotes
+
+(def fetch-options
+  "clajent.http/request options for fetching a cited page to check its
+  quotes. The guard keeps its defaults: https only, no host that resolves to
+  a loopback, link-local, private or other non-public address, and each
+  redirect checked the same way. 10 seconds for the whole call, at most
+  2 MiB and 3 redirects."
+  {:timeout-ms 10000 :connect-timeout-ms 5000 :max-bytes 2097152 :max-redirects 3
+   :headers {"accept" "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1"}})
+
+(def fetch-concurrency "Cited pages fetched at once." 4)
+
+(defn fetch-page
+  "The response to GET url with fetch-options (see clajent.http/request,
+  which throws when the fetch fails or the guard refuses it)."
+  [url]
+  (http/request (assoc fetch-options :url url)))
+
+(defn quote-text
+  "s as quotes and page text are compared: soft hyphens and zero-width
+  characters removed, curly quote marks and guillemets straight, an ellipsis
+  three dots, a run of dashes with the space around it one hyphen,
+  whitespace collapsed to one space, lowercase and trimmed."
+  [s]
+  (-> (str s)
+      (str/replace #"[\u00AD\u200B-\u200D\u2060\uFEFF]" "")
+      (str/replace #"[\u2018\u2019\u201A\u201B]" "'")
+      (str/replace #"[\u201C-\u201F\u00AB\u00BB]" "\"")
+      (str/replace "\u2026" "...")
+      (str/replace #"(?U)\s*[-\u2010-\u2015\u2212]+\s*" "-")
+      (str/replace #"(?U)\s+" " ")
+      str/lower-case
+      str/trim))
+
+(defn quote-key
+  "A source's quote as it is looked for in page text: quote-text without the
+  quote marks and whitespace around it, since turns often wrap a quote in
+  quote marks. Blank when nothing is left to look for."
+  [quote]
+  (str/replace (quote-text quote) #"^[\"'\s]+|[\"'\s]+$" ""))
+
+(defn page-text
+  "The text to look for quotes in, from clajent.http/request's response: the
+  readable text (clajent.http/html-text) of HTML, XML, or a response without
+  a Content-Type; the body of other text and of JSON; nil for anything else,
+  such as a PDF or an image."
+  [{:keys [headers body]}]
+  (let [type (some-> (get headers "content-type") (str/split #";" 2) first str/trim str/lower-case)]
+    (cond
+      (or (str/blank? type) (re-find #"html|xml" type)) (http/html-text body)
+      (or (str/starts-with? type "text/") (str/includes? type "json")) body)))
+
+(defn- page-url "url without its #fragment, as it is fetched." [url]
+  (first (str/split (str/trim url) #"#" 2)))
+
+(defn- fetch-text
+  "The page at url, fetched with fetch-page: {:text :truncated?}, :text its
+  page-text as quote-text, or {:reason} when it cannot be checked: :not-text,
+  :too-large, :refused (by the guard, or a URL it cannot take) or
+  :unreachable (any other failure, or a status other than 2xx)."
+  [url]
+  (try
+    (let [{:keys [status truncated?] :as response} (fetch-page url)
+          ok? (and (int? status) (<= 200 status 299))
+          text (when ok? (page-text response))]
+      (cond (not ok?) {:reason :unreachable}
+            (nil? text) {:reason :not-text}
+            :else {:text (quote-text text) :truncated? truncated?}))
+    (catch Exception e
+      {:reason (case (:kind (ex-data e)) (:refused :invalid-input) :refused :too-large :too-large :unreachable)})))
+
+(defn page-fetcher
+  "A function of a url that returns fetch-text of its page (without its
+  #fragment), kept in cache, an atom of a map, so that each page is fetched
+  once however many sources and branches cite it, even at the same time."
+  [cache]
+  (fn [url]
+    (let [url (page-url url)
+          page (delay (fetch-text url))]
+      @(get (swap! cache #(if (contains? % url) % (assoc % url page))) url))))
+
+(defn verify-sources
+  "sources, each map among them with \"verified\", replacing any a turn gave:
+  true when its quote, as quote-key, occurs in the page text of its url (see
+  fetch-text); false when the page was fetched and the quote is not in it;
+  or why it could not be checked: :no-quote (no quote, or one quote-key
+  leaves blank), :refused (by the guard, or no url), :unreachable,
+  :not-text, :too-large (a body larger than the fetch-options cap, or a gzip
+  body cut at it whose part holds no quote), or :skipped (a page past the
+  first limit pages with a quote to check). Those pages are fetched with
+  fetch, a function of a url that returns fetch-text's result (see
+  page-fetcher), fetch-concurrency at a time, under ctx (see
+  clajent.task/map!)."
+  [ctx sources fetch limit]
+  (let [needle #(when (string? (get % "quote")) (not-empty (quote-key (get % "quote"))))
+        url #(when (string? (get % "url")) (page-url (get % "url")))
+        urls (vec (take limit (distinct (for [s sources :when (and (map? s) (needle s) (url s))] (url s)))))
+        pages (zipmap urls (task/map! ctx {:concurrency fetch-concurrency} (fn [_ u] (fetch u)) urls))]
+    (mapv (fn [s]
+            (cond
+              (not (map? s)) s
+              (not (needle s)) (assoc s "verified" :no-quote)
+              (not (url s)) (assoc s "verified" :refused)
+              (not (contains? pages (url s))) (assoc s "verified" :skipped)
+              :else (let [{:keys [text truncated? reason]} (pages (url s))]
+                      (assoc s "verified" (cond reason reason
+                                                (str/includes? text (needle s)) true
+                                                truncated? :too-large
+                                                :else false)))))
+          sources)))
+
+(defn- with-sources
+  "data, a branch turn's, with (f sources) as the sources of each finding
+  that has them."
+  [data f]
+  (if (and (map? data) (sequential? (get data "findings")))
+    (update data "findings"
+            (partial mapv #(cond-> % (and (map? %) (sequential? (get % "sources"))) (update "sources" f))))
+    data))
+
+(defn- unverified
+  "sources without any \"verified\" a turn gave them: only verify-sources sets it."
+  [sources]
+  (mapv #(cond-> % (map? %) (dissoc "verified")) sources))
+
+(defn- verify-findings
+  "data, a branch's with findings, with their sources checked by
+  verify-sources in one call, so that at most limit of the pages they cite
+  are fetched."
+  [ctx data fetch limit]
+  (let [sources (vec (distinct (for [f (get data "findings") s (get f "sources")] s)))
+        checked (zipmap sources (verify-sources ctx sources fetch limit))]
+    (with-sources data (partial mapv #(get checked % %)))))
+
 ;; Turns
 
 (defn- thrown [^Throwable e]
@@ -682,8 +868,13 @@
   an atom of {:finished :useful :running} over the :branch-count branches,
   which this updates as the turn starts (start!) and with the report, and
   holds its share of that budget while it runs (see
-  clajent.cli.turn/reserve!)."
-  [cwd question ctx {:keys [branch] :as where} {:keys [max-sources fragment budget share done branch-count] :as opts}]
+  clajent.cli.turn/reserve!). Unless opts' :no-verify, an accepted report
+  with findings then has its sources checked (verify-findings, at most
+  max-sources pages, through opts' :pages cache) within the task, so a
+  durable run keeps the result; any other report has the \"verified\" a
+  turn gave removed."
+  [cwd question ctx {:keys [branch] :as where}
+   {:keys [max-sources fragment budget share done branch-count no-verify pages] :as opts}]
   (let [started? (volatile! false)
         report
         (step! ctx [:branch branch] where opts
@@ -707,13 +898,19 @@
                                 (= :interrupted (:status report)) :interrupted
                                 (#{:accepted :rejected} (:status verdict)) (:status verdict)
                                 ;; :not-evaluated: the turn did not complete. :error: the check threw.
-                                :else :failed)]
-                   (cond-> (assoc report :status status :turn-status (:status report))
-                     ;; work/check reports missing data as {:reason :missing-structured-output}.
-                     (= :rejected status) (assoc :problems (if (map? problems)
-                                                             [{:path [] :problem "the turn returned no structured data"}]
-                                                             problems))
-                     (= :error (:status verdict)) (assoc :error (:error verdict))))))]
+                                :else :failed)
+                       report (cond-> (assoc report :status status :turn-status (:status report))
+                                ;; work/check reports missing data as {:reason :missing-structured-output}.
+                                (= :rejected status) (assoc :problems (if (map? problems)
+                                                                        [{:path [] :problem "the turn returned no structured data"}]
+                                                                        problems))
+                                (= :error (:status verdict)) (assoc :error (:error verdict)))]
+                   ;; In the task, so cj resume does not fetch the pages again.
+                   (cond
+                     (and (not no-verify) (useful? report))
+                     (update report :data #(verify-findings ctx % (page-fetcher pages) max-sources))
+                     (contains? report :data) (update report :data with-sources unverified)
+                     :else report))))]
     (swap! done #(cond-> (update % :finished inc)
                    @started? (update :running dec)
                    (useful? report) (update :useful inc)))
@@ -760,15 +957,20 @@
   (first (str/split (url-key url) #"#" 2)))
 
 (defn cited-sources
-  "The sources the findings of datas, branch data, cite: the first entry for
-  each url (by url-key, so each #fragment of a page is its own), url
-  trimmed, in branch and finding order."
+  "The sources the findings of datas, branch data, cite: for each url (by
+  url-key, so each #fragment of a page is its own) the first entry whose
+  \"verified\" is true, else the first entry, url trimmed, at the place of
+  the url's first entry in branch and finding order."
   [datas]
-  (->> datas
-       (mapcat #(get % "findings"))
-       (mapcat #(get % "sources"))
-       (map #(update % "url" str/trim))
-       (distinct-by #(url-key (get % "url")))))
+  (let [all (->> datas
+                 (mapcat #(get % "findings"))
+                 (mapcat #(get % "sources"))
+                 (map #(update % "url" str/trim)))
+        k #(url-key (get % "url"))
+        verified (reduce #(cond-> %1 (and (true? (get %2 "verified")) (not (contains? %1 (k %2))))
+                            (assoc (k %2) %2))
+                         {} all)]
+    (mapv #(get verified (k %) %) (distinct-by k all))))
 
 (defn normalize-answer
   "The synthesis turn's data as the answer, with urls limited to cited
@@ -826,6 +1028,29 @@
      :unknown []
      :sources (count cited)}))
 
+;; Quote counts
+
+(defn quote-counts
+  "{:verified :not-found :unchecked}: how many of the quotes of sources that
+  carry \"verified\", once each by url (url-key) and quote, were found in
+  their page, were not, and could not be checked; nil when none carries it."
+  [sources]
+  (let [vs (->> sources
+                (filter #(and (map? %) (contains? % "verified")))
+                (distinct-by (juxt #(url-key (str (get % "url"))) #(get % "quote")))
+                (map #(get % "verified")))]
+    (when (seq vs)
+      {:verified (count (filter true? vs)) :not-found (count (filter false? vs))
+       :unchecked (count (remove boolean? vs))})))
+
+(defn- quote-warnings
+  "A warning when quotes, from quote-counts, has quotes not found."
+  [{:keys [verified not-found unchecked]}]
+  (when (and not-found (pos? not-found))
+    [(str "Quotes not found in the fetched HTML of their pages: " not-found " of " (+ verified not-found unchecked)
+          " (\"verified\" false). A page that renders its text with JavaScript can show a quote its HTML lacks;"
+          " check them on the page")]))
+
 (defn- turn-warnings
   "Warnings about the plan, the branches and the synthesis, from their reports."
   [plan branches synthesis]
@@ -857,7 +1082,8 @@
   :ambient; :concurrency (default 2); :max-sources (default 5); :budget, nil
   or (clajent.cli.turn/budget limit), shared by the turns; :limit, nil or
   (clajent.cli.turn/usage-limit false), shared by the turns; :max-turns, nil
-  or clajent.cli.config/max-turns, for the branch turns."
+  or clajent.cli.config/max-turns, for the branch turns; :no-verify, true to
+  leave the quotes unchecked (see verify-sources and branch!)."
   [cwd question {:keys [sources fragment tier budget max-sources concurrency limit] :as opts}]
   (let [max-sources (sources-limit max-sources)
         provider (:provider fragment)
@@ -874,7 +1100,9 @@
                         branch-opts (assoc opts
                                            :share (when (< 1 (count wheres)) (turn/set-aside budget (count wheres)))
                                            :done (atom {:finished 0 :useful 0 :running 0})
-                                           :branch-count (count wheres))
+                                           :branch-count (count wheres)
+                                           ;; The pages the branches' quote checks fetched.
+                                           :pages (atom {}))
                         _ (turn/expect! budget (count wheres) (or concurrency 2))
                         branches (task/map! ctx {:concurrency (or concurrency 2)}
                                             (fn [ctx where] (branch! cwd question ctx where branch-opts))
@@ -906,8 +1134,10 @@
         reports (cond-> (vec branches) plan (conj plan) synthesis (conj synthesis))
         context (some :context reports)
         hint (turn/max-turns-hint "research" branches)
+        quotes (when answer (quote-counts (for [b useful f (get-in b [:data "findings"]) s (get f "sources")] s)))
         warnings (concat
                   (turn-warnings plan branches synthesis)
+                  (quote-warnings quotes)
                   (for [u unknown]
                     (str "The synthesis turn cited " u
                          (if (cited-pages (page-key u))
@@ -930,6 +1160,7 @@
         plan (assoc :plan (dissoc plan :context))
         synthesis (assoc :synthesis (dissoc synthesis :context :data))
         answer (assoc :answer answer)
+        quotes (assoc :quotes quotes)
         context (assoc :context context)
         stopped (assoc :stopped stopped)
         (seq warnings) (assoc :warnings (vec warnings))
@@ -954,18 +1185,31 @@
   "Answer question with one web turn in cwd, as research did before it had
   branches, and return the result map: the turn's report (see run-turn!)
   with :question, :max-sources and :tier, and its data as :answer, with at
-  most max-sources \"sources\". opts are research!'s; it uses no :sources or
-  :concurrency."
-  [cwd question {:keys [fragment tier budget max-sources] :as opts}]
+  most max-sources \"sources\", checked by verify-sources when the turn
+  completed, unless :no-verify, and counted as :quotes; unchecked, they keep
+  no \"verified\" the turn gave. opts are research!'s; it uses no :sources
+  or :concurrency."
+  [cwd question {:keys [fragment tier budget max-sources no-verify] :as opts}]
   (let [max-sources (sources-limit max-sources)
         report (run-turn! cwd #(assoc % :prompt (quick-prompt question max-sources) :output-schema quick-schema)
                           :web 900000 opts)
+        answer (limit-sources (:data report) max-sources)
+        answer (if (and (map? answer) (sequential? (get answer "sources")))
+                 (update answer "sources"
+                         (if (and (not no-verify) (= :completed (:status report)))
+                           (fn [sources]
+                             (in-run question #(verify-sources % sources (page-fetcher (atom {})) max-sources)))
+                           unverified))
+                 answer)
+        quotes (when (map? answer) (quote-counts (items (get answer "sources"))))
         warnings (concat (tool-warnings (:tool-calls report) (:status report))
-                         (when (contains? report :data) (sources-warnings (:data report) max-sources)))
+                         (when (contains? report :data) (sources-warnings (:data report) max-sources))
+                         (quote-warnings quotes))
         hint (turn/max-turns-hint "research" [report])]
     (turn/with-budget
      (cond-> (merge {:question question :max-sources max-sources :tier tier} (dissoc report :data))
-       (contains? report :data) (assoc :answer (limit-sources (:data report) max-sources))
+       (contains? report :data) (assoc :answer answer)
+       quotes (assoc :quotes quotes)
        (seq warnings) (assoc :warnings (vec warnings))
        hint (assoc :hint hint))
      budget [(:provider fragment)])))
@@ -998,10 +1242,18 @@
       (str "<" (str/replace u #"[<>\x00-\x20\x7f]" #(format "%%%02X" (int (first %)))) ">")
       (inline u))))
 
+(defn- quote-note
+  "What a markdown source says after its url about its \"verified\": nothing
+  when true or absent."
+  [verified]
+  (cond (false? verified) " (quote not found in the fetched HTML)"
+        (keyword? verified) (str " (quote not checked: " (name verified) ")")))
+
 (defn markdown
   "The answer of a result as markdown: the question as the title, the answer
   and its confidence, then Agreements, Conflicts (each topic with its sides),
-  Sources (title, url and quote), Caveats and Branches (each with why it gave
+  Sources (title, url, a note when its quote was not found or not checked,
+  and quote), Caveats and Branches (each with why it gave
   no findings, when it did not), leaving out empty sections. The turns' text
   is escaped (see inline and link), so it cannot add sections, code blocks,
   HTML, or links whose text differs from their target; a renderer with GFM
@@ -1020,8 +1272,8 @@
                                                    (apply str "- " (inline topic)
                                                           (for [{:strs [claim sources]} sides]
                                                             (str "\n  - " (inline claim) (links sources))))))
-                            (section "Sources" (for [{:strs [url title quote]} (get answer "sources")]
-                                                 (str "- " (inline title) " " (link url)
+                            (section "Sources" (for [{:strs [url title quote verified]} (get answer "sources")]
+                                                 (str "- " (inline title) " " (link url) (quote-note verified)
                                                       (when-not (str/blank? quote)
                                                         (str "\n  > " (inline quote))))))
                             (section "Caveats" (map #(str "- " (inline %)) (get answer "caveats")))
@@ -1045,7 +1297,8 @@
       (.exists dir) (update :warnings (fnil conj [])
                             (str "The turns' directory " path " was not empty afterwards and was left in place")))))
 
-(defn -main [{:keys [question source concurrency max-sources provider model tier ambient budget-usd max-turns]
+(defn -main [{:keys [question source concurrency max-sources provider model tier ambient budget-usd max-turns
+                     no-verify]
               markdown? :markdown quick? :quick :or {concurrency 2}}]
   (let [max-sources (sources-limit max-sources)
         sources (source-list source)
@@ -1063,7 +1316,7 @@
                      % (str/join " " question)
                      {:sources sources :fragment fragment :tier tier :ambient ambient
                       :concurrency concurrency :max-sources max-sources :budget budget
-                      :limit (turn/usage-limit false) :max-turns max-turns}))]
+                      :limit (turn/usage-limit false) :max-turns max-turns :no-verify no-verify}))]
       (if (and markdown? (= :completed (:status result)) (:answer result))
         (do (print (markdown result))
             (binding [*out* *err*] (run! println (:warnings result))))
