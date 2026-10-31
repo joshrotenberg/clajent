@@ -69,7 +69,10 @@ connection.
 passes, `request` throws `:timeout` and abandons the lookup or exchange in
 progress: neither can be cancelled, so a lookup finishes on its own daemon
 thread and http-kit closes the connection at its own idle timeout, set to the
-time that was left.
+time that was left. At most 16 lookups run at once, across all requests, and
+an abandoned lookup keeps its slot until it finishes; when DNS stalls, later
+requests wait for a slot within their own `:timeout-ms` rather than start more
+threads.
 
 `request` asks for gzip unless `:headers` sets Accept-Encoding. A gzip body is
 decoded up to `:max-bytes`; when it decodes to more, `:body` is that prefix and
@@ -148,8 +151,12 @@ stays next to its word, replaces other tags with a space, decodes the Latin-1
 and common punctuation names and every numeric character reference, and
 collapses whitespace to single spaces. Comments and those elements are read in
 one pass, so a `<!--` inside a script, or a `<script>` inside a comment, hides
-nothing after it. An unclosed tag, element or comment drops the rest of the
-input, and time is linear in the input. It uses regular expressions, not an
-HTML parser: the text is for reading and matching quotes, not for rendering.
+nothing after it. Template and svg elements nest: a closing tag closes the
+nearest open one of its name and any opened inside it, and a self-closing
+`<svg/>` hides nothing. A tag name ends at whitespace, `/` or `>`, so a custom
+element such as `<script-widget>` keeps its text. An unclosed tag, element or
+comment drops the rest of the input, and time is linear in the input. It uses
+regular expressions, not an HTML parser: the text is for reading and matching
+quotes, not for rendering.
 
 Runtime and version notes are in [PORTABILITY.md](PORTABILITY.md#http).

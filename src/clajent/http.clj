@@ -12,6 +12,7 @@
   (:import [java.io ByteArrayInputStream ByteArrayOutputStream InputStream]
            [java.net InetAddress InetSocketAddress URI UnknownHostException]
            [java.nio.charset Charset StandardCharsets]
+           [java.util.concurrent Semaphore TimeUnit]
            [java.util.zip GZIPInputStream]))
 
 ;;;; Shared validation
@@ -60,16 +61,28 @@
 
 (defn- resolve-host [host] (vec (InetAddress/getAllByName host)))
 
+;; A lookup that times out cannot be cancelled, so its thread keeps a slot
+;; until the lookup finishes. Stalled DNS then fills the slots and later
+;; lookups wait for one, rather than each leaving another thread behind.
+(def ^:private lookups (Semaphore. 16))
+
 (defn- resolve-within
-  "Resolve host on a daemon thread and wait at most ms; ::timeout when the
-  lookup is still running, which is abandoned, not cancelled."
+  "Resolve host on a daemon thread and wait at most ms, waiting for a lookup
+  slot included; ::timeout when no slot frees up or the lookup is still
+  running, which is abandoned, not cancelled."
   [host ms]
-  (let [done (promise)]
-    (doto (Thread. ^Runnable (fn [] (deliver done (try {:addresses (resolve-host host)} (catch Throwable e {:error e}))))
-                   "clajent-http-resolve")
-      (.setDaemon true)
-      (.start))
-    (deref done ms ::timeout)))
+  (let [^Semaphore slots lookups
+        begun (System/nanoTime)]
+    (if-not (.tryAcquire slots (long ms) TimeUnit/MILLISECONDS)
+      ::timeout
+      (let [done (promise)
+            thread (doto (Thread. ^Runnable
+                                  (fn [] (try (deliver done (try {:addresses (resolve-host host)} (catch Throwable e {:error e})))
+                                              (finally (.release slots))))
+                                  "clajent-http-resolve")
+                     (.setDaemon true))]
+        (try (.start thread) (catch Throwable e (.release slots) (throw e)))
+        (deref done (max 0 (- ms (quot (- (System/nanoTime) begun) 1000000))) ::timeout)))))
 
 (defn- port-of [^URI uri]
   (let [port (.getPort uri)] (if (neg? port) (if (= "https" (.getScheme uri)) 443 80) port)))
@@ -276,9 +289,37 @@
 ;; unterminated tags takes linear time.
 
 (def ^:private hidden
-  "Comments and the elements whose content is not page text, in one pass so
-  that whichever opens first decides how the text after it is read."
-  #"(?is)<!--.*?(?:-->|\z)|<(script|style|noscript|template|svg)\b[^>]*+(?:>|\z).*?(?:</\1\s*+>|\z)")
+  "Comments, script, style and noscript elements with their content, the tags
+  of template and svg elements, and the text between them, in one pass so that
+  whichever opens first decides how the text after it is read. A tag name ends
+  at whitespace, / or >, so <script-widget> is not a script."
+  #"(?is)<!--.*?(?:-->|\z)|<(script|style|noscript)(?=[\s/>]|\z)[^>]*+(?:>|\z).*?(?:</\1\s*+>|\z)|<(/?)(template|svg)(?=[\s/>]|\z)([^>]*+)(?:>|\z)|[^<]++|<")
+
+(defn- without-hidden
+  "html with comments and script, style, noscript, template and svg elements
+  replaced by a space. template and svg nest: a closing tag closes the nearest
+  open element of its name and those opened inside it, one with none open is
+  ignored, and a self-closing svg opens nothing. A closing tag pops only what
+  opening tags pushed, so this stays linear."
+  [html]
+  (let [open (volatile! []) counts (volatile! {})]
+    (str/replace html hidden
+                 (fn [[whole raw closing container attributes]]
+                   (let [shown? (empty? @open)
+                         tag (some-> container str/lower-case)]
+                     (cond
+                       (and tag (= "/" closing))
+                       (when (pos? (get @counts tag 0))
+                         (loop []
+                           (let [top (peek @open)]
+                             (vswap! open pop)
+                             (vswap! counts update top dec)
+                             (when (not= top tag) (recur)))))
+                       (and tag (not (and (= "svg" tag) (str/ends-with? attributes "/"))))
+                       (do (vswap! open conj tag) (vswap! counts update tag (fnil inc 0))))
+                     (cond (or tag raw (str/starts-with? whole "<!--")) (if shown? " " "")
+                           shown? whole
+                           :else ""))))))
 
 (def ^:private inline-tag
   #"(?i)</?(?:a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)(?:\s[^>]*+)?(?:/?>|\z)")
@@ -310,16 +351,17 @@
 
 (defn html-text
   "The readable text of an HTML document: comments and script, style,
-  noscript, template and svg elements removed, inline tags (a, em, span and
-  the like) dropped, other tags replaced by a space, common named and all
-  numeric character references decoded, and whitespace collapsed to single
-  spaces. An unclosed tag, element or comment drops the rest of the input.
-  Regular expressions, not an HTML parser: the text is for reading and
-  matching quotes, not for rendering. Time is linear in the input."
+  noscript, template and svg elements removed, nested template and svg
+  elements included, inline tags (a, em, span and the like) dropped, other
+  tags replaced by a space, common named and all numeric character references
+  decoded, and whitespace collapsed to single spaces. An unclosed tag, element
+  or comment drops the rest of the input. Regular expressions, not an HTML
+  parser: the text is for reading and matching quotes, not for rendering.
+  Time is linear in the input."
   [html]
   (when-not (string? html) (t/invalid! "html-text takes a string" {:argument :html}))
   (-> html
-      (str/replace hidden " ")
+      without-hidden
       (str/replace inline-tag "")
       (str/replace other-tag " ")
       (str/replace #"&(?:([A-Za-z]+)|#([0-9]{1,7})|#[xX]([0-9A-Fa-f]{1,6}));" entity)

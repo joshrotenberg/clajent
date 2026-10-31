@@ -6,6 +6,7 @@
             [org.httpkit.server :as hk])
   (:import [java.io ByteArrayInputStream ByteArrayOutputStream]
            [java.net InetAddress Socket]
+           [java.util.concurrent Semaphore]
            [java.util.zip GZIPOutputStream]))
 
 ;; Local servers listen on 127.0.0.1 over plain HTTP, so requests to them opt
@@ -198,7 +199,22 @@
             (with-redefs-fn {#'http/resolve-host (fn [_] (Thread/sleep 150) loopback)
                              #'http/exchange! (fn [_ _ _ _ _ _ remaining _] (deliver budget remaining) {:status 204})}
               #(get! server "/" :timeout-ms 1000))
-            (is (<= 1 (deref budget 0 0) 850))))))))
+            (is (<= 1 (deref budget 0 0) 850))))
+        (testing "abandoned lookups keep their slots, so stalled DNS leaves no more threads than slots"
+          (let [slots (Semaphore. 2) release (promise) started (atom 0)]
+            (with-redefs-fn {#'http/lookups slots
+                             #'http/resolve-host (fn [_] (swap! started inc) @release loopback)}
+              (fn []
+                (dotimes [_ 6]
+                  (is (= [:timeout 50] ((juxt :kind :timeout-ms) (error-data #(get! server "/" :timeout-ms 50))))))
+                (is (= [2 0] [@started (.availablePermits slots)]))
+                (deliver release true)
+                (is (= 200 (:status (get! server "/" :timeout-ms 5000))))
+                (is (= 3 @started))))
+            (is (= 2 (loop [n 0]
+                       (if (or (= 2 (.availablePermits slots)) (= n 200))
+                         (.availablePermits slots)
+                         (do (Thread/sleep 10) (recur (inc n)))))))))))))
 
 (deftest server-bounds-bodies-and-reports-handler-failures
   (let [errors (atom []) called (atom 0)]
@@ -281,16 +297,26 @@
   (testing "a comment opener inside a script, or a script inside a comment, hides nothing after it"
     (is (= "visible" (http/html-text "<script>var x = \"<!--\";</script><p>visible</p>")))
     (is (= "visible" (http/html-text "<!-- <script> -->visible"))))
+  (testing "a custom element whose name starts with a hidden one's is text"
+    (is (= "visible after" (http/html-text "<script-widget>visible</script-widget><p>after</p>")))
+    (is (= "a b c d" (http/html-text "<style-guide>a</style-guide> <noscript-x>b</noscript-x> <template-row>c</template-row> <svg-icon>d</svg-icon>"))))
+  (testing "nested template and svg elements hide all their content"
+    (is (= "visible" (http/html-text "<template><template>hidden</template>also hidden</template><p>visible</p>")))
+    (is (= "a after" (http/html-text "a<SVG><svg viewBox=\"0 0 1 1\">inner</svg>outer</Svg>after")))
+    (is (= "after" (http/html-text "<template><svg><text>chart</text></template>after")))
+    (is (= "after" (http/html-text "<template><script>\"</template>\"</script><!-- </template> -->hidden</template>after")))
+    (is (= "icon after" (http/html-text "<svg/>icon<svg><svg/>hidden</svg>after")))
+    (is (= "stray kept" (http/html-text "stray</template>kept"))))
   (is (= "kept" (http/html-text "kept<p class=\"never closed")))
   (is (= "" (http/html-text "")))
   (is (= :invalid-input (:kind (error-data #(http/html-text nil)))))
   (is (str/blank? (http/html-text "<p> </p>"))))
 
 (deftest html-text-is-linear-on-unterminated-tags
-  (doseq [unit ["<a " "</a " "<p " "<script " "<!x "]]
-    (let [html (apply str (repeat 40000 unit))
-          begun (System/nanoTime)
+  (doseq [html (concat (map #(apply str (repeat 40000 %)) ["<a " "</a " "<p " "<script " "<!x " "<template " "<svg>" "</svg>"])
+                       [(apply str (concat (repeat 20000 "<svg>") (repeat 20000 "</template>")))])]
+    (let [begun (System/nanoTime)
           text (http/html-text html)
           took (quot (- (System/nanoTime) begun) 1000000)]
-      (is (= "" text) unit)
-      (is (< took 2000) [unit took]))))
+      (is (= "" text) (subs html 0 12))
+      (is (< took 2000) [(subs html 0 12) took]))))
