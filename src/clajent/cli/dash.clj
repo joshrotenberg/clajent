@@ -72,6 +72,8 @@
 
 (def heartbeat-ms "How long an event stream may go without an event before it gets a ping." 15000)
 
+(def stop-wait-ms "How long stop! waits for the refresh thread, and then for each read, to end." 5000)
+
 (def run-window-ms
   "How long a durable run that is not :running, :waiting or :interrupted stays
   on the page after its last journal record."
@@ -433,23 +435,27 @@
   or {:note message :at} when the read threw a note, nil before the first
   read finishes. When there is none, or it is older than ttl-ms, (f) runs on
   a new daemon thread, kept in the :workers of sources until it ends, to
-  replace it, unless such a read is under way. A read that ends after
-  :running? turns false leaves the cache as it is."
+  replace it, unless such a read is under way. Once :running? is false, no
+  read starts, and a read that ends leaves the cache as it is. A read starts
+  while holding :workers as a lock, which stop! takes to set :running? false,
+  so every read that starts is in :workers when stop! looks."
   [{:keys [cache workers running?]} key ttl-ms f]
   (let [now (System/currentTimeMillis)
-        due? (fn [e] (and (not (:reading? e)) (or (nil? (:at e)) (< ttl-ms (- now (:at e))))))
-        [before _] (swap-vals! cache update key #(if (due? %) (assoc % :reading? true) %))]
-    (when (due? (get before key))
-      (let [t (Thread. ^Runnable
-                       (fn []
-                         (try (let [entry (try {:value (f)}
-                                               (catch Throwable e {(if (::note (ex-data e)) :note :error) (message e)}))]
-                                (when @running? (swap! cache assoc key (assoc entry :at (System/currentTimeMillis)))))
-                              (finally (swap! workers disj (Thread/currentThread)))))
-                       "cj-dash-read")]
-        (.setDaemon t true)
-        (swap! workers conj t)
-        (.start t)))
+        due? (fn [e] (and (not (:reading? e)) (or (nil? (:at e)) (< ttl-ms (- now (:at e))))))]
+    (locking workers
+      (when @running?
+        (let [[before _] (swap-vals! cache update key #(if (due? %) (assoc % :reading? true) %))]
+          (when (due? (get before key))
+            (let [t (Thread. ^Runnable
+                             (fn []
+                               (try (let [entry (try {:value (f)}
+                                                     (catch Throwable e {(if (::note (ex-data e)) :note :error) (message e)}))]
+                                      (when @running? (swap! cache assoc key (assoc entry :at (System/currentTimeMillis)))))
+                                    (finally (swap! workers disj (Thread/currentThread)))))
+                             "cj-dash-read")]
+              (.setDaemon t true)
+              (swap! workers conj t)
+              (.start t))))))
     (dissoc (get @cache key) :reading?)))
 
 ;;;; Snapshot
@@ -473,10 +479,14 @@
   durable runs under :runs-root, the receipt files under :receipts-root, the
   :projects directories (see projects), and :env :home :user-config for
   recent-sessions. :cache, an atom, keeps project roots, run summaries, pull
-  requests and sessions between snapshots. :open-prs and :recent-sessions,
-  when given, replace those functions. :workers, an atom of a set, holds the
-  threads reading pull requests and sessions while they run, and they leave
-  the cache alone once :running?, an atom, is false (start! sets both)."
+  requests and sessions between snapshots. Sessions are read for every
+  project at once and one read at a time, so a project that appears while a
+  read is under way, or within remote-ttl-ms of the last one, gets its
+  sessions with the next read. :open-prs and :recent-sessions, when given,
+  replace those functions. :workers, an atom of a set, holds the threads
+  reading pull requests and sessions while they run; once :running?, an
+  atom, is false, no read starts and those under way leave the cache alone
+  (start! sets both)."
   [sources]
   (let [{:keys [runs-root receipts-root cache] :as sources} (merge {:workers (atom #{}) :running? (atom true)} sources)
         now (System/currentTimeMillis)
@@ -487,7 +497,7 @@
         turns-by (group-by (comp project-of :cwd) turns)
         paths (vec (sort (distinct (concat (map project-of (:projects sources)) (keys runs-by) (keys turns-by)))))
         sessions (when (seq paths)
-                   (cached! sources [::sessions paths] remote-ttl-ms
+                   (cached! sources ::sessions remote-ttl-ms
                             #((:recent-sessions sources recent-sessions) paths sources)))]
     (cond-> {:at (str (Instant/ofEpochMilli now))
              :projects (mapv #(project-entry sources % (runs-by % []) (turns-by % []) (get-in sessions [:value %])) paths)}
@@ -606,19 +616,20 @@
                  (.start))]
     (with-meta server {::server server ::state state
                        ::stop (fn []
-                                (reset! running? false)
+                                (locking workers (reset! running? false))
                                 (.interrupt thread)
-                                (.join thread 5000)
+                                (.join thread (long stop-wait-ms))
                                 (let [reads @workers]
                                   (run! #(.interrupt ^Thread %) reads)
-                                  (run! #(.join ^Thread % 5000) reads)))})))
+                                  (run! #(.join ^Thread % (long stop-wait-ms)) reads)))})))
 
 (defn stop!
   "Stop a dash from start!: its refresh thread, then the reads of pull
   requests and sessions under way, which are interrupted (a recall index
   refresh stops between batches; a gh process already started is no longer
-  waited for); each has stopped when this returns, or been given 5 s; then
-  its event streams and its server."
+  waited for); each has stopped when this returns, or been given
+  stop-wait-ms; then its event streams and its server. A refresh still under
+  way after that starts no reads."
   [dash]
   ((::stop (meta dash)))
   (http/stop! (::server (meta dash))))

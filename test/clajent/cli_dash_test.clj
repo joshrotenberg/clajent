@@ -255,6 +255,34 @@
         (is (= "gh: not logged in" (get-in snap [:projects 0 :errors :prs])))
         (is (nil? (get-in snap [:projects 0 :prs])))))))
 
+(deftest sessions-are-read-one-read-at-a-time-as-projects-come-and-go
+  (with-directory
+    (fn [dir]
+      (let [[a b] (for [n ["a" "b"]] (doto (str dir "/" n) (-> io/file .mkdirs)))
+            reads (atom [])
+            release (promise)
+            s {:runs-root (str dir "/runs") :receipts-root (str dir "/receipts") :cache (atom {})
+               :open-prs (fn [_] [])
+               :recent-sessions (fn [projects _]
+                                  (swap! reads conj projects)
+                                  @release
+                                  (zipmap projects (repeat [{:provider :claude :id "s1"}])))}
+            snapshot #(dash/snapshot (assoc s :projects %))
+            sessions #(mapv (comp count :sessions) (:projects (snapshot %)))]
+        (snapshot [a])
+        (is (wait-until #(= [[a]] @reads)) "a read is under way")
+        (is (= [a b] (mapv :path (:projects (snapshot [a b])))))
+        (snapshot [b])
+        (snapshot [a b])
+        (is (= [[a]] @reads) "a project that appears or goes starts no read while one is under way")
+        (deliver release true)
+        (is (wait-until #(= [1 0] (sessions [a b]))) "the read under way finishes for the projects it was given")
+        (is (= [[a]] @reads) "and a project that appeared waits for the next read, after remote-ttl-ms")
+        (Thread/sleep 5)
+        (with-redefs [dash/remote-ttl-ms 0] (snapshot [a b]))
+        (is (wait-until #(= [1 1] (sessions [a b]))))
+        (is (= [[a] [a b]] @reads))))))
+
 (deftest change-detection-ignores-the-time
   (is (not (dash/changed? {:at "a" :projects []} {:at "b" :projects []})))
   (is (dash/changed? {:at "a" :projects []} {:at "a" :projects [{:path "/r"}]}))
@@ -537,6 +565,50 @@
         (is (not-any? #(or (:value %) (:error %))
                       (for [[k v] @(:cache s) :when (and (vector? k) (= ::dash/prs (first k)))] v))
             "a read stopped by stop! records nothing")))))
+
+(deftest a-stopped-dash-starts-no-reads
+  (with-directory
+    (fn [dir]
+      (let [calls (atom 0)
+            workers (atom #{})
+            snap (dash/snapshot {:runs-root (str dir "/runs") :receipts-root (str dir "/receipts") :projects [dir]
+                                 :cache (atom {}) :workers workers :running? (atom false)
+                                 :open-prs (fn [_] (swap! calls inc) [])
+                                 :recent-sessions (fn [_ _] (swap! calls inc) {})})]
+        (is (= [dir] (mapv :path (:projects snap))))
+        (Thread/sleep 100)
+        (is (zero? @calls) "neither pull requests nor sessions are read")
+        (is (= #{} @workers))))))
+
+(deftest a-refresh-that-outlasts-stop-starts-no-reads
+  (with-directory
+    (fn [dir]
+      (let [prs (atom 0)
+            ticks (atom 0)
+            blocked (promise)
+            release (promise)]
+        (with-redefs [dash/remote-ttl-ms 0
+                      dash/stop-wait-ms 100
+                      dash/live-turns (fn [_ _]
+                                        (when (= 2 (swap! ticks inc))
+                                          (deliver blocked (Thread/currentThread))
+                                          (loop [] (when-not (try @release (catch InterruptedException _ nil)) (recur))))
+                                        [])]
+          (let [d (dash/start! {:runs-root (str dir "/runs") :receipts-root (str dir "/receipts") :projects [dir]
+                                :refresh-ms 50
+                                :open-prs (fn [_] (swap! prs inc) [])
+                                :recent-sessions (fn [_ _] {})})
+                collector (deref blocked 5000 nil)]
+            (is (instance? Thread collector) "the refresh thread's first rebuild is under way, and ignores interrupts")
+            (dash/stop! d)
+            (is (.isAlive ^Thread collector) "it outlasted stop!")
+            (let [n @prs]
+              (is (= 1 n) "start!'s first snapshot read pull requests once")
+              (deliver release true)
+              (.join ^Thread collector 5000)
+              (is (not (.isAlive ^Thread collector)) "the rebuild went on and ended")
+              (Thread/sleep 200)
+              (is (= n @prs) "without starting another read, though one was due"))))))))
 
 (defn- stamps
   "Every file under dir with its size and last-modified time."
