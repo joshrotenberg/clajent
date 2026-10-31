@@ -179,6 +179,26 @@
           (is (= 0.6M (:cost-usd result)))
           (is (= {:limit 5M :spent 0.6M} (:budget result)))
           (is (= [] (:warnings result))))
+        (testing "two plans that start together each hold half the budget, and the semantic turn gets what is left"
+          (let [caps (atom {})
+                both (java.util.concurrent.CountDownLatch. 2)]
+            (reset! provider (fn [request]
+                               (let [cap (get-in request [:provider-options :max-budget-usd])]
+                                 (if (str/includes? (:prompt request) "Computed edges:")
+                                   (do (swap! caps assoc :semantic cap)
+                                       {:status :completed :data {"edges" []} :cost-usd 0.2M})
+                                   (let [n (issue-of (:prompt request))]
+                                     (swap! caps assoc n cap)
+                                     ;; Both plan turns are running before either ends.
+                                     (.countDown both)
+                                     (.await both 10 java.util.concurrent.TimeUnit/SECONDS)
+                                     {:status :completed :data (plan-for n) :cost-usd 0.1M})))))
+            (let [result (run {:issue [1 2] :budget-usd 1})]
+              (is (= [:completed :completed] (mapv #(get-in result [:plans % :status]) [1 2])))
+              (is (== 0.5M (@caps 1)) "not the whole budget")
+              (is (== 0.5M (@caps 2)))
+              (is (== 0.8M (@caps :semantic)) "what the plans did not spend")
+              (is (= {:limit 1M :spent 0.4M} (:budget result))))))
         (testing "a failed plan and an unreadable PR diff are warnings"
           (reset! provider (fn [request]
                              (if (= 2 (issue-of (:prompt request)))
