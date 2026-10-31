@@ -347,6 +347,16 @@
              (text "  It\u2019s \u201CFast\u201D \u2014 or\u00A0so\u2026 They\n say ")))
       (is (= (text "a - b -- c") (text "a\u2013b \u2014 c")))
       (is (= "cooperate" (text "co\u00ADoper\u200Bate")) "soft hyphens and zero-width characters go"))
+    (testing "a quote is looked for without the quote marks around it"
+      (let [key (var-of 'quote-key)]
+        (is (= "the fast path." (key "\"The fast path.\"")))
+        (is (= "the fast path." (key "\u201CThe fast path.\u201D")))
+        (is (= "the fast path." (key " '\u2018The fast path.\u2019' ")))
+        (is (= "it's \"fast\" here" (key "\"It's \"fast\" here\"")) "quote marks within it stay")
+        (testing "and is blank when nothing else is left, though the quote is not blank before"
+          (doseq [q ["\u200B" "\u00AD" "\u00A0 \u00A0" "\u200B\u00AD\u00A0" "\u201C \u201D" "\"\""]]
+            (is (not (str/blank? q)))
+            (is (str/blank? (key q)))))))
     (testing "HTML and XML are read as their text, other text and JSON as they are"
       (is (= "Hi there" (page {:headers {"content-type" "text/html; charset=utf-8"}
                                :body "<script>no()</script><p>Hi <b>there</b></p>"})))
@@ -357,9 +367,12 @@
       (is (nil? (page {:headers {"content-type" "application/pdf"} :body "%PDF-1.4"}))))))
 
 (defn- verify
-  "verify-sources over sources, under a new run."
-  [sources]
-  (:value (run/run! {:name "verify-test"} (fn [ctx] ((var-of 'verify-sources) ctx sources)))))
+  "verify-sources over sources, under a new run, with a new page cache and
+  at most limit pages (default 20)."
+  ([sources] (verify sources 20))
+  ([sources limit]
+   (:value (run/run! {:name "verify-test"}
+                     (fn [ctx] ((var-of 'verify-sources) ctx sources ((var-of 'page-fetcher) (atom {})) limit))))))
 
 (defn- source-at [url quote] {"url" url "title" "t" "quote" quote})
 
@@ -390,7 +403,7 @@
         (fn []
           (let [checked (verify [(at "/page" "It's a FAST path - most of the time.")
                                  (at "/page#top" "it\u2019s a fast path \u2014 most")
-                                 (at "/page" "a slow path")
+                                 (assoc (at "/page" "a slow path") "verified" true)
                                  (at "/page" "only in a script")
                                  (at "/plain" "fast <b>enough</b>")
                                  (at "/pdf" "fast")
@@ -401,15 +414,38 @@
                                  (at "/big" "filler")
                                  (at "/page" " ")
                                  (dissoc (at "/page" "x") "url")
-                                 "not a source"])]
+                                 "not a source"
+                                 (at "/page" "\"It's a fast path\"")
+                                 (at "/page" "\u201cMost of the time.\u201d")
+                                 (at "/blank" "\u200b")
+                                 (at "/blank" "\u00ad")
+                                 (at "/blank" "\u00a0 \u00a0")
+                                 (assoc (at "/blank" "\u201c \u201d") "verified" true)])]
             (testing "found after normalizing, not found, and each reason it could not be checked"
               (is (= [true true false false true :not-text :unreachable :unreachable :refused :refused :too-large
-                      :no-quote :refused "not a source"]
+                      :no-quote :refused "not a source" true true :no-quote :no-quote :no-quote :no-quote]
                      (mapv #(if (map? %) (get % "verified") %) checked))))
-            (is (= (at "/page" "a slow path") (dissoc (nth checked 2) "verified")) "the rest of each source is kept")
+            (is (= (at "/page" "a slow path") (dissoc (nth checked 2) "verified"))
+                "the rest of each source is kept, and a verified the turn gave is replaced")
             (is (= 1 (count (filter #{"/page"} @hits))) "each page is fetched once, without its #fragment")
-            (is (not-any? #{"/page#top"} @hits)))))
+            (is (not-any? #{"/page#top" "/blank"} @hits) "a quote with nothing to look for fetches nothing"))))
       (finally (http/stop! server 0))))
+  (testing "only the first limit pages with a quote are fetched; a source on a later page is :skipped"
+    (let [fetched (atom [])]
+      (with-redefs-fn {(ns-resolve 'cj.recipes.research 'fetch-page)
+                       (fn [url] (swap! fetched conj url) {:status 200 :headers {"content-type" "text/plain"} :body "Quote"})}
+        (fn []
+          (is (= [:no-quote true true true :skipped true]
+                 (mapv #(get % "verified")
+                       (verify [(source-at "https://example.com/0" "\u200b")
+                                (source-at "https://example.com/1" "quote")
+                                (source-at "https://example.com/2#a" "quote")
+                                (source-at "https://example.com/1" "quote")
+                                (source-at "https://example.com/3" "quote")
+                                (source-at "https://example.com/2#b" "quote")]
+                               2))))
+          (is (= #{"https://example.com/1" "https://example.com/2"} (set @fetched)))
+          (is (= 2 (count @fetched)))))))
   (testing "a gzip body cut at the byte cap is checked as far as it goes"
     (with-redefs-fn {(ns-resolve 'cj.recipes.research 'fetch-page)
                      (fn [_] {:status 200 :headers {"content-type" "text/plain"} :body "The first part" :truncated? true})}
@@ -1027,6 +1063,19 @@
             (is (= :usage-limit (get-in result [:error :kind])))
             (is (not (contains? result :answer)))))))))
 
+(defn- forge
+  "data with \"verified\" true on each of its sources, as a turn could give it."
+  [data]
+  (let [flag (partial mapv #(assoc % "verified" true))]
+    (if (contains? data "findings")
+      (update data "findings" (partial mapv #(update % "sources" flag)))
+      (update data "sources" flag))))
+
+(defn- forging
+  "A provider outcome: (data-of turn) forged, completed."
+  [data-of]
+  (fn [turn] {:status :completed :data (forge (data-of turn)) :cost-usd 0.1M}))
+
 (deftest research-checks-each-quote-before-the-synthesis
   (load!)
   (with-directory
@@ -1038,9 +1087,10 @@
                    (url "github-com") (html "Nothing to see.")}
             verified (fn [result branch] (mapv #(get % "verified") (get-in result [:branches branch :data "findings" 0 "sources"])))
             not-found (str "Quotes not found in the fetched HTML of their pages: 1 of 3 (\"verified\" false)."
-                           " A page that renders its text with JavaScript can show a quote its HTML lacks; check them on the page")]
-        (testing "each source of the branches gets verified, each page is fetched once, and the synthesis is told"
-          (let [result (run {:source sources :no-verify false} :pages pages)
+                           " A page that renders its text with JavaScript can show a quote its HTML lacks; check them on the page")
+            forged {"docs.rs" (forging findings-of) "github.com" (forging findings-of)}]
+        (testing "each source of the branches gets verified, replacing any the turn gave, each page is fetched once, and the synthesis is told"
+          (let [result (run {:source sources :no-verify false} :pages pages :outcomes forged)
                 synth (:prompt (get (by-turn @requests) :synthesis))]
             (is (= 3 (count @fetched)))
             (is (= #{(url "docs-rs") (url "shared") (url "github-com")} (set (map :url @fetched))))
@@ -1060,17 +1110,30 @@
             (is (= [:unreachable true] (verified result 1)))
             (is (= {:verified 2 :not-found 0 :unchecked 1} (:quotes result)))
             (is (not-any? #(str/starts-with? % "Quotes not found") (:warnings result)))))
-        (testing "--no-verify fetches nothing and adds no verified, :quotes or prompt text"
-          (let [result (run {:source sources} :pages pages)]
+        (testing "--no-verify fetches nothing, and keeps no verified the turns gave, :quotes or prompt text"
+          (let [result (run {:source sources} :pages pages :outcomes forged)]
             (is (empty? @fetched))
             (is (= [(page "docs-rs") (page "shared")] (get-in result [:answer "sources"])))
+            (is (= [nil nil] (verified result 0)))
+            (is (not (str/includes? (pr-str result) "verified")))
             (is (not (contains? result :quotes)))
             (is (not (str/includes? (:prompt (get (by-turn @requests) :synthesis)) "verified")))))
-        (testing "a run a usage limit stopped checks no quote"
+        (testing "a branch that cites more pages than --max-sources has only the first --max-sources fetched"
+          (let [many (fn [_] {:status :completed :cost-usd 0.1M
+                              :data {"findings" [{"claim" "Many." "sources" (mapv page (range 1 6))}]
+                                     "gaps" [] "caveats" []}})
+                result (run {:source ["docs.rs"] :max-sources 2 :no-verify false} :outcomes {"docs.rs" many}
+                            :pages (into {} (for [k (range 1 6)] [(url k) (html (str "Quote " k))])))]
+            (is (= #{(url 1) (url 2)} (set (map :url @fetched))))
+            (is (= 2 (count @fetched)))
+            (is (= [true true :skipped :skipped :skipped] (verified result 0)))
+            (is (= {:verified 2 :not-found 0 :unchecked 3} (:quotes result)))))
+        (testing "a run a usage limit stopped has no :quotes; a branch that finished first was checked in its step"
           (let [result (run {:source sources :concurrency 1 :no-verify false} :pages pages
                             :outcomes {"github.com" :usage-limit})]
             (is (= :interrupted (:status result)))
-            (is (empty? @fetched))
+            (is (= #{(url "docs-rs") (url "shared")} (set (map :url @fetched))))
+            (is (= [true true] (verified result 0)))
             (is (not (contains? result :quotes)))))
         (testing "markdown says which quotes were not found or not checked"
           (let [err (java.io.StringWriter.)
@@ -1092,17 +1155,32 @@
                  (binding [*err* (java.io.StringWriter.)]
                    (with-out-str (run {:quick true :markdown true :max-sources 2 :no-verify false}
                                       :pages {(url 1) (html "Quote 1")})))))
-          (testing "but not when the turn failed"
-            (let [result (run {:quick true :no-verify false} :outcomes {:quick :failed-data})]
+          (testing "replacing any verified the turn gave, and keeping none with --no-verify"
+            (let [outcomes {:quick (forging (constantly quick-answer))}
+                  checked (run {:quick true :max-sources 2 :no-verify false} :outcomes outcomes
+                               :pages {(url 1) (html "Quote 1")})
+                  unchecked (run {:quick true :max-sources 2} :outcomes outcomes)]
+              (is (= [true :unreachable] (mapv #(get % "verified") (get-in checked [:answer "sources"]))))
+              (is (= (update quick-answer "sources" #(vec (take 2 %))) (:answer unchecked)))
               (is (empty? @fetched))
+              (is (not (contains? unchecked :quotes)))))
+          (testing "but not when the turn failed, which keeps no verified the turn gave"
+            (let [result (run {:quick true :no-verify false}
+                              :outcomes {:quick (fn [_] {:status :failed :data (forge quick-answer)
+                                                         :error {:kind :timeout} :cost-usd 0.01M})})]
+              (is (empty? @fetched))
+              (is (seq (get-in result [:answer "sources"])))
+              (is (not-any? #(contains? % "verified") (get-in result [:answer "sources"])))
               (is (not (contains? result :quotes))))))))))
 
 (defn- durable-cj
-  "[cj requests]: cj calls cj! in dir, with durable runs kept under dir,
-  through the provider double with outcomes, except that the first turn of
-  each turn in limited stops at a usage limit."
-  [dir limited outcomes]
+  "[cj requests fetched]: cj calls cj! in dir, with durable runs kept under
+  dir, through the provider double with outcomes, except that the first turn
+  of each turn in limited stops at a usage limit, and through web over pages
+  for the quote checks, recording each fetch in fetched."
+  [dir limited outcomes & {:keys [pages]}]
   (let [requests (atom [])
+        fetched (atom [])
         limited (atom (set limited))
         answer (provider requests (atom ["What is A?" "What is B?"]) outcomes)
         stub (fn [request & more]
@@ -1115,10 +1193,10 @@
     [(fn [& args]
        (with-redefs [runs/root (constantly (str dir "/runs"))
                      skills/config-dir (constantly (io/file dir "no-user"))
-                     http/request (web {} (atom []))
+                     http/request (web pages fetched)
                      clajent.core/run! stub]
          (apply cj! dir args)))
-     requests]))
+     requests fetched]))
 
 (defn- sources-argv [& sources] (mapcat #(vector "--source" %) sources))
 
@@ -1191,6 +1269,32 @@
             (is (= :completed (:status result)))
             (is (= [:failed :accepted :accepted] (mapv :status (:branches result))))
             (is (str/includes? synthesis "\"no_findings\":\"the turn threw clojure.lang.ExceptionInfo: boom\""))))))))
+
+(deftest durable-resume-does-not-check-the-quotes-again
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [pages {(url "a-example") (html "Quote a-example") (url "shared") (html "Quote shared")
+                   (url "b-example") (html "Other text")}
+            [cj requests fetched] (durable-cj dir #{:synthesis} {} :pages pages)
+            verified (fn [b] (mapv #(get % "verified") (get-in b [:data "findings" 0 "sources"])))
+            data (error-data #(apply cj "run" "research" "--durable" "is" "x" "fast" "--provider" "claude"
+                                     "--concurrency" "1" (sources-argv "a.example" "b.example")))
+            id (:run-id data)]
+        (testing "the branches check their quotes before the synthesis turn stops at a usage limit"
+          (is (= :usage-limit (:kind data)))
+          (is (= #{(url "a-example") (url "b-example") (url "shared")} (set (map :url @fetched))))
+          (is (= 3 (count @fetched))))
+        (reset! requests [])
+        (reset! fetched [])
+        (let [result (edn/read-string (:out (cj "resume" id)))]
+          (testing "cj resume runs the synthesis on the checks the branch steps kept, fetching no page again"
+            (is (= [:synthesis] (mapv (comp turn-of :prompt) @requests)))
+            (is (empty? @fetched))
+            (is (= :completed (:status result)))
+            (is (= [[true true] [false true]] (mapv verified (:branches result))))
+            (is (str/includes? (:prompt (first @requests)) "\"verified\":false"))
+            (is (= {:verified 2 :not-found 1 :unchecked 0} (:quotes result)))))))))
 
 (deftest durable-resume-ends-when-the-budget-was-the-cause
   (load!)
