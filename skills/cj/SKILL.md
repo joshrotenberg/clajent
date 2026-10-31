@@ -64,7 +64,7 @@ Built-in skills: `cj` (this guide), `run` (writing recipes), `examples`
 ## Fit recipes to the project
 
 The built-in recipes (`review-pr`, `work-issue`, `work-issues`,
-`address-review`, `prepare-issue`) are generic starting points. Before using one for recurring
+`address-review`, `fix-ci`, `prepare-issue`) are generic starting points. Before using one for recurring
 work in a repository:
 
 - Check `cj run --all` for a project or user version of it.
@@ -92,7 +92,7 @@ requests. Give each piece of work its own git worktree:
   in `../REPO.worktrees/NAME` beside the main checkout, then
   `cd "$(cj worktree path NAME)"`. `cj run work-issue N` makes its own worktree
   the same way (`--here` switches the current checkout instead),
-  `address-review` works in the worktree of the PR's branch, and `work-issues`
+  `address-review` and `fix-ci` work in the worktree of the PR's branch, and `work-issues`
   makes one per issue.
 - `cj worktree list` prints each worktree's `:branch`, `:dirty?`, `:claimed?`
   with its `:owner` (pid, start time and what for), and its pull request with

@@ -81,7 +81,7 @@ the real CLIs are opt-in and spend provider usage; see [LIVE-TESTS.md](LIVE-TEST
 A built-in recipe is `recipes/NAME.clj`. Declare its arguments in `:cj/args`
 and its usage in the ns docstring rather than parsing arguments by hand;
 `cj skills run` describes the format. Tests in `test/clajent/cli_NAME_test.clj`
-(for example `cli_review_pr_test.clj`; `work-issue` and `work-issues` share
+(for example `cli_review_pr_test.clj` or `cli_fix_ci_test.clj`; `work-issue` and `work-issues` share
 `cli_work_issue_test.clj`, `work-issues --plan` has `work_issues_plan_test.clj`,
 `plan-issue` and `plan-issues` have `plan_issue_test.clj` and
 `plan_issues_test.clj`, `triage` has `triage_test.clj`, `extract` has
@@ -107,8 +107,8 @@ the user's config redirected. A test that needs a turn with receipts on
 redefines `clajent.core/start!`, not `run!`, to reach the provider double. `cli_nrepl_test.clj` starts an nREPL server in
 the test process on a free 127.0.0.1 port: bb's built-in one under `bb test`,
 and `nrepl/nrepl` from the `:test` alias under the JVM suite. Code more than one recipe needs goes in a library namespace, such as
-`src/clajent/cli/turn.clj` (the editing turn of `work-issue`, `work-issues` and
-`address-review`) or `src/clajent/cli/diff.clj`, not in another recipe. A recipe
+`src/clajent/cli/turn.clj` (the editing turn of `work-issue`, `work-issues`,
+`address-review` and `fix-ci`) or `src/clajent/cli/diff.clj`, not in another recipe. A recipe
 that reuses an issue- or PR-specific part of another built-in requires its
 namespace (`cj.recipes.work-issue`); `cj run` loads it first
 (`clajent.cli.recipes/load-recipe!`), and tests load such a recipe with

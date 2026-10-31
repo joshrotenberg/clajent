@@ -204,7 +204,8 @@ copying it. Built-in recipes are not on the classpath; `cj run` loads each
 |---|---|
 | `cj.recipes.review-pr` | `prompt`, `schema`, `normalize-review`, `capabilities`, `provider-options`, `turn-handlers`, `prepare-diff`, `check-diff!` |
 | `cj.recipes.work-issue` | `prompt`, `comments-section`, `issue-view`, `default-branch`, `slug`, `work!` |
-| `cj.recipes.address-review` | `prompt`, `schema`, `read-review`, `check-repository!`, `check-head!`, `select-findings`, `addressed` |
+| `cj.recipes.address-review` | `prompt`, `schema`, `read-review`, `check-repository!`, `check-head!`, `select-findings`, `addressed`, `pr-worktree!`, `check-branch!`, `discard!` |
+| `cj.recipes.fix-ci` | `prompt`, `select-checks`, `read-logs`, `tail`, `fix!` |
 
 In `cj.recipes.address-review`, `read-review` reads and checks a review packet
 (a saved `review-pr` result or another review's findings in the same shape;
@@ -218,6 +219,12 @@ takes the review's findings, the severities, the `--skip` texts and the
 finding's 1-based number in the review. `prompt` and `addressed` take the
 `:selected` entries and refuse any other shape with `:invalid-input`. Each
 `addressed` entry is `{:number N :finding F :status S :note "..."}`.
+`pr-worktree!` finds or makes the worktree of a PR's head branch,
+`check-branch!` refuses one whose HEAD is not the PR's head commit, and
+`discard!` removes a worktree `pr-worktree!` made; `fix-ci` runs its turn
+with them. In `cj.recipes.fix-ci`, `select-checks` takes `gh pr checks`'
+checks and the `--check` names and returns `{:selected [...] :warnings [...]}`,
+and `read-logs` reads the selected checks' logs, each cut with `tail`.
 
 The editing turn the work recipes share is library code, `clajent.cli.turn`:
 `run-turn!` (tier fallback, the hermetic `:context` or `--ambient`, the
