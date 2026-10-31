@@ -97,6 +97,20 @@
                              [:codex :disabled-features]))
       "a set that disables none keeps the recipe's"))
 
+(deftest merge-options-keeps-every-disabled-feature
+  (let [granted (:codex (turn/capability-options #{:read} {}))]
+    (testing "the fragment's features, which merge alone would replace with the set's"
+      (is (= ["apps" "multi_agent"] (:disabled-features (merge {:disabled-features ["shell_tool" "view_image"]} granted))))
+      (is (= (assoc granted :disabled-features ["shell_tool" "view_image" "apps" "multi_agent"] :reasoning-effort "low")
+             (turn/merge-options {:disabled-features ["shell_tool" "view_image"] :reasoning-effort "low"} granted nil {}))))
+    (testing "once each, in the order first named"
+      (is (= ["apps" "memories" "multi_agent"]
+             (:disabled-features (turn/merge-options {:disabled-features ["apps" "memories"]} granted)))))
+    (testing "later maps win for every other key, as with merge"
+      (is (= "workspace-write" (:sandbox (turn/merge-options granted {:sandbox "workspace-write"})))))
+    (testing "options that disable nothing get no :disabled-features"
+      (is (= {:max-turns 3} (turn/merge-options {:max-turns 2} nil {:max-turns 3}))))))
+
 (deftest declarations-are-literal-sets-of-known-capabilities
   (doseq [caps [#{} #{:read} #{:web :edit} #{:read :web :edit}]]
     (is (= caps (recipes/declared {:cj/capabilities caps} "r.clj")) (pr-str caps)))

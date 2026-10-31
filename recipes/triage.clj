@@ -257,10 +257,10 @@
         {:report {:issues numbers :status :failed :error (turn/budget-error budget)}}
         (let [provider (:provider fragment)
               context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
-              options (merge (:provider-options fragment) (provider-options provider)
-                             (turn/max-turns-options provider max-turns)
-                             (:provider-options (config/isolation provider cwd context user-settings))
-                             (turn/budget-options provider budget))
+              options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                          (turn/max-turns-options provider max-turns)
+                                          (:provider-options (config/isolation provider cwd context user-settings))
+                                          (turn/budget-options provider budget))
               [result turn-hooks] (hooks/run! (merge fragment
                                                      {:cwd cwd
                                                       :prompt (prompt batch labels index)

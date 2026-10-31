@@ -437,7 +437,8 @@ sandbox, approval policy, web search and disabled features;
 `clajent.cli.turn/capability-options` and `capability-handlers` give them to
 a recipe's turn, with the recipe's own options, which may only tune the turn
 (the tier's model tuning, its turn limit, session persistence, and Codex
-features to disable as well). A set without `:edit` keeps MCP servers out of
+features to disable as well); `merge-options` puts them over the tier's or
+caller's options and keeps the Codex features either disables. A set without `:edit` keeps MCP servers out of
 Claude turns, even with `--ambient`, and turns off Codex's connectors and
 sub-agents, and without `:read` its shell and image viewing; Codex has no
 tool list, so its other built-in tools stay on under the read-only sandbox.

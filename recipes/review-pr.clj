@@ -218,11 +218,11 @@
           max-turns (config/max-turns "review-pr" max-turns)
           context (config/turn-context cwd {:ambient ambient :user-settings user-settings})
           {:keys [instructions] isolation-options :provider-options} (config/isolation provider cwd context user-settings)
-          options (merge (:provider-options fragment) (provider-options provider)
-                         (turn/max-turns-options provider max-turns)
-                         isolation-options
-                         (add-dir-options provider add-dir)
-                         (budget-options provider budget-usd))
+          options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                      (turn/max-turns-options provider max-turns)
+                                      isolation-options
+                                      (add-dir-options provider add-dir)
+                                      (budget-options provider budget-usd))
           ;; Read before the diff, so a push in between makes :head older than
           ;; the reviewed code (a false :stale-review), never newer.
           view (gh/pr-view pr (assoc ghopts :fields (conj gh/pr-view-fields "headRefOid")))

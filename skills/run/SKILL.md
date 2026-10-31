@@ -106,7 +106,10 @@ may only tune the turn (`clajent.cli.turn/tuning-keys`), and
 `(clajent.cli.turn/capability-handlers caps)` gives the turn hooks to pass to
 `clajent.cli.hooks/run!` (`[:deny-writes]` without `:edit`). Call it as the
 turn runs, so the grant is checked then. Merge the provider's options after
-the tier's, so a tier cannot loosen them, and put the set in the result's
+the tier's with `(clajent.cli.turn/merge-options (:provider-options fragment)
+(provider-options provider) ...)`, so a tier cannot loosen them and Codex
+features the fragment disables stay disabled (`merge` would replace its
+`:disabled-features` with the set's), and put the set in the result's
 `:context` as `:capabilities`, as the built-ins do.
 
 `:cj/durable true` in the attribute map makes every `cj run` of the recipe a

@@ -450,12 +450,10 @@
   [cwd prompt-text {:keys [fragment tier ambient budget]}]
   (let [provider (:provider fragment)
         context (config/turn-context cwd {:ambient ambient})
-        options (cond-> (merge (:provider-options fragment) (provider-options provider)
-                               (:provider-options (config/isolation provider cwd context false))
-                               (turn/budget-options provider budget))
-                  ;; Features the tier turns off stay off.
-                  (= :codex provider)
-                  (update :disabled-features #(vec (distinct (concat (get-in fragment [:provider-options :disabled-features]) %)))))
+        ;; Features the tier turns off stay off.
+        options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                    (:provider-options (config/isolation provider cwd context false))
+                                    (turn/budget-options provider budget))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd cwd
                                                 :prompt prompt-text

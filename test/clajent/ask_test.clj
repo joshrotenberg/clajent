@@ -112,6 +112,20 @@
           (is (= :invalid-input (:kind (error-data #(run {:provider :claude :dir "nope"})))))
           (is (empty? @requests)))))))
 
+(deftest a-callers-disabled-features-stay-disabled
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [requests (atom [])]
+        (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                      clajent.core/run! (fn [request & _] (swap! requests conj request) {:status :completed :data answer})]
+          ((var-of 'ask!) dir "why" {:fragment {:provider :codex
+                                                :provider-options {:disabled-features ["shell_tool" "view_image"]}}
+                                     :tier :default}))
+        (is (= ["shell_tool" "view_image" "apps" "multi_agent"]
+               (get-in (first @requests) [:provider-options :disabled-features]))
+            "the fragment's features and the #{:read} set's")))))
+
 (deftest ask-max-turns
   (load!)
   (with-directory

@@ -177,6 +177,18 @@
                           (is (= ["src/a.clj" "test/a_test.clj"] (get-in result [:plan "files"])))))]
               (is (= "" out)))))))))
 
+(deftest a-callers-disabled-features-stay-disabled
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [requests (atom [])]
+        (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                      clajent.core/run! (fn [request & _] (swap! requests conj request) {:status :completed :data {}})]
+          ((var-of 'read-only-turn!) dir "Plan." nil {:fragment {:provider :codex
+                                                                 :provider-options {:disabled-features ["memories"]}}}))
+        (is (= ["memories" "apps" "multi_agent"] (get-in (first @requests) [:provider-options :disabled-features]))
+            "the planning turn plan-issues and prepare-issue share keeps the fragment's features")))))
+
 (deftest main-sets-the-turn-limit
   (load!)
   (with-directory

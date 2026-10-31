@@ -94,9 +94,9 @@
   [dir question {:keys [fragment tier ambient max-turns]}]
   (let [provider (:provider fragment)
         context (config/turn-context dir {:ambient ambient})
-        options (merge (:provider-options fragment) (provider-options provider)
-                       (turn/max-turns-options provider max-turns)
-                       (:provider-options (config/isolation provider dir context false)))
+        options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                    (turn/max-turns-options provider max-turns)
+                                    (:provider-options (config/isolation provider dir context false)))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd dir
                                                 :prompt (prompt question)

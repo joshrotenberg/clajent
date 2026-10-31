@@ -323,10 +323,10 @@
   [dir prompt schema {:keys [fragment user-settings ambient budget limit max-turns]}]
   (let [provider (:provider fragment)
         context (config/turn-context dir {:ambient ambient :user-settings user-settings})
-        options (merge (:provider-options fragment) (provider-options provider)
-                       (turn/max-turns-options provider max-turns)
-                       (:provider-options (config/isolation provider dir context user-settings))
-                       (turn/budget-options provider budget))
+        options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                    (turn/max-turns-options provider max-turns)
+                                    (:provider-options (config/isolation provider dir context user-settings))
+                                    (turn/budget-options provider budget))
         [result turn-hooks] (hooks/run! (merge fragment
                                                {:cwd dir
                                                 :prompt prompt

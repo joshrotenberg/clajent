@@ -1092,6 +1092,24 @@
                                                      {:fragment {:provider :codex} :max-sources 0})))))
           (is (empty? @requests)))))))
 
+(deftest a-callers-disabled-features-stay-disabled
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [requests (atom [])]
+        (with-redefs [config/user-file (constantly (io/file dir "missing.edn"))
+                      http/request (web {} (atom []))
+                      clajent.core/run! (provider requests (atom ["Q?"]) {})]
+          (is (= :completed (:status ((var-of 'research!) dir "why"
+                                                          {:fragment {:provider :codex
+                                                                      :provider-options {:disabled-features ["memories"]}}
+                                                           :tier :default})))))
+        (is (= ["disabled" "live"] (mapv #(get-in % [:provider-options :web-search]) @requests))
+            "the planning turn without tools and the web branch turn")
+        (doseq [request @requests]
+          (is (= ["memories" "shell_tool" "apps" "multi_agent" "view_image"]
+                 (get-in request [:provider-options :disabled-features]))))))))
+
 (deftest quick-is-one-web-turn
   (load!)
   (with-directory

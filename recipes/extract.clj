@@ -446,9 +446,9 @@
   (let [provider (:provider fragment)
         work (contract schema)
         input {:file file :text text}
-        options (merge (:provider-options fragment) (provider-options provider)
-                       (:provider-options (config/isolation provider cwd context user-settings))
-                       (turn/budget-options provider budget))
+        options (turn/merge-options (:provider-options fragment) (provider-options provider)
+                                    (:provider-options (config/isolation provider cwd context user-settings))
+                                    (turn/budget-options provider budget))
         request (work/prepare work input (merge fragment {:cwd cwd :timeout-ms 600000 :context context
                                                           :provider-options options}))
         [result turn-hooks] (hooks/run! request (turn/capability-handlers capabilities))

@@ -54,7 +54,8 @@
   capability-table maps the capabilities of a turn to each provider's options
   and turn hooks; capability-options and capability-handlers give them to a
   turn, within what the running recipe's :cj/capabilities grant (see
-  clajent.cli.recipes/check-granted!)."
+  clajent.cli.recipes/check-granted!), and merge-options assembles a turn's
+  options so that Codex features the fragment disables stay disabled."
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.receipts :as receipts]
@@ -177,6 +178,17 @@
   [caps]
   (:handlers (capability-table (granted! caps))))
 
+(defn merge-options
+  "One provider's options for a turn from maps, merged left to right as merge
+  does, except that Codex :disabled-features accumulate: a feature any of them
+  disables stays disabled, in the order first named. A recipe assembles a
+  turn's options with it, the tier's or caller's fragment first and its
+  capability-options after, so a feature the fragment turns off stays off."
+  [& maps]
+  (let [features (distinct (mapcat :disabled-features maps))]
+    (cond-> (apply merge maps)
+      (seq features) (assoc :disabled-features (vec features)))))
+
 (def edit-capabilities "The capabilities of the turn run-turn! runs." #{:edit})
 
 ;; Not checked against a grant: this namespace can load while a recipe does.
@@ -193,10 +205,10 @@
 (defn turn-options
   "Provider options for the turn: the tier's (model tuning only, so never
   :settings), then provider-options, then isolation-options (the
-  :provider-options of clajent.cli.config/isolation). Claude also gets
-  claude-env through --settings."
+  :provider-options of clajent.cli.config/isolation), with merge-options.
+  Claude also gets claude-env through --settings."
   [provider tier-options isolation-options]
-  (cond-> (merge tier-options (provider-options provider) isolation-options)
+  (cond-> (merge-options tier-options (provider-options provider) isolation-options)
     (= :claude provider) (assoc :settings {"env" claude-env})))
 
 (defn budget
