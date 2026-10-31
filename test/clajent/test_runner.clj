@@ -132,8 +132,12 @@
       (println (str "Python startup took " (:startup-ms python) " ms, which several fixture deadlines of"
                     " 300 ms cannot absorb; set CLAJENT_TEST_PYTHON to a faster interpreter."))))
   ;; Turns record their provider CLI's version (clajent.cli.receipts/envelope);
-  ;; a fixed one keeps the suites from running claude or codex --version.
-  (let [result (with-redefs [receipts/provider-version (fn [provider _] {:executable (name provider) :version "synthetic"})]
+  ;; a fixed one keeps the suites from running claude or codex --version, and
+  ;; a temporary receipts root keeps their receipt files out of the user's state.
+  (let [receipts-root (str (java.nio.file.Files/createTempDirectory "clajent-receipts"
+                                                                    (make-array java.nio.file.attribute.FileAttribute 0)))
+        result (with-redefs [receipts/provider-version (fn [provider _] {:executable (name provider) :version "synthetic"})
+                             receipts/default-root (constantly receipts-root)]
                  (test/run-tests 'clajent.checks-test 'clajent.durable-test 'clajent.plan-issue-test 'clajent.ask-test 'clajent.research-test 'clajent.triage-test 'clajent.recall-recipe-test 'clajent.extract-test 'clajent.summarize-test 'clajent.plan-issues-test 'clajent.work-issues-plan-test 'clajent.session-work-test 'clajent.common-control-live-harness-test 'clajent.public-session-test 'clajent.session-capabilities-test 'clajent.turn-snapshot-test 'clajent.session-observation-test 'clajent.common-live-harness-test 'clajent.session-control-test 'clajent.session-result-test 'clajent.session-turn-test 'clajent.session-queue-test 'clajent.turn-request-test 'clajent.session-data-test 'clajent.session-test 'clajent.codex-initialize-test 'clajent.session-request-test 'clajent.codex-structured-live-harness-test 'clajent.codex-queue-selection-test 'clajent.codex-queue-mutation-test 'clajent.codex-queue-control-test 'clajent.codex-queue-observe-test 'clajent.codex-queue-live-harness-test 'clajent.codex-interrupt-live-harness-test 'clajent.codex-steer-live-harness-test 'clajent.control-live-harness-test 'clajent.continuation-live-harness-test 'clajent.managed-live-harness-test 'clajent.live-harness-test 'clajent.request-test 'clajent.evidence-test
                                  'clajent.jsonl-test 'clajent.artifact-test 'clajent.codex-rpc-test
                                  'clajent.codex-connection-test
@@ -193,5 +197,6 @@
                                  'clajent.cli-project-init-test 'clajent.cli-worktree-test
                                  'clajent.worktree-test
                                  'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.http-test 'clajent.python-fixtures-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.recall-compressed-test 'clajent.history-test 'clajent.context-live-harness-test 'clajent.hermetic-test 'clajent.schedule-test 'clajent.schedule-recovery-test))]
+    (run! #(.delete ^java.io.File %) (reverse (file-seq (java.io.File. receipts-root))))
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

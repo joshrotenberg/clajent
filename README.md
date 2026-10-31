@@ -58,7 +58,7 @@ have to run outside it.
 |---|---|
 | `cj skills [--all] [NAME]` | List skills as EDN, or print one skill's SKILL.md |
 | `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
-| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs; `--durable` journals the run so `cj resume` can continue it; `--receipts` writes lifecycle receipts for its provider turns on stderr |
+| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs; `--durable` journals the run so `cj resume` can continue it; `--receipts` writes lifecycle receipts for its provider turns on stderr and to a file per run |
 | `cj runs [--all]` | Durable runs started in this directory (`--all` for every one) as EDN: id, recipe, status, start and update times, pending gates |
 | `cj resume ID [--receipts]` | Run a durable run again with the arguments it started with; completed steps return their stored values, and a completed run prints its stored result |
 | `cj respond ID GATE CHOICE` | Answer a durable run's pending gate, from any directory |
@@ -194,6 +194,18 @@ process running the turn, as a worktree claim records it. `:start` adds
 `:status`, `:session` and the error's `:kind`. A turn without `:finish` is
 running only while `:owner` is live. Receipts hold no prompts, model output or
 error messages. `cj doc clajent.cli.receipts` describes each one.
+
+The same receipts are appended, one EDN map per line, to the run's file under
+`$XDG_STATE_HOME/cj/receipts` (default `~/.local/state/cj/receipts`):
+`ID.edn` for a durable run, else `RECIPE-STARTED-PID.edn` for the cj process.
+A watcher that does not own the run's stderr reads them with
+`clajent.cli.receipts/scan`, which gives each turn's latest state, `:running`,
+`:finished` or `:abandoned` (no `:finish` and its owner is gone).
+`:receipts {:file true}` in `cj.edn` turns receipts on for every `cj run` and
+`cj resume` without `--receipts`, and `:receipts {:stderr false}` keeps them
+in the file only. When a run with receipts on starts, files last written more
+than `:receipts {:keep-days N}` days ago (default 7) are deleted, unless a turn
+in one is still running.
 
 Recipes that write do not switch the checkout they run from (unless
 `work-issue --here` asks for it): `work-issue`, `work-issues` and

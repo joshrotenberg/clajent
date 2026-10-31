@@ -29,7 +29,10 @@ Usage:
                             the run so cj resume can continue it, and prints its id
                             on stderr first; --receipts writes a `cj: receipt {...}`
                             line on stderr as each provider turn starts, reports its
-                            session, runs and finishes (cj doc clajent.cli.receipts)
+                            session, runs and finishes, and appends it to the run's
+                            file under $XDG_STATE_HOME/cj/receipts; :receipts in
+                            cj.edn turns them on for every run (cj doc
+                            clajent.cli.receipts)
   cj runs [--all]           durable runs started in this directory (--all for every
                             one) as EDN, newest first
   cj resume ID [--receipts] run a durable run again with its recorded arguments;
@@ -215,10 +218,13 @@ Agents: start with `cj skills cj`.")
           (if (= ::eof form) value (recur (eval-form form))))))))
 
 (defn- with-receipts
-  "(f), with the receipts of the turns it runs on stderr when receipts? (see
-  clajent.cli.receipts)."
+  "(f), with the receipts of the turns it runs on stderr and in their run's
+  file when receipts? (--receipts) or cj.edn's :receipts turns them on (see
+  clajent.cli.receipts/options)."
   [receipts? f]
-  (if receipts? (receipts/with-receipts *err* f) (f)))
+  (if-let [options (receipts/options receipts? (config/load-config (cwd)) *err* (receipts/default-root))]
+    (receipts/with-receipts options f)
+    (f)))
 
 (defn- arity! [command args n form]
   (when-not (= n (count args))

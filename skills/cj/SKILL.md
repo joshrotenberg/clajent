@@ -19,7 +19,7 @@ Babashka and prints EDN.
 | `cj run NAME ARGS...` | Run a recipe and print its return value as EDN |
 | `cj run NAME --help` | Same as `cj doc NAME` |
 | `cj run NAME --durable ARGS...` | Run a recipe as a durable run; see Durable runs below |
-| `cj run NAME --receipts ARGS...` | Also write a `cj: receipt {...}` line on stderr as each provider turn starts, reports its session, runs and finishes; stdout keeps the result. `cj resume ID --receipts` too; see `cj doc clajent.cli.receipts` |
+| `cj run NAME --receipts ARGS...` | Also write a `cj: receipt {...}` line on stderr as each provider turn starts, reports its session, runs and finishes, and append it to the run's file under `$XDG_STATE_HOME/cj/receipts` (`clajent.cli.receipts/scan` reads them); stdout keeps the result. `cj resume ID --receipts` too; `:receipts {:file true}` in `cj.edn` turns them on for every run, `:receipts {:stderr false}` keeps them off stderr; see `cj doc clajent.cli.receipts` |
 | `cj runs [--all]`, `cj resume ID`, `cj respond ID GATE CHOICE` | List, continue and answer durable runs; see Durable runs below |
 | `cj doc NAME` | A recipe's layer, path, usage, docstring, arguments and examples, as text |
 | `cj doc NS`, `cj doc NS/VAR` | A library namespace's docstring and public vars, or a var's arglists and docstring |

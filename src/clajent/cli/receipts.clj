@@ -2,13 +2,23 @@
   "Opt-in lifecycle receipts for the provider turns a recipe runs through
   clajent.cli.hooks/run!, as every built-in recipe's turns do (those of
   clajent.cli.turn/run-turn! included). cj run NAME --receipts ARGS..., or cj
-  resume ID --receipts, writes them on stderr while each turn runs, one per
-  line: prefix (\"cj: receipt \") and then an EDN map. Other stderr lines,
-  such as cj: durable run ID, do not start with prefix, and parse reads the
-  receipts out of stderr text; stdout keeps the recipe's one EDN result. A
-  parent process reads them to find the turns a recipe is running, where, and
-  their native sessions, as they start, without reading provider session
-  archives.
+  resume ID --receipts, turns them on, and so does :receipts {:file true} in
+  cj.edn for every cj run and cj resume (see options). While each turn runs
+  they are written on stderr, one per line: prefix (\"cj: receipt \") and then
+  an EDN map. Other stderr lines, such as cj: durable run ID, do not start
+  with prefix, and parse reads the receipts out of stderr text; stdout keeps
+  the recipe's one EDN result. A parent process reads them to find the turns
+  a recipe is running, where, and their native sessions, as they start,
+  without reading provider session archives.
+
+  Each receipt is also appended, as one EDN line without prefix, to the run's
+  file: KEY.edn under root, $XDG_STATE_HOME/cj/receipts, where KEY is the
+  durable run's id or one for the cj process (see run-key). A watcher that
+  does not own the run's stderr, such as one in another terminal, reads the
+  files with scan. :receipts {:stderr false} in cj.edn keeps receipts off
+  stderr and in the file. When a run with receipts on starts, files last
+  written more than :receipts {:keep-days N} days ago (default-keep-days) are
+  deleted, unless a turn in one is still running (see prune!).
 
   Every receipt has:
 
@@ -41,8 +51,9 @@
   process, by its :pid and :started (clajent.internal.liveness/alive?): a
   receipt says what the process that wrote it observed then, and a provider's
   session archive does not say whether a turn is running. Receipts hold no
-  prompts, model output, error messages or credentials. A receipt that cannot
-  be written is dropped; it never fails the turn."
+  prompts, model output, error messages or credentials, on stderr or in the
+  file. A receipt that cannot be written to one of them is dropped there; it
+  never fails the turn."
   (:refer-clojure :exclude [run!])
   (:require [clajent.cli.config :as config]
             [clajent.cli.skills :as skills]
@@ -53,14 +64,15 @@
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str])
-  (:import (java.time Instant)))
+  (:import (java.time Instant ZoneOffset)
+           (java.time.format DateTimeFormatter)))
 
 (def prefix
   "What every receipt line starts with, before the receipt's EDN."
   "cj: receipt ")
 
 (def ^:dynamic *receipts*
-  "nil, or where this cj run's receipts go: {:out writer :owner {:pid
+  "nil, or where this cj run's receipts go: {:out :root :owner {:pid
   :started}}, bound by with-receipts."
   nil)
 
@@ -111,23 +123,6 @@
   a turn that edits cj's own checkout does not change it."
   []
   (once! ::cj-source #(source-revision (skills/source-root))))
-
-(defn with-receipts
-  "Call (f) with this run's receipts written to out."
-  [out f]
-  (binding [*receipts* {:out out :owner (liveness/current)}]
-    (f)))
-
-(defn with-recipe
-  "Call (f) with recipe as the name receipts give."
-  [recipe f]
-  (binding [*recipe* recipe] (f)))
-
-(defn context
-  "Where the receipts of a turn started now go, {:out :owner :recipe}, or nil
-  when receipts are off. Read it on the thread that starts the turn."
-  []
-  (when *receipts* (assoc *receipts* :recipe *recipe*)))
 
 (def version-timeout-ms
   "The longest probe-version waits for EXECUTABLE --version to exit."
@@ -192,17 +187,187 @@
   stop before it writes :finish."
   10000)
 
+(defn root
+  "The directory receipt files are kept in: $XDG_STATE_HOME/cj/receipts when
+  XDG_STATE_HOME is an absolute path, else HOME/.local/state/cj/receipts."
+  [env home]
+  (let [state (get env "XDG_STATE_HOME")]
+    (.getPath (io/file (if (and (not (str/blank? state)) (.isAbsolute (io/file state)))
+                         state
+                         (io/file home ".local" "state"))
+                       "cj" "receipts"))))
+
+(defn default-root
+  "root for this process's environment and user.home."
+  []
+  (root (System/getenv) (System/getProperty "user.home")))
+
+(def default-keep-days
+  "How many days a receipt file is kept without :receipts {:keep-days N}."
+  7)
+
+(defn- check-setting! [settings k ok? what]
+  (let [v (get settings k)]
+    (when-not (or (nil? v) (ok? v))
+      (throw (ex-info (str ":receipts " k " must be " what ", got " (pr-str v))
+                      {:kind :invalid-config :key [:receipts k] :hint "cj config --origin"})))))
+
+(defn options
+  "with-receipts' options for a cj run or cj resume, or nil when receipts are
+  off. They are on when receipts? (the command was given --receipts) or
+  config, the merged cj.edn map, has :receipts {:file true}. Then they are
+  {:out err :root root :keep-days N}: :out is nil when config has :receipts
+  {:stderr false}, and N is config's :receipts :keep-days, else
+  default-keep-days. Throws :invalid-config when :receipts is not a map,
+  :file or :stderr is not a boolean, or :keep-days is not a positive integer."
+  [receipts? config err root]
+  (let [settings (:receipts config)]
+    (when-not (or (nil? settings) (map? settings))
+      (throw (ex-info (str ":receipts must be a map, got " (pr-str settings))
+                      {:kind :invalid-config :key [:receipts] :hint "cj config --origin"})))
+    (check-setting! settings :file boolean? "true or false")
+    (check-setting! settings :stderr boolean? "true or false")
+    (check-setting! settings :keep-days pos-int? "a positive whole number of days")
+    (when (or receipts? (:file settings))
+      {:out (when-not (false? (:stderr settings)) err)
+       :root root
+       :keep-days (or (:keep-days settings) default-keep-days)})))
+
+(def ^:private stamp (.withZone (DateTimeFormatter/ofPattern "yyyyMMdd-HHmmss") ZoneOffset/UTC))
+
+(defn run-key
+  "The name, less .edn, of the file receipt goes to: its :run, the durable
+  run's id, when it has one, else RECIPE-STARTED-PID for its :recipe and the
+  cj process in its :owner, with STARTED the process's start as UTC
+  yyyyMMdd-HHmmss (unknown when the OS does not report it), so the turns one
+  cj process runs for a plain run share a file. Characters other than
+  letters, digits, ., _ and - become -."
+  [{:keys [run recipe owner]}]
+  (str/replace (or run
+                   (str (or recipe "run") "-"
+                        (or (some->> (:started owner) Instant/parse (.format stamp)) "unknown")
+                        "-" (:pid owner)))
+               #"[^A-Za-z0-9._-]" "-"))
+
+(defn file
+  "The file under root that receipt goes to: KEY.edn for its run-key."
+  [root receipt]
+  (io/file root (str (run-key receipt) ".edn")))
+
 (def ^:private lock (Object.))
 
 (defn- write!
-  "Write receipt to out as one line. A receipt out cannot take is dropped."
-  [out receipt]
+  "Write receipt on receipts' :out as one line, prefix and then its EDN, and
+  append its EDN as one line to its file under receipts' :root, each when
+  given. A receipt one of them cannot take is dropped there."
+  [{:keys [out root]} receipt]
   (try
-    (let [line (str prefix (pr-str receipt) "\n")]
+    (let [edn (pr-str receipt)]
       (locking lock
-        (.write ^java.io.Writer out line)
-        (.flush ^java.io.Writer out)))
+        (when out
+          (try (.write ^java.io.Writer out (str prefix edn "\n"))
+               (.flush ^java.io.Writer out)
+               (catch Exception _ nil)))
+        (when root
+          (try (let [f (file root receipt)]
+                 (io/make-parents f)
+                 (spit f (str edn "\n") :append true))
+               (catch Exception _ nil)))))
     (catch Exception _ nil)))
+
+(defn- file-receipts
+  "The receipts in the receipt file f, in order: each line that reads as an
+  EDN map with :cj/receipt. A line that does not, such as one a crash cut
+  short, is skipped."
+  [f]
+  (with-open [r (io/reader f)]
+    (into [] (keep (fn [line]
+                     (let [v (try (edn/read-string line) (catch Exception _ nil))]
+                       (when (and (map? v) (:cj/receipt v)) v))))
+          (line-seq r))))
+
+(defn- turn-state
+  "The latest state of a turn from its receipts rs, in order: their maps
+  merged, with :state :finished when the last is :finish, else :running
+  while its :owner is a live process, else :abandoned."
+  [rs]
+  (let [{{:keys [pid started]} :owner :as latest} (apply merge rs)]
+    (assoc latest :state (cond (= :finish (:cj/receipt (peek rs))) :finished
+                               (and (pos-int? pid) (liveness/alive? pid started)) :running
+                               :else :abandoned))))
+
+(defn- scan-file
+  "{:key :path :state :turns} for the receipt file f, or nil when it holds no
+  receipts."
+  [^java.io.File f]
+  (let [rs (file-receipts f)
+        by-turn (group-by :turn-id rs)
+        turns (mapv #(turn-state (by-turn %)) (distinct (map :turn-id rs)))
+        states (set (map :state turns))]
+    (when (seq turns)
+      {:key (str/replace (.getName f) #"\.edn$" "")
+       :path (.getPath f)
+       :state (some states [:running :abandoned :finished])
+       :turns turns})))
+
+(defn- receipt-files [root]
+  (filter #(and (.isFile ^java.io.File %) (str/ends-with? (.getName ^java.io.File %) ".edn"))
+          (.listFiles (io/file root))))
+
+(defn scan
+  "The receipt files under root (see root), last written first, each as {:key
+  :path :state :turns}. :key is the file's run-key and :turns the latest
+  state of each turn with receipts in it, in the order they started: its
+  receipts merged in order, so it has its :start receipt's :cwd, :provider
+  and :model, its latest :session and the :cj/receipt and :at of its latest
+  receipt, with :state :finished when that is :finish, else :running while
+  its :owner is a live process (clajent.internal.liveness/alive?), else
+  :abandoned: the process that wrote it is gone and the turn will not
+  finish. The file's :state is :running when a turn's is, else :abandoned
+  when a turn's is, else :finished. A line that does not read as a receipt,
+  such as one cut short, is skipped, and so is a file that cannot be read or
+  holds none. scan writes nothing."
+  [root]
+  (->> (receipt-files root)
+       (map (fn [^java.io.File f] [(.lastModified f) (.getName f) f]))
+       (sort-by (fn [[modified name]] [(- modified) name]))
+       (keep (fn [[_ _ f]] (try (scan-file f) (catch Exception _ nil))))
+       vec))
+
+(defn prune!
+  "Delete the receipt files under root last written more than keep-days days
+  ago, unless a turn in one is still :running (see scan). Returns the paths
+  deleted. Best effort: a file that cannot be read or deleted stays."
+  [root keep-days]
+  (let [cutoff (- (System/currentTimeMillis) (* keep-days 86400000.0))]
+    (into [] (keep (fn [^java.io.File f]
+                     (try (when (and (< (.lastModified f) cutoff)
+                                     (not= :running (:state (scan-file f)))
+                                     (.delete f))
+                            (.getPath f))
+                          (catch Exception _ nil))))
+          (receipt-files root))))
+
+(defn with-receipts
+  "Call (f) with this run's receipts written as options (see options) say: on
+  :out, a writer, and to the run's file under :root, each when it is not nil.
+  With :root, prune! deletes the files there older than :keep-days days
+  (default-keep-days by default) first."
+  [{:keys [out root keep-days]} f]
+  (when root (prune! root (or keep-days default-keep-days)))
+  (binding [*receipts* {:out out :root root :owner (liveness/current)}]
+    (f)))
+
+(defn with-recipe
+  "Call (f) with recipe as the name receipts give."
+  [recipe f]
+  (binding [*recipe* recipe] (f)))
+
+(defn context
+  "Where the receipts of a turn started now go, {:out :root :owner :recipe},
+  or nil when receipts are off. Read it on the thread that starts the turn."
+  []
+  (when *receipts* (assoc *receipts* :recipe *recipe*)))
 
 (defn parse
   "The receipts in text, such as what a cj run wrote on stderr: each line that
@@ -241,7 +406,7 @@
                       (select-keys facts [:run])
                       {:turn-id (:run-id (agent/snapshot handle))})
           emit! (fn [kind facts]
-                  (write! (:out receipts) (merge {:cj/receipt kind :at (str (Instant/now))} base facts)))
+                  (write! receipts (merge {:cj/receipt kind :at (str (Instant/now))} base facts)))
           seen (volatile! nil)
           session! (fn [session]
                      (when (and session (not= session @seen))

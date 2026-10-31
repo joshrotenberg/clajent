@@ -96,7 +96,9 @@ holds the helpers they share. Turn results record the provider CLI's version
 (`clajent.cli.receipts/envelope`), so the test runner replaces
 `clajent.cli.receipts/provider-version` with a fixed value and no suite runs
 `claude --version` or `codex --version`; tests of the probe call
-`probe-version` on script doubles. A test that needs a turn with receipts on
+`probe-version` on script doubles. It also points
+`clajent.cli.receipts/default-root` at a temporary directory, so no suite
+writes receipt files under the user's state directory. A test that needs a turn with receipts on
 redefines `clajent.core/start!`, not `run!`, to reach the provider double. `cli_nrepl_test.clj` starts an nREPL server in
 the test process on a free 127.0.0.1 port: bb's built-in one under `bb test`,
 and `nrepl/nrepl` from the `:test` alias under the JVM suite. Code more than one recipe needs goes in a library namespace, such as
