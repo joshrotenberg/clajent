@@ -25,14 +25,16 @@
      in the user's ~/.config/cj/cj.edn (not a project's), caps the spend of
      all the turns together, as in work-issue. An issue whose turn starts
      holds a share of the budget: what is left, neither spent nor held by
-     running turns, divided among the issues that have not started, itself
-     included. Its Claude turns, the fallback and any continued after a
-     usage limit included, get --max-budget-usd with what the share has
-     left, and it returns the rest when it ends; so turns running together
-     cannot spend more than the budget between them, beyond what a turn
-     spends past its cap. An issue whose turn would start after the budget
-     is spent is not run and has :status :failed :error {:kind :budget},
-     unless a usage limit stopped the run (below).
+     running turns, divided among the turns that can start alongside it,
+     itself included: --concurrency less the issues holding a share, and no
+     more than the issues that have not started. With --concurrency 1 the
+     share is all that is left. Its Claude turns, the fallback and any
+     continued after a usage limit included, get --max-budget-usd with what
+     the share has left, and it returns the rest when it ends; so turns
+     running together cannot spend more than the budget between them, beyond
+     what a turn spends past its cap. An issue whose turn would start after
+     the budget is spent is not run and has :status :failed :error {:kind
+     :budget}, unless a usage limit stopped the run (below).
 
      A turn that stops at a provider usage limit (error kind :usage-limit;
      see cj doc work-issue) has :status :interrupted, and its worktree is
@@ -318,7 +320,7 @@
   whose turn starts holds its share of opts' :budget (see
   clajent.cli.turn/reserve!)."
   [cwd items concurrency opts]
-  (turn/expect! (:budget opts) (count items))
+  (turn/expect! (:budget opts) (count items) concurrency)
   (let [work #(task/map! % {:concurrency concurrency} (partial work-one cwd opts) items)]
     (if-let [ctx (runs/context)]
       (work ctx)

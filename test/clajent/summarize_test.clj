@@ -341,18 +341,28 @@
             (is (str/includes? out "## Files\n\n- `a.md`\n- `notes/b.md`"))
             (is (str/includes? out (str "## Skipped\n\n- `big.md`: " (inc (var-of 'file-bytes)) " bytes, over "
                                         (var-of 'file-bytes))))))
+        (testing "the file turns leave the merge turn an equal share, and one at a time each holds what they may spend"
+          (let [result (run {:concurrency 1 :budget-usd 0.3})]
+            (is (= [0.2M 0.1M 0.1M] (mapv #(get-in % [:provider-options :max-budget-usd]) @requests))
+                "two files may spend 2/3 of 0.3 together, then the merge gets what is left")
+            (is (= :completed (get-in result [:merge :status])))
+            (is (= {:limit 0.3M :spent 0.4M} (:budget result)))))
         (testing "file turns running together each hold a share and leave one for the merge turn"
           (let [result (run {:concurrency 2 :budget-usd 0.3})]
             (is (= [0.1M 0.1M 0.1M] (mapv #(get-in % [:provider-options :max-budget-usd]) @requests))
-                "a third each for the two files, then what is left for the merge")
+                "half of 2/3 of 0.3 each for the two files, then what is left for the merge")
             (is (= :completed (get-in result [:merge :status])))
             (is (= {:limit 0.3M :spent 0.4M} (:budget result)))))
-        (testing "a budget stops turns once it is spent"
+        (testing "a file the spent share keeps from starting leaves one summary, the brief, and no merge turn"
+          ;; The files may spend 0.1 of 0.15, and the first spends it all.
           (let [result (run {:concurrency 1 :budget-usd 0.15})]
-            (is (= 2 (count @requests)) "the merge turn does not start")
-            (is (= :failed (:status result)))
-            (is (= :budget (get-in result [:merge :error :kind])))
-            (is (= {:limit 0.15M :spent 0.2M} (:budget result)))))
+            (is (= [0.1M] (mapv #(get-in % [:provider-options :max-budget-usd]) @requests)))
+            (is (= :budget (get-in result [:summaries 1 :error :kind])))
+            (is (not (contains? result :merge)))
+            (is (= :completed (:status result)))
+            (is (= ((var-of 'file-brief) "a.md" (summary-of "a.md")) (:brief result)))
+            (is (some #{"No summary of notes/b.md: the budget was spent before its turn started"} (:warnings result)))
+            (is (= {:limit 0.15M :spent 0.1M} (:budget result)))))
         (testing "Codex gets the read-only sandbox"
           (let [result (run {:provider :codex :path "docs/a.md"})
                 options (:provider-options (first @requests))]

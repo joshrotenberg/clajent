@@ -41,10 +41,11 @@
   checks-instruction and check-recipe? word the prompt's sentence about the
   project's checks. check-provider! and check-clean! are the usual preflight
   checks, and with-budget adds :budget to a result. A batch recipe counts its
-  items on the budget with expect!, runs each item's turn with item!, checks
-  stop-error before it starts, holds the item's share of the budget with
-  with-hold, reports an item it kept from starting with not-started, and
-  ends with stop-report and finish!."
+  items and its concurrency on the budget with expect!, runs each item's
+  turn with item!, checks stop-error before it starts, holds the item's
+  share of the budget with with-hold, reports an item it kept from starting
+  with not-started, and ends with stop-report and finish!. set-aside keeps a
+  share of the budget for a turn that follows the items."
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.receipts :as receipts]
@@ -76,13 +77,14 @@
 (defn budget
   "Spend state for a recipe run with a limit in US dollars (config/budget-usd):
   nil without a limit, else {:limit :ledger}, :ledger an atom shared by every
-  turn of the run of {:spent :held :pending :holding}: :spent is the
-  :cost-usd the turns reported, :held what the holds of running turns (see
-  reserve!) have not spent, :holding how many holds there are, and :pending
-  how many of the items the run expects (expect!) have not ended (done!).
-  Amounts are BigDecimal, as provider costs are, so the totals are exact."
+  turn of the run of {:spent :held :pending :holding :concurrency}: :spent is
+  the :cost-usd the turns reported, :held what the holds of running turns
+  (see reserve!) have not spent, :holding how many holds there are, :pending
+  how many of the items the run expects (expect!) have not ended (see
+  with-item), and :concurrency how many of those run at a time. Amounts are
+  BigDecimal, as provider costs are, so the totals are exact."
   [limit]
-  (when limit {:limit (bigdec limit) :ledger (atom {:spent 0M :held 0M :pending 0 :holding 0})}))
+  (when limit {:limit (bigdec limit) :ledger (atom {:spent 0M :held 0M :pending 0 :holding 0 :concurrency 1})}))
 
 (defn spent "What the turns on budget reported spending." [budget] (:spent @(:ledger budget)))
 
@@ -130,55 +132,89 @@
       (pos? held) (assoc :held held))))
 
 (defn expect!
-  "Count n more items of the run whose turns share budget (see reserve!)."
-  [budget n]
-  (when budget (swap! (:ledger budget) update :pending + n)))
+  "Count n more items of the run whose turns share budget, concurrency of
+  them at a time (see reserve!)."
+  [budget n concurrency]
+  (when budget (swap! (:ledger budget) #(-> % (update :pending + n) (assoc :concurrency concurrency)))))
 
 (defn done!
   "Count one item that budget expects (expect!) as ended, whether or not its
-  turn ran. item! does this for the items it runs."
+  turn ran. with-item does this for an item that ends without a hold."
   [budget]
   (when budget (swap! (:ledger budget) update :pending #(max 0 (dec %)))))
 
+(def ^:private ^:dynamic *item*
+  "Within with-item, a volatile that is true once a hold (with-hold) is to
+  end the item on its budget when it is released."
+  nil)
+
+(defn with-item
+  "(f) as one of the items budget expects (expect!), which ends once f
+  returns or throws. When f holds a share of budget (with-hold), releasing
+  the hold ends the item in the same step, so an item starting then divides
+  what it left among the items still to run; otherwise the item ends after
+  f (done!). item! runs its item this way."
+  [budget f]
+  (let [held (volatile! false)]
+    (try (binding [*item* held] (f))
+         (finally (when-not @held (done! budget))))))
+
 (defn reserve!
   "Hold budget's share for the turns of an item starting now: what budget has
-  neither spent nor held, divided among the items it expects (expect!) that
-  have neither ended nor hold a share, this one included, so items that
-  start together cannot spend more than budget between them. Without
-  expected items the share is all that is left. Returns the hold, budget
-  with :hold, an atom of what the share has not spent: a budget for
-  budget-options, spend!, exhausted? and run-turn!'s :budget, that release!
-  ends. nil without budget or when the share is not positive."
+  neither spent nor held, divided among the turns that can start alongside
+  it, this one included: the run's concurrency (expect!) less the items that
+  hold a share, and no more than the items it expects that have neither
+  ended nor hold one. So a run of one turn at a time gives each turn all
+  that is left, and turns that start together cannot spend more than budget
+  between them. Without expected items the share is all that is left.
+  Returns the hold, budget with :hold, an atom of what the share has not
+  spent: a budget for budget-options, spend!, exhausted? and run-turn!'s
+  :budget, that release! ends. nil without budget or when the share is not
+  positive."
   [budget]
   (when budget
     (let [share (volatile! 0M)]
       (swap! (:ledger budget)
-             (fn [{:keys [spent held pending holding] :as ledger}]
+             (fn [{:keys [spent held pending holding concurrency] :as ledger}]
                (let [left (- (:limit budget) spent held)
-                     n (max 1 (- pending holding))
+                     n (max 1 (- (min concurrency pending) holding))
                      s (trimmed (if (= 1 n) left (.divide ^BigDecimal left (bigdec n) 6 java.math.RoundingMode/DOWN)))]
                  (vreset! share s)
                  (cond-> ledger (pos? s) (-> (update :held + s) (update :holding inc))))))
       (when (pos? @share) (assoc budget :hold (atom @share))))))
 
 (defn release!
-  "Return what hold (see reserve!) has not spent to its budget, once. Does
+  "Return what hold (see reserve!) has not spent to its budget, once, and
+  end its item there when with-hold took it for one (see with-item). Does
   nothing for nil or a budget that is not a hold."
   [hold]
   (when-let [h (some-> (:hold hold) (reset-vals! nil) first)]
-    (swap! (:ledger hold) #(-> % (update :held - h) (update :holding dec)))))
+    (swap! (:ledger hold) #(cond-> (-> % (update :held - h) (update :holding dec))
+                             (::item? hold) (update :pending (fn [p] (max 0 (dec p))))))))
 
 (defn with-hold
   "(f hold), hold being what reserve! holds of budget for an item's turns,
-  released once f returns or throws; (f nil) without budget. When budget has
-  no share to hold, f is not called and this returns (skipped (budget-error
-  budget))."
+  released once f returns or throws; (f nil) without budget. The first hold
+  taken within with-item ends that item when it is released. When budget
+  has no share to hold, f is not called and this returns (skipped
+  (budget-error budget))."
   [budget skipped f]
   (if-not budget
     (f nil)
     (if-let [hold (reserve! budget)]
-      (try (f hold) (finally (release! hold)))
+      (let [item? (boolean (when-let [item *item*] (when-not @item (vreset! item true))))
+            hold (cond-> hold item? (assoc ::item? true))]
+        (try (f hold) (finally (release! hold))))
       (skipped (budget-error budget)))))
+
+(defn set-aside
+  "budget for n turns that a final turn follows, nil without budget: the same
+  ledger, with a limit that sets aside an equal share of what is left,
+  1/(n+1), for the final turn, which runs on budget itself."
+  [budget n]
+  (when budget
+    (let [left (max 0M (remaining budget))]
+      (update budget :limit - (.divide ^BigDecimal (bigdec left) (bigdec (inc n)) 6 java.math.RoundingMode/UP)))))
 
 (defn budget-options
   "Provider options that cap a turn at what it may spend of budget
@@ -418,8 +454,8 @@
   :attempts and :cost-usd, so a resume that cannot run the turn ends instead
   of stopping again, and with the latest interrupted result's :session,
   :changes, :diff-stat and :warnings, since its session and what it left in
-  the checkout remain. Once the item ends, budget counts it as done (see
-  done!), so items still to start share what it left (see reserve!); f
+  the checkout remain. The item is one of those budget expects (see
+  with-item), so items still to start share what it left (see reserve!); f
   takes the item's hold of budget itself (with-hold), after its own checks."
   [ctx key input budget f]
   (let [run (fn [k interrupted]
@@ -432,16 +468,15 @@
                     (if-let [result (::skipped (ex-data e))]
                       {:result result :skipped? true}
                       (throw e))))))]
-    (try
-      (loop [n 0 earlier []]
-        (let [{:keys [result stored? skipped?]} (run (cond-> key (pos? n) (conj n)) (peek earlier))]
-          (cond
-            (and stored? (= :interrupted (:status result))) (recur (inc n) (conj earlier result))
-            (empty? earlier) result
-            (and skipped? (= :not-started (:status result))) (with-earlier (peek earlier) (pop earlier))
-            skipped? (with-earlier (with-interrupted result (peek earlier)) earlier)
-            :else (with-earlier result earlier))))
-      (finally (done! budget)))))
+    (with-item budget
+      #(loop [n 0 earlier []]
+         (let [{:keys [result stored? skipped?]} (run (cond-> key (pos? n) (conj n)) (peek earlier))]
+           (cond
+             (and stored? (= :interrupted (:status result))) (recur (inc n) (conj earlier result))
+             (empty? earlier) result
+             (and skipped? (= :not-started (:status result))) (with-earlier (peek earlier) (pop earlier))
+             skipped? (with-earlier (with-interrupted result (peek earlier)) earlier)
+             :else (with-earlier result earlier)))))))
 
 (defn- project-config [cwd]
   (config/read-file (java.io.File. (str cwd "/.cj") config/file-name)))

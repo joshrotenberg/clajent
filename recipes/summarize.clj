@@ -40,13 +40,18 @@
      --budget-usd N, or :budget-usd under :recipes summarize or on the tier
      in the user's cj.edn, caps the spend of all the turns together; a turn
      that would start after it is spent fails with :error {:kind :budget}.
-     A file's turn holds a share of the budget when it starts: what is left,
-     neither spent nor held by running turns, divided among the files that
-     have not started, itself included, and the merge turn when there are
-     two or more files. A Claude turn gets --max-budget-usd with that share
-     and returns what it did not spend when it ends, so turns running
-     together cannot spend more than the budget between them; the merge
-     turn gets what is left. A Claude turn gets 30 turns. --max-turns N, or :recipes summarize
+     With N files, two or more, an equal share of what is left when they
+     start, 1/(N+1), is set aside for the merge turn, and the file turns see
+     only the rest; it goes unspent when fewer than two files have a
+     summary. A file's turn holds a share of what it sees when it starts:
+     what is left of it, neither spent nor held by running turns, divided
+     among the turns that can start alongside it, itself included:
+     --concurrency less the files holding a share, and no more than the
+     files that have not started. With --concurrency 1 the share is all it
+     sees. A Claude turn gets --max-budget-usd with that share and returns
+     what it did not spend when it ends, so turns running together cannot
+     spend more than the budget between them; the merge turn gets what is
+     left. A Claude turn gets 30 turns. --max-turns N, or :recipes summarize
      {:max-turns N} in a user or project cj.edn (the current directory's),
      sets another limit from 3 to 200; Codex has no turn limit. A turn that
      reaches it fails with error kind :max-turns and keeps its last text as
@@ -376,7 +381,7 @@
   in file order. Each file whose turn starts holds its share of opts'
   :budget (see clajent.cli.turn/reserve!)."
   [dir ctx files concurrency opts]
-  (turn/expect! (:budget opts) (count files))
+  (turn/expect! (:budget opts) (count files) concurrency)
   (task/map! ctx {:concurrency concurrency} (fn [ctx f] (summarize-file! dir ctx f opts)) files))
 
 (defn- merge!
@@ -462,8 +467,9 @@
           (in-run files
                   (fn [ctx]
                     ;; The files leave a share for the merge turn that can follow them.
-                    (when (< 1 (count files)) (turn/expect! budget 1))
-                    (let [reports (vec (summarize-files! dir ctx files concurrency opts))
+                    (let [file-opts (cond-> opts
+                                      (< 1 (count files)) (assoc :budget (turn/set-aside budget (count files))))
+                          reports (vec (summarize-files! dir ctx files concurrency file-opts))
                           summaries (vec (for [r reports :when (:summary r)] [(:file r) (:summary r)]))]
                       {:reports reports :summaries summaries :merged (merge! dir ctx summaries opts)})))
           ;; The merge turn counts as the item :merge when it ran or was kept from starting.

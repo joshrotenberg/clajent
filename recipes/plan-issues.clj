@@ -40,12 +40,13 @@
   the user's ~/.config/cj/cj.edn, caps the spend of all the turns together; a
   turn that would start after it is spent fails with :error {:kind :budget}.
   A plan whose turn starts holds a share of the budget: what is left,
-  neither spent nor held by running turns, divided among the plans that have
-  not started, itself included, and the semantic turn when there are two or
-  more issues. Its Claude turn gets --max-budget-usd with that share, and the
-  plan returns what it did not spend when it ends, so plans running together
-  cannot spend more than the budget between them. The semantic turn gets
-  what is left.
+  neither spent nor held by running turns, divided among the turns that can
+  start alongside it, itself included: --concurrency less the plans holding
+  a share, and no more than the plans that have not started. With
+  --concurrency 1 the share is all that is left. Its Claude turn gets
+  --max-budget-usd with that share, and the plan returns what it did not
+  spend when it ends, so plans running together cannot spend more than the
+  budget between them. The semantic turn gets what is left.
 
   A turn that stops at a provider usage limit (error kind :usage-limit; see
   cj doc work-issue) has :status :interrupted, and the run starts no further
@@ -360,7 +361,7 @@
   run. Each plan whose turn starts holds its share of opts' :budget (see
   clajent.cli.turn/reserve!)."
   [cwd pairs concurrency opts]
-  (turn/expect! (:budget opts) (count pairs))
+  (turn/expect! (:budget opts) (count pairs) concurrency)
   (let [plan #(task/map! % {:concurrency concurrency} (partial plan-one cwd opts) pairs)]
     (if-let [ctx (runs/context)]
       (plan ctx)
@@ -401,8 +402,6 @@
             opts {:fragment fragment :tier tier :budget budget :ambient ambient
                   :user-settings (config/user-settings? "plan-issues" user-settings)
                   :limit (turn/usage-limit wait-for-reset)}
-            ;; The plans leave a share for the semantic turn that can follow them.
-            _ (when (< 1 (count numbers)) (turn/expect! budget 1))
             results (plan-all! cwd (mapv vector numbers views) concurrency opts)
             plans (zipmap numbers results)
             [prs pr-warnings] (open-prs cwd repo)

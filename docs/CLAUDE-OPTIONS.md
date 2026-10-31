@@ -281,9 +281,11 @@ changes authentication.
 
 A recipe run with a spend cap (`--budget-usd N`, or `:budget-usd` under
 `:recipes NAME` or on a tier in the user's own `cj.edn`) passes
-`:max-budget-usd` with what is left of the cap when each turn starts. A turn
-that reaches it fails with error kind `:max-budget`; a recipe that would start
-another turn after the cap is spent stops with error kind `:budget` instead.
+`:max-budget-usd` with what is left of the cap when each turn starts; turns a
+recipe runs together each get a share of what is left instead (see the
+README's `--budget-usd`). A turn that reaches it fails with error kind
+`:max-budget`; a recipe that would start another turn after the cap is spent
+stops with error kind `:budget` instead.
 
 Observed with Claude Code on 2026-10-28, from the `init` event of a print-mode
 turn run with `--setting-sources project,local` against one with all three

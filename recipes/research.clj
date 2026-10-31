@@ -79,15 +79,18 @@
   while the synthesis turn can still run: a branch turn sees all that is
   left once fewer than two branches can have findings. A branch turn holds
   a share of what it sees when it starts: what is left of it, neither spent
-  nor held by running branch turns, divided among the branches that have
-  not started, itself included. Its Claude turn gets --max-budget-usd with
-  that share and returns what it did not spend when it ends, so branch turns
-  running together cannot spend more than the budget between them. When the
-  rest is spent and two other branches have findings or are still running,
-  a branch turn does not start and fails with :error {:kind :budget
-  :reserved X}, X the USD left for the synthesis turn; with fewer, it starts
-  on the synthesis turn's share, which the synthesis turn could not use
-  without it (see start-budget). With --concurrency above 1, a running
+  nor held by running branch turns, divided among the branch turns that can
+  start alongside it, itself included: --concurrency less the branches
+  holding a share, and no more than the branches that have not started.
+  With --concurrency 1 the share is all it sees. Its Claude turn gets
+  --max-budget-usd with that share and returns what it did not spend when
+  it ends, so branch turns running together cannot spend more than the
+  budget between them. When the rest is spent and two other branches have
+  findings or are still running, a branch turn does not start and fails
+  with :error {:kind :budget :reserved X}, X the USD left for the synthesis
+  turn; with fewer, it starts on the synthesis turn's share, which the
+  synthesis turn could not use without it (see start-budget). With
+  --concurrency above 1, a running
   branch that ends with no findings can leave a branch kept from starting
   this way and that share unspent. Turns already running are not stopped.
   Codex reports no cost and has no spend cap; the result warns.
@@ -631,18 +634,10 @@
                (and (= :completed (:status report)) (contains? report :data))
                (assoc :sub-questions (sub-questions data)))))))
 
-(defn- branch-budget
-  "budget for n branch turns that a synthesis turn follows, nil without one:
-  the same spending, with a limit that sets aside an equal share of what is
-  left, 1/(n+1), for the synthesis turn."
-  [budget n]
-  (when budget
-    (let [left (max 0M (turn/remaining budget))]
-      (update budget :limit - (.divide ^BigDecimal (bigdec left) (bigdec (inc n)) 6 java.math.RoundingMode/UP)))))
-
 (defn- start-budget
-  "The budget a branch turn starts on, nil without one: share, the
-  branch-budget of budget, while the synthesis turn can still follow, else
+  "The budget a branch turn starts on, nil without one: share, budget for the
+  n branch turns with the synthesis turn's share set aside
+  (clajent.cli.turn/set-aside), while the synthesis turn can still follow, else
   budget. done is {:finished :useful :running}: how many of the n branches
   have finished, how many of those have findings, and how many others are
   running a turn. Once share is spent, the turn does not start (::reserved)
@@ -877,10 +872,10 @@
                                            (take most-sub-questions (:sub-questions plan)))))
                         ;; With a synthesis turn to follow, the branches leave it its share.
                         branch-opts (assoc opts
-                                           :share (when (< 1 (count wheres)) (branch-budget budget (count wheres)))
+                                           :share (when (< 1 (count wheres)) (turn/set-aside budget (count wheres)))
                                            :done (atom {:finished 0 :useful 0 :running 0})
                                            :branch-count (count wheres))
-                        _ (turn/expect! budget (count wheres))
+                        _ (turn/expect! budget (count wheres) (or concurrency 2))
                         branches (task/map! ctx {:concurrency (or concurrency 2)}
                                             (fn [ctx where] (branch! cwd question ctx where branch-opts))
                                             wheres)]
