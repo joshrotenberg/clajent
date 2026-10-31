@@ -380,6 +380,7 @@
               (wait-for #(not (fixture/fixture-alive? crash-cwd)))))
           (let [status (durable/status options)]
             (is (= :interrupted (:status status)))
+            (is (nil? (:stopped-at status)) "SIGKILL runs no shutdown hook, so no stop is recorded")
             (is (= :completed (get-in status [:steps [:plan] :status])))
             (is (= {:path [:implement] :starts 1 :interrupted 1 :status :interrupted
                     :session {:provider :claude :id "synthetic-session"}}
@@ -447,6 +448,79 @@
             (spit release "")
             (.waitFor host)))
         (is (= :completed (:status (durable/run! options (fn [_] :second)))))))))
+
+(deftest a-host-stopped-by-a-signal-records-the-stop
+  (with-directory
+    (fn [root]
+      (let [ready (str (io/file root "ready"))
+            host (.start (doto (ProcessBuilder. ^java.util.List (host-command (holder-code root ready (str (io/file root "never")))))
+                           (.redirectErrorStream true)
+                           (.redirectOutput (io/file root "host.log"))))
+            options {:name "held" :id "job" :root root}]
+        (try
+          (wait-for #(.exists (io/file ready)))
+          (.destroy host)
+          (is (.waitFor host 60 java.util.concurrent.TimeUnit/SECONDS))
+          (finally (.destroyForcibly host)))
+        (let [status (durable/status options)]
+          (is (= :interrupted (:status status)))
+          (is (string? (:stopped-at status)) "SIGTERM runs the shutdown hook, which records the stop")
+          (is (= [:durable/attempt :durable/stopped] (mapv :type (durable/journal options)))))
+        (let [result (durable/run! options (fn [_] :second))]
+          (is (= :completed (:status result)))
+          (is (nil? (:stopped-at result)) "a new attempt is not stopped"))))))
+
+(deftest a-stop-marks-only-the-attempt-that-was-running
+  (with-directory
+    (fn [root]
+      (let [stopped-at #(:stopped-at (durable/status {:root root :id %}))]
+        (write-journal! root "stopped" (conj (dead-attempt 1 [:work]) {:type :durable/stopped :attempt 1}))
+        (is (= "2026-10-29T00:00:00Z" (stopped-at "stopped")))
+        (write-journal! root "earlier" (conj (dead-attempt 1 [:work]) {:type :durable/stopped :attempt 0}))
+        (is (nil? (stopped-at "earlier")))
+        (write-journal! root "finished" (conj (dead-attempt 1 [:work])
+                                              {:type :durable/finished :status :failed :run-id "run-1"}
+                                              {:type :durable/stopped :attempt 1}))
+        (is (= [:failed nil] ((juxt :status :stopped-at) (durable/status {:root root :id "finished"}))))
+        (write-journal! root "again" (concat (dead-attempt 1 [:work]) [{:type :durable/stopped :attempt 1}]
+                                             (dead-attempt 2 [:work])))
+        (is (nil? (stopped-at "again")))))))
+
+(deftest a-delayed-stop-hook-marks-only-its-own-attempt
+  ;; A shutdown hook can run after its attempt has finished and released the
+  ;; owner lock (removing the hook fails once shutdown has begun), when the
+  ;; run has a new owner.
+  (with-directory
+    (fn [root]
+      (let [other (let [p (.start (ProcessBuilder. ^java.util.List ["true"]))] (.waitFor p) (.pid p))
+            hook! (fn [id attempt]
+                    (let [drt {:file (io/file root id "journal.edn") :attempt attempt :stopping (atom nil)}]
+                      (#'clajent.internal.durable/stopping! drt)
+                      @(:stopping drt)))
+            stops #(filterv (comp #{:durable/stopped} :type) (durable/journal {:root root :id %}))]
+        (testing "another process owns the next attempt"
+          (write-journal! root "next" (concat (dead-attempt 1 [:work])
+                                              [{:type :durable/finished :status :completed :run-id "run-1"}
+                                               {:type :durable/attempt :id "job" :name "job" :attempt 2 :pid other :run-id "run-2"}
+                                               {:type :step/started :path [:work] :attempt 2}]))
+          (is (= :skipped (hook! "next" 1)))
+          (is (= [] (stops "next")))
+          (is (= [:interrupted nil] ((juxt :status :stopped-at) (durable/status {:root root :id "next"})))
+              "so the new owner dying still reads as a crash"))
+        (testing "another process recorded the same attempt, as when this one died before recording it"
+          (write-journal! root "same" [{:type :durable/attempt :id "job" :name "job" :attempt 1 :pid other :run-id "run-1"}])
+          (is (= :skipped (hook! "same" 1)))
+          (is (= [] (stops "same"))))
+        (testing "a later attempt in this process"
+          (write-journal! root "later" (concat (dead-attempt 1 [:work]) (dead-attempt 2 [:work])))
+          (is (= :skipped (hook! "later" 1)))
+          (is (= [] (stops "later"))))
+        (testing "its own attempt, still running"
+          (write-journal! root "own" (dead-attempt 1 [:work]))
+          (is (= :recorded (hook! "own" 1)))
+          (is (= [{:type :durable/stopped :attempt 1 :pid (.pid (java.lang.ProcessHandle/current))}]
+                 (mapv #(dissoc % :at) (stops "own"))))
+          (is (string? (:stopped-at (durable/status {:root root :id "own"})))))))))
 
 ;; Failed agent results
 

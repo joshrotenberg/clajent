@@ -212,7 +212,12 @@ whose answers live only in the owning process.
 `:waiting`, `:completed`, `:failed` or `:cancelled`), `:attempts`, `:steps` and
 `:gates` by path, and the last `:value` or `:error`. `:interrupted` means the
 last attempt never finished and its process is gone; liveness is a check of the
-recorded PID and its start time on this host. `durable/runs` lists every run
+recorded PID and its start time on this host. While an attempt runs,
+`durable/run!` keeps a JVM shutdown hook that appends a `:durable/stopped`
+record if the process begins to shut down (SIGINT, SIGTERM, SIGHUP or
+`System/exit`), and status then has `:stopped-at`: an `:interrupted` run with
+it was stopped on purpose, one without it died (SIGKILL, a crash, power loss).
+`durable/runs` lists every run
 under a root, and `durable/journal` returns the raw records. `durable/run!`
 holds an exclusive lock on `ROOT/ID/owner.lock` for the whole attempt and
 refuses a run another process or attempt holds (`:durable-running`).
