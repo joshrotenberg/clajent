@@ -170,6 +170,8 @@
                                 :runtime (if (System/getProperty "babashka.version") :bb :jvm)}
                                (dissoc server :port)))
                         (is (pos? (:port server)))
+                        (is (= (:port server) (.getLocalPort ^java.net.ServerSocket (::nrepl/socket (meta server)))))
+                        (is (not (.isClosed ^java.net.ServerSocket (::nrepl/socket (meta server)))))
                         (is (= (str (:port server)) (slurp port-file)))
                         (let [[_ cwd aliased project recipe error]
                               (eval-in-session (:port server)
@@ -186,7 +188,9 @@
                           (is (= "\"Missing required argument WHO\"" error)))
                         (finally (nrepl/stop! server)))
                       (is (not (.exists port-file)))
-                      (is (thrown? java.io.IOException (java.net.Socket. "127.0.0.1" (int (:port server))))
+                      ;; Not a refused connect: once the port is free another
+                      ;; process, such as a concurrent run of this test, can bind it.
+                      (is (.isClosed ^java.net.ServerSocket (::nrepl/socket (meta server)))
                           "the server is stopped"))))
           (testing "stop! leaves a .nrepl-port that names another port"
             (let [server (in-dir dir #(nrepl/start! dir {:port 0}))]
