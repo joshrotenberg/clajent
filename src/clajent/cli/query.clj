@@ -43,9 +43,19 @@ cj config -q EXPR apply EXPR the same way before printing.")
     m))
 
 (defn trim
-  "value with raw-keys removed from every map in it, at any depth."
+  "value with raw-keys removed from every map in it, at any depth. Each
+  collection keeps its type and metadata, and a map its order: a map's values
+  are replaced in it with assoc, since pouring them into an empty map, as
+  clojure.walk does, makes an array-map of more than eight entries a hash map."
   [value]
-  (walk/postwalk #(if (map? %) (without-raw-keys %) %) value))
+  (cond
+    (map? value) (let [m (without-raw-keys value)]
+                   (reduce-kv (fn [acc k v] (assoc acc k (trim v))) m m))
+    (vector? value) (with-meta (mapv trim value) (meta value))
+    (set? value) (into (empty value) (map trim) value)
+    (list? value) (with-meta (apply list (map trim value)) (meta value))
+    (seq? value) (with-meta (doall (map trim value)) (meta value))
+    :else value))
 
 (defn- invalid! [message data & [cause]]
   (throw (ex-info message (assoc data :kind :invalid-input) cause)))

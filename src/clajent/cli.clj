@@ -27,7 +27,7 @@
 
 Usage:
   cj skills [--all] [NAME]  list skills, or print one skill's SKILL.md
-  cj run [--all]            list recipes
+  cj run [--all] [-q EXPR]  list recipes
   cj run NAME [ARGS...]     run a recipe; --help prints its docs; --durable journals
                             the run so cj resume can continue it, and prints its id
                             on stderr first; --receipts writes a `cj: receipt {...}`
@@ -161,7 +161,7 @@ Agents: start with `cj skills cj`.")
     (if query-failed? 1 status)))
 
 (defn output-args
-  "[opts args] for the argument strings of cj run NAME or cj resume: opts
+  "[opts args] for the argument strings of cj run or cj resume: opts
   {:raw? :expr :f}, from --raw and -q EXPR, with :f EXPR compiled (see
   clajent.cli.query/compile-expr) so a bad one fails before anything runs,
   and args without them."
@@ -172,6 +172,11 @@ Agents: start with `cj skills cj`.")
       :f (when expr (query/compile-expr cwd expr))}
      (vec (remove #{"--raw"} args))]))
 
+(defn- print-value!
+  "Print value as EDN, or (f value) when f, a compiled -q expr, is given."
+  [value {:keys [f expr]}]
+  (if f (print (query/apply-text f expr value nil)) (out! value)))
+
 (defn- query-printer
   "[print! args] for a command that prints one EDN value: args without -q
   EXPR, and a function that prints a value, through EXPR when -q gave one.
@@ -179,7 +184,7 @@ Agents: start with `cj skills cj`.")
   [args]
   (let [[expr args] (query/query-args args)
         f (when expr (query/compile-expr (cwd) expr))]
-    [(fn [value] (if f (print (query/apply-text f expr value nil)) (out! value))) args]))
+    [#(print-value! % {:f f :expr expr}) args]))
 
 (defn- value! [flag more]
   (or (first more) (throw (ex-info (str flag " needs a value") {:kind :invalid-input}))))
@@ -320,20 +325,20 @@ Agents: start with `cj skills cj`.")
                            (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :skills)))
                            (first args) (print (skills/doc-text (api/find-entry! (cwd) :skills (first args))))
                            :else (out! (api/listing (skills/discover (cwd) :skills))))
-      "run" (cond
-              (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :recipes)))
-              (first args) (let [recipe (api/find-entry! (cwd) :recipes (first args))
-                                 [receipts? args] (receipts/receipt-args (rest args))
-                                 [output args] (output-args (cwd) args)
-                                 [durable? recipe-args] (runs/durable-args recipe args)]
-                             (if (#{["--help"] ["-h"]} recipe-args)
-                               (println (recipes/recipe-doc recipe))
-                               (recipe-result! (with-receipts receipts?
-                                                 #(if durable?
-                                                    (runs/run-recipe! {:root (runs/default-root) :cwd (cwd) :entry recipe :args recipe-args})
-                                                    (recipes/run-recipe recipe recipe-args)))
-                                               output)))
-              :else (out! (api/listing (skills/discover (cwd) :recipes))))
+      "run" (let [[output args] (output-args (cwd) args)]
+              (cond
+                (= ["--all"] args) (print-value! (all-listing (skills/discover-all (cwd) :recipes)) output)
+                (first args) (let [recipe (api/find-entry! (cwd) :recipes (first args))
+                                   [receipts? args] (receipts/receipt-args (rest args))
+                                   [durable? recipe-args] (runs/durable-args recipe args)]
+                               (if (#{["--help"] ["-h"]} recipe-args)
+                                 (println (recipes/recipe-doc recipe))
+                                 (recipe-result! (with-receipts receipts?
+                                                   #(if durable?
+                                                      (runs/run-recipe! {:root (runs/default-root) :cwd (cwd) :entry recipe :args recipe-args})
+                                                      (recipes/run-recipe recipe recipe-args)))
+                                                 output)))
+                :else (print-value! (api/listing (skills/discover (cwd) :recipes)) output)))
       "runs" (out! (case (vec args)
                      [] (runs/list-runs (runs/default-root) (cwd) false)
                      ["--all"] (runs/list-runs (runs/default-root) (cwd) true)

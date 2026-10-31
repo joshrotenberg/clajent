@@ -54,7 +54,26 @@
   (testing "a sorted map with string keys is left as it is"
     (let [m (sorted-map "b" 1 "a" {:usage 2 :n 3})]
       (is (= (sorted-map "a" {:n 3} "b" 1) (query/trim m)))
-      (is (sorted? (query/trim m))))))
+      (is (sorted? (query/trim m)))))
+  (testing "an array-map of more than eight entries keeps its order, at any depth"
+    (let [ks (mapv #(keyword (str "step-" %)) (range 12))
+          steps (apply array-map (mapcat (fn [k] [k {:ok? true :usage {:n 1}}]) ks))
+          trimmed (query/trim {:ok? true :steps steps :usage {} :runs [steps]})]
+      (is (= ks (keys (:steps trimmed))))
+      (is (= ks (keys (get-in trimmed [:runs 0]))))
+      (is (= {:ok? true} (get-in trimmed [:steps :step-11])))
+      (is (= [:ok? :steps :runs] (keys (query/trim (array-map :ok? true :usage {} :steps steps :runs [])))))))
+  (testing "collections keep their type and metadata"
+    (let [m (with-meta {:usage 1 :a [{:usage 2}]} {:cj/printed true})
+          trimmed (query/trim m)]
+      (is (= {:a [{}]} trimmed))
+      (is (= {:cj/printed true} (meta trimmed)))
+      (is (= {:x 1} (meta (query/trim (with-meta [{:usage 1}] {:x 1})))))
+      (is (list? (query/trim (list {:usage 1}))))
+      (is (= '({}) (query/trim (list {:usage 1}))))
+      (is (seq? (query/trim (map identity [{:usage 1}]))))
+      (is (= #{{}} (query/trim #{{:usage 1}})))
+      (is (sorted? (query/trim (sorted-set 2 1)))))))
 
 (deftest run-leaves-raw-keys-out-unless-raw
   (with-project
@@ -92,6 +111,15 @@
           (is (not (.exists (io/file dir "ran.txt"))) expr))
         (is (= :invalid-input (:kind (error-data #(cj! dir "run" "result" "-q")))) "-q needs a value")
         (is (= :invalid-input (:kind (error-data #(cj! dir "run" "result" "-q" "%" "-q" "%"))))))
+      (testing "-q filters the recipe listing, with or without --all"
+        (let [names (edn-out (cj! dir "run" "-q" "(mapv :name %)"))]
+          (is (every? string? names))
+          (is (some #{"result"} names))
+          (is (some #{"stored"} names)))
+        (let [listed (edn-out (cj! dir "run" "--all" "-q" "(mapv (juxt :name :layer) (filter #(= :project (:layer %)) %))"))]
+          (is (= #{["result" :project] ["stored" :project]} (set listed))))
+        (is (= (edn-out (cj! dir "run")) (edn-out (cj! dir "run" "--raw"))) "--raw leaves a listing as it is")
+        (is (= :invalid-input (:kind (error-data #(cj! dir "run" "-q" "(:name %"))))))
       (testing "an EXPR that fails on the result reports it, prints the whole result and exits 1"
         (let [r (cj! dir "run" "result" "-q" "(inc %)")]
           (is (= 1 (:status r)))

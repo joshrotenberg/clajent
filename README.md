@@ -57,7 +57,7 @@ have to run outside it.
 | Command | Does |
 |---|---|
 | `cj skills [--all] [NAME]` | List skills as EDN, or print one skill's SKILL.md |
-| `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
+| `cj run [--all] [-q EXPR]` | List recipes; `--all` includes shadowed ones and paths |
 | `cj run NAME ARGS...` | Run a recipe and print its result as EDN, without `:usage`, `:settings-sources`, `:instructions` and `:native` unless `--raw`; `-q EXPR` prints EXPR of the result instead (see `cj edn`); `--help` prints its docs; `--durable` journals the run so `cj resume` can continue it; `--receipts` writes lifecycle receipts for its provider turns on stderr and to a file per run |
 | `cj runs [--all]` | Durable runs started in this directory (`--all` for every one) as EDN: id, recipe, status, start and update times, pending gates |
 | `cj resume ID [--receipts] [--raw] [-q EXPR]` | Run a durable run again with the arguments it started with; completed steps return their stored values, and a completed run prints its stored result, as `cj run` prints one |
