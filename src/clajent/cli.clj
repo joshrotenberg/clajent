@@ -3,6 +3,7 @@
   SKILL.md text and cj doc prints text."
   (:require [clajent.cli.api :as api]
             [clajent.cli.config :as config]
+            [clajent.cli.dash :as dash]
             [clajent.cli.doc :as doc]
             [clajent.cli.hook :as hook]
             [clajent.cli.init :as init]
@@ -39,6 +40,11 @@ Usage:
                             completed steps return their stored values, and a
                             completed run prints its stored result
   cj respond ID GATE CHOICE answer a durable run's pending gate, then cj resume ID
+  cj dash [--port N] [--project DIR]... [--workspace]
+                            serve a read-only page on 127.0.0.1 of each project's
+                            durable runs, receipt turns, worktrees, open pull
+                            requests and recent sessions, live; prints its URL
+                            as EDN (cj doc clajent.cli.dash)
   cj promote NAME [--to user|built-in] [--dry-run]
                             copy a recipe one layer up; prints the plan as EDN
   cj copy NAME [--to project|user] [--as NEW] [--dry-run]
@@ -246,7 +252,7 @@ Agents: start with `cj skills cj`.")
   [[command & args]]
   (when (#{"run" "resume" "eval" "doc"} command)
     (src/add-to-classpath! (src/roots (cwd))))
-  (if (and (#{"skills" "skill" "run" "runs" "resume" "respond" "doc" "config" "promote" "copy" "nrepl"} command)
+  (if (and (#{"skills" "skill" "run" "runs" "resume" "respond" "doc" "config" "promote" "copy" "nrepl" "dash"} command)
            (#{"--help" "-h"} (first args)))
     (println usage)
     (case command
@@ -292,6 +298,7 @@ Agents: start with `cj skills cj`.")
       "eval" (result! (eval-forms (cwd) (str/join " " args)))
       "nrepl" (let [opts (nrepl/parse-args args)]
                 (if (:jvm? opts) (nrepl/exec-jvm! opts) (nrepl/serve! (cwd) opts)))
+      "dash" (dash/serve! (cwd) (dash/parse-args args))
       "recall" (if (some #{"--help" "-h"} args)
                  (println recall/usage)
                  (let [env (System/getenv)]
