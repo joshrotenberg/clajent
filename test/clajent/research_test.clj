@@ -291,6 +291,26 @@
         (is (= [(page "x")] (get answer "sources")))
         (is (= 1 sources))
         (is (= [] unknown))))
+    (testing "a url's first entry whose quote was verified is kept, at the place of its first entry"
+      (let [unchecked (assoc (page "x") "quote" "Paraphrase" "verified" :unreachable)
+            missing (assoc (page "x") "quote" "Wording of a model" "verified" false)
+            found (assoc (page "x") "url" " https://example.com/x/ " "title" "Page x again" "verified" true)
+            later (assoc (page "x") "quote" "Also on the page" "verified" true)
+            datas [{"findings" [{"claim" "a" "sources" [missing (page "y")]}]}
+                   {"findings" [{"claim" "b" "sources" [unchecked found later]}]}]
+            cited ((var-of 'cited-sources) datas)
+            kept (assoc found "url" "https://example.com/x/")]
+        (is (= [kept (page "y")] cited))
+        (is (= [kept (page "y")]
+               (get-in ((var-of 'normalize-answer)
+                        {"answer" "A." "agreements" [{"claim" "c" "sources" [(url "x")]}] "conflicts" []
+                         "sources" [(url "x") (url "y")] "caveats" [] "confidence" "low"}
+                        cited 5)
+                       [:answer "sources"]))
+            "the answer cites the entry its quote was found for")
+        (is (= [kept (page "y")] (get-in ((var-of 'branch-answer) datas 5) [:answer "sources"])))
+        (is (= [missing] ((var-of 'cited-sources) [{"findings" [{"claim" "a" "sources" [missing unchecked]}]}]))
+            "with none verified, the first entry")))
     (is (nil?((var-of 'normalize-answer) "text" cited 5))))
   (testing "one branch's answer is its claims, sources, caveats and gaps"
     (is (= {:answer {"answer" "Claim of a." "agreements" [] "conflicts" []
@@ -940,6 +960,19 @@
     (is (str/includes? text "- 1\\. t javascript:alert(1)\n  > \\~~~\n") "only an http or https url is a link")
     (is (str/includes? text "## Caveats\n\n- \\> quoted\n- \\`code\\`\n- \\- listed\n- \\~~~ fence\n- \\___\n"))
     (is (not-any? #(re-find #"^\s*(?:[-*+>]\s+)*~~~" %) (str/split-lines text)) "no line opens a fence")))
+
+(deftest markdown-notes-a-source-with-no-quote
+  (load!)
+  (is (= (str "# q\n\nA.\n\n## Sources\n\n"
+              "- t <https://example.com/a> (quote not checked: no-quote)\n"
+              "- u <https://example.com/b> (quote not checked: no-quote)\n"
+              "- v <https://example.com/c>\n")
+         ((var-of 'markdown)
+          {:question "q"
+           :answer {"answer" "A."
+                    "sources" [{"url" "https://example.com/a" "title" "t" "quote" " " "verified" :no-quote}
+                               {"url" "https://example.com/b" "title" "u" "verified" :no-quote}
+                               {"url" "https://example.com/c" "title" "v" "quote" ""}]}}))))
 
 (deftest a-written-directory-is-left-with-a-warning
   (load!)

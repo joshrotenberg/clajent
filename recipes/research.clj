@@ -957,15 +957,20 @@
   (first (str/split (url-key url) #"#" 2)))
 
 (defn cited-sources
-  "The sources the findings of datas, branch data, cite: the first entry for
-  each url (by url-key, so each #fragment of a page is its own), url
-  trimmed, in branch and finding order."
+  "The sources the findings of datas, branch data, cite: for each url (by
+  url-key, so each #fragment of a page is its own) the first entry whose
+  \"verified\" is true, else the first entry, url trimmed, at the place of
+  the url's first entry in branch and finding order."
   [datas]
-  (->> datas
-       (mapcat #(get % "findings"))
-       (mapcat #(get % "sources"))
-       (map #(update % "url" str/trim))
-       (distinct-by #(url-key (get % "url")))))
+  (let [all (->> datas
+                 (mapcat #(get % "findings"))
+                 (mapcat #(get % "sources"))
+                 (map #(update % "url" str/trim)))
+        k #(url-key (get % "url"))
+        verified (reduce #(cond-> %1 (and (true? (get %2 "verified")) (not (contains? %1 (k %2))))
+                            (assoc (k %2) %2))
+                         {} all)]
+    (mapv #(get verified (k %) %) (distinct-by k all))))
 
 (defn normalize-answer
   "The synthesis turn's data as the answer, with urls limited to cited
@@ -1268,9 +1273,9 @@
                                                           (for [{:strs [claim sources]} sides]
                                                             (str "\n  - " (inline claim) (links sources))))))
                             (section "Sources" (for [{:strs [url title quote verified]} (get answer "sources")]
-                                                 (str "- " (inline title) " " (link url)
+                                                 (str "- " (inline title) " " (link url) (quote-note verified)
                                                       (when-not (str/blank? quote)
-                                                        (str (quote-note verified) "\n  > " (inline quote))))))
+                                                        (str "\n  > " (inline quote))))))
                             (section "Caveats" (map #(str "- " (inline %)) (get answer "caveats")))
                             (section "Branches" (for [b branches]
                                                   (str "- " (inline (or (:source b) (:sub-question b)))
