@@ -218,9 +218,6 @@
                             "a second session loads another namespace from the new root")
                         (finally (nrepl/stop! server)))))))))))
 
-(defn- free-port []
-  (with-open [socket (java.net.ServerSocket. 0)] (.getLocalPort socket)))
-
 (deftest start-replaces-an-existing-port-file-and-stop-puts-it-back
   (with-directory
     (fn [dir]
@@ -244,10 +241,18 @@
         (in-dir dir
                 (fn []
                   (.mkdirs (io/file dir ".nrepl-port"))
-                  (let [port (free-port)]
-                    (is (thrown? java.io.IOException (nrepl/start! dir {:port port})))
-                    (is (thrown? java.io.IOException (java.net.Socket. "127.0.0.1" (int port)))
-                        "the server is stopped"))))))))
+                  ;; Port 0, and the server's own socket rather than a refused
+                  ;; connect: a fixed free port can be taken by another process
+                  ;; before start! binds it or after the server stops.
+                  (let [start-var (ns-resolve 'clajent.cli.nrepl 'start-server)
+                        original @start-var
+                        started (atom nil)]
+                    (with-redefs-fn {start-var (fn [port] (reset! started (original port)))}
+                      #(is (thrown? java.io.IOException (nrepl/start! dir {:port 0}))))
+                    (is (some? @started) "start! opened a server before the write failed")
+                    (let [[_ _ socket] @started]
+                      (is (instance? java.net.ServerSocket socket))
+                      (is (.isClosed ^java.net.ServerSocket socket) "the server is stopped")))))))))
 
 (deftest exec-jvm-reports-what-it-is-missing
   (with-directory
