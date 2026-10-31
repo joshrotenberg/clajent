@@ -506,6 +506,42 @@
            (str ":context :house-rules names " p ", which is not a file; hermetic recipe turns fail until it exists")))
     (catch clojure.lang.ExceptionInfo e [(ex-message e)])))
 
+(def default-receipts
+  "The :receipts settings cj run and cj resume get when cj.edn sets none (see
+  clajent.cli.receipts/options)."
+  {:file false :stderr true :keep-days 7})
+
+(def receipt-setting-keys #{:file :stderr :keep-days})
+
+(defn receipt-settings
+  "The :receipts settings in config (the merged cj.edn) over
+  default-receipts. Throws :invalid-config when :receipts is not a map, has a
+  key other than receipt-setting-keys, or gives :file or :stderr other than
+  true or false, or :keep-days other than a positive whole number; nil is
+  none of these."
+  [config]
+  (let [v (get config :receipts {})
+        bad! #(throw (ex-info (str ":receipts " %2) {:kind :invalid-config :key %1 :hint "cj config --origin"}))]
+    (when-not (map? v) (bad! [:receipts] (str "must be a map, got " (pr-str v))))
+    (when-let [unknown (seq (remove receipt-setting-keys (keys v)))]
+      (bad! [:receipts] (str "has unknown keys " (str/join ", " (sort (map pr-str unknown))) "; it takes "
+                             (str/join ", " (sort (map pr-str receipt-setting-keys))))))
+    (let [s (merge default-receipts v)]
+      (doseq [[k ok? what] [[:file boolean? "true or false"]
+                            [:stderr boolean? "true or false"]
+                            [:keep-days pos-int? "a positive whole number of days"]]
+              :let [x (get s k)]
+              :when (not (ok? x))]
+        (bad! [:receipts k] (str k " must be " what ", got " (pr-str x))))
+      s)))
+
+(defn receipt-problems
+  "Messages for a :receipts in config (the merged cj.edn) that cj run and cj
+  resume cannot use: they fail until it is fixed."
+  [config]
+  (try (receipt-settings config) []
+       (catch clojure.lang.ExceptionInfo e [(ex-message e)])))
+
 (defn isolation
   "How a recipe turn in cwd is kept from the machine's ambient context, for a
   resolved turn-context: {:provider-options :instructions}. A hermetic turn gets
@@ -761,8 +797,9 @@
                        (select-keys (assoc (ex-data e) :message (ex-message e)) [:kind :message :path :hint])))
         notes (when (map? config) (codex-model-notes config (path-env) (codex-values)))
         problems (when (map? config)
-                   (into (fallback-problems config)
-                         (context-problems (try (read-file (user-file)) (catch clojure.lang.ExceptionInfo _ {})))))]
+                   (-> (fallback-problems config)
+                       (into (context-problems (try (read-file (user-file)) (catch clojure.lang.ExceptionInfo _ {}))))
+                       (into (receipt-problems config))))]
     (cond-> {:layers (into (sorted-map) (for [[layer f] files] [layer {:path (some-> f str) :exists? (exists? f)}]))
              :default-provider default}
       (seq notes) (assoc :notes notes)

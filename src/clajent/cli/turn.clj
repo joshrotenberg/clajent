@@ -35,8 +35,9 @@
     (nil: the provider's default) and :turn-id, the id its receipts carry;
   - :envelope, the cj source and provider CLIs the turns ran with (see
     clajent.cli.receipts/envelope);
-  - lifecycle receipts on stderr when the cj run asked for them with
-    --receipts (see clajent.cli.receipts).
+  - lifecycle receipts on stderr and in the run's receipt file when the cj
+    run turned them on, with --receipts or cj.edn's :receipts (see
+    clajent.cli.receipts).
 
   checks-instruction and check-recipe? word the prompt's sentence about the
   project's checks. check-provider! and check-clean! are the usual preflight
