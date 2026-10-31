@@ -27,9 +27,10 @@
      as [\"--require-pod\"]. A report without :ok? true stops the branch with
      :kind :check-failed, so nothing is pushed.
   4. :push and :pr. Pushes the branch to --remote and finds its open pull
-     request (gh pr list --head), such as the draft cj run prepare-issue
-     opened; only when there is none does it open a draft one against
-     --base, titled with the issue's title, whose body comes from the work
+     request into --base from that branch of the remote's repository, such
+     as the draft cj run prepare-issue opened (a fork's branch of the same
+     name, or a pull request into another base, is not it); only when there
+     is none does it open a draft one against --base, titled with the issue's title, whose body comes from the work
      result: the turn's summary, provider and cost, and the paths it changed
      that other issues of the same run changed too.
   5. :head. Waits until GitHub reports the pushed commit as the pull
@@ -46,7 +47,8 @@
      to the pull request's body (the findings and what was done with each,
      the last check's counts and the commit it ran on, the batch, choices
      waiting on a person, and the cost), replacing one an earlier ship run
-     wrote, and marks a draft ready (gh pr ready).
+     wrote, and marks a draft ready (gh pr ready) unless a choice for a
+     person holds it (below).
 
   Work results. The PR body, the cost and the choices come from the
   work-issue result of each worktree: --result FILE, a saved work-issue or
@@ -57,7 +59,8 @@
   Batches. With two or more branches past step 6, before step 7, ship makes a
   temporary branch from REMOTE/BASE in a worktree, merges each branch into it
   in order, runs the check there, and removes it. :batch reports :ok?, the
-  check, the first :conflict, and :any-order?: true when the merges were
+  commit of each branch it tested (:heads), the check, the first :conflict,
+  and :any-order?: true when the merges were
   clean and no two branches change the same path (:shared lists those
   that do). Each pull request's Result says whether it merges with the others
   in any order or in the order listed.
@@ -71,37 +74,44 @@
   - GitHub reports the branch's commit as the pull request's head;
   - the last check passed on that commit;
   - every selected finding is :fixed, or :declined with a reason;
-  - for a batch, the batch passed;
+  - for a batch, the batch passed, and the branch has no commit since the
+    one the batch tested other than merges of REMOTE/BASE;
   - no choice for a person is open (below).
 
   A pull request that fails one has :state :blocked and :blockers, each with
   a :kind (:merge-conflict, :nothing-to-ship, :behind-main, :head-not-reported,
-  :check-not-passed, :unresolved-findings, :batch-failed, :decision-open). One
-  that passes is merged with gh pr merge --match-head-commit, by squash
-  unless :recipes ship {:merge-method :merge} (or :rebase) in cj.edn says
-  otherwise. Then its worktree and local branch are removed, and
-  :plugin-changed? says whether it changed plugin/, so that cj init is due;
-  the result's :hint says so too.
+  :check-not-passed, :unresolved-findings, :batch-failed, :batch-stale,
+  :decision-open). One that passes is merged with gh pr merge
+  --match-head-commit, by squash unless :recipes ship {:merge-method :merge}
+  (or :rebase) in cj.edn says otherwise, and ship reads its state up to 30
+  times 2 seconds apart until GitHub reports it merged. Then its worktree and
+  local branch are removed, and :plugin-changed? says whether it changed
+  plugin/, so that cj init is due; the result's :hint says so too. A pull
+  request gh pr merge accepted that GitHub does not report merged, as when a
+  merge queue holds it, has :state :queued and keeps its worktree and branch.
 
   Choices for a person. A finding the address turn declined with a reason,
   and the items under a heading or line in the work turn's summary that
   starts with Decisions, Choices or Open questions, are choices a person
-  makes. They are listed under :waiting-on and in the Result section. With
-  --merge they hold that pull request: in a durable run (--durable), ship
+  makes. They are listed under :waiting-on and in the Result section, and
+  they hold that pull request as a draft with :state :held. With --merge, in
+  a durable run (--durable), ship
   opens a gate, :pr-NUMBER, with the choices, merge or hold, and a
   recommendation (merge for declined findings, hold for the turn's own
   choices) in its data, and goes on with the other branches. The run then
   waits at the gate: cj runs lists it, cj dash and cj watch show it, and its
   summary has the :result so far. cj respond ID :pr-NUMBER merge (or hold)
-  answers it from any shell, and cj resume ID continues: merge lands the pull
-  request under the same rules, hold leaves it open with :state :held.
-  Outside a durable run there is no gate, and the pull request has :state
-  :held.
+  answers it from any shell, and cj resume ID continues: merge marks the
+  pull request ready and lands it under the same rules, hold leaves it a
+  draft with :state :held. Without --merge, or outside a durable run, there
+  is no gate.
 
   Durable. With --durable, each step of each branch, the batch, the Result
   and the merge are steps of the run, so cj resume ID after a crash starts at
   the step it reached; a step that failed, such as a failing check, runs
-  again. Fix the cause, then resume.
+  again. Fix the cause, then resume. The merge step works out what is left
+  from the branch: a resume after it merged REMOTE/BASE in runs the check on
+  the new commit and pushes it.
 
   Returns, with :prs in the order given:
 
@@ -122,12 +132,13 @@
              :plugin-changed? false :cleanup {:path ... :branch-deleted? true}}
             {:pr 43 :state :held :gate {:path [:pr-43] :respond \"cj respond ID :pr-43 merge\"} ...}
             {:branch \"issue-18-...\" :state :failed :step :check :error {:kind :check-failed ...}}]
-      :batch {:ok? true :prs [42 43] :check {...} :any-order? true :shared {}}
+      :batch {:ok? true :prs [42 43] :heads {\"issue-17-...\" \"<sha>\" ...} :check {...}
+              :any-order? true :shared {}}
       :cost-usd 2.4
       :status :completed}            ; :failed when a branch failed
 
-  :state is :ready without --merge, and with it :merged, :held or :blocked;
-  :failed is a branch that stopped at a step. The main checkout is not
+  :state is :ready or :held without --merge, and with it :merged, :queued,
+  :held or :blocked; :failed is a branch that stopped at a step. The main checkout is not
   updated, and remote branches are not deleted."
   {:cj/args [{:name :worktree :type :string :positional true :rest true
               :doc "Worktrees work-issue or work-issues left, in the order to ship"}
@@ -359,6 +370,21 @@
   [cwd opts branch]
   (vec (remove str/blank? (str/split-lines (git/git cwd "diff" "--name-only" (str (remote-base opts) "..." branch))))))
 
+(defn- remote-head
+  "The commit branch is at on the remote, or nil when the remote lacks it."
+  [checkout {:keys [remote]} branch]
+  (let [ref (str "refs/heads/" branch)]
+    (some (fn [line] (let [[sha name] (str/split (str/trim line) #"\s+")] (when (= ref name) sha)))
+          (str/split-lines (git/git checkout "ls-remote" remote ref)))))
+
+(defn- untested
+  "The commits checkout's HEAD has that neither tested, the head a batch
+  tested, nor REMOTE/BASE has, merge commits aside: what HEAD brings that the
+  batch did not test. Ship's own merges of REMOTE/BASE add none."
+  [checkout opts tested]
+  (vec (remove str/blank? (str/split-lines (git/git checkout "rev-list" "--no-merges" "HEAD"
+                                                    (str "^" tested) (str "^" (remote-base opts)))))))
+
 ;; Checks
 
 (defn run-check!
@@ -403,9 +429,18 @@
 
 ;; GitHub steps
 
-(defn- gh-opts [cwd repo] (cond-> {:cwd cwd} repo (assoc :repo repo)))
+(defn- gh-opts
+  "Options for gh/pr-view and gh/pr-list, which take :repo."
+  [cwd repo]
+  (cond-> {:cwd cwd} repo (assoc :repo repo)))
 
 (defn- repo-args [repo] (when repo ["--repo" repo]))
+
+(defn- gh!
+  "Run gh args in cwd with --repo repo in the argv; gh/run takes execution
+  options only."
+  [cwd repo args]
+  (gh/run (into (vec args) (repo-args repo)) {:cwd cwd}))
 
 (defn- pr-number [url] (some->> url (re-find #"/pull/([0-9]+)") second parse-long))
 
@@ -431,20 +466,32 @@
                                 (str "- Also changed by " (str/join ", " (map #(str "#" %) issues)) ": `" path "`"))
                               [""])))))
 
+(defn remote-repository
+  "The repository remote's URL names, in address-review/repository-id's form
+  (host/owner/name), or nil."
+  [cwd remote]
+  (address-review/repository-id (str/trim (git/git cwd "remote" "get-url" remote))))
+
 (defn find-or-open-pr!
-  "The open pull request whose head is branch, or a new draft one against
-  base titled title with body. Returns {:number :url :opened?}."
-  [cwd {:keys [repo base]} branch title body]
-  (let [ghopts (gh-opts cwd repo)
-        found (first (filter #(= branch (get % "headRefName"))
-                             (gh/pr-list (assoc ghopts :head branch :state "open"
-                                                :fields ["number" "url" "headRefName" "isDraft"]))))]
+  "The open pull request from branch of the remote's repository into base,
+  or a new draft one titled title with body. gh pr list --head matches the
+  branch name only, so a pull request from a fork's branch of that name, or
+  into another base, is not this one. Returns {:number :url :opened?}."
+  [cwd {:keys [repo base remote]} branch title body]
+  (let [head-repo (or (remote-repository cwd remote)
+                      (throw (ex-info (str "The URL of remote " remote " names no GitHub repository, so its pull"
+                                           " request cannot be told apart from a fork's")
+                                      {:kind :unknown-head-repository :remote remote})))
+        found (first (filter #(and (= branch (get % "headRefName"))
+                                   (= base (get % "baseRefName"))
+                                   (= head-repo (address-review/head-repository-id %)))
+                             (gh/pr-list (assoc (gh-opts cwd repo) :head branch :state "open"
+                                                :fields ["number" "url" "headRefName" "baseRefName"
+                                                         "headRepository" "isDraft"]))))]
     (if found
       {:number (get found "number") :url (get found "url") :opened? false}
-      (let [out (:out (gh/run (vec (concat ["pr" "create" "--draft" "--head" branch "--base" base
-                                            "--title" title "--body" body]
-                                           (repo-args repo)))
-                              ghopts))
+      (let [out (:out (gh! cwd repo ["pr" "create" "--draft" "--head" branch "--base" base
+                                     "--title" title "--body" body]))
             url (last (remove str/blank? (map str/trim (str/split-lines (str out)))))]
         (when-not (pr-number url)
           (throw (ex-info (str "gh pr create printed no pull request URL: " (pr-str out)) {:kind :pr-not-opened})))
@@ -453,6 +500,10 @@
 (def head-polls "How many times ship reads a pull request's head after a push." 60)
 
 (def head-poll-ms "How long ship waits between those reads." 2000)
+
+(def merge-polls "How many times ship reads a pull request's state after gh pr merge." 30)
+
+(def merge-poll-ms "How long ship waits between those reads." 2000)
 
 (defn sleep! [ms] (Thread/sleep (long ms)))
 
@@ -567,8 +618,10 @@
   when it may merge. head is the branch's commit and pr-head the head GitHub
   reports; problem :merge-conflict (with paths) or :nothing-to-ship when
   merging REMOTE/BASE in again failed; check the last check; batch nil for a
-  single branch; decision the answer to decisions."
-  [{:keys [head pr-head includes-main? problem paths check addressed batch decisions decision]}]
+  single branch, else with the :heads it tested by branch; untested the
+  commits head brings that the batch did not test (see untested); decision
+  the answer to decisions."
+  [{:keys [head pr-head includes-main? problem paths check addressed branch batch untested decisions decision]}]
   (cond-> []
     (= :merge-conflict problem) (conj {:kind :merge-conflict :paths (vec paths)})
     (= :nothing-to-ship problem) (conj {:kind :nothing-to-ship})
@@ -578,6 +631,8 @@
     (conj {:kind :check-not-passed :head head :revision (:revision check) :ok? (boolean (:ok? check))})
     (seq (unresolved addressed)) (conj {:kind :unresolved-findings :findings (unresolved addressed)})
     (and batch (not (true? (:ok? batch)))) (conj {:kind :batch-failed})
+    (and batch (or (not (contains? (:heads batch) branch)) (seq untested)))
+    (conj {:kind :batch-stale :tested (get (:heads batch) branch) :commits (vec untested)})
     (and (seq decisions) (not= "merge" decision)) (conj {:kind :decision-open :decision decision})))
 
 ;; The Result section
@@ -728,11 +783,14 @@
 (defn batch!
   "Merge the prepared branches ps, in order, into a temporary branch from
   REMOTE/BASE in its own worktree, run the check there unless a merge
-  conflicts, and remove the worktree and branch. Returns the :batch report."
+  conflicts, and remove the worktree and branch. Returns the :batch report,
+  with the commit of each branch it merged under :heads, so a branch that
+  moves after it is not taken as tested (merge-blockers' :batch-stale)."
   [cwd opts ps id]
   (fetch-base! cwd opts)
   (let [name (str "ship-batch-" id)
         prs (mapv #(get-in % [:pr :number]) ps)
+        heads (into (sorted-map) (for [{:keys [branch]} ps] [branch (git/resolve-commit cwd (str "refs/heads/" branch))]))
         changed (for [{:keys [branch pr]} ps, path (changed-paths cwd opts branch)] [path (:number pr)])
         shared (->> changed
                     (reduce (fn [m [path n]] (update m path (fnil conj []) n)) {})
@@ -744,11 +802,11 @@
     (let [{wt :path} (worktree/create! cwd {:branch name :base (remote-base opts)})]
       (try
         (let [conflict (reduce (fn [_ {:keys [branch pr]}]
-                                 (when-let [paths (merge-in! wt branch)]
+                                 (when-let [paths (merge-in! wt (get heads branch))]
                                    (reduced {:pr (:number pr) :branch branch :paths paths})))
                                nil ps)
               check (when-not conflict (checked wt opts))]
-          (cond-> {:prs prs :ok? (boolean (and (not conflict) (:ok? check)))
+          (cond-> {:prs prs :heads heads :ok? (boolean (and (not conflict) (:ok? check)))
                    :any-order? (boolean (and (not conflict) (:ok? check) (empty? shared)))
                    :shared shared}
             check (assoc :check check)
@@ -758,29 +816,46 @@
 
 (defn finish!
   "Step 7 for a prepared branch p: the Result section in its pull request's
-  body, and a draft marked ready."
-  [cwd {:keys [repo] :as opts} batch p]
+  body, and, when ready?, a draft marked ready. A pull request a decision
+  holds (ready? false) stays a draft."
+  [cwd {:keys [repo] :as opts} batch p ready?]
   (let [number (get-in p [:pr :number])
-        ghopts (gh-opts cwd repo)
-        view (gh/pr-view number (assoc ghopts :fields ["body" "isDraft"]))
+        view (gh/pr-view number (assoc (gh-opts cwd repo) :fields ["body" "isDraft"]))
         body (with-result (get view "body") (result-section opts batch p))]
-    (gh/run (vec (concat ["pr" "edit" (str number) "--body" body] (repo-args repo))) ghopts)
-    (when (get view "isDraft")
-      (gh/run (vec (concat ["pr" "ready" (str number)] (repo-args repo))) ghopts))
-    {:was-draft? (boolean (get view "isDraft"))}))
+    (gh! cwd repo ["pr" "edit" (str number) "--body" body])
+    (when (and ready? (get view "isDraft"))
+      (gh! cwd repo ["pr" "ready" (str number)]))
+    {:was-draft? (boolean (get view "isDraft")) :ready? (boolean ready?)}))
 
 (defn- merge-flag [method] (str "--" (name method)))
 
+(defn- await-merged!
+  "Read pull request number's state until it is MERGED, up to merge-polls
+  times merge-poll-ms apart. gh pr merge exits 0 when it only queues the
+  merge (a merge queue, or a merge GitHub defers). Returns whether it merged."
+  [cwd {:keys [repo]} number]
+  (loop [n 1]
+    (let [merged? (= "MERGED" (get (gh/pr-view number (assoc (gh-opts cwd repo) :fields ["state"])) "state"))]
+      (cond
+        merged? true
+        (< n merge-polls) (do (sleep! merge-poll-ms) (recur (inc n)))
+        :else false))))
+
 (defn land!
   "Merge the ready pull request of p when merge-blockers finds nothing, after
-  bringing its branch up to REMOTE/BASE (merge, check, push, head wait) when
-  it is behind; then remove its worktree and branch. Returns {:state :merged
+  bringing its branch up to REMOTE/BASE when it is behind; then, once GitHub
+  reports it merged, remove its worktree and branch. Returns {:state :merged
   ...}; throws :merge-blocked, with ::blocked holding :blockers and any new
-  :check, when it does not merge."
+  :check, when it does not merge, and :merge-queued, with ::queued, when gh
+  pr merge succeeded but GitHub did not report the pull request merged.
+
+  What remains to do follows from the branch, not from what this call did,
+  so a retry after a crash finishes it: the check runs unless one at HEAD
+  passed, the push runs unless the remote has HEAD, and the head wait runs
+  until GitHub reports HEAD."
   [cwd {:keys [repo merge-method] :as opts} batch decision {:keys [worktree branch pr head checks address decisions]}]
-  (let [ghopts (gh-opts cwd repo)
-        number (:number pr)
-        state #(gh/pr-view number (assoc ghopts :fields ["state" "headRefOid"]))
+  (let [number (:number pr)
+        state #(gh/pr-view number (assoc (gh-opts cwd repo) :fields ["state" "headRefOid"]))
         cleanup! #(try (select-keys (worktree/remove! cwd worktree {:delete-branch :force})
                                     [:path :branch :branch-deleted? :branch-error])
                        (catch clojure.lang.ExceptionInfo e {:path worktree :error (ex-message e)}))]
@@ -796,31 +871,44 @@
                                       (if (#{:merge-conflict :nothing-to-ship} (:kind (ex-data e)))
                                         {:problem (:kind (ex-data e)) :paths (:paths (ex-data e))}
                                         (throw e))))
-                            check (when (and (:merged? up) (not (:problem up))) (checked worktree opts))
-                            pushed (when (:ok? check) (:pushed (push! worktree opts branch)))]
-                        (assoc up :check check :pushed pushed
-                               :head (git/resolve-commit worktree "HEAD")
+                            now (git/resolve-commit worktree "HEAD")
+                            prior (last (filter #(= now (:revision %)) checks))
+                            fresh (when-not (or prior (:problem up)) (checked worktree opts))
+                            check (or prior fresh)
+                            on-remote? (= now (remote-head worktree opts branch))
+                            pushed? (and (not on-remote?) (not (:problem up)) (:ok? check)
+                                         (do (push! worktree opts branch) true))]
+                        (assoc up :check check :fresh fresh :head now :on-remote? (or on-remote? pushed?)
                                :includes-main? (includes? worktree main)
+                               :untested (when-let [tested (get-in batch [:heads branch])]
+                                           (untested worktree opts tested))
                                :plugin-changed? (boolean (seq (str/trim (git/git worktree "diff" "--name-only"
                                                                                  (str (remote-base opts) "...HEAD")
                                                                                  "--" "plugin/")))))))))
-            _ (when (:pushed facts) (wait-for-head! cwd opts number (:pushed facts)))
-            check (or (:check facts) (peek checks))
-            blockers (merge-blockers {:head (:head facts) :pr-head (get (state) "headRefOid")
+            pr-head (let [reported (get (state) "headRefOid")]
+                      (if (and (:on-remote? facts) (not= reported (:head facts)))
+                        (:head (wait-for-head! cwd opts number (:head facts)))
+                        reported))
+            blockers (merge-blockers {:head (:head facts) :pr-head pr-head
                                       :includes-main? (:includes-main? facts)
                                       :problem (:problem facts) :paths (:paths facts)
-                                      :check check :addressed (:addressed address) :batch batch
-                                      :decisions decisions :decision decision})]
+                                      :check (or (:check facts) (peek checks)) :addressed (:addressed address)
+                                      :branch branch :batch batch :untested (:untested facts)
+                                      :decisions decisions :decision decision})
+            fresh (:fresh facts)]
         (when (seq blockers)
           (throw (ex-info (str "PR " number " was not merged") {:kind :merge-blocked
                                                                ::blocked (cond-> {:blockers blockers}
-                                                                           (:check facts) (assoc :check (:check facts)))})))
-        (gh/run (vec (concat ["pr" "merge" (str number) (merge-flag merge-method) "--match-head-commit" (:head facts)]
-                             (repo-args repo)))
-                ghopts)
+                                                                           fresh (assoc :check fresh))})))
+        (gh! cwd repo ["pr" "merge" (str number) (merge-flag merge-method) "--match-head-commit" (:head facts)])
+        (when-not (await-merged! cwd opts number)
+          (throw (ex-info (str "gh pr merge accepted PR " number ", but GitHub does not report it merged")
+                          {:kind :merge-queued
+                           ::queued (cond-> {:head (:head facts) :merge-method merge-method}
+                                      fresh (assoc :check fresh))})))
         (cond-> {:state :merged :head (:head facts) :merge-method merge-method
                  :plugin-changed? (:plugin-changed? facts) :cleanup (cleanup!)}
-          (:check facts) (assoc :check (:check facts)))))))
+          fresh (assoc :check fresh))))))
 
 (defn gate-key
   "The key of the gate that holds pull request number: :pr-NUMBER."
@@ -855,24 +943,37 @@
                (throw e))))
       :else {:decision nil})))
 
+(defn finish-branch!
+  "Step 7 for a prepared branch p, after its decision: with --merge, decide!;
+  without it, a branch with decisions is held. Writes the Result section, and
+  marks the pull request ready unless a decision holds it, so a held pull
+  request stays a draft. Returns p with :state :ready or :held, or :failed."
+  [cwd opts merge? batch p]
+  (try
+    (let [ds (:decisions p)
+          {:keys [decision gate]} (if (and merge? (seq ds)) (decide! p) {})
+          ready? (or (empty? ds) (= "merge" decision))
+          p (cond-> p decision (assoc :decision decision) gate (assoc :gate gate))]
+      ;; ready? is in the key: a pull request held on one attempt is marked ready on
+      ;; the resume after its gate is answered merge.
+      (step! [:result (:branch p) ready?] #(finish! cwd opts batch p ready?))
+      (assoc p :state (if ready? :ready :held)))
+    (catch clojure.lang.ExceptionInfo e (failed p e))))
+
 (defn land-branch!
-  "The merge for a ready branch p: its decision first, then land!."
+  "The merge for a ready branch p (land!)."
   [cwd opts batch p]
-  (let [{:keys [decision gate]} (decide! p)]
-    (cond
-      gate (assoc p :state :held :gate gate)
-      (and (seq (:decisions p)) (not= "merge" decision))
-      (cond-> (assoc p :state :held) decision (assoc :decision decision))
-      :else
-      (try
-        (let [merged (step! [:land (:branch p)] #(land! cwd opts batch decision p))]
-          (cond-> (merge p (dissoc merged :check))
-            (seq (:decisions p)) (assoc :decision decision)
-            (:check merged) (update :checks conj (:check merged))))
-        (catch clojure.lang.ExceptionInfo e
-          (if-let [{:keys [blockers check]} (::blocked (ex-data e))]
-            (cond-> (assoc p :state :blocked :blockers blockers)
-              (seq (:decisions p)) (assoc :decision decision)
+  (try
+    (let [merged (step! [:land (:branch p)] #(land! cwd opts batch (:decision p) p))]
+      (cond-> (merge p (dissoc merged :check))
+        (:check merged) (update :checks conj (:check merged))))
+    (catch clojure.lang.ExceptionInfo e
+      (let [data (ex-data e)]
+        (if-let [{:keys [blockers check]} (::blocked data)]
+          (cond-> (assoc p :state :blocked :blockers blockers)
+            check (update :checks conj check))
+          (if-let [{:keys [head check]} (::queued data)]
+            (cond-> (assoc p :state :queued :head head)
               check (update :checks conj check))
             (failed p e)))))))
 
@@ -935,13 +1036,7 @@
         prepared (filterv #(= :prepared (:state %)) ps)
         batch (when (< 1 (count prepared))
                 (runs/step :batch #(batch! cwd opts prepared (or (runs/id) (System/currentTimeMillis)))))
-        ps (mapv (fn [p]
-                   (if (= :prepared (:state p))
-                     (try (step! [:result (:branch p)] #(finish! cwd opts batch p))
-                          (assoc p :state :ready)
-                          (catch clojure.lang.ExceptionInfo e (failed p e)))
-                     p))
-                 ps)
+        ps (mapv #(if (= :prepared (:state %)) (finish-branch! cwd opts merge? batch %) %) ps)
         ps (if merge? (mapv #(if (= :ready (:state %)) (land-branch! cwd opts batch %) %) ps) ps)
         result (report opts merge? batch ps)]
     (if-let [gate (first (keep :gate ps))]

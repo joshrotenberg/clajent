@@ -409,7 +409,10 @@
   (let [numbers (set (map :number findings))]
     (vec (distinct (remove numbers (keep #(when (map? %) (get % "finding")) (get data "addressed")))))))
 
-(defn- repository-id [url]
+(defn repository-id
+  "The repository a git remote URL names, as host/owner/name in lower case,
+  or nil when it is not an HTTPS or SSH URL of that form."
+  [url]
   ;; Accept explicit HTTPS/SSH hosts, not local paths or SSH aliases whose
   ;; relationship to the GitHub host cannot be established here.
   (when (string? url)
@@ -421,7 +424,10 @@
         (when (re-matches #"[^/]+/[^/]+" path)
           (str/lower-case (str host "/" path)))))))
 
-(defn- head-repository-id [view]
+(defn head-repository-id
+  "The head repository of a PR view with \"url\" and \"headRepository\", in
+  repository-id's form, or nil."
+  [view]
   (when-let [[_ host] (some->> (get view "url")
                               (re-matches #"https://([^/:]+)/[^/]+/[^/]+/pull/[0-9]+"))]
     (when-let [name (get-in view ["headRepository" "nameWithOwner"])]

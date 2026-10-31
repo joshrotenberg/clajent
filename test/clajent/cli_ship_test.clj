@@ -7,6 +7,7 @@
             [clajent.durable :as durable]
             [clajent.gh]
             [clajent.git :as git]
+            [clajent.internal.tools :as tools]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clajent.worktree :as worktree]
             [clojure.data.json :as json]
@@ -53,10 +54,13 @@
   (try (git/resolve-commit remote (str "refs/heads/" branch)) (catch Exception _ nil)))
 
 (defn- fake-gh
-  "A gh double over the bare remote. Pull requests are (:prs @state) by
-  number, from 12 on. A pull request's head is its branch on the remote,
-  reported (:lag @state) reads late after each push. pr merge moves the
-  remote's main to the head, which must include main."
+  "A gh double over the bare remote, behind gh/run's own option check (the
+  one clajent.internal.tools/run makes). Pull requests are (:prs @state) by
+  number, from 12 on, each from :head-repo (default o/r) into :base. A pull
+  request's head is its branch on the remote, reported (:lag @state) reads
+  late after each push. pr merge moves the remote's main to the head, which
+  must include main, unless (:queue? @state), when it leaves the pull request
+  open as a merge queue does. Each argv is kept under (:calls @state)."
   [remote state events]
   (let [flag (fn [args f] (second (drop-while #(not= f %) args)))
         reported (fn [n]
@@ -68,7 +72,10 @@
                            :else (do (swap! state assoc-in [:heads n] {:seen actual}) actual))))
         out (fn [x] {:exit 0 :out (json/write-str x) :err ""})
         done {:exit 0 :out "" :err ""}]
-    (fn [args _]
+    (fn [args options]
+      (tools/options! options tools/execution-keys)
+      (tools/directory! (:cwd options))
+      (swap! state update :calls (fnil conj []) args)
       (let [[cmd sub item] args
             n (some-> item parse-long)
             fields (some-> (flag args "--json") (str/split #","))]
@@ -77,7 +84,9 @@
           ["pr" "list"] (let [b (flag args "--head")]
                           (out (vec (for [[n p] (sort (:prs @state))
                                           :when (and (= b (:branch p)) (= "OPEN" (:state p)))]
-                                      {"number" n "url" (url n) "headRefName" b "isDraft" (:draft? p)}))))
+                                      {"number" n "url" (url n) "headRefName" b "isDraft" (:draft? p)
+                                       "baseRefName" (:base p "main")
+                                       "headRepository" {"nameWithOwner" (:head-repo p "o/r")}}))))
           ["pr" "create"] (let [n (+ 12 (count (:prs @state)))]
                             (swap! state assoc-in [:prs n] {:branch (flag args "--head") :base (flag args "--base")
                                                             :title (flag args "--title") :body (flag args "--body")
@@ -95,10 +104,12 @@
           ["pr" "merge"] (let [sha (flag args "--match-head-commit")]
                            (when-not (= sha (remote-head remote (get-in @state [:prs n :branch])))
                              (throw (ex-info "The head moved" {:kind :command-failed})))
-                           (git/git remote "merge-base" "--is-ancestor" "refs/heads/main" sha)
-                           (git/git remote "update-ref" "refs/heads/main" sha)
-                           (swap! state #(-> % (assoc-in [:prs n :state] "MERGED")
-                                             (update :merged (fnil conj []) [n (nth args 3)])))
+                           (if (:queue? @state)
+                             (swap! state update :queued (fnil conj []) n)
+                             (do (git/git remote "merge-base" "--is-ancestor" "refs/heads/main" sha)
+                                 (git/git remote "update-ref" "refs/heads/main" sha)
+                                 (swap! state #(-> % (assoc-in [:prs n :state] "MERGED")
+                                                   (update :merged (fnil conj []) [n (nth args 3)])))))
                            done)
           (throw (ex-info (str "Unexpected gh call " (pr-str args)) {:args args})))))))
 
@@ -132,6 +143,7 @@
                    #'clajent.gh/issue-view fake-issue-view
                    #'clajent.gh/run (fake-gh remote state events)
                    #'runs/default-root (constantly (str dir "/no-runs"))
+                   (var-of 'remote-repository) (constantly "github.com/o/r")
                    (var-of 'run-check!) (fn [checkout _]
                                           (swap! events conj [:check (branch-of checkout)])
                                           ((or check (constantly passing)) checkout))
@@ -208,7 +220,8 @@
     (testing "each merge condition blocks a merge by itself"
       (let [ok {:head "abc" :pr-head "abc" :includes-main? true :check {:ok? true :revision "abc"}
                 :addressed [{:number 1 :status :fixed :note "x"} {:number 2 :status :declined :note "Reason."}]
-                :batch {:ok? true} :decisions [{:kind :turn-choice}] :decision "merge"}
+                :branch "b" :batch {:ok? true :heads {"b" "tested"}} :untested []
+                :decisions [{:kind :turn-choice}] :decision "merge"}
             kinds #(mapv :kind (merge-blockers %))]
         (is (= [] (kinds ok)))
         (is (= [] (kinds (assoc ok :batch nil :decisions [] :decision nil))) "a single branch without choices")
@@ -219,14 +232,17 @@
         (is (= [:unresolved-findings] (kinds (update ok :addressed conj {:number 3 :status :unclear :note "?"}))))
         (is (= [:unresolved-findings] (kinds (update ok :addressed conj {:number 3 :status :declined :note ""}))))
         (is (= [:batch-failed] (kinds (assoc-in ok [:batch :ok?] false))))
+        (is (= [{:kind :batch-stale :tested "tested" :commits ["c1"]}]
+               (merge-blockers (assoc ok :untested ["c1"])))
+            "a commit since the head the batch tested")
+        (is (= [:batch-stale] (kinds (assoc-in ok [:batch :heads] {}))) "a branch the batch did not test")
         (is (= [:decision-open] (kinds (assoc ok :decision nil))))
         (is (= [:decision-open] (kinds (assoc ok :decision "hold"))))
         (is (= [:merge-conflict :behind-main]
                (kinds (assoc ok :problem :merge-conflict :paths ["a"] :includes-main? false))))))
-    (testing "outside a durable run a choice holds the pull request, with no gate"
-      (let [held ((v 'land-branch!) "/nowhere" {} nil {:pr {:number 12} :decisions [{:kind :turn-choice}]})]
-        (is (= :held (:state held)))
-        (is (not (contains? held :gate)))))))
+    (testing "outside a durable run a choice has no answer and no gate"
+      (is (= {:decision nil} ((v 'decide!) {:pr {:number 12} :decisions [{:kind :turn-choice}]})))
+      (is (= {:decision "merge"} ((v 'decide!) {:pr {:number 12} :decisions []}))))))
 
 (deftest the-result-section
   (load!)
@@ -312,7 +328,7 @@
                                                            :provider :claude :tier :default :cost-usd 0.5M}]
                                                  :overlap {}}))
             result (with-ship env state events {}
-                     #((v '-main) (assoc defaults :worktree [wt] :result work :merge true)))
+                     #((v '-main) (assoc defaults :worktree [wt] :result work :merge true :repo "o/r")))
             p (first (:prs result))]
         (testing "the steps run in order, and each review starts only once GitHub reports the pushed head"
           (is (= [[:check "issue-7-fix-7"]
@@ -322,8 +338,12 @@
                   [:check "issue-7-fix-7"]
                   :pr-view-headRefOid :sleep :pr-view-headRefOid :sleep :pr-view-headRefOid
                   :pr-view-body+isDraft :pr-edit :pr-ready
-                  :pr-view-state+headRefOid :pr-view-state+headRefOid :pr-merge]
+                  :pr-view-state+headRefOid :pr-view-state+headRefOid :pr-merge :pr-view-state]
                  @events)))
+        (testing "--repo goes into each gh argv, and gh/run gets execution options only"
+          (is (every? (fn [args] (= ["--repo" "o/r"] (take 2 (drop-while #(not= "--repo" %) args))))
+                      (:calls @state)))
+          (is (= #{"list" "create" "view" "edit" "ready" "merge"} (set (map second (:calls @state))))))
         (testing "the commits, the draft with the work result as its body, and the Result section"
           (is (= ["fix: address review findings on #12" "feat: Fix 7" "chore: add a check" "init"]
                  (subjects remote "refs/heads/main")))
@@ -411,6 +431,9 @@
         (testing "the batch merged both onto main, the check passed there, and its worktree is gone"
           (is (= {:prs [12 13] :ok? true :any-order? true :shared {}} (select-keys (:batch result) [:prs :ok? :any-order? :shared])))
           (is (:ok? (get-in result [:batch :check])))
+          (is (= {"issue-7-fix-7" (:head seven) "issue-8-fix-8" (:revision (second (:checks eight)))}
+                 (get-in result [:batch :heads]))
+              "the commit of each branch the batch tested")
           (is (= 1 (count batch-checks)))
           (is (str/blank? (git/git repo "branch" "--list" "ship-batch-*")))
           (is (every? #(str/includes? (get-in @state [:prs % :body]) "in any order") [12 13])))
@@ -424,34 +447,43 @@
           (is (= "change for 8\n" (git/git remote "show" "refs/heads/main:eight.txt")))
           (is (not-any? #(.exists (io/file (worktrees %))) [7 8])))))))
 
-(deftest a-decision-gate-holds-one-pull-request-while-another-merges
-  (load!)
-  (with-directory
-    (fn [dir]
-      (let [{:keys [repo remote worktrees] :as env} (setup! dir {7 "seven.txt" 8 "eight.txt"})
-            state (atom {})
-            events (atom [])
-            root (str dir "/runs-root")
-            options {:name "ship" :id "ship-test" :root root}
-            declining (fn [packet {:keys [pr] :as args}]
-                        (if (= 12 pr)
-                          {:status :completed :findings {:selected 1 :total 1 :severities ["high" "medium"]}
-                           :addressed [{:number 1 :finding (first (get-in packet [:review "findings"])) :status :declined
-                                        :note "Renaming it would break the public API."}]
-                           :summary "Declined." :cost-usd 0.2M}
-                          ((fixing repo state) packet args)))
-            run #(with-ship env state events {:address declining}
+(defn- gated
+  "Two branches, 7 and 8, shipped with --merge in a durable run under dir,
+  where the address turn declines #12's finding with a reason and fixes #13's.
+  Returns the setup with :run, which runs or resumes it."
+  [dir]
+  (let [{:keys [repo] :as env} (setup! dir {7 "seven.txt" 8 "eight.txt"})
+        state (atom {})
+        events (atom [])
+        options {:name "ship" :id "ship-test" :root (str dir "/runs-root")}
+        declining (fn [packet {:keys [pr] :as args}]
+                    (if (= 12 pr)
+                      {:status :completed :findings {:selected 1 :total 1 :severities ["high" "medium"]}
+                       :addressed [{:number 1 :finding (first (get-in packet [:review "findings"])) :status :declined
+                                    :note "Renaming it would break the public API."}]
+                       :summary "Declined." :cost-usd 0.2M}
+                      ((fixing repo state) packet args)))]
+    (assoc env :state state :events events :options options
+           :run #(with-ship env state events {:address declining}
                    (fn []
                      (durable/run! options
                                    (fn [ctx]
                                      (with-bindings {#'runs/*context* ctx #'clajent.cli.runs/*id* "ship-test"}
-                                       ((v '-main) (assoc defaults :issues ["7,8"] :merge true)))))))
+                                       ((v '-main) (assoc defaults :issues ["7,8"] :merge true))))))))))
+
+(deftest a-decision-gate-holds-one-pull-request-while-another-merges
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [remote worktrees state events options run]} (gated dir)
             first-run (run)]
         (testing "the run waits at the gate of the pull request with a choice, and the other merged"
           (is (= :waiting (:status first-run)))
           (is (= [:pr-12] (:gate first-run)))
           (is (= [[13 "--squash"]] (:merged @state)))
           (is (= "OPEN" (get-in @state [:prs 12 :state])))
+          (is (true? (get-in @state [:prs 12 :draft?])) "a held pull request stays a draft")
+          (is (false? (get-in @state [:prs 13 :draft?])))
           (let [{:keys [choices data message]} (get-in first-run [:gates [:pr-12]])]
             (is (= ["merge" "hold"] choices))
             (is (= "merge" (:recommendation data)))
@@ -461,15 +493,157 @@
             (is (str/includes? message "PR #12 (issue-7-fix-7) has 1 choice for a person")))
           (is (str/includes? (get-in @state [:prs 12 :body])
                              "- Waiting on a person:\n  - Finding 1 [high] `a.txt` was declined: Renaming it would break the public API.")))
-        (testing "answered merge, a resume merges it after taking in main, without running anything else again"
+        (testing "answered merge, a resume marks it ready and merges it after taking in main, without running anything else again"
           (is (true? (durable/respond! options [:pr-12] "merge")))
           (reset! events [])
           (let [second-run (run)
                 [twelve thirteen] (get-in second-run [:value :prs])]
             (is (= :completed (:status second-run)))
             (is (= [[13 "--squash"] [12 "--squash"]] (:merged @state)))
+            (is (false? (get-in @state [:prs 12 :draft?])))
             (is (= {:state :merged :decision "merge"} (select-keys twelve [:state :decision])))
             (is (= :merged (:state thirteen)))
             (is (= [[:check "issue-7-fix-7"]] (filterv vector? @events)) "only the check after taking in main")
             (is (= (:head twelve) (git/resolve-commit remote "refs/heads/main")))
             (is (not (.exists (io/file (worktrees 7)))))))))))
+
+(deftest a-branch-that-moves-during-a-gate-is-not-taken-as-batch-tested
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [remote worktrees state options run]} (gated dir)
+            first-run (run)
+            wt (worktrees 7)
+            ;; A held branch is not touched after the batch, so its HEAD is what the batch tested.
+            tested (git/resolve-commit wt "HEAD")]
+        (is (= :waiting (:status first-run)))
+        (testing "while the run waits, the held branch gains a commit"
+          (write! wt "later.txt" "later\n")
+          (git/git wt "add" "later.txt")
+          (git/git wt "commit" "-q" "-m" "feat: a later change"))
+        (durable/respond! options [:pr-12] "merge")
+        (let [later (git/resolve-commit wt "HEAD")
+              second-run (run)
+              twelve (first (get-in second-run [:value :prs]))]
+          (is (= :completed (:status second-run)))
+          (is (= :blocked (:state twelve)))
+          (is (= [{:kind :batch-stale :tested tested :commits [later]}] (:blockers twelve))
+              "its catch-up check passed, but the batch never tested the new commit")
+          (is (= [[13 "--squash"]] (:merged @state)) "only the other pull request merged")
+          (is (= "OPEN" (get-in @state [:prs 12 :state])))
+          (is (.exists (io/file wt))))))))
+
+(deftest a-crash-right-after-the-catch-up-merge-resumes-to-the-merge
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [remote worktrees] :as env} (setup! dir {7 "seven.txt" 8 "eight.txt"})
+            state (atom {})
+            events (atom [])
+            crashed (atom false)
+            options {:name "ship" :id "ship-crash" :root (str dir "/runs-root")}
+            ;; The catch-up check comes right after the catch-up merge: the host dies there, once.
+            check (fn [checkout]
+                    (when (and (= "issue-8-fix-8" (branch-of checkout))
+                               (str/starts-with? (git/git checkout "log" "-1" "--format=%s") "Merge")
+                               (compare-and-set! crashed false true))
+                      (throw (RuntimeException. "The host died")))
+                    passing)
+            run #(with-ship env state events {:check check}
+                   (fn []
+                     (durable/run! options
+                                   (fn [ctx]
+                                     (with-bindings {#'runs/*context* ctx #'clajent.cli.runs/*id* "ship-crash"}
+                                       ((v '-main) (assoc defaults :issues ["7,8"] :merge true)))))))
+            first-run (run)
+            wt (worktrees 8)
+            merged-locally (git/resolve-commit wt "HEAD")]
+        (testing "the first attempt stops after merging main into the second branch, before its check and push"
+          (is (true? @crashed))
+          (is (= :failed (:status first-run)))
+          (is (= [[12 "--squash"]] (:merged @state)))
+          (is (= 3 (count (str/split (str/trim (git/git wt "rev-list" "--parents" "-n1" "HEAD")) #" ")))
+              "HEAD is the merge of main")
+          (is (not= merged-locally (remote-head remote "issue-8-fix-8"))))
+        (testing "the resume checks the merge commit, pushes it and merges"
+          (reset! events [])
+          (let [second-run (run)
+                thirteen (second (get-in second-run [:value :prs]))]
+            (is (= :completed (:status second-run)))
+            (is (= [[12 "--squash"] [13 "--squash"]] (:merged @state)))
+            (is (= {:state :merged :head merged-locally} (select-keys thirteen [:state :head])))
+            (is (= [[:check "issue-8-fix-8"]] (filterv vector? @events)))
+            (is (= merged-locally (:revision (peek (:checks thirteen)))))
+            (is (= merged-locally (git/resolve-commit remote "refs/heads/main")))))))))
+
+(deftest a-merge-github-does-not-report-keeps-the-worktree
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [repo remote worktrees] :as env} (setup! dir {7 "seven.txt"})
+            wt (worktrees 7)
+            state (atom {:queue? true})
+            events (atom [])
+            main (git/resolve-commit remote "refs/heads/main")
+            result (with-redefs-fn {(var-of 'merge-polls) 3}
+                     #(with-ship env state events {} (fn [] ((v '-main) (assoc defaults :worktree [wt] :merge true)))))
+            p (first (:prs result))]
+        (is (= [12] (:queued @state)) "gh pr merge exited 0 and left the pull request open")
+        (is (= [:pr-merge :pr-view-state :sleep :pr-view-state :sleep :pr-view-state] (take-last 6 @events)))
+        (is (= :queued (:state p)))
+        (is (= (git/resolve-commit wt "HEAD") (:head p)))
+        (is (not (contains? p :cleanup)))
+        (is (.exists (io/file wt)))
+        (is (worktree/branch-exists? repo "issue-7-fix-7"))
+        (is (= main (git/resolve-commit remote "refs/heads/main")))
+        (is (= :completed (:status result)))))))
+
+(deftest without-merge-a-choice-keeps-the-pull-request-a-draft
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [worktrees] :as env} (setup! dir {7 "seven.txt"})
+            state (atom {})
+            events (atom [])
+            declining (fn [packet _]
+                        {:status :completed :findings {:selected 1 :total 1 :severities ["high" "medium"]}
+                         :addressed [{:number 1 :finding (first (get-in packet [:review "findings"])) :status :declined
+                                      :note "Renaming it would break the public API."}]
+                         :summary "Declined." :cost-usd 0.2M})
+            result (with-ship env state events {:address declining}
+                     #((v '-main) (assoc defaults :worktree [(worktrees 7)])))
+            p (first (:prs result))]
+        (is (= :held (:state p)))
+        (is (not (contains? p :gate)))
+        (is (true? (get-in @state [:prs 12 :draft?])))
+        (is (not-any? #{:pr-ready} @events))
+        (is (str/includes? (get-in @state [:prs 12 :body]) "- Waiting on a person:"))
+        (is (= [{:pr 12 :choices 1}] (:waiting result)))))))
+
+(deftest the-pull-request-is-the-remote-repositorys-into-the-base
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [repo] :as env} (setup! dir {})
+            find-or-open (v 'find-or-open-pr!)
+            opts {:remote "origin" :base "main"}
+            events (atom [])
+            open! #(find-or-open repo opts "issue-7-fix-7" "Fix 7" "Body.")]
+        (testing "a fork's branch of the same name and a pull request into another base are not it"
+          (let [state (atom {:prs {12 {:branch "issue-7-fix-7" :head-repo "fork/r" :state "OPEN" :draft? true}
+                                   13 {:branch "issue-7-fix-7" :base "develop" :state "OPEN" :draft? true}}})]
+            (is (= {:number 14 :url (url 14) :opened? true} (with-ship env state events {} open!)))
+            (is (= "main" (get-in @state [:prs 14 :base])))))
+        (testing "the open one from the remote's repository into the base is"
+          (let [state (atom {:prs {12 {:branch "issue-7-fix-7" :head-repo "fork/r" :state "OPEN" :draft? true}
+                                   13 {:branch "issue-7-fix-7" :head-repo "O/R" :base "main" :state "OPEN" :draft? true}}})]
+            (reset! events [])
+            (is (= {:number 13 :url (url 13) :opened? false} (with-ship env state events {} open!)))
+            (is (= [:pr-list] @events))))
+        (testing "a remote whose URL names no GitHub repository is refused"
+          (is (= :unknown-head-repository
+                 (:kind (error-data #(with-ship env (atom {}) events {}
+                                       (fn [] (with-redefs-fn {(var-of 'remote-repository) (constantly nil)} open!))))))))
+        (testing "the remote's repository comes from its URL"
+          (git/git repo "remote" "add" "upstream" "git@github.com:O/R.git")
+          (is (= "github.com/o/r" ((v 'remote-repository) repo "upstream"))))))))
