@@ -80,6 +80,12 @@
   ([connection native admit!] (enqueue! connection native admit! nil))
   ([connection native admit! commit!] (enqueue! connection native admit! commit!)))
 
+(defn pending-written
+  "Written promises of raw writes not yet recorded as sent. Read-only; each is
+  delivered on flush or close."
+  [{:keys [lock state]}]
+  (locking lock (mapv :written (vals (:pending-writes @state)))))
+
 (defn validate-message-consumer!
   "Pure current availability check; does not reserve a stream or validate delivery."
   [state consumer]

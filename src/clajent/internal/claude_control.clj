@@ -18,6 +18,12 @@
       (throw (ex-info "Interrupt outcome must settle before handover"
                       (issue :busy (if (:uncertain? @router) :interrupt-uncertain :interrupt-pending)))))))
 
+(defn pending-replies
+  "Reply promises of interrupts still awaiting a response. Read-only; each is
+  delivered on reply, abandonment or close."
+  [router]
+  (locking router (mapv :reply (vals (:pending @router)))))
+
 (defn close! [router error]
   (locking router
     (when-not (:closed? @router)

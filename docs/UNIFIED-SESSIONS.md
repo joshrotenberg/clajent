@@ -498,9 +498,17 @@ as before. Queueing validates the request envelope, native option mapping and ow
 turn is the same opaque type as a direct one.
 
 Queued turns start in order, one at a time, through the same native admission as a direct
-start, once the turn ahead has a root result. A worker thread runs while the queue is
-non-empty and exits when it drains. Only turns started through `start-turn!` are tracked:
-native starts on the connection made outside this API are not waited on.
+start, once the turn ahead has a root result. On Claude the root result can arrive before
+an interrupt reply or the writer's record of a sent write, and Claude refuses a new turn
+until both settle, so the queue also waits for them. If Claude never answers an interrupt
+while the connection stays open, queued turns stay queued until they are cancelled or the
+session closes. After an interrupt reply this client could not classify, Claude handover
+stays `:interrupt-uncertain`; nothing is waited on, and each queued turn settles
+`:not-started` with that refusal. A worker thread runs while
+the queue is non-empty and exits when it drains. Only turns started through `start-turn!`
+are tracked: native starts on the connection made outside this API are not waited on.
+Once `close!` begins, `start-turn!` refuses with `:connection-not-ready`, even before its
+cleanup has closed the connection.
 
 Until it starts, a queued turn has no native operation:
 

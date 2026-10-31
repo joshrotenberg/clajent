@@ -280,15 +280,32 @@
                                                  (if refused? :turn-start-rejected :turn-start))}}))
       nil)))
 
+(defn- await-settled!
+  "Wait until p is delivered or the queue closes."
+  [turns p]
+  (while (not (or (realized? p) (:closed? @turns)))
+    (deref p settle-poll-ms nil)))
+
+(defn- handover-pending
+  "Promises a Claude start must wait on: interrupt replies and raw writes still in
+  flight, which its handover check refuses. A root result can arrive before either
+  settles. Codex has none."
+  [^OwnedSession handle]
+  (when (= :claude (:provider (.-plan handle)))
+    (let [conn (.-connection handle)]
+      (into (claude-control/pending-replies (:controls conn)) (stdio/pending-written conn)))))
+
 (defn- drain!
-  "Worker body: start each queued follow-up once the turn ahead settles, in order,
-  and exit when the queue is empty or closed."
+  "Worker body: start each queued follow-up once the turn ahead settles and, on
+  Claude, its interrupt replies and raw writes have too; in order, exiting when
+  the queue is empty or closed."
   [^OwnedSession handle]
   (let [turns (.-turns handle)]
     (loop []
       (when-let [result (:active @turns)]
-        (while (not (or (realized? result) (:closed? @turns)))
-          (deref result settle-poll-ms nil)))
+        (await-settled! turns result))
+      (doseq [p (handover-pending handle)]
+        (await-settled! turns p))
       (when (locking turns
               (let [state @turns]
                 (cond
@@ -296,6 +313,7 @@
                   (do (swap! turns assoc :draining? false) false)
                   ;; A direct start won the race to an idle session; wait on it.
                   (running? state) true
+                  (seq (handover-pending handle)) true
                   :else (let [entry (first (:queued state))]
                           (swap! turns update :queued subvec 1)
                           (when-let [result (start-queued! handle entry)]
@@ -335,9 +353,14 @@
   (let [turns (.-turns ^OwnedSession handle)]
     (locking turns
       (let [state @turns]
-        (if (and (pos? (:limit state)) (not (:closed? state))
-                 (or (seq (:queued state)) (running? state)))
+        (cond
+          ;; close! has begun; its cleanup may not have closed the connection yet.
+          (:closed? state)
+          (throw (ex-info "Session is closed"
+                          {:kind :invalid-input :path [:session] :reason :connection-not-ready}))
+          (and (pos? (:limit state)) (or (seq (:queued state)) (running? state)))
           (enqueue! handle turn-request-value)
+          :else
           (let [turn (start-native! handle turn-request-value)]
             (swap! turns assoc :active (:result (.-operation ^OwnedTurn turn)))
             turn))))))
