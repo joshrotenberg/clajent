@@ -26,7 +26,12 @@
   A recipe that goes on past a gate that is waiting, as ship does for its other
   pull requests, can stop at the end by throwing ex-info with :kind
   :durable-waiting, the gate's :gate path, and :cj/result, what it has done so
-  far: the run waits at that gate, and cj prints its summary with :result."
+  far: the run waits at that gate, and cj prints its summary with :result. A
+  recipe that goes on past a failure can throw ex-info with :cj/result and
+  another :kind instead of returning: the run ends :failed rather than
+  completed, so cj resume runs it again (a completed run is not), and cj
+  prints its summary with :status :failed, :result and a cj resume hint, and
+  exits 1."
   (:require [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
@@ -163,7 +168,9 @@
 (defn- outcome
   "What cj prints for a durable run's status: value when it completed, its
   summary with a hint when it waits at a gate, and with :result value when
-  the recipe stopped there with :cj/result (see the ns doc). Any other status throws with
+  the recipe stopped there with :cj/result (see the ns doc). A failed run
+  whose recipe threw :cj/result prints the same summary, with :status :failed
+  (so cj exits 1), :result value and a cj resume hint. Any other status throws with
   the error's data and the run's :run-id, and a cj resume hint when the error
   has none, the run kept progress (without it a resume would only start
   over), and the error is not one a resume runs into again."
@@ -175,12 +182,14 @@
                               :hint (str "cj respond " id " GATE CHOICE, then cj resume " id))
                  (some? value) (assoc :result value))
       (let [{:keys [message data] error-class :class} (:error status)]
-        (throw (ex-info (if (str/blank? message)
-                          (str "Durable run " id " " (name (:status status)) (some->> error-class (str ": ")))
-                          message)
-                        (merge (when (and (progress? status) (not (final-kinds (:kind data))))
-                                 {:hint (str "cj resume " id)})
-                               data {:run-id id})))))))
+        (if (and (= :failed (:status status)) (some? value))
+          (assoc (summary root status) :hint (str "cj resume " id) :result value)
+          (throw (ex-info (if (str/blank? message)
+                            (str "Durable run " id " " (name (:status status)) (some->> error-class (str ": ")))
+                            message)
+                          (merge (when (and (progress? status) (not (final-kinds (:kind data))))
+                                   {:hint (str "cj resume " id)})
+                                 data {:run-id id}))))))))
 
 (defn- realized
   "value with every seq in it that is not a list, such as a lazy seq, made a
@@ -217,9 +226,8 @@
                                (binding [*context* ctx *id* id]
                                  (try (storable (reset! value (realized (main))))
                                       (catch clojure.lang.ExceptionInfo e
-                                        ;; A recipe that stops at a waiting gate may say what it did first.
-                                        (when (= :durable-waiting (:kind (ex-data e)))
-                                          (reset! value (some-> (:cj/result (ex-data e)) realized)))
+                                        ;; A recipe that stops at a waiting gate, or fails, may say what it did first.
+                                        (reset! value (some-> (:cj/result (ex-data e)) realized))
                                         (throw e))))))]
     (outcome root status @value)))
 

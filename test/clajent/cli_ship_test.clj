@@ -1,5 +1,5 @@
 (ns clajent.cli-ship-test
-  (:require [clajent.cli-support :refer [fake-issue-view in-dir issues-repo!]]
+  (:require [clajent.cli-support :refer [cj! fake-issue-view in-dir issues-repo!]]
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.runs :as runs]
@@ -11,6 +11,7 @@
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clajent.worktree :as worktree]
             [clojure.data.json :as json]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -266,11 +267,25 @@
                            "  - Keep the flag (recommended: hold)"
                            "- Cost: $1.00 (work $0.70, review $0.10, address $0.20)."])
            section))
-    (testing "the section replaces the one an earlier run wrote"
+    (testing "the section replaces the one an earlier run wrote, and keeps what is around it"
       (let [once (with-result "## Summary\n\nPlan." section)]
         (is (str/starts-with? once "## Summary\n\nPlan.\n\n<!-- cj ship: result -->\n## Result\n"))
-        (is (= "## Summary\n\nPlan.\n\n<!-- cj ship: result -->\n## Result\n\nNew.\n"
-               (with-result once "## Result\n\nNew.")))))
+        (is (str/ends-with? once "\n<!-- /cj ship: result -->\n"))
+        (is (= "## Summary\n\nPlan.\n\n<!-- cj ship: result -->\n## Result\n\nNew.\n<!-- /cj ship: result -->\n"
+               (with-result once "## Result\n\nNew.")))
+        (is (= (str "## Summary\n\nPlan.\n\n<!-- cj ship: result -->\n## Result\n\nNew.\n<!-- /cj ship: result -->\n"
+                    "\n## Notes\n\nA person's note.\n")
+               (with-result (str once "\n## Notes\n\nA person's note.\n") "## Result\n\nNew."))
+            "text a person added after the section"))
+      (testing "an opening marker without its end keeps what follows it"
+        (let [orphan "Plan.\n\n<!-- cj ship: result -->\nA person's note.\n"
+              written (with-result orphan "## Result")]
+          (is (= (str "Plan.\n\n<!-- cj ship: result -->\nA person's note.\n\n"
+                      "<!-- cj ship: result -->\n## Result\n<!-- /cj ship: result -->\n")
+                 written))
+          (is (= (str "Plan.\n\n<!-- cj ship: result -->\nA person's note.\n\n"
+                      "<!-- cj ship: result -->\n## Result 2\n<!-- /cj ship: result -->\n")
+                 (with-result written "## Result 2"))))))
     (testing "a batch whose branches change the same file merges in the order listed"
       (is (= (str "Batch: merges onto main with #12 in the order listed (#12, #13); the check passed on all of them."
                   " They change the same file: `README.md`.")
@@ -282,8 +297,9 @@
   (load!)
   (with-directory
     (fn [dir]
-      (let [{:keys [repo worktrees] :as env} (setup! dir {7 "seven.txt" 8 "eight.txt"})
+      (let [{:keys [repo remote worktrees] :as env} (setup! dir {7 "seven.txt" 8 "eight.txt"})
             targets (v 'targets)
+            opts {:base "main" :remote "origin"}
             root (str dir "/runs")
             result {:issues [{:issue 7 :worktree (worktrees 7) :summary "Seven." :cost-usd 0.5M :provider :claude}
                              {:issue 8 :worktree (worktrees 8) :summary "Eight."}]
@@ -296,17 +312,41 @@
           (is (nil? ((v 'work-for) ((v 'saved-work-results) (str dir "/none")) (worktrees 7)))))
         (testing "worktrees by path and by issue, in order"
           (is (= [{:worktree (worktrees 8) :branch "issue-8-fix-8"} {:worktree (worktrees 7) :branch "issue-7-fix-7"}]
-                 (targets repo ["../repo.worktrees/issue-8-fix-8"] [7]))))
+                 (targets repo opts ["../repo.worktrees/issue-8-fix-8"] [7]))))
         (testing "what ship cannot work on is refused"
-          (is (= :invalid-input (:kind (error-data #(targets repo [] [])))))
-          (is (= :invalid-input (:kind (error-data #(targets repo [repo] [])))) "the main checkout")
-          (is (= :invalid-input (:kind (error-data #(targets repo [(worktrees 7)] [7])))) "given twice")
-          (is (= :worktree-not-found (:kind (error-data #(targets repo [(str dir "/elsewhere")] [])))))
-          (is (= :worktree-not-found (:kind (error-data #(targets repo [] [9]))))))
+          (is (= :invalid-input (:kind (error-data #(targets repo opts [] [])))))
+          (is (= :invalid-input (:kind (error-data #(targets repo opts [repo] [])))) "the main checkout")
+          (is (= :invalid-input (:kind (error-data #(targets repo opts [(worktrees 7)] [7])))) "given twice")
+          (is (= :worktree-not-found (:kind (error-data #(targets repo opts [(str dir "/elsewhere")] [])))))
+          (is (= :worktree-not-found (:kind (error-data #(targets repo opts [] [9]))))))
         (testing "a worktree a live process claims, as a running turn does, is refused"
           (worktree/claim! repo (worktrees 7) {:what "work-issue 7"})
-          (is (= :worktree-claimed (:kind (error-data #(targets repo [(worktrees 7)] [])))))
+          (is (= :worktree-claimed (:kind (error-data #(targets repo opts [(worktrees 7)] [])))))
           (worktree/release! repo (worktrees 7)))
+        (testing "a linked worktree on the base branch is refused before anything is pushed"
+          (let [main-wt (str dir "/main-wt")
+                before (git/resolve-commit remote "refs/heads/main")
+                events (atom [])]
+            ;; The main checkout is on another branch, and main, with a commit nobody reviewed, is in a worktree.
+            (git/git repo "switch" "-q" "-c" "elsewhere")
+            (git/git repo "worktree" "add" "-q" main-wt "main")
+            (write! main-wt "extra.txt" "extra\n")
+            (git/git main-wt "add" "extra.txt")
+            (git/git main-wt "commit" "-q" "-m" "feat: not reviewed")
+            (is (= {:kind :invalid-input :branch "main"}
+                   (select-keys (error-data #(targets repo opts [main-wt] [])) [:kind :branch])))
+            (is (= :invalid-input (:kind (error-data #(with-ship env (atom {}) events {}
+                                                        (fn [] ((v '-main) (assoc defaults :worktree [main-wt]))))))))
+            (is (empty? @events) "no check and no gh call")
+            (is (= before (git/resolve-commit remote "refs/heads/main")))))
+        (testing "a worktree on the branch the remote names as its default is refused, whatever --base is"
+          (let [trunk-wt (str dir "/trunk-wt")]
+            (git/git repo "worktree" "add" "-q" "-b" "trunk" trunk-wt "main")
+            (git/git repo "update-ref" "refs/remotes/origin/trunk" "refs/heads/main")
+            (git/git repo "symbolic-ref" "refs/remotes/origin/HEAD" "refs/remotes/origin/trunk")
+            (is (= {:kind :invalid-input :branch "trunk"}
+                   (select-keys (error-data #(targets repo opts [trunk-wt] [])) [:kind :branch])))
+            (is (= [{:worktree (worktrees 7) :branch "issue-7-fix-7"}] (targets repo opts [] [7])))))
         (testing "a project without a check recipe is refused before anything runs"
           (let [events (atom [])]
             (git/git repo "rm" "-q" "-r" ".cj")
@@ -443,6 +483,12 @@
           (is (= 2 (count (:checks seven))))
           (is (= 3 (count (:checks eight))) "the checks before and after review, and after taking in main")
           (is (= (:head eight) (git/resolve-commit remote "refs/heads/main")))
+          (is (not= (:head eight) (:revision (second (:checks eight)))) "the second merged a commit it was not reviewed at")
+          (testing "and each Result section names the check of the commit that merged, once"
+            (doseq [[n p] [[12 seven] [13 eight]]
+                    :let [body (get-in @state [:prs n :body])]]
+              (is (str/includes? body (str "- Check passed on `" (subs (:head p) 0 7) "`:")) (str "#" n))
+              (is (= 1 (count (re-seq #"<!-- cj ship: result -->" body))) (str "#" n))))
           (is (= "change for 7\n" (git/git remote "show" "refs/heads/main:seven.txt")))
           (is (= "change for 8\n" (git/git remote "show" "refs/heads/main:eight.txt")))
           (is (not-any? #(.exists (io/file (worktrees %))) [7 8])))))))
@@ -575,6 +621,61 @@
             (is (= [[:check "issue-8-fix-8"]] (filterv vector? @events)))
             (is (= merged-locally (:revision (peek (:checks thirteen)))))
             (is (= merged-locally (git/resolve-commit remote "refs/heads/main")))))))))
+
+(deftest a-failed-check-fails-the-durable-run-and-cj-resume-runs-it-again
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [repo remote worktrees] :as env} (setup! dir {7 "seven.txt" 8 "eight.txt"})
+            state (atom {})
+            events (atom [])
+            root (str dir "/no-runs")
+            ;; Issue 7's check fails until its branch has fixed.txt.
+            check (fn [checkout]
+                    (if (and (str/starts-with? (branch-of checkout) "issue-7-")
+                             (not (.exists (io/file checkout "fixed.txt"))))
+                      {:ok? false :failed [:bb-test] :skipped [] :steps {:bb-test {:ok? false}}}
+                      passing))
+            ;; cj itself, through dispatch; the recipe is the one loaded here, with its doubles.
+            cj (fn [& args]
+                 (with-ship env state events {:check check}
+                   #(with-redefs-fn {#'recipes/load-recipe! (fn [_] nil)}
+                      (fn [] (apply cj! repo args)))))
+            first-run (cj "run" "ship" "--issues" "7,8" "--merge" "--durable")
+            id (second (re-find #"(?m)^cj: durable run (\S+)$" (:err first-run)))
+            printed (edn/read-string (:out first-run))
+            [seven eight] (get-in printed [:result :prs])]
+        (testing "the run ends failed, not completed, and prints what it did"
+          (is (= 1 (:status first-run)))
+          (is (= :failed (:status (durable/status {:root root :id id}))))
+          (is (= {:id id :recipe "ship" :status :failed :hint (str "cj resume " id)}
+                 (select-keys printed [:id :recipe :status :hint])))
+          (is (str/includes? (:error printed) "1 branch failed"))
+          (is (= :failed (get-in printed [:result :status])))
+          (is (= {:state :failed :step :check} (select-keys seven [:state :step])))
+          (is (= :merged (:state eight)))
+          (is (= [[12 "--squash"]] (:merged @state))))
+        (testing "with the fix committed in its worktree, cj resume runs the failed check again and ships it"
+          (write! (worktrees 7) "fixed.txt" "fixed\n")
+          (git/git (worktrees 7) "add" "fixed.txt")
+          (git/git (worktrees 7) "commit" "-q" "-m" "fix: make the check pass")
+          (reset! events [])
+          (let [second-run (cj "resume" id)
+                result (edn/read-string (:out second-run))
+                [seven eight] (:prs result)]
+            (is (= 0 (:status second-run)))
+            (is (= :completed (:status (durable/status {:root root :id id}))))
+            (is (= {:status :completed :batch-prs [13 12]}
+                   {:status (:status result) :batch-prs (get-in result [:batch :prs])})
+                "a new batch, with the branch that failed before")
+            (is (= [:merged :merged] (mapv :state [seven eight])))
+            (is (= [[12 "--squash"] [13 "--squash"]] (:merged @state)))
+            (is (= [[:check "issue-7-fix-7"] [:review 13] [:address 13] [:check "issue-7-fix-7"]]
+                   (filterv #(and (vector? %) (not (str/starts-with? (str (second %)) "ship-batch-")))
+                            (take-while #(not= :pr-view-body+isDraft %) @events)))
+                "the merged branch's steps are not run again")
+            (is (= "fixed\n" (git/git remote "show" "refs/heads/main:fixed.txt")))
+            (is (not (.exists (io/file (worktrees 7)))))))))))
 
 (deftest a-merge-github-does-not-report-keeps-the-worktree
   (load!)

@@ -6,7 +6,9 @@
   Give the worktrees as paths, or --issues N (comma-separated or repeated) for
   the worktree on each issue's issue-N-... branch. Each must be a worktree of
   the repository on a branch, not the main checkout or the one ship runs from,
-  and not claimed by a live process (a turn still running there).
+  not on --base or the branch --remote names as its default
+  (refs/remotes/REMOTE/HEAD), and not claimed by a live process (a turn still
+  running there).
 
   The branches go one at a time, in the order given. For each, in order, the
   branch stops at its first failure, with :state :failed, the :step and the
@@ -46,9 +48,12 @@
   7. :result. With every branch that got this far: appends a Result section
      to the pull request's body (the findings and what was done with each,
      the last check's counts and the commit it ran on, the batch, choices
-     waiting on a person, and the cost), replacing one an earlier ship run
-     wrote, and marks a draft ready (gh pr ready) unless a choice for a
-     person holds it (below).
+     waiting on a person, and the cost) between the lines
+     <!-- cj ship: result --> and <!-- /cj ship: result -->, replacing the
+     section an earlier ship run wrote there and keeping the rest of the body,
+     and marks a draft ready (gh pr ready) unless a choice for a person holds
+     it (below). When --merge brings a branch up to REMOTE/BASE and checks it
+     again, the section is written again, so its check is the merged commit's.
 
   Work results. The PR body, the cost and the choices come from the
   work-issue result of each worktree: --result FILE, a saved work-issue or
@@ -109,9 +114,12 @@
   Durable. With --durable, each step of each branch, the batch, the Result
   and the merge are steps of the run, so cj resume ID after a crash starts at
   the step it reached; a step that failed, such as a failing check, runs
-  again. Fix the cause, then resume. The merge step works out what is left
-  from the branch: a resume after it merged REMOTE/BASE in runs the check on
-  the new commit and pushes it.
+  again. A run in which a branch failed ends :failed, not completed, and cj
+  prints its summary with the result so far under :result: commit the fix in
+  the branch's worktree, then cj resume ID. The batch is a step keyed by the
+  heads it tests, so a resume that prepares another branch tests a new batch.
+  The merge step works out what is left from the branch: a resume after it
+  merged REMOTE/BASE in runs the check on the new commit and pushes it.
 
   Returns, with :prs in the order given:
 
@@ -219,11 +227,19 @@
 (defn- absolute [cwd path]
   (let [f (io/file path)] (canonical (if (.isAbsolute f) f (io/file cwd path)))))
 
+(defn- remote-default
+  "The branch remote names as its default (refs/remotes/REMOTE/HEAD), or nil."
+  [cwd remote]
+  (let [b (str/trim (git/git cwd "for-each-ref" "--format=%(symref:lstrip=3)" (str "refs/remotes/" remote "/HEAD")))]
+    (when-not (str/blank? b) b)))
+
 (defn targets
   "One {:worktree :branch} per worktree path, then per issue's issue-N-...
-  worktree, refusing anything ship cannot work on (see the ns doc)."
-  [cwd paths issues]
+  worktree, refusing anything ship cannot work on (see the ns doc), such as a
+  worktree on base or on remote's default branch, which ship would push to."
+  [cwd {:keys [base remote]} paths issues]
   (let [here (canonical (str/trim (git/git cwd "rev-parse" "--show-toplevel")))
+        protected (set (remove nil? [base (remote-default cwd remote)]))
         listed (remove :prunable? (worktree/list cwd))
         at (fn [p] (first (filter #(= (absolute cwd p) (canonical (:path %))) listed)))
         entries (vec (concat
@@ -244,6 +260,8 @@
         (:main? e) (invalid! (str path " is the main checkout; ship takes the worktrees work-issue makes") {:worktree path})
         (= here (canonical path)) (invalid! (str path " is the checkout ship runs from") {:worktree path})
         (nil? branch) (invalid! (str path " has a detached HEAD") {:worktree path})
+        (protected branch) (invalid! (str path " is on " branch ", the branch pull requests merge into")
+                                     {:worktree path :branch branch})
         (:claimed? e) (throw (ex-info (str path " is claimed by a live process: " (get-in e [:owner :what]))
                                       {:kind :worktree-claimed :worktree path :owner (:owner e)}))))
     (when-let [repeated (seq (keep (fn [[b n]] (when (< 1 n) b)) (frequencies (map :branch entries))))]
@@ -366,9 +384,10 @@
    :subject (str/trim (git/git checkout "log" "-1" "--format=%s"))})
 
 (defn changed-paths
-  "Paths branch changes relative to its merge base with REMOTE/BASE."
-  [cwd opts branch]
-  (vec (remove str/blank? (str/split-lines (git/git cwd "diff" "--name-only" (str (remote-base opts) "..." branch))))))
+  "Paths rev, a branch or commit, changes relative to its merge base with
+  REMOTE/BASE."
+  [cwd opts rev]
+  (vec (remove str/blank? (str/split-lines (git/git cwd "diff" "--name-only" (str (remote-base opts) "..." rev))))))
 
 (defn- remote-head
   "The commit branch is at on the remote, or nil when the remote lacks it."
@@ -638,16 +657,26 @@
 ;; The Result section
 
 (def result-marker
-  "The line before the Result section ship appends; ship replaces what follows it."
+  "The line before the Result section ship writes."
   "<!-- cj ship: result -->")
 
+(def result-end
+  "The line after the Result section ship writes."
+  "<!-- /cj ship: result -->")
+
 (defn with-result
-  "body with section after result-marker, in place of any that followed it."
+  "body with section between result-marker and result-end, in place of the
+  section an earlier run wrote there (the last result-marker before the first
+  result-end), else appended. What is outside the markers is kept as it is."
   [body section]
   (let [body (str body)
-        i (str/index-of body result-marker)
-        kept (str/trimr (if i (subs body 0 i) body))]
-    (str (when-not (str/blank? kept) (str kept "\n\n")) result-marker "\n" section "\n")))
+        block (str result-marker "\n" section "\n" result-end)
+        end (str/index-of body result-end)
+        start (when end (str/last-index-of body result-marker end))]
+    (if start
+      (str (subs body 0 start) block (subs body (+ end (count result-end))))
+      (let [kept (str/trimr body)]
+        (str (when-not (str/blank? kept) (str kept "\n\n")) block "\n")))))
 
 (defn- one-line [s] (str/trim (str/replace (str s) #"\s+" " ")))
 
@@ -780,18 +809,26 @@
                :decisions (decisions (:summary work) (:addressed address))))
       (catch clojure.lang.ExceptionInfo e (failed @p e)))))
 
+(defn batch-heads
+  "The commit each prepared branch of ps is at, by branch: the batch tests
+  these, and its step key has them."
+  [ps]
+  (into (sorted-map) (for [{:keys [branch head]} ps] [branch head])))
+
 (defn batch!
   "Merge the prepared branches ps, in order, into a temporary branch from
   REMOTE/BASE in its own worktree, run the check there unless a merge
   conflicts, and remove the worktree and branch. Returns the :batch report,
   with the commit of each branch it merged under :heads, so a branch that
-  moves after it is not taken as tested (merge-blockers' :batch-stale)."
+  moves after it is not taken as tested (merge-blockers' :batch-stale).
+  Each branch is its prepared :head (batch-heads), not its ref: on a resume, a
+  branch an earlier attempt merged has no local branch left."
   [cwd opts ps id]
   (fetch-base! cwd opts)
   (let [name (str "ship-batch-" id)
         prs (mapv #(get-in % [:pr :number]) ps)
-        heads (into (sorted-map) (for [{:keys [branch]} ps] [branch (git/resolve-commit cwd (str "refs/heads/" branch))]))
-        changed (for [{:keys [branch pr]} ps, path (changed-paths cwd opts branch)] [path (:number pr)])
+        heads (batch-heads ps)
+        changed (for [{:keys [branch pr]} ps, path (changed-paths cwd opts (get heads branch))] [path (:number pr)])
         shared (->> changed
                     (reduce (fn [m [path n]] (update m path (fnil conj []) n)) {})
                     (filter #(< 1 (count (val %))))
@@ -814,15 +851,22 @@
         (finally
           (worktree/remove! cwd wt {:force? true :delete-branch :force}))))))
 
+(defn- write-result!
+  "Write p's Result section into its pull request's body (with-result).
+  Returns the view of the pull request it read, with \"body\" and \"isDraft\"."
+  [cwd {:keys [repo] :as opts} batch p]
+  (let [number (get-in p [:pr :number])
+        view (gh/pr-view number (assoc (gh-opts cwd repo) :fields ["body" "isDraft"]))]
+    (gh! cwd repo ["pr" "edit" (str number) "--body" (with-result (get view "body") (result-section opts batch p))])
+    view))
+
 (defn finish!
   "Step 7 for a prepared branch p: the Result section in its pull request's
   body, and, when ready?, a draft marked ready. A pull request a decision
   holds (ready? false) stays a draft."
   [cwd {:keys [repo] :as opts} batch p ready?]
   (let [number (get-in p [:pr :number])
-        view (gh/pr-view number (assoc (gh-opts cwd repo) :fields ["body" "isDraft"]))
-        body (with-result (get view "body") (result-section opts batch p))]
-    (gh! cwd repo ["pr" "edit" (str number) "--body" body])
+        view (write-result! cwd opts batch p)]
     (when (and ready? (get view "isDraft"))
       (gh! cwd repo ["pr" "ready" (str number)]))
     {:was-draft? (boolean (get view "isDraft")) :ready? (boolean ready?)}))
@@ -847,13 +891,16 @@
   reports it merged, remove its worktree and branch. Returns {:state :merged
   ...}; throws :merge-blocked, with ::blocked holding :blockers and any new
   :check, when it does not merge, and :merge-queued, with ::queued, when gh
-  pr merge succeeded but GitHub did not report the pull request merged.
+  pr merge succeeded but GitHub did not report the pull request merged. A
+  check this call ran is written into the Result section before the merge,
+  so the section's check is the one at the head that merges.
 
   What remains to do follows from the branch, not from what this call did,
   so a retry after a crash finishes it: the check runs unless one at HEAD
   passed, the push runs unless the remote has HEAD, and the head wait runs
   until GitHub reports HEAD."
-  [cwd {:keys [repo merge-method] :as opts} batch decision {:keys [worktree branch pr head checks address decisions]}]
+  [cwd {:keys [repo merge-method] :as opts} batch decision
+   {:keys [worktree branch pr head checks address decisions] :as p}]
   (let [number (:number pr)
         state #(gh/pr-view number (assoc (gh-opts cwd repo) :fields ["state" "headRefOid"]))
         cleanup! #(try (select-keys (worktree/remove! cwd worktree {:delete-branch :force})
@@ -900,6 +947,7 @@
           (throw (ex-info (str "PR " number " was not merged") {:kind :merge-blocked
                                                                ::blocked (cond-> {:blockers blockers}
                                                                            fresh (assoc :check fresh))})))
+        (when fresh (write-result! cwd opts batch (update p :checks conj fresh)))
         (gh! cwd repo ["pr" "merge" (str number) (merge-flag merge-method) "--match-head-commit" (:head facts)])
         (when-not (await-merged! cwd opts number)
           (throw (ex-info (str "gh pr merge accepted PR " number ", but GitHub does not report it merged")
@@ -1025,7 +1073,7 @@
         ;; A step, so a resumed run ships the same worktrees, even once a merged one is removed.
         chosen (runs/step :targets
                           (fn []
-                            (let [found (targets cwd worktree (parse-issues issues))
+                            (let [found (targets cwd opts worktree (parse-issues issues))
                                   entries (if result (read-work-result cwd result) (saved-work-results (runs/default-root)))]
                               (mapv (fn [{:keys [worktree branch] :as t}]
                                       (let [work (work-for entries worktree)
@@ -1035,14 +1083,24 @@
         ps (mapv #(prepare-branch! cwd opts %) chosen)
         prepared (filterv #(= :prepared (:state %)) ps)
         batch (when (< 1 (count prepared))
-                (runs/step :batch #(batch! cwd opts prepared (or (runs/id) (System/currentTimeMillis)))))
+                ;; Keyed by the heads it tests: a resume that prepares a branch that failed before tests a new batch.
+                (runs/step [:batch (batch-heads prepared)]
+                           #(batch! cwd opts prepared (or (runs/id) (System/currentTimeMillis)))))
         ps (mapv #(if (= :prepared (:state %)) (finish-branch! cwd opts merge? batch %) %) ps)
         ps (if merge? (mapv #(if (= :ready (:state %)) (land-branch! cwd opts batch %) %) ps) ps)
-        result (report opts merge? batch ps)]
-    (if-let [gate (first (keep :gate ps))]
+        result (report opts merge? batch ps)
+        ;; Only plain EDN, vectors for seqs, keeps the error's data, and so its :kind, in the journal.
+        plain #(walk/postwalk (fn [x] (if (seq? x) (vec x) x)) %)
+        failures (count (filter #(= :failed (:state %)) ps))]
+    (cond
       ;; The others went on; the run waits at the first open gate (cj respond, then cj resume).
-      ;; Only plain EDN, vectors for seqs, keeps the error's data, and so its :kind, in the journal.
+      (seq (keep :gate ps))
       (throw (ex-info (str "Waiting for a person to answer " (count (keep :gate ps)) " gate(s); cj runs lists them")
-                      {:kind :durable-waiting :gate (:path gate)
-                       :cj/result (walk/postwalk #(if (seq? %) (vec %) %) result)}))
-      result)))
+                      {:kind :durable-waiting :gate (:path (first (keep :gate ps))) :cj/result (plain result)}))
+      ;; A returned value would complete the run, and cj resume does not run a completed run
+      ;; again. Failing it keeps the failed steps to run again, and :cj/result says what was done.
+      (and (pos? failures) (runs/context))
+      (throw (ex-info (str failures (if (= 1 failures) " branch" " branches") " failed; commit the fix in its"
+                           " worktree, then cj resume " (runs/id))
+                      {:kind :branches-failed :cj/result (plain result)}))
+      :else result)))
