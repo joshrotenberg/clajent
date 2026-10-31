@@ -475,6 +475,8 @@
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (:context result) (assoc :context (assoc (:context result) :capabilities capabilities))
+      ;; Why a tier on :engine :api ran the turn through the CLI.
+      (seq (:warnings result)) (assoc :warnings (:warnings result))
       (contains? result :data) (assoc :recall (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result)))))
@@ -561,7 +563,8 @@
                    {:sessions (:sessions excerpts)
                     :material (cond-> (select-keys excerpts [:items :chars :omitted])
                                 (pos? not-read) (assoc :sessions-not-read not-read))}
-                   result)
+                   (dissoc result :warnings))
+            (cond-> (seq (:warnings result)) (update :warnings (fnil into []) (:warnings result)))
             (cond-> brief
               (assoc :brief
                      (cond

@@ -12,6 +12,7 @@
   (:require [clajent.cli.skills :as skills]
             [clajent.internal.hermetic :as hermetic]
             [clajent.proc :as proc]
+            [clajent.rest :as rest]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -314,7 +315,8 @@
   {:claude {:key-command [...]} :codex {:key-command [...]} :prices {...}}.
   :key-command is the command, and its arguments, that prints the provider's
   API key when its api-key-vars variable is not set. :prices maps a model id
-  to {:input :output}, US dollars per million tokens, over
+  to a price entry, {:input :output} US dollars per million tokens, with
+  optional :cached-input and :long-context (see clajent.rest/price?), over
   clajent.rest/prices; amounts come back as BigDecimal. A project's
   .cj/cj.edn cannot set them: a command it named would run, and a price it
   lowered would loosen a budget. Throws :invalid-config for anything else."
@@ -324,7 +326,7 @@
          bad! (fn [path message]
                 (throw (ex-info (str (str/join " " (map pr-str path)) " " message)
                                 {:kind :invalid-config :key path :hint "cj config --origin"})))
-         amount? #(and (number? %) (not (ratio? %)) (not (neg? %)) (Double/isFinite (double %)))]
+         decimals (fn decimals [p] (into {} (for [[k x] p] [k (cond (= :above k) x (map? x) (decimals x) :else (bigdec x))])))]
      (when-not (map? v) (bad! [:api] (str "must be a map, got " (pr-str v))))
      (when-let [unknown (seq (remove #{:claude :codex :prices} (keys v)))]
        (bad! [:api] (str "has unknown keys " (str/join ", " (sort (map pr-str unknown))) "; it takes :claude, :codex, :prices")))
@@ -337,11 +339,12 @@
      (when-let [ps (:prices v)]
        (when-not (map? ps) (bad! [:api :prices] "must map model ids to {:input :output}"))
        (doseq [[model p] ps]
-         (when-not (and (string? model) (not (str/blank? model)) (map? p) (= #{:input :output} (set (keys p)))
-                        (amount? (:input p)) (amount? (:output p)))
-           (bad! [:api :prices model] "must be {:input :output}, non-negative US dollars per million tokens"))))
+         (when-not (and (string? model) (not (str/blank? model)) (rest/price? p))
+           (bad! [:api :prices model]
+                 (str "must be {:input :output}, non-negative US dollars per million tokens, with optional"
+                      " :cached-input and :long-context {:above N :input :output}")))))
      (cond-> v
-       (:prices v) (update :prices update-vals #(update-vals % bigdec))))))
+       (:prices v) (update :prices update-vals decimals)))))
 
 (defn api-problems
   "Messages for :api settings or :engine values in config (the user's
@@ -352,32 +355,42 @@
         (keys (:tiers config))))
 
 (def ^:private helper-keys
-  "The key each :key-command printed, by command, so it runs once per process."
+  "What each :key-command gave (see api-key), by command, so it runs once
+  per process."
   (atom {}))
 
 (def key-command-timeout-ms "How long a :key-command may run." 30000)
 
+(defn- key-command-problem
+  "Why the :key-command result r gave no key, without its output."
+  [r]
+  (let [{:keys [kind exit-code]} (:error r)]
+    (cond (= :completed (:status r)) "printed no key"
+          (= :nonzero-exit kind) (str "exited with status " exit-code)
+          (= :deadline kind) (str "did not finish in " key-command-timeout-ms " ms")
+          :else (str "failed (" (name (or kind (:status r) :unknown)) ")"))))
+
 (defn api-key
-  "provider's API key, trimmed: its api-key-vars variable when set, else
-  what settings' (api-settings) :key-command for provider prints, run once
-  per process in the user's home directory; nil when neither is given.
-  Throws :invalid-config, without the command's output, when the command
-  fails or prints nothing."
+  "provider's API key: {:key K}, trimmed, from its api-key-vars variable
+  when set, else from what settings' (api-settings) :key-command for
+  provider prints, run once per process in the user's home directory;
+  {:problem P}, a message without the command's output, when the command
+  fails, runs past key-command-timeout-ms or prints nothing; nil when
+  neither is given."
   [provider settings]
-  (or (not-empty (some-> (api-key-env provider) str/trim))
-      (when-let [command (get-in settings [provider :key-command])]
-        (or (get @helper-keys command)
-            (let [r (proc/run! {:argv command :cwd (System/getProperty "user.home")
-                                :deadline-ms key-command-timeout-ms :stdout-limit-bytes 65536})
-                  key (when (= :completed (:status r)) (str/trim (get-in r [:stdout :text] "")))]
-              (when (str/blank? key)
-                (throw (ex-info (str ":api " provider " :key-command "
-                                     (if (= :completed (:status r))
-                                       "printed no key"
-                                       (str "failed (" (name (get-in r [:error :kind] (:status r))) ")")))
-                                {:kind :invalid-config :key [:api provider :key-command]})))
-              (swap! helper-keys assoc command key)
-              key)))))
+  (if-let [key (not-empty (some-> (api-key-env provider) str/trim))]
+    {:key key}
+    (when-let [command (get-in settings [provider :key-command])]
+      (or (get @helper-keys command)
+          (let [r (try (proc/run! {:argv command :cwd (System/getProperty "user.home")
+                                   :deadline-ms key-command-timeout-ms :stdout-limit-bytes 65536})
+                       (catch Exception e {:status :failed :error {:kind (or (:kind (ex-data e)) :exception)}}))
+                key (when (= :completed (:status r)) (str/trim (str (get-in r [:stdout :text]))))
+                outcome (if (str/blank? key)
+                          {:problem (str ":api " provider " :key-command " (key-command-problem r))}
+                          {:key key})]
+            (swap! helper-keys assoc command outcome)
+            outcome)))))
 
 (def max-turns-range
   "[least most] :max-turns a run or config may give a read-only recipe's Claude

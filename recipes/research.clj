@@ -780,6 +780,8 @@
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
       (:hook-events turn-hooks) (assoc :hook-events (:hook-events turn-hooks))
       (:context result) (assoc :context (assoc (:context result) :capabilities caps))
+      ;; Why a tier on :engine :api ran the turn through the CLI; research! reports it once.
+      (seq (:warnings result)) (assoc :warnings (:warnings result))
       (contains? result :data) (assoc :data (:data result))
       (not (contains? result :data)) (assoc :text (:text result))
       (:error result) (assoc :error (:error result)))))
@@ -1147,6 +1149,7 @@
         hint (turn/max-turns-hint "research" branches)
         quotes (when answer (quote-counts (for [b useful f (get-in b [:data "findings"]) s (get f "sources")] s)))
         warnings (concat
+                  (distinct (mapcat :warnings reports))
                   (turn-warnings plan branches synthesis)
                   (quote-warnings quotes)
                   (for [u unknown]
@@ -1166,10 +1169,10 @@
       (cond-> {:question question :max-sources max-sources
                :status (if answer :completed :failed)
                :provider provider :tier tier
-               :branches (mapv #(dissoc % :context :turn-status) branches)
+               :branches (mapv #(dissoc % :context :turn-status :warnings) branches)
                :cost-usd (reduce + 0 (keep :cost-usd reports))}
-        plan (assoc :plan (api-context plan))
-        synthesis (assoc :synthesis (dissoc (api-context synthesis) :data))
+        plan (assoc :plan (dissoc (api-context plan) :warnings))
+        synthesis (assoc :synthesis (dissoc (api-context synthesis) :data :warnings))
         answer (assoc :answer answer)
         quotes (assoc :quotes quotes)
         context (assoc :context context)

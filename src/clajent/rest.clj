@@ -10,7 +10,8 @@
   (:require [clajent.http :as http]
             [clajent.internal.strict-json :as strict-json]
             [clojure.data.json :as json]
-            [clojure.string :as str])
+            [clojure.string :as str]
+            [clojure.walk :as walk])
   (:import [java.math BigDecimal RoundingMode]))
 
 (def urls
@@ -25,32 +26,70 @@
 
 (def default-timeout-ms "How long run! waits for a reply when the request gives no :timeout-ms." 600000)
 
-(def output-tool
-  "The one tool a Messages API request with an output schema forces the
-  model to call, the Messages API's structured output: its input is the
-  data, and the tool never runs."
-  "structured_output")
+(def prices-as-of
+  "The date the Claude entries of prices were taken from Anthropic's
+  published first-party prices. The OpenAI entries are older and were not
+  checked against OpenAI's published prices then."
+  "2026-10-06")
 
 (def prices
-  "US dollars per million input and output tokens, {:input :output}, by
-  model id, as the providers published them when this table was written.
-  A caller passes its own table to price for models this one lacks or
-  prices that changed."
-  {"claude-opus-4-5" {:input 5M :output 25M}
-   "claude-opus-4-1" {:input 15M :output 75M}
-   "claude-sonnet-4-5" {:input 3M :output 15M}
-   "claude-sonnet-4" {:input 3M :output 15M}
+  "US dollars per million tokens by model id (see price? for an entry's
+  keys): the Claude entries as Anthropic published them on prices-as-of,
+  the OpenAI entries as OpenAI published them when this table was first
+  written. A caller passes its own table to price for models this one lacks
+  or prices that changed."
+  {"claude-fable-5-1" {:input 10M :output 50M}
+   "claude-fable-5" {:input 10M :output 50M}
+   "claude-opus-5-5" {:input 4M :output 20M}
+   "claude-opus-5" {:input 5M :output 25M}
+   "claude-opus-4-8" {:input 5M :output 25M}
+   "claude-opus-4-7" {:input 5M :output 25M}
+   "claude-opus-4-6" {:input 5M :output 25M}
+   "claude-sonnet-5-5" {:input 2M :output 10M}
+   "claude-sonnet-5" {:input 2M :output 10M}
+   "claude-sonnet-4-6" {:input 3M :output 15M}
+   "claude-haiku-5-5" {:input 0.1M :output 0.5M :long-context {:above 100000 :input 0.5M :output 2.5M}}
    "claude-haiku-4-5" {:input 1M :output 5M}
    "gpt-5" {:input 1.25M :output 10M}
    "gpt-5-mini" {:input 0.25M :output 2M}
    "gpt-5-nano" {:input 0.05M :output 0.4M}})
 
+(defn- amount? [x] (and (number? x) (not (ratio? x)) (not (neg? x)) (Double/isFinite (double x))))
+
+(defn price?
+  "Whether p is a price entry: {:input :output}, non-negative US dollars per
+  million input and output tokens, with optional :cached-input, the price
+  of the input tokens a Responses API reply counts as cached
+  (:cached-input-tokens; the :input price when not given), and optional
+  :long-context {:above N :input :output}, with optional :cached-input, the
+  prices of every token of a turn whose prompt has more than N tokens."
+  [p]
+  (let [rates? (fn [m] (and (amount? (:input m)) (amount? (:output m))
+                            (or (not (contains? m :cached-input)) (amount? (:cached-input m)))))
+        long (:long-context p)]
+    (boolean
+     (and (map? p) (every? #{:input :output :cached-input :long-context} (keys p)) (rates? p)
+          (or (not (contains? p :long-context))
+              (and (map? long) (every? #{:above :input :output :cached-input} (keys long))
+                   (pos-int? (:above long)) (rates? long)))))))
+
 (defn price
-  "model's {:input :output} in table (see prices): its entry, else the entry
-  of model without a trailing date (-20250929 or -2025-08-07), else nil."
+  "model's entry (see price?) in table (see prices): its entry, else the
+  entry of model without a trailing date (-20250929 or -2025-08-07), else
+  nil."
   [model table]
   (or (get table model)
       (some->> (re-matches #"(.+?)-(?:\d{8}|\d{4}-\d{2}-\d{2})" (str model)) second (get table))))
+
+(defn- rates
+  "price's {:input :output :cached-input} as BigDecimal for a turn whose
+  prompt has prompt-tokens tokens: its :long-context prices above their
+  :above, else its own."
+  [price prompt-tokens]
+  (let [long (:long-context price)
+        r (if (and long (< (:above long) prompt-tokens)) long price)]
+    {:input (bigdec (:input r)) :output (bigdec (:output r))
+     :cached-input (bigdec (or (:cached-input r) (:input r)))}))
 
 (defn- plain
   "x without trailing zeros, and never in exponent form."
@@ -58,23 +97,29 @@
   (let [x (.stripTrailingZeros x)] (cond-> x (neg? (.scale x)) (.setScale 0))))
 
 (defn cost
-  "What usage cost at price, in US dollars, as a BigDecimal: its input and
-  output tokens at their prices, and Claude's cache writes at 1.25 times and
-  cache reads at 0.1 times the input price. nil without usage or price."
+  "What usage cost at price (see price?), in US dollars, as a BigDecimal:
+  its output tokens at the output price; its input tokens at the input
+  price, less the :cached-input-tokens among them (the Responses API's), at
+  the :cached-input price; and Claude's cache writes at 1.25 times and cache
+  reads at 0.1 times the input price. The prompt is the input tokens and
+  Claude's cache tokens, which pick the :long-context prices when it is
+  over their :above. nil without usage or price."
   [usage price]
   (when (and usage price)
     (let [n #(bigdec (or (get usage %) 0))
-          in (bigdec (:input price))
-          out (bigdec (:output price))]
-      (plain (/ (+ (* in (+ (n :input-tokens)
-                            (* 1.25M (n :cache-creation-input-tokens))
-                            (* 0.1M (n :cache-read-input-tokens))))
-                   (* out (n :output-tokens)))
+          cached (min (n :cached-input-tokens) (n :input-tokens))
+          {:keys [input output cached-input]}
+          (rates price (+ (n :input-tokens) (n :cache-creation-input-tokens) (n :cache-read-input-tokens)))]
+      (plain (/ (+ (* input (+ (- (n :input-tokens) cached)
+                               (* 1.25M (n :cache-creation-input-tokens))
+                               (* 0.1M (n :cache-read-input-tokens))))
+                   (* cached-input cached)
+                   (* output (n :output-tokens)))
                 1000000M)))))
 
 (def input-overhead-tokens
   "Tokens input-bound adds for what the API puts around a request's prompt
-  and schema, such as the forced tool's definition."
+  and schema, such as the structured output format's instructions."
   1024)
 
 (def min-output-tokens
@@ -94,12 +139,13 @@
 (defn budget-max-tokens
   "The most output tokens, at most cap, that request can be given so that it
   cannot cost more than budget-usd at price: what budget-usd leaves once
-  input-bound input tokens are paid for, at the output price. nil when that
+  input-bound input tokens are paid for, at the output price, both at the
+  :long-context prices when input-bound is over their :above. nil when that
   is fewer than min-output-tokens (or cap, when it is smaller)."
   [request price budget-usd cap]
-  (let [in (bigdec (:input price))
-        out (bigdec (:output price))
-        left (- (bigdec budget-usd) (/ (* in (input-bound request)) 1000000M))
+  (let [bound (input-bound request)
+        {in :input out :output} (rates price bound)
+        left (- (bigdec budget-usd) (/ (* in bound) 1000000M))
         n (cond (neg? left) 0
                 (zero? out) cap
                 :else (let [q (.divide ^BigDecimal (* left 1000000M) out 0 RoundingMode/FLOOR)]
@@ -119,28 +165,29 @@
   (when-let [unknown (seq (remove request-keys (keys request)))]
     (invalid! (str "Unknown request keys: " (str/join " " (sort (map pr-str unknown)))) :request))
   (let [{:keys [provider output-schema max-tokens price timeout-ms url http]} request
-        text? #(and (string? %) (not (str/blank? %)))
-        amount? #(and (number? %) (not (ratio? %)) (not (neg? %)) (Double/isFinite (double %)))]
+        text? #(and (string? %) (not (str/blank? %)))]
     (when-not (contains? urls provider) (invalid! ":provider is :claude or :codex" :provider))
     (doseq [k [:model :prompt :api-key]]
       (when-not (text? (get request k)) (invalid! (str k " is a nonblank string") k)))
     (when-not (or (nil? output-schema) (map? output-schema)) (invalid! ":output-schema is a JSON Schema map" :output-schema))
     (when-not (or (nil? max-tokens) (pos-int? max-tokens)) (invalid! ":max-tokens is a positive integer" :max-tokens))
     (when-not (or (nil? timeout-ms) (pos-int? timeout-ms)) (invalid! ":timeout-ms is a positive integer" :timeout-ms))
-    (when-not (or (nil? price) (and (map? price) (amount? (:input price)) (amount? (:output price))))
-      (invalid! ":price is {:input :output}, non-negative US dollars per million tokens" :price))
+    (when-not (or (nil? price) (price? price))
+      (invalid! ":price is a price entry: {:input :output}, non-negative US dollars per million tokens (see price?)" :price))
     (when-not (or (nil? url) (text? url)) (invalid! ":url is a nonblank string" :url))
     (when-not (or (nil? http) (and (map? http) (not-any? #{:url :method :headers :body :max-redirects} (keys http))))
       (invalid! ":http is a map of clajent.http/request options other than :url :method :headers :body :max-redirects" :http))))
 
-(defn- body [provider {:keys [model prompt]} schema max-tokens]
+(defn- body
+  "The request body. Neither has a system prompt, tools, a thinking setting
+  or sampling parameters (temperature, top_p, top_k), which some models
+  refuse."
+  [provider {:keys [model prompt]} schema max-tokens]
   (case provider
+    ;; output_config's json_schema format: the reply's text is the JSON.
     :claude (cond-> {"model" model "max_tokens" max-tokens
                      "messages" [{"role" "user" "content" prompt}]}
-              schema (assoc "tools" [{"name" output-tool
-                                      "description" "Give the answer as this tool's input."
-                                      "input_schema" schema}]
-                            "tool_choice" {"type" "tool" "name" output-tool}))
+              schema (assoc "output_config" {"format" {"type" "json_schema" "schema" schema}}))
     ;; store false: the response is not kept for later retrieval.
     :codex (cond-> {"model" model "input" prompt "max_output_tokens" max-tokens "store" false}
              schema (assoc "text" {"format" {"type" "json_schema" "name" "output" "schema" schema "strict" true}}))))
@@ -174,21 +221,36 @@
   (let [m (when (map? doc) (get-in doc ["error" "message"]))]
     (if (and (string? m) (not (str/blank? m))) (cut m) fallback)))
 
+(def ^:private error-kinds
+  "Error kinds by an error document's error.code (OpenAI) or error.type
+  (Anthropic and OpenAI)."
+  {"billing_error" :usage-limit "insufficient_quota" :usage-limit
+   "invalid_json_schema" :invalid-schema
+   "rate_limit_error" :capacity "overloaded_error" :capacity
+   "rate_limit_exceeded" :capacity "server_is_overloaded" :capacity})
+
+(def ^:private status-kinds
+  "Error kinds by HTTP status, for an error document whose code and type
+  are not in error-kinds."
+  {402 :usage-limit 429 :capacity 503 :capacity 529 :capacity})
+
 (defn- error-kind
-  "The error kind of an HTTP status and error document: :usage-limit for a
-  billing or quota error, :invalid-schema for a schema the API refused,
-  :capacity for a rate limit or overload, else :provider."
+  "The error kind of an HTTP status and error document: by the document's
+  error.code, else its error.type (error-kinds), else the status
+  (status-kinds), else :provider. :usage-limit is a billing or quota error,
+  :invalid-schema a schema the API refused and :capacity a rate limit or
+  overload."
   [status doc]
   (let [error (when (map? doc) (get doc "error"))
-        error (if (map? error) error {})
-        type (get error "type")
-        code (get error "code")]
-    (cond
-      (or (= 402 status) (= "billing_error" type) (some #{"insufficient_quota"} [type code])) :usage-limit
-      (= "invalid_json_schema" code) :invalid-schema
-      (or (#{429 503 529} status) (#{"rate_limit_error" "overloaded_error"} type)
-          (#{"rate_limit_exceeded" "server_is_overloaded"} code)) :capacity
-      :else :provider)))
+        error (if (map? error) error {})]
+    (or (error-kinds (get error "code")) (error-kinds (get error "type")) (status-kinds status) :provider)))
+
+(defn- auth-message
+  "The message of a 401 or 403, in place of the API's: OpenAI's quotes part
+  of the key."
+  [status]
+  (str "HTTP " status ": the API did not accept the key, or the key may not make this request;"
+       " the API's message is left out, since it can quote part of the key"))
 
 (defn- texts [blocks kind field]
   (str/join (keep #(when (= kind (get % "type")) (let [t (get % field)] (when (string? t) t))) blocks)))
@@ -196,18 +258,34 @@
 (def ^:private max-tokens-error
   {:kind :max-tokens :message "The reply used all its max_tokens before it ended"})
 
+(defn- refused
+  "The error of a reply the model declined to give: :kind :refused, with
+  the provider's :category when it gave one and its explanation in
+  :message."
+  [category explanation]
+  (cond-> {:kind :refused
+           :message (if (and (string? explanation) (not (str/blank? explanation)))
+                      (cut (str "The model declined the request: " explanation))
+                      "The model declined the request")}
+    (string? category) (assoc :category category)))
+
+(defn- json-reply
+  "The reply text with its JSON as :data, or a :decode error."
+  [text]
+  (try {:text text :data (strict-json/read-document text)}
+       (catch Exception _
+         {:text text :error {:kind :decode :message "The reply's text is not one JSON document"}})))
+
 (defn- claude-reply [doc schema?]
   (let [content (get doc "content")
         blocks (filter map? (if (sequential? content) content []))
         text (texts blocks "text" "text")
-        tool (first (filter #(and (= "tool_use" (get % "type")) (= output-tool (get % "name"))) blocks))
-        stop (get doc "stop_reason")]
+        stop (get doc "stop_reason")
+        details (let [d (get doc "stop_details")] (if (map? d) d {}))]
     (cond
+      (= "refusal" stop) {:text text :error (refused (get details "category") (get details "explanation"))}
       (= "max_tokens" stop) {:text text :error max-tokens-error}
-      (= "refusal" stop) {:text text :error {:kind :provider :message "The model declined the request (stop_reason refusal)"}}
-      (and schema? (not (map? (get tool "input"))))
-      {:text text :error {:kind :decode :message "The reply has no structured output"}}
-      schema? {:text text :data (get tool "input")}
+      schema? (json-reply text)
       :else {:text text})))
 
 (defn- codex-reply [doc schema?]
@@ -229,17 +307,16 @@
       {:text text :error {:kind :provider :message (str "The response is incomplete" (when (string? reason) (str ": " reason)))}}
       (not= "completed" status)
       {:text text :error {:kind :protocol :message (str "The response's status is " (pr-str status) ", not \"completed\"")}}
-      refusal {:text text :error {:kind :provider :message (cut (str "The model declined the request: " refusal))}}
+      refusal {:text text :error (refused nil refusal)}
       (not schema?) {:text text}
-      :else (try {:text text :data (strict-json/read-document text)}
-                 (catch Exception _
-                   {:text text :error {:kind :decode :message "The reply's text is not one JSON document"}})))))
+      :else (json-reply text))))
 
 (defn- redact
-  "s with every occurrence of api-key replaced, so the key cannot reach a
-  result even when a reply repeats it."
-  [s api-key]
-  (when (string? s) (str/replace s api-key "[redacted]")))
+  "x with every occurrence of api-key in every string replaced, map keys
+  and nested structured output included, so the key cannot reach a result
+  even when a reply repeats it."
+  [x api-key]
+  (walk/postwalk #(if (string? %) (str/replace % api-key "[redacted]") %) x))
 
 (defn- transport-error [e]
   (let [kind (:kind (ex-data e))]
@@ -251,70 +328,74 @@
   "Run request as one direct API call, the Messages API for :claude or the
   Responses API for :codex, and return a result shaped like
   clajent.core/run!'s: :status (:completed or :failed), :provider, :model,
-  :text (the reply's text; for :codex with a schema, the JSON it parsed),
-  :data (the structured output, when there was an output schema and the
-  reply had it), :usage ({:input-tokens :output-tokens ...}, as the reply
-  counted them, or nil), :cost-usd (cost of :usage at :price, nil without
-  either), :session nil, :context {:mode :api}, :duration-ms, :http-status
-  once a response arrived, and :error when it failed.
+  :text (the reply's text; with a schema, the JSON it parsed), :data (the
+  structured output, when there was an output schema and the reply had
+  it), :usage ({:input-tokens :output-tokens ...}, as the reply counted
+  them, or nil), :cost-usd (cost of :usage at :price, nil without either),
+  :session nil, :context {:mode :api}, :duration-ms, :http-status once a
+  response arrived, and :error when it failed.
 
   request: :provider, :model, :prompt and :api-key are required. Optional:
-  :output-schema, a JSON Schema map: :claude forces one call of output-tool
-  with it as the input schema, so its root must have type object, else the
-  turn fails with :invalid-schema without a request; :codex asks for a
-  strict json_schema text format. :max-tokens (default-max-tokens), :price
-  ({:input :output}, US dollars per million tokens), :timeout-ms
+  :output-schema, a JSON Schema map: :claude asks for the Messages API's
+  json_schema output format (output_config) with it, :codex for a strict
+  json_schema text format; either way the reply's text is the JSON.
+  :max-tokens (default-max-tokens), :price (see price?), :timeout-ms
   (default-timeout-ms, for the whole call), :url (the provider's urls
   entry) and :http, further clajent.http/request options, such as
   :allow-http? and :allow-private? for a local server. Redirects are not
-  followed. There is no system prompt, no tool the model can run, and
-  nothing is stored: :codex sends store false.
+  followed. There is no system prompt, no tool the model can run, no
+  thinking setting and no sampling parameter, and nothing is stored: :codex
+  sends store false.
 
-  Error kinds: :capacity for a rate limit or overload (HTTP 429, 503 or 529,
-  rate_limit_error, overloaded_error); :usage-limit for a billing or quota
-  error (HTTP 402, billing_error, insufficient_quota); :invalid-schema for a
-  schema the API refused (invalid_json_schema); :max-tokens when the reply
-  used all of :max-tokens; :decode when it has no structured output for the
-  schema; :timeout and :transport when no response arrived (:reason is
+  Error kinds: by the error document's error.code or error.type, else the
+  HTTP status: :capacity for a rate limit or overload (rate_limit_error,
+  overloaded_error, rate_limit_exceeded, server_is_overloaded; HTTP 429, 503
+  or 529); :usage-limit for a billing or quota error (billing_error,
+  insufficient_quota; HTTP 402); :invalid-schema for a schema the API
+  refused (invalid_json_schema). Then :refused when the model declined to
+  answer (Claude's stop_reason refusal, with stop_details' :category, or a
+  Responses API refusal); :max-tokens when the reply used all of
+  :max-tokens; :decode when the reply's text is not one JSON document for
+  the schema; :timeout and :transport when no response arrived (:reason is
   clajent.http's kind); :protocol for a reply that is not what the API
   documents; otherwise :provider. :message is the API's error message when
-  it gave one. The API key never appears in a result: any text holding it
-  has it replaced. Throws :invalid-input for a request it cannot make."
+  it gave one, except for HTTP 401 and 403, whose message is a fixed one.
+  The API key never appears in a result: every string holding it, in :data
+  and its keys too, has it replaced. Throws :invalid-input for a request it
+  cannot make."
   [request]
   (check! request)
   (let [{:keys [provider model api-key price]} request
         begun (System/nanoTime)
         schema (some-> (:output-schema request) json/write-str strict-json/read-document)
         finish (fn [{:keys [text error] :as reply} usage status]
-                 (cond-> {:status (if error :failed :completed) :provider provider :model model
-                          :text (or (redact text api-key) "") :usage usage :cost-usd (cost usage price)
-                          :session nil :context {:mode :api}
-                          :duration-ms (quot (- (System/nanoTime) begun) 1000000)}
-                   (contains? reply :data) (assoc :data (:data reply))
-                   error (assoc :error (update error :message redact api-key))
-                   status (assoc :http-status status)))]
-    (if (and schema (= :claude provider) (not= "object" (get schema "type")))
-      (finish {:error {:kind :invalid-schema
-                       :message "The Messages API takes an output schema whose root has type object"}}
-              nil nil)
-      (let [response (try
-                       (http/request (merge (:http request)
-                                            {:url (or (:url request) (urls provider)) :method :post
-                                             :headers (headers provider api-key)
-                                             :body (json/write-str (body provider request schema
-                                                                         (or (:max-tokens request) default-max-tokens)))
-                                             :timeout-ms (or (:timeout-ms request) default-timeout-ms)
-                                             :max-redirects 0}))
-                       (catch clojure.lang.ExceptionInfo e
-                         (if (= :invalid-input (:kind (ex-data e))) (throw e) {::error (transport-error e)})))
-            status (:status response)
-            doc (when-not (::error response)
-                  (try (strict-json/read-document (:body response)) (catch Exception _ nil)))]
-        (cond
-          (::error response) (finish {:error (::error response)} nil nil)
-          (not (<= 200 status 299))
-          (finish {:error {:kind (error-kind status doc) :message (error-message doc (str "HTTP " status))}}
-                  (when (map? doc) (usage provider doc)) status)
-          (not (map? doc)) (finish {:error {:kind :protocol :message "The response is not a JSON object"}} nil status)
-          :else (finish ((case provider :claude claude-reply :codex codex-reply) doc (some? schema))
-                        (usage provider doc) status))))))
+                 (redact (cond-> {:status (if error :failed :completed) :provider provider :model model
+                                  :text (or text "") :usage usage :cost-usd (cost usage price)
+                                  :session nil :context {:mode :api}
+                                  :duration-ms (quot (- (System/nanoTime) begun) 1000000)}
+                           (contains? reply :data) (assoc :data (:data reply))
+                           error (assoc :error error)
+                           status (assoc :http-status status))
+                         api-key))
+        response (try
+                   (http/request (merge (:http request)
+                                        {:url (or (:url request) (urls provider)) :method :post
+                                         :headers (headers provider api-key)
+                                         :body (json/write-str (body provider request schema
+                                                                     (or (:max-tokens request) default-max-tokens)))
+                                         :timeout-ms (or (:timeout-ms request) default-timeout-ms)
+                                         :max-redirects 0}))
+                   (catch clojure.lang.ExceptionInfo e
+                     (if (= :invalid-input (:kind (ex-data e))) (throw e) {::error (transport-error e)})))
+        status (:status response)
+        doc (when-not (::error response)
+              (try (strict-json/read-document (:body response)) (catch Exception _ nil)))]
+    (cond
+      (::error response) (finish {:error (::error response)} nil nil)
+      (not (<= 200 status 299))
+      (finish {:error {:kind (error-kind status doc)
+                       :message (if (#{401 403} status) (auth-message status) (error-message doc (str "HTTP " status)))}}
+              (when (map? doc) (usage provider doc)) status)
+      (not (map? doc)) (finish {:error {:kind :protocol :message "The response is not a JSON object"}} nil status)
+      :else (finish ((case provider :claude claude-reply :codex codex-reply) doc (some? schema))
+                    (usage provider doc) status))))

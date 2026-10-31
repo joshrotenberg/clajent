@@ -479,6 +479,8 @@
       (= :error (:status verdict)) (assoc :error (:error verdict))
       (:hooks-reason turn-hooks) (assoc :hooks-reason (:hooks-reason turn-hooks))
       (:denied turn-hooks) (assoc :denied (:denied turn-hooks))
+      ;; Why a tier on :engine :api ran this turn through the CLI; extract! reports it once.
+      (seq (:warnings result)) (assoc :warnings (:warnings result))
       (:context result) (assoc :context (assoc (:context result) :capabilities capabilities)))))
 
 (defn extract-one!
@@ -542,11 +544,12 @@
                                   (str "Run cj run extract again with the :interrupted and :not-started files"
                                        " once the limit resets"))]
     (turn/with-budget
-     (cond-> {:results (mapv #(dissoc % :context) results)
+     (cond-> {:results (mapv #(dissoc % :context :warnings) results)
               :schema schema
               :provider (:provider fragment) :tier tier
               :cost-usd (reduce + 0 (keep :cost-usd results))
-              :warnings (mapv warning (remove #(= :accepted (:status %)) results))}
+              :warnings (into (vec (distinct (mapcat :warnings results)))
+                              (map warning (remove #(= :accepted (:status %)) results)))}
        context (assoc :context context)
        stopped (assoc :status :interrupted :stopped stopped))
      budget [(:provider fragment)])))

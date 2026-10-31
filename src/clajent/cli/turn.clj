@@ -384,32 +384,25 @@
            "N from " least " to " most "."))))
 
 (defn budget-warnings
-  "Warnings for what a run with a budget could not limit: Codex turns among
-  providers, unless every Codex turn spend! saw on budget was a direct API
-  call (see run-capable!), and API turns on a model with no known price."
+  "A warning when a run with a budget had Codex turns among providers that
+  the budget could not limit: unless every Codex turn spend! saw on budget
+  was a direct API call (see run-capable!), which has a price."
   [budget providers]
-  (let [{:keys [codex unpriced]} (some-> budget :ledger deref)]
-    (cond-> []
-      (and budget (some #{:codex} providers) (or (contains? codex :cli) (not (contains? codex :api))))
-      (conj "Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turns")
-      (seq unpriced)
-      (conj (str "No price is known for " (str/join ", " (sort unpriced))
-                 ", so :budget-usd did not limit its API turns; give one under :api :prices in ~/.config/cj/cj.edn")))))
+  (let [{:keys [codex]} (some-> budget :ledger deref)]
+    (if (and budget (some #{:codex} providers) (or (contains? codex :cli) (not (contains? codex :api))))
+      ["Codex reports no cost and has no spend cap, so :budget-usd did not limit the Codex turns"]
+      [])))
 
 (defn- api-result? [result] (= :api (get-in result [:context :mode])))
 
 (defn spend!
   "Add a turn result's :cost-usd to budget's spent; for a hold (see
   reserve!), what it holds pays for it first. Returns result. The ledger
-  also notes whether a Codex result ran through the CLI or the API, and the
-  model of an API result that used tokens but has no cost, since its model
-  has no price, for budget-warnings."
+  also notes whether a Codex result ran through the CLI or the API, for
+  budget-warnings."
   [budget result]
-  (when budget
-    (when (= :codex (:provider result))
-      (swap! (:ledger budget) update :codex (fnil conj #{}) (if (api-result? result) :api :cli)))
-    (when (and (api-result? result) (:usage result) (nil? (:cost-usd result)) (:model result))
-      (swap! (:ledger budget) update :unpriced (fnil conj #{}) (:model result))))
+  (when (and budget (= :codex (:provider result)))
+    (swap! (:ledger budget) update :codex (fnil conj #{}) (if (api-result? result) :api :cli)))
   (when-let [cost (some-> (and budget (:cost-usd result)) bigdec)]
     (let [covered (if-let [hold (:hold budget)]
                     (let [[h] (swap-vals! hold #(when % (max 0M (- % cost))))]
@@ -437,31 +430,40 @@
   {:url (rest/urls provider)})
 
 (defn api-turn
-  "What request, a turn with caps on the tier named tier, needs to run as a
-  direct API call, or nil when it runs through the provider's CLI. It is a
-  call when caps is #{}, the tier's engine is :api (see
-  clajent.cli.config/engine), request names a :provider with an API and a
-  :model, and an API key is found for it (clajent.cli.config/api-key):
-  then {:api-key :prices :url :http}, :prices being clajent.rest/prices
-  with the user's :api :prices over them. Holds the key: keep it out of
-  results."
+  "How request, a turn with caps on the tier named tier, runs: nil through
+  the provider's CLI when caps is not #{} or the tier's engine is not :api
+  (see clajent.cli.config/engine). Otherwise {:api {:api-key :price :url
+  :http}}, a direct API call, when request names a :provider with an API, a
+  :model with a price (clajent.rest/price in clajent.rest/prices with the
+  user's :api :prices over them) and an API key is found for it
+  (clajent.cli.config/api-key); else {:warning W}, which names what is
+  missing, never a key, and the turn runs through the CLI. :api holds the
+  key: keep it out of results."
   [request caps tier]
   (let [{:keys [provider model]} request]
-    (when (and (= #{} caps) (contains? rest/urls provider) (string? model) (not (str/blank? model))
-               (= :api (config/engine tier)))
-      (let [settings (config/api-settings)]
-        (when-let [key (config/api-key provider settings)]
-          (merge (api-endpoint provider)
-                 {:api-key key :prices (merge rest/prices (:prices settings))}))))))
+    (when (and (= #{} caps) (= :api (config/engine tier)))
+      (let [settings (config/api-settings)
+            model? (and (string? model) (not (str/blank? model)))
+            price (when model? (rest/price model (merge rest/prices (:prices settings))))
+            {:keys [key problem]} (when (and price (contains? rest/urls provider)) (config/api-key provider settings))
+            fallback #(hash-map :warning (str "Tier " (or tier :default) " has :engine :api, but " %
+                                              ", so its turns without tools ran through the provider CLI"))]
+        (cond
+          (not (contains? rest/urls provider)) (fallback (str "provider " provider " has no API"))
+          (not model?) (fallback "the turn names no :model (as when --provider picks another provider's)")
+          (nil? price) (fallback (str "no price is known for " model "; give one under :api :prices in ~/.config/cj/cj.edn"))
+          key {:api (merge (api-endpoint provider) {:api-key key :price price})}
+          problem (fallback problem)
+          :else (fallback (str (config/api-key-vars provider) " is not set and :api " provider
+                               " :key-command is not given")))))))
 
 (defn- api-run!
   "request as one direct API call with api (see api-turn), capped at what
   budget leaves (see run-capable!), with receipts when they are on."
-  [request {:keys [api-key prices url http]} budget tier]
+  [request {:keys [api-key price url http]} budget tier]
   (let [{:keys [provider model prompt output-schema]} request
-        price (rest/price model prices)
         left (when budget (remaining budget))
-        cap (if (and left price)
+        cap (if left
               (rest/budget-max-tokens request price left rest/default-max-tokens)
               rest/default-max-tokens)]
     (if-not cap
@@ -474,9 +476,8 @@
                     (receipts/context) {:run (runs/id) :tier tier} request
                     #(rest/run! (cond-> {:provider provider :model model :prompt prompt :api-key api-key
                                          :max-tokens cap :timeout-ms (or (:timeout-ms request) rest/default-timeout-ms)
-                                         :url url}
+                                         :url url :price price}
                                   output-schema (assoc :output-schema output-schema)
-                                  price (assoc :price price)
                                   http (assoc :http http))))]
         ;; The budget set the cap, so the turn stopped at the budget.
         (cond-> result
@@ -494,19 +495,22 @@
   result is clajent.rest/run!'s, with :context {:mode :api}, and report is
   {:hooks :off}: there is no tool to guard. Its max_tokens is
   clajent.rest/default-max-tokens, or, with budget (nil, a budget or a hold
-  of one, see reserve!) and a price for the model, what budget's remaining
-  can pay for (clajent.rest/budget-max-tokens), so the turn cannot spend
-  more; when that is too little the turn does not start and fails with
-  :error {:kind :budget}, and a turn that uses all of a cap the budget set
-  fails with :max-budget. Otherwise, and when no API key is found, the turn
-  runs through the CLI as before. Throws :capability-denied when the
-  running recipe does not grant caps."
+  of one, see reserve!), what budget's remaining can pay for at the model's
+  price (clajent.rest/budget-max-tokens), so the turn cannot spend more;
+  when that is too little the turn does not start and fails with :error
+  {:kind :budget}, and a turn that uses all of a cap the budget set fails
+  with :max-budget. Otherwise the turn runs through the CLI as before, and
+  when the tier asked for :api but api-turn found no model, price or key,
+  the result's :warnings has api-turn's warning. Throws :capability-denied
+  when the running recipe does not grant caps."
   ([request caps opts] (run-capable! request caps opts {}))
   ([request caps {:keys [tier budget]} execution-options]
-   (let [handlers (capability-handlers caps)]
-     (if-let [api (api-turn request caps tier)]
+   (let [handlers (capability-handlers caps)
+         {:keys [api warning]} (api-turn request caps tier)]
+     (if api
        [(api-run! request api budget tier) {:hooks :off}]
-       (hooks/run! request handlers execution-options)))))
+       (cond-> (hooks/run! request handlers execution-options)
+         warning (update 0 update :warnings (fnil conj []) warning))))))
 
 (defn usage-limited?
   "Whether a provider result stopped at a provider usage limit."

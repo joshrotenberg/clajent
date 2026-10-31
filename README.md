@@ -459,24 +459,34 @@ plan covers CLI turns):
        :prices {"MODEL" {:input 3 :output 15}}}}
 ```
 
-The turn sends the recipe's prompt, its output schema (a single forced tool
-call for Claude, a strict JSON schema format for Codex), the tier's model and
-`max_tokens`, with no tools, no system prompt and nothing stored, through
-`clajent.http` with no redirects. The key comes from `ANTHROPIC_API_KEY` or
-`OPENAI_API_KEY`, else the output of `:api PROVIDER :key-command`, and never
-appears in results, receipts or journals. Without a key, or when the tier
-names no `:model` (as after `--provider` picks another provider), the turn
-runs through the CLI as before. The result has `:context {:mode :api}`,
-`:hooks :off`, `:usage` and `:cost-usd` from the reply's token counts at the
-model's price (`clajent.rest/prices`, with `:api :prices` over it, US dollars
-per million tokens). With a budget, `max_tokens` is what the turn's share can
-pay for after its input, counted at most at one token per byte, so the turn
-cannot spend more; a share too small for that fails with `:budget`, and a
-model with no price is not limited and the result warns. Errors keep their
-kinds: `:capacity` for 429, 503 and 529, `:usage-limit` for a billing or
-quota error, `:invalid-schema`, `:max-tokens` (or `:max-budget` when the
-budget set the cap), and `:provider`. `cj doctor` lists a bad `:api` or
-`:engine` under `:problems`.
+The turn sends the recipe's prompt, its output schema (the Messages API's
+`json_schema` output format for Claude, a strict JSON schema text format for
+Codex), the tier's model and `max_tokens`, with no tools, no system prompt, no
+thinking or sampling settings and nothing stored, through `clajent.http` with
+no redirects. The key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, else
+the output of `:api PROVIDER :key-command`, and never appears in results,
+receipts or journals. The turn runs through the CLI as before, and the result's
+`:warnings` says why, when there is no key, the key command fails, prints
+nothing or runs past 30 seconds, the tier names no `:model` (as after
+`--provider` picks another provider), or the model has no price. The result
+has `:context {:mode :api}`, `:hooks :off`, `:usage` and `:cost-usd` from the
+reply's token counts at the model's price (`clajent.rest/prices`, with
+`:api :prices` over it, US dollars per million tokens). The built-in Claude
+prices are Anthropic's first-party prices as of 2026-10-06
+(`clajent.rest/prices-as-of`); the OpenAI prices are older and were not
+checked then, and have no `:cached-input` price, so cached input is counted at
+the input price unless `:api :prices` gives one. A price entry is
+`{:input :output}` with optional `:cached-input` and
+`:long-context {:above N :input :output}`, the prices of a turn whose prompt
+has more than N tokens. With a budget, `max_tokens` is what the turn's share
+can pay for after its input, counted at most at one token per byte, so the
+turn cannot spend more; a share too small for that fails with `:budget`.
+Errors keep their kinds, by the API's error type or code, else the HTTP
+status: `:capacity` for a rate limit or overload (429, 503, 529),
+`:usage-limit` for a billing or quota error (402), `:invalid-schema`, then
+`:refused` when the model declined (with its `:category`), `:max-tokens` (or
+`:max-budget` when the budget set the cap), and `:provider`. `cj doctor` lists
+a bad `:api` or `:engine` under `:problems`.
 
 `work-issue` and `work-issues` attach the project's `:stop` gate (`--no-gate` turns it off) and
 report `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
@@ -719,8 +729,8 @@ prompt and no session, and returns a result shaped like `clajent.core/run!`'s.
 ```
 
 `price`, `cost` and `budget-max-tokens` price a turn and cap its output at
-what a budget can pay for. The `run!` docstring lists the options and error
-kinds.
+what a budget can pay for; `prices` is the built-in table, its Claude entries
+as of `prices-as-of`. The `run!` docstring lists the options and error kinds.
 
 ### Project checks
 
