@@ -4,7 +4,8 @@
 
   The prompt is the words after the options (all of them after --), stdin
   with -, or :prompt in a request map. A request map is a first argument that
-  starts with {, or the EDN file --request names, in the library's own shape
+  starts with {, or the EDN file --request names (stdin for --request -, so
+  the prompt is then words or the map's :prompt), in the library's own shape
   (see clajent.core and docs/API.md): :prompt, :provider, :model, :cwd,
   :session, :output-schema, :timeout-ms, :provider-options, :metadata and
   :context. Flags are merged over it, and core/plan validates the request
@@ -42,7 +43,9 @@
     there with --write, and reports :worktree and :diff-stat; nothing is
     committed or pushed.
   - provider options from, in order: the tier's model tuning, the
-    capabilities' (with Claude's max-turns, narrowed to the turn's tools),
+    capabilities' (with Claude's turn limit, narrowed to the turn's tools;
+    the limit is max-turns unless :recipes agent {:max-turns N} in cj.edn
+    sets another, see clajent.cli.config/max-turns),
     the isolation's, and the budget's cap; later ones win, and Codex
     :disabled-features accumulate. A map's :provider-options may tune the
     turn (clajent.cli.turn/tuning-keys, over the tier's), narrow Claude's
@@ -58,8 +61,11 @@
     in the user's own cj.edn, caps a Claude turn's spend; Codex reports no
     cost, and the result warns.
   - --schema FILE, a JSON Schema as JSON (.json) or EDN, made strict as Codex
-    requires (clajent.cli.schema/strict), is the :output-schema. A map's
-    :output-schema is passed as given.
+    requires (clajent.cli.schema/strict), is the :output-schema. It is
+    checked as extract checks its schema (clajent.cli.schema/check), so
+    $ref, $defs, oneOf, allOf and the other keywords strict cannot reach
+    under are :invalid-input before any turn. A map's :output-schema is
+    passed as given.
 
   The result is trimmed to result-keys; --raw prints all of it, and --text
   only the text (see text-of). A turn that stops at a provider usage limit
@@ -83,7 +89,7 @@ Usage:
   cj agent [OPTIONS] PROMPT...      the words are the prompt
   cj agent [OPTIONS] -              read the prompt from stdin
   cj agent '{:prompt \"...\"}' [OPTIONS]   a request map, as clajent.core takes
-  cj agent --request FILE [OPTIONS]  a request map from an EDN file
+  cj agent --request FILE [OPTIONS]  a request map from an EDN file, - for stdin
 
 Options:
   --tier NAME          model tier from cj.edn (default :default)
@@ -115,12 +121,13 @@ has the details.")
 
 (def command-name
   "The name cj agent reads its cj.edn settings under, as a recipe's: :recipes
-  agent {:tier :user-settings :budget-usd}."
+  agent {:tier :user-settings :budget-usd :max-turns}."
   "agent")
 
 (def max-turns
-  "Claude's turn limit for a cj agent turn, as recipe turns that edit get; a
-  request map's :provider-options :max-turns sets another."
+  "Claude's turn limit for a cj agent turn, as recipe turns that edit get;
+  :recipes agent {:max-turns N} in cj.edn (clajent.cli.config/max-turns), or
+  a request map's :provider-options :max-turns over that, sets another."
   200)
 
 (def read-timeout-ms "A read-only turn's default :timeout-ms." 600000)
@@ -175,7 +182,8 @@ has the details.")
   options by keyword (see usage), :words the prompt words, :stdin? true for
   -, and :edn the first argument when it starts with {. {:help? true} for
   --help before --, or -h alone. Throws :invalid-input for an unknown option,
-  a missing or bad value, words with -, or a request map with --request."
+  a missing or bad value, words with -, a request map with --request, or -
+  with --request -, since stdin can give only one of them."
   [args]
   (let [args (vec args)
         edn? (some-> (first args) str/triml (str/starts-with? "{"))
@@ -210,6 +218,8 @@ has the details.")
                 (invalid! "Give the prompt as words or as - for stdin, not both" {:argument :prompt}))
               (when (and edn (:request opts))
                 (invalid! "Give a request map as the first argument or with --request, not both" {:argument :request}))
+              (when (and stdin? (= "-" (:request opts)))
+                (invalid! "Stdin can give the prompt (-) or the request map (--request -), not both" {:argument :request}))
               (cond-> {:opts opts :words words :stdin? stdin?} edn (assoc :edn edn))))))))
 
 ;; Request
@@ -218,9 +228,11 @@ has the details.")
   (let [f (io/file path)] (if (.isAbsolute f) f (io/file cwd path))))
 
 (defn- base-request
-  "The request map of the first argument or --request, or {}."
-  [cwd {:keys [request]} edn]
+  "The request map of the first argument or --request, read from stdin with
+  read-stdin for --request -, or {}."
+  [cwd {:keys [request]} edn read-stdin]
   (let [[text source] (cond edn [edn "The request map"]
+                            (= "-" request) [(read-stdin) "--request -"]
                             request (let [f (file-in cwd request)]
                                       (when-not (.isFile f)
                                         (invalid! (str "--request " request ": not a file") {:argument :request}))
@@ -260,14 +272,11 @@ has the details.")
     dir))
 
 (defn- output-schema
-  "The strict schema in --schema's file, or nil."
+  "The strict schema in --schema's file, checked as extract checks its own
+  (clajent.cli.schema/check), or nil."
   [cwd path]
   (when path
-    (let [s (schema/read-file cwd "--schema" path)
-          props (when (map? s) (get s "properties"))]
-      (when-not (and (map? s) (schema/object? s) (map? props) (seq props))
-        (schema/invalid! "--schema" path "expected a JSON Schema object with properties"))
-      (schema/strict s))))
+    (schema/strict (schema/read-schema cwd "--schema" path "cj agent"))))
 
 (def read-only-tools
   "The Claude tools a turn without --write may have, each with the capability
@@ -319,17 +328,17 @@ has the details.")
 (defn options-for
   "provider's options for a turn with caps and tools, Claude's tool list or
   nil: the capability set's (clajent.cli.turn/capability-options), with
-  Claude's max-turns, narrowed to tools (tool-options), and own, a request
-  map's :provider-options, in it. own may only tune the turn
+  limit as Claude's :max-turns, narrowed to tools (tool-options), and own, a
+  request map's :provider-options, in it. own may only tune the turn
   (clajent.cli.turn/tuning-keys), narrow Claude's :tools (which tools gives)
   and :disallowed-tools, and repeat a key the set gives at the same value.
   Throws :invalid-input naming any other key, so a map cannot give a turn
   more than its capabilities, nor one without --write write access."
-  [caps provider own tools]
+  [caps provider own tools limit]
   (let [own (or own {})
         claude? (= :claude provider)
         tuning (select-keys own (turn/tuning-keys provider))
-        set-options (get (turn/capability-options caps {provider (merge (when claude? {:max-turns max-turns}) tuning)})
+        set-options (get (turn/capability-options caps {provider (merge (when claude? {:max-turns limit}) tuning)})
                          provider)
         granted (merge set-options (tool-options provider caps tools set-options))
         narrowing (if claude? #{:tools :disallowed-tools} #{})
@@ -349,10 +358,12 @@ has the details.")
 (defn prepare
   "Everything a cj agent turn needs, from parse-args' result, run from cwd
   (the current directory, whose cj.edn gives the tier); read-stdin is called
-  for -. Reads files and config but starts nothing. Throws :invalid-input for
-  a bad argument, request map or schema."
+  for - and --request -. Reads files and config but starts nothing. Throws
+  :invalid-input for a bad argument, request map or schema, and
+  :invalid-config for a :recipes agent :max-turns outside
+  clajent.cli.config/max-turns-range."
   [cwd {:keys [opts edn] :as parsed} read-stdin]
-  (let [base (base-request cwd opts edn)
+  (let [base (base-request cwd opts edn read-stdin)
         base (cond-> base
                (and (:provider opts) (contains? base :provider) (not= (:provider opts) (:provider base)))
                (dissoc :model :provider-options :session))
@@ -367,7 +378,8 @@ has the details.")
         write? (boolean (or (:write opts) (:worktree opts)))
         tools (tools-of (:provider fragment) opts base)
         caps (capabilities (:provider fragment) write? tools)
-        _ (options-for caps (:provider fragment) (:provider-options base) tools)
+        limit (or (config/max-turns cfg command-name nil) max-turns)
+        _ (options-for caps (:provider fragment) (:provider-options base) tools limit)
         fallback (when-not (or (:resume opts) (:tools opts) (contains? base :session) (contains? base :provider-options))
                    (config/resolve-fallback cfg tier overrides (config/path-env)))
         project (config/read-file (io/file dir ".cj" config/file-name))
@@ -380,7 +392,7 @@ has the details.")
         (throw (ex-info (str "Branch " branch " already exists") {:kind :already-exists :branch branch
                                                                    :hint "cj worktree list"}))))
     {:opts opts :base base :prompt prompt :dir dir :tier tier :fragment fragment
-     :fallback fallback :write? write? :caps caps :tools tools
+     :fallback fallback :write? write? :caps caps :tools tools :max-turns limit
      :user-settings (config/user-settings? command-name (:user-settings opts))
      :budget (turn/budget (config/budget-usd command-name tier (:budget-usd opts)))
      :output-schema (output-schema cwd (:schema opts))
@@ -391,14 +403,14 @@ has the details.")
   "The core request of prepared's turn in dir on fragment, a resolved tier,
   as {:request :instructions}, :instructions the instruction files the turn
   is given."
-  [{:keys [opts base prompt caps tools write? budget user-settings output-schema]} dir fragment]
+  [{:keys [opts base prompt caps tools write? budget user-settings output-schema] limit :max-turns} dir fragment]
   (let [provider (:provider fragment)
         context (if (contains? base :context)
                   (:context base)
                   (config/turn-context dir {:ambient (:ambient opts) :user-settings user-settings}))
         isolation (config/isolation provider dir context user-settings)
         options (turn/merge-options (:provider-options fragment)
-                                    (options-for caps provider (:provider-options base) tools)
+                                    (options-for caps provider (:provider-options base) tools limit)
                                     (when (and write? (= :claude provider)) {:settings {"env" turn/claude-env}})
                                     (:provider-options isolation)
                                     (turn/budget-options provider budget))

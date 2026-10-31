@@ -73,8 +73,11 @@
       "a first argument that starts with { is a request map")
   (is (= {:help? true} (agent/parse-args ["x" "--help"])))
   (is (= {:help? true} (agent/parse-args ["-h"])))
+  (is (= {:opts {:request "-"} :words ["x"] :stdin? false} (agent/parse-args ["--request" "-" "x"]))
+      "- after --request is its value, not the prompt from stdin")
   (doseq [bad [["--bogus" "x"] ["x" "--model"] ["--timeout-s" "0" "x"] ["--budget-usd" "lots" "x"]
-               ["--hooks" "nope" "x"] ["--write=yes" "x"] ["-" "x"] ["{:prompt \"x\"}" "--request" "r.edn"]]]
+               ["--hooks" "nope" "x"] ["--write=yes" "x"] ["-" "x"] ["{:prompt \"x\"}" "--request" "r.edn"]
+               ["--request" "-" "-"] ["-" "--request=-"]]]
     (is (= :invalid-input (:kind (error-data #(agent/parse-args bad)))) (pr-str bad))))
 
 (deftest runs-one-turn-from-words-or-stdin
@@ -142,6 +145,17 @@
           (is (= 5000 (:timeout-ms request)))
           (is (= 7000 (:timeout-ms (first (:requests (agent! dir ["--request" "req.edn" "--timeout-s" "7"])))))))
         (is (= "map-model" (:model (first (:requests (agent! dir ["--request" "req.edn"])))))))
+      (testing "--request - reads the request map from stdin, not a file named -"
+        (write! dir "-" "{:prompt \"from the file named -\"}")
+        (let [{:keys [status requests]} (agent! dir ["--request" "-"]
+                                                :stdin "{:prompt \"from a stdin map\" :metadata {:k 2} :timeout-ms 4000}")]
+          (is (= 0 status))
+          (is (= ["from a stdin map" {:k 2} 4000] ((juxt :prompt :metadata :timeout-ms) (first requests)))))
+        (is (= "words win" (:prompt (first (:requests (agent! dir ["--request=-" "words" "win"] :stdin "{:prompt \"x\"}"))))))
+        (doseq [stdin ["" "[1 2]" "{:prompt \"x\"} {:prompt \"y\"}"]]
+          (let [{:keys [error requests]} (agent! dir ["--request" "-"] :stdin stdin)]
+            (is (= [:invalid-input :request] ((juxt :kind :argument) error)) (pr-str stdin))
+            (is (empty? requests) (pr-str stdin)))))
       (testing "a --provider other than the map's drops the map's model, options and session"
         (let [request (first (:requests (agent! dir ["{:prompt \"x\" :provider :claude :model \"c\"
                                                        :provider-options {:max-turns 2}
@@ -235,6 +249,33 @@
             (is (str/includes? settings "77")))
           (is (not (str/includes? (pr-str (:settings (options (agent! gated ["--write" "--hooks" "none" "x"])))) "stop-gate")))
           (is (not (str/includes? (pr-str (:settings (options (agent! gated ["x"])))) "stop-gate"))))))))
+
+(deftest configured-max-turns-reach-the-turn
+  (with-directory
+    (fn [dir]
+      (project! dir "{:tiers {:default {:provider :claude :model \"m1\"}} :recipes {agent {:max-turns 3}}}")
+      (testing ":recipes agent :max-turns in the project's cj.edn limits Claude's turns"
+        (let [run (agent! dir ["look"])]
+          (is (= 0 (:status run)))
+          (is (= 3 (:max-turns (options run))))
+          (is (= ["--max-turns" "3"] (take 2 (drop-while #(not= "--max-turns" %) (get (seen dir) "argv"))))
+              "the provider got the limit"))
+        (is (= 3 (:max-turns (options (agent! dir ["--write" "edit"])))) "a turn that may write too")
+        (let [argv (get-in (edn/read-string (:out (agent! dir ["--dry-run" "x"]))) [:plan :argv])]
+          (is (= ["--max-turns" "3"] (take 2 (drop-while #(not= "--max-turns" %) argv))))))
+      (testing "a request map's :max-turns is over the configured one"
+        (is (= 5 (:max-turns (options (agent! dir ["{:prompt \"x\" :provider-options {:max-turns 5}}"]))))))
+      (testing "the user's own cj.edn sets it too"
+        (project! dir)
+        (write! dir "user-config/cj.edn" "{:recipes {agent {:max-turns 7}}}")
+        (is (= 7 (:max-turns (options (agent! dir ["look"])))))
+        (write! dir "user-config/cj.edn" "{}")
+        (is (= agent/max-turns (:max-turns (options (agent! dir ["look"])))) "and without it the default"))
+      (testing "a configured limit outside 3 to 200 is :invalid-config before any turn"
+        (project! dir "{:tiers {:default {:provider :claude}} :recipes {agent {:max-turns 500}}}")
+        (let [{:keys [error requests]} (agent! dir ["x"])]
+          (is (= :invalid-config (:kind error)))
+          (is (empty? requests)))))))
 
 (deftest request-map-options-stay-within-the-capabilities
   (with-directory
@@ -388,10 +429,43 @@
                                                                          :fixtures [{"data" {}}])))))))
       (testing "a schema file that is not an object schema with properties is refused before any turn"
         (write! dir "bad.json" "{\"type\": \"string\"}")
-        (doseq [path ["bad.json" "missing.edn"]]
+        (write! dir "no-type.edn" "{:properties {:a {:type :string}}}")
+        (doseq [path ["bad.json" "missing.edn" "no-type.edn"]]
           (let [{:keys [error requests]} (agent! dir ["--schema" path "x"])]
             (is (= {:kind :invalid-input :argument :schema :file path} error) path)
-            (is (empty? requests))))))))
+            (is (empty? requests)))))
+      (testing "objects nested under properties, items and anyOf are made strict too"
+        (write! dir "nested.edn" (str "{:type :object :required [:rows]"
+                                      " :properties {:rows {:type :array :items {:type :object :properties {:n {:type :integer}}}}"
+                                      " :either {:anyOf [{:type :object :properties {:s {:type :string}}} {:type :null}]}}}"))
+        (let [s (:output-schema (first (:requests (agent! dir ["--schema" "nested.edn" "x"]
+                                                          :fixtures [{"data" {"rows" [] "either" nil}}]))))]
+          (is (= [false ["n"]] ((juxt #(get % "additionalProperties") #(get % "required"))
+                                (get-in s ["properties" "rows" "items"]))))
+          (is (= [false ["s"]] ((juxt #(get % "additionalProperties") #(get % "required"))
+                                (get-in s ["properties" "either" "anyOf" 0]))))
+          (is (= {"type" ["integer" "null"]} (get-in s ["properties" "rows" "items" "properties" "n"])))))
+      (testing "objects strict cannot reach, by $ref or under oneOf, allOf and the like, are refused before any turn"
+        (doseq [[file text path]
+                [["ref.json" (str "{\"type\": \"object\", \"properties\": {\"a\": {\"$ref\": \"#/$defs/p\"}},"
+                                  " \"$defs\": {\"p\": {\"type\": \"object\", \"properties\": {\"b\": {\"type\": \"string\"}}}}}")
+                  []]
+                 ["ref-only.json" "{\"type\": \"object\", \"properties\": {\"a\": {\"$ref\": \"#/properties/b\"}, \"b\": {\"type\": \"string\"}}}"
+                  ["properties" "a"]]
+                 ["all-of.edn" "{:type :object :properties {:a {:allOf [{:type :object :properties {:b {:type :string}}}]}}}"
+                  ["properties" "a"]]
+                 ["one-of.edn" "{:type :object :properties {:a {:type :array :items {:oneOf [{:type :object :properties {:b {:type :string}}}]}}}}"
+                  ["properties" "a" "items"]]
+                 ["any-of-not.edn" "{:type :object :properties {:a {:anyOf [{:not {:type :object :properties {:b {:type :string}}}}]}}}"
+                  ["properties" "a" "anyOf" 0]]
+                 ["free.edn" "{:type :object :properties {:a {:type :object}}}" ["properties" "a"]]
+                 ["open.edn" "{:type :object :properties {:a {:type :string}} :additionalProperties {:type :string}}" []]]]
+          (write! dir file text)
+          (let [{:keys [error requests]} (agent! dir ["--schema" file "x"])]
+            (is (= {:kind :invalid-input :argument :schema :file file :path path} error) file)
+            (is (empty? requests) file)))
+        (is (str/includes? (:message (agent! dir ["--schema" "all-of.edn" "x"]))
+                           "--schema all-of.edn: at [\"properties\" \"a\"], uses allOf, which cj agent does not support"))))))
 
 (deftest text-raw-and-exit-status
   (with-directory

@@ -162,8 +162,6 @@
 
 ;; Schema
 
-(def ^:private object? schema/object?)
-
 (defn strict
   "schema, as read-schema returns it, in the strict form Codex requires: every
   object schema sets additionalProperties false and lists all of its
@@ -175,117 +173,28 @@
   (schema/strict schema))
 
 (def unsupported
-  "Schema keywords read-schema rejects: the local check (see problems) cannot
-  evaluate them, or strict cannot reach the object schemas under them."
-  #{"$ref" "$dynamicRef" "$recursiveRef" "$defs" "definitions" "oneOf" "allOf" "not" "if" "then" "else"
-    "prefixItems" "additionalItems" "contains" "patternProperties" "propertyNames"
-    "dependencies" "dependentSchemas" "unevaluatedItems" "unevaluatedProperties"})
-
-(def types "The JSON Schema type names." #{"object" "array" "string" "integer" "number" "boolean" "null"})
-
-(defn- regex-error
-  "nil when text compiles as a Java regular expression, else the first line of
-  why not, such as \"Unclosed group near index 1\"."
-  [text]
-  (try (re-pattern text) nil
-       (catch java.util.regex.PatternSyntaxException e
-         (first (str/split-lines (ex-message e))))))
+  "Schema keywords read-schema rejects (clajent.cli.schema/unsupported): the
+  local check (see problems) cannot evaluate them, or strict cannot reach the
+  object schemas under them."
+  schema/unsupported)
 
 (def value-keywords
   "The value keywords read-schema checks, as keyword -> [what its value must
-  be, a test of the value]. pattern must also compile as a Java regular
-  expression, which is close to the ECMA-262 syntax JSON Schema names but not
-  the same: Java rejects some patterns ECMA-262 accepts, such as [^], code
-  point escapes like \\u{1F600} and group names with _, and accepts some it
-  rejects. strict passes these keywords through and the local check (see
-  problems) does not evaluate them, so a bad value would reach the provider.
-  A keyword that is not here, not in unsupported and not one of the
-  structural keywords (type, properties, required, items, anyOf, enum, const,
-  additionalProperties) passes through unchecked and unchanged: default,
-  examples, $schema, $comment, and keywords extract does not know."
-  (let [text ["a string" string?]
-        size ["a non-negative integer" #(and (integer? %) (not (neg? %)))]
-        bound ["a number" number?]]
-    {"title" text "description" text "format" text "pattern" text
-     "minLength" size "maxLength" size "minItems" size "maxItems" size
-     "minimum" bound "maximum" bound "exclusiveMinimum" bound "exclusiveMaximum" bound
-     "multipleOf" ["a number greater than 0" #(and (number? %) (pos? %))]}))
-
-(defn- json-data?
-  "Whether x is JSON data: string keys, vectors for arrays, finite numbers."
-  [x]
-  (cond
-    (or (nil? x) (string? x) (boolean? x)) true
-    (number? x) (and (not (ratio? x)) (or (not (float? x)) (Double/isFinite (double x))))
-    (map? x) (every? (fn [[k v]] (and (string? k) (json-data? v))) x)
-    (vector? x) (every? json-data? x)
-    :else false))
-
-(defn- schema-errors
-  "What the recipe cannot use in s, a schema at path in the schema file, as
-  [path message] pairs, outermost first. Value keywords are checked by the
-  kind of their value (see value-keywords); other keywords are not looked at."
-  [s path]
-  (if-not (map? s)
-    [[path "expected a schema object"]]
-    (let [t (get s "type")
-          props (get s "properties")
-          required (get s "required")
-          any-of (get s "anyOf")
-          bad (sort (filter #(contains? s %) unsupported))]
-      (concat
-       (when (seq bad)
-         [[path (str "uses " (str/join ", " bad) ", which extract does not support")]])
-       (when-not (or (not (contains? s "type")) (contains? types t) (and (vector? t) (seq t) (every? types t)))
-         [[path (str "\"type\" must be one of " (str/join ", " (sort types)) ", or an array of them")]])
-       (when (and (contains? s "enum") (not (vector? (get s "enum"))))
-         [[path "\"enum\" must be an array"]])
-       (when (and (contains? s "required") (not (and (vector? required) (every? string? required))))
-         [[path "\"required\" must be an array of property names"]])
-       (when (and (contains? s "properties") (not (map? props)))
-         [[path "\"properties\" must be an object"]])
-       (when (and (contains? s "additionalProperties") (not (false? (get s "additionalProperties"))))
-         [[path "additionalProperties must be false or left out; strict mode cannot express a free-form object"]])
-       (when (and (object? s) (not (and (map? props) (seq props))))
-         [[path "an object schema needs properties; strict mode cannot express a free-form object"]])
-       (when (and (contains? s "anyOf") (not (and (vector? any-of) (seq any-of))))
-         [[path "\"anyOf\" must be a nonempty array"]])
-       (for [k (sort (keys value-keywords))
-             :let [[what ok?] (get value-keywords k)]
-             :when (and (contains? s k) (not (ok? (get s k))))]
-         [path (str "\"" k "\" must be " what)])
-       (when-let [why (and (string? (get s "pattern")) (regex-error (get s "pattern")))]
-         [[path (str "\"pattern\" must compile as a Java regular expression: " why)]])
-       (when (map? props)
-         (mapcat (fn [[k v]] (schema-errors v (conj path "properties" k))) props))
-       (when (contains? s "items")
-         (schema-errors (get s "items") (conj path "items")))
-       (when (vector? any-of)
-         (mapcat (fn [i v] (schema-errors v (conj path "anyOf" i))) (range) any-of))))))
-
-(defn- invalid-schema!
-  ([path message] (schema/invalid! "--schema" path message))
-  ([path at message] (schema/invalid! "--schema" path at message)))
+  be, a test of the value] (clajent.cli.schema/value-keywords). strict passes
+  them through and the local check (see problems) does not evaluate them, so
+  a bad value would reach the provider."
+  schema/value-keywords)
 
 (defn read-schema
   "The JSON Schema in path (relative to cwd, or absolute): JSON when the name
   ends in .json, else EDN with keywords read as strings (see
   clajent.cli.schema/read-file). Throws :invalid-input unless it is one value
   of JSON data, an object schema with at least one property, that uses only
-  what extract supports (see the ns docstring), with :path, where in the
-  schema, when the problem is inside it."
+  what extract supports (see the ns docstring and
+  clajent.cli.schema/check), with :path, where in the schema, when the
+  problem is inside it."
   [cwd path]
-  (let [schema (schema/read-file cwd "--schema" path)
-        props (when (map? schema) (get schema "properties"))]
-    (when-not (json-data? schema)
-      (invalid-schema! path "expected JSON data: no symbols, sets, lists or non-finite numbers"))
-    (when-not (and (map? schema) (= "object" (get schema "type")))
-      (invalid-schema! path "expected a JSON Schema object with \"type\" \"object\""))
-    (when-not (and (map? props) (seq props))
-      (invalid-schema! path "expected \"properties\" naming at least one field"))
-    (when-let [[at message] (first (schema-errors schema []))]
-      (invalid-schema! path at message))
-    schema))
+  (schema/read-schema cwd "--schema" path "extract"))
 
 ;; Work contract
 

@@ -276,20 +276,22 @@ cj agent '{:prompt "Reply OK." :provider-options {:max-turns 2}}' --text
 
 - The prompt is the words (every word after `--`), `-` to read it from stdin,
   or `:prompt` in a request map: a first argument that starts with `{`, or
-  `--request FILE`, in the shape `agent/run!` takes (`:prompt`, `:provider`,
-  `:model`, `:output-schema`, `:provider-options`, `:session`, ...). Flags
-  override the map's fields, and `agent/plan` validates the result before
-  anything starts. The map's `:provider-options` may tune the turn (such as
-  `:max-turns` or `:effort`), narrow Claude's `:tools`, and repeat what the
-  turn's capabilities set (`{:sandbox "read-only"}`); any other key is
-  refused, so a map cannot give a turn without `--write` write access.
+  `--request FILE` (`--request -` reads it from stdin), in the shape
+  `agent/run!` takes (`:prompt`, `:provider`, `:model`, `:output-schema`,
+  `:provider-options`, `:session`, ...). Flags override the map's fields,
+  and `agent/plan` validates the result before anything starts. The map's
+  `:provider-options` may tune the turn (such as `:max-turns` or `:effort`),
+  narrow Claude's `:tools`, and repeat what the turn's capabilities set
+  (`{:sandbox "read-only"}`); any other key is refused, so a map cannot give
+  a turn without `--write` write access.
 - The turn runs as a recipe turn does: on the `:default` tier (`--tier`,
   `--provider`, `--model`, or `:recipes agent :tier` in `cj.edn`), hermetic,
   with the house rules and the project's instruction files (`--ambient` and
   `--user-settings` as for recipes), capped by `--budget-usd` (or
   `:budget-usd` on the tier or under `:recipes agent` in the user's
   `cj.edn`), and once more on the tier's `:fallback` after a `:capacity`
-  failure.
+  failure. A Claude turn gets 200 turns unless `:recipes agent {:max-turns
+  N}` in `cj.edn` (N from 3 to 200), or the map's `:max-turns`, sets another.
 - It is read-only by default: Claude gets Read, Grep and Glob with the
   deny-writes hook, and Codex the read-only sandbox. `--write` lets it edit
   the working directory (`--cwd DIR`, default the current one) and claims
@@ -299,11 +301,13 @@ cj agent '{:prompt "Reply OK." :provider-options {:max-turns 2}}' --text
   `../REPO.worktrees`, runs the turn there with `--write`, and reports
   `:worktree` and `:diff-stat`. Nothing is committed or pushed.
 - `--schema FILE` (JSON Schema as `.json` or EDN, made strict as Codex
-  requires) asks for `:data`. `--tools LIST` sets Claude's tools, only Read,
-  Grep, Glob, WebSearch and WebFetch without `--write` (`none` for none, a
-  turn that runs as a direct API call on a tier with `:engine :api`), `--hooks
-  LIST` the turn hooks (`deny-writes`, `stop-gate`, or `none`), `--resume ID`
-  continues a session, and `--timeout-s N` limits the turn.
+  requires, and checked as `extract` checks its schema, so `$ref`, `$defs`,
+  `oneOf` and `allOf` are refused) asks for `:data`. `--tools LIST` sets
+  Claude's tools, only Read, Grep, Glob, WebSearch and WebFetch without
+  `--write` (`none` for none, a turn that runs as a direct API call on a
+  tier with `:engine :api`), `--hooks LIST` the turn hooks (`deny-writes`,
+  `stop-gate`, or `none`), `--resume ID` continues a session, and
+  `--timeout-s N` limits the turn.
 - `--text` prints only the text (the data as JSON with a schema, the error
   message when the turn did not complete), for piping; `--raw` prints the full
   result; `--dry-run` prints the plan with the provider's argv and runs
