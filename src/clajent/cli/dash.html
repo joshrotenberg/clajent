@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>cj dash</title>
-<script src="https://cdn.jsdelivr.net/npm/scittle@0.8.33/dist/scittle.js"></script>
-<script crossorigin src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
-<script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/scittle@0.8.33/dist/scittle.reagent.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/scittle@0.8.33/dist/scittle.js" integrity="sha384-kytuseyo4jKo4Y7OmrbKV5/Cg+KeBJmeYWle+isCUJcjlGOT66FAtqz4k6igqExa" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/scittle@0.8.33/dist/scittle.reagent.js" integrity="sha384-++S8+b3sxDcti9qggw9GfLkp+xV+gNlIcv7JwPTJBvMtws6H3JbS4lXrd70/ZKJs" crossorigin="anonymous"></script>
 <style>
   :root { color-scheme: light dark; --muted: #6b7280; --line: #d1d5db; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; }
   @media (prefers-color-scheme: dark) { :root { --muted: #9ca3af; --line: #374151; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; } }
@@ -31,6 +31,9 @@
 (require '[clojure.string :as string] '[reagent.core :as r] '[reagent.dom :as rdom])
 
 (defonce state (r/atom {:connection "connecting"}))
+
+(defonce now (r/atom (js/Date.now)))
+(defonce clock (js/setInterval #(reset! now (js/Date.now)) 1000))
 
 (defn connect! []
   (let [source (js/EventSource. "/events")]
@@ -75,9 +78,15 @@
    ["spent" #(str (or (usd (:spent-usd %)) "") (when (:budget-usd %) (str " of " (usd (:budget-usd %)))))]
    ["updated" #(:updated-at %)]])
 
+(defn elapsed [t]
+  (if (= :running (:state t))
+    (let [start (js/Date.parse (:started-at t))]
+      (when-not (js/isNaN start) (duration (max 0 (- @now start)))))
+    (duration (:elapsed-ms t))))
+
 (def turn-cols
   [["recipe" #(:recipe %)] ["provider" #(str (label (:provider %)) (when (:model %) (str " " (:model %))))]
-   ["state" #(tone (:state %))] ["elapsed" #(duration (:elapsed-ms %))]
+   ["state" #(tone (:state %))] ["elapsed" elapsed]
    ["latest" #(str (label (:cj/receipt %)) (when (:last-event %) (str " (" (label (:last-event %)) ")")))]
    ["where" #(base (:cwd %))] ["run" #(:run %)]])
 
@@ -98,18 +107,24 @@
                       [:span.muted (string/join " " (for [[k n] (:check-counts %)] (str n " " (name k))))])]])
 
 (def session-cols
-  [["provider" #(label (:provider %))] ["title" #(:title %)] ["where" #(base (:cwd %))]
+  [["provider" #(label (:provider %))]
+   ["where" #(cond (:issue %) (str "#" (:issue %)) (:worktree %) (:worktree %) :else (base (:cwd %)))]
+   ["title" #(:title %)]
    ["last activity" #(or (:last-event-at %) (:started-at %))]])
+
+(defn notes [m] (for [[k message] m] ^{:key k} [:div.muted (str (name k) ": " message)]))
 
 (defn project-view [p]
   [:section
    [:h2 (:name p) " " [:span.path (:path p)]]
    (for [[k message] (:errors p)] ^{:key k} [:div.error (str (name k) ": " message)])
+   (notes (:notes p))
    [part "Durable runs" (:runs p) run-cols]
+   (when (:older-runs p) [:div.muted (str (:older-runs p) " older finished runs not shown")])
    [part "Turns" (:turns p) turn-cols]
    [part "Worktrees" (:worktrees p) worktree-cols]
    (if (nil? (:prs p))
-     (when-not (get-in p [:errors :prs]) [:div [:h3 "Pull requests"] [:span.muted "loading"]])
+     (when-not (or (get-in p [:errors :prs]) (get-in p [:notes :prs])) [:div [:h3 "Pull requests"] [:span.muted "loading"]])
      [part "Pull requests" (:prs p) pr-cols])
    [part "Recent sessions" (:sessions p) session-cols]])
 
@@ -120,6 +135,7 @@
       [:a.muted {:href "/snapshot.edn"} "snapshot.edn"]]
      (when (:error snapshot) [:div.error (:error snapshot)])
      (for [[k message] (:errors snapshot)] ^{:key k} [:div.error (str (name k) ": " message)])
+     (notes (:notes snapshot))
      (when (and snapshot (empty? (:projects snapshot)))
        [:p.muted "No project has a durable run or a receipt turn. Add one with cj dash --project DIR."])
      (for [p (:projects snapshot)] ^{:key (:path p)} [project-view p])]))

@@ -442,20 +442,24 @@ loaded from a CDN, with no build step. It subscribes to `/events`
 same snapshot for scripts. The snapshot is rebuilt every 2 seconds and sent
 when it changes. For each project it has:
 
-- durable runs: id, recipe, status, the steps running now, the wave of a
-  `work-issues --plan` run, pending gates, the `:cost-usd` the completed steps
-  stored, and the `--budget-usd` the run started with;
+- durable runs: id, recipe, status, the steps running now (or running when
+  the run's process died), the wave of a `work-issues --plan` run, pending
+  gates, the `:cost-usd` the completed steps stored, and the `--budget-usd`
+  the run started with;
 - turns from receipt files: recipe, provider and model, elapsed time, latest
   receipt and provider event, and `:running`, `:finished` or `:abandoned`;
 - worktrees with their claims and whether the claiming process is alive;
 - open pull requests with checks and review state, read with `gh` at most
-  once a minute;
-- recent Claude and Codex sessions from the `cj recall` index (title, last
-  activity), refreshed at most once a minute; without pod-sqlite the page
-  says so instead.
+  once a minute; a repository without a remote says so instead;
+- recent Claude and Codex sessions from the `cj recall` index (where, with
+  the issue of an `issue-N-...` worktree, title, last activity), read at most
+  once a minute after bringing the index up to date as `cj recall index`
+  does; without pod-sqlite or an index the page says so instead.
 
 A run stays on the page while it is running, waiting or interrupted, and for a
-day after its last record; a finished turn stays for an hour. The projects are
+day after its last record; a project lists those in flight first, then its 5
+most recently updated others, with a count of the rest. A finished or
+abandoned turn stays for an hour after its last receipt. The projects are
 those with a run or turn on the page, by the main checkout of their
 repository (a turn in `REPO.worktrees/NAME` is `REPO`'s), each `--project
 DIR`, and `:dash {:projects ["~/src/app"]}` in `~/.config/cj/cj.edn`.
@@ -463,10 +467,12 @@ DIR`, and `:dash {:projects ["~/src/app"]}` in `~/.config/cj/cj.edn`.
 `~/Code/github.com/*/*`; `:dash {:workspace "/abs/root"}` names another
 root. A project's `.cj/cj.edn` does not set `:dash`.
 
-Every endpoint answers GET only and only to a Host of 127.0.0.1 or localhost
-on its port. No endpoint writes; the refresh before a sessions query updates
-cj's recall index, as `cj recall list` does. `cj doc clajent.cli.dash`
-describes the snapshot.
+Every endpoint answers GET and HEAD only, and only to a Host of 127.0.0.1 or
+localhost on its port. The page's scripts are pinned with integrity hashes,
+and its Content-Security-Policy allows only those scripts and connections
+back to the dash. No endpoint writes. The dash never creates the recall
+index; when one exists, it brings it up to date before reading sessions, as
+`cj recall index` does. `cj doc clajent.cli.dash` describes the snapshot.
 
 ## The library
 

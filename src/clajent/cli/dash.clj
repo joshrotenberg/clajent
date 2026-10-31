@@ -12,25 +12,33 @@
   REPO's.
 
   A snapshot is EDN, {:at :projects [...]}, with :errors {:sessions message}
-  when recent sessions could not be read. Each project is
+  when recent sessions could not be read, or :notes {:sessions message} when
+  they are not set up (no pod-sqlite or no recall index). Each project is
 
     {:path \"/abs/repo\" :name \"repo\"
-     :runs [...]       ; durable runs (run-summary)
+     :runs [...]       ; durable runs (run-summary, project-runs)
+     :older-runs n     ; finished runs on the page but not in :runs, when any
      :turns [...]      ; provider turns from receipt files (live-turns)
      :worktrees [...]  ; clajent.worktree/list, with claims and owner liveness
      :prs [...]        ; open pull requests (pr-summary), nil until first read
      :sessions [...]   ; recent Claude and Codex sessions (recent-sessions)
-     :errors {:worktrees message :prs message}}  ; only for those that failed
+     :errors {:worktrees message :prs message}  ; only for those that failed
+     :notes {:prs \"no GitHub remote\"}}         ; when the repository has no remote
 
-  Pull requests and sessions are read on another thread at most every
+  Nothing in a snapshot but :at depends on the time it was built, so an
+  unchanged state gives an equal snapshot: a running turn carries its
+  :started-at, and the page counts its elapsed time.
+
+  Pull requests and sessions are read on other threads at most every
   remote-ttl-ms, so a slow gh or index refresh never holds up a snapshot.
 
-  Endpoints answer GET only (any other method gets 405), and only requests
-  whose Host is 127.0.0.1 or localhost on the server's port (others get 403,
-  so a page elsewhere cannot read them through DNS rebinding):
+  Endpoints answer GET and HEAD only (any other method gets 405), and only
+  requests whose Host is 127.0.0.1 or localhost on the server's port (others
+  get 403, so a page elsewhere cannot read them through DNS rebinding):
 
     /              the page: scittle (ClojureScript in the browser) and Reagent
-                   from a CDN, with no build step
+                   from a CDN (cdn-scripts, each with its integrity hash), with
+                   no build step, served with content-security-policy
     /events        server-sent events: a \"snapshot\" event whose data is the
                    snapshot's EDN, on connect and on each change, and a
                    \"ping\" event every heartbeat-ms
@@ -38,14 +46,15 @@
 
   No endpoint writes. The dash reads durable journals, receipt files and Git
   (git status without optional locks), and runs gh pr list; the one file it
-  can cause to change is cj's own recall index, which the refresh before a
-  sessions query brings up to date, as cj recall list does."
+  can cause to change is cj's own recall index, when one exists, which it
+  brings up to date before a sessions query, as cj recall index does."
   (:require [clajent.cli.config :as config]
             [clajent.cli.receipts :as receipts]
             [clajent.cli.recall :as recall]
             [clajent.cli.runs :as runs]
             [clajent.durable :as durable]
             [clajent.gh :as gh]
+            [clajent.git :as git]
             [clajent.http :as http]
             [clajent.worktree :as worktree]
             [clojure.java.io :as io]
@@ -68,7 +77,15 @@
   on the page after its last journal record."
   (* 24 60 60 1000))
 
-(def turn-window-ms "How long a finished turn stays on the page after its last receipt." (* 60 60 1000))
+(def turn-window-ms
+  "How long a finished or abandoned turn stays on the page after its last
+  receipt."
+  (* 60 60 1000))
+
+(def finished-runs-per-project
+  "How many durable runs that are no longer running, waiting or interrupted
+  each project shows, most recently updated first."
+  5)
 
 (def sessions-per-project "How many recent sessions each project shows." 5)
 
@@ -198,7 +215,8 @@
 (defn run-summary
   "A durable run's clajent.durable/status as the dash shows it: cj runs'
   summary (clajent.cli.runs/summary) with :current, the paths of its steps
-  that are running, in order; :spent-usd, the :cost-usd its completed steps
+  that are running, or were running when its owner died (:interrupted), in
+  order; :spent-usd, the :cost-usd its completed steps
   stored, summed, when one stored one; :budget-usd, the --budget-usd it was
   started with, when given; and :wave {:wave :waves} when its [:plan] step
   stored a :plan-report, as work-issues --plan does (:wave counts from 0)."
@@ -211,7 +229,7 @@
         budget (budget-arg (get-in status [:input :args]))]
     (cond-> (assoc (runs/summary root status)
                    :current (->> (:steps status)
-                                 (keep (fn [[path step]] (when (= :running (:status step)) path)))
+                                 (keep (fn [[path step]] (when (#{:running :interrupted} (:status step)) path)))
                                  (sort-by pr-str)
                                  vec))
       (seq costs) (assoc :spent-usd (double (reduce + costs)))
@@ -242,38 +260,51 @@
        (sort-by #(or (epoch-ms (:started-at %)) 0) >)
        vec))
 
+(defn- in-flight? [run] (contains? #{:running :waiting :interrupted} (:status run)))
+
 (defn shown-run?
   "Whether a run-summary is on the page at now-ms: while it is :running,
   :waiting or :interrupted, and for run-window-ms after its last record."
   [run now-ms]
-  (boolean (or (#{:running :waiting :interrupted} (:status run))
+  (boolean (or (in-flight? run)
                (some-> (epoch-ms (:updated-at run)) (> (- now-ms run-window-ms))))))
 
-(defn- turn-summary [turn now-ms]
+(defn project-runs
+  "A project's shown runs, run-summaries newest first, as {:runs :older-runs}:
+  :runs those that are :running, :waiting or :interrupted, in order, then the
+  finished-runs-per-project most recently updated others, and :older-runs the
+  count of the others left out."
+  [runs]
+  (let [done (sort-by #(or (epoch-ms (:updated-at %)) 0) > (remove in-flight? runs))]
+    {:runs (into (filterv in-flight? runs) (take finished-runs-per-project done))
+     :older-runs (max 0 (- (count done) finished-runs-per-project))}))
+
+(defn- turn-summary [turn]
   (let [start (epoch-ms (:started-at turn))
-        end (case (:state turn) :running now-ms (epoch-ms (:at turn)))]
+        end (epoch-ms (:at turn))]
     (cond-> (select-keys turn [:turn-id :recipe :run :cwd :provider :model :tier :state :started-at :at
                                :cj/receipt :last-event :events :status :session :error])
       (:pid (:owner turn)) (assoc :pid (:pid (:owner turn)))
-      (and start end) (assoc :elapsed-ms (if (= :finished (:state turn))
-                                           (or (:duration-ms turn) (- end start))
-                                           (- end start))))))
+      (and (not= :running (:state turn)) start end)
+      (assoc :elapsed-ms (if (= :finished (:state turn)) (or (:duration-ms turn) (- end start)) (- end start))))))
 
 (defn live-turns
   "The turns of the receipt files under root (clajent.cli.receipts/scan) that
-  are :running or :abandoned, or :finished with a last receipt within
+  are :running, or :finished or :abandoned with a last receipt within
   turn-window-ms of now-ms, newest first. Each has the facts of its receipts
   (:turn-id :recipe :run :cwd :provider :model :tier :state :started-at, :at
   and :cj/receipt of its latest receipt, :last-event and :events from its
   latest :status receipt, and :status :session :error once finished), :pid
-  of the cj process that runs it, and :elapsed-ms: until now while running,
-  its :duration-ms once finished, and until its last receipt when abandoned."
+  of the cj process that runs it, and once it is not running, :elapsed-ms:
+  its :duration-ms once finished, and until its last receipt when abandoned.
+  A running turn has no :elapsed-ms, so its summary changes only with its
+  receipts; the page counts from :started-at."
   [root now-ms]
   (->> (receipts/scan root)
        (mapcat :turns)
-       (filter #(or (not= :finished (:state %))
+       (filter #(or (= :running (:state %))
                     (some-> (epoch-ms (:at %)) (> (- now-ms turn-window-ms)))))
-       (map #(turn-summary % now-ms))
+       (map turn-summary)
        (sort-by #(or (epoch-ms (:started-at %)) 0) >)
        vec))
 
@@ -323,67 +354,119 @@
      :checks state
      :check-counts (into {} (filter (comp pos? val)) counts)}))
 
+(defn- note!
+  "Throw message as a note: a state the page shows quietly, not an error."
+  [message kind]
+  (throw (ex-info message {:kind kind ::note true})))
+
 (defn open-prs
   "The open pull requests of the repository at project, through gh pr list,
-  as pr-summary maps."
+  as pr-summary maps. A repository without a remote, as a new local one is,
+  throws a note (:no-remote) without running gh."
   [project]
+  (when (str/blank? (git/git project "remote"))
+    (note! "no GitHub remote" :no-remote))
   (mapv pr-summary (gh/pr-list {:cwd project :state "open" :limit 50 :fields pr-fields})))
+
+(defn- session-summary
+  "A recall session as a project shows it, with :worktree, the directory
+  under the project's REPO.worktrees it was recorded in, and :issue, the N of
+  a worktree named issue-N-..., when it has them."
+  [project session]
+  (let [prefix (str project ".worktrees/")
+        cwd (:cwd session)
+        wt (when (and (string? cwd) (str/starts-with? cwd prefix))
+             (first (str/split (subs cwd (count prefix)) #"/")))
+        issue (some->> wt (re-find #"^issue-(\d+)(?:-|$)") second parse-long)]
+    (cond-> (select-keys session [:provider :id :title :cwd :started-at :last-event-at])
+      (seq wt) (assoc :worktree wt)
+      issue (assoc :issue issue))))
 
 (defn- project-sessions [ctx project]
   (->> [project (str project ".worktrees")]
        (mapcat #(:sessions (recall/list-sessions (assoc ctx :cwd %) {:recent sessions-per-project})))
        (sort-by #(or (some epoch-ms [(:last-event-at %) (:started-at %)]) Long/MIN_VALUE) >)
        (take sessions-per-project)
-       (mapv #(select-keys % [:provider :id :title :cwd :started-at :last-event-at]))))
+       (mapv #(session-summary project %))))
+
+(defn- stopping?
+  "Whether the read on this thread should stop: it was interrupted, or
+  sources' :running? is false."
+  [sources]
+  (or (.isInterrupted (Thread/currentThread))
+      (some-> (:running? sources) deref not)))
 
 (defn recent-sessions
   "The sessions-per-project latest Claude and Codex sessions of each of
   projects, recorded in the project or below or in its REPO.worktrees, by
-  project: {:provider :id :title :cwd :started-at :last-event-at}. They come
-  from the cj recall index, refreshed first as cj recall list refreshes it
-  (clajent.cli.recall/answer), with the pod-sqlite and zstd cj recall uses
-  from env and user-config. Throws :pod-unavailable without pod-sqlite and
-  :index-unavailable when the index cannot be opened: the dash never falls
-  back to scanning the archives."
-  [projects {:keys [env home user-config]}]
+  last activity, newest first, by project: {:provider :id :title :cwd
+  :started-at :last-event-at}, with :worktree and :issue for a session in an
+  issue-N-... worktree. They come from the cj recall index, with the
+  pod-sqlite and zstd cj recall uses from :env and :user-config of sources.
+  The index is first brought up to date with every archive file, in batches,
+  as cj recall index does (clajent.cli.recall/index-command), so sessions
+  recorded since it was last refreshed are in it; between batches, the read
+  stops with an InterruptedException when stopping? holds. Throws a note
+  without pod-sqlite (:pod-unavailable) and when the index file does not
+  exist (:index-missing), so the dash never creates the index; throws
+  :index-unavailable when it cannot be opened. It never falls back to
+  scanning the archives."
+  [projects {:keys [env home user-config] :as sources}]
   (let [pod (or (:binary (recall/pod-sqlite env))
-                (throw (ex-info "Recent sessions need pod-sqlite; see cj doctor" {:kind :pod-unavailable})))
-        r (recall/answer {:cwd (first projects) :env env :home home :pod pod
-                          :zstd (:binary (recall/zstd user-config env))}
-                         (fn [ctx]
-                           (if (:pod ctx)
-                             {:by-project (into {} (for [p projects] [p (project-sessions ctx p)]))}
-                             {})))]
+                (note! "Recent sessions need pod-sqlite; see cj doctor" :pod-unavailable))
+        ctx {:cwd (first projects) :env env :home home :pod pod :zstd (:binary (recall/zstd user-config env))}
+        _ (when-not (.isFile (io/file (recall/index-path ctx)))
+            (note! "Recent sessions come from the cj recall index; run cj recall index to create it" :index-missing))
+        _ (recall/index-command (assoc ctx :progress (fn [_] (when (stopping? sources)
+                                                               (throw (InterruptedException. "cj dash stopped")))))
+                                {})
+        r (recall/answer ctx (fn [ctx]
+                               (if (:pod ctx)
+                                 {:by-project (into {} (for [p projects] [p (project-sessions ctx p)]))}
+                                 {})))]
     (if-let [problem (get-in r [:index :problem])]
       (throw (ex-info problem {:kind :index-unavailable}))
       (:by-project r))))
 
 (defn- cached!
-  "cache's entry for key, {:value :at} or {:error message :at}, nil before
-  the first read finishes. When there is none, or it is older than ttl-ms,
-  (f) runs on another thread to replace it, unless such a read is under way."
-  [cache key ttl-ms f]
+  "The :cache entry of sources for key: {:value :at}, {:error message :at},
+  or {:note message :at} when the read threw a note, nil before the first
+  read finishes. When there is none, or it is older than ttl-ms, (f) runs on
+  a new daemon thread, kept in the :workers of sources until it ends, to
+  replace it, unless such a read is under way. A read that ends after
+  :running? turns false leaves the cache as it is."
+  [{:keys [cache workers running?]} key ttl-ms f]
   (let [now (System/currentTimeMillis)
         due? (fn [e] (and (not (:reading? e)) (or (nil? (:at e)) (< ttl-ms (- now (:at e))))))
         [before _] (swap-vals! cache update key #(if (due? %) (assoc % :reading? true) %))]
     (when (due? (get before key))
-      (future
-        (let [entry (try {:value (f)} (catch Throwable e {:error (message e)}))]
-          (swap! cache assoc key (assoc entry :at (System/currentTimeMillis))))))
+      (let [t (Thread. ^Runnable
+                       (fn []
+                         (try (let [entry (try {:value (f)}
+                                               (catch Throwable e {(if (::note (ex-data e)) :note :error) (message e)}))]
+                                (when @running? (swap! cache assoc key (assoc entry :at (System/currentTimeMillis)))))
+                              (finally (swap! workers disj (Thread/currentThread)))))
+                       "cj-dash-read")]
+        (.setDaemon t true)
+        (swap! workers conj t)
+        (.start t)))
     (dissoc (get @cache key) :reading?)))
 
 ;;;; Snapshot
 
-(defn- project-entry [{:keys [cache] :as sources} path runs turns sessions]
+(defn- project-entry [sources path runs turns sessions]
   (let [wt (try {:value (worktrees path)} (catch Exception e {:error (message e)}))
-        prs (cached! cache [::prs path] remote-ttl-ms #((:open-prs sources open-prs) path))
+        prs (cached! sources [::prs path] remote-ttl-ms #((:open-prs sources open-prs) path))
+        {:keys [runs older-runs]} (project-runs runs)
         errors (cond-> {}
                  (:error wt) (assoc :worktrees (:error wt))
                  (:error prs) (assoc :prs (:error prs)))]
     (cond-> {:path path :name (.getName (io/file path))
-             :runs (vec runs) :turns (vec turns) :worktrees (:value wt) :prs (:value prs)
+             :runs runs :turns (vec turns) :worktrees (:value wt) :prs (:value prs)
              :sessions sessions}
-      (seq errors) (assoc :errors errors))))
+      (pos? older-runs) (assoc :older-runs older-runs)
+      (seq errors) (assoc :errors errors)
+      (:note prs) (assoc :notes {:prs (:note prs)}))))
 
 (defn snapshot
   "The dash's snapshot (see the namespace docstring) from sources: the
@@ -391,9 +474,12 @@
   :projects directories (see projects), and :env :home :user-config for
   recent-sessions. :cache, an atom, keeps project roots, run summaries, pull
   requests and sessions between snapshots. :open-prs and :recent-sessions,
-  when given, replace those functions."
-  [{:keys [runs-root receipts-root cache] :as sources}]
-  (let [now (System/currentTimeMillis)
+  when given, replace those functions. :workers, an atom of a set, holds the
+  threads reading pull requests and sessions while they run, and they leave
+  the cache alone once :running?, an atom, is false (start! sets both)."
+  [sources]
+  (let [{:keys [runs-root receipts-root cache] :as sources} (merge {:workers (atom #{}) :running? (atom true)} sources)
+        now (System/currentTimeMillis)
         project-of #(root-of cache %)
         runs (filter #(and (:cwd %) (shown-run? % now)) (durable-runs runs-root cache))
         turns (filter :cwd (live-turns receipts-root now))
@@ -401,11 +487,12 @@
         turns-by (group-by (comp project-of :cwd) turns)
         paths (vec (sort (distinct (concat (map project-of (:projects sources)) (keys runs-by) (keys turns-by)))))
         sessions (when (seq paths)
-                   (cached! cache [::sessions paths] remote-ttl-ms
+                   (cached! sources [::sessions paths] remote-ttl-ms
                             #((:recent-sessions sources recent-sessions) paths sources)))]
     (cond-> {:at (str (Instant/ofEpochMilli now))
              :projects (mapv #(project-entry sources % (runs-by % []) (turns-by % []) (get-in sessions [:value %])) paths)}
-      (:error sessions) (assoc :errors {:sessions (:error sessions)}))))
+      (:error sessions) (assoc :errors {:sessions (:error sessions)})
+      (:note sessions) (assoc :notes {:sessions (:note sessions)}))))
 
 (defn changed?
   "Whether snapshot b says something a does not: they differ other than in :at."
@@ -415,6 +502,25 @@
 ;;;; Server
 
 (def ^:private page (delay (slurp (io/resource "clajent/cli/dash.html") :encoding "UTF-8")))
+
+(def cdn-scripts
+  "The scripts the page loads, each at a pinned version with the integrity
+  hash its script tag carries, so a changed file does not run."
+  {"https://cdn.jsdelivr.net/npm/scittle@0.8.33/dist/scittle.js"
+   "sha384-kytuseyo4jKo4Y7OmrbKV5/Cg+KeBJmeYWle+isCUJcjlGOT66FAtqz4k6igqExa"
+   "https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"
+   "sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"
+   "https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"
+   "sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"
+   "https://cdn.jsdelivr.net/npm/scittle@0.8.33/dist/scittle.reagent.js"
+   "sha384-++S8+b3sxDcti9qggw9GfLkp+xV+gNlIcv7JwPTJBvMtws6H3JbS4lXrd70/ZKJs"})
+
+(def content-security-policy
+  "The page's Content-Security-Policy: scripts only from cdn-scripts (scittle
+  interprets the page's ClojureScript, so it needs no eval); its own inline
+  style; connections only to this server, for /events; nothing else."
+  (str "default-src 'none'; script-src " (str/join " " (sort (keys cdn-scripts))) "; "
+       "style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"))
 
 (defn- text [status body]
   {:status status :headers {"content-type" "text/plain; charset=utf-8"} :body body})
@@ -438,18 +544,28 @@
         (<= heartbeat-ms quiet) (when (emit! {:event "ping"}) (recur sent 0))
         :else (do (Thread/sleep 100) (recur sent (+ quiet 100)))))))
 
+(def ^:private event-headers
+  "The headers clajent.http sends for an event stream, for HEAD /events."
+  {"content-type" "text/event-stream; charset=utf-8" "cache-control" "no-cache"})
+
 (defn handler
   "The dash's request handler over state, an atom of {:version :snapshot
-  :text}, for a server on port (a promise or delay of it)."
+  :text}, for a server on port (a promise or delay of it). HEAD gets GET's
+  status and headers without a body (http-kit leaves it out), and HEAD
+  /events starts no stream."
   [state running? port]
   (fn [{:keys [method path headers]}]
     (cond
       (not (local-host? (get headers "host") @port)) (text 403 "Forbidden")
-      (not= :get method) (assoc-in (text 405 "Method Not Allowed") [:headers "allow"] "GET")
+      (not (#{:get :head} method)) (assoc-in (text 405 "Method Not Allowed") [:headers "allow"] "GET, HEAD")
       :else (case path
-              "/" {:headers {"content-type" "text/html; charset=utf-8"} :body @page}
+              "/" {:headers {"content-type" "text/html; charset=utf-8"
+                             "content-security-policy" content-security-policy}
+                   :body @page}
               "/snapshot.edn" {:headers {"content-type" "application/edn; charset=utf-8"} :body (:text @state)}
-              "/events" {:sse #(stream! state running? %)}
+              "/events" (if (= :head method)
+                          {:headers event-headers}
+                          {:sse #(stream! state running? %)})
               (text 404 "Not Found")))))
 
 (defn refresh!
@@ -470,10 +586,11 @@
   snapshot, and rebuild it every :refresh-ms (refresh-ms). Returns
   {:host :port :url}, to pass to stop!."
   [{:keys [port] :as options}]
-  (let [sources (merge {:cache (atom {})} (dissoc options :port :refresh-ms))
+  (let [running? (atom true)
+        workers (atom #{})
+        sources (merge {:cache (atom {})} (dissoc options :port :refresh-ms) {:running? running? :workers workers})
         interval (get options :refresh-ms refresh-ms)
         state (atom {})
-        running? (atom true)
         bound (promise)
         _ (refresh! state sources)
         server (http/serve! {:host host :port (or port 0) :handler (handler state running? bound)})
@@ -488,11 +605,20 @@
                  (.setDaemon true)
                  (.start))]
     (with-meta server {::server server ::state state
-                       ::stop (fn [] (reset! running? false) (.interrupt thread) (.join thread 5000))})))
+                       ::stop (fn []
+                                (reset! running? false)
+                                (.interrupt thread)
+                                (.join thread 5000)
+                                (let [reads @workers]
+                                  (run! #(.interrupt ^Thread %) reads)
+                                  (run! #(.join ^Thread % 5000) reads)))})))
 
 (defn stop!
-  "Stop a dash from start!: its refresh thread, which has stopped when this
-  returns, its event streams and its server."
+  "Stop a dash from start!: its refresh thread, then the reads of pull
+  requests and sessions under way, which are interrupted (a recall index
+  refresh stops between batches; a gh process already started is no longer
+  waited for); each has stopped when this returns, or been given 5 s; then
+  its event streams and its server."
   [dash]
   ((::stop (meta dash)))
   (http/stop! (::server (meta dash))))
