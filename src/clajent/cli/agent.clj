@@ -27,18 +27,30 @@
   - read-only by default, with the #{:read} capabilities (see
     clajent.cli.turn/capability-table): Claude gets Read, Grep and Glob with
     dontAsk, no MCP servers and the deny-writes turn hook; Codex gets the
-    read-only sandbox with never approval. --write gives the #{:edit}
-    capabilities: Claude gets acceptEdits with Bash allowed and background
-    tasks disabled, Codex the workspace-write sandbox. --worktree NAME creates
-    branch NAME from HEAD in a new worktree (../REPO.worktrees/NAME, see
-    clajent.worktree), claims it, runs the turn there with --write, and
-    reports :worktree and :diff-stat; nothing is committed or pushed.
+    read-only sandbox with never approval. --tools LIST (or a map's Claude
+    :tools) picks other read-only capabilities: the tools must be among
+    read-only-tools, and Claude gets just those, so #{} for none, #{:web} for
+    WebSearch, and so on. A turn with #{} runs as a direct API call when its
+    tier's :engine is :api (see clajent.cli.turn/run-capable!), unless it
+    continues a session. --write gives the #{:edit} capabilities: Claude gets
+    acceptEdits with Bash allowed and background tasks disabled, Codex the
+    workspace-write sandbox; the turn edits the working directory and claims
+    its git checkout for the turn (see clajent.worktree/with-worktree), and a
+    checkout a live process claims stops it with :worktree-claimed.
+    --worktree NAME creates branch NAME from HEAD in a new worktree
+    (../REPO.worktrees/NAME, see clajent.worktree), claims it, runs the turn
+    there with --write, and reports :worktree and :diff-stat; nothing is
+    committed or pushed.
   - provider options from, in order: the tier's model tuning, the
-    capabilities' (with Claude's max-turns), the isolation's, the map's own
-    :provider-options, --tools, and the budget's cap; later ones win, and
-    Codex :disabled-features accumulate.
-  - --tools LIST sets Claude's built-in tools (and, read-only, lets them run
-    without asking); Codex has no tool list. --hooks LIST names the turn hooks
+    capabilities' (with Claude's max-turns, narrowed to the turn's tools),
+    the isolation's, and the budget's cap; later ones win, and Codex
+    :disabled-features accumulate. A map's :provider-options may tune the
+    turn (clajent.cli.turn/tuning-keys, over the tier's), narrow Claude's
+    :tools and :disallowed-tools, and repeat what the capabilities set at the
+    same value; any other key is refused (see options-for), so a map cannot
+    give a turn more than its capabilities.
+  - --tools LIST takes Claude's tool names; Codex has no tool list and takes
+    only --tools none. --hooks LIST names the turn hooks
     (clajent.cli.hooks/turn-hooks): a read-only turn always has deny-writes,
     and a turn that may write has stop-gate by default when the project's
     .cj/cj.edn sets :stop. Codex turns run without hooks.
@@ -82,7 +94,8 @@ Options:
   --worktree NAME      create branch NAME in ../REPO.worktrees/NAME and run
                        there with --write; reports :worktree and :diff-stat
   --schema FILE        JSON Schema (.json, else EDN) for :data; made strict
-  --tools LIST         Claude's built-in tools, comma-separated; none for none
+  --tools LIST         Claude's tools, comma-separated, none for none; without
+                       --write only Read, Grep, Glob, WebSearch and WebFetch
   --hooks LIST         turn hooks: deny-writes, stop-gate, or none
   --resume ID          continue the provider's session ID
   --timeout-s N        stop the turn after N seconds (default 600, 3600 to write)
@@ -256,16 +269,82 @@ has the details.")
         (schema/invalid! "--schema" path "expected a JSON Schema object with properties"))
       (schema/strict s))))
 
-(defn- tools-options
-  "Provider options for --tools: Claude's :tools, and for a read-only turn
-  :allowed-tools too, so dontAsk lets them run. Codex has no tool list."
+(def read-only-tools
+  "The Claude tools a turn without --write may have, each with the capability
+  that grants it (see clajent.cli.turn/capability-table)."
+  (array-map "Read" :read "Grep" :read "Glob" :read "WebSearch" :web "WebFetch" :web))
+
+(defn- tools-of
+  "The Claude tools a turn on provider names: --tools, else a Claude map's
+  :provider-options :tools; nil when neither does."
+  [provider opts base]
+  (or (:tools opts)
+      (when (= :claude provider)
+        (when-let [[_ tools] (find (:provider-options base) :tools)]
+          (when-not (and (sequential? tools) (every? string? tools))
+            (invalid! (str "The request map's :provider-options :tools must be a vector of tool names, got "
+                           (pr-str tools))
+                      {:argument :provider-options}))
+          (vec tools)))))
+
+(defn- capabilities
+  "The capabilities of a turn on provider: #{:edit} when it may write; else
+  those tools, its Claude tools or nil, need (#{} for none); else #{:read}.
+  Throws :invalid-input for tools other than read-only-tools without --write,
+  and for tools on Codex, which has no tool list and takes only none."
   [provider write? tools]
   (cond
-    (nil? tools) {}
-    (not= :claude provider) (invalid! "--tools lists Claude's built-in tools; Codex has no tool list"
-                                      {:argument :tools :provider provider})
-    (or write? (empty? tools)) {:tools tools}
-    :else {:tools tools :allowed-tools tools}))
+    (and (not= :claude provider) (seq tools))
+    (invalid! "--tools lists Claude's built-in tools; Codex has no tool list and takes only --tools none"
+              {:argument :tools :provider provider})
+    write? turn/edit-capabilities
+    (nil? tools) #{:read}
+    :else (if-let [other (seq (remove read-only-tools tools))]
+            (invalid! (str "A turn without --write may have only the tools " (str/join ", " (keys read-only-tools))
+                           ", not " (str/join ", " other))
+                      {:argument :tools :tools (vec other) :hint "--write"})
+            (set (map read-only-tools tools)))))
+
+(defn- tool-options
+  "Claude's options for tools, its tool list or nil, on a turn with caps,
+  given granted, the options caps grant: :tools, and without :edit
+  granted's :allowed-tools among them."
+  [provider caps tools granted]
+  (cond
+    (or (nil? tools) (not= :claude provider)) {}
+    (contains? caps :edit) {:tools tools}
+    :else (cond-> {:tools tools}
+            (contains? granted :allowed-tools) (assoc :allowed-tools (filterv (set tools) (:allowed-tools granted))))))
+
+(defn options-for
+  "provider's options for a turn with caps and tools, Claude's tool list or
+  nil: the capability set's (clajent.cli.turn/capability-options), with
+  Claude's max-turns, narrowed to tools (tool-options), and own, a request
+  map's :provider-options, in it. own may only tune the turn
+  (clajent.cli.turn/tuning-keys), narrow Claude's :tools (which tools gives)
+  and :disallowed-tools, and repeat a key the set gives at the same value.
+  Throws :invalid-input naming any other key, so a map cannot give a turn
+  more than its capabilities, nor one without --write write access."
+  [caps provider own tools]
+  (let [own (or own {})
+        claude? (= :claude provider)
+        tuning (select-keys own (turn/tuning-keys provider))
+        set-options (get (turn/capability-options caps {provider (merge (when claude? {:max-turns max-turns}) tuning)})
+                         provider)
+        granted (merge set-options (tool-options provider caps tools set-options))
+        narrowing (if claude? #{:tools :disallowed-tools} #{})
+        bad (sort (for [[k v] own
+                        :when (not (or (contains? tuning k) (narrowing k) (= v (get granted k))))]
+                    k))]
+    (when (seq bad)
+      (invalid! (str "The request map's :provider-options cannot set " (str/join ", " (map pr-str bad))
+                     " on this " (name provider) " turn" (when-not (contains? caps :edit) " without --write")
+                     "; they may tune it (" (str/join ", " (map pr-str (sort (turn/tuning-keys provider)))) ")"
+                     (when claude? ", narrow :tools and :disallowed-tools")
+                     " and repeat what its capabilities " (pr-str caps) " set")
+                {:argument :provider-options :keys (vec bad) :capabilities caps}))
+    (cond-> granted
+      (and claude? (contains? own :disallowed-tools)) (assoc :disallowed-tools (:disallowed-tools own)))))
 
 (defn prepare
   "Everything a cj agent turn needs, from parse-args' result, run from cwd
@@ -286,7 +365,9 @@ has the details.")
         _ (turn/check-provider! (:provider fragment))
         dir (turn-dir cwd opts base)
         write? (boolean (or (:write opts) (:worktree opts)))
-        caps (if write? turn/edit-capabilities #{:read})
+        tools (tools-of (:provider fragment) opts base)
+        caps (capabilities (:provider fragment) write? tools)
+        _ (options-for caps (:provider fragment) (:provider-options base) tools)
         fallback (when-not (or (:resume opts) (:tools opts) (contains? base :session) (contains? base :provider-options))
                    (config/resolve-fallback cfg tier overrides (config/path-env)))
         project (config/read-file (io/file dir ".cj" config/file-name))
@@ -299,7 +380,7 @@ has the details.")
         (throw (ex-info (str "Branch " branch " already exists") {:kind :already-exists :branch branch
                                                                    :hint "cj worktree list"}))))
     {:opts opts :base base :prompt prompt :dir dir :tier tier :fragment fragment
-     :fallback fallback :write? write? :caps caps
+     :fallback fallback :write? write? :caps caps :tools tools
      :user-settings (config/user-settings? command-name (:user-settings opts))
      :budget (turn/budget (config/budget-usd command-name tier (:budget-usd opts)))
      :output-schema (output-schema cwd (:schema opts))
@@ -310,18 +391,16 @@ has the details.")
   "The core request of prepared's turn in dir on fragment, a resolved tier,
   as {:request :instructions}, :instructions the instruction files the turn
   is given."
-  [{:keys [opts base prompt caps write? budget user-settings output-schema]} dir fragment]
+  [{:keys [opts base prompt caps tools write? budget user-settings output-schema]} dir fragment]
   (let [provider (:provider fragment)
         context (if (contains? base :context)
                   (:context base)
                   (config/turn-context dir {:ambient (:ambient opts) :user-settings user-settings}))
         isolation (config/isolation provider dir context user-settings)
         options (turn/merge-options (:provider-options fragment)
-                                    (get (turn/capability-options caps {:claude {:max-turns max-turns}}) provider)
+                                    (options-for caps provider (:provider-options base) tools)
                                     (when (and write? (= :claude provider)) {:settings {"env" turn/claude-env}})
                                     (:provider-options isolation)
-                                    (:provider-options base)
-                                    (tools-options provider write? (:tools opts))
                                     (turn/budget-options provider budget))
         session (if-let [id (:resume opts)] {:provider provider :id id} (:session base))
         timeout-ms (cond (:timeout-s opts) (* 1000 (:timeout-s opts))
@@ -358,13 +437,17 @@ has the details.")
 (defn dry-run
   "What prepared's turn would run, run nothing: {:dry-run true :tier :provider
   :model :capabilities :turn-hooks :hooks :plan}, :plan core/plan's (with
-  :argv), and :fallback, :worktree, :budget and :warnings when they apply."
+  :argv), and :fallback, :worktree, :budget and :warnings when they apply.
+  :engine :api says the turn runs as a direct API call when a price and an
+  API key are found for its model (not looked for here), else through the
+  CLI as :plan has it (see clajent.cli.turn/api-turn)."
   [{:keys [dir fragment tier fallback caps handlers timeouts budget] :as prepared}]
   (let [{:keys [request instructions]} (request-for prepared dir fragment)
         {:keys [plan hooks hooks-reason]} (planned request handlers timeouts)
         wt (worktree-plan prepared)]
     (cond-> {:dry-run true :tier tier :provider (:provider request) :model (:model request)
              :capabilities caps :turn-hooks handlers :hooks hooks :instructions instructions :plan plan}
+      (and (= #{} caps) (nil? (:session request)) (= :api (config/engine tier))) (assoc :engine :api)
       hooks-reason (assoc :hooks-reason hooks-reason)
       (:tier fallback) (assoc :fallback (:tier fallback))
       (:warning fallback) (assoc :warnings [(:warning fallback)])
@@ -375,13 +458,19 @@ has the details.")
 
 (defn- tree-state [dir] (try (turn/tree-state dir) (catch Exception _ nil)))
 
+(defn- api? [result] (= :api (get-in result [:context :mode])))
+
 (defn- run-on!
-  "One turn of prepared in dir on fragment, the tier named tier."
-  [{:keys [handlers timeouts budget] :as prepared} dir tier fragment]
+  "One turn of prepared in dir on fragment, the tier named tier, run as
+  clajent.cli.turn/run-capable! runs it: a turn with no capabilities as a
+  direct API call when the tier's engine is :api."
+  [{:keys [caps handlers timeouts budget] :as prepared} dir tier fragment]
   (let [{:keys [request instructions]} (request-for prepared dir fragment)
-        [result report] (hooks/run! request handlers {} {:timeouts timeouts :receipt {:tier tier}})]
+        [result report] (turn/run-capable! request caps {:tier tier :budget budget :handlers handlers}
+                                           {} {:timeouts timeouts :receipt {:tier tier}})]
     (turn/spend! budget result)
-    {:tier tier :request request :instructions instructions :result result :report report}))
+    ;; An API call sends only the prompt, so no instruction file reached it.
+    {:tier tier :request request :instructions (if (api? result) [] instructions) :result result :report report}))
 
 (defn- attempt-report [{:keys [tier request result]}]
   (cond-> {:tier tier :provider (:provider request) :model (:model request) :status (:status result)
@@ -395,7 +484,8 @@ has the details.")
   [{:keys [caps fallback budget user-settings]} attempts]
   (let [{:keys [tier request instructions result report]} (peek attempts)
         costs (keep (comp :cost-usd :result) attempts)
-        warnings (cond-> []
+        ;; Each attempt's own, such as a tier's :engine :api that ran through the CLI.
+        warnings (cond-> (vec (distinct (mapcat (comp :warnings :result) attempts)))
                    (:warning fallback) (conj (:warning fallback))
                    (next attempts) (conj (str "The turn failed with error kind :capacity on tier " (:tier (first attempts))
                                               "; it ran again on fallback tier " tier)))]
@@ -442,14 +532,27 @@ has the details.")
             (update :warnings (fnil conj [])
                     (str dir " has uncommitted changes; the worktree starts from HEAD without them"))))))))
 
+(defn- checkout-top
+  "The top directory of the git checkout dir is in, or nil outside one."
+  [dir]
+  (try (str/trim (git/git dir "rev-parse" "--show-toplevel")) (catch Exception _ nil)))
+
+(def claim-what "What a --write turn's claim on its checkout says it is for." "cj agent --write")
+
 (defn run!
   "Run prepared's turn and return the full result. core/plan validates the
-  request before anything starts, a worktree included."
-  [{:keys [dir fragment handlers timeouts opts] :as prepared}]
+  request before anything starts, a worktree included. A turn that may write
+  in place claims its git checkout for the turn, as work-issue --here does,
+  so that it does not edit a checkout another cj turn is working in; a
+  checkout a live process claims stops it with :worktree-claimed before it
+  starts. Outside a git checkout there is nothing to claim."
+  [{:keys [dir fragment handlers timeouts opts write?] :as prepared}]
   (planned (:request (request-for prepared dir fragment)) handlers timeouts)
-  (if (:worktree opts)
-    (in-worktree! prepared)
-    (run-in! prepared dir)))
+  (let [top (when (and write? (not (:worktree opts))) (checkout-top dir))]
+    (cond
+      (:worktree opts) (in-worktree! prepared)
+      top (worktree/with-worktree dir {:path top :what claim-what} (fn [_] (run-in! prepared dir)))
+      :else (run-in! prepared dir))))
 
 ;; Output
 

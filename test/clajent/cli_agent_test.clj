@@ -1,10 +1,12 @@
 (ns clajent.cli-agent-test
   (:require [clajent.cli.agent :as agent]
+            [clajent.cli.config :as config]
             [clajent.cli.skills :as skills]
             [clajent.cli-support :refer [cj! double-files issues-repo!]]
             [clajent.core]
             [clajent.git :as git]
             [clajent.python-fixtures :as python]
+            [clajent.rest :as rest]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clajent.worktree :as worktree]
             [clojure.data.json :as json]
@@ -26,8 +28,9 @@
   dir/user-config and the provider double for each turn, given the fixture
   maps in order (the last one repeats) and stdin. Returns cj!'s {:out :err
   :status} with :requests, the requests the turns started with, and :error,
-  the ex-data of an exception cj agent threw."
-  [dir args & {:keys [fixtures stdin] :or {fixtures [{}]}}]
+  the ex-data of an exception cj agent threw. on-start, when given, is
+  called with each request as its turn starts."
+  [dir args & {:keys [fixtures stdin on-start] :or {fixtures [{}]}}]
   (let [binary (python/fixture "provider.py")
         real clajent.core/start!
         requests (atom [])]
@@ -37,6 +40,7 @@
                                         (spit (io/file (:cwd request) "fixture.json")
                                               (json/write-str (nth fixtures (min (count @requests) (dec (count fixtures))))))
                                         (swap! requests conj request)
+                                        (when on-start (on-start request))
                                         (real request (assoc options :binary binary)))]
       (binding [*in* (java.io.BufferedReader. (java.io.StringReader. (or stdin "")))]
         (try
@@ -125,9 +129,11 @@
           (is (= 0 (:status run)))
           (is (= "Reply OK." (:prompt request)))
           (is (= {:k 1} (:metadata request)))
-          (is (= [] (:tools (options run))) "the map's own options win over the read-only defaults")
+          (is (= [] (:tools (options run))) "the map's :tools [] gives the turn no tools")
           (is (= 2 (:max-turns (options run))))
-          (is (true? (:strict-mcp-config (options run))))))
+          (is (true? (:strict-mcp-config (options run))))
+          (is (= #{} (get-in (edn/read-string (:out (agent! dir ["{:prompt \"x\" :provider-options {:tools []}}" "--raw"])))
+                             [:context :capabilities])))))
       (testing "flags are merged over the map"
         (write! dir "req.edn" "{:prompt \"from the map\" :model \"map-model\" :timeout-ms 5000}")
         (let [request (first (:requests (agent! dir ["--request" "req.edn" "--model" "flag-model" "from" "words"])))]
@@ -147,7 +153,7 @@
       (testing "core/plan validates the merged request before any turn"
         (write! dir "vector.edn" "[1 2]")
         (doseq [[args kind] [[["{:prompt \"x\" :nope 1}"] :invalid-input]
-                             [["{:prompt \"x\" :provider-options {:no-such-option true}}"] :unsupported-configuration]
+                             [["{:prompt \"x\" :provider-options {:no-such-option true}}"] :invalid-input]
                              [["{:prompt \"x\" :cwd \"relative\"}"] :invalid-input]
                              [["--request" "vector.edn" "x"] :invalid-input]
                              [["{:prompt \"x\"" ] :invalid-input]
@@ -195,13 +201,28 @@
       (testing "--write: Codex gets the workspace-write sandbox"
         (is (= ["workspace-write" "never"]
                ((juxt :sandbox :approval-policy) (options (agent! dir ["--provider" "codex" "--write" "edit"]))))))
-      (testing "--tools sets Claude's tools, which a read-only turn may run without asking"
-        (let [o (options (agent! dir ["--tools" "Read,WebSearch" "look"]))]
-          (is (= ["Read" "WebSearch"] (:tools o) (:allowed-tools o)))
-          (is (= "dontAsk" (:permission-mode o))))
+      (testing "--tools picks the read-only capabilities, and Claude gets just those tools"
+        (let [run (agent! dir ["--raw" "--tools" "Read,WebFetch" "look"])
+              o (options run)]
+          (is (= ["Read" "WebFetch"] (:tools o)))
+          (is (= ["WebFetch"] (:allowed-tools o)) "the web tool runs without asking, as #{:read :web} has it")
+          (is (= "dontAsk" (:permission-mode o)))
+          (is (= #{:read :web} (get-in (edn/read-string (:out run)) [:context :capabilities]))))
+        (let [run (agent! dir ["--raw" "--tools" "none" "x"])]
+          (is (= [] (:tools (options run))))
+          (is (= #{} (get-in (edn/read-string (:out run)) [:context :capabilities]))))
         (is (= ["Read" "Edit"] (:tools (options (agent! dir ["--write" "--tools" "Read,Edit" "x"])))))
+        (is (some #{"shell_tool"} (:disabled-features (options (agent! dir ["--provider" "codex" "--tools" "none" "x"]))))
+            "Codex takes --tools none, the #{} capabilities")
         (is (= :invalid-input (:kind (:error (agent! dir ["--provider" "codex" "--tools" "Read" "x"]))))
             "Codex has no tool list"))
+      (testing "without --write, a tool outside the read-only ones is refused before any turn"
+        (doseq [args [["--tools" "Bash" "x"] ["--tools" "Read,Write" "x"]
+                      ["{:prompt \"x\" :provider-options {:tools [\"Read\" \"Bash\"]}}"]]]
+          (let [{:keys [error requests]} (agent! dir args)]
+            (is (= [:invalid-input "--write"] ((juxt :kind :hint) error)) (pr-str args))
+            (is (empty? requests) (pr-str args))))
+        (is (= ["Bash"] (:tools (options (agent! dir ["--write" "--tools" "Bash" "x"]))))))
       (testing "--hooks names the turn hooks; a read-only turn keeps deny-writes"
         (is (str/includes? (pr-str (:settings (options (agent! dir ["--hooks" "none" "x"])))) "deny-writes"))
         (is (str/includes? (pr-str (:settings (options (agent! dir ["--write" "--hooks" "deny-writes" "x"]))))
@@ -214,6 +235,80 @@
             (is (str/includes? settings "77")))
           (is (not (str/includes? (pr-str (:settings (options (agent! gated ["--write" "--hooks" "none" "x"])))) "stop-gate")))
           (is (not (str/includes? (pr-str (:settings (options (agent! gated ["x"])))) "stop-gate"))))))))
+
+(deftest request-map-options-stay-within-the-capabilities
+  (with-directory
+    (fn [dir]
+      (project! dir)
+      (testing "a map may tune the turn, narrow Claude's tools, and repeat what its capabilities set"
+        (doseq [m ["{:prompt \"x\" :provider-options {:tools [] :permission-mode \"dontAsk\" :max-turns 3}}"
+                   "{:prompt \"x\" :provider :codex :provider-options {:sandbox \"read-only\" :approval-policy \"never\"}}"]]
+          (is (= 0 (:status (agent! dir [m]))) m))
+        (is (= ["low" ["Glob"] ["Read" "Grep" "Glob"]]
+               ((juxt :effort :disallowed-tools :tools)
+                (options (agent! dir ["{:prompt \"x\" :provider-options {:effort \"low\" :disallowed-tools [\"Glob\"]}}"]))))))
+      (testing "a map cannot give a turn without --write more than its capabilities"
+        (doseq [[m k] [["{:prompt \"x\" :provider :codex :provider-options {:sandbox \"workspace-write\"}}" :sandbox]
+                       ["{:prompt \"x\" :provider-options {:permission-mode \"bypassPermissions\"}}" :permission-mode]
+                       ["{:prompt \"x\" :provider-options {:allowed-tools [\"Bash\"]}}" :allowed-tools]
+                       ["{:prompt \"x\" :provider-options {:settings {\"permissions\" {\"allow\" [\"Bash\"]}}}}" :settings]
+                       ["{:prompt \"x\" :provider-options {:mcp-config [\"mcp.json\"]}}" :mcp-config]]]
+          (let [{:keys [error requests]} (agent! dir [m])]
+            (is (= [:invalid-input :provider-options [k]] ((juxt :kind :argument :keys) error)) m)
+            (is (empty? requests) m))))
+      (testing "with --write, a map may repeat what #{:edit} sets, and no more"
+        (is (= "workspace-write"
+               (:sandbox (options (agent! dir ["{:prompt \"x\" :provider :codex :provider-options {:sandbox \"workspace-write\"}}"
+                                               "--write"])))))
+        (let [{:keys [error requests]} (agent! dir ["{:prompt \"x\" :provider :codex :provider-options {:sandbox \"danger-full-access\"}}"
+                                                    "--write"])]
+          (is (= [:invalid-input [:sandbox]] ((juxt :kind :keys) error)))
+          (is (empty? requests)))))))
+
+(deftest tool-free-turns-run-as-api-calls-on-an-api-tier
+  (with-directory
+    (fn [dir]
+      (project! dir "{:tiers {:default {:provider :claude :model \"test-model\"}}}")
+      (write! dir "user-config/cj.edn" "{:tiers {:default {:engine :api}} :api {:prices {\"test-model\" {:input 1 :output 2}}}}")
+      (write! dir "AGENTS.md" "# Rules\n")
+      (let [calls (atom [])]
+        (with-redefs [config/api-key-env (fn [p] (when (= :claude p) "sk-test-not-a-real-key"))
+                      rest/run! (fn [request]
+                                  (swap! calls conj request)
+                                  {:status :completed :provider :claude :model (:model request) :text "From the API"
+                                   :session nil :context {:mode :api} :cost-usd 0.001M})]
+          (testing "--tools none runs as one API call, and starts no provider CLI"
+            (let [run (agent! dir ["--raw" "--tools" "none" "say" "hi"])
+                  result (edn/read-string (:out run))]
+              (is (= 0 (:status run)))
+              (is (empty? (:requests run)))
+              (is (= [["say hi" "test-model"]] (map (juxt :prompt :model) @calls)))
+              (is (= [:completed "From the API" :off {:mode :api :capabilities #{}} []]
+                     ((juxt :status :text :hooks :context :instructions) result))
+                  "no instruction file reaches an API call")
+              (is (not (str/includes? (:out run) "sk-test")))))
+          (testing "so does a request map with :tools []"
+            (reset! calls [])
+            (is (= 0 (:status (agent! dir ["{:prompt \"x\" :provider-options {:tools []}}"]))))
+            (is (= 1 (count @calls))))
+          (testing "--dry-run says the turn runs on the API engine, and runs nothing"
+            (reset! calls [])
+            (let [{:keys [out requests]} (agent! dir ["--dry-run" "--tools" "none" "x"])]
+              (is (= :api (:engine (edn/read-string out))))
+              (is (empty? requests))
+              (is (empty? @calls))))
+          (testing "a turn that continues a session runs through the CLI, since an API call sends none"
+            (reset! calls [])
+            (let [run (agent! dir ["--tools" "none" "--resume" "abc" "go" "on"])]
+              (is (= 0 (:status run)))
+              (is (empty? @calls))
+              (is (= [{:provider :claude :id "abc"}] (map :session (:requests run))))
+              (is (not (contains? (edn/read-string (:out (agent! dir ["--dry-run" "--tools" "none" "--resume" "abc" "x"])))
+                                  :engine)))))
+          (testing "a turn with tools runs through the CLI"
+            (reset! calls [])
+            (is (= 1 (count (:requests (agent! dir ["look"])))))
+            (is (empty? @calls))))))))
 
 (deftest worktree-runs-the-turn-on-a-new-branch
   (with-directory
@@ -251,6 +346,22 @@
             (is (str/ends-with? (get-in plan [:worktree :path]) "/later"))
             (is (= #{:edit} (:capabilities plan)))
             (is (not (worktree/branch-exists? repo "later")))))
+        (testing "--write in place claims the checkout for the turn, and releases it"
+          (let [owner (atom nil)
+                run (agent! repo ["--write" "edit"]
+                            :on-start (fn [_] (reset! owner (:owner (worktree/find repo {:path repo})))))]
+            (is (= 0 (:status run)))
+            (is (= [agent/claim-what true] ((juxt :what :live?) @owner)))
+            (is (nil? (:owner (worktree/find repo {:path repo}))))))
+        (testing "a checkout a live process claims stops a --write turn before it starts"
+          (worktree/claim! repo repo {:what "other session"})
+          (try
+            (let [{:keys [error requests]} (agent! repo ["--write" "edit"])]
+              (is (= :worktree-claimed (:kind error)))
+              (is (= "other session" (get-in error [:owner :what])))
+              (is (empty? requests)))
+            (is (= 0 (:status (agent! repo ["look"]))) "a read-only turn does not claim it")
+            (finally (worktree/release! repo repo))))
         (testing "--worktree needs a git checkout"
           (let [plain (str dir "/plain")]
             (project! plain)

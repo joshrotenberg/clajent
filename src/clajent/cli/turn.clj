@@ -431,8 +431,9 @@
 
 (defn api-turn
   "How request, a turn with caps on the tier named tier, runs: nil through
-  the provider's CLI when caps is not #{} or the tier's engine is not :api
-  (see clajent.cli.config/engine). Otherwise {:api {:api-key :price :url
+  the provider's CLI when caps is not #{}, request continues a :session
+  (an API call sends none), or the tier's engine is not :api (see
+  clajent.cli.config/engine). Otherwise {:api {:api-key :price :url
   :http}}, a direct API call, when request names a :provider with an API, a
   :model with a price (clajent.rest/price in clajent.rest/prices with the
   user's :api :prices over them) and an API key is found for it
@@ -441,7 +442,7 @@
   key: keep it out of results."
   [request caps tier]
   (let [{:keys [provider model]} request]
-    (when (and (= #{} caps) (= :api (config/engine tier)))
+    (when (and (= #{} caps) (nil? (:session request)) (= :api (config/engine tier)))
       (let [settings (config/api-settings)
             model? (and (string? model) (not (str/blank? model)))
             price (when model? (rest/price model (merge rest/prices (:prices settings))))
@@ -486,8 +487,9 @@
 
 (defn run-capable!
   "Run request, a turn with caps, and return [result report] as
-  clajent.cli.hooks/run! does with (capability-handlers caps) and
-  execution-options. A turn with no capabilities (#{}) runs instead as one
+  clajent.cli.hooks/run! does with (capability-handlers caps), followed by
+  the turn handlers in opts' :handlers that they lack, execution-options and
+  attach-options. A turn with no capabilities (#{}) runs instead as one
   direct API call through clajent.rest/run! when api-turn finds what it
   needs, on the tier named tier: the request's :prompt, :output-schema,
   :model and :timeout-ms are sent, and its provider options and :context
@@ -503,13 +505,14 @@
   when the tier asked for :api but api-turn found no model, price or key,
   the result's :warnings has api-turn's warning. Throws :capability-denied
   when the running recipe does not grant caps."
-  ([request caps opts] (run-capable! request caps opts {}))
-  ([request caps {:keys [tier budget]} execution-options]
-   (let [handlers (capability-handlers caps)
+  ([request caps opts] (run-capable! request caps opts {} {}))
+  ([request caps opts execution-options] (run-capable! request caps opts execution-options {}))
+  ([request caps {:keys [tier budget handlers]} execution-options attach-options]
+   (let [handlers (vec (distinct (concat (capability-handlers caps) handlers)))
          {:keys [api warning]} (api-turn request caps tier)]
      (if api
        [(api-run! request api budget tier) {:hooks :off}]
-       (cond-> (hooks/run! request handlers execution-options)
+       (cond-> (hooks/run! request handlers execution-options attach-options)
          warning (update 0 update :warnings (fnil conj []) warning))))))
 
 (defn usage-limited?
