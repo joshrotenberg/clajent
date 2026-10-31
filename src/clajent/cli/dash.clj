@@ -11,26 +11,39 @@
   repository's main checkout, so runs and turns in REPO.worktrees/NAME are
   REPO's.
 
-  A snapshot is EDN, {:at :projects [...]}, with :errors {:sessions message}
-  when recent sessions could not be read, or :notes {:sessions message} when
-  they are not set up (no pod-sqlite or no recall index). Each project is
+  A snapshot is EDN, {:at :projects [...] :summary {...}}, with :errors
+  {:sessions message} when recent sessions could not be read, or :notes
+  {:sessions message} when they are not set up (no pod-sqlite or no recall
+  index). :projects are in order-projects order, and :summary sums their
+  :counts. Each project is
 
     {:path \"/abs/repo\" :name \"repo\"
+     :activity :active ; :active, :recent or :quiet (activity)
+     :counts {...}     ; what needs a look (project-counts), nonzero only
      :runs [...]       ; durable runs (run-summary, project-runs)
      :older-runs n     ; finished runs on the page but not in :runs, when any
      :turns [...]      ; provider turns from receipt files (live-turns)
      :worktrees [...]  ; clajent.worktree/list, with claims and owner liveness
-     :prs [...]        ; open pull requests (pr-summary), nil until first read
+     :prs [...]        ; open pull requests listed (pr-summary, project-prs), nil until first read
+     :other-prs n      ; open pull requests read but not in :prs, when any
+     :more-prs? true   ; when gh listed pr-read-limit, so there may be more than were read
+     :prs-url \"...\"    ; the repository's pull request page, when it has open ones
      :sessions [...]   ; recent Claude and Codex sessions (recent-sessions)
-     :errors {:worktrees message :prs message}  ; only for those that failed
+     :errors {:worktrees message :prs message :viewer message}  ; only for those that failed
      :notes {:prs \"no GitHub remote\"}}         ; when the repository has no remote
 
-  Nothing in a snapshot but :at depends on the time it was built, so an
-  unchanged state gives an equal snapshot: a running turn carries its
-  :started-at, and the page counts its elapsed time.
+  Each pull request has :author and, once the user's login on its host has
+  been read (viewer), :mine?; until then, or when that read fails (:errors
+  :viewer), it has no :mine?, and counts as possibly the user's own.
+
+  Nothing in a snapshot but :at depends on the time it was built, beyond
+  which runs, turns and sessions are within their windows, so an unchanged
+  state gives an equal snapshot: a running turn carries its :started-at, and
+  the page counts its elapsed time.
 
   Pull requests and sessions are read on other threads at most every
-  remote-ttl-ms, so a slow gh or index refresh never holds up a snapshot.
+  remote-ttl-ms, and the user's login on each host at most every
+  viewer-ttl-ms, so a slow gh or index refresh never holds up a snapshot.
 
   Endpoints answer GET and HEAD only (any other method gets 405), and only
   requests whose Host is 127.0.0.1 or localhost on the server's port (others
@@ -45,7 +58,8 @@
     /snapshot.edn  the latest snapshot
 
   No endpoint writes. The dash reads durable journals, receipt files and Git
-  (git status without optional locks), and runs gh pr list; the one file it
+  (git status without optional locks), and runs gh pr list and gh api user;
+  the one file it
   can cause to change is cj's own recall index, when one exists, which it
   brings up to date before a sessions query, as cj recall index does."
   (:require [clajent.cli.config :as config]
@@ -91,6 +105,24 @@
 
 (def sessions-per-project "How many recent sessions each project shows." 5)
 
+(def recent-window-ms
+  "How long after a session's last activity its project counts as :recent
+  (see activity)."
+  (* 24 60 60 1000))
+
+(def pr-read-limit "How many open pull requests open-prs reads per project." 50)
+
+(def viewer-ttl-ms
+  "How long the login gh is authenticated as on a host (viewer) is kept
+  before it is read again."
+  (* 60 60 1000))
+
+(def pull-request-defaults
+  "How each project lists its open pull requests (project-prs) unless
+  :dash {:pull-requests ...} in the user's cj.edn says otherwise: at most
+  :limit, from 1 to pr-read-limit, and with :mine-only? only the user's own."
+  {:limit 10 :mine-only? false})
+
 (def workspace-root "The workspace layout's root under the home directory, for --workspace." "Code/github.com")
 
 ;;;; Arguments and settings
@@ -124,25 +156,36 @@
 
 (defn settings
   "The :dash settings of user-config, the user's cj.edn, as {:projects [dir]
-  :workspace dir}: :projects a vector of absolute or ~/ paths, and :workspace
-  true for ~/Code/github.com, an absolute or ~/ path for another root, or
-  false (the default) for none; ~/ is expanded against home. Throws
+  :workspace dir :pull-requests {:limit :mine-only?}}: :projects a vector of
+  absolute or ~/ paths, :workspace true for ~/Code/github.com, an absolute or
+  ~/ path for another root, or false (the default) for none, and
+  :pull-requests a map of :limit, an integer from 1 to pr-read-limit, and
+  :mine-only?, a boolean, over pull-request-defaults; ~/ is expanded against
+  home. Throws
   :invalid-config otherwise. A project's .cj/cj.edn is not read: it comes from
   a checkout and does not choose what the dash reads."
   [user-config home]
   (let [v (get user-config :dash {})
         bad! #(throw (ex-info (str ":dash " % " in " (config/user-file)) {:kind :invalid-config :hint "cj config --origin"}))]
     (when-not (map? v) (bad! (str "must be a map, got " (pr-str v))))
-    (when-let [unknown (seq (remove #{:projects :workspace} (keys v)))]
-      (bad! (str "has unknown keys " (str/join ", " (sort (map pr-str unknown))) "; it takes :projects and :workspace")))
-    (let [{:keys [projects workspace] :or {projects [] workspace false}} v]
+    (when-let [unknown (seq (remove #{:projects :workspace :pull-requests} (keys v)))]
+      (bad! (str "has unknown keys " (str/join ", " (sort (map pr-str unknown)))
+                 "; it takes :projects, :workspace and :pull-requests")))
+    (let [{:keys [projects workspace pull-requests] :or {projects [] workspace false pull-requests {}}} v]
       (when-not (and (vector? projects) (every? #(home-path % home) projects))
         (bad! (str ":projects must be a vector of absolute or ~/ paths, got " (pr-str projects))))
       (when-not (or (boolean? workspace) (home-path workspace home))
         (bad! (str ":workspace must be true, false, or an absolute or ~/ path, got " (pr-str workspace))))
+      (when-not (and (map? pull-requests) (every? #{:limit :mine-only?} (keys pull-requests))
+                     (or (not (contains? pull-requests :limit))
+                         (let [n (:limit pull-requests)] (and (int? n) (<= 1 n pr-read-limit))))
+                     (or (not (contains? pull-requests :mine-only?)) (boolean? (:mine-only? pull-requests))))
+        (bad! (str ":pull-requests must be a map of :limit, an integer from 1 to " pr-read-limit
+                   ", and :mine-only?, a boolean, got " (pr-str pull-requests))))
       {:projects (mapv #(home-path % home) projects)
        :workspace (cond (true? workspace) (.getPath (io/file home workspace-root))
-                        workspace (home-path workspace home))})))
+                        workspace (home-path workspace home))
+       :pull-requests (merge pull-request-defaults pull-requests)})))
 
 (defn- canonical [path] (.getCanonicalPath (io/file path)))
 
@@ -320,7 +363,7 @@
 
 (def pr-fields
   "The gh pr list fields open-prs reads."
-  ["number" "title" "url" "isDraft" "headRefName" "reviewDecision" "statusCheckRollup" "updatedAt"])
+  ["number" "title" "url" "isDraft" "author" "headRefName" "reviewDecision" "statusCheckRollup" "updatedAt"])
 
 (defn- check-bucket
   "The gh pr checks bucket of a statusCheckRollup entry, a check run or a
@@ -343,15 +386,18 @@
 
 (defn pr-summary
   "A gh pr list row with pr-fields as the dash shows it: :number :title :url
-  :draft? :branch :updated-at, :review from reviewDecision (:approved,
-  :changes-requested, :review-required, or nil), and :checks, the
-  clajent.gh/summarize-checks :state of its statusCheckRollup (:none without
-  checks), with :check-counts, its nonzero counts."
+  :draft? :branch :updated-at, :author, its author's login (nil when gh
+  gives none), :review from reviewDecision (:approved, :changes-requested,
+  :review-required, or nil), and :checks, the clajent.gh/summarize-checks
+  :state of its statusCheckRollup (:none without checks), with
+  :check-counts, its nonzero counts. Whether it is the user's own (:mine?)
+  is added once the user's login is known (see viewer)."
   [row]
   (let [{:keys [state counts]} (gh/summarize-checks (mapv (fn [c] {"bucket" (check-bucket c)})
                                                           (or (get row "statusCheckRollup") [])))]
     {:number (get row "number") :title (get row "title") :url (get row "url")
      :draft? (boolean (get row "isDraft")) :branch (get row "headRefName") :updated-at (get row "updatedAt")
+     :author (get-in row ["author" "login"])
      :review (some-> (get row "reviewDecision") not-empty str/lower-case (str/replace "_" "-") keyword)
      :checks state
      :check-counts (into {} (filter (comp pos? val)) counts)}))
@@ -361,14 +407,55 @@
   [message kind]
   (throw (ex-info message {:kind kind ::note true})))
 
+(defn- url-host [url]
+  (when (string? url) (try (.getHost (java.net.URI. url)) (catch Exception _ nil))))
+
+(defn viewer
+  "The login gh is authenticated as on host, through gh api user with GH_HOST
+  host in project. Throws when gh fails or names no login."
+  [project host]
+  (or (get (gh/api "user" {:cwd project :env {"GH_HOST" host}}) "login")
+      (throw (ex-info (str "gh api user named no login on " host) {:kind :no-login}))))
+
 (defn open-prs
-  "The open pull requests of the repository at project, through gh pr list,
-  as pr-summary maps. A repository without a remote, as a new local one is,
-  throws a note (:no-remote) without running gh."
+  "The first pr-read-limit open pull requests of the repository at project,
+  through gh pr list, as pr-summary maps. A repository without a remote, as
+  a new local one is, throws a note (:no-remote) without running gh."
   [project]
   (when (str/blank? (git/git project "remote"))
     (note! "no GitHub remote" :no-remote))
-  (mapv pr-summary (gh/pr-list {:cwd project :state "open" :limit 50 :fields pr-fields})))
+  (mapv pr-summary (gh/pr-list {:cwd project :state "open" :limit pr-read-limit :fields pr-fields})))
+
+(defn- attention? [pr]
+  (or (= :fail (:checks pr)) (= :changes-requested (:review pr))))
+
+(defn- maybe-mine?
+  "Whether pr may be the user's own: it is, or whose it is is not known (it
+  has no :mine?, as before the user's login has been read or when it could
+  not be)."
+  [pr]
+  (get pr :mine? true))
+
+(defn project-prs
+  "The open pull requests a project lists, of prs (pr-summary maps), as {:prs
+  :other-prs}: :prs the user's own (:mine?) with failing checks or changes
+  requested, the user's other ones, the others with failing checks or changes
+  requested, then the rest, each most recently updated first and then by
+  number, highest first, up to the :limit of options. With its :mine-only?,
+  only the user's own, or every one while whose they are is not known.
+  :other-prs counts those left out."
+  [prs {:keys [limit mine-only?]}]
+  (let [listed (sort-by (juxt (comp not true? :mine?) (comp not attention?)
+                              #(- (or (epoch-ms (:updated-at %)) 0)) #(- (or (:number %) 0)))
+                        (if mine-only? (filter maybe-mine? prs) prs))
+        shown (vec (take limit listed))]
+    {:prs shown :other-prs (- (count prs) (count shown))}))
+
+(defn- pulls-url
+  "The pull request page of the repository of prs, from the url of one."
+  [prs]
+  (some #(when-let [[_ repo] (some->> (:url %) (re-find #"^(https?://.+)/pull/\d+$"))] (str repo "/pulls"))
+        prs))
 
 (defn- session-summary
   "A recall session as a project shows it, with :worktree, the directory
@@ -433,15 +520,18 @@
 (defn- cached!
   "The :cache entry of sources for key: {:value :at}, {:error message :at},
   or {:note message :at} when the read threw a note, nil before the first
-  read finishes. When there is none, or it is older than ttl-ms, (f) runs on
-  a new daemon thread, kept in the :workers of sources until it ends, to
-  replace it, unless such a read is under way. Once :running? is false, no
+  read finishes. When there is none, or it is older than ttl-ms (or an
+  :error older than remote-ttl-ms, when that is shorter), (f) runs on a new
+  daemon thread, kept in the :workers of sources until it ends, to replace
+  it, unless such a read is under way. Once :running? is false, no
   read starts, and a read that ends leaves the cache as it is. A read starts
   while holding :workers as a lock, which stop! takes to set :running? false,
   so every read that starts is in :workers when stop! looks."
   [{:keys [cache workers running?]} key ttl-ms f]
   (let [now (System/currentTimeMillis)
-        due? (fn [e] (and (not (:reading? e)) (or (nil? (:at e)) (< ttl-ms (- now (:at e))))))]
+        due? (fn [e] (and (not (:reading? e))
+                          (or (nil? (:at e))
+                              (< (if (:error e) (min ttl-ms remote-ttl-ms) ttl-ms) (- now (:at e))))))]
     (locking workers
       (when @running?
         (let [[before _] (swap-vals! cache update key #(if (due? %) (assoc % :reading? true) %))]
@@ -460,19 +550,75 @@
 
 ;;;; Snapshot
 
-(defn- project-entry [sources path runs turns sessions]
+(defn project-counts
+  "What in a project entry needs a look, as the page's summary counts it:
+  :running-turns, :waiting-gates (the pending gates of its runs),
+  :interrupted-runs and :failing-checks, the pull requests of prs, every one
+  read whether the entry lists it or not, whose checks fail and that are the
+  user's own, or all of those while whose they are is not known; each only
+  when nonzero."
+  [{:keys [runs turns]} prs]
+  (into {} (filter (comp pos? val))
+        {:running-turns (count (filter #(= :running (:state %)) turns))
+         :waiting-gates (count (mapcat :gates runs))
+         :interrupted-runs (count (filter #(= :interrupted (:status %)) runs))
+         :failing-checks (count (filter #(and (= :fail (:checks %)) (maybe-mine? %)) prs))}))
+
+(defn activity
+  "How active a project entry is at now-ms: :active with a running turn, a
+  running or waiting durable run, or a pending gate; else :recent with any
+  run or turn on the page, a worktree claimed by a live cj process, or a
+  session whose last activity is within recent-window-ms; else :quiet."
+  [{:keys [runs turns worktrees sessions]} now-ms]
+  (cond
+    (or (some #(= :running (:state %)) turns)
+        (some #(#{:running :waiting} (:status %)) runs)
+        (some (comp seq :gates) runs))
+    :active
+    (or (seq runs) (seq turns)
+        (some #(true? (get-in % [:owner :live?])) worktrees)
+        (some #(some-> (some epoch-ms [(:last-event-at %) (:started-at %)]) (> (- now-ms recent-window-ms))) sessions))
+    :recent
+    :else :quiet))
+
+(def ^:private activity-rank {:active 0 :recent 1 :quiet 2})
+
+(defn order-projects
+  "Project entries in the order the page shows them: by activity (:active,
+  then :recent, then :quiet), then in the order of configured, the project
+  paths the dash was given, with the others after them, by path."
+  [entries configured]
+  (let [index (zipmap (distinct configured) (range))]
+    (vec (sort-by (juxt (comp activity-rank :activity) #(get index (:path %) (count index)) :path) entries))))
+
+(defn- with-owners
+  "prs with :mine?, whether login is each one's author, when login is known."
+  [prs login]
+  (cond->> prs login (mapv #(assoc % :mine? (= login (:author %))))))
+
+(defn- project-entry [sources now path runs turns sessions]
   (let [wt (try {:value (worktrees path)} (catch Exception e {:error (message e)}))
         prs (cached! sources [::prs path] remote-ttl-ms #((:open-prs sources open-prs) path))
+        host (some #(url-host (:url %)) (:value prs))
+        login (when host (cached! sources [::viewer host] viewer-ttl-ms #((:viewer sources viewer) path host)))
         {:keys [runs older-runs]} (project-runs runs)
+        all-prs (some-> (:value prs) (with-owners (:value login)))
+        listed (when all-prs (project-prs all-prs (merge pull-request-defaults (:pull-requests sources))))
+        url (pulls-url all-prs)
         errors (cond-> {}
                  (:error wt) (assoc :worktrees (:error wt))
-                 (:error prs) (assoc :prs (:error prs)))]
-    (cond-> {:path path :name (.getName (io/file path))
-             :runs runs :turns (vec turns) :worktrees (:value wt) :prs (:value prs)
-             :sessions sessions}
-      (pos? older-runs) (assoc :older-runs older-runs)
-      (seq errors) (assoc :errors errors)
-      (:note prs) (assoc :notes {:prs (:note prs)}))))
+                 (:error prs) (assoc :prs (:error prs))
+                 (:error login) (assoc :viewer (:error login)))
+        entry (cond-> {:path path :name (.getName (io/file path))
+                       :runs runs :turns (vec turns) :worktrees (:value wt) :prs (:prs listed)
+                       :sessions sessions}
+                (pos? older-runs) (assoc :older-runs older-runs)
+                (pos? (:other-prs listed 0)) (assoc :other-prs (:other-prs listed))
+                (= pr-read-limit (count all-prs)) (assoc :more-prs? true)
+                url (assoc :prs-url url)
+                (seq errors) (assoc :errors errors)
+                (:note prs) (assoc :notes {:prs (:note prs)}))]
+    (assoc entry :activity (activity entry now) :counts (project-counts entry all-prs))))
 
 (defn snapshot
   "The dash's snapshot (see the namespace docstring) from sources: the
@@ -482,9 +628,13 @@
   requests and sessions between snapshots. Sessions are read for every
   project at once and one read at a time, so a project that appears while a
   read is under way, or within remote-ttl-ms of the last one, gets its
-  sessions with the next read. :open-prs and :recent-sessions, when given,
-  replace those functions. :workers, an atom of a set, holds the threads
-  reading pull requests and sessions while they run; once :running?, an
+  sessions with the next read. :pull-requests, as settings returns it, sets
+  how each project lists its pull requests (pull-request-defaults when not
+  given). :open-prs, :viewer and :recent-sessions, when given, replace those
+  functions; the user's login on a host is read once a project's pull
+  requests on it have been read and there are some, for every project on
+  that host at once. :workers, an atom of a set, holds the threads reading
+  pull requests, logins and sessions while they run; once :running?, an
   atom, is false, no read starts and those under way leave the cache alone
   (start! sets both)."
   [sources]
@@ -495,12 +645,15 @@
         turns (filter :cwd (live-turns receipts-root now))
         runs-by (group-by (comp project-of :cwd) runs)
         turns-by (group-by (comp project-of :cwd) turns)
-        paths (vec (sort (distinct (concat (map project-of (:projects sources)) (keys runs-by) (keys turns-by)))))
+        configured (map project-of (:projects sources))
+        paths (vec (sort (distinct (concat configured (keys runs-by) (keys turns-by)))))
         sessions (when (seq paths)
                    (cached! sources ::sessions remote-ttl-ms
-                            #((:recent-sessions sources recent-sessions) paths sources)))]
+                            #((:recent-sessions sources recent-sessions) paths sources)))
+        entries (mapv #(project-entry sources now % (runs-by % []) (turns-by % []) (get-in sessions [:value %])) paths)]
     (cond-> {:at (str (Instant/ofEpochMilli now))
-             :projects (mapv #(project-entry sources % (runs-by % []) (turns-by % []) (get-in sessions [:value %])) paths)}
+             :projects (order-projects entries configured)
+             :summary (reduce #(merge-with + %1 %2) {} (map :counts entries))}
       (:error sessions) (assoc :errors {:sessions (:error sessions)})
       (:note sessions) (assoc :notes {:sessions (:note sessions)}))))
 
@@ -642,10 +795,12 @@
   (let [env (System/getenv)
         home (System/getProperty "user.home")
         user-config (config/read-file (config/user-file))
+        configured (settings user-config home)
         dash (start! {:port (:port opts)
                       :runs-root (runs/default-root)
                       :receipts-root (receipts/default-root)
-                      :projects (projects cwd opts (settings user-config home) home)
+                      :projects (projects cwd opts configured home)
+                      :pull-requests (:pull-requests configured)
                       :env env :home home :user-config user-config})]
     (.addShutdownHook (Runtime/getRuntime) (Thread. #(stop! dash)))
     (pprint/pprint (select-keys dash [:url]))

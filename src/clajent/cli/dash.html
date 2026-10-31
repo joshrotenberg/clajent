@@ -23,6 +23,8 @@
   code { font-size: 0.8rem; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
   .error { color: var(--bad); }
+  nav.summary { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; margin: 0.75rem 0 0; }
+  button.toggle { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 </style>
 </head>
 <body>
@@ -31,6 +33,8 @@
 (require '[clojure.string :as string] '[reagent.core :as r] '[reagent.dom :as rdom])
 
 (defonce state (r/atom {:connection "connecting"}))
+
+(defonce expanded (r/atom #{}))
 
 (defonce now (r/atom (js/Date.now)))
 (defonce clock (js/setInterval #(reset! now (js/Date.now)) 1000))
@@ -107,9 +111,30 @@
 
 (def pr-cols
   [["#" #(vector :a {:href (:url %) :target "_blank"} (:number %))] ["title" #(:title %)]
-   ["branch" #(:branch %)] ["draft" #(when (:draft? %) "draft")] ["review" #(tone (:review %))]
+   ["author" #(:author %)] ["branch" #(:branch %)] ["draft" #(when (:draft? %) "draft")] ["review" #(tone (:review %))]
    ["checks" #(vector :span (tone (:checks %)) " "
                       [:span.muted (string/join " " (for [[k n] (:check-counts %)] (str n " " (name k))))])]])
+
+(defn counted [n one many] (str n " " (if (= 1 n) one many)))
+
+(def count-kinds
+  [[:running-turns "running turn" "running turns"]
+   [:waiting-gates "waiting gate" "waiting gates"]
+   [:interrupted-runs "interrupted run" "interrupted runs"]
+   [:failing-checks "pull request failing checks" "pull requests failing checks"]])
+
+(defn pr-part [p]
+  (let [{:keys [prs other-prs]} p]
+    (cond
+      (some? prs)
+      (when (or (seq prs) other-prs)
+        [:div [:h3 "Pull requests"]
+         (when (seq prs) [table pr-cols prs])
+         (when other-prs
+           [:div.muted (str other-prs (when (:more-prs? p) "+") " more not shown")
+            (when (:prs-url p) [:span "; " [:a {:href (:prs-url p) :target "_blank"} "all open pull requests"]])])])
+      (not (or (get-in p [:errors :prs]) (get-in p [:notes :prs])))
+      [:div [:h3 "Pull requests"] [:span.muted "loading"]])))
 
 (def session-cols
   [["provider" #(label (:provider %))]
@@ -119,31 +144,80 @@
 
 (defn notes [m] (for [[k message] m] ^{:key k} [:div.muted (str (name k) ": " message)]))
 
-(defn project-view [p]
-  [:section
-   [:h2 (:name p) " " [:span.path (:path p)]]
+(defn project-body [p]
+  [:div
    (for [[k message] (:errors p)] ^{:key k} [:div.error (str (name k) ": " message)])
    (notes (:notes p))
    [part "Durable runs" (:runs p) run-cols]
    (when (:older-runs p) [:div.muted (str (:older-runs p) " older finished runs not shown")])
    [part "Turns" (:turns p) turn-cols]
    [part "Worktrees" (:worktrees p) worktree-cols]
-   (if (nil? (:prs p))
-     (when-not (or (get-in p [:errors :prs]) (get-in p [:notes :prs])) [:div [:h3 "Pull requests"] [:span.muted "loading"]])
-     [part "Pull requests" (:prs p) pr-cols])
+   [pr-part p]
    [part "Recent sessions" (:sessions p) session-cols]])
+
+(defn quiet-line
+  "The one line a quiet project shows until it is opened."
+  [p]
+  (let [open (when (:prs p) (+ (count (:prs p)) (or (:other-prs p) 0)))]
+    (string/join ", " (concat (when (:worktrees p) [(counted (count (:worktrees p)) "worktree" "worktrees")])
+                              (when open [(str open (when (:more-prs? p) "+")
+                                               (if (and (= 1 open) (not (:more-prs? p))) " open pull request" " open pull requests"))])
+                              (for [[k one many] count-kinds :let [n (get-in p [:counts k])] :when n] (counted n one many))
+                              (when (seq (:errors p)) [(str "could not read " (string/join " or " (map name (keys (:errors p)))))])))))
+
+(defn anchor [i] (str "project-" i))
+
+(defn open!
+  "Open the project at path: add it to expanded."
+  [path]
+  (swap! expanded conj path))
+
+(defn toggle! [path]
+  (swap! expanded #(if (contains? % path) (disj % path) (conj % path))))
+
+(defn project-view
+  "A project's section, the same element whatever its activity. A quiet
+  project shows one line until open?, its path being in expanded, which is
+  kept by path, so a project opened stays open as it moves, and as it turns
+  active and quiet again."
+  [i p open?]
+  [:section.project {:id (anchor i)}
+   (if (= :quiet (:activity p))
+     [:h2 [:button.toggle {:type "button" :aria-expanded open? :on-click #(toggle! (:path p))}
+           (if open? "▾ " "▸ ") (:name p) " " [:span.path (:path p)]]
+      (when-not open? [:span.muted " " (quiet-line p)])]
+     [:h2 (:name p) " " [:span.path (:path p)]])
+   (when (or open? (not= :quiet (:activity p))) [project-body p])])
+
+(defn summary-strip
+  "The counts of the snapshot's :summary, each with links to the projects
+  that have them; a link opens a quiet project."
+  [projects summary]
+  (when (seq summary)
+    [:nav.summary
+     (for [[k one many] count-kinds :let [n (get summary k)] :when n
+           :let [hits (for [[i p] (map-indexed vector projects) :let [c (get-in p [:counts k])] :when c] [i p c])]]
+       ^{:key k}
+       [:span (counted n one many) ": "
+        (for [[j [i p c]] (map-indexed vector hits)]
+          ^{:key i}
+          [:span (when (pos? j) ", ")
+           [:a {:href (str "#" (anchor i)) :on-click #(open! (:path p))}
+            (:name p) (when (< 1 (count hits)) (str " " c))]])])]))
 
 (defn app []
   (let [{:keys [connection snapshot]} @state]
     [:main
      [:header [:h1 "cj dash"] [:span.muted connection] [:span.muted (:at snapshot)]
       [:a.muted {:href "/snapshot.edn"} "snapshot.edn"]]
+     [summary-strip (:projects snapshot) (:summary snapshot)]
      (when (:error snapshot) [:div.error (:error snapshot)])
      (for [[k message] (:errors snapshot)] ^{:key k} [:div.error (str (name k) ": " message)])
      (notes (:notes snapshot))
      (when (and snapshot (empty? (:projects snapshot)))
        [:p.muted "No project has a durable run or a receipt turn. Add one with cj dash --project DIR."])
-     (for [p (:projects snapshot)] ^{:key (:path p)} [project-view p])]))
+     (for [[i p] (map-indexed vector (:projects snapshot))]
+       ^{:key (:path p)} [project-view i p (contains? @expanded (:path p))])]))
 
 (rdom/render [app] (.getElementById js/document "app"))
 (connect!)

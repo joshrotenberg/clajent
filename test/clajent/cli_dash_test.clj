@@ -107,7 +107,7 @@
 
 (def ^:private gh-rows
   [{"number" 12 "title" "fix: a" "url" "https://example.invalid/pull/12" "isDraft" true
-    "headRefName" "issue-7" "reviewDecision" "" "updatedAt" "2026-10-30T00:00:00Z" "statusCheckRollup" []}
+    "author" {"login" "me" "is_bot" false} "headRefName" "issue-7" "reviewDecision" "" "updatedAt" "2026-10-30T00:00:00Z" "statusCheckRollup" []}
    {"number" 13 "title" "feat: b" "url" "https://example.invalid/pull/13" "isDraft" false
     "headRefName" "b" "reviewDecision" "CHANGES_REQUESTED" "updatedAt" "2026-10-30T00:00:00Z"
     "statusCheckRollup" [{"__typename" "CheckRun" "status" "COMPLETED" "conclusion" "SUCCESS"}
@@ -120,6 +120,7 @@
   [{:keys [runs receipts elsewhere]} calls]
   {:runs-root runs :receipts-root receipts :projects [elsewhere] :cache (atom {})
    :open-prs (fn [project] (swap! calls update :prs (fnil conj []) project) (mapv dash/pr-summary gh-rows))
+   :viewer (fn [_ host] (swap! calls update :viewer (fnil conj []) host) "me")
    :recent-sessions (fn [projects _]
                       (swap! calls update :sessions (fnil conj []) projects)
                       (zipmap projects (repeat [{:provider :claude :id "s1" :title "Fix it"
@@ -128,6 +129,11 @@
 (defn- wait-until [f]
   (loop [n 0]
     (or (f) (when (< n 200) (Thread/sleep 25) (recur (inc n))))))
+
+(defn- owners-read?
+  "Whether a project entry's pull requests have been read, and whose they are."
+  [p]
+  (and (:prs p) (every? #(contains? % :mine?) (:prs p))))
 
 ;;;; Arguments and settings
 
@@ -139,12 +145,25 @@
     (is (= :invalid-input (:kind (error-data #(dash/parse-args bad)))) (pr-str bad))))
 
 (deftest settings-come-from-the-users-cj-edn
-  (is (= {:projects [] :workspace nil} (dash/settings {} "/home/u")))
-  (is (= {:projects ["/home/u/src/a" "/b"] :workspace "/home/u/Code/github.com"}
+  (is (= {:projects [] :workspace nil :pull-requests {:limit 10 :mine-only? false}} (dash/settings {} "/home/u")))
+  (is (= {:projects ["/home/u/src/a" "/b"] :workspace "/home/u/Code/github.com" :pull-requests dash/pull-request-defaults}
          (dash/settings {:dash {:projects ["~/src/a" "/b"] :workspace true}} "/home/u")))
   (is (= "/w" (:workspace (dash/settings {:dash {:workspace "/w"}} "/home/u"))))
-  (doseq [bad [[] {:projects "a"} {:projects ["relative"]} {:workspace "relative"} {:workspace 1} {:other 1}]]
-    (is (= :invalid-config (:kind (error-data #(dash/settings {:dash bad} "/home/u")))) (pr-str bad))))
+  (is (= {:limit 3 :mine-only? true}
+         (:pull-requests (dash/settings {:dash {:pull-requests {:limit 3 :mine-only? true}}} "/home/u"))))
+  (is (= {:limit 10 :mine-only? true} (:pull-requests (dash/settings {:dash {:pull-requests {:mine-only? true}}} "/home/u")))
+      "what :pull-requests leaves out keeps its default")
+  (is (= 50 dash/pr-read-limit))
+  (doseq [n [1 50]]
+    (is (= n (get-in (dash/settings {:dash {:pull-requests {:limit n}}} "/home/u") [:pull-requests :limit]))
+        "a :limit from 1 to the number of pull requests read"))
+  (doseq [bad [[] {:projects "a"} {:projects ["relative"]} {:workspace "relative"} {:workspace 1} {:other 1}
+               {:pull-requests 3} {:pull-requests {:limit 0}} {:pull-requests {:limit 51}} {:pull-requests {:limit 101}}
+               {:pull-requests {:limit 1.5}} {:pull-requests {:limit "10"}}
+               {:pull-requests {:mine-only? "yes"}} {:pull-requests {:max 1}}]]
+    (is (= :invalid-config (:kind (error-data #(dash/settings {:dash bad} "/home/u")))) (pr-str bad)))
+  (is (str/includes? (ex-message (try (dash/settings {:dash {:pull-requests {:limit 51}}} "/home/u") (catch Exception e e)))
+                     "an integer from 1 to 50")))
 
 (deftest projects-come-from-flags-settings-and-the-workspace
   (with-directory
@@ -180,11 +199,12 @@
 
 (deftest pull-requests-carry-checks-and-review-state
   (is (= [{:number 12 :title "fix: a" :url "https://example.invalid/pull/12" :draft? true :branch "issue-7"
-           :updated-at "2026-10-30T00:00:00Z" :review nil :checks :none :check-counts {}}
+           :updated-at "2026-10-30T00:00:00Z" :author "me" :review nil :checks :none :check-counts {}}
           {:number 13 :title "feat: b" :url "https://example.invalid/pull/13" :draft? false :branch "b"
-           :updated-at "2026-10-30T00:00:00Z" :review :changes-requested :checks :pending
+           :updated-at "2026-10-30T00:00:00Z" :author nil :review :changes-requested :checks :pending
            :check-counts {:pass 2 :pending 1}}]
-         (mapv dash/pr-summary gh-rows)))
+         (mapv dash/pr-summary gh-rows))
+      "whose a pull request is, :mine?, waits for the user's login")
   (is (= [:fail {:fail 1 :pass 1}]
          ((juxt :checks :check-counts)
           (dash/pr-summary {"statusCheckRollup" [{"__typename" "CheckRun" "status" "COMPLETED" "conclusion" "TIMED_OUT"}
@@ -197,13 +217,19 @@
             s (sources paths calls)
             _ (dash/snapshot s)
             _ (wait-until #(and (:prs @calls) (:sessions @calls)))
-            snap (wait-until #(let [snap (dash/snapshot s)] (when (every? :prs (:projects snap)) snap)))
-            [here there :as projects] (:projects snap)]
+            snap (wait-until #(let [snap (dash/snapshot s)] (when (every? owners-read? (:projects snap)) snap)))
+            [there here :as projects] (:projects snap)]
         (testing "projects: the explicit ones and those with runs or turns on the page, by main checkout"
-          (is (= [elsewhere repo] (mapv :path projects)))
-          (is (= ["elsewhere" "repo"] (mapv :name projects)))
+          (is (= [repo elsewhere] (mapv :path projects))
+              "the one with something running first, though only the other was given")
+          (is (= ["repo" "elsewhere"] (mapv :name projects)))
           (is (= [elsewhere repo] (sort (:prs @calls))) "each project's pull requests are read once")
+          (is (= ["example.invalid"] (:viewer @calls)) "the user's login is read once for every project on a host")
           (is (= [[elsewhere repo]] (:sessions @calls)) "sessions are read once for every project"))
+        (testing "activity and what needs a look, by project and across them"
+          (is (= [:active :recent] (mapv :activity projects)))
+          (is (= [{:running-turns 1 :waiting-gates 1} {:interrupted-runs 1}] (mapv :counts projects)))
+          (is (= {:running-turns 1 :waiting-gates 1 :interrupted-runs 1} (:summary snap))))
         (testing "durable runs: current steps, wave, gates, spend and budget; old finished ones are left out"
           (is (= [{:id "crashed" :status :interrupted :current [[[:issue 9]]]}]
                  (mapv #(select-keys % [:id :status :current]) (:runs here)))
@@ -238,7 +264,9 @@
           (is (= {:what "work-issues 7" :live? true :pid (:pid (liveness/current))}
                  (select-keys (:owner (second (:worktrees there))) [:what :live? :pid]))))
         (testing "pull requests and sessions"
-          (is (= [12 13] (mapv :number (:prs there))))
+          (is (= [[12 "me" true] [13 nil false]] (mapv (juxt :number :author :mine?) (:prs there))))
+          (is (= "https://example.invalid/pulls" (:prs-url there)))
+          (is (not-any? #(contains? there %) [:other-prs :more-prs?]) "every open pull request is listed")
           (is (= [{:provider :claude :id "s1" :title "Fix it" :last-event-at "2026-10-30T00:00:00Z"}] (:sessions there))))
         (testing "a snapshot is plain EDN"
           (is (= snap (edn/read-string (pr-str snap)))))))))
@@ -321,7 +349,7 @@
       (let [s (sources paths (atom {}))
             state (atom {})
             settled? #(let [projects (get-in @state [:snapshot :projects])]
-                        (and (every? :prs projects) (every? :sessions projects)))]
+                        (and (every? owners-read? projects) (every? :sessions projects)))]
         (is (wait-until #(do (dash/refresh! state s) (settled?))) "pull requests and sessions have been read")
         (let [v (:version @state)]
           (is (some #(= :running (:state %)) (mapcat :turns (get-in @state [:snapshot :projects]))))
@@ -346,13 +374,168 @@
     (is (= 3 older-runs) "the finished runs left out are counted")
     (is (= {:runs [] :older-runs 0} (dash/project-runs [])))))
 
+(deftest projects-with-something-running-come-first
+  (let [now (System/currentTimeMillis)
+        entry (fn [path & {:as facts}] (merge {:path path :runs [] :turns [] :sessions []} facts))]
+    (testing "activity"
+      (doseq [[expected e] [[:active (entry "/p" :turns [{:state :running}])]
+                            [:active (entry "/p" :runs [{:status :running}])]
+                            [:active (entry "/p" :runs [{:status :waiting}])]
+                            [:active (entry "/p" :runs [{:status :failed :gates [{:gate [:merge]}]}])]
+                            [:recent (entry "/p" :runs [{:status :interrupted}])]
+                            [:recent (entry "/p" :runs [{:status :completed}])]
+                            [:recent (entry "/p" :turns [{:state :finished}])]
+                            [:recent (entry "/p" :sessions [{:last-event-at (ago (* 25 hour))} {:started-at (ago hour)}])]
+                            [:recent (entry "/p" :worktrees [{:path "/p" :main? true}
+                                                             {:path "/p.worktrees/b" :claimed? true
+                                                              :owner {:pid 1 :what "work-issue 7" :live? true}}])]
+                            [:quiet (entry "/p" :sessions [{:last-event-at (ago (* 25 hour))} {:id "no time"}])]
+                            [:quiet (entry "/p" :worktrees [{:path "/p.worktrees/b" :claimed? false
+                                                             :owner {:pid 1 :what "work-issue 7" :live? false}}])]
+                            [:quiet (entry "/p" :worktrees [{:path "/p.worktrees/b" :claimed? true
+                                                             :owner {:reason "a lock cj did not write"}}])]
+                            [:quiet (entry "/p" :worktrees [{:path "/p" :main? true}] :prs [{:number 1 :checks :fail}])]]]
+        (is (= expected (dash/activity e now)) (pr-str e))))
+    (testing "order: by activity, then the configured order, then the others by path"
+      (let [configured ["/w/redismodule-rs" "/w/presa" "/w/clajent" "/w/pod" "/w/presa"]
+            entries (shuffle [(entry "/w/redismodule-rs" :activity :quiet) (entry "/w/presa" :activity :quiet)
+                              (entry "/w/clajent" :activity :active) (entry "/w/pod" :activity :recent)
+                              (entry "/w/zz" :activity :active) (entry "/w/aa" :activity :quiet)
+                              (entry "/w/ab" :activity :quiet)])]
+        (is (= ["/w/clajent" "/w/zz" "/w/pod" "/w/redismodule-rs" "/w/presa" "/w/aa" "/w/ab"]
+               (mapv :path (dash/order-projects entries configured))))))
+    (testing "counts of what needs a look, nonzero only"
+      (is (= {:running-turns 2 :waiting-gates 3 :interrupted-runs 1 :failing-checks 1}
+             (dash/project-counts {:turns [{:state :running} {:state :finished} {:state :running}]
+                                   :runs [{:status :waiting :gates [{:gate [:a]} {:gate [:b]}]}
+                                          {:status :waiting :gates [{:gate [:c]}]} {:status :interrupted}]}
+                                  [{:checks :fail :mine? true} {:checks :pending :mine? true} {:checks :pass :mine? true}])))
+      (is (= {} (dash/project-counts {:runs [{:status :completed}] :turns []} nil)))
+      (is (= {:failing-checks 2}
+             (dash/project-counts {} [{:number 1 :checks :fail :mine? true} {:number 2 :checks :fail :mine? false}
+                                      {:number 3 :checks :fail :mine? true} {:number 4 :checks :pass :mine? true}]))
+          "failing checks are the user's own pull requests, not another author's")
+      (is (= {:failing-checks 2} (dash/project-counts {} [{:checks :fail} {:checks :fail} {:checks :pass}]))
+          "every failing one while whose they are is not known"))))
+
+(deftest pull-requests-that-need-a-look-come-first-up-to-the-limit
+  (let [prs (vec (for [n (range 1 21)]
+                   (cond-> {:number n :updated-at (format "2026-10-%02dT00:00:00Z" n) :mine? false :checks :pass}
+                     (= 2 n) (assoc :mine? true)
+                     (= 5 n) (assoc :checks :fail)
+                     (= 7 n) (assoc :review :changes-requested))))
+        numbers (fn [prs options] (update (dash/project-prs prs options) :prs #(mapv :number %)))]
+    (is (= {:prs [2 7 5 20 19 18 17 16 15 14] :other-prs 10} (numbers (reverse prs) dash/pull-request-defaults))
+        "the user's own, then failing and changes-requested, then the most recently updated, each newest first")
+    (is (= {:prs [2 7] :other-prs 18} (numbers (shuffle prs) {:limit 2 :mine-only? false})))
+    (is (= {:prs [2] :other-prs 19} (numbers prs {:limit 10 :mine-only? true})) "with :mine-only?, only the user's own")
+    (is (= {:prs [] :other-prs 0} (dash/project-prs [] dash/pull-request-defaults))))
+  (let [pr (fn [n day & {:as facts}]
+             (merge {:number n :updated-at (format "2026-10-%02dT00:00:00Z" day) :mine? false :checks :pass} facts))
+        numbers (fn [prs options] (mapv :number (:prs (dash/project-prs prs options))))]
+    (is (= [1] (numbers [(pr 3 30 :checks :fail) (pr 1 1 :mine? true)] {:limit 1}))
+        "the user's own, however old, before another author's failing one")
+    (is (= [2 5 1 3 4] (numbers (shuffle [(pr 1 1 :mine? true) (pr 2 2 :mine? true :review :changes-requested)
+                                          (pr 3 30 :checks :fail) (pr 4 31) (pr 5 3 :mine? true)])
+                                {:limit 10}))
+        "the user's own needing a look, the user's others, others' needing a look, then the rest")
+    (doseq [order (take 6 (iterate shuffle [(pr 8 5) (pr 10 5) (pr 9 5) (pr 11 5 :mine? true)]))]
+      (is (= [11 10 9 8] (numbers order {:limit 10})) "equal update times go by number, highest first, whatever the order read"))
+    (let [unknown (mapv #(dissoc % :mine?) [(pr 1 1) (pr 2 2 :checks :fail) (pr 3 3)])]
+      (is (= [2 3 1] (numbers unknown {:limit 10})) "while whose they are is not known: those needing a look, then the newest")
+      (is (= [2 3 1] (numbers unknown {:limit 10 :mine-only? true}))
+          "and :mine-only? leaves none out, since any of them may be the user's own"))))
+
+(deftest a-project-lists-a-bounded-set-of-pull-requests
+  (with-directory
+    (fn [dir]
+      (let [failing [{"__typename" "CheckRun" "status" "COMPLETED" "conclusion" "FAILURE"}]
+            rows (for [[n author checks] [[1 "me" failing] [2 "upstream" failing] [3 "me" failing] [4 "me" []]]]
+                   {"number" n "title" (str "pr " n) "url" (str "https://github.com/up/stream/pull/" n)
+                    "author" {"login" author} "updatedAt" (format "2026-10-%02dT00:00:00Z" n) "statusCheckRollup" checks})
+            s {:runs-root (str dir "/runs") :receipts-root (str dir "/receipts") :projects [dir] :cache (atom {})
+               :open-prs (fn [_] (mapv dash/pr-summary rows)) :viewer (fn [_ _] "me") :recent-sessions (fn [_ _] {})
+               :pull-requests {:limit 3 :mine-only? false}}
+            project #(wait-until (fn [] (let [p (first (:projects (dash/snapshot %)))] (when (owners-read? p) p))))
+            p (project s)]
+        (is (= [3 1 4] (mapv :number (:prs p))) "the user's failing ones, the user's other one, and not upstream's")
+        (is (= 1 (:other-prs p)) "the others are counted")
+        (is (= "https://github.com/up/stream/pulls" (:prs-url p)) "with a link to all of them")
+        (is (not (contains? p :more-prs?)))
+        (is (= {:failing-checks 2} (:counts p)) "the user's own failing pull requests count, not upstream's")
+        (let [p (project (assoc s :cache (atom {}) :pull-requests {:limit 1 :mine-only? false}))]
+          (is (= [3] (mapv :number (:prs p))))
+          (is (= {:failing-checks 2} (:counts p)) "and so do those the list leaves out"))
+        (with-redefs [dash/pr-read-limit 4]
+          (is (:more-prs? (project (assoc s :cache (atom {}))))
+              "when gh listed as many as it was asked for, there may be more"))
+        (let [p (project (assoc s :cache (atom {}) :pull-requests {:mine-only? true}))]
+          (is (= [[3 1 4] 1] [(mapv :number (:prs p)) (:other-prs p)])
+              ":mine-only? without a :limit keeps the default limit and lists only the user's own"))))))
+
+(deftest the-users-login-is-read-apart-from-pull-requests
+  (with-directory
+    (fn [dir]
+      (let [[a b c] (for [n ["a" "b" "c"]] (doto (str dir "/" n) (-> io/file .mkdirs)))
+            rows [{"number" 1 "url" "https://github.com/up/stream/pull/1" "author" {"login" "me"} "statusCheckRollup" []}]
+            release (promise)
+            logins (atom [])
+            s {:runs-root (str dir "/runs") :receipts-root (str dir "/receipts") :projects [a b c] :cache (atom {})
+               :open-prs (fn [project] (if (= c project) [] (mapv dash/pr-summary rows)))
+               :viewer (fn [_ host] (swap! logins conj host) @release "me")
+               :recent-sessions (fn [_ _] {})}
+            by-path #(into {} (map (juxt :path identity)) (:projects (dash/snapshot s)))]
+        (try
+          (let [ps (wait-until #(let [ps (by-path)] (when (and (every? :prs (vals ps)) (seq @logins)) ps)))]
+            (is (= [[1] [1] []] (mapv #(mapv :number (:prs (ps %))) [a b c]))
+                "pull requests show while the login read is blocked")
+            (is (not-any? #(contains? % :mine?) (mapcat :prs (vals ps))) "without whose they are")
+            (is (= ["github.com"] @logins) "one login read for the projects on a host, none for one without pull requests"))
+          (finally (deliver release true)))
+        (let [ps (wait-until #(let [ps (by-path)] (when (every? owners-read? (vals ps)) ps)))]
+          (is (= [[true] [true] []] (mapv #(mapv :mine? (:prs (ps %))) [a b c]))))
+        (Thread/sleep 5)
+        (with-redefs [dash/remote-ttl-ms 0]
+          (dotimes [_ 3] (by-path) (Thread/sleep 50)))
+        (is (= ["github.com"] @logins) "the login is kept for viewer-ttl-ms while pull requests are read again")))))
+
+(deftest a-failed-login-read-is-an-error-and-leaves-owners-unknown
+  (with-directory
+    (fn [dir]
+      (let [failing [{"__typename" "CheckRun" "status" "COMPLETED" "conclusion" "FAILURE"}]
+            rows (for [[n author] [[1 "me"] [2 "upstream"]]]
+                   {"number" n "url" (str "https://github.com/up/stream/pull/" n) "author" {"login" author}
+                    "updatedAt" (format "2026-10-%02dT00:00:00Z" n) "statusCheckRollup" failing})
+            api (atom :down)
+            s {:runs-root (str dir "/runs") :receipts-root (str dir "/receipts") :projects [dir] :cache (atom {})
+               :open-prs (fn [_] (mapv dash/pr-summary rows)) :recent-sessions (fn [_ _] {})
+               :pull-requests {:limit 10 :mine-only? true}}
+            project #(first (:projects (dash/snapshot s)))]
+        (with-redefs [gh/api (fn [_ _] (if (= :down @api) (throw (ex-info "gh: HTTP 502" {})) {"login" "me"}))]
+          (let [p (wait-until #(let [p (project)] (when (get-in p [:errors :viewer]) p)))]
+            (is (= "gh: HTTP 502" (get-in p [:errors :viewer])) "the page says why it cannot tell whose they are")
+            (is (= [2 1] (mapv :number (:prs p))) "with :mine-only?, every pull request still shows")
+            (is (not-any? #(contains? % :mine?) (:prs p)) "none is marked as someone else's")
+            (is (= {:failing-checks 2} (:counts p)) "and each failing one counts"))
+          (reset! api :up)
+          (Thread/sleep 5)
+          (with-redefs [dash/remote-ttl-ms 0]
+            (let [p (wait-until #(let [p (project)] (when (owners-read? p) p)))]
+              (is (= [1] (mapv :number (:prs p))) "a failed read is tried again after remote-ttl-ms, not viewer-ttl-ms")
+              (is (= [true] (mapv :mine? (:prs p))))
+              (is (= {:failing-checks 1} (:counts p)))
+              (is (not (contains? (:errors p) :viewer))))))))))
+
 (deftest a-repository-without-a-remote-has-a-note-not-an-error
   (with-fixture
     (fn [{:keys [repo] :as paths}]
       (let [gh-calls (atom 0)
-            s (-> (sources paths (atom {})) (assoc :projects [repo]) (dissoc :open-prs))
+            api-calls (atom [])
+            s (-> (sources paths (atom {})) (assoc :projects [repo]) (dissoc :open-prs :viewer))
             project #(some (fn [p] (when (= repo (:path p)) p)) (:projects (dash/snapshot s)))]
-        (with-redefs [gh/pr-list (fn [_] (swap! gh-calls inc) [(first gh-rows)])]
+        (with-redefs [gh/pr-list (fn [_] (swap! gh-calls inc) [(first gh-rows)])
+                      gh/api (fn [endpoint options] (swap! gh-calls inc) (swap! api-calls conj [endpoint (:env options)])
+                               {"login" "me"})]
           (let [p (wait-until #(let [p (project)] (when (get-in p [:notes :prs]) p)))]
             (is (= {:prs "no GitHub remote"} (:notes p)))
             (is (not (contains? (:errors p) :prs)))
@@ -360,8 +543,11 @@
             (git/git repo "remote" "add" "origin" "https://github.com/example/repo.git")
             (let [s (assoc s :cache (atom {}))
                   p (wait-until #(let [p (some (fn [p] (when (= repo (:path p)) p)) (:projects (dash/snapshot s)))]
-                                   (when (:prs p) p)))]
+                                   (when (owners-read? p) p)))]
               (is (= [12] (mapv :number (:prs p))) "with a remote, gh lists its pull requests")
+              (is (= [["user" {"GH_HOST" "example.invalid"}]] @api-calls)
+                  "and gh api user, on the pull requests' host, says whose they are")
+              (is (:mine? (first (:prs p))))
               (is (not (contains? p :notes))))))))))
 
 ;;;; Recent sessions
@@ -696,3 +882,82 @@
              (select-keys (cells {:state :running}) ["state" "outcome"])))
       (is (= {"state" [:span {:class "bad"} "abandoned"] "outcome" nil}
              (select-keys (cells {:state :abandoned}) ["state" "outcome"]))))))
+
+(defn- hiccup-text
+  "The text of hiccup h: its strings, in order, without tags or attributes."
+  [h]
+  (cond (string? h) h
+        (vector? h) (apply str (map hiccup-text (rest h)))
+        (seq? h) (apply str (map hiccup-text h))
+        :else ""))
+
+(defn- hrefs [h]
+  (vec (keep #(when (map? %) (:href %)) (tree-seq #(or (vector? %) (seq? %)) seq h))))
+
+(defn- clicks
+  "The :on-click handlers in hiccup h, in order."
+  [h]
+  (vec (keep #(when (map? %) (:on-click %)) (tree-seq #(or (vector? %) (seq? %)) seq h))))
+
+(deftest a-quiet-project-is-one-line-until-opened
+  (let [{:syms [project-view quiet-line expanded]}
+        (page-defs '#{counted count-kinds quiet-line anchor toggle! project-view expanded}
+                   '{expanded (atom #{}) project-body (fn [p] [:div "body of " (:name p)])})
+        quiet {:name "presa" :path "/w/presa" :activity :quiet :worktrees [{:path "/w/presa"} {:path "/w/x"}]
+               :prs [{:number 1}] :other-prs 42 :counts {:failing-checks 1}}
+        body (fn [view] (when-let [[f p] (nth view 3)] (hiccup-text (f p))))
+        render (fn [p] (project-view 3 p (contains? @expanded (:path p))))]
+    (is (= "2 worktrees, 43 open pull requests, 1 pull request failing checks" (quiet-line quiet)))
+    (is (= "1 worktree, 50+ open pull requests"
+           (quiet-line {:worktrees [{}] :prs [] :other-prs 50 :more-prs? true})))
+    (is (= "1 worktree, could not read prs" (quiet-line {:worktrees [{}] :errors {:prs "gh: not logged in"}}))
+        "before or without a pull request read, the line has no count of them")
+    (let [view (render quiet)]
+      (is (= [:section.project {:id "project-3"}] (subvec view 0 2)))
+      (is (= "▸ presa /w/presa 2 worktrees, 43 open pull requests, 1 pull request failing checks"
+             (hiccup-text (nth view 2))))
+      (is (nil? (body view)) "closed: one line")
+      ((first (clicks view)))
+      (is (= #{"/w/presa"} @expanded) "a click opens it, by path"))
+    (testing "an opened project stays open as it turns active and quiet again, in the same element"
+      (doseq [activity [:quiet :active :recent :quiet]]
+        (let [view (render (assoc quiet :activity activity))]
+          (is (= [:section.project {:id "project-3"}] (subvec view 0 2)) activity)
+          (is (= "body of presa" (body view)) activity))))
+    (let [view (render quiet)]
+      (is (= "▾ presa /w/presa" (hiccup-text (nth view 2))) "open: the heading without the line")
+      ((first (clicks view)))
+      (is (= #{} @expanded) "a second click closes it")
+      (is (nil? (body (render quiet)))))
+    (doseq [activity [:active :recent]]
+      (let [view (render (assoc quiet :activity activity))]
+        (is (= [:section.project {:id "project-3"} [:h2 "presa" " " [:span.path "/w/presa"]]] (subvec view 0 3))
+            activity)
+        (is (= "body of presa" (body view)) "a project that is not quiet is always open")))))
+
+(deftest the-summary-strip-links-each-count-to-its-projects
+  (let [{:syms [summary-strip expanded]} (page-defs '#{counted count-kinds anchor open! summary-strip expanded}
+                                                    '{expanded (atom #{})})
+        projects [{:name "clajent" :path "/w/clajent" :counts {:running-turns 2 :waiting-gates 1}}
+                  {:name "presa" :path "/w/presa" :counts {}}
+                  {:name "redismodule-rs" :path "/w/redismodule-rs" :counts {:running-turns 1 :failing-checks 1}}]
+        strip (summary-strip projects {:running-turns 3 :waiting-gates 1 :failing-checks 1})]
+    (is (= :nav.summary (first strip)))
+    (is (= ["3 running turns: clajent 2, redismodule-rs 1" "1 waiting gate: clajent"
+            "1 pull request failing checks: redismodule-rs"]
+           (mapv hiccup-text (second strip)))
+        "in a fixed order, with each project's share when more than one has some")
+    (is (= ["#project-0" "#project-2" "#project-0" "#project-2"] (hrefs strip)))
+    ((last (clicks strip)))
+    (is (= #{"/w/redismodule-rs"} @expanded) "a link opens its project")
+    (is (nil? (summary-strip projects {})) "nothing needs a look: no strip")))
+
+(deftest a-bounded-pull-request-list-says-how-many-it-leaves-out
+  (let [{:syms [pr-part]} (page-defs '#{label tones tone table pr-cols pr-part} {})]
+    (is (= "Pull requests40+ more not shown; all open pull requests"
+           (hiccup-text (pr-part {:prs [] :other-prs 40 :more-prs? true :prs-url "https://github.com/up/stream/pulls"}))))
+    (is (= ["https://github.com/up/stream/pulls"]
+           (hrefs (pr-part {:prs [] :other-prs 40 :prs-url "https://github.com/up/stream/pulls"}))))
+    (is (nil? (pr-part {:prs []})) "no open pull requests: no section")
+    (is (= "Pull requestsloading" (hiccup-text (pr-part {:prs nil}))))
+    (is (nil? (pr-part {:prs nil :notes {:prs "no GitHub remote"}})))))
