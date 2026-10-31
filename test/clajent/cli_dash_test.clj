@@ -243,6 +243,19 @@
         (testing "a snapshot is plain EDN"
           (is (= snap (edn/read-string (pr-str snap)))))))))
 
+(deftest a-failed-turn-keeps-its-status-and-error
+  (with-directory
+    (fn [dir]
+      (let [root (str dir "/receipts")]
+        (receipts! root "work-issue-failed"
+                   (receipt "t-failed" :start dead-owner (ago 60000) {:cwd dir :provider :claude})
+                   (receipt "t-failed" :finish dead-owner (ago 30000)
+                            {:status :failed :session nil :error {:kind :provider-failed} :duration-ms 2000}))
+        (is (= [{:turn-id "t-failed" :state :finished :status :failed :error {:kind :provider-failed} :elapsed-ms 2000}]
+               (mapv #(select-keys % [:turn-id :state :status :error :elapsed-ms])
+                     (dash/live-turns root (System/currentTimeMillis))))
+            "the page's outcome column reads :status and :error from the finished turn")))))
+
 (deftest a-failing-remote-read-is-reported-and-kept
   (with-fixture
     (fn [{:keys [repo] :as paths}]
@@ -637,3 +650,49 @@
               (is (map? (next-snapshot (BufferedReader. (InputStreamReader. (.getInputStream socket) "UTF-8"))))))
             (Thread/sleep 300)))
         (is (= before (stamps dir)) "runs, receipts, the repository and its worktrees are unchanged")))))
+
+;;;; Page
+
+(defn- page-defs
+  "The values of the page's top-level defs named in names, read from its
+  scittle script and evaluated in a new namespace with clojure.string as
+  string. stubs is a map of symbol to form, defined first, for the defs the
+  wanted ones use that need a browser."
+  [names stubs]
+  (let [html (slurp (io/resource "clajent/cli/dash.html") :encoding "UTF-8")
+        script (second (re-find #"(?s)<script type=\"application/x-scittle\">(.*?)</script>" html))
+        reader (java.io.PushbackReader. (java.io.StringReader. script))
+        forms (take-while #(not= ::eof %) (repeatedly #(read {:eof ::eof} reader)))
+        page (create-ns (gensym "clajent.dash-page"))]
+    (binding [*ns* page]
+      (eval '(clojure.core/refer-clojure))
+      (eval '(clojure.core/alias 'string 'clojure.string))
+      (doseq [[sym form] stubs] (eval (list 'def sym form)))
+      (doseq [form forms :when (and (seq? form) (#{'def 'defn} (first form)) (names (second form)))]
+        (eval form)))
+    (into {} (for [sym names]
+               [sym @(or (ns-resolve page sym) (throw (ex-info (str "The page has no def " sym ".") {:def sym})))]))))
+
+(deftest the-turns-table-shows-a-finished-turns-outcome-apart-from-its-state
+  (let [{:syms [turn-cols]} (page-defs '#{label tones tone base outcome turn-cols} '{elapsed (fn [_] nil)})
+        cells (fn [turn] (into {} (for [[title f] turn-cols] [title (f turn)])))]
+    (is (= ["recipe" "provider" "state" "outcome" "elapsed" "latest" "where" "run"] (mapv first turn-cols)))
+    (testing "finished says a finish receipt arrived, not that the turn succeeded, so it has no tone"
+      (doseq [status [:completed :failed]]
+        (is (= [:span {:class ""} "finished"] ((cells {:state :finished :status status}) "state")) status)))
+    (testing "a finished turn that failed shows its status as bad, with its error kind"
+      (is (= [:span [:span {:class "bad"} "failed"] [:span.muted " provider-failed"]]
+             ((cells {:state :finished :status :failed :error {:kind :provider-failed}}) "outcome"))))
+    (testing "a finished turn that completed shows its status as ok"
+      (is (= [:span [:span {:class "ok"} "completed"] nil]
+             ((cells {:state :finished :status :completed :session {:provider :claude :id "s1"}}) "outcome"))))
+    (testing "a cancelled or timed-out turn is bad"
+      (doseq [status [:cancelled :timed-out]]
+        (is (= [:span [:span {:class "bad"} (name status)] nil]
+               ((cells {:state :finished :status status}) "outcome"))
+            status)))
+    (testing "a running or abandoned turn keeps its state and has no outcome"
+      (is (= {"state" [:span {:class "ok"} "running"] "outcome" nil}
+             (select-keys (cells {:state :running}) ["state" "outcome"])))
+      (is (= {"state" [:span {:class "bad"} "abandoned"] "outcome" nil}
+             (select-keys (cells {:state :abandoned}) ["state" "outcome"]))))))

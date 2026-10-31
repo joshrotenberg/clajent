@@ -45,9 +45,10 @@
 (defn label [x] (cond (keyword? x) (name x) (nil? x) "" :else (str x)))
 
 (def tones
-  {:running "ok" :completed "ok" :finished "ok" :pass "ok" :approved "ok"
+  {:running "ok" :completed "ok" :pass "ok" :approved "ok"
    :waiting "warn" :pending "warn" :review-required "warn"
-   :interrupted "bad" :abandoned "bad" :failed "bad" :fail "bad" :cancelled "bad" :changes-requested "bad"})
+   :interrupted "bad" :abandoned "bad" :failed "bad" :fail "bad" :cancelled "bad" :timed-out "bad"
+   :changes-requested "bad"})
 
 (defn tone [x] [:span {:class (get tones x "")} (label x)])
 
@@ -84,9 +85,13 @@
       (when-not (js/isNaN start) (duration (max 0 (- @now start)))))
     (duration (:elapsed-ms t))))
 
+(defn outcome [t]
+  (when (:status t)
+    [:span (tone (:status t)) (when-let [kind (get-in t [:error :kind])] [:span.muted (str " " (label kind))])]))
+
 (def turn-cols
   [["recipe" #(:recipe %)] ["provider" #(str (label (:provider %)) (when (:model %) (str " " (:model %))))]
-   ["state" #(tone (:state %))] ["elapsed" elapsed]
+   ["state" #(tone (:state %))] ["outcome" outcome] ["elapsed" elapsed]
    ["latest" #(str (label (:cj/receipt %)) (when (:last-event %) (str " (" (label (:last-event %)) ")")))]
    ["where" #(base (:cwd %))] ["run" #(:run %)]])
 

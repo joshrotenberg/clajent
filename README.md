@@ -477,6 +477,9 @@ when it changes. For each project it has:
   the run started with;
 - turns from receipt files: recipe, provider and model, elapsed time, latest
   receipt and provider event, and `:running`, `:finished` or `:abandoned`;
+  `:finished` means the turn's finish receipt arrived, and a finished turn
+  also shows the provider's status (`:completed`, or `:failed`, `:cancelled`
+  or `:timed-out` in red) with its error kind;
 - worktrees with their claims and whether the claiming process is alive;
 - open pull requests with checks and review state, read with `gh` at most
   once a minute; a repository without a remote says so instead;
