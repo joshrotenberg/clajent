@@ -60,6 +60,17 @@
 
 (defn- resolve-host [host] (vec (InetAddress/getAllByName host)))
 
+(defn- resolve-within
+  "Resolve host on a daemon thread and wait at most ms; ::timeout when the
+  lookup is still running, which is abandoned, not cancelled."
+  [host ms]
+  (let [done (promise)]
+    (doto (Thread. ^Runnable (fn [] (deliver done (try {:addresses (resolve-host host)} (catch Throwable e {:error e}))))
+                   "clajent-http-resolve")
+      (.setDaemon true)
+      (.start))
+    (deref done ms ::timeout)))
+
 (defn- port-of [^URI uri]
   (let [port (.getPort uri)] (if (neg? port) (if (= "https" (.getScheme uri)) 443 80) port)))
 
@@ -68,15 +79,21 @@
 (defn- target!
   "Check one hop's URL against the guard and resolve it once. The address
   returned is the one http-kit connects to, so a second DNS answer cannot
-  replace the checked one."
-  [{:keys [allow-http? allow-private?]} url fail!]
+  replace the checked one. The lookup gets at most remaining ms."
+  [{:keys [allow-http? allow-private? timeout-ms]} url remaining fail!]
   (let [^URI uri (try (URI. url) (catch Exception e (fail! :refused (str "Not a URL: " url) {:reason :url} e)))
         scheme (.getScheme uri) host (.getHost uri)]
     (when-not (or (= "https" scheme) (and allow-http? (= "http" scheme)))
       (fail! :refused (str "Scheme not allowed: " scheme) {:reason :scheme} nil))
     (when (str/blank? host) (fail! :refused (str "URL has no host: " url) {:reason :url} nil))
-    (let [addresses (try (resolve-host host)
-                         (catch UnknownHostException e (fail! :transport (str "Unknown host: " host) {} e)))]
+    (let [resolved (resolve-within host remaining)
+          addresses (cond (= ::timeout resolved)
+                          (fail! :timeout (str "Resolving " host " took longer than the " remaining " ms left")
+                                 {:timeout-ms timeout-ms} nil)
+                          (instance? UnknownHostException (:error resolved))
+                          (fail! :transport (str "Unknown host: " host) {} (:error resolved))
+                          (:error resolved) (throw (:error resolved))
+                          :else (:addresses resolved))]
       (when-let [^InetAddress blocked (when-not allow-private? (first (remove public-address? addresses)))]
         (fail! :refused (str host " resolves to a non-public address")
                {:reason :address :host host :address (.getHostAddress blocked)} nil))
@@ -97,6 +114,11 @@
   {:method :get :headers {} :connect-timeout-ms 10000 :timeout-ms 30000
    :max-bytes 4194304 :max-redirects 5 :allow-http? false :allow-private? false})
 
+(defn- header-names [headers] (set (map str/lower-case (keys headers))))
+(defn- header [headers lower-name] (some (fn [[k v]] (when (= lower-name (str/lower-case k)) v)) headers))
+(defn- without-headers [headers names]
+  (into {} (remove (fn [[k _]] (names (str/lower-case k)))) headers))
+
 (defn- plan [options]
   (t/options! options (into #{:url :body} (keys request-defaults)))
   (let [request (merge request-defaults options)]
@@ -104,6 +126,8 @@
     (when-not (#{:get :head :post :put :patch :delete :options} (:method request))
       (t/invalid! "method is one of :get :head :post :put :patch :delete :options" {:argument :method}))
     (headers! (:headers request) :headers)
+    (when-let [set-by-client (some (header-names (:headers request)) ["host" "content-length" "transfer-encoding"])]
+      (t/invalid! (str "headers may not set " set-by-client "; the client sets it for each hop") {:argument :headers}))
     (when-not (or (nil? (:body request)) (string? (:body request)))
       (t/invalid! "body is a string or nil" {:argument :body}))
     (t/integer! (:connect-timeout-ms request) 1 600000 :connect-timeout-ms)
@@ -113,11 +137,6 @@
     (doseq [k [:allow-http? :allow-private?]]
       (when-not (boolean? (get request k)) (t/invalid! (str k " is a boolean") {:argument k})))
     request))
-
-(defn- header-names [headers] (set (map str/lower-case (keys headers))))
-(defn- header [headers lower-name] (some (fn [[k v]] (when (= lower-name (str/lower-case k)) v)) headers))
-(defn- without-headers [headers names]
-  (into {} (remove (fn [[k _]] (names (str/lower-case k)))) headers))
 
 (defn- exchange!
   "One hop through http-kit, without following redirects. The body filter
@@ -156,13 +175,18 @@
                                               {:data (.toByteArray out) :truncated? true})
               :else (do (.write out chunk 0 n) (recur)))))))
 
-(defn- body-data [request ^bytes raw headers fail!]
-  (if (and (#{"gzip" "x-gzip"} (some-> (get headers "content-encoding") str/trim str/lower-case))
-           (pos? (alength raw)))
-    (try (with-open [in (GZIPInputStream. (ByteArrayInputStream. raw))]
-           (read-prefix in (:max-bytes request)))
-         (catch java.io.IOException e (fail! :transport (str "Unreadable gzip body: " (ex-message e)) {} e)))
-    {:data raw :truncated? false}))
+(defn- body-data
+  "Decode a gzip body up to :max-bytes. Any other content coding throws rather
+  than come back as compressed bytes read as text."
+  [request ^bytes raw headers fail!]
+  (let [coding (some-> (get headers "content-encoding") str/trim str/lower-case)]
+    (cond
+      (or (zero? (alength raw)) (str/blank? coding) (= "identity" coding)) {:data raw :truncated? false}
+      (#{"gzip" "x-gzip"} coding)
+      (try (with-open [in (GZIPInputStream. (ByteArrayInputStream. raw))]
+             (read-prefix in (:max-bytes request)))
+           (catch java.io.IOException e (fail! :transport (str "Unreadable gzip body: " (ex-message e)) {} e)))
+      :else (fail! :transport (str "Unsupported content encoding: " coding) {:content-encoding coding} nil))))
 
 (defn- redirect-target [^URI uri location]
   (let [base (if (str/blank? (.getRawPath uri)) (.resolve uri "/") uri)]
@@ -177,10 +201,11 @@
   :url is the final URL; :redirects lists {:url :status} for each redirect
   followed.
 
-  Options: required :url; :method (:get), :headers (string to string), :body
+  Options: required :url; :method (:get), :headers (string to string, not
+  Host, Content-Length or Transfer-Encoding), :body
   (string, sent in the Content-Type charset, UTF-8 by default),
   :connect-timeout-ms (10000), :timeout-ms (30000, for the whole
-  call including redirects), :max-bytes (4 MiB), :max-redirects (5; 0 returns
+  call including DNS lookups and redirects), :max-bytes (4 MiB), :max-redirects (5; 0 returns
   redirect responses unfollowed), :allow-http? and :allow-private? (false).
 
   The guard refuses a URL that is not https, unless :allow-http?, and a host
@@ -192,8 +217,9 @@
 
   The request asks for gzip unless :headers sets Accept-Encoding. A gzip body
   is decoded up to :max-bytes and keeps the prefix with :truncated? true when
-  it decodes to more. http-kit cannot hand over a partial body, so a response
-  whose body on the wire passes :max-bytes is aborted and throws.
+  it decodes to more. Any other content coding throws :transport. http-kit
+  cannot hand over a partial body, so a response whose body on the wire passes
+  :max-bytes is aborted and throws.
 
   Throws ex-info with :kind :invalid-input for bad options, :refused (with
   :reason :scheme, :address or :url) for the guard, :timeout,
@@ -212,11 +238,13 @@
            redirects []]
       (let [fail! (fn [kind message facts cause]
                     (throw (ex-info message (merge {:kind kind :url url :redirects redirects} facts) cause)))
-            remaining (- (:timeout-ms request) (elapsed))
-            _ (when-not (pos? remaining)
-                (fail! :timeout (str "No response within " (:timeout-ms request) " ms") {:timeout-ms (:timeout-ms request)} nil))
-            {:keys [uri address]} (target! request url fail!)
-            response (exchange! request address url method headers body remaining fail!)
+            remaining! #(let [ms (- (:timeout-ms request) (elapsed))]
+                          (if (pos? ms)
+                            ms
+                            (fail! :timeout (str "No response within " (:timeout-ms request) " ms")
+                                   {:timeout-ms (:timeout-ms request)} nil)))
+            {:keys [uri address]} (target! request url (remaining!) fail!)
+            response (exchange! request address url method headers body (remaining!) fail!)
             status (:status response)
             response-headers (update-keys (or (:headers response) {}) name)
             location (get response-headers "location")]
@@ -242,8 +270,20 @@
 
 ;;;; HTML text
 
+;; Each pattern either fails within a few characters or matches through to its
+;; end, an unclosed tag, element or comment running to the end of the input as
+;; it does in HTML. No candidate scans ahead and then fails, so a page of
+;; unterminated tags takes linear time.
+
+(def ^:private hidden
+  "Comments and the elements whose content is not page text, in one pass so
+  that whichever opens first decides how the text after it is read."
+  #"(?is)<!--.*?(?:-->|\z)|<(script|style|noscript|template|svg)\b[^>]*+(?:>|\z).*?(?:</\1\s*+>|\z)")
+
 (def ^:private inline-tag
-  #"(?i)</?(?:a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)(?:\s[^>]*)?/?>")
+  #"(?i)</?(?:a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|q|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)(?:\s[^>]*+)?(?:/?>|\z)")
+
+(def ^:private other-tag #"<(?:/?[A-Za-z]|!|\?)[^>]*+(?:>|\z)")
 
 (def ^:private entities
   (merge
@@ -273,15 +313,15 @@
   noscript, template and svg elements removed, inline tags (a, em, span and
   the like) dropped, other tags replaced by a space, common named and all
   numeric character references decoded, and whitespace collapsed to single
-  spaces. Regular expressions, not an HTML parser: the text is for reading and
-  matching quotes, not for rendering."
+  spaces. An unclosed tag, element or comment drops the rest of the input.
+  Regular expressions, not an HTML parser: the text is for reading and
+  matching quotes, not for rendering. Time is linear in the input."
   [html]
   (when-not (string? html) (t/invalid! "html-text takes a string" {:argument :html}))
   (-> html
-      (str/replace #"(?s)<!--.*?(?:-->|\z)" " ")
-      (str/replace #"(?is)<(script|style|noscript|template|svg)\b[^>]*>.*?(?:</\1\s*>|\z)" " ")
+      (str/replace hidden " ")
       (str/replace inline-tag "")
-      (str/replace #"(?s)<(?:/?[A-Za-z][^>]*|![^>]*|\?[^>]*)>" " ")
+      (str/replace other-tag " ")
       (str/replace #"&(?:([A-Za-z]+)|#([0-9]{1,7})|#[xX]([0-9A-Fa-f]{1,6}));" entity)
       (str/replace #"(?U)\s+" " ")
       str/trim))

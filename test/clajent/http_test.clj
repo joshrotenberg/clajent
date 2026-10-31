@@ -56,6 +56,9 @@
                {:url "https://example.com" :headers {"bad name" "v"}}
                {:url "https://example.com" :headers {"x" "a\r\nInjected: 1"}}
                {:url "https://example.com" :headers {:x "v"}}
+               {:url "https://example.com" :headers {"Host" "other.example"}}
+               {:url "https://example.com" :headers {"content-length" "1"}}
+               {:url "https://example.com" :headers {"Transfer-Encoding" "chunked"}}
                {:url "https://example.com" :body 1}
                {:url "https://example.com" :timeout-ms 0}
                {:url "https://example.com" :connect-timeout-ms 600001}
@@ -121,7 +124,8 @@
                 away (get! server "/away" :headers {"Authorization" "Bearer t" "Cookie" "c=1" "X-Other" "kept"})]
             (is (= [:get nil nil] [(:method (seen post)) (:body (seen post)) (get-in (seen post) [:headers "content-type"])]))
             (is (= [:post "x" "Bearer t"] [(:method (seen keep)) (:body (seen keep)) (get-in (seen keep) [:headers "authorization"])]))
-            (is (= [nil nil "kept"] (map #(get-in (seen away) [:headers %]) ["authorization" "cookie" "x-other"]))))
+            (is (= [nil nil "kept"] (map #(get-in (seen away) [:headers %]) ["authorization" "cookie" "x-other"])))
+            (is (= (str "127.0.0.1:" (:port other)) (get-in (seen away) [:headers "host"]))))
           (let [r (get! server "/moved" :max-redirects 0)]
             (is (= [301 "/echo?from=moved" []] [(:status r) (get-in r [:headers "location"]) (:redirects r)])))
           (let [data (error-data #(get! server "/loop" :max-redirects 2))]
@@ -143,6 +147,9 @@
                            :body (ByteArrayInputStream. (gzip big))}
                   "/latin1" {:status 200 :headers {"content-type" "text/plain; charset=ISO-8859-1"}
                              :body (ByteArrayInputStream. (.getBytes "café" "ISO-8859-1"))}
+                  "/deflate" {:status 200 :headers {"content-encoding" "deflate"}
+                              :body (ByteArrayInputStream. (gzip big))}
+                  "/identity" {:status 200 :headers {"content-encoding" "Identity"} :body "plain"}
                   {:status 200 :body big}))
               {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
         url (str "http://127.0.0.1:" (hk/server-port raw))]
@@ -152,6 +159,11 @@
       (let [r (http/request (merge local {:url (str url "/gzip")}))]
         (is (= [false 5000 big] [(:truncated? r) (:bytes r) (:body r)])))
       (is (= "café" (:body (http/request (merge local {:url (str url "/latin1")})))))
+      (testing "a content coding other than gzip is refused, not read as text"
+        (let [data (error-data #(http/request (merge local {:url (str url "/deflate")
+                                                            :headers {"Accept-Encoding" "deflate"}})))]
+          (is (= [:transport "deflate"] [(:kind data) (:content-encoding data)])))
+        (is (= "plain" (:body (http/request (merge local {:url (str url "/identity")}))))))
       (is (= 5000 (:bytes (http/request (merge local {:url (str url "/plain") :max-bytes 5000})))))
       (let [data (error-data #(http/request (merge local {:url (str url "/plain") :max-bytes 4999})))]
         (is (= [:too-large 4999] [(:kind data) (:max-bytes data)])))
@@ -168,6 +180,25 @@
         (is (< took 2000) took))
       (let [data (error-data #(get! server "/start" :timeout-ms 200))]
         (is (= [:timeout 1] [(:kind data) (count (:redirects data))]))))))
+
+(deftest timeouts-cover-dns-lookups
+  (let [loopback [(InetAddress/getByName "127.0.0.1")]]
+    (with-server
+      echo
+      (fn [server]
+        (testing "a slow lookup times out at the deadline"
+          (let [begun (System/nanoTime)
+                data (with-redefs-fn {#'http/resolve-host (fn [_] (Thread/sleep 2000) loopback)}
+                       #(error-data (fn [] (get! server "/" :timeout-ms 100))))
+                took (quot (- (System/nanoTime) begun) 1000000)]
+            (is (= [:timeout 100] [(:kind data) (:timeout-ms data)]))
+            (is (< took 1500) took)))
+        (testing "the exchange gets only the time the lookup left"
+          (let [budget (promise)]
+            (with-redefs-fn {#'http/resolve-host (fn [_] (Thread/sleep 150) loopback)
+                             #'http/exchange! (fn [_ _ _ _ _ _ remaining _] (deliver budget remaining) {:status 204})}
+              #(get! server "/" :timeout-ms 1000))
+            (is (<= 1 (deref budget 0 0) 850))))))))
 
 (deftest server-bounds-bodies-and-reports-handler-failures
   (let [errors (atom []) called (atom 0)]
@@ -247,6 +278,19 @@
   (is (= "&unknown; &#xD800; &#0;" (http/html-text "&unknown; &#xD800; &#0;")))
   (is (= "x < y and y > z" (http/html-text "x < y and y > z")))
   (is (= "before" (http/html-text "before<script>never closed <b>")))
+  (testing "a comment opener inside a script, or a script inside a comment, hides nothing after it"
+    (is (= "visible" (http/html-text "<script>var x = \"<!--\";</script><p>visible</p>")))
+    (is (= "visible" (http/html-text "<!-- <script> -->visible"))))
+  (is (= "kept" (http/html-text "kept<p class=\"never closed")))
   (is (= "" (http/html-text "")))
   (is (= :invalid-input (:kind (error-data #(http/html-text nil)))))
   (is (str/blank? (http/html-text "<p> </p>"))))
+
+(deftest html-text-is-linear-on-unterminated-tags
+  (doseq [unit ["<a " "</a " "<p " "<script " "<!x "]]
+    (let [html (apply str (repeat 40000 unit))
+          begun (System/nanoTime)
+          text (http/html-text html)
+          took (quot (- (System/nanoTime) begun) 1000000)]
+      (is (= "" text) unit)
+      (is (< took 2000) [unit took]))))

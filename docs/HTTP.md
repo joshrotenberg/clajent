@@ -30,10 +30,10 @@ lists `{:url :status}` for each redirect followed.
 | --- | --- | --- |
 | `:url` | required | Absolute URL |
 | `:method` | `:get` | `:get` `:head` `:post` `:put` `:patch` `:delete` `:options` |
-| `:headers` | `{}` | String names to string values without CR, LF or NUL |
+| `:headers` | `{}` | String names to string values without CR, LF or NUL; not Host, Content-Length or Transfer-Encoding, which the client sets for each hop |
 | `:body` | nil | String, sent in the Content-Type charset (UTF-8 by default) |
 | `:connect-timeout-ms` | 10000 | Connecting, per hop |
-| `:timeout-ms` | 30000 | The whole call, redirects included |
+| `:timeout-ms` | 30000 | The whole call, DNS lookups and redirects included |
 | `:max-bytes` | 4 MiB | Response body cap, up to 64 MiB |
 | `:max-redirects` | 5 | Up to 20; 0 returns redirect responses unfollowed |
 | `:allow-http?` | false | Allow `http` URLs |
@@ -65,14 +65,17 @@ connection.
 
 ### Bounds
 
-`:timeout-ms` covers the whole call. When it passes, `request` throws
-`:timeout` and abandons the exchange: http-kit cannot cancel a request in
-flight, so it closes the connection at its own idle timeout, set to the time
-that was left.
+`:timeout-ms` covers the whole call, each hop's DNS lookup included. When it
+passes, `request` throws `:timeout` and abandons the lookup or exchange in
+progress: neither can be cancelled, so a lookup finishes on its own daemon
+thread and http-kit closes the connection at its own idle timeout, set to the
+time that was left.
 
 `request` asks for gzip unless `:headers` sets Accept-Encoding. A gzip body is
 decoded up to `:max-bytes`; when it decodes to more, `:body` is that prefix and
-`:truncated?` is true. http-kit buffers each body and cannot hand over part of
+`:truncated?` is true. A body in any other content coding, such as deflate or
+br, throws `:transport` with `:content-encoding` rather than come back as
+compressed bytes read as text. http-kit buffers each body and cannot hand over part of
 one, so a body whose bytes on the wire pass `:max-bytes` aborts the
 connection and throws `:too-large`.
 
@@ -88,7 +91,7 @@ far:
 | `:timeout` | `:timeout-ms` passed, or http-kit's connect or idle timeout fired |
 | `:too-large` | The body on the wire passed `:max-bytes` |
 | `:too-many-redirects` | More redirects than `:max-redirects` |
-| `:transport` | DNS, connection, TLS, malformed redirect or gzip failures |
+| `:transport` | DNS, connection, TLS, malformed redirect or gzip failures, or an unsupported content coding (with `:content-encoding`) |
 
 ## Server
 
@@ -143,7 +146,10 @@ that call stopped the server and false when it was already stopping.
 elements, drops inline tags (`a`, `em`, `span` and the like) so punctuation
 stays next to its word, replaces other tags with a space, decodes the Latin-1
 and common punctuation names and every numeric character reference, and
-collapses whitespace to single spaces. It uses regular expressions, not an
+collapses whitespace to single spaces. Comments and those elements are read in
+one pass, so a `<!--` inside a script, or a `<script>` inside a comment, hides
+nothing after it. An unclosed tag, element or comment drops the rest of the
+input, and time is linear in the input. It uses regular expressions, not an
 HTML parser: the text is for reading and matching quotes, not for rendering.
 
 Runtime and version notes are in [PORTABILITY.md](PORTABILITY.md#http).
