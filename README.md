@@ -525,8 +525,17 @@ when it changes. For each project it has:
   also shows the provider's status (`:completed`, or `:failed`, `:cancelled`
   or `:timed-out` in red) with its error kind;
 - worktrees with their claims and whether the claiming process is alive;
-- open pull requests with checks and review state, read with `gh` at most
-  once a minute; a repository without a remote says so instead;
+- open pull requests with author, checks and review state, the first 50 read
+  with `gh` at most once a minute; a repository without a remote says so
+  instead. A project lists the user's own first (by the login `gh api user`
+  reports on their host, read at most once an hour), then others with
+  failing checks or changes requested, then the rest, each most recently
+  updated first and with those needing a look first among the user's own, up
+  to 10, with a count of the others and a link to the repository's pull
+  request page. `:dash {:pull-requests {:limit N :mine-only? true}}` in
+  `~/.config/cj/cj.edn` changes the number (1 to 50), or lists only the
+  user's own. When the login cannot be read, the project says so and lists
+  its pull requests as if any could be the user's own;
 - recent Claude and Codex sessions from the `cj recall` index (where, with
   the issue of an `issue-N-...` worktree, title, last activity), read at most
   once a minute after bringing the index up to date as `cj recall index`
@@ -542,6 +551,17 @@ DIR`, and `:dash {:projects ["~/src/app"]}` in `~/.config/cj/cj.edn`.
 `--workspace`, or `:dash {:workspace true}`, adds every Git checkout under
 `~/Code/github.com/*/*`; `:dash {:workspace "/abs/root"}` names another
 root. A project's `.cj/cj.edn` does not set `:dash`.
+
+Projects with a running turn, a running or waiting durable run, or a pending
+gate come first; then those with a run or turn on the page, a worktree
+claimed by a live cj process, or a session active in the last day; then the
+rest, each of which shows one line (worktrees, open pull requests) that
+opens on click and stays open as the project moves. Within each group they
+keep the order they were given in (`--project`, `:projects`, the workspace),
+and the others follow by path. A strip at the top counts running turns,
+waiting gates, interrupted runs and the user's own pull requests failing
+checks (all that were read, listed or not) across projects, each linking to
+the projects that have them.
 
 Every endpoint answers GET and HEAD only, and only to a Host of 127.0.0.1 or
 localhost on its port. The page's scripts are pinned with integrity hashes,
