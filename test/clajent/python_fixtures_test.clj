@@ -9,23 +9,30 @@
             [clajent.tools-test-support :refer [with-directory write!]]))
 
 (defn- shim!
-  "A python3 at dir/shim/python3 that sleeps for a second, then execs the real
-  interpreter, the way a slow pyenv or asdf shim would. Returns its directory."
+  "A python3 at dir/shim/python3 that appends a line to dir/shim/calls, sleeps for
+  a second, then execs the real interpreter, the way a slow pyenv or asdf shim
+  would. Returns its directory."
   [dir]
-  (let [file (io/file (write! dir "shim/python3"
-                              (str "#!/bin/sh\nsleep 1\nexec " (python/sh-quote (python/interpreter)) " \"$@\"\n")))]
+  (let [calls (python/sh-quote (.getAbsolutePath (io/file dir "shim/calls")))
+        file (io/file (write! dir "shim/python3"
+                              (str "#!/bin/sh\necho call >> " calls "\nsleep 1\nexec "
+                                   (python/sh-quote (python/interpreter)) " \"$@\"\n")))]
     (.setExecutable file true)
     (.getParent file)))
 
-(defn- open-within-300-ms [cwd binary]
+(defn- shim-calls [shims]
+  (let [f (io/file shims "calls")]
+    (if (.exists f) (count (str/split-lines (slurp f))) 0)))
+
+(defn- open-within [budget-ms cwd binary]
   (let [r (session/open! (-> (session-fixture/opening :codex cwd)
-                             (assoc :binary binary :thread-timeout-ms 300)
-                             (assoc-in [:initialization :timeout-ms] 300))
+                             (assoc :binary binary :thread-timeout-ms budget-ms)
+                             (assoc-in [:initialization :timeout-ms] budget-ms))
                          5000)]
     (when-let [h (:handle r)] (session/close! h))
     r))
 
-(deftest a-slow-shim-on-path-does-not-change-a-300-ms-fixture-test
+(deftest a-slow-shim-on-path-is-not-run-when-a-fixture-starts
   (with-directory
     (fn [dir]
       (let [shims (shim! dir)
@@ -36,12 +43,17 @@
                                              (:interpreter resolved))]
         (is (= :path (:source resolved)))
         (is (not (str/starts-with? (:interpreter resolved) shims)) resolved)
+        (is (= 1 (shim-calls shims)) "resolution asks the shim once for sys.executable")
+        ;; The property is that the shim never runs, so the budget here is
+        ;; generous and a busy machine cannot fail it.
         (fixture/with-fixture [cwd {}]
-          (let [r (open-within-300-ms cwd resolved-wrapper)]
-            (is (= :opened (:status r)) r)))
-        ;; The same test through the shim spends its whole budget starting Python.
+          (let [r (open-within 10000 cwd resolved-wrapper)]
+            (is (= :opened (:status r)) r)
+            (is (= 1 (shim-calls shims)) "starting the fixture does not run the shim")))
+        ;; A 300 ms test through the shim spends its whole budget starting
+        ;; Python. Load only makes this slower, so it cannot pass by accident.
         (fixture/with-fixture [cwd {}]
-          (let [r (open-within-300-ms cwd through-shim)]
+          (let [r (open-within 300 cwd through-shim)]
             (is (= [:failed :initialize :timeout]
                    [(:status r) (:stage r) (get-in r [:error :kind])]) r)))))))
 
