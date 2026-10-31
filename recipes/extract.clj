@@ -157,8 +157,6 @@
 ;; Tiers may tune the model but not loosen these.
 (def provider-options (turn/capability-options capabilities {:claude {:max-turns 3}}))
 
-(def turn-handlers (turn/capability-handlers capabilities))
-
 ;; Schema
 
 (defn- add [xs x] (if (some #(= x %) xs) (vec xs) (conj (vec xs) x)))
@@ -453,7 +451,7 @@
                        (turn/budget-options provider budget))
         request (work/prepare work input (merge fragment {:cwd cwd :timeout-ms 600000 :context context
                                                           :provider-options options}))
-        [result turn-hooks] (hooks/run! request turn-handlers)
+        [result turn-hooks] (hooks/run! request (turn/capability-handlers capabilities))
         _ (turn/spend! budget result)
         ;; limit does not wait for a reset, so a usage-limited turn marks the
         ;; run stopped and no further turn starts.

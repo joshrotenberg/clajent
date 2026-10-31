@@ -5,6 +5,7 @@
   (:require [clajent.cli.config :as config]
             [clajent.cli.project :as project]
             [clajent.cli.recall :as recall]
+            [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.src :as src]
             [clajent.internal.strict-json :as json]
@@ -291,15 +292,23 @@
                          :hint (str "Run " command " to check.")})))}))
 
 (defn recipe-capabilities
-  "cj doctor's :capabilities: the :cj/capabilities each of recipes (entries
-  of clajent.cli.skills/discover) declares, by name, read without loading the
-  recipe (see clajent.cli.turn/capability-table)."
-  [recipes]
-  (into (sorted-map)
-        (for [entry recipes
-              :let [attrs (some-> (:path entry) io/file skills/ns-form skills/ns-attrs)]
-              :when (contains? attrs :cj/capabilities)]
-          [(:name entry) (:cj/capabilities attrs)])))
+  "cj doctor's :capabilities, the :cj/capabilities each recipe of entries (of
+  clajent.cli.skills/discover) declares, by name, read without loading the
+  recipe (see clajent.cli.recipes/declared), and :warnings, an
+  :invalid-capabilities one for each recipe whose declaration cj run refuses,
+  which :capabilities leaves out."
+  [entries]
+  (reduce (fn [report entry]
+            (let [attrs (some-> (:path entry) io/file skills/ns-form skills/ns-attrs)]
+              (try
+                (if-let [caps (recipes/declared attrs (:path entry))]
+                  (assoc-in report [:capabilities (:name entry)] caps)
+                  report)
+                (catch clojure.lang.ExceptionInfo e
+                  (update report :warnings conj {:kind :invalid-capabilities :recipe (:name entry)
+                                                 :path (str (:path entry)) :message (ex-message e)})))))
+          {:capabilities (sorted-map) :warnings []}
+          entries))
 
 (defn doctor
   "Report prerequisites, provider sign-in, installation state, config layers,
@@ -312,7 +321,8 @@
         auth (auth-report tools cwd)
         src (src/report cwd)
         project (project/doctor cwd)
-        recipes (skills/discover cwd :recipes)]
+        recipes (skills/discover cwd :recipes)
+        capabilities (recipe-capabilities recipes)]
     (merge
      (when project {:project project})
      {:bb-version (System/getProperty "babashka.version")
@@ -324,11 +334,11 @@
                :hooks "The plugin runs cj hook at SessionStart, SubagentStart and Stop. Codex runs plugin hooks only after you approve them in /hooks."}
       :skills (mapv :name (skills/discover cwd :skills))
       :recipes (mapv :name recipes)
-      :capabilities (recipe-capabilities recipes)
+      :capabilities (:capabilities capabilities)
       :config (config/doctor cwd)
       ;; cj recall fails on an unreadable user cj.edn, so that is the :problem.
       :recall (assoc (try (recall/doctor (config/read-file (config/user-file)) (System/getenv))
                           (catch clojure.lang.ExceptionInfo e {:zstd nil :problem (ex-message e)}))
                      :index (recall/index-doctor (System/getenv) (System/getProperty "user.home")))}
      src
-     {:warnings (into (:warnings src) (:warnings auth))})))
+     {:warnings (-> (:warnings src) (into (:warnings auth)) (into (:warnings capabilities)))})))

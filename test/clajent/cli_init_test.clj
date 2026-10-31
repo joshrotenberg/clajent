@@ -196,6 +196,21 @@
     (is (every? set? (vals (:capabilities report))))
     (is (some #{"run"} (:skills report)))))
 
+(deftest doctor-warns-about-invalid-capabilities
+  (with-directory
+    (fn [dir]
+      (write! dir ".cj/recipes/bad-caps.clj" "(ns cj.project.bad-caps \"Bad.\" {:cj/capabilities [:read]})\n")
+      (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
+                                 init/which (constantly nil)
+                                 skills/config-dir (constantly (io/file dir "no-user"))]
+                     (init/doctor dir))
+            warnings (filterv #(= :invalid-capabilities (:kind %)) (:warnings report))]
+        (is (some #{"bad-caps"} (:recipes report)))
+        (is (not (contains? (:capabilities report) "bad-caps")) "an invalid declaration is not listed")
+        (is (= #{:read} (get-in report [:capabilities "ask"])))
+        (is (= ["bad-caps"] (mapv :recipe warnings)))
+        (is (str/ends-with? (:path (first warnings)) ".cj/recipes/bad-caps.clj"))))))
+
 (deftest doctor-reports-provider-sign-in
   (with-directory
     (fn [dir]

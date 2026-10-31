@@ -130,8 +130,6 @@
 ;; Tiers may tune the model but not loosen these.
 (def provider-options (turn/capability-options capabilities {:claude {:max-turns 60}}))
 
-(def turn-handlers "Turn hooks for the planning turn." (turn/capability-handlers capabilities))
-
 (defn relative-path
   "path relative to the checkout at cwd: without a leading ./ or cwd/, tried
   with cwd as given and canonical. A path equal to the checkout is \"\"."
@@ -205,7 +203,7 @@
                                                 :timeout-ms 900000
                                                 :context context
                                                 :provider-options options})
-                                        turn-handlers)]
+                                        (turn/capability-handlers capabilities))]
     (turn/spend! budget result)
     {:provider provider :result result :turn-hooks turn-hooks :options options :instructions instructions}))
 

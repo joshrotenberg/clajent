@@ -197,8 +197,6 @@
   (turn/capability-options capabilities {:claude {:max-turns 3 :no-session-persistence true}
                                          :codex {:ephemeral true}}))
 
-(def turn-handlers (turn/capability-handlers capabilities))
-
 ;; Gathering
 
 (defn recall-ctx
@@ -465,7 +463,7 @@
                                                 :timeout-ms 600000
                                                 :context context
                                                 :provider-options options})
-                                        turn-handlers)]
+                                        (turn/capability-handlers capabilities))]
     (turn/spend! budget result)
     (cond-> {:status (:status result) :provider provider :tier tier
              :hooks (:hooks turn-hooks)

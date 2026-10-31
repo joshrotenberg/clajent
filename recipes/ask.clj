@@ -87,8 +87,6 @@
 ;; Tiers may tune the model but not loosen these.
 (def provider-options (turn/capability-options capabilities {:claude {:max-turns 30}}))
 
-(def turn-handlers (turn/capability-handlers capabilities))
-
 (defn ask!
   "Run the question as one read-only turn in dir and return the result map.
   fragment is the resolved tier; ambient is --ambient; max-turns is nil or
@@ -106,7 +104,7 @@
                                                 :timeout-ms 600000
                                                 :context context
                                                 :provider-options options})
-                                        turn-handlers)
+                                        (turn/capability-handlers capabilities))
         hint (turn/max-turns-hint "ask" [result])]
     (cond-> {:question question :dir dir
              :status (:status result) :provider provider :tier tier

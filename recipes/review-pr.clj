@@ -238,7 +238,7 @@
                                                   :timeout-ms 900000
                                                   :context context
                                                   :provider-options options})
-                                          turn-handlers)
+                                          (turn/capability-handlers capabilities))
           hint (turn/max-turns-hint "review-pr" [result])]
       (cond-> {:pr pr :title (get view "title") :checks (select-keys checks [:state :counts])
                :diff (dissoc diff :text)

@@ -419,25 +419,32 @@ The read-only recipes (`review-pr`, `ask`, `summarize`, `research`,
 `cj.edn`, sets another from 3 to 200. A turn that reaches it fails with
 `:error {:kind :max-turns}`, keeps its last text as `:text`, and the result
 has a `:hint` naming both settings. Codex has no turn limit.
-A recipe declares what its turns may do as `:cj/capabilities` in its ns
-metadata, one of the sets in `clajent.cli.turn/capability-table`: `#{}`, no
-tools (`extract`, `recall`, and the `research` planning and synthesis
-turns); `#{:read}`, reading and searching the files (`ask`, `summarize`,
-`triage`, `plan-issue`, `plan-issues`, `review-pr`); `#{:web}`, searching and
-fetching the web (the `research` branches); `#{:read :web}`; or `#{:edit}`, a
-turn that edits its worktree (`work-issue`, `work-issues`, `address-review`,
-`prepare-issue`). A recipe with turns of more than one set declares its most
-capable one. The table gives each set's Claude tools, allowed tools,
-permission mode, strict MCP config and turn hooks, and Codex sandbox,
-approval policy, web search and disabled features;
+A turn has one of the capability sets in `clajent.cli.turn/capability-table`:
+`#{}`, no tools (`extract`, `recall`, and the `research` planning and
+synthesis turns); `#{:read}`, reading and searching the files (`ask`,
+`summarize`, `triage`, `plan-issue`, `plan-issues`, `prepare-issue`'s
+planning turn, `review-pr`); `#{:web}`, searching and fetching the web (the
+`research` branches); `#{:read :web}`; or `#{:edit}`, a turn that edits its
+worktree (`work-issue`, `work-issues`, `address-review`). A recipe declares
+every capability its turns use as `:cj/capabilities` in its ns metadata, a
+set of `:read`, `:web` and `:edit` (`research` declares `#{:web}`). `cj run`
+checks the declaration before loading the recipe, refusing anything else
+with `:invalid-recipe`, and grants it while the recipe loads and runs: a turn
+whose set is not within it fails with `:capability-denied`. A recipe that
+declares none is not checked. The table gives each set's Claude tools,
+allowed tools, permission mode, strict MCP config and turn hooks, and Codex
+sandbox, approval policy, web search and disabled features;
 `clajent.cli.turn/capability-options` and `capability-handlers` give them to
-a recipe's turn, over the recipe's own options such as its turn limit. A set
-without `:edit` keeps MCP servers out of Claude turns, even with `--ambient`,
-and turns off Codex's connectors and sub-agents, and without `:read` its
-shell and image viewing; Codex has no tool list, so its other built-in tools
-stay on under the read-only sandbox. A turn's `:context` in the result has
-its `:capabilities`, `cj doc NAME` shows the set, and `cj doctor` lists each
-recipe's under `:capabilities`.
+a recipe's turn, with the recipe's own options, which may only tune the turn
+(the tier's model tuning, its turn limit, session persistence, and Codex
+features to disable as well). A set without `:edit` keeps MCP servers out of
+Claude turns, even with `--ambient`, and turns off Codex's connectors and
+sub-agents, and without `:read` its shell and image viewing; Codex has no
+tool list, so its other built-in tools stay on under the read-only sandbox.
+A turn's `:context` in the result has its `:capabilities`, `cj doc NAME`
+shows the declaration, and `cj doctor` lists each recipe's under
+`:capabilities`, with an `:invalid-capabilities` warning for one `cj run`
+would refuse.
 `work-issue` and `work-issues` attach the project's `:stop` gate (`--no-gate` turns it off) and
 report `:gate {:ran N :blocked N :last {...}}`; `review-pr` attaches
 `deny-writes`, a `PreToolUse` hook that denies edit tools and Bash commands that

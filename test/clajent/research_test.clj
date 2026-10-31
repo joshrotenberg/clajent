@@ -554,7 +554,17 @@
             (is (= {:mode :hermetic :capabilities #{:web}} (:context result)))))
         (testing "a plan with no sub-questions ran only the turn without tools"
           (let [result (run {} :outcomes {:plan (with-context {:status :completed :data {"sub_questions" []}})})]
-            (is (= {:mode :hermetic :capabilities #{}} (:context result)))))))))
+            (is (= {:mode :hermetic :capabilities #{}} (:context result)))))
+        (testing "each turn's report keeps its own capabilities, without its :context"
+          (let [result (run {})
+                reports (conj (:branches result) (:plan result) (:synthesis result))]
+            (is (= :completed (get-in result [:synthesis :status])))
+            (is (= #{} (get-in result [:plan :capabilities])))
+            (is (= [#{:web} #{:web}] (mapv :capabilities (:branches result))))
+            (is (= #{} (get-in result [:synthesis :capabilities])))
+            (is (not-any? :context reports))))
+        (testing "the --quick turn"
+          (is (= #{:web} (:capabilities (run {:quick true})))))))))
 
 (deftest main-researches-each-source-then-synthesizes
   (load!)

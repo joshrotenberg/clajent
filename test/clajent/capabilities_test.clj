@@ -1,8 +1,11 @@
 (ns clajent.capabilities-test
   "clajent.cli.turn/capability-table: what each capability set a recipe
-  declares grants each provider, and the built-in recipes that take their
-  turns' options from it."
-  (:require [clajent.cli.init :as init]
+  declares grants each provider, the grant cj run makes of a recipe's
+  :cj/capabilities, and the built-in recipes that take their turns' options
+  from the table."
+  (:require [clajent.cli-support :refer [recipe! recipe-entry]]
+            [clajent.cli.config :as config]
+            [clajent.cli.init :as init]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
             [clajent.cli.turn :as turn]
@@ -66,13 +69,132 @@
   (is (= #{:web} (turn/declared-capabilities (doto (create-ns 'clajent.capabilities-test.web)
                                                (alter-meta! assoc :cj/capabilities #{:web}))))))
 
-(deftest capability-options-override-the-recipes-own
-  (let [options (turn/capability-options #{} {:claude {:max-turns 3 :tools ["Bash"] :strict-mcp-config false}
-                                              :codex {:ephemeral true :sandbox "danger-full-access"}})]
-    (is (= {:tools [] :permission-mode "dontAsk" :strict-mcp-config true :max-turns 3} (:claude options)))
-    (is (= "read-only" (get-in options [:codex :sandbox])))
-    (is (true? (get-in options [:codex :ephemeral])))
-    (is (= turn/providers (set (keys options))))))
+(deftest capability-options-take-only-tuning-from-the-recipe
+  (let [options (turn/capability-options #{} {:claude {:max-turns 3 :no-session-persistence true}
+                                              :codex {:ephemeral true :reasoning-effort "low"}})]
+    (is (= {:tools [] :permission-mode "dontAsk" :strict-mcp-config true :max-turns 3 :no-session-persistence true}
+           (:claude options)))
+    (is (= (assoc (get-in turn/capability-table [#{} :codex]) :ephemeral true :reasoning-effort "low") (:codex options)))
+    (is (= turn/providers (set (keys options)))))
+  (testing "options that would change what the set grants are refused, not merged or overridden"
+    (doseq [[more provider ks] [[{:claude {:tools ["Bash"] :strict-mcp-config false}} :claude [:strict-mcp-config :tools]]
+                                [{:claude {:mcp-config ["extra.json"] :allowed-tools ["mcp__extra__*"]}}
+                                 :claude [:allowed-tools :mcp-config]]
+                                [{:claude {:max-turns 3 :settings {"permissions" {"allow" ["Bash"]}}}} :claude [:settings]]
+                                [{:codex {:sandbox "danger-full-access"}} :codex [:sandbox]]
+                                [{:codex {:web-search "live" :config-overrides ["x=1"]}} :codex [:config-overrides :web-search]]]]
+      (is (= {:kind :invalid-recipe :provider provider :keys ks}
+             (select-keys (error-data #(turn/capability-options #{} more)) [:kind :provider :keys]))
+          (pr-str more)))))
+
+(deftest codex-features-a-recipe-disables-stay-disabled
+  (is (= ["apps" "multi_agent" "view_image"]
+         (get-in (turn/capability-options #{:read} {:codex {:disabled-features ["view_image"]}}) [:codex :disabled-features])))
+  (is (= no-shell (get-in (turn/capability-options #{} {:codex {:disabled-features ["apps" "shell_tool"]}})
+                          [:codex :disabled-features]))
+      "once each")
+  (is (= ["plugins"] (get-in (turn/capability-options #{:edit} {:codex {:disabled-features ["plugins"]}})
+                             [:codex :disabled-features]))
+      "a set that disables none keeps the recipe's"))
+
+(deftest declarations-are-literal-sets-of-known-capabilities
+  (doseq [caps [#{} #{:read} #{:web :edit} #{:read :web :edit}]]
+    (is (= caps (recipes/declared {:cj/capabilities caps} "r.clj")) (pr-str caps)))
+  (is (nil? (recipes/declared {} "r.clj")) "a recipe may declare none")
+  (doseq [caps [nil [:read] #{:unknown} '(set [:read]) :read]]
+    (is (= {:kind :invalid-recipe :path "r.clj"} (select-keys (error-data #(recipes/declared {:cj/capabilities caps} "r.clj"))
+                                                              [:kind :path]))
+        (pr-str caps))))
+
+(deftest grants-cover-subsets
+  (testing "without a grant every set is allowed"
+    (doseq [caps (keys turn/capability-table)]
+      (is (= caps (recipes/check-granted! caps)))))
+  (binding [recipes/*granted* #{:read}]
+    (is (= [:deny-writes] (turn/capability-handlers #{})))
+    (is (= [:deny-writes] (turn/capability-handlers #{:read})))
+    (doseq [caps [#{:web} #{:edit} #{:read :web}]]
+      (is (= {:kind :capability-denied :requested caps :granted #{:read}}
+             (error-data #(turn/capability-options caps {})))
+          (pr-str caps))))
+  (binding [recipes/*granted* #{:read :edit}]
+    (is (= [:deny-writes] (turn/capability-handlers #{:read})))
+    (is (= [] (turn/capability-handlers #{:edit})))))
+
+(defn- capability-recipe
+  "The source of recipe cj.project.cap-NAME, which declares decl (source
+  text, or none when nil), runs top at load and returns body from -main."
+  [n decl top body]
+  (str "(ns cj.project.cap-" n " \"Fixture.\"" (when decl (str " {:cj/capabilities " decl "}")) "\n"
+       "  (:require [clajent.cli.turn :as turn] [clajent.run :as run] [clajent.task :as task]))\n"
+       top "\n"
+       "(defn -main [& _] " body ")\n"))
+
+(deftest cj-run-grants-the-declared-capabilities
+  (with-directory
+    (fn [dir]
+      (let [run (fn [n decl body & [top]]
+                  (recipe! dir n (capability-recipe n decl top body))
+                  (try (recipes/run-recipe (recipe-entry dir n) [])
+                       ;; The JVM's load-file wraps what loading throws in a CompilerException.
+                       (catch Exception e
+                         (select-keys (some #(when (:kind (ex-data %)) (ex-data %)) (take-while some? (iterate ex-cause e)))
+                                      [:kind :requested :granted]))))]
+        (testing "a turn within the declaration gets its options"
+          (is (= turn/providers (set (keys (run "reads" "#{:read}" "(turn/capability-options #{:read} {})"))))))
+        (testing "a turn outside it is denied"
+          (is (= {:kind :capability-denied :requested #{:edit} :granted #{:read}}
+                 (run "escalates" "#{:read}" "(turn/capability-options #{:edit} {})")))
+          (is (= {:kind :capability-denied :requested #{:web} :granted #{:read}}
+                 (run "searches" "#{:read}" "(turn/capability-handlers #{:web})"))))
+        (testing "run-turn! is denied before it runs anything"
+          (is (= {:kind :capability-denied :requested #{:edit} :granted #{:read}}
+                 (run "edits" "#{:read}" "(turn/run-turn! \"/nonexistent\" {:prompt \"x\"} {})"))))
+        (testing "options built as the recipe loads are checked too"
+          (is (= {:kind :capability-denied :requested #{:read} :granted #{}}
+                 (run "loads" "#{}" ":ok" "(def options (turn/capability-options #{:read} {}))"))))
+        (testing "task/map! workers run under the grant"
+          (is (= [:granted :capability-denied :granted]
+                 (run "workers" "#{:read}"
+                      (str "(:value (run/run! {:name \"caps\"}"
+                           " (fn [ctx] (task/map! ctx {:concurrency 2}"
+                           " (fn [_ caps] (try (turn/capability-handlers caps) :granted"
+                           " (catch clojure.lang.ExceptionInfo e (:kind (ex-data e)))))"
+                           " [#{:read} #{:edit} #{}]))))")))))
+        (testing "a recipe that declares none is not checked, and the grant ends with the run"
+          (is (= [] (run "undeclared" nil "(turn/capability-handlers #{:edit})")))
+          (is (nil? recipes/*granted*)))))))
+
+(deftest built-ins-load-outside-the-grant
+  (with-directory
+    (fn [dir]
+      (let [root (io/file dir "install")
+            suffix (str (System/nanoTime))
+            lib (symbol (str "cj.recipes.cj-test-reader-" suffix))]
+        (write! (.getPath root) (str "recipes/cj-test-reader-" suffix ".clj")
+                (str "(ns " lib " {:cj/capabilities #{:read}} (:require [clajent.cli.turn :as turn]))\n"
+                     "(def options (turn/capability-options #{:read} {}))\n"
+                     "(defn turn! [] (turn/capability-handlers #{:read}))\n"))
+        (recipe! dir "uses-reader" (str "(ns cj.project.uses-reader \"U.\" {:cj/capabilities #{:edit}}"
+                                        " (:require [" lib " :as reader]))\n"
+                                        "(defn -main [& _] (reader/turn!))\n"))
+        (with-redefs [skills/source-root (constantly root)]
+          (is (= {:kind :capability-denied :requested #{:read} :granted #{:edit}}
+                 (select-keys (error-data #(recipes/run-recipe (recipe-entry dir "uses-reader") [])) [:kind :requested :granted]))
+              "the built-in loads, and its turn is checked when it runs")
+          (is (some? (find-ns lib))))))))
+
+(deftest cj-run-refuses-an-invalid-declaration-before-loading
+  (with-directory
+    (fn [dir]
+      (let [marker (io/file dir "loaded")]
+        (doseq [[n decl] [["vector" "[:read]"] ["unknown" "#{:unknown}"] ["computed" "(set [:read])"] ["none" "nil"]]]
+          (recipe! dir n (str "(ns cj.project.bad-" n " \"Bad.\" {:cj/capabilities " decl "})\n"
+                              "(spit " (pr-str (.getPath marker)) " \"loaded\")\n"
+                              "(defn -main [& _] (spit " (pr-str (.getPath marker)) " \"ran\"))\n"))
+          (is (= :invalid-recipe (:kind (error-data #(recipes/recipe-main (recipe-entry dir n) [])))) n)
+          (is (= :invalid-recipe (:kind (error-data #(recipes/run-recipe (recipe-entry dir n) [])))) n)
+          (is (not (.exists marker)) n))))))
 
 (deftest the-edit-turn-takes-its-options-from-the-table
   (is (= (assoc (get-in turn/capability-table [#{:edit} :claude]) :max-turns 200) (turn/provider-options :claude)))
@@ -83,7 +205,7 @@
   "Each built-in recipe and the capabilities it declares."
   {"ask" #{:read} "triage" #{:read} "summarize" #{:read} "plan-issue" #{:read} "review-pr" #{:read}
    "plan-issues" #{:read} "extract" #{} "recall" #{} "research" #{:web}
-   "work-issue" #{:edit} "work-issues" #{:edit} "address-review" #{:edit} "prepare-issue" #{:edit}})
+   "prepare-issue" #{:read} "work-issue" #{:edit} "work-issues" #{:edit} "address-review" #{:edit}})
 
 (defn- recipe-file [n] (io/file (skills/source-root) "recipes" (str n ".clj")))
 
@@ -100,9 +222,15 @@
     (is (= (built-ins n) caps) n)
     (doseq [p turn/providers
             :let [granted (get-in turn/capability-table [caps p])]]
-      (is (= granted (select-keys ((v 'provider-options) p) (keys granted))) (str n " " p)))
-    (when-not (= "research" n)
-      (is (= [:deny-writes] (v 'turn-handlers)) n)))
+      (is (= granted (select-keys ((v 'provider-options) p) (keys granted))) (str n " " p))))
+  (is (= [:deny-writes] @(ns-resolve 'cj.recipes.review-pr 'turn-handlers)) "kept for recipes that wrap review-pr")
+  (testing "the planning turn prepare-issue and plan-issues run is checked as it runs"
+    (with-redefs [config/user-file (constantly (io/file "/nonexistent/cj.edn"))
+                  clajent.core/run! (fn [& _] (throw (ex-info "started" {:kind :started})))]
+      (binding [recipes/*granted* #{:edit}]
+        (is (= :capability-denied
+               (:kind (error-data #((ns-resolve 'cj.recipes.plan-issue 'read-only-turn!)
+                                    (System/getProperty "user.dir") "Plan." nil {:fragment {:provider :claude}}))))))))
   (testing "research's planning and synthesis turns have no tools"
     (let [v #(deref (ns-resolve 'cj.recipes.research %))]
       (is (= #{} (v 'no-tool-capabilities)))
@@ -123,14 +251,25 @@
     (fn [dir]
       (write! dir ".cj/recipes/greet.clj" greet)
       (write! dir ".cj/recipes/plain.clj" "(ns cj.project.plain \"Plain.\")\n(defn -main [& _] :ok)\n")
-      (testing "cj doc names the set"
+      (doseq [[n decl] [["vector" "[:read]"] ["unknown" "#{:unknown}"] ["computed" "(set [:read])"]]]
+        (write! dir (str ".cj/recipes/" n ".clj") (str "(ns cj.project." n " \"Bad.\" {:cj/capabilities " decl "})\n")))
+      (testing "cj doc names the set, and refuses one cj run would refuse"
         (is (str/includes? (recipes/recipe-doc (entry dir "greet")) "Capabilities: #{:read}"))
-        (is (not (str/includes? (recipes/recipe-doc (entry dir "plain")) "Capabilities"))))
+        (is (not (str/includes? (recipes/recipe-doc (entry dir "plain")) "Capabilities")))
+        (is (= :invalid-recipe (:kind (error-data #(recipes/recipe-doc (entry dir "vector")))))))
       (testing "cj doctor maps each recipe that declares a set to it, without loading it"
-        (let [found (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))]
-                      (init/recipe-capabilities (skills/discover dir :recipes)))]
+        (let [{found :capabilities :keys [warnings]}
+              (with-redefs [skills/config-dir (constantly (io/file dir "no-user"))]
+                (init/recipe-capabilities (skills/discover dir :recipes)))]
           (is (= #{:read} (found "greet")))
           (is (not (contains? found "plain")))
           (is (nil? (find-ns 'cj.project.greet)))
           (doseq [[n caps] built-ins]
-            (is (= caps (found n)) n)))))))
+            (is (= caps (found n)) n))
+          (testing "and warns about each invalid declaration instead of listing it"
+            (is (not-any? #(contains? found %) ["vector" "unknown" "computed"]))
+            (is (= #{"vector" "unknown" "computed"} (set (map :recipe warnings))))
+            (doseq [w warnings]
+              (is (= :invalid-capabilities (:kind w)))
+              (is (str/ends-with? (:path w) (str (:recipe w) ".clj")))
+              (is (str/includes? (:message w) ":cj/capabilities must be a set of :edit :read :web")))))))))

@@ -211,8 +211,6 @@
 ;; Tiers may tune the model but not loosen these.
 (def provider-options (turn/capability-options capabilities {:claude {:max-turns 30}}))
 
-(def turn-handlers (turn/capability-handlers capabilities))
-
 (defn- glob-variants
   "pattern and, for each **/ segment in it, the pattern without that segment,
   since NIO's **/ needs at least one directory: **/*.md also gives *.md."
@@ -336,7 +334,7 @@
                                                 :timeout-ms 600000
                                                 :context context
                                                 :provider-options options})
-                                        turn-handlers)]
+                                        (turn/capability-handlers capabilities))]
     (turn/spend! budget result)
     ;; The recipe does not wait for a reset, so at a usage limit run-again?
     ;; marks the run stopped and stop-error keeps later turns from starting.

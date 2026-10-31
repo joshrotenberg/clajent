@@ -88,19 +88,26 @@ cwd {:ambient ambient})` as the request's `:context` and the
 user-settings)` merged into its options; a request without `:context` runs
 with the machine's ambient context. See `docs/CONTEXT-HERMETICITY.md`.
 
-`:cj/capabilities` in the attribute map says what the recipe's turns may do:
-`#{}` (no tools), `#{:read}`, `#{:web}`, `#{:read :web}` or `#{:edit}` (a
-worktree turn, as `clajent.cli.turn/run-turn!` runs it); a recipe with turns
-of more than one set declares its most capable one. `cj doc NAME` shows it
-and `cj doctor` lists it. `(clajent.cli.turn/declared-capabilities *ns*)`
-returns the set as the recipe loads, or throws `:invalid-recipe` for one
-`clajent.cli.turn/capability-table` does not have.
+`:cj/capabilities` in the attribute map grants what the recipe's turns may
+do: a literal set of `:read`, `:web` and `:edit`, every capability its turns
+use. A turn has one of the sets in `clajent.cli.turn/capability-table`: `#{}`
+(no tools), `#{:read}`, `#{:web}`, `#{:read :web}` or `#{:edit}` (a worktree
+turn, as `clajent.cli.turn/run-turn!` runs it). `cj run` refuses any other
+declaration with `:invalid-recipe` before loading the recipe, and while the
+recipe loads and runs, `capability-options`, `capability-handlers` and
+`run-turn!` throw `:capability-denied` for a set the declaration does not
+cover. A recipe without `:cj/capabilities` is not checked. `cj doc NAME`
+shows it and `cj doctor` lists it.
+`(clajent.cli.turn/declared-capabilities *ns*)` returns the set as the recipe
+loads, for a recipe whose turns all have it.
 `(clajent.cli.turn/capability-options caps {:claude {:max-turns 30}})` maps
-each provider to the options that grant them, over the recipe's own, and
+each provider to the options that grant them, with the recipe's own, which
+may only tune the turn (`clajent.cli.turn/tuning-keys`), and
 `(clajent.cli.turn/capability-handlers caps)` gives the turn hooks to pass to
-`clajent.cli.hooks/run!` (`[:deny-writes]` without `:edit`). Merge the
-provider's options after the tier's, so a tier cannot loosen them, and put
-the set in the result's `:context` as `:capabilities`, as the built-ins do.
+`clajent.cli.hooks/run!` (`[:deny-writes]` without `:edit`). Call it as the
+turn runs, so the grant is checked then. Merge the provider's options after
+the tier's, so a tier cannot loosen them, and put the set in the result's
+`:context` as `:capabilities`, as the built-ins do.
 
 `:cj/durable true` in the attribute map makes every `cj run` of the recipe a
 durable run, as `--durable` does for any recipe (see Durable runs in

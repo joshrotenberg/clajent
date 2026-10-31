@@ -174,8 +174,6 @@
 ;; Tiers may tune the model but not loosen these.
 (def provider-options (turn/capability-options capabilities {:claude {:max-turns 60}}))
 
-(def turn-handlers (turn/capability-handlers capabilities))
-
 (defn proposals
   "The turn's data as {:proposals :dropped} for the issues of batch.
   :proposals, in batch order, has one entry per issue the turn returned, labels
@@ -270,7 +268,7 @@
                                                       :timeout-ms 600000
                                                       :context context
                                                       :provider-options options})
-                                              turn-handlers)]
+                                              (turn/capability-handlers capabilities))]
           (turn/spend! budget result)
           {:report (cond-> {:issues numbers :status (:status result) :provider provider
                             :hooks (:hooks turn-hooks) :cost-usd (:cost-usd result)}

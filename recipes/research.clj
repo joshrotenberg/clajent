@@ -146,7 +146,8 @@
      {:question \"...\" :max-sources 5
       :status :completed              ; :failed when there is no answer
       :provider :claude :tier :default
-      :plan {:status :completed :sub-questions [\"...\"] ...}  ; without --source
+      :plan {:status :completed :sub-questions [\"...\"]  ; without --source
+             :capabilities #{} ...}
       :branches [{:branch 1 :source \"docs.rs\"   ; or :sub-question \"...\"
                   :status :accepted       ; :rejected (with :problems), :failed,
                                           ; :interrupted or :not-started
@@ -154,9 +155,10 @@
                                       \"sources\" [{\"url\" \"https://...\" \"title\" \"...\" \"quote\" \"...\"
                                                    \"verified\" true}]}]  ; not with --no-verify
                          \"gaps\" [\"...\"] \"caveats\" [\"...\"]}
-                  :provider :claude :tool-calls {\"WebSearch\" 1 \"WebFetch\" 3}
+                  :provider :claude :capabilities #{:web}
+                  :tool-calls {\"WebSearch\" 1 \"WebFetch\" 3}
                   :hooks :attached :denied {:count 0 :last nil} :cost-usd 0.05}]
-      :synthesis {:status :completed ...}  ; when it ran or was kept from starting
+      :synthesis {:status :completed :capabilities #{} ...}  ; when it ran or was kept from starting
       :answer {\"answer\" \"...\"
                \"agreements\" [{\"claim\" \"...\" \"sources\" [\"https://...\"]}]
                \"conflicts\" [{\"topic\" \"...\"
@@ -166,6 +168,7 @@
                \"confidence\" \"medium\"}  ; high, medium or low
       :quotes {:verified 3 :not-found 1 :unchecked 1}  ; when quotes were checked
       :context {:mode :hermetic ... :capabilities #{:web}}  ; what the turns were given
+                                      ; :capabilities joins those of the turns that ran
       :cost-usd 0.2                   ; every turn together
       :budget {:limit 1M :spent 0.2M}  ; only with a budget; BigDecimal
       :stopped {:kind :usage-limit ...}  ; only when a usage limit stopped the run
@@ -740,10 +743,10 @@
   the capabilities of tools, :web (capabilities) or :none
   (no-tool-capabilities), a :web turn limited to opts' :max-turns (nil or
   clajent.cli.config/max-turns); return its report: :status (:interrupted at
-  a usage limit), :provider, :tool-calls, the hook report, :usage, :cost-usd,
-  :context with the turn's :capabilities, and :data, or :text without it,
-  and :error. A
-  turn that stops at a usage limit stops the run (opts :limit)."
+  a usage limit), :provider, the turn's :capabilities, :tool-calls, the hook
+  report, :usage, :cost-usd, :context with the :capabilities too, and :data,
+  or :text without it, and :error. A turn that stops at a usage limit stops
+  the run (opts :limit)."
   [cwd prepare tools timeout-ms {:keys [fragment ambient budget limit max-turns]}]
   (let [provider (:provider fragment)
         context (dissoc (config/turn-context cwd {:ambient ambient}) :instructions)
@@ -764,6 +767,7 @@
     (turn/run-again? limit budget result)
     (cond-> {:status (if (turn/usage-limited? result) :interrupted (:status result))
              :provider provider
+             :capabilities caps
              :tool-calls (tool-calls @uses)
              :hooks (:hooks turn-hooks)
              :usage (:usage result) :cost-usd (:cost-usd result)}
@@ -1128,7 +1132,7 @@
         reports (cond-> (vec branches) plan (conj plan) synthesis (conj synthesis))
         ;; What the turns were given, with the capabilities of every turn that ran.
         context (some-> (some :context reports)
-                        (assoc :capabilities (into #{} (mapcat (comp :capabilities :context)) reports)))
+                        (assoc :capabilities (into #{} (mapcat :capabilities) reports)))
         hint (turn/max-turns-hint "research" branches)
         quotes (when answer (quote-counts (for [b useful f (get-in b [:data "findings"]) s (get f "sources")] s)))
         warnings (concat

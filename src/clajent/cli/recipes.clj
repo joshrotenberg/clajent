@@ -6,9 +6,12 @@
   :cj/tier names the model tier the recipe wants; such a recipe also accepts
   --tier, and -main receives :tier resolved from --tier, the config's
   :recipes NAME :tier, then :cj/tier. :cj/durable true makes every cj run of
-  the recipe a durable run (see clajent.cli.runs). :cj/capabilities is the set
-  of what its most capable turn may do (see clajent.cli.turn/capability-table),
-  which cj doc and cj doctor show.
+  the recipe a durable run (see clajent.cli.runs). :cj/capabilities, a set of
+  known-capabilities, grants what the recipe's turns may do (see
+  clajent.cli.turn/capability-table): recipe-main checks it before loading the
+  recipe and binds it as *granted* while the recipe loads and runs, so a turn
+  that asks for more fails with :capability-denied (see check-granted!). A
+  recipe that declares none is not checked. cj doc and cj doctor show it.
 
   A recipe may require a built-in recipe's namespace, cj.recipes.NAME, to reuse
   its functions: load-recipe! loads the built-ins it requires first."
@@ -116,6 +119,16 @@
             (invalid! (str "Unexpected argument " (pr-str a)) {:argument a}))
           (recur more (if (:rest spec) positionals rest-positionals) (put opts spec (coerce spec a))))))))
 
+(def known-capabilities
+  "What a recipe's :cj/capabilities may hold: every capability its turns use."
+  #{:read :web :edit})
+
+(def ^:dynamic *granted*
+  "The :cj/capabilities of the recipe recipe-main runs, while it loads and
+  runs; nil outside cj run and for a recipe that declares none, whose turns
+  are not checked."
+  nil)
+
 (def built-in-prefix "The namespace prefix of built-in recipes." "cj.recipes.")
 
 (defn built-in-file
@@ -144,9 +157,10 @@
 
 (defn load-recipe!
   "Load the recipe file at path after the built-in recipes it requires (see
-  load-built-ins!)."
+  load-built-ins!). Those load without a grant (*granted* nil): a built-in
+  loads once, for whichever recipe needs it first."
   [path]
-  (load-built-ins! (skills/ns-form (io/file path)))
+  (binding [*granted* nil] (load-built-ins! (skills/ns-form (io/file path))))
   (load-file (str path)))
 
 (defn- recipe-ns [entry]
@@ -171,13 +185,38 @@
   [entry]
   (true? (:cj/durable (skills/ns-attrs (recipe-ns entry)))))
 
+(defn declared
+  "The :cj/capabilities of ns attributes as read, unevaluated, from a recipe at
+  path, or nil when they have none; throws :invalid-recipe unless it is a set
+  of known-capabilities, so a form such as (set [:read]) is refused."
+  [attrs path]
+  (when (contains? attrs :cj/capabilities)
+    (let [caps (:cj/capabilities attrs)]
+      (when-not (and (set? caps) (every? known-capabilities caps))
+        (throw (ex-info (str ":cj/capabilities must be a set of " (str/join " " (sort known-capabilities))
+                             ", not " (pr-str caps))
+                        {:kind :invalid-recipe :path (str path) :capabilities caps})))
+      caps)))
+
+(defn check-granted!
+  "caps, the capabilities of a turn about to be built or run, when *granted*
+  is nil or holds every one of them; else throws :capability-denied."
+  [caps]
+  (when (and *granted* (not (every? *granted* caps)))
+    (throw (ex-info (str "A turn with capabilities " (pr-str caps) " is not granted by the recipe's :cj/capabilities "
+                         (pr-str *granted*))
+                    {:kind :capability-denied :requested caps :granted *granted*})))
+  caps)
+
 (defn recipe-main
-  "Check a recipe entry's argument strings as run-recipe does, before loading
-  anything, and return a function of no arguments that loads the recipe and
-  calls its -main."
+  "Check a recipe entry's argument strings and :cj/capabilities as run-recipe
+  does, before loading anything, and return a function of no arguments that
+  loads the recipe and calls its -main with its :cj/capabilities as
+  *granted*."
   [entry args]
   (let [form (recipe-ns entry)
         attrs (skills/ns-attrs form)
+        granted (declared attrs (:path entry))
         specs (arg-specs attrs (:path entry))
         opts (when specs
                (try (parse-args specs args)
@@ -192,10 +231,11 @@
                  (assoc opts :tier (config/recipe-tier cfg (:name entry) explicit (:cj/tier attrs))))
                opts)]
     (fn []
-      (load-recipe! (:path entry))
-      (if-let [main (ns-resolve (the-ns (second form)) '-main)]
-        (receipts/with-recipe (:name entry) #(if specs (main opts) (apply main args)))
-        (throw (ex-info "The recipe defines no -main" {:kind :invalid-recipe :path (:path entry)}))))))
+      (binding [*granted* granted]
+        (load-recipe! (:path entry))
+        (if-let [main (ns-resolve (the-ns (second form)) '-main)]
+          (receipts/with-recipe (:name entry) #(if specs (main opts) (apply main args)))
+          (throw (ex-info "The recipe defines no -main" {:kind :invalid-recipe :path (:path entry)})))))))
 
 (defn run-recipe
   "Run a recipe entry with argument strings. With :cj/args or :cj/tier, parse them
@@ -234,8 +274,8 @@
                        (if specs (str "Usage: " (usage-line entry specs)) (str "Usage: cj run " (:name entry) " [ARGS...]"))
                        (when-let [t (:cj/tier attrs)]
                          (str "Tier: " t " (--tier or :recipes " (:name entry) " :tier in cj.edn overrides it)"))
-                       (when (contains? attrs :cj/capabilities)
-                         (str "Capabilities: " (pr-str (:cj/capabilities attrs))
+                       (when-let [caps (declared attrs (:path entry))]
+                         (str "Capabilities: " (pr-str caps)
                               " (cj doc clajent.cli.turn/capability-table says what each grants)"))
                        (when (true? (:cj/durable attrs))
                          "Durable: every run is journaled; cj runs lists runs and cj resume ID continues one")

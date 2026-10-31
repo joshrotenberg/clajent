@@ -13,7 +13,8 @@
     prompts: Claude gets acceptEdits with Bash allowed, and background tasks
     disabled (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS through --settings env);
     Codex gets the workspace-write sandbox with never approval. :context has
-    them as :capabilities;
+    them as :capabilities, and a recipe whose :cj/capabilities do not grant
+    them cannot run the turn;
   - a hermetic :context unless ambient is true or the user's cj.edn sets
     :context :mode :ambient (clajent.cli.config/turn-context): no ambient
     instructions, memory, settings or environment, with the configured house
@@ -50,12 +51,14 @@
   with not-started, and ends with stop-report and finish!. set-aside keeps a
   share of the budget for a turn that follows the items.
 
-  capability-table maps the capabilities a recipe declares for its turns
-  (:cj/capabilities) to each provider's options and turn hooks;
-  capability-options and capability-handlers give them to a turn."
+  capability-table maps the capabilities of a turn to each provider's options
+  and turn hooks; capability-options and capability-handlers give them to a
+  turn, within what the running recipe's :cj/capabilities grant (see
+  clajent.cli.recipes/check-granted!)."
   (:require [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.receipts :as receipts]
+            [clajent.cli.recipes :as recipes]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
             [clajent.durable :as durable]
@@ -68,9 +71,10 @@
 (def capability-table
   "What a recipe turn may do, by its set of capabilities: each provider's
   options and the :handlers, turn hooks (see clajent.cli.hooks), that grant it.
-  A recipe declares the set of its most capable turn as :cj/capabilities in
-  its ns metadata (see declared-capabilities); cj doc and cj doctor show it,
-  and the turn's :context in the result has it as :capabilities.
+  A recipe declares every capability its turns use as :cj/capabilities in its
+  ns metadata, which cj run grants (see clajent.cli.recipes/check-granted!);
+  cj doc and cj doctor show it, and the turn's :context in the result has its
+  set as :capabilities.
 
   - #{} no tools: the prompt carries all the turn needs.
   - #{:read} reading and searching the files.
@@ -128,29 +132,58 @@
 
 (defn declared-capabilities
   "The :cj/capabilities a recipe namespace declares in its metadata, checked
-  by check-capabilities!. A recipe calls it as it loads, with *ns*."
+  by check-capabilities!. A recipe whose turns all have that set calls it as
+  it loads, with *ns*."
   [ns]
   (check-capabilities! (:cj/capabilities (meta ns))))
 
-(defn capability-options
-  "Each provider's options for a turn with caps: capability-table's, over
-  the recipe's own in more ({provider options}), such as a turn limit, so a
-  recipe's options cannot change what caps grant."
-  [caps more]
+(defn- granted! [caps]
+  (recipes/check-granted! (check-capabilities! caps)))
+
+(def tuning-keys
+  "The options capability-options takes from a recipe, per provider: the
+  tier's model tuning; for Claude the turn limit, spend cap and session
+  persistence; for Codex session persistence and features to disable besides
+  the set's."
+  {:claude (into (config/tier-option-keys :claude) [:max-turns :max-budget-usd :no-session-persistence])
+   :codex (into (config/tier-option-keys :codex) [:ephemeral :disabled-features])})
+
+(defn- grant-options [caps more]
   (let [grants (capability-table (check-capabilities! caps))]
-    (into {} (for [p providers] [p (merge (get more p) (get grants p))]))))
+    (into {} (for [p providers
+                   :let [own (get more p)
+                         granted (get grants p)
+                         other (remove (tuning-keys p) (keys own))
+                         features (distinct (concat (:disabled-features granted) (:disabled-features own)))]]
+               (if (seq other)
+                 (throw (ex-info (str "A recipe's " (name p) " options for capabilities " (pr-str caps)
+                                      " may only tune the turn, not set " (str/join " " (sort other)))
+                                 {:kind :invalid-recipe :provider p :keys (vec (sort other)) :capabilities caps}))
+                 [p (cond-> (merge own granted) (seq features) (assoc :disabled-features (vec features)))])))))
+
+(defn capability-options
+  "Each provider's options for a turn with caps: capability-table's, with the
+  recipe's own in more ({provider options}), which may only hold tuning-keys,
+  so that they cannot change what caps grant; Codex features more disables
+  stay disabled. Throws :invalid-recipe for other options, and
+  :capability-denied when the running recipe does not grant caps (see
+  clajent.cli.recipes/check-granted!)."
+  [caps more]
+  (grant-options (granted! caps) more))
 
 (defn capability-handlers
-  "The turn handlers (see clajent.cli.hooks) of a turn with caps."
+  "The turn handlers (see clajent.cli.hooks) of a turn with caps; throws
+  :capability-denied when the running recipe does not grant caps."
   [caps]
-  (:handlers (capability-table (check-capabilities! caps))))
+  (:handlers (capability-table (granted! caps))))
 
 (def edit-capabilities "The capabilities of the turn run-turn! runs." #{:edit})
 
+;; Not checked against a grant: this namespace can load while a recipe does.
 (def provider-options
   "Each provider's options for the turn run-turn! runs: edit-capabilities',
   and 200 Claude turns."
-  (capability-options edit-capabilities {:claude {:max-turns 200}}))
+  (grant-options edit-capabilities {:claude {:max-turns 200}}))
 
 (def claude-env
   "Disables background Bash tasks, so print mode cannot end a turn waiting on a
@@ -681,8 +714,11 @@
   in cwd: the turn continues its :session on its :tier (the fallback's when
   that ran it), and does not fall back; if it stops at a usage limit again,
   the warning counts what the earlier turn left as well, any difference
-  from a clean checkout of base."
+  from a clean checkout of base. Throws :capability-denied before anything
+  runs when the running recipe does not grant edit-capabilities (see
+  clajent.cli.recipes/check-granted!)."
   [cwd request {:keys [base fragment tier fallback no-gate user-settings ambient budget limit resume]}]
+  (recipes/check-granted! edit-capabilities)
   ;; cj's revision as it is before a turn can edit cj's own checkout.
   (receipts/cj-source)
   (let [opts {:no-gate no-gate :user-settings user-settings :ambient ambient :budget budget}
