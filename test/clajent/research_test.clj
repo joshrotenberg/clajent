@@ -4,6 +4,7 @@
             [clajent.cli.recipes :as recipes]
             [clajent.cli.runs :as runs]
             [clajent.cli.skills :as skills]
+            [clajent.cli.turn :as turn]
             [clajent.core]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.edn :as edn]
@@ -654,11 +655,14 @@
             (is (= {:kind :budget :limit 0.3M :spent 0.35M} (dissoc (get-in result [:branches 2 :error]) :message)))
             (is (some #{"No findings from branch 3 (the RFC): the budget was spent before its turn started"}
                       (:warnings result)))))
-        (testing "a branch still running counts toward the two the synthesis turn needs"
-          ;; The branches may spend 0.225 of 0.3. docs.rs's turn spends 0.25
-          ;; and ends only once github.com's has started, so the RFC finds
-          ;; github.com running and does not start; github.com's turn ends
-          ;; only then, with findings, and the synthesis has the rest.
+        (testing "branch turns that start together each hold half the branches' share, and a branch still running counts toward the two the synthesis turn needs"
+          ;; The branches may spend 0.225 of 0.3, and docs.rs's and
+          ;; github.com's turns, running together, each hold half of it.
+          ;; docs.rs's turn spends all of its share and ends only once
+          ;; github.com's has started, so the RFC finds the branches' share
+          ;; spent or held and github.com running, and does not start;
+          ;; github.com's turn ends only then, with findings, and the
+          ;; synthesis has the rest.
           (let [running (promise)
                 kept (promise)
                 reserve (var-of 'reserve-error)
@@ -667,33 +671,34 @@
                          #(run {:source ["docs.rs" "github.com" "the RFC"] :concurrency 2 :budget-usd 0.3}
                                :outcomes {"docs.rs" (fn [turn]
                                                       (deref running 10000 nil)
-                                                      {:status :completed :data (findings-of turn) :cost-usd 0.25M})
+                                                      {:status :completed :data (findings-of turn) :cost-usd 0.1125M})
                                           "github.com" (fn [turn]
                                                          (deliver running true)
                                                          (deref kept 10000 nil)
-                                                         {:status :completed :data (findings-of turn) :cost-usd 0.01M})}))]
+                                                         {:status :completed :data (findings-of turn) :cost-usd 0.01M})}))
+                cap #(get-in (by-turn @requests) [% :provider-options :max-budget-usd])]
             (is (= #{"docs.rs" "github.com" :synthesis} (set (map (comp turn-of :prompt) @requests))))
             (is (= 3 (count @requests)))
+            (is (= [0.1125M 0.1125M] (mapv cap ["docs.rs" "github.com"])))
             (is (= [:accepted :accepted :failed] (mapv :status (:branches result))))
-            (is (= {:kind :budget :limit 0.3M :spent 0.25M :reserved 0.05M}
+            (is (= {:kind :budget :limit 0.3M :spent 0.1125M :held 0.1125M :reserved 0.075M}
                    (dissoc (get-in result [:branches 2 :error]) :message)))
             (is (= :completed (get-in result [:synthesis :status])))
-            (is (= 0.04M (get-in (by-turn @requests) [:synthesis :provider-options :max-budget-usd])))
-            (is (= {:limit 0.3M :spent 0.46M} (:budget result)))))))))
+            (is (= 0.1775M (cap :synthesis)))
+            (is (= {:limit 0.3M :spent 0.3225M} (:budget result)))))))))
 
 (deftest start-budget-keeps-the-share-while-two-branches-can-fill-the-synthesis
   (load!)
   (let [start (var-of 'start-budget)
-        spent (atom 0M)
-        budget {:limit 0.4M :spent spent}
-        share {:limit 0.3M :spent spent}
+        budget (turn/budget 0.4M)
+        share (assoc budget :limit 0.3M)
         done (fn [finished useful running] {:finished finished :useful useful :running running})]
     (testing "without a share, or once fewer than two branches can have findings, the whole budget"
       (is (= budget (start budget nil (done 0 0 0) 3)))
       (is (= budget (start budget share (done 2 0 0) 3))))
     (testing "the share until it is spent"
       (is (= share (start budget share (done 0 0 2) 3))))
-    (reset! spent 0.3M)
+    (turn/spend! budget {:cost-usd 0.3M})
     (testing "once it is spent, kept from starting while two other branches have findings or are running"
       (is (= :cj.recipes.research/reserved (start budget share (done 2 2 0) 3)))
       (is (= :cj.recipes.research/reserved (start budget share (done 1 1 1) 3)))

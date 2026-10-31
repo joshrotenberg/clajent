@@ -3,6 +3,7 @@
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
+            [clajent.cli.turn :as turn]
             [clajent.core]
             [clajent.tools-test-support :refer [with-directory error-data write!]]
             [clojure.data.json :as json]
@@ -449,6 +450,34 @@
             (is (= :budget (get-in result [:results 1 :error :kind])))
             (is (= ["b.txt: not run, the budget was spent"] (:warnings result)))
             (is (= {:limit 0.25M :spent 0.25M} (:budget result)))))
+        (testing "turns running together each hold a share, and the files left with nothing to hold are not run"
+          (write! dir "e.txt" "Text of e.txt")
+          ;; big.txt starts no turn, so c.txt starts once it ends, while a.txt
+          ;; and b.txt hold their shares.
+          (let [budget (atom nil)
+                make-budget turn/budget
+                caps (atom [])
+                all (java.util.concurrent.CountDownLatch. 3)
+                result (with-redefs [turn/budget (fn [limit] (reset! budget (make-budget limit)))]
+                         (run {:file ["big.txt" "a.txt" "b.txt" "c.txt" "notes/d.txt" "e.txt"] :provider :claude
+                               :concurrency 3 :budget-usd 1}
+                              :turn (fn [request]
+                                      (let [cap (get-in request [:provider-options :max-budget-usd])]
+                                        (swap! caps conj cap)
+                                        ;; All three turns are running before any ends.
+                                        (.countDown all)
+                                        (.await all 10 java.util.concurrent.TimeUnit/SECONDS)
+                                        ;; Each spends all it may.
+                                        (assoc (reply request) :cost-usd cap)))))]
+            (is (= ["a.txt" "b.txt" "c.txt"] (sort (map (comp prompt-file :prompt) @requests))))
+            (is (= [0.333333M 0.333333M 0.333334M] (sort @caps)) "a third each, not the whole budget")
+            (is (= [:too-large :accepted :accepted :accepted :failed :failed] (mapv :status (:results result))))
+            (is (= [:budget :budget] (mapv #(get-in result [:results % :error :kind]) [4 5])))
+            (is (= ["notes/d.txt: not run, the budget was spent" "e.txt: not run, the budget was spent"]
+                   (rest (:warnings result))))
+            (is (= {:limit 1M :spent 1M} (:budget result)) "together no more than the budget")
+            (is (= {:spent 1M :held 0M :pending 0 :holding 0 :concurrency 3} @(:ledger @budget))
+                "every hold is released, and every file ended, a turn or not")))
         (testing "--csv prints CSV, the warnings go to stderr, and it returns the result for cj not to print"
           (let [err (java.io.StringWriter.)
                 result (atom nil)

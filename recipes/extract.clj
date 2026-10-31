@@ -39,7 +39,14 @@
      ~/.config/cj/cj.edn, loads the user's provider settings. --budget-usd N,
      or :budget-usd under :recipes extract or on the tier in the user's
      cj.edn, caps the spend of all the turns together; a file whose turn would
-     start after it is spent fails with :error {:kind :budget}. A turn that
+     start after it is spent fails with :error {:kind :budget}. A turn holds
+     a share of the budget when it starts: what is left, neither spent nor
+     held by running turns, divided among the turns that can start alongside
+     it, itself included: --concurrency less the files holding a share, and
+     no more than the files that have not started. With --concurrency 1 the
+     share is all that is left. A Claude turn gets --max-budget-usd with that
+     share and returns what it did not spend when it ends, so turns running
+     together cannot spend more than the budget between them. A turn that
      stops at a provider usage limit (error kind :usage-limit) has :status
      :interrupted, and the run starts no further turn: the files after it
      have :status :not-started. Turns already running finish.
@@ -475,20 +482,26 @@
   max-bytes, :not-text (see text-of), :not-started once a usage limit stopped
   the run, :failed when the budget is spent or the turn throws, else the
   turn's result: :interrupted at a usage limit, :failed when the turn does not
-  complete or the check throws, else :accepted or :rejected by the check."
+  complete or the check throws, else :accepted or :rejected by the check. A
+  turn holds its share of budget (see clajent.cli.turn/reserve!); the
+  document is one of the items budget expects (clajent.cli.turn/with-item),
+  turn or not."
   [cwd schema {:keys [fragment budget limit] :as opts} {:keys [file path bytes]}]
-  (try
-    (if (< max-bytes bytes)
-      {:file file :status :too-large :bytes bytes :limit max-bytes}
-      (let [text (text-of path)
-            stop (turn/stop-error limit)]
-        (cond
-          (nil? text) {:file file :status :not-text}
-          stop (merge {:file file} (turn/not-started stop))
-          (turn/exhausted? budget) {:file file :status :failed :error (turn/budget-error budget)}
-          :else (extract-turn! cwd schema opts file text))))
-    (catch Throwable e
-      {:file file :status :failed :provider (:provider fragment) :error (error-data e)})))
+  (turn/with-item
+   budget
+   #(try
+      (if (< max-bytes bytes)
+        {:file file :status :too-large :bytes bytes :limit max-bytes}
+        (let [text (text-of path)
+              stop (turn/stop-error limit)]
+          (cond
+            (nil? text) {:file file :status :not-text}
+            stop (merge {:file file} (turn/not-started stop))
+            :else (turn/with-hold budget
+                                  (fn [error] {:file file :status :failed :error error})
+                                  (fn [hold] (extract-turn! cwd schema (assoc opts :budget hold) file text))))))
+      (catch Throwable e
+        {:file file :status :failed :provider (:provider fragment) :error (error-data e)}))))
 
 (defn- warning [{:keys [file status bytes problems error]}]
   (str file ": "
@@ -511,6 +524,7 @@
   concurrency turns at a time; the result map of the ns docstring. opts :limit
   is (clajent.cli.turn/usage-limit false), shared by the turns."
   [cwd schema docs {:keys [concurrency fragment tier budget] :as opts}]
+  (turn/expect! budget (count docs) concurrency)
   (let [record (run/run! {:name "extract" :input (mapv :file docs)}
                          #(task/map! % {:concurrency concurrency}
                                      (fn [_ doc] (extract-one! cwd schema opts doc))

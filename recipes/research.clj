@@ -72,22 +72,27 @@
   --budget-usd N, or :budget-usd under :recipes research or on the tier in
   the user's ~/.config/cj/cj.edn, limits what the turns spend together: a
   turn that would start after it is spent fails with :error {:kind :budget},
-  and each Claude turn gets --max-budget-usd with what is left when it
-  starts. With N branches, two or more, an equal share of what is left when
-  they start, 1/(N+1), is set aside for the synthesis turn, and the branch
-  turns see only the rest, while the synthesis turn can still run: a branch
-  turn sees all that is left once fewer than two branches can have
-  findings. When the rest is spent and two other branches have findings or
-  are still running, a branch turn does not start and fails with :error
-  {:kind :budget :reserved X}, X the USD kept for the synthesis turn; with
-  fewer, it starts on the synthesis turn's share, which the synthesis turn
-  could not use without it (see start-budget). With --concurrency above 1, a
-  running branch that ends with no findings can leave a branch kept from
-  starting this way and that share unspent. Turns already running are not
-  stopped, and branch turns that start together each get all that is left,
-  so with --concurrency above 1 the turns can together spend more than the
-  budget; with --concurrency 1 each turn starts with what the turns before
-  it left.
+  and the planning and synthesis turns, which run alone, get
+  --max-budget-usd with what is left when they start. With N branches, two
+  or more, an equal share of what is left when they start, 1/(N+1), is set
+  aside for the synthesis turn, and the branch turns see only the rest,
+  while the synthesis turn can still run: a branch turn sees all that is
+  left once fewer than two branches can have findings. A branch turn holds
+  a share of what it sees when it starts: what is left of it, neither spent
+  nor held by running branch turns, divided among the branch turns that can
+  start alongside it, itself included: --concurrency less the branches
+  holding a share, and no more than the branches that have not started.
+  With --concurrency 1 the share is all it sees. Its Claude turn gets
+  --max-budget-usd with that share and returns what it did not spend when
+  it ends, so branch turns running together cannot spend more than the
+  budget between them. When the rest is spent and two other branches have
+  findings or are still running, a branch turn does not start and fails
+  with :error {:kind :budget :reserved X}, X the USD left for the synthesis
+  turn; with fewer, it starts on the synthesis turn's share, which the
+  synthesis turn could not use without it (see start-budget). With
+  --concurrency above 1, a running
+  branch that ends with no findings can leave a branch kept from starting
+  this way and that share unspent. Turns already running are not stopped.
   Codex reports no cost and has no spend cap; the result warns.
 
   A Claude branch turn, or the --quick turn, gets 40 turns, and the planning
@@ -629,18 +634,10 @@
                (and (= :completed (:status report)) (contains? report :data))
                (assoc :sub-questions (sub-questions data)))))))
 
-(defn- branch-budget
-  "budget for n branch turns that a synthesis turn follows, nil without one:
-  the same spending, with a limit that sets aside an equal share of what is
-  left, 1/(n+1), for the synthesis turn."
-  [budget n]
-  (when budget
-    (let [left (max 0M (turn/remaining budget))]
-      (update budget :limit - (.divide ^BigDecimal (bigdec left) (bigdec (inc n)) 6 java.math.RoundingMode/UP)))))
-
 (defn- start-budget
-  "The budget a branch turn starts on, nil without one: share, the
-  branch-budget of budget, while the synthesis turn can still follow, else
+  "The budget a branch turn starts on, nil without one: share, budget for the
+  n branch turns with the synthesis turn's share set aside
+  (clajent.cli.turn/set-aside), while the synthesis turn can still follow, else
   budget. done is {:finished :useful :running}: how many of the n branches
   have finished, how many of those have findings, and how many others are
   running a turn. Once share is spent, the turn does not start (::reserved)
@@ -683,20 +680,27 @@
   completed, :interrupted at a usage limit, else :failed. The turn starts
   on the budget start-budget picks from opts' :budget and :share, by :done,
   an atom of {:finished :useful :running} over the :branch-count branches,
-  which this updates as the turn starts (start!) and with the report."
+  which this updates as the turn starts (start!) and with the report, and
+  holds its share of that budget while it runs (see
+  clajent.cli.turn/reserve!)."
   [cwd question ctx {:keys [branch] :as where} {:keys [max-sources fragment budget share done branch-count] :as opts}]
   (let [started? (volatile! false)
         report
         (step! ctx [:branch branch] where opts
                (fn []
                  (let [turn-budget (start! done budget share branch-count)
+                       not-started #(throw (turn/skip (assoc where :provider (:provider fragment) :status :failed
+                                                             :error %)))
                        _ (if (= ::reserved turn-budget)
-                           (throw (turn/skip (assoc where :provider (:provider fragment) :status :failed
-                                                    :error (reserve-error budget))))
+                           (not-started (reserve-error budget))
                            (vreset! started? true))
                        work (branch-contract)
                        input (assoc where :question question :max-sources max-sources)
-                       report (run-turn! cwd #(work/prepare work input %) :web 900000 (assoc opts :budget turn-budget))
+                       ;; The turn holds its share of turn-budget while it runs.
+                       report (turn/with-hold
+                               turn-budget #(not-started (if (identical? share turn-budget) (reserve-error budget) %))
+                               (fn [hold]
+                                 (run-turn! cwd #(work/prepare work input %) :web 900000 (assoc opts :budget hold))))
                        verdict (work/check work input report)
                        problems (some :problems (:checks verdict))
                        status (cond
@@ -868,9 +872,10 @@
                                            (take most-sub-questions (:sub-questions plan)))))
                         ;; With a synthesis turn to follow, the branches leave it its share.
                         branch-opts (assoc opts
-                                           :share (when (< 1 (count wheres)) (branch-budget budget (count wheres)))
+                                           :share (when (< 1 (count wheres)) (turn/set-aside budget (count wheres)))
                                            :done (atom {:finished 0 :useful 0 :running 0})
                                            :branch-count (count wheres))
+                        _ (turn/expect! budget (count wheres) (or concurrency 2))
                         branches (task/map! ctx {:concurrency (or concurrency 2)}
                                             (fn [ctx where] (branch! cwd question ctx where branch-opts))
                                             wheres)]

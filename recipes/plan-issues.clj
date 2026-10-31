@@ -39,6 +39,14 @@
   --budget-usd N, or :budget-usd under :recipes plan-issues or on the tier in
   the user's ~/.config/cj/cj.edn, caps the spend of all the turns together; a
   turn that would start after it is spent fails with :error {:kind :budget}.
+  A plan whose turn starts holds a share of the budget: what is left,
+  neither spent nor held by running turns, divided among the turns that can
+  start alongside it, itself included: --concurrency less the plans holding
+  a share, and no more than the plans that have not started. With
+  --concurrency 1 the share is all that is left. Its Claude turn gets
+  --max-budget-usd with that share, and the plan returns what it did not
+  spend when it ends, so plans running together cannot spend more than the
+  budget between them. The semantic turn gets what is left.
 
   A turn that stops at a provider usage limit (error kind :usage-limit; see
   cj doc work-issue) has :status :interrupted, and the run starts no further
@@ -338,9 +346,10 @@
                   (fn [_]
                     (when-let [error (turn/stop-error (:limit opts))]
                       (throw (turn/skip (merge where (turn/not-started error)))))
-                    (when (turn/exhausted? budget)
-                      (throw (turn/skip (assoc where :status :failed :error (turn/budget-error budget)))))
-                    (dissoc (plan-issue/plan! cwd view (assoc opts :issue issue)) :budget)))
+                    (turn/with-hold
+                     budget #(throw (turn/skip (assoc where :status :failed :error %)))
+                     (fn [hold]
+                       (dissoc (plan-issue/plan! cwd view (assoc opts :issue issue :budget hold)) :budget)))))
       (catch Throwable e
         (assoc where :status :failed
                :error (cond-> {:class (.getName (class e)) :message (or (ex-message e) "")}
@@ -349,8 +358,10 @@
 (defn plan-all!
   "plan-issue results for [issue view] pairs, concurrency at a time, in order.
   In a durable cj run (clajent.cli.runs/context) each plan is a step of that
-  run."
+  run. Each plan whose turn starts holds its share of opts' :budget (see
+  clajent.cli.turn/reserve!)."
   [cwd pairs concurrency opts]
+  (turn/expect! (:budget opts) (count pairs) concurrency)
   (let [plan #(task/map! % {:concurrency concurrency} (partial plan-one cwd opts) pairs)]
     (if-let [ctx (runs/context)]
       (plan ctx)
