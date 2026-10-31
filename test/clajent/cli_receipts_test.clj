@@ -22,6 +22,11 @@
   the suites run."
   receipts/provider-version)
 
+(def ^:private defined-settings
+  "receipts/settings as defined, which the test runner replaces with the
+  defaults while the suites run."
+  receipts/settings)
+
 (def ^:private fixture-binary (python/fixture "provider.py"))
 
 (def ^:private version-double
@@ -138,8 +143,7 @@
 
 (deftest options-come-from-the-flag-and-cj-edn
   (let [err (java.io.StringWriter.)
-        options #(receipts/options %1 %2 err "/r")
-        invalid #(try (options false %) nil (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+        options #(receipts/options %1 (config/receipt-settings %2) err "/r")]
     (is (nil? (options false {})) "off without --receipts or :file true")
     (is (nil? (options false {:receipts {:file false :stderr false :keep-days 3}})))
     (is (= {:out err :root "/r" :keep-days 7} (options true {})) "--receipts: stderr and the file")
@@ -147,14 +151,29 @@
         ":file true turns them on without the flag")
     (is (= {:out nil :root "/r" :keep-days 7} (options true {:receipts {:stderr false}}))
         ":stderr false keeps only the file")
-    (is (= {:out nil :root "/r" :keep-days 3} (options false {:receipts {:file true :stderr false :keep-days 3}})))
-    (doseq [[receipts k] [[true [:receipts]]
-                          [{:file "yes"} [:receipts :file]]
-                          [{:stderr 0} [:receipts :stderr]]
-                          [{:keep-days 0} [:receipts :keep-days]]
-                          [{:keep-days 1.5} [:receipts :keep-days]]]]
-      (is (= {:kind :invalid-config :key k} (select-keys (invalid {:receipts receipts}) [:kind :key]))
-          (pr-str receipts)))))
+    (is (= {:out nil :root "/r" :keep-days 3} (options false {:receipts {:file true :stderr false :keep-days 3}})))))
+
+(deftest settings-come-from-every-cj-edn-layer
+  (with-directory
+    (fn [dir]
+      (with-redefs [skills/config-dir (constantly (io/file dir "user"))]
+        (is (= config/default-receipts (defined-settings dir)) "no cj.edn")
+        (write! dir "user/cj.edn" (pr-str {:receipts {:keep-days 3}}))
+        (write! dir ".cj/cj.edn" (pr-str {:receipts {:file true}}))
+        (is (= {:file true :stderr true :keep-days 3} (defined-settings dir))
+            "a project's .cj/cj.edn merged over the user's")
+        (write! dir ".cj/cj.edn" (pr-str {:receipts {:files true}}))
+        (is (thrown-with-msg? clojure.lang.ExceptionInfo #"unknown keys :files" (defined-settings dir)))
+        (testing "the test runner replaces it with the defaults, so a developer's cj.edn does not reach the suites"
+          (is (= config/default-receipts (receipts/settings dir))))))))
+
+(deftest with-receipts-takes-a-writer-as-before
+  (let [out (java.io.StringWriter.)
+        receipt {:cj/receipt :status :recipe "r" :owner {:pid 1 :started nil}}
+        receipts (receipts/with-receipts out #(receipts/with-recipe "r" receipts/context))]
+    (is (= {:out out :root nil :recipe "r"} (dissoc receipts :owner)) "the writer is :out, with no file")
+    (#'receipts/write! receipts receipt)
+    (is (= [receipt] (receipts/parse (str out))))))
 
 (deftest run-key-names-a-runs-file
   (let [owner {:pid 4242 :started "2026-10-30T12:34:56.789Z"}]
@@ -439,15 +458,17 @@
     (vec (take-while #(not= ::eof %) (repeatedly #(edn/read {:eof ::eof} r))))))
 
 (defn- cj-with-double
-  "cj! in dir with the user's config under dir/user, durable runs under
-  dir/runs, receipt files under dir/receipts and every provider turn run on
-  the provider double."
+  "cj! in dir with the user's config under dir/user, receipt settings read
+  from cj.edn as cj run reads them (the test runner uses the defaults),
+  durable runs under dir/runs, receipt files under dir/receipts and every
+  provider turn run on the provider double."
   [dir & args]
   (let [real clajent.core/start!]
     (.setExecutable (io/file fixture-binary) true)
     (with-redefs [skills/config-dir (constantly (io/file dir "user"))
                   config/user-file (constantly (io/file dir "user" "cj.edn"))
                   runs/root (constantly (str dir "/runs"))
+                  receipts/settings defined-settings
                   receipts/default-root (constantly (str dir "/receipts"))
                   receipts/provider-version version-double
                   clajent.core/start! (fn [request & [options]] (real request (assoc options :binary fixture-binary)))]
@@ -551,6 +572,16 @@
             (is (= [(str id ".edn")] (names)))
             (is (= (receipts/parse err) in-file))
             (is (every? #(= id (:run %)) in-file))
+            (clear!)))
+        (testing "a project's .cj/cj.edn sets :receipts too"
+          (let [project (write! repo ".cj/cj.edn" (pr-str {:receipts {:file true :stderr false}}))
+                {:keys [err status]} (cj-with-double dir repo "run" "turned")
+                [name :as all] (names)]
+            (is (= 0 status))
+            (is (= "" err))
+            (is (= 1 (count all)))
+            (is (= [:start :session :finish] (mapv :cj/receipt (file-receipts (io/file root name)))))
+            (io/delete-file project)
             (clear!)))
         (testing ":receipts {:file true} in cj.edn turns them on without the flag"
           (write! dir "user/cj.edn" (pr-str {:receipts {:file true}}))

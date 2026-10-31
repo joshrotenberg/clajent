@@ -1,5 +1,6 @@
 (ns clajent.test-runner
   (:require [clojure.test :as test]
+            [clajent.cli.config :as config]
             [clajent.cli.receipts :as receipts]
             [clajent.python-fixtures :as python]
             clajent.git-test clajent.config-test clajent.hook-test clajent.turn-hooks-test
@@ -132,12 +133,15 @@
       (println (str "Python startup took " (:startup-ms python) " ms, which several fixture deadlines of"
                     " 300 ms cannot absorb; set CLAJENT_TEST_PYTHON to a faster interpreter."))))
   ;; Turns record their provider CLI's version (clajent.cli.receipts/envelope);
-  ;; a fixed one keeps the suites from running claude or codex --version, and
-  ;; a temporary receipts root keeps their receipt files out of the user's state.
+  ;; a fixed one keeps the suites from running claude or codex --version, a
+  ;; temporary receipts root keeps their receipt files out of the user's state,
+  ;; and the default receipt settings keep the developer's cj.edn :receipts
+  ;; from turning receipts on, or failing, in every cj run a test makes.
   (let [receipts-root (str (java.nio.file.Files/createTempDirectory "clajent-receipts"
                                                                     (make-array java.nio.file.attribute.FileAttribute 0)))
         result (with-redefs [receipts/provider-version (fn [provider _] {:executable (name provider) :version "synthetic"})
-                             receipts/default-root (constantly receipts-root)]
+                             receipts/default-root (constantly receipts-root)
+                             receipts/settings (constantly config/default-receipts)]
                  (test/run-tests 'clajent.checks-test 'clajent.durable-test 'clajent.plan-issue-test 'clajent.ask-test 'clajent.research-test 'clajent.triage-test 'clajent.recall-recipe-test 'clajent.extract-test 'clajent.summarize-test 'clajent.plan-issues-test 'clajent.work-issues-plan-test 'clajent.session-work-test 'clajent.common-control-live-harness-test 'clajent.public-session-test 'clajent.session-capabilities-test 'clajent.turn-snapshot-test 'clajent.session-observation-test 'clajent.common-live-harness-test 'clajent.session-control-test 'clajent.session-result-test 'clajent.session-turn-test 'clajent.session-queue-test 'clajent.turn-request-test 'clajent.session-data-test 'clajent.session-test 'clajent.codex-initialize-test 'clajent.session-request-test 'clajent.codex-structured-live-harness-test 'clajent.codex-queue-selection-test 'clajent.codex-queue-mutation-test 'clajent.codex-queue-control-test 'clajent.codex-queue-observe-test 'clajent.codex-queue-live-harness-test 'clajent.codex-interrupt-live-harness-test 'clajent.codex-steer-live-harness-test 'clajent.control-live-harness-test 'clajent.continuation-live-harness-test 'clajent.managed-live-harness-test 'clajent.live-harness-test 'clajent.request-test 'clajent.evidence-test
                                  'clajent.jsonl-test 'clajent.artifact-test 'clajent.codex-rpc-test
                                  'clajent.codex-connection-test

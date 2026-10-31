@@ -205,7 +205,10 @@ A watcher that does not own the run's stderr reads them with
 `cj resume` without `--receipts`, and `:receipts {:stderr false}` keeps them
 in the file only. When a run with receipts on starts, files last written more
 than `:receipts {:keep-days N}` days ago (default 7) are deleted, unless a turn
-in one is still running.
+in one is still running. A `:receipts` with another key, or with a value
+other than true or false for `:file` and `:stderr` or a positive whole number
+for `:keep-days`, fails `cj run` and `cj resume` before the recipe starts,
+and `cj doctor` lists it under `:config :problems`.
 
 Recipes that write do not switch the checkout they run from (unless
 `work-issue --here` asks for it): `work-issue`, `work-issues` and

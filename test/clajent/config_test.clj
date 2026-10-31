@@ -771,3 +771,46 @@
       (with-redefs [skills/config-dir (constantly (io/file dir "user"))
                     config/path-env (constantly "")]
         (is (some #(str/includes? % ":mode") (:problems (config/doctor (str dir)))))))))
+
+(deftest receipt-settings
+  (is (= {:file false :stderr true :keep-days 7} (config/receipt-settings {})) "the defaults")
+  (is (= {:file true :stderr true :keep-days 3} (config/receipt-settings {:receipts {:file true :keep-days 3}}))
+      "over the defaults")
+  (doseq [[receipts k] [[true [:receipts]]
+                        [nil [:receipts]]
+                        [{:files true} [:receipts]]
+                        [{:file true :keep-day 3} [:receipts]]
+                        [{:file "yes"} [:receipts :file]]
+                        [{:file nil} [:receipts :file]]
+                        [{:stderr 0} [:receipts :stderr]]
+                        [{:stderr nil} [:receipts :stderr]]
+                        [{:keep-days nil} [:receipts :keep-days]]
+                        [{:keep-days 0} [:receipts :keep-days]]
+                        [{:keep-days -1} [:receipts :keep-days]]
+                        [{:keep-days 1.5} [:receipts :keep-days]]
+                        [{:keep-days "7"} [:receipts :keep-days]]]]
+    (is (= {:kind :invalid-config :key k}
+           (select-keys (error-data #(config/receipt-settings {:receipts receipts})) [:kind :key]))
+        (pr-str receipts)))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo
+                        #"^:receipts has unknown keys \"x\", :files; it takes :file, :keep-days, :stderr$"
+                        (config/receipt-settings {:receipts {:files true "x" 1}}))
+      "an unknown key is named, not taken as a setting it misspells")
+  (is (= [] (config/receipt-problems {:receipts {:file true}})))
+  (is (= [":receipts :keep-days must be a positive whole number of days, got nil"]
+         (config/receipt-problems {:receipts {:keep-days nil}}))))
+
+(deftest doctor-reports-unusable-receipts
+  (with-directory
+    (fn [dir]
+      (with-redefs [skills/config-dir (constantly (io/file dir "user"))
+                    config/path-env (constantly "")]
+        (let [problems #(filter (fn [p] (str/starts-with? p ":receipts")) (:problems (config/doctor (str dir))))]
+          (write! dir "user/cj.edn" "{:receipts {:keep-days 0}}")
+          (is (= [":receipts :keep-days must be a positive whole number of days, got 0"] (problems))
+              "a setting that fails every cj run")
+          (write! dir "user/cj.edn" "{:receipts {:file true}}")
+          (is (= [] (problems)))
+          (write! dir ".cj/cj.edn" "{:receipts {:files true}}")
+          (is (= [":receipts has unknown keys :files; it takes :file, :keep-days, :stderr"] (problems))
+              "a project's .cj/cj.edn too"))))))

@@ -204,34 +204,24 @@
 
 (def default-keep-days
   "How many days a receipt file is kept without :receipts {:keep-days N}."
-  7)
+  (:keep-days config/default-receipts))
 
-(defn- check-setting! [settings k ok? what]
-  (let [v (get settings k)]
-    (when-not (or (nil? v) (ok? v))
-      (throw (ex-info (str ":receipts " k " must be " what ", got " (pr-str v))
-                      {:kind :invalid-config :key [:receipts k] :hint "cj config --origin"})))))
+(defn settings
+  "The :receipts settings of the cj.edn visible from cwd, over the defaults
+  (clajent.cli.config/receipt-settings), which cj run and cj resume read
+  before the recipe starts. Throws :invalid-config when they are malformed."
+  [cwd]
+  (config/receipt-settings (config/load-config cwd)))
 
 (defn options
-  "with-receipts' options for a cj run or cj resume, or nil when receipts are
-  off. They are on when receipts? (the command was given --receipts) or
-  config, the merged cj.edn map, has :receipts {:file true}. Then they are
-  {:out err :root root :keep-days N}: :out is nil when config has :receipts
-  {:stderr false}, and N is config's :receipts :keep-days, else
-  default-keep-days. Throws :invalid-config when :receipts is not a map,
-  :file or :stderr is not a boolean, or :keep-days is not a positive integer."
-  [receipts? config err root]
-  (let [settings (:receipts config)]
-    (when-not (or (nil? settings) (map? settings))
-      (throw (ex-info (str ":receipts must be a map, got " (pr-str settings))
-                      {:kind :invalid-config :key [:receipts] :hint "cj config --origin"})))
-    (check-setting! settings :file boolean? "true or false")
-    (check-setting! settings :stderr boolean? "true or false")
-    (check-setting! settings :keep-days pos-int? "a positive whole number of days")
-    (when (or receipts? (:file settings))
-      {:out (when-not (false? (:stderr settings)) err)
-       :root root
-       :keep-days (or (:keep-days settings) default-keep-days)})))
+  "with-receipts' options for a cj run or cj resume with receipt settings (see
+  settings), or nil when receipts are off. They are on when receipts? (the
+  command was given --receipts) or settings have :file true. Then they are
+  {:out err :root root :keep-days N}: :out is nil when settings have :stderr
+  false, and N is their :keep-days."
+  [receipts? {:keys [file stderr keep-days]} err root]
+  (when (or receipts? file)
+    {:out (when stderr err) :root root :keep-days keep-days}))
 
 (def ^:private stamp (.withZone (DateTimeFormatter/ofPattern "yyyyMMdd-HHmmss") ZoneOffset/UTC))
 
@@ -351,12 +341,14 @@
 (defn with-receipts
   "Call (f) with this run's receipts written as options (see options) say: on
   :out, a writer, and to the run's file under :root, each when it is not nil.
-  With :root, prune! deletes the files there older than :keep-days days
-  (default-keep-days by default) first."
-  [{:keys [out root keep-days]} f]
-  (when root (prune! root (or keep-days default-keep-days)))
-  (binding [*receipts* {:out out :root root :owner (liveness/current)}]
-    (f)))
+  options may also be a writer, as {:out writer}. With :root, prune! deletes
+  the files there older than :keep-days days (default-keep-days by default)
+  first."
+  [options f]
+  (let [{:keys [out root keep-days]} (if (instance? java.io.Writer options) {:out options} options)]
+    (when root (prune! root (or keep-days default-keep-days)))
+    (binding [*receipts* {:out out :root root :owner (liveness/current)}]
+      (f))))
 
 (defn with-recipe
   "Call (f) with recipe as the name receipts give."

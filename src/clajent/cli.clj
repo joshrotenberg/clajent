@@ -222,7 +222,7 @@ Agents: start with `cj skills cj`.")
   file when receipts? (--receipts) or cj.edn's :receipts turns them on (see
   clajent.cli.receipts/options)."
   [receipts? f]
-  (if-let [options (receipts/options receipts? (config/load-config (cwd)) *err* (receipts/default-root))]
+  (if-let [options (receipts/options receipts? (receipts/settings (cwd)) *err* (receipts/default-root))]
     (receipts/with-receipts options f)
     (f)))
 

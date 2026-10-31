@@ -447,7 +447,7 @@
   [dir name fixtures opts & [prepare]]
   (let [out (java.io.StringWriter.)
         [result calls] (with-redefs [receipts/provider-version version-double]
-                         (receipts/with-receipts {:out out}
+                         (receipts/with-receipts out
                            #(receipts/with-recipe "work-issue"
                               (fn [] (work-with-double dir name fixtures opts prepare)))))]
     [result calls (receipts/parse (str out))]))
