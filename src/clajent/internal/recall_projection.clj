@@ -33,6 +33,42 @@
       "tool_use" {:type :tool-call :name (get b "name") :text (json-text (get b "input"))}
       "tool_result" (text-item {:type :tool-result} (get b "content"))
       {:type :unknown})))
+(def ^:private injected-starts ["# AGENTS.md instructions" "<environment_context>"])
+(defn injected-start?
+  "Whether text, past leading whitespace, starts as a block Codex injects
+  before a prompt does. A title cut short can end before the block does."
+  [text]
+  (boolean (and (string? text) (some #(str/starts-with? (str/triml text) %) injected-starts))))
+(defn- injected-end
+  "The index just past the complete injected block s starts with, or nil: a
+  header line and <INSTRUCTIONS>...</INSTRUCTIONS>, or
+  <environment_context>...</environment_context>."
+  [s]
+  (letfn [(close [tag from] (some-> (str/index-of s tag from) (+ (count tag))))]
+    (cond (str/starts-with? s "<environment_context>") (close "</environment_context>" 0)
+          (str/starts-with? s "# AGENTS.md instructions")
+          (let [line (or (str/index-of s "\n") (count s)) open (str/index-of s "<INSTRUCTIONS>")]
+            (when (and open (or (< open line) (str/blank? (subs s line open))))
+              (close "</INSTRUCTIONS>" open))))))
+(defn- injected-block?
+  "Whether part is only complete injected blocks and whitespace."
+  [part]
+  (boolean (when (string? part)
+             (loop [s (str/triml part)]
+               (when-let [end (injected-end s)]
+                 (let [more (str/triml (subs s end))] (or (empty? more) (recur more))))))))
+(defn- injected?
+  "Whether Codex user content is only the blocks Codex records as user messages
+  before a prompt: the AGENTS.md instructions and the environment context."
+  [content]
+  (let [parts (if (string? content) [content] (when (vector? content) (map #(when (map? %) (get % "text")) content)))]
+    (boolean (and (seq parts) (every? injected-block? parts)))))
+(defn title
+  "The title an item gives its session: the start of a user item's text,
+  unless Codex injected that text."
+  [item]
+  (when (and (= :user (:type item)) (string? (:text item)) (not (::injected? item)))
+    (cut (:text item) 200)))
 (defn project [provider m]
   (if (= provider :claude)
     (if (#{"user" "assistant"} (get m "type"))
@@ -48,7 +84,9 @@
         "response_item"
         (case (get p "type")
           "message" (if-let [role ({"user" :user "assistant" :assistant} (get p "role"))]
-                      [(text-item {:type role} (get p "content"))] [])
+                      [(cond-> (text-item {:type role} (get p "content"))
+                         (and (= :user role) (injected? (get p "content"))) (assoc ::injected? true))]
+                      [])
           "reasoning" [(text-item {:type :reasoning} (get p "summary"))]
           ("function_call" "custom_tool_call")
           [{:type :tool-call :name (get p "name") :text (or (get p "arguments") (get p "input"))}]

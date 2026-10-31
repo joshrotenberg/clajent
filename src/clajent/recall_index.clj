@@ -26,7 +26,7 @@
            [java.util.concurrent TimeUnit]
            [java.util.zip CRC32]))
 
-(def ^:private schema-version 3)
+(def ^:private schema-version 4)
 
 ;; One pod-sqlite process per runtime: loading a second binary would rebind
 ;; the pod namespace under connections opened through the first.
@@ -99,18 +99,28 @@
 (defn- user-version [index] (:user_version (first (select index "pragma user_version" []))))
 
 (defn- migrate!
-  "Bring a version 2 index to this version in place: add the sessions columns
-  a read resumes from and a skip is recorded in. Rows already there leave them
-  null, so their files are read in full when they next change. The write lock
-  is taken before the version is read again, so a process opening the file at
-  the same time waits and then finds it migrated."
+  "Bring a version 2 or 3 index to this version in place. Version 2 lacks the
+  sessions columns a read resumes from and a skip is recorded in; rows
+  already there leave them null, so their files are read in full when they
+  next change. Versions 2 and 3 titled Codex sessions with the instructions
+  Codex injects before the prompt; those rows are marked changed and lose
+  their resume point, so the next refresh! reads their files in full and
+  titles them again. The write lock is taken before the version is read
+  again, so a process opening the file at the same time waits and then finds
+  it migrated."
   [index]
   (batch! index "begin immediate;")
-  (try (when (= 2 (user-version index))
-         (batch! index (str "alter table sessions add column resume_at integer;
-                             alter table sessions add column resume text;
-                             alter table sessions add column skipped text;
-                             pragma user_version = " schema-version ";")))
+  (try (let [version (user-version index)]
+         (when (= 2 version)
+           (batch! index "alter table sessions add column resume_at integer;
+                          alter table sessions add column resume text;
+                          alter table sessions add column skipped text;"))
+         (when (#{2 3} version)
+           ;; An mtime of -1 differs from the file's, so refresh! reads it again.
+           (many! index "update sessions set mtime = -1, resume_at = null, resume = null where id = ?"
+                  (into [] (comp (filter (comp p/injected-start? :title)) (map (juxt :id)))
+                        (select index "select id, title from sessions where provider = 'codex' and title is not null" [])))
+           (batch! index (str "pragma user_version = " schema-version ";"))))
        ((sql "commit!") (:connection index))
        (catch Throwable e ((sql "rollback!") (:connection index)) (throw e))))
 
@@ -139,8 +149,8 @@
   (absolute pod-sqlite binary), :roots (as clajent.recall/archive) and
   optional :zstd {:binary absolute :memory-mib n :deadline-ms n} to index
   .jsonl.zst files. Returns a plain map to pass to the other functions; close!
-  it when done. An index written by schema version 2 is migrated in place and
-  keeps its rows; one written by any other version is recreated empty."
+  it when done. An index written by schema version 2 or 3 is migrated in place
+  and keeps its rows; one written by any other version is recreated empty."
   [options]
   (t/options! options #{:path :pod :roots :zstd}) (t/data! options)
   (let [path (absolute! (:path options) :path) binary (absolute! (:pod options) :pod)
@@ -155,7 +165,7 @@
           (batch! index "pragma busy_timeout = 5000;")
           (let [version (user-version index)]
             (cond (= version schema-version) (create! index)
-                  (= version 2) (migrate! index)
+                  (#{2 3} version) (migrate! index)
                   :else (recreate! index)))
           index
           (catch Throwable e ((sql "close!") (:connection index)) (throw e))))
@@ -311,17 +321,16 @@
           (let [m (try (json/read-document raw) (catch Exception _ nil))
                 read? (and (map? m) (not (and claude? root-content? (p/claude-child-marker? m))))
                 session (if read? (p/metadata session m) session)
-                projected (when read?
-                            (keep-indexed
-                              (fn [index item]
-                                (let [text (:text item) name (:name item)]
-                                  (when (and item (not= :unknown (:type item))
-                                             (or (string? text) (string? name)))
-                                    [line index (clojure.core/name (:type item)) (p/cut name 512)
-                                     (p/cut (get m "timestamp") 128) (when (string? text) text)])))
-                              (take 128 (p/project (:provider source) m))))
-                title (some (fn [[_ _ type _ _ text]] (when (and (= "user" type) text) (p/cut text 200)))
-                            projected)
+                record-items (when read? (take 128 (p/project (:provider source) m)))
+                projected (keep-indexed
+                            (fn [index item]
+                              (let [text (:text item) name (:name item)]
+                                (when (and item (not= :unknown (:type item))
+                                           (or (string? text) (string? name)))
+                                  [line index (clojure.core/name (:type item)) (p/cut name 512)
+                                   (p/cut (get m "timestamp") 128) (when (string? text) text)])))
+                            record-items)
+                title (some p/title record-items)
                 root-content? (or root-content?
                                   (boolean (and claude? (seq projected) (not (:subagent? session))
                                                 (#{"user" "assistant"} (get m "type")))))
