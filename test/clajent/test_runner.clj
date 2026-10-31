@@ -21,6 +21,7 @@
             clajent.cli-runs-test
             clajent.cli-receipts-test
             clajent.cli-dash-test
+            clajent.cli-watch-test
             clajent.cli-recall-index-test
             clajent.cli-work-issue-test
             clajent.cli-review-pr-test
@@ -197,6 +198,7 @@
                                  'clajent.cli-runs-test
                                  'clajent.cli-receipts-test
                                  'clajent.cli-dash-test
+                                 'clajent.cli-watch-test
                                  'clajent.cli-recall-index-test
                                  'clajent.cli-work-issue-test
                                  'clajent.cli-review-pr-test

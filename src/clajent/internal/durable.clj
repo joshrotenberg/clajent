@@ -163,11 +163,16 @@
                          (assoc :attempts (:attempt record) :status :running
                                 :owner (select-keys record [:pid :pid-started :run-id])
                                 :started-at (or (:started-at state) (:at record)))
-                         (dissoc :value :error :gate))
+                         (dissoc :value :error :gate :stopped-at))
+    ;; The owner began shutting down while this attempt ran. A stop recorded
+    ;; after the attempt finished, or for an earlier attempt, changes nothing.
+    :durable/stopped (cond-> state
+                       (and (= :running (:status state)) (= (:attempt record) (:attempts state)))
+                       (assoc :stopped-at (:at record)))
     :durable/finished (-> state
                           (merge (select-keys record [:status :value :error :gate]))
                           (assoc :finished-at (:at record))
-                          (dissoc :owner))
+                          (dissoc :owner :stopped-at))
     :gate/requested (assoc-in state [:gates path]
                               (assoc (select-keys record [:path :message :choices :data])
                                      :status :pending))
@@ -417,6 +422,45 @@
         {:status :waiting :gate (get-in error [:data :gate])}
         {:status :failed :error error}))))
 
+(defn- stop-record [attempt]
+  {:type :durable/stopped :attempt attempt :pid (.pid (ProcessHandle/current))})
+
+(defn- stopping!
+  "Shutdown hook body for the durable run drt owns: record that this process
+  is shutting down (it received SIGINT, SIGTERM or SIGHUP, or something called
+  System/exit) while drt's attempt is running, so status reports :stopped-at
+  and a supervisor can tell the stop from a crash. It records the stop only
+  when the journal's latest attempt is drt's and is owned by this process:
+  by the time a delayed hook runs, drt's attempt may have finished and
+  another process, or a later attempt, may own the run. :stopping is set to
+  :recorded or :skipped, so an attempt record written after a skipping hook
+  ran is followed by a stop of its own. Best effort."
+  [{:keys [file stopping attempt]}]
+  (try
+    (with-journal-lock file
+      (fn []
+        (let [state (fold (:records (read-journal file)))
+              own? (and (= :running (:status state))
+                        (= attempt (:attempts state))
+                        (= (.pid (ProcessHandle/current)) (get-in state [:owner :pid])))]
+          (when own? (append-locked! file (stop-record attempt)))
+          (reset! stopping (if own? :recorded :skipped)))))
+    (catch Throwable _ nil)))
+
+(defn- stop-hook!
+  "Register a JVM shutdown hook that runs stopping! for drt; nil when the JVM
+  is already shutting down."
+  [drt]
+  (let [hook (Thread. ^Runnable (fn [] (stopping! drt)) "clajent-durable-stop")]
+    (try (.addShutdownHook (Runtime/getRuntime) hook)
+         hook
+         (catch IllegalStateException _ nil))))
+
+(defn- remove-hook! [hook]
+  (when hook
+    (try (.removeShutdownHook (Runtime/getRuntime) hook)
+         (catch IllegalStateException _ nil))))
+
 (defn run! [options f]
   (t/options! options #{:name :id :root :input :on-interrupt :on-failure :restart-limit})
   (t/text! (:name options) :name)
@@ -436,21 +480,27 @@
       (try
         (let [state (fold (:records (read-journal file)))
               drt {:file file :state (atom state) :policy policy :limit limit :on-failure on-failure
-                   :attempt (inc (:attempts state)) :seen (atom #{})}
-              terminal (deref
-                        (runner/start!
-                         {:name (:name options) :input (:input options)
-                          :journal-dir (path-of (io/file (:root options) (:id options) "runs"))}
-                         (fn [ctx]
-                           (record! drt {:type :durable/attempt :id (:id options)
-                                         :name (:name options) :input (:input options)
-                                         :attempt (:attempt drt) :run-id (:run-id ctx)
-                                         :pid (.pid (ProcessHandle/current))
-                                         :pid-started (started-at (ProcessHandle/current))})
-                           (f (vary-meta ctx assoc ::runtime drt)))))]
-          (record! drt (assoc (outcome terminal) :type :durable/finished :run-id (:id terminal)))
-          (swap! active disj path)
-          (assoc (status options) :run terminal))
+                   :attempt (inc (:attempts state)) :seen (atom #{}) :stopping (atom nil)}
+              hook (stop-hook! drt)]
+          (try
+            (let [terminal (deref
+                            (runner/start!
+                             {:name (:name options) :input (:input options)
+                              :journal-dir (path-of (io/file (:root options) (:id options) "runs"))}
+                             (fn [ctx]
+                               (record! drt {:type :durable/attempt :id (:id options)
+                                             :name (:name options) :input (:input options)
+                                             :attempt (:attempt drt) :run-id (:run-id ctx)
+                                             :pid (.pid (ProcessHandle/current))
+                                             :pid-started (started-at (ProcessHandle/current))})
+                               ;; The shutdown hook ran before this attempt was recorded.
+                               (when (= :skipped @(:stopping drt))
+                                 (record! drt (stop-record (:attempt drt))))
+                               (f (vary-meta ctx assoc ::runtime drt)))))]
+              (record! drt (assoc (outcome terminal) :type :durable/finished :run-id (:id terminal)))
+              (swap! active disj path)
+              (assoc (status options) :run terminal))
+            (finally (remove-hook! hook))))
         (finally
           (swap! active disj path)
           (.close owner))))))

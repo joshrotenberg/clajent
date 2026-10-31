@@ -116,8 +116,9 @@
 (defn summary
   "A durable run's clajent.durable/status as cj runs lists it: :id, :recipe,
   :args, :cwd, :status, :started-at and :updated-at (the time of its last
-  journal record), :gates when some are pending, and :error, the message of
-  the last attempt's failure."
+  journal record), :gates when some are pending, :stopped-at when its owner
+  recorded a deliberate stop (clajent.durable/status), and :error, the message
+  of the last attempt's failure."
   [root status]
   (let [{:keys [recipe args cwd]} (:input status)
         gates (pending-gates status)]
@@ -125,6 +126,7 @@
              :started-at (:started-at status)
              :updated-at (:at (peek (durable/journal {:root root :id (:id status)})))}
       (seq gates) (assoc :gates gates)
+      (:stopped-at status) (assoc :stopped-at (:stopped-at status))
       (:error status) (assoc :error (get-in status [:error :message])))))
 
 (defn list-runs
