@@ -22,7 +22,9 @@ ordinary map; absent and empty remain distinct in the retained request. Optional
 `:context` is checked as data here; `plan` and `open!` read its files and seal
 the launch, so the plan's argv is the one launched (see
 [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)), and the opening facts
-report it under `:context`. Explicit nil,
+report it under `:context`. Optional `:follow-up-limit` is an integer from 0 through
+1024 that bounds the local follow-up queue (see [Follow-up turns](#follow-up-turns));
+absence means 0, no queue. Explicit nil,
 records, wrong provider types and unknown opening fields reject without coercion.
 Cwd is lexical host-path validation only: it is not resolved, normalized, checked for
 existence, created or read. Real launch still requires an existing directory.
@@ -169,8 +171,12 @@ only settled cleanup confirms stopped-child state.
 {:provider :claude :transport :claude-duplex
  :connection {:connection-id "019b1e96-6935-7a02-a61e-325504b0b832"
               :pid 42 :phase :ready :closed? false :alive? true :exit-code nil :close-error nil}
- :identity {:requested-id nil :observed {:status :unknown}}}
+ :identity {:requested-id nil :observed {:status :unknown}}
+ :queue {:limit 0 :queued 0}}
 ```
+
+`:queue` reports the opening's follow-up limit and how many follow-up turns are waiting
+locally; it holds no prompts.
 
 Identity is explicit: `:requested-id` is the exact caller-selected Claude session/resume
 UUID, or nil; it never supplies an observed ID. Codex `:observed` is `:known` after the
@@ -244,7 +250,9 @@ starter. Codex preserves legacy three-argument calls when provider-options are a
 uses four arguments only when that container is explicitly present. Actual starters still
 validate ownership, availability, experimental state and write admission; preflight is not
 a reservation. Closure/capability changes after preflight reject without turn input.
-No retry, queue/steer fallback, implicit turn timeout or automatic termination is added.
+No retry, steer fallback, implicit turn timeout or automatic termination is added. A session
+opened with a positive `:follow-up-limit` queues a turn requested while another runs; see
+[Follow-up turns](#follow-up-turns).
 
 ```clojure
 (let [op (managed/start-turn! handle {:prompt "Return a small answer"})
@@ -310,8 +318,9 @@ waits can later return the terminal result. Written/context/start signals cannot
 ```
 
 The plain terminal contract includes provider/transport/status/identity/answer/partial-text/
-error. Completed roots require an exact string answer and nil error. Other native terminal
-statuses (`:failed`, `:interrupted`, `:closed`) require nil answer; native output is retained
+error. Completed roots require an exact string answer and nil error. Other terminal
+statuses (`:failed`, `:interrupted`, `:closed`, and `:not-started` for a queued follow-up
+that never started) require nil answer; native output is retained
 as partial/error text, never promoted to success. Missing final answers remain native failure.
 Raw evidence and provider-reported usage/cost/settings stay in the native signal view; no
 common normalized accounting fields or effective generation identity are manufactured.
@@ -465,6 +474,70 @@ common view proves the child stopped, without retained graceful/forced terminati
 Universal capability/permission/descendant claims are not made.
 
 
+## Follow-up turns
+
+A session opened with `:follow-up-limit n` (1 through 1024) queues turns requested while
+another runs, so a script can hand an agent more work without polling for the running
+turn to finish. With the default 0, a busy session still refuses `start-turn!` with the
+native `:busy` error.
+
+```clojure
+(let [handle (:handle (managed/open! (assoc opening :follow-up-limit 4) 5000))
+      first-turn (managed/start-turn! handle {:prompt "Survey the repository."})
+      follow-up (managed/start-turn! handle {:prompt "Now list the open questions."})]
+  (:phase (managed/turn-snapshot follow-up))      ; => :queued
+  (:queue (managed/snapshot handle))              ; => {:limit 4 :queued 1}
+  (:answer (managed/await-turn follow-up 600000)))
+```
+
+`start-turn!` queues when the limit is positive and the latest turn started through the
+session has an unsettled root, or turns are already queued; otherwise it starts directly
+as before. Queueing validates the request envelope, native option mapping and owned thread
+(Codex also its experimental gate) and writes nothing. A full queue throws
+`{:kind :busy :path [:session] :reason :queue-full :limit n}` without blocking. The returned
+turn is the same opaque type as a direct one.
+
+Queued turns start in order, one at a time, through the same native admission as a direct
+start, once the turn ahead has a root result. On Claude the root result can arrive before
+an interrupt reply or the writer's record of a sent write, and Claude refuses a new turn
+until both settle, so the queue also waits for them. If Claude never answers an interrupt
+while the connection stays open, queued turns stay queued until they are cancelled or the
+session closes. After an interrupt reply this client could not classify, Claude handover
+stays `:interrupt-uncertain`; nothing is waited on, and each queued turn settles
+`:not-started` with that refusal. A worker thread runs while
+the queue is non-empty and exits when it drains. Only turns started through `start-turn!`
+are tracked: native starts on the connection made outside this API are not waited on.
+Once `close!` begins, `start-turn!` refuses with `:connection-not-ready`, even before its
+cleanup has closed the connection.
+
+Until it starts, a queued turn has no native operation:
+
+| Operation | Queued turn |
+| --- | --- |
+| `await-turn` | The budget covers time in the queue, then the root wait; `:pending` when it runs out |
+| `turn-snapshot` | `:source :local-queue`, `:phase :queued`, `:queue-position` (0 is next) |
+| `next-observation!` | The budget covers time in the queue; `:empty` until it starts |
+| `turn-signals`, `interrupt!` | Throw `{:kind :busy :path [:turn] :reason :turn-queued}` |
+| `cancel-turn!` | Removes it: `{:status :cancelled}` |
+
+Once started, every operation behaves as for a direct turn. `cancel-turn!` returns
+`{:status :not-queued}` for a turn that is not waiting (started, settled or never queued);
+use `interrupt!` for a running turn. A queued turn that never starts settles with
+`:status :not-started`, nil answer, empty partial text, unknown identity and an error
+naming the reason:
+
+| Reason | Cause |
+| --- | --- |
+| `{:kind :cancelled :reason :queue-cancelled}` | `cancel-turn!` removed it |
+| `{:kind :cancelled :reason :session-closed}` | `close!` ran while it waited; close settles queued turns before cleanup |
+| Native refusal, for example `{:kind :invalid-input :reason :write-too-large}` | Native admission refused its start; no input was written |
+
+A start that fails unexpectedly settles as `:failed` with reason `:turn-start`, whose native
+effects are unknown, as for a direct start. Either way the next queued turn is then tried.
+For a turn that settled without starting, `turn-snapshot` reports `:phase :not-started` or
+`:failed`, and `turn-signals` and `interrupt!` throw `:turn-not-started`. Steering input into the running turn is not
+part of this queue.
+
 ## Implemented client capabilities
 
 `session/capabilities` returns a static closed descriptor from the opaque handle's immutable
@@ -479,14 +552,14 @@ operation still requires its ordinary native ownership/state/admission checks wh
 ```
 
 Both transports implement common opening, closing, session/turn snapshots, text planning/start,
-original native signals, bounded root/receipt waits, one side-observation poll and native interrupt.
+the local follow-up queue and its `cancel-turn!`, original native signals, bounded root/receipt waits, one side-observation poll and native interrupt.
 Codex steering and command-approval replies are native-only; queue add/list/update/delete/reorder/
 selected start are native-only, require explicit experimental initialization and retain the audited
 0.162.0 source boundary. That version is source evidence, not an installed-version check or future
 server compatibility guarantee. Experimental text options also retain the native opt-in guard.
 Claude's tool-permission replies are native-only; its text API has no per-turn options container.
 The unsupported table describes this client's missing native interfaces, not universal provider
-inability. Root streaming, serialized references, automatic turn adoption and alternate toolOutput
+inability; Claude's unsupported `:queue` is the native queue, not the common follow-up queue. Root streaming, serialized references, automatic turn adoption and alternate toolOutput
 remain unexposed. This descriptor proves no provider entitlement, model support, current readiness,
 permission/delegation grant, completion or billing fact.
 
@@ -500,7 +573,8 @@ permission/delegation grant, completion or billing fact.
 (managed/capabilities handle)                   ; static client contract
 (managed/snapshot handle)                       ; current process/historical identity
 (managed/turn-plan handle text-request)         ; pure preflight, no reservation
-(managed/start-turn! handle text-request)       ; one native start, opaque turn
+(managed/start-turn! handle text-request)       ; one native start or queued follow-up
+(managed/cancel-turn! turn)                     ; remove a queued follow-up before it starts
 (managed/turn-signals turn)                     ; original raw provider promises
 (managed/await-turn turn positive-ms)           ; root only, pending != cancel
 (managed/turn-snapshot turn)                    ; local progress, preview != answer
@@ -508,14 +582,15 @@ permission/delegation grant, completion or billing fact.
 (managed/interrupt! turn)                       ; opaque native control, not host kill
 (managed/control-signals control)              ; original raw control promises
 (managed/await-control control positive-ms)     ; receipt only, not root settlement
-(managed/close! handle)                         ; stored explicit cleanup budget
+(managed/close! handle)                         ; settle queued turns, stored cleanup budget
 ```
 
 Public capability descriptors mark `:surface :public` and include pure
 `:plan`, alongside the native-only/unexposed/unsupported tables and experimental boundaries.
-The namespace exports exactly these fourteen functions. It introduces no serialized references,
+The namespace exports exactly these fifteen functions. It introduces no serialized references,
 new defaults/model settings, silent option translation, automatic retries, worker/projection
-promises, queue/steer fallbacks or timeout cancellation. Caller owns the handle after start/wait
+promises, steer fallbacks or timeout cancellation; queueing happens only with an explicit
+`:follow-up-limit`. Caller owns the handle after start/wait
 errors; use explicit closure and inspect its outcome. `open!` setup failure returns bounded
 cleanup/effect evidence; invalid preflight throws without launch. A local root timeout leaves
 the turn active. A receipt or preview cannot substitute for the awaited native root.

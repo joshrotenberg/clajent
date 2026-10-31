@@ -146,7 +146,8 @@
   (with-session [h conn cwd :codex {} false]
     (let [req {:prompt "literal"} original @(:consumer conn)
           foreign (session/->OwnedSession conn (.-plan ^clajent.internal.session.OwnedSession h)
-                                          {:provider :codex :id "019b1e96-6935-7a02-a61e-325504b0b832" :connection-id "foreign"} 5000)]
+                                          {:provider :codex :id "019b1e96-6935-7a02-a61e-325504b0b832" :connection-id "foreign"} 5000
+                                          (.-turns ^clajent.internal.session.OwnedSession h))]
       (no-turn-effects
         (is (= {:kind :invalid-input :path [:session] :reason :thread-not-owned}
                (error #(session/turn-plan foreign req))))

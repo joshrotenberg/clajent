@@ -18,6 +18,7 @@
   {'plan [#'request/plan 1] 'open! [#'managed/open! 2] 'close! [#'managed/close! 1]
    'snapshot [#'managed/snapshot 1] 'capabilities [#'managed/capabilities 1]
    'turn-plan [#'managed/turn-plan 2] 'start-turn! [#'managed/start-turn! 2]
+   'cancel-turn! [#'managed/cancel-turn! 1]
    'turn-signals [#'managed/turn-signals 1] 'await-turn [#'managed/await-turn 2]
    'turn-snapshot [#'managed/turn-snapshot 1] 'next-observation! [#'managed/next-observation! 2]
    'interrupt! [#'managed/interrupt! 1] 'control-signals [#'managed/control-signals 1]
@@ -55,6 +56,7 @@
     (doseq [call [#(session/close! nil) #(session/snapshot {}) #(session/capabilities nil)
                   #(session/start-turn! {} {:prompt "literal"}) #(session/turn-plan nil {:prompt "literal"})
                   #(session/turn-signals nil) #(session/await-turn nil 1) #(session/turn-snapshot nil)
+                  #(session/cancel-turn! nil)
                   #(session/next-observation! nil 0) #(session/interrupt! nil)
                   #(session/control-signals nil) #(session/await-control nil 1)]]
       (is (= :invalid-input (:kind (opening/error call)))))))

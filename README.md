@@ -1,7 +1,7 @@
 # clajent
 
 clajent is a Clojure library for running the `claude` and `codex` CLIs as
-subagents, with Git, GitHub, subprocesses, tasks, and history as plain data. It
+subagents, with Git, GitHub, HTTP, subprocesses, tasks, and history as plain data. It
 runs on Babashka and on the JVM. `cj` is its command-line entry point: it runs
 recipes (Clojure programs over the library) and serves skills (guidance for
 agents), and installs a plugin so Claude Code and Codex can use both.
@@ -478,7 +478,10 @@ several turns, with native interrupts and explicit cleanup.
         (finally (session/close! handle))))))
 ```
 
-Codex openings also need `:initialization` and `:thread-timeout-ms`; see
+With `:follow-up-limit n` in the opening request, `start-turn!` on a busy session
+queues up to n follow-up turns that start in order as the turn ahead settles;
+`cancel-turn!` removes one before it starts. Codex openings also need
+`:initialization` and `:thread-timeout-ms`; see
 [UNIFIED-SESSIONS.md](docs/UNIFIED-SESSIONS.md),
 [CLAUDE-DUPLEX.md](docs/CLAUDE-DUPLEX.md), and
 [CODEX-APP-SERVER.md](docs/CODEX-APP-SERVER.md).
@@ -555,6 +558,27 @@ failure. See [WORKFLOWS.md](docs/WORKFLOWS.md) and [RECOVERY.md](docs/RECOVERY.m
 `clajent.proc` owns one direct child with explicit argv and cwd, bounded output,
 deadlines, and cancellation. `task/process!` wires one into a workflow. See
 [PROCESSES.md](docs/PROCESSES.md) and `bb -m clajent.process-example "$PWD"`.
+
+### HTTP
+
+`clajent.http` makes bounded HTTP requests and serves HTTP, as plain data over
+http-kit.
+
+```clojure
+(require '[clajent.http :as http])
+(def page (http/request {:url "https://example.com/" :timeout-ms 10000}))
+(http/html-text (:body page))
+(def server (http/serve! {:handler (fn [request] {:status 200 :body (:path request)})}))
+(http/stop! server)
+```
+
+`request` returns `{:status :headers :body :bytes :truncated? :url :redirects
+:elapsed-ms}` for every status and throws `ex-info` with `:kind` for refusals,
+timeouts and transport errors. It has connect and total timeouts, a response
+byte cap and a redirect limit, and by default reaches only `https` URLs whose
+hosts resolve to public addresses, checking each redirect target again.
+`serve!` binds to 127.0.0.1 by default, bounds request bodies, and streams
+server-sent events. See [HTTP.md](docs/HTTP.md).
 
 ### Project checks
 

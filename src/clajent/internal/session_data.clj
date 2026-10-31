@@ -11,13 +11,19 @@
 (defn identity-text? [x]
   (and (string? x) (<= (count x) identity-limit)
        (not (str/blank? x)) (not (str/includes? x "\u0000"))))
+(def follow-up-limit-max 1024)
+(defn follow-up-limit?
+  "Opening :follow-up-limit domain: how many turns may wait behind a running one."
+  [x] (and (integer? x) (<= 0 x follow-up-limit-max)))
 (def error-kinds
-  #{:invalid-input :transport :protocol :rpc :timeout :executable :capacity :output-limit :cancelled :provider})
+  #{:invalid-input :busy :transport :protocol :rpc :timeout :executable :capacity :output-limit :cancelled :provider})
 (def error-reasons
   #{:initialize-error :initialize-reply :initialize-wait :initialize :stdin :stdout :stderr
     :serialization :frame-too-large :message-overflow :write-overflow :connection-not-ready
     :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup
-    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer :interrupt :turn-control :interrupt-rejected :invalid-control-response :control-projection :turn-message-overflow :turn-pre-ack-overflow :side-observation :observation-interrupted})
+    :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer :interrupt :turn-control :interrupt-rejected :invalid-control-response :control-projection :turn-message-overflow :turn-pre-ack-overflow :side-observation :observation-interrupted
+    :message-consumer :pending-writes :interrupt-pending :interrupt-uncertain :write-too-large
+    :queue-cancelled :session-closed})
 
 (defn- scalar [pred] {:schema [:fn pred] :problem #(when-not (pred %) {:path [] :reason :invalid-value})})
 (defn- enum [& values] (scalar (set values)))
@@ -94,7 +100,9 @@
   (shape [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
           [:connection true connection]
           [:identity true (shape [[:requested-id true (nullable (scalar id/uuid-string?))]
-                                  [:observed true observed]])]]))
+                                  [:observed true observed]])]
+          [:queue true (shape [[:limit true (scalar follow-up-limit?)]
+                               [:queued true (scalar follow-up-limit?)]])]]))
 (defn path-text? [x]
   (and (string? x) (<= (count x) 4096) (not (str/blank? x)) (not (str/includes? x "\u0000"))))
 (def codex-home
@@ -133,8 +141,8 @@
                                         [:answer true answer] [:partial-text true (scalar string?)]
                                         [:error true error-spec]])))
         completed (terminal (enum :completed) (scalar string?) (scalar nil?))
-        other (terminal (enum :failed :interrupted :closed) (scalar nil?) (nullable error))]
-    (tagged {:completed completed :failed other :interrupted other :closed other
+        other (terminal (enum :failed :interrupted :closed :not-started) (scalar nil?) (nullable error))]
+    (tagged {:completed completed :failed other :interrupted other :closed other :not-started other
              :pending (shape (into common [[:status true (enum :pending)] [:wait-status true (enum :expired)]]))})))
 (def turn-result-schema (:schema turn-result))
 
@@ -175,8 +183,10 @@
 (defn counter? [x] (and (integer? x) (<= 0 x Long/MAX_VALUE)))
 (def turn-snapshot
   (shape [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
-          [:source true (enum :local-native-state)] [:connection true connection]
-          [:phase true (enum :starting :running :settling :closing :completed :failed :interrupted :closed)]
+          [:source true (enum :local-native-state :local-queue)] [:connection true connection]
+          [:phase true (enum :queued :not-started
+                             :starting :running :settling :closing :completed :failed :interrupted :closed)]
+          [:queue-position false (scalar #(and (integer? %) (<= 0 % follow-up-limit-max)))]
           [:result-realized? true (scalar boolean?)]
           [:text-preview true (scalar #(and (string? %) (<= (count %) 240)))]
           [:event-count true (scalar counter?)]
