@@ -1,7 +1,7 @@
 (ns clajent.recall-index-test
   (:require [clajent.recall-index :as index]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
-            [clojure.data.json :as json] [clojure.java.io :as io] [clojure.string :as str]
+            [clojure.data.json :as json] [clojure.edn :as edn] [clojure.java.io :as io] [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (defn pod-binary
@@ -26,6 +26,19 @@
 (defn- jsonl [records] (str (str/join "\n" (map json/write-str records)) "\n"))
 (defn- claude-record [id cwd text]
   {"type" "user" "sessionId" id "cwd" cwd "timestamp" "2026-10-03T00:00:00Z" "message" {"content" text}})
+
+(def ^:private agents-block
+  "# AGENTS.md instructions for /invented/codex\n\n<INSTRUCTIONS>\nInvented house rules.\n</INSTRUCTIONS>")
+(defn- injected-codex
+  "A Codex session whose first user message is the AGENTS.md and environment
+  blocks Codex injects, then a prompt."
+  [id prompt]
+  [{"type" "session_meta" "timestamp" "2026-10-03T00:00:00Z" "payload" {"id" id "cwd" "/invented/injected"}}
+   {"type" "response_item" "payload" {"type" "message" "role" "user"
+                                      "content" [{"type" "input_text" "text" agents-block}
+                                                 {"type" "input_text" "text" "<environment_context>\n  <cwd>/invented/injected</cwd>\n</environment_context>"}]}}
+   {"type" "response_item" "payload" {"type" "message" "role" "user"
+                                      "content" [{"type" "input_text" "text" prompt}]}}])
 
 (defn- with-index [f]
   (when-let [binary (pod-binary)]
@@ -337,20 +350,65 @@
           alter table sessions drop column skipped; pragma user_version = 2;")
         (is (not-any? #{"resume_at" "resume" "skipped"} (columns ix)))
         (let [again (index/open (select-keys ix [:path :pod :roots]))]
-          (try (is (= 3 (version again)))
+          (try (is (= 4 (version again)))
                (is (= ["resume_at" "resume" "skipped"] (take-last 3 (columns again))))
                (is (= before (index/sessions again {:include-subagents true})))
                (is (= {:fresh? true :indexed 0} (select-keys (index/refresh! again) [:fresh? :indexed])))
                (is (= [file] (hit-paths (index/search again "quartz"))))
                (testing "a second migration, as by a process that opened it too, finds it done"
                  (#'index/migrate! again)
-                 (is (= 3 (version again))))
+                 (is (= 4 (version again))))
                (testing "a file that grows is read in full once, then from its last line"
                  (spit file (jsonl [(claude-record "grow" "/invented/grow" "a basalt note")]) :append true)
                  (is (= {:indexed 1 :items 2} (select-keys (index/refresh! again) [:indexed :items])))
                  (spit file (jsonl [(claude-record "grow" "/invented/grow" "a garnet note")]) :append true)
                  (is (= {:indexed 1 :items 1} (select-keys (index/refresh! again) [:indexed :items])))
                  (is (= [file file file] (hit-paths (index/search again "note")))))
+               (finally (index/close! again))))))))
+
+(deftest codex-sessions-are-titled-by-their-first-prompt
+  (with-index
+    (fn [root ix]
+      (let [records (injected-codex "injected" "Count the quartz tests.")
+            file (write! root "archive/codex/injected/injected.jsonl" (jsonl (take 2 records)))
+            session #(select-keys (first (:items (index/sessions ix {:id "injected"}))) [:title :items])]
+        (index/refresh! ix)
+        (is (= {:title nil :items 1} (session)) "the injected message alone gives no title")
+        (testing "a prompt appended later titles the session"
+          (spit file (jsonl (drop 2 records)) :append true)
+          (is (= {:indexed 1 :items 1} (select-keys (index/refresh! ix) [:indexed :items])))
+          (is (= {:title "Count the quartz tests." :items 2} (session))))
+        (testing "the injected message stays searchable"
+          (is (= [{:path file :line 2 :item 0}]
+                 (mapv #(select-keys (:source %) [:path :line :item]) (:items (index/search ix "\"house rules\""))))))))))
+
+(deftest a-version-3-index-retitles-codex-sessions
+  ;; Version 3 titled a Codex session with the injected instructions, in the
+  ;; title column and in the session a read resumes from.
+  (with-index
+    (fn [root ix]
+      (let [file (write! root "archive/codex/injected/injected.jsonl"
+                         (jsonl (injected-codex "injected" "Count the quartz tests.")))
+            query (requiring-resolve 'pod.joshrotenberg.sqlite/query)
+            execute! (requiring-resolve 'pod.joshrotenberg.sqlite/execute!)
+            title #(:title (first (:items (index/sessions % {:id "injected"}))))
+            _ (index/refresh! ix)
+            ;; The first part had leading whitespace, which version 3 kept.
+            stale (str "\n  " agents-block "\n<environment_context>")
+            {:keys [resume]} (first (query (:connection ix) "select resume from sessions where native_id = ?"
+                                           ["injected"]))]
+        (execute! (:connection ix) "update sessions set title = ?, resume = ? where native_id = ?"
+                  [stale (pr-str (assoc-in (edn/read-string resume) [:session :title] stale)) "injected"])
+        (execute! (:connection ix) "pragma user_version = 3" [])
+        ;; It grows before the next refresh, so a read from its resume point would keep the stale title.
+        (spit file (jsonl [(last (injected-codex "injected" "a basalt note"))]) :append true)
+        (let [again (index/open (select-keys ix [:path :pod :roots]))]
+          (try (is (= 4 (:user_version (first (query (:connection again) "pragma user_version" [])))))
+               (is (= stale (title again)) "the title is derived again on refresh, not on open")
+               (is (= {:fresh? true :indexed 1 :items 3}
+                      (select-keys (index/refresh! again) [:fresh? :indexed :items]))
+                   "only that file is read again, and in full")
+               (is (= "Count the quartz tests." (title again)))
                (finally (index/close! again))))))))
 
 (deftest refresh-leaves-excluded-files-alone

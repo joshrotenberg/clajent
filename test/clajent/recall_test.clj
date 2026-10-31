@@ -64,6 +64,46 @@
         (is (str/includes? (:path (first (:items listed))) "filename.jsonl"))
         (is (every? #(= (get-in % [:observation :before]) (get-in % [:observation :after])) (:items all)))))))
 
+(defn codex-user [& texts]
+  {"type" "response_item" "payload" {"type" "message" "role" "user"
+                                     "content" (mapv #(hash-map "type" "input_text" "text" %) texts)}})
+(def agents-block "# AGENTS.md instructions\n\n<INSTRUCTIONS>\nInvented house rules.\n</INSTRUCTIONS>")
+(def environment-block "<environment_context>\n  <cwd>/invented/codex</cwd>\n</environment_context>")
+(def between "<environment_context>old</environment_context>\nPlease compare these contexts.\n<environment_context>new</environment_context>")
+(def unopened "# AGENTS.md instructions\n\nCompare these rules.\n</INSTRUCTIONS>")
+
+(deftest codex-titles-skip-injected-instruction-messages
+  (with-directory
+    (fn [root]
+      (let [session-meta (first (codex "c"))]
+        (put! root "codex/injected.jsonl"
+              [(assoc-in session-meta ["payload" "id"] "injected") (codex-user agents-block environment-block)
+               (codex-user environment-block) (codex-user "Count the parser tests.")])
+        (put! root "codex/mixed.jsonl"
+              [(assoc-in session-meta ["payload" "id"] "mixed") (codex-user agents-block "Count the parser tests.")])
+        (put! root "codex/joined.jsonl"
+              [(assoc-in session-meta ["payload" "id"] "joined")
+               (codex-user (str "\n " agents-block "\n" environment-block "\n")) (codex-user "Count the parser tests.")])
+        (put! root "codex/between.jsonl"
+              [(assoc-in session-meta ["payload" "id"] "between") (codex-user between)])
+        (put! root "codex/unopened.jsonl"
+              [(assoc-in session-meta ["payload" "id"] "unopened") (codex-user unopened)])
+        (put! root "claude/project/agents.jsonl" [(claude "claude-agents" agents-block)])
+        (let [config (cfg root)
+              titles (into {} (map (juxt :id :title)) (:items (recall/sessions config)))
+              items (:items (recall/transcript config (reference config :codex "injected")))]
+          (is (= "Count the parser tests." (titles "injected")))
+          (is (= "Count the parser tests." (titles "joined")) "one part can hold several whole blocks")
+          (is (= (str agents-block "\nCount the parser tests.") (titles "mixed"))
+              "a message with a prompt besides the injected blocks still titles the session")
+          (is (= between (titles "between")) "a prompt between two blocks titles the session")
+          (is (= unopened (titles "unopened")) "an AGENTS.md header without <INSTRUCTIONS> is not a block")
+          (is (= agents-block (titles "claude-agents")) "only Codex messages are skipped")
+          (testing "the injected messages stay in the transcript"
+            (is (= [(str agents-block "\n" environment-block) environment-block "Count the parser tests."]
+                   (mapv :text items)))
+            (is (not-any? #(contains? % :clajent.internal.recall-projection/injected?) items))))))))
+
 (deftest exact-lookups-do-not-claim-absence-or-uniqueness-from-partial-scans
   (with-directory
     (fn [root]
