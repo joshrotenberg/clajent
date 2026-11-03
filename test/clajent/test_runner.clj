@@ -28,6 +28,7 @@
             clajent.cli-review-pr-test
             clajent.cli-agent-test
             clajent.cli-address-review-test
+            clajent.cli-fix-ci-test
             clajent.cli-prepare-issue-test
             clajent.cli-worktree-test
             clajent.worktree-test
@@ -209,6 +210,7 @@
                                  'clajent.cli-review-pr-test
                                  'clajent.cli-agent-test
                                  'clajent.cli-address-review-test
+                                 'clajent.cli-fix-ci-test
                                  'clajent.cli-prepare-issue-test
                                  'clajent.cli-project-init-test 'clajent.cli-worktree-test
                                  'clajent.worktree-test

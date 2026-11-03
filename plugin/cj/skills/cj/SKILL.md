@@ -53,7 +53,7 @@ writing one into the project. `cj skills cj` has the details.
 
 Never switch branches in a checkout another session may be using. Start work
 with `cj worktree new NAME` and `cd "$(cj worktree path NAME)"`; `cj run
-work-issue` and `address-review` already work in their own worktree. A recipe
+work-issue`, `address-review` and `fix-ci` already work in their own worktree. A recipe
 that finds its worktree claimed by a live process stops with
 `:kind :worktree-claimed`; leave it to its owner. `cj worktree list` shows claims
 and dirty state. Clean up with `cj worktree prune --merged`, which removes

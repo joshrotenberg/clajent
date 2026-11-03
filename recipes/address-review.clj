@@ -498,7 +498,7 @@
                             {:kind :worktree-not-found :branch branch
                              :hint (str "cj worktree new " branch " --base REMOTE/" branch)})))))))
 
-(defn- discard!
+(defn discard!
   "Remove the worktree pr-worktree! created, with its branch when it created
   that too. Returns nil, or what was left behind when that fails."
   [cwd {:keys [path branch branch-created?]}]
