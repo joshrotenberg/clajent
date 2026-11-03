@@ -13,6 +13,9 @@ checks the rest).
 2. Read a skill with `cj skills NAME`, and a recipe's arguments and docs with
    `cj doc NAME`, before using it.
 3. Run a recipe with `cj run NAME ARGS...`. It prints its result as EDN.
+   Take only the fields you need with `-q EXPR` (`%` is the result):
+   `cj run review-pr 42 -q '(get-in % [:review "verdict"])'`, or pipe saved
+   EDN through `cj edn EXPR [FILE]` (`--json`, `--lines`, `--table`).
 4. For one-off work, `cj eval 'FORMS'` evaluates Clojure with `git`, `gh`, `agent`,
    `run`, `task`, `work` and `proc` aliased to the clajent namespaces, and `cwd`
    bound to the absolute directory `cj` was run from. Library calls take an

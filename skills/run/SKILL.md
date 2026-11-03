@@ -218,7 +218,9 @@ takes the review's findings, the severities, the `--skip` texts and the
 `{:selected [{:number N :finding F}] :skipped [...]}`, where N is the
 finding's 1-based number in the review. `prompt` and `addressed` take the
 `:selected` entries and refuse any other shape with `:invalid-input`. Each
-`addressed` entry is `{:number N :finding F :status S :note "..."}`.
+`addressed` entry is `{:number N :finding F :status S :note "..."}`; `brief`
+turns one into `{:number N :file "..." :line L :status S :note "..."}`, the
+form the recipe prints without `--full`.
 `pr-worktree!` finds or makes the worktree of a PR's head branch,
 `check-branch!` refuses one whose HEAD is not the PR's head commit, and
 `discard!` removes a worktree `pr-worktree!` made; `fix-ci` runs its turn

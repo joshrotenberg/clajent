@@ -8,6 +8,8 @@
             [clajent.internal.codex-turn :as codex-turn]
             [clajent.internal.claude-turn :as claude-turn]
             [clajent.internal.claude-control :as claude-control]
+            [clajent.internal.claude-permission :as claude-permission]
+            [clajent.internal.codex-approval :as codex-approval]
             [clajent.internal.codex-initialize :as initialize]
             [clajent.internal.codex-connection :as codex]
             [clajent.internal.codex-thread :as thread]
@@ -480,7 +482,7 @@
                                       :status :pending :wait-status :expired})
       (project-turn-result p result))))
 
-(deftype OwnedControl [turn operation])
+(deftype OwnedControl [turn operation action])
 
 (defn interrupt!
   "Request once through this owned turn's native interrupt admission. The returned
@@ -496,7 +498,8 @@
     (try
       (OwnedControl. turn (case provider
                            :claude (claude-turn/interrupt! conn op)
-                           :codex (codex-turn/interrupt! conn op)))
+                           :codex (codex-turn/interrupt! conn op))
+                     :interrupt)
       (catch clojure.lang.ExceptionInfo e
         (if (contains? #{:invalid-input :busy} (:kind (ex-data e)))
           (turn-request/native-error! (ex-data e) [:turn] :turn-not-active)
@@ -523,8 +526,11 @@
   (let [turn (.-turn ^OwnedControl control)
         p (.-plan ^OwnedTurn turn)
         op (.-operation ^OwnedControl control)]
-    {:provider (:provider p) :transport (:transport p) :action :interrupt
-     :native {:written (:written op) :reply (:reply op) :acknowledgment (:result op)}}))
+    (case (.-action ^OwnedControl control)
+      :interrupt {:provider (:provider p) :transport (:transport p) :action :interrupt
+                  :native {:written (:written op) :reply (:reply op) :acknowledgment (:result op)}}
+      :callback-response {:provider (:provider p) :transport (:transport p) :action :callback-response
+                          :native {:written (:written op) :result (:result op)}})))
 
 (defn- bounded-request-id [value]
   (if (integer? value)
@@ -544,10 +550,11 @@
                     {:kind :invalid-input :path [:timeout-ms] :reason :invalid-value})))
   (let [turn (.-turn ^OwnedControl control)
         {:keys [provider transport]} (.-plan ^OwnedTurn turn)
+        action (.-action ^OwnedControl control)
         result (deref (:result (.-operation ^OwnedControl control)) timeout-ms ::pending)
-        base {:provider provider :transport transport :action :interrupt}]
+        base {:provider provider :transport transport :action action}]
     (data/validate!
-     data/control-receipt
+     (case action :interrupt data/control-receipt :callback-response data/callback-receipt)
      (if (= ::pending result)
        (assoc base :status :pending :wait-status :expired)
        (let [ref (case provider :claude (:session result) :codex (:thread (turn-operation turn)))]
@@ -561,15 +568,10 @@
                                                  :source (case provider :claude :managed-init :codex :thread-start)})
                            :native-turn-id (bounded-id (when (= provider :codex) (:turn-id result)) {:source :start-ack})
                            :local-turn-index (when (= provider :claude) (:turn-index result))}
-                :error (when-let [cause (:error result)] (error-summary cause transport :interrupt))))))))
+                :error (when-let [cause (:error result)]
+                         (error-summary cause transport (case action :interrupt :interrupt :callback-response :connection-closed)))))))))
 
-(defn next-observation!
-  "Poll at most one entry from this operation's native managed side queue. Explicit
-  0..Integer/MAX_VALUE local budget; empty is no observation, not root settlement or
-  stream closure. Frames retain provider scope and may be unrelated/untrusted. No
-  new lease/worker/RPC/replay and no consumption of root or control promises.
-  A queued turn's budget covers its time in the queue; until it starts, :empty."
-  [turn timeout-ms]
+(defn- poll-observation [turn timeout-ms source]
   (owned-turn! turn)
   (when-not (data/poll-timeout? timeout-ms)
     (throw (ex-info "A nonnegative bounded observation poll is required"
@@ -578,7 +580,11 @@
         frame (try
                 (let [[outcome remaining] (await-start turn timeout-ms)]
                   (when-let [operation (:operation outcome)]
-                    ((case provider :claude claude-turn/next-message! :codex codex-turn/next-message!) operation remaining)))
+                    ((case [provider source]
+                       [:claude :managed-side] claude-turn/next-message!
+                       [:codex :managed-side] codex-turn/next-message!
+                       [:claude :managed-root] claude-turn/next-root-message!
+                       [:codex :managed-root] codex-turn/next-root-message!) operation remaining)))
                 (catch InterruptedException _
                   (.interrupt (Thread/currentThread))
                   (throw (ex-info "Observation poll interrupted"
@@ -589,9 +595,30 @@
                                          :stage :side-observation :observation-effects :unknown)))))]
     (data/validate!
      data/side-observation
-     (cond-> {:provider provider :transport transport :connection-id connection-id :source :managed-side
+     (cond-> {:provider provider :transport transport :connection-id connection-id :source source
               :status (if (nil? frame) :empty :observed)}
        (some? frame) (assoc :native {:frame frame})))))
+
+(defn next-observation!
+  "Poll at most one entry from this operation's native managed side queue. Explicit
+  0..Integer/MAX_VALUE local budget; empty is no observation, not root settlement or
+  stream closure. Frames retain provider scope and may be unrelated/untrusted. No
+  new lease/worker/RPC/replay and no consumption of root or control promises.
+  A queued turn's budget covers its time in the queue; until it starts, :empty."
+  [turn timeout-ms]
+  (poll-observation turn timeout-ms :managed-side))
+
+(defn next-root-observation!
+  "Poll at most one copy of a frame this operation consumed as root evidence, with
+  the same budget and shape as next-observation! and :source :managed-root. Root
+  evidence, the answer and the side queue are unchanged. The queue holds the
+  first root-limit frames a caller has not polled; later ones are counted under
+  turn-snapshot :root-queue :dropped-count and never fail the turn."
+  [turn timeout-ms]
+  (poll-observation turn timeout-ms :managed-root))
+
+(defn- root-limit [provider]
+  (case provider :claude claude-turn/root-limit :codex codex-turn/root-limit))
 
 (defn- queued-snapshot
   "A follow-up without a native operation has local queue state only: :queued
@@ -615,6 +642,7 @@
                 :callbacks {:kind (case provider :claude :claude-permission :codex :codex-command-approval)
                             :observed-count 0 :pending-count 0 :encoding-count 0 :admitted-count 0
                             :closed? (some? settled)}
+                :root-queue {:limit (root-limit provider) :dropped-count 0}
                 :error (when-let [cause (:error settled)] (error-summary cause transport :turn-start))}
          position (assoc :queue-position position))))))
 
@@ -648,4 +676,78 @@
                      :local-turn-index (when (= provider :claude) (:turn-index s))}
           :callbacks (assoc (select-keys callbacks [:observed-count :pending-count :encoding-count :admitted-count :closed?])
                             :kind (case provider :claude :claude-permission :codex :codex-command-approval))
+          :root-queue {:limit (root-limit provider) :dropped-count (:root-dropped-count s 0)}
           :error (when-let [cause (:error s)] (error-summary cause transport :turn-result))}))))))
+
+(defn- callback-kind [provider]
+  (case provider :claude :claude-permission :codex :codex-command-approval))
+
+(defn- project-callback [provider [id entry]]
+  (case provider
+    :claude (let [request (:request entry) tool (get request "tool_name")]
+              {:request-id id :tool-name (when (string? tool) tool) :input (get request "input")
+               :native {:request request}})
+    :codex (let [params (:params entry)]
+             {:request-id id :method "item/commandExecution/requestApproval"
+              :item-id (get params "itemId") :command (get params "command")
+              :native {:params params}})))
+
+(defn pending-callbacks
+  "Read the owned operation's still-pending native callbacks: Claude can_use_tool
+  permission requests or Codex command approval requests, in observation order.
+  Each keeps its exact native request under :native. :closed? is true once the
+  turn settled or closed and no request can still be answered. Read-only: no
+  queue consumption, write, worker, grant or policy. A follow-up that has not
+  started has none."
+  [turn]
+  (owned-turn! turn)
+  (let [{:keys [provider transport]} (.-plan ^OwnedTurn turn)
+        op (turn-operation turn)
+        conn (.-connection ^OwnedSession (.-session ^OwnedTurn turn))
+        base {:provider provider :transport transport :kind (callback-kind provider)}]
+    (data/validate!
+     data/pending-callbacks
+     (if-not op
+       (assoc base :closed? (realized? (:started (.-queued ^OwnedTurn turn))) :requests [])
+       (locking (:lock conn)
+         (let [tracker (case provider :claude (:permissions op) :codex (:approvals op))]
+           (assoc base :closed? (boolean (:closed? @tracker))
+                  :requests (mapv #(project-callback provider %)
+                                  ((case provider :claude claude-permission/pending :codex codex-approval/pending)
+                                   tracker)))))))))
+
+(def ^:private callback-paths
+  {:request-id [:request-id] :permission-not-pending [:request-id] :approval-not-pending [:request-id]
+   :decision [:decision] :behavior [:decision] :allow-input [:decision] :deny-message [:decision]})
+
+(defn respond-callback!
+  "Reply once to one pending callback request ID from pending-callbacks, with an
+  exact provider-native decision; nothing is mapped or defaulted. Claude takes
+  {:behavior \"allow\"}, {:behavior \"allow\" :updated-input map} or
+  {:behavior \"deny\" :message text}; Codex takes \"accept\", \"acceptForSession\",
+  \"decline\" or \"cancel\". Returns an opaque control for control-signals and
+  await-control, whose receipt is local write evidence only. An unknown, answered
+  or expired ID, an invalid decision or a turn no longer running throws
+  :invalid-input. No retry, fallback or implicit waiting."
+  [turn request-id decision]
+  (owned-turn! turn)
+  (let [handle (.-session ^OwnedTurn turn)
+        conn (.-connection ^OwnedSession handle)
+        op (started-operation! turn)
+        {:keys [provider transport]} (.-plan ^OwnedTurn turn)]
+    (try
+      (OwnedControl. turn (case provider
+                           :claude (claude-turn/respond-permission! conn op request-id decision)
+                           :codex (codex-turn/respond-command-approval! conn op request-id decision))
+                     :callback-response)
+      (catch clojure.lang.ExceptionInfo e
+        (let [data (ex-data e)]
+          (if (contains? #{:invalid-input :busy} (:kind data))
+            (turn-request/native-error! data (get callback-paths (:reason data) [:turn]) :turn-not-active)
+            (throw (ex-info "Native callback reply failed"
+                            (assoc (error-summary data transport :connection-closed)
+                                   :stage :callback-response :native-effects :unknown))))))
+      (catch Throwable _
+        (throw (ex-info "Native callback reply failed"
+                        {:kind :transport :transport transport :reason :connection-closed
+                         :stage :callback-response :native-effects :unknown}))))))

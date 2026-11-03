@@ -176,7 +176,9 @@ Synthetic events remain fixture evidence only.
 
 ## Explicit command approval responses
 
-`internal.codex-turn/respond-command-approval!` accepts the owned connection,
+The public managed-session surface is `clajent.session/pending-callbacks` and
+`clajent.session/respond-callback!` (see UNIFIED-SESSIONS.md); they use the tracker and
+reply path below. `internal.codex-turn/respond-command-approval!` accepts the owned connection,
 managed running turn, exact observed server RPC request ID and one native decision
 string: `"accept"`, `"acceptForSession"`, `"decline"` or `"cancel"`. This subset
 excludes policy-amendment objects and other approval methods. There is no automatic

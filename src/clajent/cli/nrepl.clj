@@ -47,12 +47,15 @@
     (binding [*ns* the-ns] (refer 'clajent.cli.api :only api-vars))
     the-ns))
 
-(defn- start-server [port]
+(defn- start-server
+  "[port close socket]: the port, a function that stops the server, and its
+  listening java.net.ServerSocket."
+  [port]
   (if (bb?)
     (let [server ((requiring-resolve 'babashka.nrepl.server/start-server!) {:host host :port port :quiet true})]
-      [(:port server) #((requiring-resolve 'babashka.nrepl.server/stop-server!) server)])
+      [(:port server) #((requiring-resolve 'babashka.nrepl.server/stop-server!) server) (:socket server)])
     (let [server ((requiring-resolve 'nrepl.server/start-server) :bind host :port port)]
-      [(:port server) #((requiring-resolve 'nrepl.server/stop-server) server)])))
+      [(:port server) #((requiring-resolve 'nrepl.server/stop-server) server) (:server-socket server)])))
 
 (defn start!
   "Start an nREPL server for the absolute directory dir on 127.0.0.1 and
@@ -63,13 +66,14 @@
   server's, is replaced with a line on stderr naming its port, and stop! puts
   it back. When the file cannot be written the server is stopped and the error
   rethrown. Returns {:port :host :port-file :ns :cwd :runtime}, to pass to
-  stop!."
+  stop!. Its metadata holds the server's listening java.net.ServerSocket
+  under ::socket."
   [dir {:keys [port]}]
   (src/add-to-classpath! (src/roots dir))
   (repl-ns! dir)
   (let [file (io/file dir ".nrepl-port")
         previous (when (.isFile file) (slurp file))
-        [port close] (start-server (or port 0))]
+        [port close socket] (start-server (or port 0))]
     (try (spit file (str port))
          (catch Exception e (close) (throw e)))
     (when previous
@@ -78,7 +82,7 @@
                       " until this server stops"))))
     (with-meta {:port port :host host :port-file (.getPath file) :ns 'cj.user
                 :cwd dir :runtime (if (bb?) :bb :jvm)}
-      {::close close ::previous previous})))
+      {::close close ::previous previous ::socket socket})))
 
 (defn stop!
   "Stop a server from start! and remove its .nrepl-port, or write back the

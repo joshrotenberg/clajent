@@ -127,6 +127,7 @@
                  :phase :running :result-realized? false :text-preview "partial" :event-count 1
                  :identity (:identity result)
                  :callbacks {:kind :claude-permission :observed-count 0 :pending-count 0 :encoding-count 0 :admitted-count 0 :closed? false}
+                 :root-queue {:limit 256 :dropped-count 0}
                  :error nil})
 (def cases
   (into cases (concat
@@ -145,7 +146,38 @@
                 [data/turn-snapshot (assoc-in turn-state [:callbacks :request-id] "private") false]
                 [data/turn-snapshot (assoc turn-state :event-count (inc (bigint Long/MAX_VALUE))) false]
                 [data/turn-snapshot (assoc turn-state :result-realized? nil) false]
-                [data/turn-snapshot (map->Facts turn-state) false]])))
+                [data/turn-snapshot (map->Facts turn-state) false]
+                [data/turn-snapshot (dissoc turn-state :root-queue) false]
+                [data/turn-snapshot (assoc-in turn-state [:root-queue :dropped-count] -1) false]])))
+
+(def permission {:request-id "p1" :tool-name "Read" :input {"file_path" "/λ"}
+                 :native {:request {"subtype" "can_use_tool" "tool_name" "Read" "input" {"file_path" "/λ"}}}})
+(def approval {:request-id 7 :method "item/commandExecution/requestApproval" :item-id "item" :command nil
+               :native {:params {"itemId" "item" "command" nil}}})
+(def pending {:provider :claude :transport :claude-duplex :kind :claude-permission :closed? false
+              :requests [permission]})
+(def callback {:provider :codex :transport :codex-app-server :action :callback-response :status :written
+               :request-id {:status :known :id 7 :source :native-control}
+               :identity (:identity result) :error nil})
+(def cases
+  (into cases [[data/pending-callbacks pending true]
+               [data/pending-callbacks (assoc pending :requests []) true]
+               [data/pending-callbacks (assoc pending :kind :codex-command-approval :requests [approval]) true]
+               [data/pending-callbacks (assoc pending :requests [approval]) false]
+               [data/pending-callbacks (assoc pending :requests (list permission)) false]
+               [data/pending-callbacks (assoc-in pending [:requests 0 :input] (atom {})) false]
+               [data/pending-callbacks (assoc-in pending [:requests 0 :grant] true) false]
+               [data/pending-callbacks (assoc pending :kind :future) false]
+               [data/pending-callbacks (dissoc pending :closed?) false]
+               [data/callback-receipt callback true]
+               [data/callback-receipt (assoc callback :status :closed :error {:kind :transport :reason :connection-closed}) true]
+               [data/callback-receipt {:provider :claude :transport :claude-duplex :action :callback-response
+                                       :status :pending :wait-status :expired} true]
+               [data/callback-receipt (assoc callback :status :acknowledged) false]
+               [data/callback-receipt (assoc callback :action :interrupt) false]
+               [data/callback-receipt (assoc callback :error {:kind :transport :reason :connection-closed}) false]
+               [data/control-receipt (assoc receipt :action :callback-response) false]
+               [data/side-observation (assoc observation :source :managed-root) true]]))
 
 (deftest plain-fact-authorities-retain-data-and-reject-bounded-shape-errors
   (doseq [[spec value valid?] cases]
