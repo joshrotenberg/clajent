@@ -1,0 +1,130 @@
+# Architecture
+
+State as of 2026-11-03, commit `4f1f07f` plus this document. About 1,950 lines
+of Clojure, all running on babashka.
+
+## Layers
+
+```
+ apps      bb tui         bb cli          scripts (bb script FILE)       [web: not built]
+             │               │                  │
+ client    agent.client: replica of the view · ops as fns · await · scopes
+             │  transport: socket (RPC)  or  local (embedded kernel, no socket)
+             │
+ wire      one message per line · EDN or transit+json, detected per line
+             │
+ kernel    rpc ── registry (commands · observers · interceptors)
+             │        │
+             │     sessions ── clajent.session ── claude / codex CLI processes
+             │        │
+           events: seq · fold into view · journal · bounded subscriber queues
+             │
+ shared    agent.model: the fold from events to the session view (cljc)
+```
+
+Each layer uses only the one below it. The kernel is the only part that depends
+on clajent. A client loads kernel code only when it asks for an embedded kernel.
+
+## Kernel
+
+| Namespace | Role |
+|---|---|
+| `agent.kernel.events` | Publishes events: stamps `:seq` and `:ts`, folds them into the view, journals durable ones, offers them to subscribers, all under one lock. Buffer of the last 4,096 events. Paged reads. |
+| `agent.model` (shared) | `apply-event`: the view is a pure fold over events. The kernel and every client run it, so equal seq means equal view. |
+| `agent.kernel.registry` | Extensions by qualified keyword, three kinds. Registering an id again replaces it, which is how the REPL edits a running kernel. |
+| `agent.kernel.sessions` | Owns one clajent connection per session. A watcher per turn publishes frames, activity and approval requests until the turn settles. |
+| `agent.kernel.rpc` | Socket server, request validation against declared params, coded errors, event streaming. Every op is a registry command. |
+| `agent.kernel.core` | Startup: journal replay, built-in commands, extension loading, optional socket and nREPL. |
+
+**Extension kinds.**
+
+| Kind | Shape | Guarantee |
+|---|---|---|
+| `:command` | `{:handler (fn [params ctx]) :required [...] :params [...] :tui {...}}` | Becomes an op; listed by `:ops/list` so clients discover it |
+| `:observer` | `{:observe (fn [event]) :on #{...}}` | Own thread and bounded queue; cannot block or change the kernel |
+| `:interceptor` | `{:point kw :handler (fn [ctx] ctx') :order n :timeout-ms n}` | Runs in order at a decision point; a throw or timeout is reported as `:extension/failed` and skipped |
+
+Decision points: `:session/select-provider`, `:session/create` (may veto),
+`:session/prompt` (may veto or rewrite), `:session/permission` (may decide a
+tool request).
+
+**Sessions.** Status is `:opening`, `:idle`, `:running`, `:waiting` (a tool
+request is pending), `:failed`, `:closed` or `:detached` (the kernel restarted
+and the process is gone). Turns have kernel ids (`t-...`); clajent queues up to
+four turns per session. Tool requests surface as events and are answered by an
+interceptor or by `:session/approve` / `:session/deny`, which can name the turn
+so a stale reply is refused.
+
+Defaults: sessions run in `~/Code/scratch/kernel-sandbox`. Claude may use Read,
+Glob and Grep without asking and asks before anything else. Codex has
+`workspace-write` and asks before commands it does not trust.
+
+**Events.**
+
+| Event | Notes |
+|---|---|
+| `:kernel/started`, `:kernel/snapshot` | A snapshot replaces a client's view; `:lost` when events were missed |
+| `:registry/changed`, `:extension/failed` | |
+| `:session/created`, `:session/opened`, `:session/identified` | `:identified` records the provider's session or thread id |
+| `:session/turn-started`, `:session/turn-completed` | Carry `:turn/id`; a failed turn is a completed event with a non-`:completed` status |
+| `:session/activity` | One readable line, durable |
+| `:session/native` | The provider frame, whole; buffered and streamed, never journaled; frames over 256 KB become `:omitted` |
+| `:session/approval-requested`, `:session/approval-decided` | `:decided` records `:by` (a user or an extension) |
+| `:session/interrupt-requested`, `:session/rejected`, `:session/failed`, `:session/closed` | `:rejected` is a vetoed create |
+| `:session/detached`, `:session/reattached` | Restart and Claude resume |
+
+**Guarantees.**
+- Events have one total order (`:seq`); the view at seq N is the fold of events 1..N.
+- The journal (`data/journal.edn`, EDN lines) holds every event except `:session/native`. A restarted kernel replays it, keeps seq continuous, and marks sessions that were open as detached. Claude sessions can be reattached with the provider's own resume.
+- Publishing never waits on a subscriber. A subscriber that falls behind stops receiving offers and is refilled from the buffer once it drains its queue; it gets a `:lost` snapshot only when the buffer no longer has what it missed.
+- A broken extension cannot fail an op or block the kernel: interceptors have deadlines, observers have their own threads.
+
+## Protocol
+
+Requests `{:id :op :params}`, replies `{:id :result}` or
+`{:id :error {:code :message ...}}`, events without `:id`. Codes:
+`:parse-error`, `:unknown-op`, `:invalid-params`, `:not-found`, `:not-live`,
+`:busy`, `:vetoed`, `:invalid-state`, `:unsupported`, `:failed`. Params are
+checked against each command's `:required` and `:params`; unknown keys are
+refused. A malformed line gets `:parse-error` and the connection stays open.
+
+Built-in ops: `:ping`, `:ops/list`, `:extensions/list`, `:kernel/info`,
+`:events/subscribe`, `:events/read`, `:sessions/list`, `:session/get`,
+`:session/create`, `:session/prompt`, `:session/interrupt`, `:session/approve`,
+`:session/deny`, `:session/close`, `:session/resume`.
+
+## Client
+
+`agent.client` keeps a replica (view, seq, ops, connection status), reconnects
+and resumes with `:since`, and exposes:
+
+- ops as functions; kernel errors throw `ex-info` with the `:code`
+- `await-turn` (answered from a result cache when the turn already finished), `await-session`, `watch!`
+- scopes for scripts: `with-scope`, `open!`, `turn!` (status and text; interrupts on timeout or cancel), `exec` (a command with a timeout), `:on-approval` callback that denies by default
+
+Transports: `{:port N}` for a running kernel, `{:kernel :local}` for a kernel
+embedded in the same process. The API is the same for both.
+
+## Apps
+
+- `bb tui`: sessions table, detail with event log and pending approvals, keys for new, prompt, allow, deny, interrupt, close, resume, plus keys that extension commands declare.
+- `bb cli`: `sessions`, `show`, `new`, `prompt --wait`, `approve`, `deny`, `interrupt`, `close`, `resume`, `ask`, `tail`, `ops`, `events`.
+- `examples/verify_fix.clj`: fix, check, revise loop as a script.
+
+## Dependencies and runtime
+
+- babashka for everything, including the kernel. The JVM has not been tried.
+- clajent through `:local/root` on a local checkout. The kernel uses the session API from clajent PR #235 (`next-root-observation!`, `pending-callbacks`, `respond-callback!`), which is not merged.
+- charm.clj v0.2.125 for the TUI.
+
+## Known gaps
+
+- No automated tests. Everything so far was checked with ad hoc scripts against clajent's test doubles and a few live Haiku and Codex turns.
+- The kernel does not notice a session process dying between turns, and has no per-turn timeout of its own.
+- A session's resolved options (model, permission settings) are not recorded, and resume reopens with defaults.
+- Codex sessions cannot be resumed (clajent has no Codex resume).
+- The journal grows without bound and is replayed in full at startup.
+- One kernel per process: its state is process-global.
+- The socket has no authentication; it listens on loopback only.
+- Decisions made by a script's approval callback are recorded as `by "user"`.
+- No WebSocket endpoint or ClojureScript transport, so no browser client yet.
