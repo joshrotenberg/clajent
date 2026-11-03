@@ -17,10 +17,20 @@
     (assoc @(:state turn) :permissions (permission/snapshot (:permissions turn)))))
 (defn next-message! [turn timeout-ms]
   (.poll ^ArrayBlockingQueue (:messages turn) timeout-ms TimeUnit/MILLISECONDS))
+(def root-limit 256)
+(defn next-root-message! [turn timeout-ms]
+  (.poll ^ArrayBlockingQueue (:root-messages turn) timeout-ms TimeUnit/MILLISECONDS))
 
 (defn- side! [turn frame]
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
     (throw (ex-info "Claude turn side queue overflow" (issue :capacity :turn-message-overflow)))))
+
+(defn- root!
+  "Copy a frame already consumed as root evidence. A full root queue only counts
+  the frame as dropped; it never fails the turn or changes its evidence."
+  [turn frame]
+  (when-not (.offer ^ArrayBlockingQueue (:root-messages turn) frame)
+    (swap! (:state turn) update :root-dropped-count inc)))
 
 (defn- session-ref [conn]
   (when-let [id (:id @(:session-state conn))]
@@ -74,6 +84,7 @@
           (swap! (:state turn) assoc :phase :settling)
           (permission/expire! (:permissions turn))
           (remember-terminal! conn native))
+        (root! turn frame)
         (assoc (update collected :event-count inc) :terminal native))
       (and (not known) (#{"assistant" "stream_event"} type))
       (do (side! turn frame) (update collected :side-count inc))
@@ -82,6 +93,7 @@
         (when (:protocol-error updated) (fail! :invalid-root-evidence))
         (swap! (:state turn) assoc :event-count (:event-count updated)
                :text-preview (tail (or (:partial-text updated) "") 240))
+        (root! turn frame)
         updated)
       :else (do (side! turn frame) (update collected :side-count inc)))))
 
@@ -146,9 +158,9 @@
                       (swap! (:session-state conn) update :next-turn inc') index))
             turn {:connection conn :owner owner :permissions (permission/tracker)
                   :session (promise) :result (promise)
-                  :messages (ArrayBlockingQueue. 64)
+                  :messages (ArrayBlockingQueue. 64) :root-messages (ArrayBlockingQueue. root-limit)
                   :state (atom {:phase :starting :turn-index index :session-id nil
-                                :event-count 0 :text-preview ""})}
+                                :event-count 0 :text-preview "" :root-dropped-count 0})}
             admit! (fn []
                      (control/handover! (:controls conn))
                      (when-not (identical? owner (:owner @(:consumer conn)))

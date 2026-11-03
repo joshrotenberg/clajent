@@ -15,6 +15,11 @@
      :encoding-count (count (filter #{:encoding} phases)) :admitted-count (:admitted-count s)
      :closed? (:closed? s)}))
 
+(defn pending
+  "Still-pending entries as [id entry] pairs, in observation order. Read-only."
+  [tracker]
+  (->> (:entries @tracker) (filter #(= :pending (:phase (val %)))) (sort-by #(:seq (val %))) vec))
+
 (defn- active? [conn turn]
   (and (not (:closed? @(:state conn))) (= :running (:phase @(:state turn)))
        (string? (:turn-id @(:state turn)))
@@ -45,7 +50,7 @@
             (when (>= (count (:seen @tracker)) 64)
               (throw (ex-info "Approval request limit exceeded" (issue :capacity :approval-overflow))))
             (swap! tracker #(-> % (update :seen conj rid)
-                                (assoc-in [:entries rid] {:phase :pending :params p})))))))))
+                                (assoc-in [:entries rid] {:phase :pending :seq (count (:seen %)) :params p})))))))))
 
 (defn params
   "The four simple installed command-approval decisions. Policy-amendment objects

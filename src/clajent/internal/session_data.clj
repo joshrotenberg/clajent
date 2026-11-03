@@ -174,7 +174,7 @@
   (let [common [[:provider true (enum :claude :codex)]
                 [:transport true (enum :claude-duplex :codex-app-server)]
                 [:connection-id true (scalar id/uuid-string?)]
-                [:source true (enum :managed-side)]]]
+                [:source true (enum :managed-side :managed-root)]]]
     (tagged {:observed (shape (into common [[:status true (enum :observed)]
                                            [:native true (shape [[:frame true (scalar native-frame?)]])]]))
              :empty (shape (into common [[:status true (enum :empty)]]))})))
@@ -196,5 +196,52 @@
                                   [:observed-count true (scalar counter?)] [:pending-count true (scalar counter?)]
                                   [:encoding-count true (scalar counter?)] [:admitted-count true (scalar counter?)]
                                   [:closed? true (scalar boolean?)]])]
+          [:root-queue true (shape [[:limit true (scalar counter?)] [:dropped-count true (scalar counter?)]])]
           [:error true (nullable error)]]))
 (def turn-snapshot-schema (:schema turn-snapshot))
+
+(def callback-request
+  "One still-pending native callback. Common fields are copied from the native
+  request, which stays whole under :native; nothing here is a grant or a policy."
+  (let [id (scalar #(or (identity-text? %) (and (integer? %) (<= Long/MIN_VALUE % Long/MAX_VALUE))))
+        native (scalar #(and (plain-map? %) (values/edn-data? %)))]
+    {:claude-permission
+     (shape [[:request-id true id] [:tool-name true (nullable (scalar string?))]
+             [:input true (scalar values/edn-data?)] [:native true (shape [[:request true native]])]])
+     :codex-command-approval
+     (shape [[:request-id true id] [:method true (scalar string?)] [:item-id true (scalar string?)]
+             [:command true (scalar values/edn-data?)] [:native true (shape [[:params true native]])]])}))
+(def pending-callbacks
+  (let [common [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
+                [:closed? true (scalar boolean?)]]
+        request-list (fn [spec]
+                       {:schema [:vector (:schema spec)]
+                        :problem #(if-not (vector? %) {:path [] :reason :invalid-value}
+                                    (some (fn [[n v]] (when-let [p ((:problem spec) v)] (update p :path (partial into [n]))))
+                                          (map-indexed vector %)))})
+        variant (fn [kind] (shape (into common [[:kind true (enum kind)]
+                                                [:requests true (request-list (get callback-request kind))]])))
+        variants {:claude-permission (variant :claude-permission)
+                  :codex-command-approval (variant :codex-command-approval)}]
+    {:schema (into [:or] (map :schema (vals variants)))
+     :problem (fn [value]
+                (if-not (plain-map? value) {:path [] :reason :not-a-map}
+                  (if-let [spec (get variants (:kind value))]
+                    ((:problem spec) value)
+                    {:path [:kind] :reason :invalid-value})))}))
+(def pending-callbacks-schema (:schema pending-callbacks))
+
+(def callback-receipt
+  "Local write evidence for one callback reply. Neither provider acknowledges a
+  reply, so :written is the strongest status: not acceptance or tool execution."
+  (let [common [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]
+                [:action true (enum :callback-response)]]
+        identity (shape [[:observed true observed] [:native-turn-id true native-turn-id]
+                         [:local-turn-index true (nullable (scalar #(and (integer? %) (<= 0 % Long/MAX_VALUE))))]])
+        terminal (fn [status error-spec]
+                   (shape (into common [[:status true status] [:request-id true control-request-id]
+                                        [:identity true identity] [:error true error-spec]])))]
+    (tagged {:written (terminal (enum :written) (scalar nil?))
+             :closed (terminal (enum :closed) (nullable error))
+             :pending (shape (into common [[:status true (enum :pending)] [:wait-status true (enum :expired)]]))})))
+(def callback-receipt-schema (:schema callback-receipt))
