@@ -756,8 +756,12 @@
          (str/join (for [[n text] rows] (str "  - " (pad n) (doc-escape text) "\n")))
          "\n"
          "  Every step runs even when an earlier one fails. Returns\n"
-         "  clajent.checks/run-steps' report with :root added.\"\n"
-         "  {:cj/examples [\"cj run check\"]}\n"
+         "  clajent.checks/run-steps' report with :root added, summarized with\n"
+         "  clajent.checks/summary: a passing step says :ok? and its test counts,\n"
+         "  and a failing one keeps the last part of its output. --verbose returns\n"
+         "  each step's whole result.\"\n"
+         "  {:cj/args [{:name :verbose :type :boolean :doc \"Return each step's whole result, with the output of passing steps\"}]\n"
+         "   :cj/examples [\"cj run check\" \"cj run check --verbose\"]}\n"
          "  (:require [clajent.checks :as checks]))\n\n"
          "(defn steps\n"
          "  \"The steps for the repository at root as [name f] pairs in run order.\"\n"
@@ -767,9 +771,10 @@
                                    [(str "[:em-dashes #(checks/em-dashes root {:pathspecs " (pr-str pathspecs) "})]")
                                     (str "[:commits #(checks/commit-messages root {:base " (pr-str base) "})]")]))
          "])\n\n"
-         "(defn -main [& _]\n"
+         "(defn -main [{:keys [verbose]}]\n"
          "  (let [root (checks/repo-root (System/getProperty \"user.dir\"))]\n"
-         "    (assoc (checks/run-steps (steps root)) :root root)))\n")))
+         "    (cond-> (assoc (checks/run-steps (steps root)) :root root)\n"
+         "      (not verbose) checks/summary)))\n")))
 
 (defn config-text
   "The text of .cj/cj.edn: merge-friendly files for plan-issues when there are

@@ -119,7 +119,8 @@
       (is (= ["high" "medium" "low"] (parse "low,high,medium")))
       (is (= :invalid-input (:kind (error-data #(parse "high,critical")))))
       (is (= :invalid-input (:kind (error-data #(parse ",")))))
-      (is (= :invalid-input (:kind (error-data #(args ["42"])))) "--review is required"))
+      (is (= :invalid-input (:kind (error-data #(args ["42"])))) "--review is required")
+      (is (true? (:full (args ["42" "--review" "r.edn" "--full"])))))
     (testing "filtering keeps review order and numbers findings by their place in the review"
       (is (= {:selected [{:number 1 :finding (findings 0)} {:number 3 :finding (findings 2)} {:number 4 :finding (findings 3)}]
               :skipped []}
@@ -160,6 +161,20 @@
       (is (= :invalid-input (:kind (error-data #(prompt {} findings {:text ""} false)))))
       (is (= :invalid-input (:kind (error-data #(addressed findings {"addressed" []})))))
       (is (= :invalid-input (:kind (error-data #(not-attempted [{:number 1}]))))))
+    (testing "a brief entry names the finding by number, file and line, without its text"
+      (let [brief (ns-resolve 'cj.recipes.address-review 'brief)
+            [a b] (addressed [{:number 1 :finding (findings 0)} {:number 2 :finding (findings 1)}]
+                             {"addressed" [{"finding" 1 "status" "fixed" "note" "Done."}]})]
+        (is (= {:number 1 :file "src/a.clj" :line 10 :status :fixed :note "Done."} (brief a)))
+        (is (= {:number 2 :file "src/b.clj" :status :unclear :note "The turn did not report on this finding."} (brief b))
+            "a finding without a line has no :line")))
+    (testing "the structured summary is the output's \"summary\" text, or nil"
+      (let [summary (ns-resolve 'cj.recipes.address-review 'structured-summary)]
+        (is (= "Fixed." (summary {"summary" "Fixed." "addressed" []})))
+        (is (nil? (summary {"summary" " "})))
+        (is (nil? (summary {"summary" 7})))
+        (is (nil? (summary "{\"summary\": \"x\"}")))
+        (is (nil? (summary nil)))))
     (with-directory
       (fn [dir]
         (let [path (write! dir "review.edn" (pr-str saved-review))]
@@ -290,9 +305,12 @@
             (is (= {:selected 2 :total 4 :severities ["high" "medium"]
                     :skipped [{:number 4 :severity "medium" :file "docs/naming.md" :matched "naming"}]}
                    (:findings result)))
-            (is (= [{:number 1 :finding (get-in saved-review [:review "findings" 0]) :status :fixed :note "Loop bound corrected."}
-                    {:number 3 :finding (get-in saved-review [:review "findings" 2]) :status :declined :note "Already checked by the caller."}]
-                   (:addressed result)))
+            (is (= [{:number 1 :file "src/a.clj" :line 10 :status :fixed :note "Loop bound corrected."}
+                    {:number 3 :file "src/c.clj" :line 3 :status :declined :note "Already checked by the caller."}]
+                   (:addressed result))
+                "each finding by number, file and line with its note, without the finding's text")
+            (is (= "Fixed one; checks pass." (:summary result)) "the structured output's summary, not its JSON")
+            (is (not (contains? result :text)) "the provider's raw message is left out when the summary is there")
             (is (= "issue-1-fix" (:branch result)))
             (is (= {:pr 42 :head-status :unknown} (:review-packet result)) "a review-pr result names no :head")
             (is (not (str/includes? (prompt-of) "were made at commit")))
@@ -309,15 +327,27 @@
           (reset! fixture {"data" {"summary" "Ran out of time."
                                    "addressed" [{"finding" 1 "status" "maybe" "note" "?"}]}})
           (is (= [:unclear :unclear :unclear] (mapv :status (:addressed (run {}))))))
+        (testing "malformed structured output without a summary keeps the provider's message instead"
+          (g "checkout" "--" "a.txt")
+          (reset! fixture {"data" {"addressed" "not a list" "summary" 7}})
+          (let [result (run {})]
+            (is (= [:unclear :unclear :unclear] (mapv :status (:addressed result))))
+            (is (not (contains? result :summary)))
+            (is (= {"addressed" "not a list" "summary" 7} (json/read-str (:text result))))))
         (testing "an external packet made at the PR's head runs, and the result keeps its metadata"
           (reset! seen [])
           (reset! fixture {"data" {"summary" "Done." "addressed" [{"finding" 1 "status" "fixed" "note" "Checked."}]}})
           (let [head (subs (str/trim (g "rev-parse" "HEAD")) 0 12)
-                result (run {:review (write! dir "native.edn" (pr-str (assoc native-packet :head head)))})]
+                result (run {:review (write! dir "native.edn" (pr-str (assoc native-packet :head head))) :full true})]
             (is (= :completed (:status result)))
             (is (= (assoc (dissoc native-packet :review) :head head :head-status :current) (:review-packet result)))
             (is (= [[1 :fixed] [2 :unclear]] (mapv (juxt :number :status) (:addressed result))))
-            (is (= "rust-reviewer" (get-in result [:addressed 1 :finding "reviewer"])))
+            (testing "--full repeats each finding, other keys included, and keeps the provider's message"
+              (is (= (get-in native-packet [:review "findings" 0]) (get-in result [:addressed 0 :finding])))
+              (is (= "rust-reviewer" (get-in result [:addressed 1 :finding "reviewer"])))
+              (is (= "Done." (:summary result)))
+              (is (= {"summary" "Done." "addressed" [{"finding" 1 "status" "fixed" "note" "Checked."}]}
+                     (json/read-str (:text result)))))
             (is (str/includes? (prompt-of) "1. [high] src/lib.rs:12: Unchecked unwrap on a nil reply\n2. [medium] src/a.rs: No test"))
             (is (not (str/includes? (prompt-of) "were made at commit")))
             (is (not-any? #(str/includes? % "--allow-stale-review") (:warnings result)))
@@ -362,6 +392,8 @@
                          (run {:provider :claude :repo "o/r" :skip-finding [3] :skip ["naming"]}))]
             (is (= :completed (:status result)))
             (is (= [[1 :unclear]] (mapv (juxt :number :status) (:addressed result))))
+            (is (not (contains? result :summary)) "there is no structured summary")
+            (is (= "Done." (:text result)) "the provider's message is kept to show what the turn said")
             (is (= ["Skipped medium finding 4 (docs/naming.md), whose file contains --skip \"naming\"."
                     unknown-head
                     "The turn returned no structured output; every finding is :unclear."
@@ -394,7 +426,8 @@
                 (is (= error (select-keys (:error result) [:kind :resets-at])) provider)
                 (is (= [:not-attempted :not-attempted :not-attempted] (mapv :status (:addressed result))))
                 (is (= [1 3 4] (mapv :number (:addressed result))))
-                (is (= (get-in saved-review [:review "findings" 0]) (get-in result [:addressed 0 :finding])))
+                (is (= {:number 1 :file "src/a.clj" :line 10 :status :not-attempted}
+                       (dissoc (get-in result [:addressed 0]) :note)))
                 (is (some #(str/includes? % "partial, unchecked edits") (:warnings result)))
                 (is (not-any? #(str/includes? % ":unclear") (:warnings result)))
                 (is (= #{"a.txt"} (set (map :path (:diff-stat result)))) "the partial edit is left in place")))))))))

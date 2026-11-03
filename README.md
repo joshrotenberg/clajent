@@ -57,10 +57,10 @@ have to run outside it.
 | Command | Does |
 |---|---|
 | `cj skills [--all] [NAME]` | List skills as EDN, or print one skill's SKILL.md |
-| `cj run [--all]` | List recipes; `--all` includes shadowed ones and paths |
-| `cj run NAME ARGS...` | Run a recipe and print its result as EDN; `--help` prints its docs; `--durable` journals the run so `cj resume` can continue it; `--receipts` writes lifecycle receipts for its provider turns on stderr and to a file per run |
+| `cj run [--all] [-q EXPR]` | List recipes; `--all` includes shadowed ones and paths |
+| `cj run NAME ARGS...` | Run a recipe and print its result as EDN, without `:usage`, `:settings-sources`, `:instructions` and `:native` unless `--raw`; `-q EXPR` prints EXPR of the result instead (see `cj edn`); `--help` prints its docs; `--durable` journals the run so `cj resume` can continue it; `--receipts` writes lifecycle receipts for its provider turns on stderr and to a file per run |
 | `cj runs [--all]` | Durable runs started in this directory (`--all` for every one) as EDN: id, recipe, status, start and update times, pending gates |
-| `cj resume ID [--receipts]` | Run a durable run again with the arguments it started with; completed steps return their stored values, and a completed run prints its stored result |
+| `cj resume ID [--receipts] [--raw] [-q EXPR]` | Run a durable run again with the arguments it started with; completed steps return their stored values, and a completed run prints its stored result, as `cj run` prints one |
 | `cj respond ID GATE CHOICE` | Answer a durable run's pending gate, from any directory |
 | `cj dash [--port N] [--project DIR]... [--workspace]` | Serve a read-only page on 127.0.0.1 of what each project has in flight, updated live: durable runs, receipt turns, worktrees with claims, open pull requests with checks and review state, and recent sessions; prints its URL as EDN. [cj dash](#cj-dash) |
 | `cj watch [--every 60s] [--once] [--project DIR]... [--stall 20m] [--restart-stalled] [--notify CMD] [--install]` | Resume this project's interrupted durable runs, report runs that look stalled and gates waiting for an answer, one EDN line per event, with no model calls; `--install` writes a login agent that runs it. [cj watch](#cj-watch) |
@@ -68,12 +68,13 @@ have to run outside it.
 | `cj promote NAME [--to user\|built-in] [--dry-run]` | Copy a recipe one layer up, with the `project.*` code it needs renamed to `user.*`; never deletes the source |
 | `cj copy NAME [--to project\|user] [--as NEW] [--dry-run]` | Copy a built-in or user recipe into `.cj/recipes/` (or `~/.config/cj/recipes/`) to edit, renaming its ns; never overwrites |
 | `cj eval 'FORMS'` | Evaluate Clojure with `git`, `gh`, `agent`, `run`, `task`, `work`, `proc` aliased and `cwd` bound to the directory `cj` was run from |
+| `cj edn EXPR [FILE] [--json\|--lines\|--table]` | Read one EDN value from FILE or stdin, evaluate EXPR with it bound to `%` and `cj eval`'s aliases, and print the result as EDN, JSON, one item per line, or a seq of maps as aligned columns. [Smaller output](#smaller-output) |
 | `cj nrepl [--port N] [--jvm]` | Serve nREPL on 127.0.0.1 in the foreground, with the same aliases and `cwd` in `cj.user`; writes `.nrepl-port` and prints the port as EDN |
 | `cj recall list\|show\|transcript\|search\|current\|index` | Past Claude and Codex sessions for this project (`--all` for every project) as EDN, with `:complete?` and `:diagnostic-counts`; from a SQLite index when pod-sqlite is found, else a bounded scan (`:engine`). [RECALL.md](docs/RECALL.md#cj-recall) |
 | `cj worktree list\|new\|path\|rm\|prune` | The repository's git worktrees as EDN: `list` with claims, dirty state and pull requests; `new NAME [--base REF]` under `../REPO.worktrees`; `path NAME` prints the path alone, for `cd "$(cj worktree path NAME)"`; `rm NAME [--force] [--delete-branch]`; `prune --merged [--dry-run]` removes clean, unclaimed worktrees whose pull requests merged, squash merges included, with their branches, but not the one it runs from |
-| `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
+| `cj config [--origin] [-q EXPR]` | Print the merged `cj.edn` config; `--origin` adds the layer of each value |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from its own config, and `~/.claude/CLAUDE.md` named as house rules for hermetic turns; never overwrites |
-| `cj doctor` | Check tools on PATH, provider sign-in, plugin state, config layers, the source roots, and whether the repository has a check recipe; list the capabilities each recipe declares for its turns |
+| `cj doctor [-q EXPR]` | Check tools on PATH, provider sign-in, plugin state, config layers, the source roots, and whether the repository has a check recipe; list the capabilities each recipe declares for its turns |
 | `cj project init [--dry-run] [--check] [--dir DIR]` | Write the `.cj/recipes/check.clj`, `.cj/cj.edn` and `AGENTS.md` a repository lacks, on a new branch in a worktree with a draft pull request, and with `--check` run the check once; prints the plan as EDN first; never overwrites |
 | `cj hook` | Handle one Claude Code or Codex hook event: JSON on stdin, JSON on stdout, always exit 0; `--turn NAME` runs one handler a recipe attached to its turn |
 | `cj init [--dry-run] [--host claude\|codex]` | Copy `plugin/` to `~/.local/share/cj` and install it through each host's plugin CLI |
@@ -181,6 +182,33 @@ completed durable run do not print it, and for `cj run` and `cj resume` its
 `:status` or `:ok?` still sets the exit status. `run-recipe` in nREPL returns
 it like any other result, so the REPL shows it after the recipe's output.
 
+### Smaller output
+
+`cj run` and `cj resume` leave `:usage`, `:settings-sources`, `:instructions`
+and `:native` out of every map in a recipe's result; `--raw` prints them.
+`:status`, `:error`, `:cost-usd`, `:budget` and the recipe's own fields stay.
+The check recipe prints a summary unless `--verbose`, and `address-review`
+names each finding by number, file and line unless `--full`.
+
+`cj edn EXPR [FILE]` reads one EDN value from FILE, or stdin, evaluates EXPR
+in `cj.user` with the value bound to `%`, and prints the result. EXPR has
+`cj eval`'s aliases and `cwd`, and may be several forms; the last one's value
+prints. `--json` prints it as one line of JSON (keywords as their names),
+`--lines` prints each item of a collection on its own line (a string as it
+is), and `--table` prints a map or a seq of maps as columns. An EXPR that does
+not read or compile, or that throws on the value, fails with `:kind
+:invalid-input`. `-q EXPR` on `cj run`, `cj resume`, `cj doctor` and
+`cj config` applies EXPR the same way before printing, so no pipe is needed;
+`cj run` compiles it before the recipe starts, and when it throws on the
+result, prints the whole result after the error and exits 1.
+
+```sh
+cj run review-pr 42 | cj edn '(map #(get % "summary") (get-in % [:review "findings"]))'
+cj run check -q '(select-keys % [:ok? :failed])'
+cj doctor -q '(:warnings %)'
+cj edn '(get-in % [:review "findings"])' review.edn --table
+```
+
 `cj run NAME --receipts ARGS...` (or `cj resume ID --receipts`) writes a
 receipt on stderr as each provider turn the recipe runs through
 `clajent.cli.hooks/run!` (every built-in recipe's turns) starts, reports its
@@ -225,7 +253,7 @@ Built-ins:
 
 - skills: `cj` (commands, layers, conventions), `run` (writing recipes),
   `examples` (example recipes for common patterns)
-- `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip-finding N] [--skip TEXT] [--allow-stale-review]` runs one `work-issue`-style turn in the worktree of the PR's branch (made from the local or remote branch when there is none) that fixes or declines each finding of a review packet and reports `:addressed` per finding. The packet is a saved `review-pr` result or another review's findings in the same shape, `{:review {"findings" [{"severity" "high" "file" "src/a.clj" "line" 10 "summary" "..."}]}}`, with optional `:version`, `:repo`, `:pr`, `:head` (the reviewed commit), `:review-source`, `:reviewers` and `:provider` (the provider that made a `review-pr` result); a packet for another repository or PR is refused, one whose `:head` is not the PR's head commit stops with `:kind :stale-review` unless `--allow-stale-review` is given, one with no `:head` runs with a warning, and the result keeps the metadata under `:review-packet` with `:head-status` (`:current`, `:stale` or `:unknown`). Findings are numbered by their place in the packet; `--skip-finding` leaves out a finding by that number and `--skip` those whose file contains TEXT, and the result lists them under `:findings :skipped`; commits, pushes and posts nothing
+- `address-review` (recipe): `cj run address-review NUMBER --review FILE [--findings high,medium,low] [--skip-finding N] [--skip TEXT] [--allow-stale-review] [--full]` runs one `work-issue`-style turn in the worktree of the PR's branch (made from the local or remote branch when there is none) that fixes or declines each finding of a review packet and reports `:addressed` per finding, by its number, file and line with `:status` and `:note`, and the turn's own `:summary`; `--full` adds each finding's text and the provider's final message (`:text`). The packet is a saved `review-pr` result or another review's findings in the same shape, `{:review {"findings" [{"severity" "high" "file" "src/a.clj" "line" 10 "summary" "..."}]}}`, with optional `:version`, `:repo`, `:pr`, `:head` (the reviewed commit), `:review-source`, `:reviewers` and `:provider` (the provider that made a `review-pr` result); a packet for another repository or PR is refused, one whose `:head` is not the PR's head commit stops with `:kind :stale-review` unless `--allow-stale-review` is given, one with no `:head` runs with a warning, and the result keeps the metadata under `:review-packet` with `:head-status` (`:current`, `:stale` or `:unknown`). Findings are numbered by their place in the packet; `--skip-finding` leaves out a finding by that number and `--skip` those whose file contains TEXT, and the result lists them under `:findings :skipped`; commits, pushes and posts nothing
 - `ask` (recipe): `cj run ask QUESTION... [--dir DIR]` runs one read-only turn in a directory and prints the answer with sources (path, line, quote) and a confidence as EDN; changes nothing. It is the short template to `cj copy` for a first recipe
 - `extract` (recipe): `cj run extract FILE... --schema FILE [--csv] [--concurrency N]` pulls fields out of text files with a JSON Schema object the caller supplies (JSON, or EDN with keywords read as strings), made strict for Codex (`additionalProperties` false, every property required, a property the schema did not require nullable). A schema with `$ref`, `oneOf`, `allOf`, `not`, a free-form object, or a value keyword such as `format`, `pattern` or `minLength` whose value is the wrong kind is `:invalid-input` before any turn; other keywords pass through unchecked. It runs one structured turn per file through `task/map!`, with the file's text in the prompt marked as data; Claude gets no tools and no MCP servers, and Codex gets the read-only sandbox with its shell, connectors, sub-agents, image viewing and web search off, and keeps its other built-in tools. A file over 200,000 bytes gets `:status :too-large`, and one that is not UTF-8 text `:status :not-text`, with no turn; after a turn stops at a provider usage limit the remaining files are `:not-started`. A work contract checks each turn's data against the strict schema: `:accepted` with `:data`, or `:rejected` with `:problems`. Prints `{:results [{:file :status :data ...}] ...}` as EDN, or with `--csv` one row per file and one column per top-level property, with the warnings on stderr; changes nothing
 - `plan-issue` (recipe): `cj run plan-issue NUMBER [--markdown]` runs one read-only turn over an issue and the code it touches and prints an implementation plan (summary, files, steps, tests, risks, open questions) as EDN, or as a pull request body with `--markdown`; changes nothing
@@ -832,7 +860,10 @@ command and keep the tail of its output plus the lines naming failures
 (`clojure-test-failures`, `cargo-failures`), find the repository root, scan
 tracked files for em dashes, check commit subjects and attribution lines, and
 check relative Markdown links. `run-steps` runs them in order and returns
-`{:ok? :failed :skipped :steps}`.
+`{:ok? :failed :skipped :steps}`. `summary` cuts that report down for reading:
+a passing step keeps `:ok?` and its test `:counts` (from clojure.test's and
+cargo test's summary lines), and a failing step keeps its `:failures` and the
+last 2000 characters of its output.
 
 ```clojure
 (require '[clajent.checks :as checks])
