@@ -110,6 +110,13 @@ for the parent (`:task/needs-input`) and is denied at its deadline. Ops:
 `:all`), `:task/answer`, `:task/cancel`, `:task/follow-up`, `:task/clean-up`.
 Tasks still running when the kernel restarts are marked `:interrupted`.
 
+With `:worktree true` (or `{:base :branch :root}`) a task works in a new git
+worktree on its own branch (`task/<id>`, under `REPO.worktrees/` next to the
+repository), and its receipt reports the commits since the base, a diff stat,
+changed and untracked files and whether the worktree is dirty. Clean-up removes
+the worktree and keeps the branch; it refuses a dirty worktree unless given
+`:force`.
+
 ## Protocol
 
 Requests `{:id :op :params}`, replies `{:id :result}` or
@@ -154,7 +161,7 @@ answers, and waits for its port file.
 
 ## Tests
 
-`bb test` runs 64 tests offline in about 22 seconds: the model fold, the
+`bb test` runs 71 tests offline in about 36 seconds: the model fold, the
 schemas, the event stream (lag, loss, paging, compaction, replay), the registry
 (ordering, veto, broken extensions, observer replacement), the protocol over a
 real socket, sessions against clajent's CLI doubles (vendored in

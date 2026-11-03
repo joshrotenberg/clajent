@@ -107,3 +107,11 @@
       (is (= :error (:status (a/exec scope {:program "/no/such/program"}))))
       (a/cancel! scope)
       (is (= :cancelled (:status (a/exec scope {:program "true"})))))))
+
+(deftest long-waits-are-not-cut-off-by-the-client
+  (let [c (live :port *port*)]
+    (events/publish! {:event :test/ping})
+    (agent.kernel.registry/register! :test/slow {:kind :command :params [:timeout-ms]
+                                                 :handler (fn [{:keys [timeout-ms]} _] (Thread/sleep timeout-ms) :done)})
+    (is (= :done (a/call c :test/slow {:timeout-ms 11000})))
+    (a/disconnect c)))

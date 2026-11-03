@@ -14,6 +14,7 @@
    [agent.kernel.registry :refer [register!]]
    [agent.kernel.sessions :as sessions]
    [babashka.process :as p]
+   [clojure.java.io :as io]
    [clojure.string :as str])
   (:import
    (java.util.concurrent TimeUnit)))
@@ -52,10 +53,50 @@
   (cond
     (re-find deny-list (str detail)) :deny
     (= :trusted profile) :allow
-    ;; :edit may run its own check command; :read-only has nothing to add to
-    ;; what the provider already allows
-    (and (= :edit profile) check (str/includes? (str detail) (check-command check))) :allow
+    ;; :edit may run exactly its own check command, not a command that merely
+    ;; contains it; :read-only has nothing to add to what the provider allows
+    (and (= :edit profile) check (= (str/trim (str detail)) (check-command check))) :allow
     :else nil))
+
+;; ---------------------------------------------------------------------------
+;; Worktrees
+;; ---------------------------------------------------------------------------
+
+(defn- git
+  "Run git in dir. Returns trimmed stdout, or throws ex-info with git's stderr."
+  [dir & args]
+  (let [{:keys [exit out err]} (apply p/shell {:dir dir :out :string :err :string :continue true} "git" args)]
+    (if (zero? exit)
+      (str/trim out)
+      (fail! :failed (str "git " (str/join " " args) ": " (str/trim err))))))
+
+(defn- lines [s] (vec (remove str/blank? (str/split-lines s))))
+
+(defn- make-worktree!
+  "A new worktree for task `id`, branched from :base (default HEAD) of the
+   repository holding `cwd`. Placed under :root, default REPO.worktrees next
+   to the repository."
+  [id cwd {:keys [base branch root]}]
+  (let [repo (try (git cwd "rev-parse" "--show-toplevel")
+                  (catch Exception _ (fail! :invalid-params (str cwd " is not inside a git repository"))))
+        base (or base "HEAD")
+        base-sha (git repo "rev-parse" "--verify" (str base "^{commit}"))
+        repo-file (io/file repo)
+        path (str (io/file (or root (str (.getParent repo-file) "/" (.getName repo-file) ".worktrees")) id))
+        branch (or branch (str "task/" id))]
+    (git repo "worktree" "add" "-b" branch path base-sha)
+    {:repo repo :path path :branch branch :base base :base-sha base-sha}))
+
+(defn worktree-changes
+  "What a task changed in its worktree, relative to where it started."
+  [{:keys [path base-sha]}]
+  {:commits (vec (for [l (lines (git path "log" "--format=%H%x09%s" (str base-sha "..HEAD")))
+                       :let [[sha subject] (str/split l #"\t" 2)]]
+                   {:sha sha :subject (or subject "")}))
+   :diff-stat (git path "diff" "--stat" base-sha)
+   :files (lines (git path "diff" "--name-only" base-sha))
+   :untracked (lines (git path "ls-files" "--others" "--exclude-standard"))
+   :dirty (boolean (seq (git path "status" "--porcelain")))})
 
 ;; ---------------------------------------------------------------------------
 ;; Runs
@@ -132,7 +173,11 @@
           (recur (or interrupted? stop?)))))))
 
 (defn- finish! [id status reason]
-  (when (task id)
+  (when-let [t (task id)]
+    (when-let [wt (get-in t [:spec :worktree])]
+      (when (.exists (io/file (:path wt)))
+        (try (publish! {:event :task/changes :task/id id :changes (worktree-changes wt)})
+             (catch Exception _ nil))))
     (publish! {:event :task/finished :task/id id :status status :reason reason}))
   (swap! runs dissoc id))
 
@@ -229,7 +274,11 @@
                      ;; names may arrive as strings from JSON clients
                      (when-let [pv (:provider params)] {:provider (keyword (name pv))})
                      (when-let [pr (:profile params)] {:profile (keyword (name pr))})))
-        id (new-id)]
+        id (new-id)
+        spec (if-let [wt (:worktree spec)]
+               (let [w (make-worktree! id (:cwd spec) (if (map? wt) wt {}))]
+                 (assoc spec :worktree w :cwd (:path w)))
+               (dissoc spec :worktree))]
     (publish! {:event :task/created :task/id id :title (or (:title spec) (clip (:prompt spec) 60))
                :spec (dissoc spec :title)})
     (swap! runs assoc id {:cancel (atom false)})
@@ -272,15 +321,25 @@
     {:task/id id :status :running}))
 
 (defn clean-up!
-  "Close the task's session. The task and its receipt stay."
-  [id]
-  (let [{:keys [status] session-id :session/id} (need-task! id)]
+  "Close the task's session and remove its worktree, keeping the branch. A
+   worktree with uncommitted changes is kept unless :force is given. The task
+   and its receipt stay."
+  [id & {:keys [force]}]
+  (let [{:keys [status spec] session-id :session/id} (need-task! id)
+        wt (:worktree spec)
+        present? (and wt (.exists (io/file (:path wt))))]
     (when-not (contains? tm/finished-statuses status)
       (fail! :invalid-state (str "task " id " is still " (name status) "; cancel it first") :task/id id))
+    (when (and present? (not force) (seq (git (:path wt) "status" "--porcelain")))
+      (fail! :invalid-state (str "the worktree " (:path wt) " has uncommitted changes; commit them, or pass :force to discard them")
+             :task/id id))
     (when (and session-id (#{:idle :waiting :running :opening} (:status (sessions/session session-id))))
       (sessions/close! session-id))
-    (publish! {:event :task/cleaned-up :task/id id})
-    {:task/id id :status :cleaned-up}))
+    (when present?
+      (apply git (:repo wt) (concat ["worktree" "remove"] (when force ["--force"]) [(:path wt)])))
+    (publish! (cond-> {:event :task/cleaned-up :task/id id} present? (assoc :removed (:path wt))))
+    (cond-> {:task/id id :status :cleaned-up}
+      present? (assoc :removed (:path wt) :branch (:branch wt)))))
 
 (defn wait
   "Block up to timeout-ms until :any of the tasks finishes (or needs input),
@@ -346,7 +405,7 @@
   (register! :tasks/restart {:kind :observer :on #{:kernel/started} :observe mark-interrupted!})
   (register! :task/spawn {:kind :command :doc "Start a task; returns its :task/id at once"
                           :required [:prompt]
-                          :params [:provider :model :cwd :title :profile :check :max-attempts
+                          :params [:provider :model :cwd :title :profile :check :max-attempts :worktree
                                    :turn-timeout-ms :task-timeout-ms :approval-timeout-ms :binary]
                           :handler (fn [p _] (spawn! p))})
   (register! :task/get {:kind :command :doc "A task's receipt" :required [:task/id]
@@ -374,5 +433,7 @@
   (register! :task/follow-up {:kind :command :doc "Another assignment for a finished task's session"
                               :required [:task/id :prompt]
                               :handler (fn [p _] (follow-up! (:task/id p) (:prompt p)))})
-  (register! :task/clean-up {:kind :command :doc "Close a finished task's session" :required [:task/id]
-                             :handler (fn [p _] (clean-up! (:task/id p)))}))
+  (register! :task/clean-up {:kind :command
+                             :doc "Close a finished task's session and remove its worktree (the branch stays); :force discards uncommitted changes"
+                             :required [:task/id] :params [:force]
+                             :handler (fn [p _] (clean-up! (:task/id p) :force (:force p)))}))

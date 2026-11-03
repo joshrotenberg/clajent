@@ -39,6 +39,12 @@
 
 (defn close [conn] (.close ^Socket (:socket conn)))
 
+(defn reply-timeout
+  "How long to wait for a reply: 10s, plus the op's own :timeout-ms when it
+   has one (an op like :task/wait answers only after waiting that long)."
+  [params]
+  (+ 10000 (let [t (:timeout-ms params)] (if (pos-int? t) t 0))))
+
 (defn request
   "Send a request and wait for its reply. Returns the result or throws."
   [conn op & [params]]
@@ -46,9 +52,10 @@
         p (promise)]
     (swap! (:pending conn) assoc id p)
     (wire/write-msg! (:writer conn) (:lock conn) (:codec conn) {:id id :op op :params params})
-    (let [reply (deref p 10000 ::timeout)]
+    (let [reply (deref p (reply-timeout params) ::timeout)]
       (cond
-        (= ::timeout reply) (throw (ex-info (str "timeout waiting for " op) {:op op}))
+        (= ::timeout reply) (do (swap! (:pending conn) dissoc id)
+                                (throw (ex-info (str "timeout waiting for " op) {:op op :code :timeout})))
         (:error reply) (throw (ex-info (get-in reply [:error :message]) reply))
         :else (:result reply)))))
 

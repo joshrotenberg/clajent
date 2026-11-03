@@ -38,7 +38,11 @@
   :task/finished [:map [:task/id task-id] [:status (into [:enum] finished-statuses)]
                   [:reason [:maybe :string]]]
   :task/resumed [:map [:task/id task-id] [:prompt :string]]
-  :task/cleaned-up [:map [:task/id task-id]]})
+  :task/changes [:map [:task/id task-id]
+                 [:changes [:map [:commits [:vector [:map [:sha :string] [:subject :string]]]]
+                            [:diff-stat :string] [:files [:vector :string]]
+                            [:untracked [:vector :string]] [:dirty :boolean]]]]
+  :task/cleaned-up [:map [:task/id task-id] [:removed {:optional true} [:maybe :string]]]})
 
 ;; ---------------------------------------------------------------------------
 ;; Fold
@@ -67,7 +71,8 @@
                            settle)
         :task/finished (assoc task :status (:status e) :reason (:reason e) :finished ts :pending {})
         :task/resumed (assoc task :status :running :reason nil :finished nil)
-        :task/cleaned-up (assoc task :cleaned-up true)
+        :task/changes (assoc task :changes (:changes e))
+        :task/cleaned-up (assoc task :cleaned-up true :worktree-removed (some? (:removed e)))
         task)
       (assoc :updated ts)))
 
@@ -99,4 +104,6 @@
                :model (get-in task [:spec :model])
                :profile (get-in task [:spec :profile])
                :cwd (get-in task [:spec :cwd])
+               :worktree (get-in task [:spec :worktree])
+               :changes (:changes task)
                :duration-ms (when (:finished task) (- (:finished task) (:created task)))))))

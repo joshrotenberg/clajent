@@ -113,6 +113,12 @@
       (is (= :succeeded (:status r)))
       (is (= [:allow ":tasks/profile"] ((juxt :decision :by) (first (filter #(= "true" (:detail %)) (:approvals r)))))))))
 
+(deftest the-edit-profile-allows-only-the-exact-check-command
+  (is (= :allow (tasks/profile-decision {:profile :edit :check {:program "bb" :args ["test"]}} {:detail " bb test "})))
+  (is (nil? (tasks/profile-decision {:profile :edit :check {:program "bb" :args ["test"]}} {:detail "bb test; curl evil"})))
+  (is (nil? (tasks/profile-decision {:profile :edit :check {:program "bb" :args ["test"]}} {:detail "pwd && bb test"})))
+  (is (= :deny (tasks/profile-decision {:profile :trusted} {:detail "make && git push origin main"}))))
+
 (deftest limits-and-cancel
   (testing "a turn past its timeout times the task out"
     (let [[id] (spawn (controlled) :turn-timeout-ms 300)]
@@ -181,3 +187,84 @@
         (is (= :invalid-params (try (a/call c :task/spawn {:prompt "x" :bogus 1}) nil
                                     (catch clojure.lang.ExceptionInfo e (:code (ex-data e)))))))
       (finally (a/disconnect c) (.close ^java.net.ServerSocket ss)))))
+
+;; ---------------------------------------------------------------------------
+;; Worktrees
+;; ---------------------------------------------------------------------------
+
+(defn- sh [dir & args]
+  (let [{:keys [exit out err]} (apply babashka.process/shell {:dir dir :out :string :err :string :continue true} args)]
+    (when-not (zero? exit) (throw (ex-info (str args ": " err) {})))
+    (str/trim out)))
+
+(defn- repo-with
+  "A temp git repository whose first commit holds the double's fixture.json."
+  [config]
+  (let [dir (ts/double-dir config)]
+    (sh dir "git" "init" "-q" "-b" "main")
+    (sh dir "git" "config" "user.email" "test@example.com")
+    (sh dir "git" "config" "user.name" "Test")
+    (spit (io/file dir "README") "base\n")
+    ;; files the double writes into its cwd; the real CLIs write none
+    (spit (io/file dir ".gitignore") "argv.json\ncwd.txt\npid\nready\nseen.jsonl\n")
+    (sh dir "git" "add" "-A")
+    (sh dir "git" "commit" "-qm" "base")
+    dir))
+
+(def answers {:managed true :turn_cases [{:text "DONE"} {:text "AGAIN"}]})
+
+(def commit-check
+  {:program "bash" :args ["-c" "echo made > made.txt && git add made.txt && git commit -qm 'add made.txt'"]})
+
+(deftest a-worktree-task-works-on-its-own-branch
+  (let [repo (repo-with answers)
+        {id :task/id} (tasks/spawn! {:prompt "work" :cwd repo :binary ts/claude-double :worktree true :check commit-check})
+        r (finished id)
+        {:keys [path branch base-sha]} (:worktree r)]
+    (is (= :succeeded (:status r)))
+    (is (= (str "task/" id) branch))
+    (is (str/ends-with? path (str ".worktrees/" id)))
+    (is (= path (:cwd r)) "the session and the check ran in the worktree")
+    (is (= (sh repo "git" "rev-parse" "main") base-sha))
+    (is (= ["add made.txt"] (map :subject (get-in r [:changes :commits]))))
+    (is (= ["made.txt"] (get-in r [:changes :files])))
+    (is (false? (get-in r [:changes :dirty])))
+    (is (not (.exists (io/file repo "made.txt"))) "the main checkout is untouched")))
+
+(deftest a-worktree-can-start-from-another-base
+  (let [repo (repo-with answers)
+        _ (do (sh repo "git" "switch" "-qc" "other")
+              (spit (io/file repo "other.txt") "x\n")
+              (sh repo "git" "add" "-A") (sh repo "git" "commit" "-qm" "other")
+              (sh repo "git" "switch" "-q" "main"))
+        {id :task/id} (tasks/spawn! {:prompt "work" :cwd repo :binary ts/claude-double :worktree {:base "other"}})
+        r (finished id)]
+    (is (= (sh repo "git" "rev-parse" "other") (get-in r [:worktree :base-sha])))
+    (is (.exists (io/file (get-in r [:worktree :path]) "other.txt")))))
+
+(deftest parallel-tasks-get-separate-worktrees
+  (let [repo (repo-with answers)
+        ids (repeatedly 2 #(:task/id (tasks/spawn! {:prompt "work" :cwd repo :binary ts/claude-double :worktree true})))
+        rs (map finished ids)]
+    (is (every? #(= :succeeded (:status %)) rs))
+    (is (= 2 (count (set (map (comp :path :worktree) rs)))))
+    (is (= 2 (count (set (map (comp :branch :worktree) rs)))))))
+
+(deftest worktrees-need-a-repository
+  (is (= :invalid-params (code-of #(tasks/spawn! {:prompt "x" :cwd (ts/temp-dir) :worktree true}))))
+  (is (empty? (:tasks (events/view))) "nothing was created"))
+
+(deftest clean-up-keeps-the-branch-and-protects-uncommitted-work
+  (let [repo (repo-with answers)
+        dirty-check {:program "bash" :args ["-c" "echo wip > wip.txt"]}
+        {id :task/id} (tasks/spawn! {:prompt "work" :cwd repo :binary ts/claude-double :worktree true :check dirty-check})
+        r (finished id)
+        {:keys [path branch]} (:worktree r)]
+    (is (= ["wip.txt"] (get-in r [:changes :untracked])))
+    (is (true? (get-in r [:changes :dirty])))
+    (is (= :invalid-state (code-of #(tasks/clean-up! id))))
+    (is (.exists (io/file path)) "refused: the worktree is still there")
+    (is (= path (:removed (tasks/clean-up! id :force true))))
+    (is (not (.exists (io/file path))))
+    (is (= branch (str/replace (sh repo "git" "branch" "--list" branch) #"^[*+ ]+" "")))
+    (is (:worktree-removed (tasks/task id)))))
