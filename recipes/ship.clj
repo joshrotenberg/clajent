@@ -585,11 +585,12 @@
 (defn address-turn!
   "Run address-review (address-pr!) from the current directory with packet, a
   review-pr result, saved to a temporary file for its --review. args may hold
-  :resume, an earlier :interrupted result to continue."
+  :resume, an earlier :interrupted result to continue. The call is :full, so
+  each :addressed entry keeps its :finding, which ship's decisions read."
   [packet args]
   (let [f (java.io.File/createTempFile "cj-ship-review-" ".edn")]
     (try (spit f (pr-str packet))
-         (address-review/address-pr! (System/getProperty "user.dir") (assoc args :review (.getPath f)))
+         (address-review/address-pr! (System/getProperty "user.dir") (assoc args :review (.getPath f) :full true))
          (finally (io/delete-file f true)))))
 
 (defn- reviewed [result]
