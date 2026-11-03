@@ -2,11 +2,12 @@
   "Session TUI, built on agent.client. It renders the client's replica and
    sends ops; connecting, resuming and folding events are the client's job.
 
-     bb tui                 a kernel at 127.0.0.1:7980
-     bb tui --port N        another port
+     bb tui                 the kernel daemon (started if needed)
+     bb tui --port N        a kernel on that port
      bb tui --local         an embedded kernel in this process"
   (:require
    [agent.client :as a]
+   [agent.client.daemon :as daemon]
    [agent.tui.style :as ui :refer [accent dim]]
    [babashka.cli :as cli]
    [charm.components.help :as help]
@@ -325,10 +326,13 @@
      (program/batch sp-cmd (changes-cmd q))]))
 
 (defn -main [& args]
-  (let [{:keys [port transit local]} (cli/parse-opts args {:coerce {:port :long}})
-        client (if local
-                 (a/connect :kernel :local)
-                 (a/connect :port (or port 7980) :codec (if transit :transit :edn)))]
+  (let [{:keys [port transit local state-dir]} (cli/parse-opts args {:coerce {:port :long}})
+        codec (if transit :transit :edn)
+        client (cond
+                 local (a/connect :kernel :local)
+                 port (a/connect :port port :codec codec)
+                 :else (do (daemon/ensure! :state-dir state-dir)
+                           (a/connect :state-dir state-dir :codec codec)))]
     (try
       (program/run {:init #(init client) :update #'update-fn :view #'view :alt-screen true})
       (finally (a/disconnect client)))))

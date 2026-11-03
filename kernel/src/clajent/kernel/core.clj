@@ -2,16 +2,23 @@
   "Kernel entry point: recover the journal, register the built-in ops as
    commands, load extensions, serve RPC, and optionally nREPL.
 
-     bb kernel [--port 7980] [--nrepl 1667] [--journal data/journal.edn] [--ext ns ...]"
+     bb kernel [--state-dir DIR] [--port 7980] [--nrepl 1667] [--journal FILE] [--ext ns ...]
+
+   One kernel per state directory (default $AGENT_STACK_HOME, else
+   ~/.local/state/agent-stack). It writes a port file there so clients can
+   find it; --port 0 picks a free port."
   (:require
+   [agent.paths :as paths]
    [babashka.cli :as cli]
    [babashka.nrepl.server :as nrepl]
+   [agent.kernel.daemon :as daemon]
    [agent.kernel.events :as events]
    [agent.kernel.registry :as registry :refer [register!]]
    [agent.kernel.rpc :as rpc]
-   [agent.kernel.sessions :as sessions]))
+   [agent.kernel.sessions :as sessions]
+   [clojure.java.io :as io]))
 
-(def default-port 7980)
+(defonce ^:private daemon-info (atom nil))
 
 (defn- sid [params]
   (or (:session/id params) (throw (ex-info "missing :session/id" {:params params}))))
@@ -25,10 +32,19 @@
                               (map #(select-keys % [:id :doc :required :params :tui]))
                               (sort-by :id) vec))})
   (register! :extensions/list {:kind :command :doc "The registry as data" :handler (fn [_ _] (registry/summary))})
-  (register! :kernel/info {:kind :command :doc "Seq, session count and defaults"
-                           :handler (fn [_ _] {:seq (events/current-seq)
-                                               :sessions (count (:sessions (events/view)))
-                                               :defaults (dissoc sessions/defaults :codex)})})
+  (register! :kernel/info {:kind :command :doc "Seq, session count, defaults, and pid and state dir when a daemon"
+                           :handler (fn [_ _] (merge {:seq (events/current-seq)
+                                                      :sessions (count (:sessions (events/view)))
+                                                      :defaults (dissoc sessions/defaults :codex)}
+                                                     @daemon-info))})
+  (register! :kernel/shutdown {:kind :command :doc "Stop a daemon kernel: close its sessions and exit"
+                               :handler (fn [_ _]
+                                          (when-not @daemon-info
+                                            (throw (ex-info "only a daemon kernel can be shut down over RPC"
+                                                            {:code :unsupported})))
+                                          ;; exit after the reply is on its way; shutdown hooks close sessions
+                                          (future (Thread/sleep 200) (System/exit 0))
+                                          {:status :shutting-down :pid (:pid @daemon-info)})})
   (register! :events/subscribe
              {:kind :command :doc "Stream events, after :since if given, else from a snapshot"
               :params [:since]
@@ -98,22 +114,37 @@
     (sessions/detach-orphans!)
     (register-builtins!)
     (doseq [ns-sym ext] (require ns-sym))
-    (when port (rpc/start! port))
-    (events/publish! {:event :kernel/started :port port :replayed replayed})
-    {:port port :replayed replayed}))
+    (let [port (when port (.getLocalPort ^java.net.ServerSocket (rpc/start! port)))]
+      (events/publish! {:event :kernel/started :port port :replayed replayed})
+      {:port port :replayed replayed})))
 
 (defn -main [& args]
-  (let [{:keys [port nrepl journal ext]}
+  (let [{:keys [port nrepl journal ext state-dir]}
         (cli/parse-opts args {:coerce {:port :long :nrepl :long :ext [:symbol]}})
-        opts {:port (or port default-port)
-              :journal (or journal "data/journal.edn")
-              :ext (or ext '[agent.ext.examples])}
-        {:keys [replayed]} (start! opts)]
-    (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable sessions/close-all!))
-    (when nrepl
-      (nrepl/start-server! {:host "127.0.0.1" :port nrepl})
-      (spit ".nrepl-port" nrepl))
-    (println (str "agent kernel on 127.0.0.1:" (:port opts)
-                  "  journal " (:journal opts) " (" replayed " events replayed)"
-                  (when nrepl (str "  nrepl " nrepl))))
-    @(promise)))
+        dir (paths/state-dir state-dir)]
+    (when-not (daemon/acquire-lock! dir)
+      (binding [*out* *err*]
+        (println (str "a kernel already runs for " dir
+                      (when-let [{:keys [pid port]} (paths/read-port-file dir)]
+                        (str " (pid " pid ", port " port ")")))))
+      (System/exit 1))
+    (let [journal (or journal (paths/journal dir))
+          {:keys [port replayed]} (start! {:port (if (some? port) port paths/default-port)
+                                           :journal journal
+                                           :ext (or ext '[agent.ext.examples])})
+          pid (daemon/own-pid)
+          info {:port port :pid pid :state-dir dir :journal journal
+                :started (System/currentTimeMillis) :nrepl nrepl}]
+      (reset! daemon-info info)
+      (daemon/write-port-file! dir info)
+      (.addShutdownHook (Runtime/getRuntime)
+                        (Thread. ^Runnable (fn []
+                                             (sessions/close-all!)
+                                             (daemon/remove-port-file! dir pid))))
+      (when nrepl
+        (nrepl/start-server! {:host "127.0.0.1" :port nrepl})
+        (spit (io/file dir ".nrepl-port") nrepl))
+      (println (str "agent kernel pid " pid " on 127.0.0.1:" port
+                    "  state " dir " (" replayed " events replayed)"
+                    (when nrepl (str "  nrepl " nrepl))))
+      @(promise))))

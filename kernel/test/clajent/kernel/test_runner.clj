@@ -9,7 +9,8 @@
     agent.registry-test
     agent.rpc-test
     agent.sessions-test
-    agent.client-test])
+    agent.client-test
+    agent.daemon-test])
 
 (defn -main [& [pattern]]
   (let [selected (cond->> namespaces pattern (filter #(re-find (re-pattern pattern) (str %))))]

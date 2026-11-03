@@ -5,7 +5,8 @@
 ;;                                     [--model M] [--cwd DIR] [--approve all] [--remote]
 ;;
 ;; Without --remote the agent runs in a kernel inside this process; with it,
-;; the script drives sessions on the kernel at --port (7980).
+;; the script drives sessions on the kernel daemon (started if needed), or on
+;; the kernel at --port.
 (require '[agent.client :as a]
          '[babashka.cli :as cli]
          '[clojure.string :as str])
@@ -15,7 +16,7 @@
       [program & args] (str/split check #"\s+")
       verify {:program program :args (vec args) :cwd cwd :timeout-ms 120000}
       result
-      (a/with-scope [scope (merge (if remote {:port (or port 7980)} {:kernel :local})
+      (a/with-scope [scope (merge (cond port {:port port} remote {:daemon true} :else {:kernel :local})
                                   ;; tool requests are denied unless --approve all
                                   (when (= "all" approve) {:on-approval (fn [_ _] :allow)}))]
         (let [worker (a/open! scope (cond-> {:provider (or provider :codex)}

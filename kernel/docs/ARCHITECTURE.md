@@ -36,6 +36,7 @@ on clajent. A client loads kernel code only when it asks for an embedded kernel.
 | `agent.kernel.sessions` | Owns one clajent connection per session. A watcher per turn publishes frames, activity and approval requests until the turn settles. |
 | `agent.kernel.rpc` | Socket server, request validation against declared params, coded errors, event streaming. Every op is a registry command. |
 | `agent.kernel.core` | Startup: journal replay, built-in commands, extension loading, optional socket and nREPL. |
+| `agent.kernel.daemon` | One kernel per state directory (a file lock), and the port file clients use to find it. |
 
 **Extension kinds.**
 
@@ -98,7 +99,7 @@ checked against each command's `:required` and `:params`; unknown keys are
 refused. A malformed line gets `:parse-error` and the connection stays open.
 
 Built-in ops: `:ping`, `:ops/list`, `:extensions/list`, `:kernel/info`,
-`:kernel/compact`, `:events/subscribe`, `:events/read`, `:sessions/list`, `:session/get`,
+`:kernel/compact`, `:kernel/shutdown` (daemon only), `:events/subscribe`, `:events/read`, `:sessions/list`, `:session/get`,
 `:session/create`, `:session/prompt`, `:session/interrupt`, `:session/approve`,
 `:session/deny`, `:session/close`, `:session/resume`.
 
@@ -111,8 +112,11 @@ and resumes with `:since`, and exposes:
 - `await-turn` (answered from a result cache when the turn already finished), `await-session`, `watch!`
 - scopes for scripts: `with-scope`, `open!`, `turn!` (status and text; interrupts on timeout or cancel), `exec` (a command with a timeout), `:on-approval` callback that denies by default
 
-Transports: `{:port N}` for a running kernel, `{:kernel :local}` for a kernel
-embedded in the same process. The API is the same for both.
+Transports: a socket to a running kernel, found by `{:port N}` or through the
+daemon's port file, and `{:kernel :local}` for a kernel embedded in the same
+process. The API is the same for both. `agent.client.daemon` finds, starts and
+stops the daemon: `ensure!` starts one in its own session (`setsid`) when none
+answers, and waits for its port file.
 
 ## Apps
 
@@ -129,7 +133,7 @@ embedded in the same process. The API is the same for both.
 
 ## Tests
 
-`bb test` runs 44 tests offline in about 13 seconds: the model fold, the
+`bb test` runs 51 tests offline in about 16 seconds: the model fold, the
 schemas, the event stream (lag, loss, paging, compaction, replay), the registry
 (ordering, veto, broken extensions, observer replacement), the protocol over a
 real socket, sessions against clajent's CLI doubles (vendored in

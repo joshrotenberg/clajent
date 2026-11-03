@@ -19,6 +19,7 @@
   (:require
    [agent.client.conn :as conn]
    [agent.model :as model]
+   [agent.paths :as paths]
    [babashka.process :as p])
   (:import
    (java.util.concurrent TimeUnit)))
@@ -41,8 +42,17 @@
       (doseq [w (get @(:waiters client) turn-id)] (deliver w r))
       (swap! (:waiters client) dissoc turn-id))))
 
-(defn- socket-transport [{:keys [host port codec]}]
-  (let [c (conn/connect :host host :port port :codec codec)]
+(defn- resolve-port
+  "An explicit :port, else the daemon's port file in the state dir, else the
+   default. Read on every connect: a restarted daemon may have a new port."
+  [{:keys [port state-dir]}]
+  (or port
+      (:port (paths/read-port-file (paths/state-dir state-dir)))
+      paths/default-port))
+
+(defn- socket-transport [{:keys [host codec] :as opts}]
+  (let [port (resolve-port opts)
+        c (conn/connect :host host :port port :codec codec)]
     {:request (fn [op params] (conn/request c op params))
      :next-event (fn [] (conn/next-event c))
      :close (fn [] (conn/close c))
@@ -95,11 +105,14 @@
 (defn connect
   "Start a client. It connects in the background and keeps reconnecting until
    disconnect.
-     RPC:      :host (127.0.0.1) :port (7980) :codec (:edn or :transit)
+     RPC:      :host (127.0.0.1) :port :codec (:edn or :transit). Without
+               :port, the daemon's port file in :state-dir (default
+               $AGENT_STACK_HOME or ~/.local/state/agent-stack), else 7980.
+               agent.client.daemon/ensure! starts a daemon when none runs.
      embedded: :kernel :local, plus optional :journal and :ext for the kernel
    The API is the same either way."
-  [& {:keys [host port codec] :or {host "127.0.0.1" port 7980 codec :edn} :as opts}]
-  (let [client {:opts (merge opts {:host host :port port :codec codec})
+  [& {:keys [host codec] :or {host "127.0.0.1" codec :edn} :as opts}]
+  (let [client {:opts (merge opts {:host host :codec codec})
                 :conn (atom nil)
                 :state (atom {:seq 0 :view {:sessions {}} :status :connecting :ops []})
                 :watchers (atom {})
@@ -322,11 +335,14 @@
 (defmacro with-scope
   "Connect, run body with a scope bound to `sym`, then close the scope's
    sessions and disconnect, also on error.
-     (with-scope [s {:port 7980 :on-approval f}] ...)       ; a running kernel
+     (with-scope [s {:daemon true :on-approval f}] ...)     ; the daemon, started if needed
+     (with-scope [s {:port 7980 :on-approval f}] ...)       ; a kernel on a known port
      (with-scope [s {:kernel :local :on-approval f}] ...)   ; one in this process"
   [[sym opts] & body]
   `(let [opts# ~opts
-         client# (apply connect (mapcat identity (select-keys opts# [:host :port :codec :kernel :journal :ext])))]
+         _# (when (:daemon opts#)
+              ((requiring-resolve 'agent.client.daemon/ensure!) :state-dir (:state-dir opts#)))
+         client# (apply connect (mapcat identity (select-keys opts# [:host :port :state-dir :codec :kernel :journal :ext])))]
      (try
        (when-not (await-live client# (:connect-timeout-ms opts# 10000))
          (throw (ex-info "could not reach the kernel" {:code :not-connected :port (:port opts# 7980)})))
