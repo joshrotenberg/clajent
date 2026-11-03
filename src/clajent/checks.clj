@@ -1,7 +1,8 @@
 (ns clajent.checks
   "Helpers for a project's check recipe. Each check takes the absolute
   repository root, only reads, and returns a map with :ok?. run-steps runs
-  checks in order and reports which failed and which were skipped."
+  checks in order and reports which failed and which were skipped; summary
+  cuts that report down to counts and the output of failed steps."
   (:require [clajent.proc :as proc]
             [clojure.java.io :as io]
             [clojure.string :as str]))
@@ -19,6 +20,25 @@
 (defn- keep-tail [s n]
   (let [s (or s "")] (subs s (max 0 (- (count s) n)))))
 
+(def ^:private clojure-test-summary
+  #"Ran (\d+) tests containing (\d+) assertions\.\s+(\d+) failures, (\d+) errors\.")
+
+(def ^:private cargo-summary
+  #"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored")
+
+(defn test-counts
+  "The counts in the summary lines test runners print in text, summed over
+  every such line: clojure.test's \"Ran N tests containing M assertions. F
+  failures, E errors.\" as {:tests :assertions :fail :error}, and cargo
+  test's \"test result: ... P passed; F failed; I ignored\" as {:passed
+  :failed :ignored}. nil when text has neither."
+  [text]
+  (let [sum (fn [re ks]
+              (when-let [found (seq (re-seq re (str text)))]
+                (zipmap ks (apply map + (map #(map parse-long (rest %)) found)))))]
+    (not-empty (merge (sum clojure-test-summary [:tests :assertions :fail :error])
+                      (sum cargo-summary [:passed :failed :ignored])))))
+
 (defn command
   "Run argv in cwd and return {:argv :exit :ok? :out :err :truncated?}. :ok? is
   true when the command exited 0. :out and :err keep the last :tail characters
@@ -28,7 +48,9 @@
   clojure-test-failures or cargo-failures; the result's :failures, present when
   the command did not pass and there are any, holds every distinct match from
   the whole capture of both streams, so what failed is named even when the tail
-  does not reach it. :env overlays the environment."
+  does not reach it. :counts, present when the output has a test runner's
+  summary line, is test-counts of the whole capture. :env overlays the
+  environment."
   ([cwd argv] (command cwd argv {}))
   ([cwd argv {:keys [env tail failures] :or {env {} tail 4000}}]
    (let [r (proc/run! {:argv argv :cwd cwd :env env
@@ -38,13 +60,15 @@
          err (get-in r [:stderr :text])
          found (when (and failures (not ok?))
                  (vec (distinct (map #(if (vector? %) (first %) %)
-                                     (re-seq failures (str out "\n" err))))))]
+                                     (re-seq failures (str out "\n" err))))))
+         counts (test-counts (str out "\n" err))]
      (cond-> {:argv argv
               :exit (get-in r [:process :exit-code])
               :ok? ok?
               :out (keep-tail out tail)
               :err (keep-tail (str err (some-> (:execution-error r) str)) tail)
               :truncated? (boolean (or (get-in r [:stdout :truncated?]) (get-in r [:stderr :truncated?])))}
+       counts (assoc :counts counts)
        (seq found) (assoc :failures found)))))
 
 (defn repo-root
@@ -188,3 +212,32 @@
      :failed failed
      :skipped (vec (for [[k r] results :when (:skipped? r)] k))
      :steps (apply array-map (mapcat identity results))}))
+
+(defn summarize-step
+  "A step's result cut down for reading, :ok? first. A passing step keeps its
+  values that are not collections, and its :counts (see command); its :out,
+  :err, :exit, :argv and :truncated? go. A failing step keeps everything, with
+  :out and :err cut to their last :tail characters (default 2000) and dropped
+  when blank. A result that is not a map is returned as it is."
+  ([result] (summarize-step result {}))
+  ([result {:keys [tail] :or {tail 2000}}]
+   (cond
+     (not (map? result)) result
+     (:ok? result) (into (array-map :ok? true)
+                         (remove (fn [[k v]] (or (#{:out :err :exit :truncated?} k)
+                                                 (and (coll? v) (not= :counts k)))))
+                         result)
+     :else (into (array-map :ok? (:ok? result))
+                 (keep (fn [[k v]]
+                         (if (and (#{:out :err} k) (string? v))
+                           (when-not (str/blank? v) [k (keep-tail v tail)])
+                           [k v])))
+                 result))))
+
+(defn summary
+  "report, a run-steps report, with each step's result put through
+  summarize-step with opts: a passing step says :ok? and its counts, and only
+  a failing step keeps its output, cut to the last part, and its :failures."
+  ([report] (summary report {}))
+  ([report opts]
+   (update report :steps #(apply array-map (mapcat (fn [[k r]] [k (summarize-step r opts)]) %)))))

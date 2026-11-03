@@ -61,15 +61,22 @@
       :findings {:selected 3 :total 5 :severities [\"high\" \"medium\"]
                  :skipped [{:number 4 :severity \"medium\" :file \"docs/a.md\" :matched \"docs/\"}]}
       :addressed [{:number 1          ; the finding's number in the review
-                   :finding {\"severity\" \"high\" \"file\" \"src/a.clj\" \"line\" 10 \"summary\" \"...\"}
+                   :file \"src/a.clj\" :line 10  ; :line only when the finding has one
                    :status :fixed       ; or :declined, :unclear, :not-attempted
                    :note \"...\"}]
       :status :completed              ; provider status, not acceptance; or :failed,
                                       ; or :interrupted at a usage limit
-      :summary \"provider's final message\"
+      :summary \"...\"                  ; the structured output's summary
       :changes {...} :diff-stat [...]  ; against the starting HEAD
       :gate {...} :attempts [...] :usage {...} :cost-usd 0.40
       :budget {:limit 2M :spent 0.40M} ...}  ; as work-issue
+
+  :summary is the turn's own summary of its changes and checks. When the
+  structured output is missing or has no summary, as when the turn failed or
+  stopped, :summary is absent and :text holds the provider's final message
+  as it came. --full adds the review's finding to each :addressed entry as
+  :finding ({\"severity\" \"high\" \"file\" \"src/a.clj\" \"line\" 10
+  \"summary\" \"...\"} and any other keys it has) and always keeps :text.
 
   Every selected finding appears once in :addressed, in review order, with
   the number --skip-finding takes; one the turn did not report on is
@@ -96,9 +103,9 @@
   Each finding is a map with string keys: \"severity\" (\"high\", \"medium\"
   or \"low\"), \"file\" (a string) and \"summary\" (non-blank text) are
   required, and \"line\" (a positive integer) is optional. Other keys are kept
-  in :addressed :finding but not used, as are the :review map's other keys,
-  such as review-pr's \"verdict\" and \"summary\", and the packet's other
-  top-level keys. A finding is numbered by its 1-based place in \"findings\":
+  in :addressed :finding with --full but not used, as are the :review map's
+  other keys, such as review-pr's \"verdict\" and \"summary\", and the
+  packet's other top-level keys. A finding is numbered by its 1-based place in \"findings\":
   the prompt shows that number, --skip-finding takes it and :addressed
   reports it. Adding, removing or reordering findings in a packet renumbers
   the findings after the change, so take numbers from the packet you pass,
@@ -144,7 +151,9 @@
              {:name :no-gate :type :boolean :doc "Do not attach the project's :stop check as a Stop hook"}
              {:name :user-settings :type :boolean :doc "Load the user's personal Claude settings or Codex config in the turn"}
              {:name :ambient :type :boolean :doc "Run the turn with the machine's ambient context instead of hermetic"}
-             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the run's turns"}]
+             {:name :budget-usd :type :number :doc "Spend cap in US dollars for the run's turns"}
+             {:name :full :type :boolean
+              :doc "Repeat each finding's text in :addressed and keep the provider's final message as :text"}]
    :cj/tier :default
    :cj/capabilities #{:edit}
    :cj/examples ["cj run review-pr 42 > review.edn && cj run address-review 42 --review review.edn"
@@ -404,6 +413,22 @@
            :note "The turn stopped at a provider usage limit before it reported on this finding."})
         findings))
 
+(defn brief
+  "An :addressed entry (see addressed) without the finding's text: its
+  :number, the finding's :file and :line (when it has one), :status and
+  :note."
+  [{:keys [number finding status note]}]
+  (cond-> {:number number :file (get finding "file")}
+    (get finding "line") (assoc :line (get finding "line"))
+    true (assoc :status status :note note)))
+
+(defn structured-summary
+  "The \"summary\" text of the turn's structured output data, or nil when data
+  has none."
+  [data]
+  (let [s (when (map? data) (get data "summary"))]
+    (when (and (string? s) (not (str/blank? s))) s)))
+
 (defn- unselected-numbers
   "The finding numbers the turn's structured output reports that no selected
   finding has."
@@ -517,21 +542,29 @@
   "Run the findings' turn in cwd, a clean checkout of the PR's head branch, and
   return the result map. opts are clajent.cli.turn/run-turn!'s plus :pr,
   :findings (select-findings' :selected), :selection, :diff (prepared with
-  clajent.cli.diff/prepare-diff) and :reviewed-head (see prompt)."
-  [cwd view {:keys [pr findings selection diff reviewed-head] :as opts}]
+  clajent.cli.diff/prepare-diff), :reviewed-head (see prompt) and :full: with
+  it, :addressed entries keep the finding and :text the provider's final
+  message; without it they are brief, and :text is there only when the
+  structured output has no summary."
+  [cwd view {:keys [pr findings selection diff reviewed-head full] :as opts}]
   (let [base (str/trim (git/git cwd "rev-parse" "HEAD"))
         report (turn/run-turn! cwd {:prompt (prompt view findings diff (turn/check-recipe? cwd) reviewed-head)
                                     :output-schema schema}
                                      (assoc opts :base base))
         interrupted? (= :interrupted (:status report))
-        stray (when-not interrupted? (unselected-numbers findings (:data report)))]
+        stray (when-not interrupted? (unselected-numbers findings (:data report)))
+        summary (structured-summary (:data report))
+        text (:summary report)
+        entries (if interrupted?
+                  (not-attempted findings)
+                  (addressed findings (:data report)))]
     (cond-> (merge {:pr pr :title (get view "title") :branch (get view "headRefName") :base base
                     :findings selection
-                    :addressed (if interrupted?
-                                 (not-attempted findings)
-                                 (addressed findings (:data report)))
+                    :addressed (if full entries (mapv brief entries))
                     :diff (dissoc diff :text)}
-                   (dissoc report :data))
+                   (dissoc report :data :summary))
+      summary (assoc :summary summary)
+      (and (or full (nil? summary)) (not (str/blank? text))) (assoc :text text)
       (and (= :completed (:status report)) (nil? (:data report)))
       (assoc :warnings ["The turn returned no structured output; every finding is :unclear."])
       (seq stray)
@@ -548,7 +581,7 @@
   :session on its :tier in the worktree as it left it, so the worktree's
   uncommitted changes, that turn's partial edits, are not refused."
   [cwd {:keys [pr review findings skip skip-finding allow-stale-review repo provider model tier no-gate user-settings ambient
-               budget-usd resume]}]
+               budget-usd full resume]}]
   (when (and resume (not (and (= :interrupted (:status resume)) (= pr (:pr resume)))))
     (invalid! (str ":resume must be an :interrupted result for PR " pr) {:argument :resume}))
   (let [wanted (parse-severities findings)
@@ -594,6 +627,7 @@
                       result (cond-> (assoc (address! checkout view {:pr pr :findings selected :selection selection
                                                                      :diff (diff/prepare-diff diff)
                                                                      :reviewed-head (when stale? (:head saved))
+                                                                     :full full
                                                                      :fragment fragment :tier tier :fallback fallback
                                                                      :no-gate no-gate
                                                                      :user-settings (config/user-settings? "address-review" user-settings)

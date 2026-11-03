@@ -170,6 +170,8 @@
                                 :runtime (if (System/getProperty "babashka.version") :bb :jvm)}
                                (dissoc server :port)))
                         (is (pos? (:port server)))
+                        (is (= (:port server) (.getLocalPort ^java.net.ServerSocket (::nrepl/socket (meta server)))))
+                        (is (not (.isClosed ^java.net.ServerSocket (::nrepl/socket (meta server)))))
                         (is (= (str (:port server)) (slurp port-file)))
                         (let [[_ cwd aliased project recipe error]
                               (eval-in-session (:port server)
@@ -186,7 +188,9 @@
                           (is (= "\"Missing required argument WHO\"" error)))
                         (finally (nrepl/stop! server)))
                       (is (not (.exists port-file)))
-                      (is (thrown? java.io.IOException (java.net.Socket. "127.0.0.1" (int (:port server))))
+                      ;; Not a refused connect: once the port is free another
+                      ;; process, such as a concurrent run of this test, can bind it.
+                      (is (.isClosed ^java.net.ServerSocket (::nrepl/socket (meta server)))
                           "the server is stopped"))))
           (testing "stop! leaves a .nrepl-port that names another port"
             (let [server (in-dir dir #(nrepl/start! dir {:port 0}))]
@@ -214,9 +218,6 @@
                             "a second session loads another namespace from the new root")
                         (finally (nrepl/stop! server)))))))))))
 
-(defn- free-port []
-  (with-open [socket (java.net.ServerSocket. 0)] (.getLocalPort socket)))
-
 (deftest start-replaces-an-existing-port-file-and-stop-puts-it-back
   (with-directory
     (fn [dir]
@@ -240,10 +241,18 @@
         (in-dir dir
                 (fn []
                   (.mkdirs (io/file dir ".nrepl-port"))
-                  (let [port (free-port)]
-                    (is (thrown? java.io.IOException (nrepl/start! dir {:port port})))
-                    (is (thrown? java.io.IOException (java.net.Socket. "127.0.0.1" (int port)))
-                        "the server is stopped"))))))))
+                  ;; Port 0, and the server's own socket rather than a refused
+                  ;; connect: a fixed free port can be taken by another process
+                  ;; before start! binds it or after the server stops.
+                  (let [start-var (ns-resolve 'clajent.cli.nrepl 'start-server)
+                        original @start-var
+                        started (atom nil)]
+                    (with-redefs-fn {start-var (fn [port] (reset! started (original port)))}
+                      #(is (thrown? java.io.IOException (nrepl/start! dir {:port 0}))))
+                    (is (some? @started) "start! opened a server before the write failed")
+                    (let [[_ _ socket] @started]
+                      (is (instance? java.net.ServerSocket socket))
+                      (is (.isClosed ^java.net.ServerSocket socket) "the server is stopped")))))))))
 
 (deftest exec-jvm-reports-what-it-is-missing
   (with-directory

@@ -168,6 +168,9 @@ for line in sys.stdin:
               "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Root partial"}}})
         for envelope in case.get("extra_events", []):
             emit(envelope)
+        for n in range(case.get("stream_flood", 0)):
+            emit({"type": "stream_event", "session_id": sid, "event": {"type": "ping", "n": n}})
+            time.sleep(0.005)
         if case.get("mode") == "controlled":
             with peer_lock:
                 active = {"index": turn_count, "session_id": sid}

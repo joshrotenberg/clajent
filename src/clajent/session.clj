@@ -77,17 +77,42 @@
   Owner identifies queue, not each frame's ancestry. Not full wire/root streaming."
   [turn timeout-ms] (managed/next-observation! turn timeout-ms))
 
+(defn next-root-observation!
+  "Poll once for a copy of a frame the turn consumed as root evidence (Claude root
+  assistant/stream_event/result, Codex scoped agent-message and terminal frames),
+  with explicit nonnegative ms; :source :managed-root. Answer evidence and the
+  side queue are unchanged. Bounded: frames past the limit are counted in
+  turn-snapshot :root-queue :dropped-count, never queued, never fail the turn."
+  [turn timeout-ms] (managed/next-root-observation! turn timeout-ms))
+
+(defn pending-callbacks
+  "Read the turn's still-pending permission (Claude can_use_tool) or command
+  approval (Codex) requests as data, in observation order: :request-id plus
+  :tool-name/:input or :method/:item-id/:command, and the exact :native request.
+  Read-only; listing grants nothing and applies no policy."
+  [turn] (managed/pending-callbacks turn))
+
+(defn respond-callback!
+  "Reply once to a pending request ID with an exact provider-native decision.
+  Claude: {:behavior \"allow\"}, {:behavior \"allow\" :updated-input m} or
+  {:behavior \"deny\" :message s}. Codex: \"accept\", \"acceptForSession\",
+  \"decline\" or \"cancel\". Returns an opaque control for await-control; its
+  :written receipt is local flush, not acceptance or tool execution."
+  [turn request-id decision] (managed/respond-callback! turn request-id decision))
+
 (defn interrupt!
   "Request one native interrupt for the actual owned active turn. Returns opaque
   control operation, not root settlement, permission grant or host termination."
   [turn] (managed/interrupt! turn))
 
 (defn control-signals
-  "Original written/reply/acknowledgment promises under :native. Provider-native
-  control receipts and root results remain separate; no universal interruption cause."
+  "Original written/reply/acknowledgment promises under :native (written/result for
+  a callback reply). Provider-native control receipts and root results remain
+  separate; no universal interruption cause."
   [control] (managed/control-signals control))
 
 (defn await-control
   "Wait only for original projected native receipt with explicit positive ms.
-  Acknowledged/failed/closed/pending-expired never proves root completion or cause."
+  Acknowledged/failed/closed/pending-expired never proves root completion or cause.
+  A callback reply receipt is :written, :closed or :pending (expired wait)."
   [control timeout-ms] (managed/await-control control timeout-ms))

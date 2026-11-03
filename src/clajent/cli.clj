@@ -10,6 +10,7 @@
             [clajent.cli.nrepl :as nrepl]
             [clajent.cli.project :as project]
             [clajent.cli.promote :as promote]
+            [clajent.cli.query :as query]
             [clajent.cli.recall :as recall]
             [clajent.cli.receipts :as receipts]
             [clajent.cli.recipes :as recipes]
@@ -26,7 +27,7 @@
 
 Usage:
   cj skills [--all] [NAME]  list skills, or print one skill's SKILL.md
-  cj run [--all]            list recipes
+  cj run [--all] [-q EXPR]  list recipes
   cj run NAME [ARGS...]     run a recipe; --help prints its docs; --durable journals
                             the run so cj resume can continue it, and prints its id
                             on stderr first; --receipts writes a `cj: receipt {...}`
@@ -34,10 +35,13 @@ Usage:
                             session, runs and finishes, and appends it to the run's
                             file under $XDG_STATE_HOME/cj/receipts; :receipts in
                             cj.edn turns them on for every run (cj doc
-                            clajent.cli.receipts)
+                            clajent.cli.receipts); the result leaves out :usage,
+                            :settings-sources, :instructions and :native unless
+                            --raw; -q EXPR prints EXPR of it instead (see cj edn)
   cj runs [--all]           durable runs started in this directory (--all for every
                             one) as EDN, newest first
-  cj resume ID [--receipts] run a durable run again with its recorded arguments;
+  cj resume ID [--receipts] [--raw] [-q EXPR]
+                            run a durable run again with its recorded arguments;
                             completed steps return their stored values, and a
                             completed run prints its stored result
   cj respond ID GATE CHOICE answer a durable run's pending gate, then cj resume ID
@@ -58,6 +62,10 @@ Usage:
                             ~/.config/cj/recipes) to edit; prints the plan as EDN
   cj doc NAME               document a recipe, a namespace, or ns/var
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
+  cj edn EXPR [FILE] [--json|--lines|--table]
+                            read one EDN value from FILE or stdin, evaluate EXPR
+                            with it bound to % as cj eval would, and print the
+                            result; `cj edn --help` shows examples
   cj nrepl [--port N] [--jvm]
                             serve nREPL on 127.0.0.1 in the foreground for REPL
                             clients; writes .nrepl-port; evaluate in cj.user
@@ -69,7 +77,8 @@ Usage:
                             merged pull requests; `cj worktree --help` lists the forms
   cj config [--origin]      print the merged cj.edn config; --origin adds each value's layer
   cj config init [--dry-run]  write ~/.config/cj/cj.edn with tiers for the CLIs found
-  cj doctor                 check tools on PATH, provider sign-in, plugin state and config
+  cj doctor                 check tools on PATH, provider sign-in, plugin state and config;
+                            cj doctor and cj config also take -q EXPR
   cj project init [--dry-run] [--check] [--dir DIR]
                             write the check recipe, .cj/cj.edn and AGENTS.md a
                             repository lacks, on a new branch with a draft pull
@@ -122,17 +131,60 @@ Agents: start with `cj skills cj`.")
   [value]
   (when-not (:cj/printed (meta value)) (out! value)))
 
+(defn- shown!
+  "Print value as EDN, or (f value) when f, a compiled -q expr, is given.
+  When f fails, report it, print value instead and return true."
+  [value f expr]
+  (if-not f
+    (do (out! value) false)
+    (try (print (query/apply-text f expr value nil)) false
+         (catch clojure.lang.ExceptionInfo e
+           (report! (str (ex-message e) "; printing the whole result") nil)
+           (out! value)
+           true))))
+
 (defn- recipe-result!
-  "result! result and return its exit status."
-  [result]
-  (result! result)
-  (let [status (result-status result)]
+  "Print a recipe's result and return its exit status: without raw?
+  (--raw), with query/raw-keys left out of it (query/trim); through f, the
+  compiled -q expr, when given. A result marked :cj/printed is not printed.
+  When f fails on the result, the whole result prints after the error and the
+  status is 1."
+  [result {:keys [raw? f expr]}]
+  (let [query-failed? (when-not (:cj/printed (meta result))
+                        (shown! (cond-> result (not raw?) query/trim) f expr))
+        status (result-status result)]
     (when (pos? status)
       (report! (if (failed-statuses (:status result))
                  (str "recipe reported :status " (:status result))
                  "recipe reported :ok? false")
                nil))
-    status))
+    (if query-failed? 1 status)))
+
+(defn output-args
+  "[opts args] for the argument strings of cj run or cj resume: opts
+  {:raw? :expr :f}, from --raw and -q EXPR, with :f EXPR compiled (see
+  clajent.cli.query/compile-expr) so a bad one fails before anything runs,
+  and args without them."
+  [cwd args]
+  (let [[expr args] (query/query-args args)]
+    [{:raw? (boolean (some #{"--raw"} args))
+      :expr expr
+      :f (when expr (query/compile-expr cwd expr))}
+     (vec (remove #{"--raw"} args))]))
+
+(defn- print-value!
+  "Print value as EDN, or (f value) when f, a compiled -q expr, is given."
+  [value {:keys [f expr]}]
+  (if f (print (query/apply-text f expr value nil)) (out! value)))
+
+(defn- query-printer
+  "[print! args] for a command that prints one EDN value: args without -q
+  EXPR, and a function that prints a value, through EXPR when -q gave one.
+  EXPR is compiled first, so a bad one fails before the command runs."
+  [args]
+  (let [[expr args] (query/query-args args)
+        f (when expr (query/compile-expr (cwd) expr))]
+    [#(print-value! % {:f f :expr expr}) args]))
 
 (defn- value! [flag more]
   (or (first more) (throw (ex-info (str flag " needs a value") {:kind :invalid-input}))))
@@ -256,7 +308,7 @@ Agents: start with `cj skills cj`.")
 (defn dispatch
   "Run one cj command. Returns the exit status for a recipe run, nil otherwise."
   [[command & args]]
-  (when (#{"run" "resume" "eval" "doc"} command)
+  (when (#{"run" "resume" "eval" "doc" "edn"} command)
     (src/add-to-classpath! (src/roots (cwd))))
   (if (and (#{"skills" "skill" "run" "runs" "resume" "respond" "doc" "config" "promote" "copy" "nrepl" "dash" "watch"} command)
            (#{"--help" "-h"} (first args)))
@@ -264,33 +316,40 @@ Agents: start with `cj skills cj`.")
     (case command
       (nil "help" "-h" "--help") (println usage)
       "init" (out! (init/init! (assoc (parse-init-args args) :launcher (init/on-path "cj"))))
-      "doctor" (out! (init/doctor (cwd)))
-      "config" (out! (config-command (cwd) args))
+      "doctor" (let [[print! _] (query-printer args)] (print! (init/doctor (cwd))))
+      "config" (let [[print! args] (query-printer args)] (print! (config-command (cwd) args)))
+      "edn" (if (some #{"--help" "-h"} args)
+              (println query/usage)
+              (print (query/edn-command (cwd) args #(slurp *in*))))
       ("skills" "skill") (cond
                            (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :skills)))
                            (first args) (print (skills/doc-text (api/find-entry! (cwd) :skills (first args))))
                            :else (out! (api/listing (skills/discover (cwd) :skills))))
-      "run" (cond
-              (= ["--all"] args) (out! (all-listing (skills/discover-all (cwd) :recipes)))
-              (first args) (let [recipe (api/find-entry! (cwd) :recipes (first args))
-                                 [receipts? args] (receipts/receipt-args (rest args))
-                                 [durable? recipe-args] (runs/durable-args recipe args)]
-                             (if (#{["--help"] ["-h"]} recipe-args)
-                               (println (recipes/recipe-doc recipe))
-                               (recipe-result! (with-receipts receipts?
-                                                 #(if durable?
-                                                    (runs/run-recipe! {:root (runs/default-root) :cwd (cwd) :entry recipe :args recipe-args})
-                                                    (recipes/run-recipe recipe recipe-args))))))
-              :else (out! (api/listing (skills/discover (cwd) :recipes))))
+      "run" (let [[output args] (output-args (cwd) args)]
+              (cond
+                (= ["--all"] args) (print-value! (all-listing (skills/discover-all (cwd) :recipes)) output)
+                (first args) (let [recipe (api/find-entry! (cwd) :recipes (first args))
+                                   [receipts? args] (receipts/receipt-args (rest args))
+                                   [durable? recipe-args] (runs/durable-args recipe args)]
+                               (if (#{["--help"] ["-h"]} recipe-args)
+                                 (println (recipes/recipe-doc recipe))
+                                 (recipe-result! (with-receipts receipts?
+                                                   #(if durable?
+                                                      (runs/run-recipe! {:root (runs/default-root) :cwd (cwd) :entry recipe :args recipe-args})
+                                                      (recipes/run-recipe recipe recipe-args)))
+                                                 output)))
+                :else (print-value! (api/listing (skills/discover (cwd) :recipes)) output)))
       "runs" (out! (case (vec args)
                      [] (runs/list-runs (runs/default-root) (cwd) false)
                      ["--all"] (runs/list-runs (runs/default-root) (cwd) true)
                      (throw (ex-info (str "Unknown runs arguments: " (str/join " " args))
                                      {:kind :invalid-input :hint "cj runs [--all]"}))))
-      "resume" (let [[receipts? args] (receipts/receipt-args args)]
-                 (arity! "resume" args 1 "ID [--receipts]")
+      "resume" (let [[receipts? args] (receipts/receipt-args args)
+                     [output args] (output-args (cwd) args)]
+                 (arity! "resume" args 1 "ID [--receipts] [--raw] [-q EXPR]")
                  (recipe-result! (with-receipts receipts?
-                                   #(runs/resume! {:root (runs/default-root) :cwd (cwd) :id (first args)}))))
+                                   #(runs/resume! {:root (runs/default-root) :cwd (cwd) :id (first args)}))
+                                 output))
       "respond" (let [[id gate choice] args]
                   (arity! "respond" args 3 "ID GATE CHOICE")
                   (out! (runs/respond! {:root (runs/default-root) :id id} gate choice)))
