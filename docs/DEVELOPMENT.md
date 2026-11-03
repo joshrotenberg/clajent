@@ -94,7 +94,7 @@ without running a provider. The other `cli_*_test.clj` files are grouped by
 area (dispatch, eval, `cj edn` with `-q` and `--raw`, nrepl and the REPL API, init, config, source roots,
 promote, the project's own `.cj` recipes, `cj project init`, `cj worktree`,
 durable runs with `cj runs`, `cj resume` and `cj respond`, turn receipts with
-`--receipts`, `cj dash`, `cj watch`), and `test/clajent/cli_support.clj`
+`--receipts`, `cj dash`, `cj watch`, `cj agent`), and `test/clajent/cli_support.clj`
 holds the helpers they share. Turn results record the provider CLI's version
 (`clajent.cli.receipts/envelope`), so the test runner replaces
 `clajent.cli.receipts/provider-version` with a fixed value and no suite runs
@@ -111,7 +111,10 @@ redefines `clajent.core/start!`, not `run!`, to reach the provider double. `cli_
 the test process on a free 127.0.0.1 port: bb's built-in one under `bb test`,
 and `nrepl/nrepl` from the `:test` alias under the JVM suite. Code more than one recipe needs goes in a library namespace, such as
 `src/clajent/cli/turn.clj` (the editing turn of `work-issue`, `work-issues`,
-`address-review` and `fix-ci`) or `src/clajent/cli/diff.clj`, not in another recipe. A recipe
+`address-review` and `fix-ci`, and the tier, isolation and budget handling
+`cj agent` shares), `src/clajent/cli/schema.clj` (output schema files and their
+strict form, for `extract` and `cj agent --schema`) or `src/clajent/cli/diff.clj`,
+not in another recipe. A recipe
 that reuses an issue- or PR-specific part of another built-in requires its
 namespace (`cj.recipes.work-issue`); `cj run` loads it first
 (`clajent.cli.recipes/load-recipe!`), and tests load such a recipe with
