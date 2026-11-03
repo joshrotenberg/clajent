@@ -1,7 +1,7 @@
 # Architecture
 
-State as of 2026-11-03, commit `4f1f07f` plus this document. About 1,950 lines
-of Clojure, all running on babashka.
+State as of 2026-11-03, branch `feat/harden-foundation`. About 2,200 lines of
+Clojure plus 1,000 lines of tests, all running on babashka.
 
 ## Layers
 
@@ -20,6 +20,7 @@ of Clojure, all running on babashka.
            events: seq · fold into view · journal · bounded subscriber queues
              │
  shared    agent.model: the fold from events to the session view (cljc)
+           agent.schema: the event contract (malli, cljc)
 ```
 
 Each layer uses only the one below it. The kernel is the only part that depends
@@ -50,10 +51,17 @@ tool request).
 
 **Sessions.** Status is `:opening`, `:idle`, `:running`, `:waiting` (a tool
 request is pending), `:failed`, `:closed` or `:detached` (the kernel restarted
-and the process is gone). Turns have kernel ids (`t-...`); clajent queues up to
-four turns per session. Tool requests surface as events and are answered by an
-interceptor or by `:session/approve` / `:session/deny`, which can name the turn
-so a stale reply is refused.
+and the process is gone). The last three are terminal: a turn result that
+arrives later does not change them. Turns have kernel ids (`t-...`); clajent
+queues up to four turns per session, and a turn can carry a `:timeout-ms` after
+which the kernel interrupts it and reports `:timeout`. Tool requests surface as
+events and are answered by an interceptor or by `:session/approve` /
+`:session/deny`, which can name the turn so a stale reply is refused and record
+who decided (`:by`).
+
+`:session/opened` records the options a session was opened with (provider,
+cwd, model, provider options). Resume reopens with them. A watcher per session
+fails it when its process exits while the kernel still holds it.
 
 Defaults: sessions run in `~/Code/scratch/kernel-sandbox`. Claude may use Read,
 Glob and Grep without asking and asks before anything else. Codex has
@@ -75,7 +83,8 @@ Glob and Grep without asking and asks before anything else. Codex has
 
 **Guarantees.**
 - Events have one total order (`:seq`); the view at seq N is the fold of events 1..N.
-- The journal (`data/journal.edn`, EDN lines) holds every event except `:session/native`. A restarted kernel replays it, keeps seq continuous, and marks sessions that were open as detached. Claude sessions can be reattached with the provider's own resume.
+- The journal (`data/journal.edn`, EDN lines) holds every event except `:session/native`. A restarted kernel replays it, keeps seq continuous, and marks sessions that were open as detached. Claude sessions can be reattached with the provider's own resume. `:kernel/compact` (and startup, past 10,000 events) replaces the journal with one `:kernel/checkpoint` of the view.
+- Every kernel event matches its schema in `agent.schema`. Events in other namespaces belong to extensions and only need an `:event` keyword.
 - Publishing never waits on a subscriber. A subscriber that falls behind stops receiving offers and is refilled from the buffer once it drains its queue; it gets a `:lost` snapshot only when the buffer no longer has what it missed.
 - A broken extension cannot fail an op or block the kernel: interceptors have deadlines, observers have their own threads.
 
@@ -89,7 +98,7 @@ checked against each command's `:required` and `:params`; unknown keys are
 refused. A malformed line gets `:parse-error` and the connection stays open.
 
 Built-in ops: `:ping`, `:ops/list`, `:extensions/list`, `:kernel/info`,
-`:events/subscribe`, `:events/read`, `:sessions/list`, `:session/get`,
+`:kernel/compact`, `:events/subscribe`, `:events/read`, `:sessions/list`, `:session/get`,
 `:session/create`, `:session/prompt`, `:session/interrupt`, `:session/approve`,
 `:session/deny`, `:session/close`, `:session/resume`.
 
@@ -114,17 +123,26 @@ embedded in the same process. The API is the same for both.
 ## Dependencies and runtime
 
 - babashka for everything, including the kernel. The JVM has not been tried.
-- clajent through `:local/root` on a local checkout. The kernel uses the session API from clajent PR #235 (`next-root-observation!`, `pending-callbacks`, `respond-callback!`), which is not merged.
+- clajent pinned by git sha to the head of clajent PR #235, whose session API the kernel uses (`next-root-observation!`, `pending-callbacks`, `respond-callback!`). Move the pin to the merge commit once it lands.
+- malli for the event contract.
 - charm.clj v0.2.125 for the TUI.
+
+## Tests
+
+`bb test` runs 44 tests offline in about 13 seconds: the model fold, the
+schemas, the event stream (lag, loss, paging, compaction, replay), the registry
+(ordering, veto, broken extensions, observer replacement), the protocol over a
+real socket, sessions against clajent's CLI doubles (vendored in
+`test/fixtures` from the pinned sha: real processes, no model calls), and the
+client (both transports, reconnect, scopes, exec). Every event a test causes is
+validated against `agent.schema`.
 
 ## Known gaps
 
-- No automated tests. Everything so far was checked with ad hoc scripts against clajent's test doubles and a few live Haiku and Codex turns.
-- The kernel does not notice a session process dying between turns, and has no per-turn timeout of its own.
-- A session's resolved options (model, permission settings) are not recorded, and resume reopens with defaults.
 - Codex sessions cannot be resumed (clajent has no Codex resume).
-- The journal grows without bound and is replayed in full at startup.
 - One kernel per process: its state is process-global.
 - The socket has no authentication; it listens on loopback only.
-- Decisions made by a script's approval callback are recorded as `by "user"`.
+- Op params are checked by name only; their types and results have no schemas yet.
+- Closed sessions stay in the view (and the checkpoint) forever.
 - No WebSocket endpoint or ClojureScript transport, so no browser client yet.
+- Live provider behavior is checked by hand, not by the suite.
