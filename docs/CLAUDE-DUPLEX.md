@@ -175,7 +175,9 @@ permission responses are described below. Existing late same-session terminal am
 
 ## Explicit deferred permission response
 
-`internal.claude-turn/respond-permission!` takes the exact owned connection, active
+The public managed-session surface is `clajent.session/pending-callbacks` and
+`clajent.session/respond-callback!` (see UNIFIED-SESSIONS.md); they use the tracker and
+reply path below. `internal.claude-turn/respond-permission!` takes the exact owned connection, active
 turn, observed request ID and decision map. Own only root can_use_tool requests
 observed during running managed consumption with matching session context when
 provided. Pre-admission requests, child/foreign requests, unknown subtypes and IDs

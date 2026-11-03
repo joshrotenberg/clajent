@@ -440,6 +440,54 @@ summaries retain explicit side/pre-ack overflow reasons. The common smoke diagno
 this observation API.
 
 
+`session/next-root-observation!` polls the turn's separate root queue with the same budget
+rules and wrapper shape, source managed-root. Each frame the turn consumes as root evidence
+is copied there after the evidence update: Claude root assistant, stream_event and result
+frames for the observed session; Codex scoped `item/agentMessage/delta`, agent-message
+`item/completed` and `turn/completed`. Every consumed frame reaches exactly one of the two
+queues, so a Claude root `tool_use` block is visible here and not on the side queue. Answer
+evidence, the preview and the side queue's 64-entry fail-on-overflow rule are unchanged.
+
+```clojure
+(let [observation (session/next-root-observation! turn 0)]
+  (when (= :observed (:status observation))
+    (get-in observation [:native :frame "message" "content"])))
+```
+
+The root queue holds 256 entries. Once full, later root frames are not queued and are
+counted in turn-snapshot `:root-queue {:limit 256 :dropped-count n}`; a full root queue never
+fails, closes or changes the turn. Poll it while the turn runs to see every root frame.
+
+`session/pending-callbacks` lists the turn's still-pending native callbacks under the
+connection lock, in observation order: Claude root can_use_tool permission requests
+(`:request-id`, `:tool-name`, `:input`, `:native {:request ...}`) or Codex command approval
+requests (`:request-id`, `:method`, `:item-id`, `:command`, `:native {:params ...}`). It
+consumes nothing and grants nothing. `:closed?` is true once terminal observation or close
+expired the tracker. A follow-up that has not started lists none.
+
+`session/respond-callback!` replies once to one listed request ID with an exact
+provider-native decision: Claude `{:behavior "allow"}`, `{:behavior "allow" :updated-input m}`
+or `{:behavior "deny" :message s}`; Codex `"accept"`, `"acceptForSession"`, `"decline"` or
+`"cancel"`. Nothing is mapped or defaulted, and no request is answered unless the caller asks.
+It returns an opaque control: `control-signals` gives `:action :callback-response` with
+written/result promises, and `await-control` gives a receipt with status `:written`,
+`:closed` or `:pending`. Neither provider acknowledges a reply, so `:written` is local flush,
+not acceptance or tool execution. An unknown, answered or expired ID throws `:invalid-input`
+at `[:request-id]`; an invalid decision at `[:decision]`; a turn no longer running at `[:turn]`.
+
+```clojure
+(doseq [{:keys [request-id tool-name]} (:requests (session/pending-callbacks turn))]
+  (session/await-control
+   (session/respond-callback! turn request-id
+                              (if (= "Read" tool-name)
+                                {:behavior "allow"}
+                                {:behavior "deny" :message "Not allowed here"}))
+   5000))
+```
+
+Claude callbacks arrive only when the session was opened with `:permission-prompts? true`;
+Codex approvals only under an approval policy that asks.
+
 The smoke recorder separates observation headers from raw native frames, bounds each drain
 to64 observations and ends it on empty while continuing the root wait. Its2048 normal-record
 cap fails explicitly; bounded failure/available-root-or-pending summaries can add two records.
