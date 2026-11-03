@@ -16,13 +16,20 @@ checks the rest).
    Take only the fields you need with `-q EXPR` (`%` is the result):
    `cj run review-pr 42 -q '(get-in % [:review "verdict"])'`, or pipe saved
    EDN through `cj edn EXPR [FILE]` (`--json`, `--lines`, `--table`).
-4. For one-off work, `cj eval 'FORMS'` evaluates Clojure with `git`, `gh`, `agent`,
+4. For one Claude or Codex turn with no recipe or code, `cj agent PROMPT...`
+   (`-` reads the prompt from stdin) runs it as a recipe turn does, read-only,
+   and prints its result as EDN; `--text` prints only the text, `--write` or
+   `--worktree NAME` let it edit, and `cj agent --help` lists the rest.
+5. For one-off work, `cj eval 'FORMS'` evaluates Clojure with `git`, `gh`, `agent`,
    `run`, `task`, `work` and `proc` aliased to the clajent namespaces, and `cwd`
    bound to the absolute directory `cj` was run from. Library calls take an
    explicit absolute `cwd`: `(git/status cwd)`, `(gh/pr-view 42 {:cwd cwd})`.
    `cj doc clajent.gh` lists a namespace's functions and `cj doc clajent.gh/pr-view`
    shows one.
-5. Use `cj run` and `cj eval` unless something has to stay alive between
+
+   Use `cj agent` for one turn and no code, a recipe for repeatable work, and
+   `cj eval` for code over git, GitHub and JSON.
+6. Use `cj run` and `cj eval` unless something has to stay alive between
    commands, such as a `run/start!` workflow or a pending gate. Then
    `cj nrepl` serves nREPL for a REPL client such as clojure-mcp; the CLI or
    REPL section of `cj skills cj` covers it, including that REPL evaluation is
@@ -46,7 +53,7 @@ writing one into the project. `cj skills cj` has the details.
 
 Never switch branches in a checkout another session may be using. Start work
 with `cj worktree new NAME` and `cd "$(cj worktree path NAME)"`; `cj run
-work-issue` and `address-review` already work in their own worktree. A recipe
+work-issue`, `address-review` and `fix-ci` already work in their own worktree. A recipe
 that finds its worktree claimed by a live process stops with
 `:kind :worktree-claimed`; leave it to its owner. `cj worktree list` shows claims
 and dirty state. Clean up with `cj worktree prune --merged`, which removes

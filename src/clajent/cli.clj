@@ -1,7 +1,8 @@
 (ns clajent.cli
   "The cj command. Listings and results print as EDN; skills print as their
   SKILL.md text and cj doc prints text."
-  (:require [clajent.cli.api :as api]
+  (:require [clajent.cli.agent :as agent]
+            [clajent.cli.api :as api]
             [clajent.cli.config :as config]
             [clajent.cli.dash :as dash]
             [clajent.cli.doc :as doc]
@@ -60,6 +61,11 @@ Usage:
   cj copy NAME [--to project|user] [--as NEW] [--dry-run]
                             copy a built-in or user recipe into .cj/recipes (or
                             ~/.config/cj/recipes) to edit; prints the plan as EDN
+  cj agent [OPTIONS] PROMPT...|-|'{:prompt ...}'
+                            run one Claude or Codex turn, read-only unless --write
+                            or --worktree NAME, and print its result as EDN;
+                            --text prints only its text, --dry-run its plan;
+                            `cj agent --help` lists the options
   cj doc NAME               document a recipe, a namespace, or ns/var
   cj eval 'FORM...'         evaluate Clojure with clajent namespaces aliased
   cj edn EXPR [FILE] [--json|--lines|--table]
@@ -297,6 +303,18 @@ Agents: start with `cj skills cj`.")
 (defn- all-listing [entries]
   (mapv #(select-keys % [:name :layer :active? :shadowed-by :path]) entries))
 
+(defn- agent-command!
+  "cj agent ARGS: prints its usage for --help, else runs the turn with
+  receipts as cj run has them (see with-receipts) and returns the exit
+  status (see clajent.cli.agent/command!)."
+  [args]
+  (let [parsed (agent/parse-args args)]
+    (if (:help? parsed)
+      (println agent/usage)
+      (with-receipts (get-in parsed [:opts :receipts])
+        #(receipts/with-recipe agent/command-name
+           (fn [] (agent/command! (cwd) parsed (fn [] (slurp *in*)) out!)))))))
+
 (defn doc-text
   "cj doc output for a recipe name, a namespace, or ns/var."
   [cwd target]
@@ -306,7 +324,8 @@ Agents: start with `cj skills cj`.")
     (doc/library-doc target)))
 
 (defn dispatch
-  "Run one cj command. Returns the exit status for a recipe run, nil otherwise."
+  "Run one cj command. Returns the exit status for a recipe run or cj agent,
+  nil otherwise."
   [[command & args]]
   (when (#{"run" "resume" "eval" "doc" "edn"} command)
     (src/add-to-classpath! (src/roots (cwd))))
@@ -360,6 +379,7 @@ Agents: start with `cj skills cj`.")
                   (out! (promote/promote! (cwd) n opts)))
       "copy" (let [[n opts] (promote/parse-copy-args args)]
                (out! (promote/copy! (cwd) n opts)))
+      "agent" (agent-command! args)
       "eval" (result! (eval-forms (cwd) (str/join " " args)))
       "nrepl" (let [opts (nrepl/parse-args args)]
                 (if (:jvm? opts) (nrepl/exec-jvm! opts) (nrepl/serve! (cwd) opts)))
