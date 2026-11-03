@@ -71,14 +71,28 @@
 
 (def kernel-namespaces #{"kernel" "session" "registry" "extension"})
 
+(defonce ^{:private true :doc "Event schemas registered by extensions."} extension-events (atom {}))
+
+(defn register-events!
+  "Add an extension's event schemas, {event-keyword map-schema}. A namespace
+   with registered schemas is closed like the kernel's: an event in it without
+   a schema is a violation."
+  [m]
+  (swap! extension-events merge m))
+
+(defn- closed-namespaces []
+  (into kernel-namespaces (map namespace) (keys @extension-events)))
+
 (defn schema-for
-  "The schema an event must match, or the bare envelope for extension events.
-   An unknown event in a kernel namespace has no schema: that is a violation."
+  "The schema an event must match, or the bare envelope for events of
+   extensions that registered none. An unknown event in a closed namespace
+   has no schema: that is a violation."
   [{:keys [event]}]
-  (cond
-    (contains? events event) [:and envelope (get events event)]
-    (and (keyword? event) (contains? kernel-namespaces (namespace event))) nil
-    :else envelope))
+  (let [s (or (get events event) (get @extension-events event))]
+    (cond
+      s [:and envelope s]
+      (and (keyword? event) (contains? (closed-namespaces) (namespace event))) nil
+      :else envelope)))
 
 (defn explain
   "nil when the event honours the contract, else a description of why not."

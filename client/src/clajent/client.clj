@@ -18,6 +18,7 @@
                                              otherwise), exec runs a verifier"
   (:require
    [agent.client.conn :as conn]
+   [agent.ext.tasks.model]
    [agent.model :as model]
    [agent.paths :as paths]
    [babashka.process :as p])

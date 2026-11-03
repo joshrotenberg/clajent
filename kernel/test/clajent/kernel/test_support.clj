@@ -37,9 +37,10 @@
                     (swap! violations conj {:event (:event e) :problems problems})))))
 
 (defn start-kernel!
-  "Start a kernel in this process with its own journal and no extensions."
-  [& {:keys [journal]}]
-  (core/start! {:port nil :journal (or journal (str (temp-dir) "/journal.edn")) :ext []}))
+  "Start a kernel in this process with its own journal and, unless given
+   :ext, no extensions."
+  [& {:keys [journal ext]}]
+  (core/start! {:port nil :journal (or journal (str (temp-dir) "/journal.edn")) :ext (or ext [])}))
 
 (defn with-kernel
   "clojure.test fixture: fresh kernel, contract-checked events, cleanup."

@@ -10,6 +10,7 @@
     agent.rpc-test
     agent.sessions-test
     agent.client-test
+    agent.tasks-test
     agent.daemon-test])
 
 (defn -main [& [pattern]]

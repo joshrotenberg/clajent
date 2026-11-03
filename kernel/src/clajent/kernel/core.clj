@@ -113,7 +113,12 @@
     (when (> replayed events/compact-threshold) (events/compact!))
     (sessions/detach-orphans!)
     (register-builtins!)
-    (doseq [ns-sym ext] (require ns-sym))
+    ;; an extension registers at load, or in an install! fn the kernel calls
+    (doseq [ns-sym ext]
+      (require ns-sym)
+      (when-let [install (ns-resolve ns-sym 'install!)] (install)))
+    ;; extensions may have registered reducers: fold the journal again through them
+    (events/refold!)
     (let [port (when port (.getLocalPort ^java.net.ServerSocket (rpc/start! port)))]
       (events/publish! {:event :kernel/started :port port :replayed replayed})
       {:port port :replayed replayed})))
@@ -131,7 +136,7 @@
     (let [journal (or journal (paths/journal dir))
           {:keys [port replayed]} (start! {:port (if (some? port) port paths/default-port)
                                            :journal journal
-                                           :ext (or ext '[agent.ext.examples])})
+                                           :ext (or ext '[agent.ext.tasks])})
           pid (daemon/own-pid)
           info {:port port :pid pid :state-dir dir :journal journal
                 :started (System/currentTimeMillis) :nrepl nrepl}]

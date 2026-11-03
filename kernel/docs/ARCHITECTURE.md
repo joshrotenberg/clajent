@@ -46,6 +46,13 @@ on clajent. A client loads kernel code only when it asks for an embedded kernel.
 | `:observer` | `{:observe (fn [event]) :on #{...}}` | Own thread and bounded queue; cannot block or change the kernel |
 | `:interceptor` | `{:point kw :handler (fn [ctx] ctx') :order n :timeout-ms n}` | Runs in order at a decision point; a throw or timeout is reported as `:extension/failed` and skipped |
 
+**Extension state.** An extension can also ship a cljc model that registers a
+reducer for its event namespace (`agent.model/register-reducer!`) and schemas
+for its events (`agent.schema/register-events!`, which closes that namespace).
+The kernel and clients load it, so its part of the view replicates like the
+rest. At startup the kernel requires each extension, calls its `install!` when
+it has one, and refolds the journal through the registered reducers.
+
 Decision points: `:session/select-provider`, `:session/create` (may veto),
 `:session/prompt` (may veto or rewrite), `:session/permission` (may decide a
 tool request).
@@ -88,6 +95,20 @@ Glob and Grep without asking and asks before anything else. Codex has
 - Every kernel event matches its schema in `agent.schema`. Events in other namespaces belong to extensions and only need an `:event` keyword.
 - Publishing never waits on a subscriber. A subscriber that falls behind stops receiving offers and is refilled from the buffer once it drains its queue; it gets a `:lost` snapshot only when the buffer no longer has what it missed.
 - A broken extension cannot fail an op or block the kernel: interceptors have deadlines, observers have their own threads.
+
+## Tasks
+
+`agent.ext.tasks` (loaded by default) runs an assignment on a session to an end
+state: attempts of a turn and an optional check command, the check's failing
+output sent back as the next attempt, limits on attempts and time, and a
+receipt (status, answer, attempts with their checks, tool decisions and who
+made them). A task's permission profile (`:read-only`, `:edit`, `:trusted`)
+sets the provider's allowed tools and decides requests in a `:session/permission`
+interceptor; a deny list applies first; what the profile does not cover waits
+for the parent (`:task/needs-input`) and is denied at its deadline. Ops:
+`:task/spawn`, `:task/get`, `:task/list`, `:task/wait` (bounded; `:any` or
+`:all`), `:task/answer`, `:task/cancel`, `:task/follow-up`, `:task/clean-up`.
+Tasks still running when the kernel restarts are marked `:interrupted`.
 
 ## Protocol
 
@@ -133,7 +154,7 @@ answers, and waits for its port file.
 
 ## Tests
 
-`bb test` runs 51 tests offline in about 16 seconds: the model fold, the
+`bb test` runs 64 tests offline in about 22 seconds: the model fold, the
 schemas, the event stream (lag, loss, paging, compaction, replay), the registry
 (ordering, veto, broken extensions, observer replacement), the protocol over a
 real socket, sessions against clajent's CLI doubles (vendored in

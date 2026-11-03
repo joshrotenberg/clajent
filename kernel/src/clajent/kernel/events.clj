@@ -155,6 +155,19 @@
         (.renameTo tmp f)
         before))))
 
+(defn refold!
+  "Recompute the view from the journal (or, without one, the buffer), keeping
+   seq and buffer. Run after extensions register their reducers, so state from
+   earlier runs is folded through them too."
+  []
+  (locking lock
+    (let [{:keys [journal buffer]} @state
+          evs (if (and journal (.exists (io/file journal)))
+                (with-open [r (io/reader journal)]
+                  (into [] (keep #(try (edn/read-string %) (catch Exception _ nil))) (line-seq r)))
+                buffer)]
+      (swap! state assoc :view (reduce model/apply-event {:sessions {}} evs)))))
+
 (defn recover!
   "Replay a journal into the view and seq, then journal new events to it.
    With no path the kernel keeps no journal: an ad hoc kernel in a script."

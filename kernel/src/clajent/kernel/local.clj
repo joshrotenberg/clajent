@@ -15,7 +15,7 @@
   "Start the embedded kernel unless this process already runs one. No socket;
    a journal only if one is given. Its sessions are closed when the process
    exits."
-  [{:keys [journal ext] :or {ext '[agent.ext.examples]}}]
+  [{:keys [journal ext] :or {ext '[agent.ext.tasks]}}]
   (locking hook
     (when-not (core/running?)
       (core/start! {:port nil :journal journal :ext ext})

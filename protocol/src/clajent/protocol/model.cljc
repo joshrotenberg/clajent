@@ -9,6 +9,15 @@
 
 (def log-limit 200)
 
+(defonce ^{:private true :doc "Extension reducers by event namespace."} reducers (atom {}))
+
+(defn register-reducer!
+  "Fold an extension's events into the view: (f view event) -> view for every
+   event in namespace `ns-name`. Register it from a cljc namespace that both
+   the kernel and clients load, so replicas stay equal to the kernel's view."
+  [ns-name f]
+  (swap! reducers assoc (name ns-name) f))
+
 (defn- log [session ts text]
   (update session :log (fn [l] (let [l (conj (or l []) {:ts ts :text text})]
                                  (if (> (count l) log-limit) (subvec l (- (count l) log-limit)) l)))))
@@ -81,6 +90,8 @@
       :session/closed (upd #(-> % (assoc :status :closed) (log ts "closed")))
       :session/detached (upd #(-> % (assoc :status :detached) (dissoc :active :pending)
                                    (log ts "kernel restarted; process gone")))
-      view)))
+      (if-let [f (some->> event namespace (get @reducers))]
+        (f view e)
+        view))))
 
 (defn open? [s] (#{:opening :idle :running :waiting} (:status s)))
