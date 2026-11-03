@@ -76,8 +76,11 @@
     (is (seq needs-input))
     (is (= :needs-input (:status (tasks/task id))))
     (is (= :not-found (code-of #(tasks/answer! {:task/id id :request-id "nope" :decision :allow}))))
-    ;; the double also asks once at startup; answer everything once ask-1 is there
-    (is (ts/wait-until #(get-in (tasks/task id) [:pending "ask-1"])))
+    (testing "ids match by their printed form"
+      (is (ts/wait-until #(get-in (tasks/task id) [:pending "ask-1"])))
+      (is (= "ask-1" (:request-id (tasks/answer! {:task/id id :request-id 'ask-1 :decision :allow}))))
+      (is (ts/wait-until #(not (get-in (tasks/task id) [:pending "ask-1"])))))
+    ;; the double also asks once at startup
     (answer-all! id :allow)
     (spit (io/file dir "finish-turn") "")
     (let [r (finished id)]

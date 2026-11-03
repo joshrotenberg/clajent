@@ -161,7 +161,7 @@ answers, and waits for its port file.
 
 ## Tests
 
-`bb test` runs 71 tests offline in about 36 seconds: the model fold, the
+`bb test` runs 77 tests offline in about 39 seconds: the model fold, the
 schemas, the event stream (lag, loss, paging, compaction, replay), the registry
 (ordering, veto, broken extensions, observer replacement), the protocol over a
 real socket, sessions against clajent's CLI doubles (vendored in

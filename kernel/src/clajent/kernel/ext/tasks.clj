@@ -289,8 +289,11 @@
   "The parent's decision on a request a task is waiting on."
   [{:keys [request-id decision message] id :task/id}]
   (let [{session-id :session/id :as t} (need-task! id)
-        {turn-id :turn/id} (or (get-in t [:pending request-id])
-                               (fail! :not-found (str "task " id " is not waiting on request " (pr-str request-id))))]
+        ;; ids are matched by their printed form: Codex's are numbers, and
+        ;; command lines and JSON clients send everything as strings
+        [request-id {turn-id :turn/id}]
+        (or (some (fn [[k v]] (when (= (str k) (str request-id)) [k v])) (:pending t))
+            (fail! :not-found (str "task " id " is not waiting on request " (pr-str request-id))))]
     (when-not (#{:allow :deny} decision) (fail! :invalid-params ":decision must be :allow or :deny"))
     (sessions/decide! session-id request-id decision :turn-id turn-id :by "parent" :message message)
     {:task/id id :request-id request-id :decision decision}))
