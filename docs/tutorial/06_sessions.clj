@@ -27,11 +27,14 @@
 
   ;; The double reads fixture.json when it starts and answers turns from
   ;; turn_cases in order: three plain answers, one long turn that only ends when
-  ;; interrupted, then one more answer.
+  ;; interrupted, one more answer, then a turn that asks for two permissions.
   (spit (io/file sandbox "fixture.json")
         (str "{\"managed\": true,"
              " \"turn_cases\": [{\"text\": \"FOUR\"}, {\"text\": \"EIGHT\"}, {\"text\": \"DONE\"},"
-             "                 {\"mode\": \"controlled\"}, {\"text\": \"STILL HERE\"}],"
+             "                 {\"mode\": \"controlled\"}, {\"text\": \"STILL HERE\"},"
+             "                 {\"mode\": \"controlled\", \"permissions\": ["
+             "                   {\"id\": \"ask-1\", \"input\": {\"file_path\": \"notes.txt\"}},"
+             "                   {\"id\": \"ask-2\", \"input\": {\"command\": \"rm -rf build\"}}]}],"
              " \"control_cases\": [{\"complete_after_ack\": true}]}"))
 
   (def opening {:provider :claude :cwd sandbox :binary duplex})
@@ -76,10 +79,23 @@
 ;; next-observation! takes the next side event, anything other than the turn's
 ;; own answer (such as the provider's init message), waiting at most the given
 ;; milliseconds. With 0 it does not wait.
+;;
+;; next-root-observation! takes the next frame of the turn's own output: the
+;; assistant messages (including any tool_use blocks), streamed partials and the
+;; result. Every frame goes to one of the two queues, never both. The root queue
+;; keeps the first 256 frames nobody has taken; later ones are counted under
+;; :root-queue in turn-snapshot and the turn carries on.
 
 (comment
-  (select-keys (session/turn-snapshot first-turn) [:phase :event-count :text-preview])
-  (:status (session/next-observation! first-turn 0)))  ; => :observed
+  (select-keys (session/turn-snapshot first-turn) [:phase :event-count :text-preview :root-queue])
+  (:status (session/next-observation! first-turn 0))  ; => :observed
+
+  (defn drain [poll turn]
+    (loop [frames []]
+      (let [o (poll turn 0)]
+        (if (= :observed (:status o)) (recur (conj frames (get-in o [:native :frame]))) frames))))
+  (mapv #(get-in % [:native "type"]) (drain session/next-root-observation! first-turn)))
+  ;; => ["assistant" "stream_event" "stream_event" "result"]
 
 ;; ## Work contracts on a session
 ;;
@@ -120,6 +136,42 @@
   ;; The connection is still open, so the next turn works.
   (:answer (session/await-turn (session/start-turn! conn {:prompt "Are you there?"}) 10000)))
   ;; => "STILL HERE"
+
+;; ## Answering permission requests
+;;
+;; Opened with :permission-prompts? true, Claude asks the session before it uses
+;; a tool, and waits (the double asks whatever the options). pending-callbacks lists the turn's open requests as data;
+;; respond-callback! answers one. Nothing is answered for you: a request stays
+;; pending until you reply or the turn ends. The decision is Claude's own shape
+;; ({:behavior "allow"} or {:behavior "deny" :message ...}); for Codex it is
+;; "accept", "acceptForSession", "decline" or "cancel". The reply is a control
+;; operation like interrupt!, and its receipt only says the reply was written.
+
+(comment
+  ;; Requests arrive while the turn runs, so look again until they are there.
+  (defn wait-for-requests [turn n]
+    (loop [tries 200]
+      (let [requests (:requests (session/pending-callbacks turn))]
+        (if (or (<= n (count requests)) (zero? tries))
+          requests
+          (do (Thread/sleep 10) (recur (dec tries)))))))
+
+  (def asking (session/start-turn! conn {:prompt "Tidy up the project."}))
+  (map (juxt :request-id :tool-name :input) (wait-for-requests asking 2))
+  ;; => (["ask-1" "FixtureTool" {"file_path" "notes.txt"}]
+  ;;     ["ask-2" "FixtureTool" {"command" "rm -rf build"}])
+
+  (:status (session/await-control (session/respond-callback! asking "ask-1" {:behavior "allow"}) 5000))
+  ;; => :written
+  (:status (session/await-control
+            (session/respond-callback! asking "ask-2" {:behavior "deny" :message "Leave build alone."})
+            5000))
+  (:requests (session/pending-callbacks asking))   ; => []
+
+  ;; A real provider now runs or skips the tools and finishes. The double waits
+  ;; for a file before it ends the turn.
+  (spit (io/file sandbox "finish-turn") "")
+  (:status (session/await-turn asking 5000)))       ; => :completed
 
 ;; ## Closing
 ;;
@@ -200,7 +252,16 @@
   (def real-conn (:handle real))
   (:answer (session/await-turn (session/start-turn! real-conn {:prompt "Pick a number from 1 to 10. Reply with the number only."}) 120000))
   (:answer (session/await-turn (session/start-turn! real-conn {:prompt "Add 5 to it. Reply with the number only."}) 120000))
-  (session/close! real-conn))
+  (session/close! real-conn)
+
+  ;; With a tool that asks first, answer each request yourself.
+  (def asking-real (:handle (session/open! {:provider :claude :cwd (System/getProperty "user.dir")
+                                            :provider-options {:tools ["Read"] :permission-prompts? true}}
+                                           10000)))
+  (def read-turn (session/start-turn! asking-real {:prompt "Read deps.edn and name one dependency."}))
+  (session/pending-callbacks read-turn)
+  ;; respond-callback! each request, then await-turn.
+  (session/close! asking-real))
 
 ;; Next: chapter 7 keeps results after the process is gone, and finds earlier
 ;; sessions to build context from.

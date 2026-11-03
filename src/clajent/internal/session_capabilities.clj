@@ -6,6 +6,7 @@
   {:plan :implemented :open! :implemented :close! :implemented :snapshot :implemented
    :turn-plan :implemented :start-turn! :implemented :cancel-turn! :implemented :turn-signals :implemented
    :await-turn :implemented :turn-snapshot :implemented :next-observation! :implemented
+   :next-root-observation! :implemented :pending-callbacks :implemented :respond-callback! :implemented
    :interrupt! :implemented :control-signals :implemented :await-control :implemented
    :capabilities :implemented})
 
@@ -28,7 +29,7 @@
                      :text-options (if (= :claude provider) :no-options-container
                                      {:validation :native-authority
                                       :experimental-fields :initialize-experimental-api-true})
-                     :unexposed {:root-stream :unexposed :serialized-reference :unexposed
+                     :unexposed {:serialized-reference :unexposed
                                  :automatic-turn-adoption :unexposed :alternate-tool-output :unexposed}}])))
 
 (def variants (into {} (map (fn [[p v]] [p (data/literal-contract v)]) descriptors)))

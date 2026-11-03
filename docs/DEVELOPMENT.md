@@ -35,7 +35,10 @@ clojure -Srepro -M:test
 `cj run check` (or `bin/cj run check`) runs both suites, a relative-link check
 over tracked Markdown, a search for retired names, em dash and commit message
 checks, and `claude plugin validate plugin/cj --strict`, and returns an EDN
-report with `:ok?` and a result per step. The generic steps come from
+report with `:ok?` and a result per step. The report is summarized
+(`clajent.checks/summary`): a passing suite reports its test counts, and a
+failing one the `FAIL in` and `ERROR in` lines that name its tests and the
+last part of its output. `--verbose` returns every step's whole result. The generic steps come from
 `clajent.checks`; the retired-name search and plugin validation are in
 `.cj/src/project/checks.clj`. `--skip-jvm` skips the JVM suite; the plugin
 validation is skipped when `claude` is not on PATH. Skipped steps are listed in
@@ -88,7 +91,7 @@ and its usage in the ns docstring rather than parsing arguments by hand;
 `extract_test.clj`, `summarize` has `summarize_test.clj`, and `recall` has
 `recall_recipe_test.clj`, since `cli_recall_test.clj` tests `cj recall`) check a built-in recipe's arguments and helpers
 without running a provider. The other `cli_*_test.clj` files are grouped by
-area (dispatch, eval, nrepl and the REPL API, init, config, source roots,
+area (dispatch, eval, `cj edn` with `-q` and `--raw`, nrepl and the REPL API, init, config, source roots,
 promote, the project's own `.cj` recipes, `cj project init`, `cj worktree`,
 durable runs with `cj runs`, `cj resume` and `cj respond`, turn receipts with
 `--receipts`, `cj dash`, `cj watch`, `cj agent`), and `test/clajent/cli_support.clj`

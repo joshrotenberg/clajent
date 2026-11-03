@@ -16,7 +16,7 @@ Babashka and prints EDN.
 | `cj skills NAME` | Print a skill's SKILL.md (`cj skill NAME` also works) |
 | `cj run` | List recipes in the same shape; the description is the first line of the ns docstring |
 | `cj skills --all`, `cj run --all` | Every entry in every layer with `:path`, `:active?`, and `:shadowed-by` for hidden ones |
-| `cj run NAME ARGS...` | Run a recipe and print its return value as EDN |
+| `cj run NAME ARGS...` | Run a recipe and print its return value as EDN, without `:usage`, `:settings-sources`, `:instructions` and `:native` (`--raw` keeps them); `-q EXPR` prints only EXPR of it; see Taking only what you need below |
 | `cj run NAME --help` | Same as `cj doc NAME` |
 | `cj run NAME --durable ARGS...` | Run a recipe as a durable run; see Durable runs below |
 | `cj run NAME --receipts ARGS...` | Also write a `cj: receipt {...}` line on stderr as each provider turn starts, reports its session, runs and finishes, and append it to the run's file under `$XDG_STATE_HOME/cj/receipts` (`clajent.cli.receipts/scan` reads them); stdout keeps the result. `cj resume ID --receipts` too; `:receipts {:file true}` in `cj.edn` turns them on for every run, `:receipts {:stderr false}` keeps them off stderr; see `cj doc clajent.cli.receipts` |
@@ -29,12 +29,13 @@ Babashka and prints EDN.
 | `cj copy NAME [--to project\|user] [--as NEW] [--dry-run]` | Copy a built-in or user recipe into `.cj/recipes/` (default) or `~/.config/cj/recipes/` to edit, and print the plan as EDN; see `cj skills run` |
 | `cj agent [OPTIONS] PROMPT...` | Run one Claude or Codex turn without a recipe or code and print its result as EDN; see cj agent below |
 | `cj eval 'FORMS'` | Evaluate Clojure and print the last value |
+| `cj edn EXPR [FILE] [--json\|--lines\|--table]` | Read one EDN value from FILE or stdin, evaluate EXPR with it bound to `%`, and print the result; see Taking only what you need below |
 | `cj nrepl [--port N] [--jvm]` | Serve nREPL on 127.0.0.1 in the foreground for a REPL client, write `.nrepl-port`, and print the port as EDN; see CLI or REPL below |
 | `cj recall list\|show\|transcript\|search\|current\|index` | Past Claude and Codex sessions; see Past sessions below |
 | `cj worktree list\|new\|path\|rm\|prune` | The repository's git worktrees with claims, dirty state and pull requests; see Worktrees below |
-| `cj config [--origin]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from; tier fallback problems go to stderr |
+| `cj config [--origin] [-q EXPR]` | Print the merged `cj.edn` config; `--origin` adds the layer each value came from; tier fallback problems go to stderr |
 | `cj config init [--dry-run] [--no-house-rules]` | Write `~/.config/cj/cj.edn` with a `:default` tier for an installed CLI, seeded with the model and effort from that CLI's own config (`~/.claude/settings.json`, `$CODEX_HOME/config.toml`), a commented tier for each other installed CLI, and commented `:fast` and `:strong`; name house rules under `:context`, `house-rules.md` beside it when that exists, else `~/.claude/CLAUDE.md` (not copied; `--no-house-rules` names neither); `--dry-run` shows the text and the values found; refuses to overwrite |
-| `cj doctor` | Report bb version, tools on PATH, plugin state, visible skills and recipes, the `:cj/capabilities` each recipe declares (`:capabilities`), config layers and the resolved `:default` provider (`:config`, with `:notes` for Codex tiers that set no `:model` while `$CODEX_HOME/config.toml`, default `~/.codex/config.toml`, does, and `:problems` for tier fallbacks that name no configured tier or their own tier, and for a `:context` recipe turns cannot use), source roots (`:src`), the repository's check recipe (`:project`, with a `:hint` naming `cj project init` when there is none) and `:warnings` |
+| `cj doctor [-q EXPR]` | Report bb version, tools on PATH, plugin state, visible skills and recipes, the `:cj/capabilities` each recipe declares (`:capabilities`), config layers and the resolved `:default` provider (`:config`, with `:notes` for Codex tiers that set no `:model` while `$CODEX_HOME/config.toml`, default `~/.codex/config.toml`, does, and `:problems` for tier fallbacks that name no configured tier or their own tier, and for a `:context` recipe turns cannot use), source roots (`:src`), the repository's check recipe (`:project`, with a `:hint` naming `cj project init` when there is none) and `:warnings` |
 | `cj project init [--dry-run] [--check] [--dir DIR]` | Plan, as EDN, from the default branch's commit, the `.cj/recipes/check.clj` (allowlisted check commands from the CI workflows' `run:` lines, with their env and directory, else the toolchain; the rest under `:skipped-steps`), `.cj/cj.edn` (`plan-issues` merge-friendly files, the Stop gate commented out) and `AGENTS.md` the repository lacks; without `--dry-run`, which needs an `origin` remote, write them on the branch `cj-project-init` from that commit in a worktree, push it and open a draft pull request against the default branch; with `--check` also run the check there once (`:check`, with a `:note` when it fails in the fresh worktree), else `:check` is `{:ran? false :hint ...}`: review the gates first; never overwrites |
 | `cj init [--dry-run] [--host claude\|codex]` | Install or refresh the Claude Code and Codex plugin |
 
@@ -345,6 +346,31 @@ An agent turn returns `:status` (`:completed`, `:failed`, `:cancelled`,
 `:timed-out`), `:text`, `:data` (with `:output-schema`), `:usage`, `:cost-usd`
 and `:error`. `:completed` means the provider finished the turn, not that the
 work is correct.
+
+## Taking only what you need
+
+cj output goes into your context, so take only the fields you need. `-q EXPR`
+on `cj run`, `cj resume`, `cj doctor` and `cj config` prints EXPR of the
+result instead of the whole of it, and `cj edn EXPR [FILE]` does the same for
+EDN saved to a file or piped in. EXPR is Clojure with the value bound to `%`,
+`cj eval`'s aliases and `cwd`:
+
+```sh
+cj run review-pr 42 -q '(map #(get % "summary") (get-in % [:review "findings"]))'
+cj edn '(select-keys % [:status :summary :addressed])' address-review.edn
+```
+
+`--json` prints JSON, `--lines` one item per line (a string as it is), and
+`--table` a seq of maps as columns: `cj edn '(get-in % [:review "findings"])'
+review.edn --table`. An EXPR that does not read or compile, or throws on the
+value, fails with `:kind :invalid-input`; `cj run` compiles it before the
+recipe starts, and when it throws on the result, prints the whole result after
+the error. Results already leave out `:usage`, `:settings-sources`,
+`:instructions` and `:native` (`--raw` keeps them, and `-q` sees what would
+print), `cj run check` prints counts and the output of failed steps only
+(`--verbose` for all of it), and `address-review` names findings by number,
+file and line (`--full` repeats their text). Save a result you will read more
+than once to a file instead of running the recipe again.
 
 ## CLI or REPL
 

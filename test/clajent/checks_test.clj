@@ -235,3 +235,68 @@
   (testing "an ordered map works, and all passing is ok"
     (is (= {:ok? true :failed [] :skipped [] :steps {:a {:ok? true} :b {:ok? true}}}
            (checks/run-steps (array-map :a (constantly {:ok? true}) :b (constantly {:ok? true})))))))
+
+(deftest test-counts-from-runner-summaries
+  (testing "clojure.test's summary, summed over every run"
+    (is (= {:tests 2 :assertions 2 :fail 1 :error 1} (checks/test-counts clojure-test-output)))
+    (is (= {:tests 5 :assertions 9 :fail 1 :error 1}
+           (checks/test-counts (str clojure-test-output "Ran 3 tests containing 7 assertions.\n0 failures, 0 errors.\n")))))
+  (testing "cargo test's result lines"
+    (is (= {:passed 1 :failed 1 :ignored 1} (checks/test-counts cargo-output)))
+    (is (= {:passed 4 :failed 1 :ignored 1}
+           (checks/test-counts (str cargo-output "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured\n")))))
+  (is (nil? (checks/test-counts "all good\n")))
+  (is (nil? (checks/test-counts nil))))
+
+(deftest command-counts-tests-from-the-whole-capture
+  (with-directory
+    (fn [dir]
+      (let [suite (script! dir "suite.sh" (str "echo 'Ran 4 tests containing 9 assertions.'\n"
+                                               "echo '0 failures, 0 errors.'\n"
+                                               "echo 'a long tail that pushes the summary out of the kept tail'\n"))
+            r (checks/command dir [suite] {:tail 10})]
+        (is (true? (:ok? r)))
+        (is (= {:tests 4 :assertions 9 :fail 0 :error 0} (:counts r)))
+        (is (not (str/includes? (:out r) "Ran")) "the counts come from the whole output, not the tail")
+        (is (not (contains? (checks/command dir ["true"]) :counts)) "no summary line, no :counts")))))
+
+(deftest summary-keeps-counts-and-the-output-of-failed-steps
+  (let [suite-out (str (apply str (repeat 3000 "x")) "\nRan 2 tests containing 2 assertions.\n1 failures, 1 errors.\n")
+        passed {:argv ["bb" "test"] :exit 0 :ok? true :out "Testing a\nRan 9 tests...\n" :err "" :truncated? false
+                :counts {:tests 9 :assertions 30 :fail 0 :error 0}}
+        failed {:argv ["bb" "test"] :exit 1 :ok? false :out suite-out :err "" :truncated? false
+                :counts {:tests 2 :assertions 2 :fail 1 :error 1}
+                :failures ["FAIL in (adds) (a_test.clj:7)" "ERROR in (parses) (a_test.clj:12)"]}
+        report {:ok? false :failed [:jvm :links :thrown] :skipped [:plugin]
+                :steps (array-map :bb passed
+                                  :jvm failed
+                                  :links {:ok? false :checked 3 :broken [{:file "a.md" :link "b.md"}]}
+                                  :em-dashes {:ok? true :checked 40 :matches []}
+                                  :commits {:ok? true :base "origin/main" :checked 2 :problems []}
+                                  :stale-refs {:ok? true :patterns ["x"] :matches []}
+                                  :plugin (checks/skipped "claude is not on PATH")
+                                  :thrown {:ok? false :error "boom" :kind :command-failed})
+                :root "/repo"}
+        s (checks/summary report)]
+    (testing "the report's own keys are kept, and the steps stay in order"
+      (is (= (dissoc report :steps) (dissoc s :steps)))
+      (is (= (keys (:steps report)) (keys (:steps s)))))
+    (testing "a passing step says :ok? and its counts, without output, argv or lists"
+      (is (= {:ok? true :counts {:tests 9 :assertions 30 :fail 0 :error 0}} (get-in s [:steps :bb])))
+      (is (= {:ok? true :checked 40} (get-in s [:steps :em-dashes])))
+      (is (= {:ok? true :base "origin/main" :checked 2} (get-in s [:steps :commits])))
+      (is (= {:ok? true} (get-in s [:steps :stale-refs])))
+      (is (= {:ok? true :skipped? true :reason "claude is not on PATH"} (get-in s [:steps :plugin]))))
+    (testing "a failing suite keeps its failures, counts and the last part of its output, :ok? first"
+      (let [step (get-in s [:steps :jvm])]
+        (is (= :ok? (first (keys step))))
+        (is (= (dissoc failed :out :err) (dissoc step :out)))
+        (is (= 2000 (count (:out step))))
+        (is (str/ends-with? (:out step) "1 failures, 1 errors.\n"))
+        (is (not (contains? step :err)) "blank output is dropped")))
+    (testing "a failing data step keeps what failed"
+      (is (= {:ok? false :checked 3 :broken [{:file "a.md" :link "b.md"}]} (get-in s [:steps :links])))
+      (is (= {:ok? false :error "boom" :kind :command-failed} (get-in s [:steps :thrown]))))
+    (testing ":tail sets how much output a failed step keeps"
+      (is (= 10 (count (get-in (checks/summary report {:tail 10}) [:steps :jvm :out])))))
+    (is (= "x" (checks/summarize-step "x")) "a step result that is not a map is left alone")))

@@ -20,17 +20,24 @@
                     claude is not on PATH)
 
   Every step runs even when an earlier one fails. Returns
-  clajent.checks/run-steps' report with :root and :pod added:
+  clajent.checks/run-steps' report with :root and :pod added, summarized
+  with clajent.checks/summary:
 
     {:ok? false
      :failed [:jvm-test]
      :skipped [:plugin]
-     :steps {:bb-test {:ok? true ...} :jvm-test {:ok? false :out \"...tail...\"} ...}
+     :steps {:bb-test {:ok? true :counts {:tests 900 :assertions 5000 :fail 0 :error 0}}
+             :jvm-test {:ok? false :argv [...] :exit 1 :counts {...}
+                        :failures [\"FAIL in (...) (a_test.clj:7)\"] :out \"...last part...\"}
+             :links {:ok? true :checked 40} ...}
      :root \"/path/to/clajent\"
      :pod \"/path/to/pod-sqlite\"}
 
-  Test steps keep the tail of their output, and :failures lists the
-  \"FAIL in (...)\" and \"ERROR in (...)\" lines of a failing suite.
+  A passing step reports :ok? and its counts. A failing suite keeps the last
+  2000 characters of its output, and :failures lists its \"FAIL in (...)\"
+  and \"ERROR in (...)\" lines, which name the tests. --verbose returns each
+  step's whole result instead: the last 4000 characters of every suite's
+  output, and the lists of passing steps.
 
   The clajent.recall-index tests need a pod-sqlite binary. The check uses
   CLAJENT_POD_SQLITE when it is set and not blank, otherwise pod-sqlite on
@@ -40,8 +47,9 @@
   says where it looked. A CLAJENT_POD_SQLITE that names no executable always
   fails that step."
   {:cj/args [{:name :skip-jvm :type :boolean :doc "Skip the JVM Clojure suite"}
-             {:name :require-pod :type :boolean :doc "Fail when no pod-sqlite binary is found"}]
-   :cj/examples ["cj run check" "cj run check --skip-jvm" "cj run check --require-pod"]}
+             {:name :require-pod :type :boolean :doc "Fail when no pod-sqlite binary is found"}
+             {:name :verbose :type :boolean :doc "Return each step's whole result, with the output of passing suites"}]
+   :cj/examples ["cj run check" "cj run check --skip-jvm" "cj run check --require-pod" "cj run check --verbose"]}
   (:require [clajent.checks :as checks]
             [clajent.cli.config :as config]
             [clajent.cli.init :as init]
@@ -99,7 +107,8 @@
   [root lookup steps]
   (assoc (checks/run-steps steps) :root root :pod (:pod lookup)))
 
-(defn -main [{:keys [skip-jvm require-pod]}]
+(defn -main [{:keys [skip-jvm require-pod verbose]}]
   (let [root (checks/repo-root (System/getProperty "user.dir"))
         lookup (pod-sqlite (System/getenv "CLAJENT_POD_SQLITE") (System/getenv "PATH") require-pod)]
-    (report root lookup (steps root lookup skip-jvm))))
+    (cond-> (report root lookup (steps root lookup skip-jvm))
+      (not verbose) checks/summary)))

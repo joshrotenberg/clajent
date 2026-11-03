@@ -145,6 +145,10 @@ Raw promises/handles/provider metadata remain outside shared shape serialization
 container, while leaving raw frame fields open under reused ordinary EDN-data/resource guards.
 No universal event type/native meaning validator is added. Source managed-side and local
 owner connection are distinct from each raw frame's native scope; empty is not terminal proof.
+The same wrapper carries source managed-root for root-queue polls.
+`session-data/pending-callbacks` closes the per-kind request list (common fields plus the
+exact native request under `:native`), and `session-data/callback-receipt` the written/closed/
+pending receipt for one callback reply.
 Tests cover compiled Malli/checker parity, including future fields and nested
 resource/record rejection. There is no production Malli dependency or duplicate protocol schema.
 

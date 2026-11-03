@@ -18,7 +18,7 @@
    [(assoc-in codex [:native-only :queue :requires] false) false]
    [(assoc-in codex [:native-only :queue :source-version] "future") false]
    [(assoc-in claude [:unsupported :steer] :implemented) false]
-   [(assoc-in claude [:unexposed :root-stream] :implemented) false]
+   [(assoc-in claude [:unexposed :serialized-reference] :implemented) false]
    [(assoc-in codex [:native-only :queue :grant] true) false]
    [(assoc-in codex [:text-options :experimental-fields] :automatic) false]])
 
