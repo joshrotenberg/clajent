@@ -53,28 +53,48 @@
              {:kind :command :doc "Open a session, optionally with a first prompt"
               :params [:provider :model :prompt :cwd :title :provider-options :binary]
               :handler (fn [p _] (sessions/create! p))})
-  (register! :session/prompt {:kind :command :doc "Start a turn; returns its :turn/id"
-                              :required [:session/id :prompt]
-                              :handler (fn [p _] (sessions/prompt! (sid p) (:prompt p)))})
+  (register! :session/prompt {:kind :command :doc "Start a turn; returns its :turn/id. :timeout-ms interrupts it if it runs longer"
+                              :required [:session/id :prompt] :params [:timeout-ms]
+                              :handler (fn [p _]
+                                         (when-not (or (nil? (:timeout-ms p)) (pos-int? (:timeout-ms p)))
+                                           (throw (ex-info ":timeout-ms must be a positive integer" {:code :invalid-params})))
+                                         (sessions/prompt! (sid p) (:prompt p) :timeout-ms (:timeout-ms p)))})
   (register! :session/interrupt {:kind :command :doc "Interrupt a turn (the running one if no :turn/id)"
                                  :required [:session/id] :params [:turn/id]
                                  :handler (fn [p _] (sessions/interrupt! (sid p) (:turn/id p)))})
   (register! :session/close {:kind :command :doc "Stop the session's process" :required [:session/id]
                              :handler (fn [p _] (sessions/close! (sid p)))})
   (register! :session/approve {:kind :command :doc "Allow a pending tool request (the first one if no :request-id)"
-                               :required [:session/id] :params [:request-id :turn/id]
+                               :required [:session/id] :params [:request-id :turn/id :by]
                                :handler (fn [p _] (sessions/approve! (sid p) p))})
   (register! :session/deny {:kind :command :doc "Deny a pending tool request (the first one if no :request-id)"
-                            :required [:session/id] :params [:request-id :turn/id :message]
+                            :required [:session/id] :params [:request-id :turn/id :message :by]
                             :handler (fn [p _] (sessions/deny! (sid p) p))})
+  (register! :kernel/compact {:kind :command :doc "Replace the journal with a checkpoint of the current view"
+                              :handler (fn [_ _] {:replaced-lines (events/compact!) :seq (events/current-seq)})})
   (register! :session/resume {:kind :command :doc "Reattach a detached Claude session" :required [:session/id]
                               :handler (fn [p _] (sessions/resume! (sid p)))}))
+
+(defonce ^:private running (atom false))
+
+(defn running? [] @running)
+
+(defn reset-state!
+  "Stop sessions and clear the registry and event state, so a test can start
+   a fresh kernel in this process."
+  []
+  (reset! running false)
+  (sessions/reset-state!)
+  (registry/reset-state!)
+  (events/reset-state!))
 
 (defn start!
   "Start a kernel in this process. Returns {:port :replayed}. Without :port
    it serves no socket (an embedded kernel); without :journal it keeps none."
   [{:keys [port journal ext]}]
+  (reset! running true)
   (let [replayed (events/recover! journal)]
+    (when (> replayed events/compact-threshold) (events/compact!))
     (sessions/detach-orphans!)
     (register-builtins!)
     (doseq [ns-sym ext] (require ns-sym))

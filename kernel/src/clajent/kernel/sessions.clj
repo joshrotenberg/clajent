@@ -128,14 +128,15 @@
       (fail! :not-found (str id " has no pending request") :session/id id)))
 
 (defn approve!
-  [id {:keys [request-id message] turn-id :turn/id}]
+  "Allow a request. :by names the decider for the record (default \"user\")."
+  [id {:keys [request-id message by] turn-id :turn/id}]
   (decide! id (if (some? request-id) request-id (first-pending id)) :allow
-           :message message :by "user" :turn-id turn-id))
+           :message message :by (or by "user") :turn-id turn-id))
 
 (defn deny!
-  [id {:keys [request-id message] turn-id :turn/id}]
+  [id {:keys [request-id message by] turn-id :turn/id}]
   (decide! id (if (some? request-id) request-id (first-pending id)) :deny
-           :message message :by "user" :turn-id turn-id))
+           :message message :by (or by "user") :turn-id turn-id))
 
 (defn- surface-requests!
   "Publish newly seen callbacks, then let :session/permission interceptors
@@ -159,43 +160,55 @@
 
 (defn- watch-turn!
   "Publish a turn's frames (whole, as :session/native, and as one-line
-   activity) and its callbacks as approval requests until its result settles."
-  [id turn-id turn]
+   activity) and its callbacks as approval requests until its result settles.
+   With timeout-ms, a turn still running at the deadline is interrupted and
+   reported with status :timeout."
+  [id turn-id turn timeout-ms]
   (future
     (let [publish-frames! (fn [poll queue wait-ms]
                             (loop [n 0]
                               (let [ob (poll turn wait-ms)]
                                 (when (= :observed (:status ob))
+                                  ;; a session no longer in the view (a reset) gets nothing more
+                                  (when-let [{:keys [provider]} (session id)]
                                   (let [frame (dissoc (get-in ob [:native :frame]) :raw)]
                                     (events/publish! {:event :session/native :session/id id :turn/id turn-id
-                                                      :provider (:provider (session id)) :queue queue :frame frame})
+                                                      :provider provider :queue queue :frame frame})
                                     (doseq [text (activity (session id) frame)]
-                                      (events/publish! {:event :session/activity :session/id id :turn/id turn-id :text text})))
+                                      (events/publish! {:event :session/activity :session/id id :turn/id turn-id :text text}))))
                                   (when (< n 64) (recur (inc n)))))))
           drain! (fn [wait-ms]
                    (publish-frames! cs/next-root-observation! :root wait-ms)
                    (publish-frames! cs/next-observation! :side wait-ms))]
       (try
-        (loop []
+        (loop [deadline (when timeout-ms (+ (System/currentTimeMillis) timeout-ms))
+               timed-out? false]
           (drain! 100)
           (surface-requests! id turn-id turn)
-          (let [r (cs/await-turn turn 1)]
-            (if (= :pending (:status r))
-              (recur)
+          (let [r (cs/await-turn turn 1)
+                expired? (and deadline (not timed-out?) (> (System/currentTimeMillis) deadline))]
+            (cond
+              (and (= :pending (:status r)) expired?)
+              (do (try (cs/interrupt! turn) (catch Throwable _ nil))
+                  (events/publish! {:event :session/interrupt-requested :session/id id :turn/id turn-id :reason :timeout})
+                  (recur deadline true))
+              (= :pending (:status r)) (recur deadline timed-out?)
+              :else
               (do
                 (drain! 0)
                 (when-let [pid (and (nil? (:provider-session-id (session id)))
                                     (= :known (get-in r [:identity :observed :status]))
                                     (get-in r [:identity :observed :id]))]
                   (events/publish! {:event :session/identified :session/id id :provider-session-id pid}))
-                (events/publish! {:event :session/turn-completed :session/id id :turn/id turn-id
-                                  :provider (:provider (session id))
-                                  :result {:status (:status r)
-                                           :answer (:answer r)
-                                           :error (some-> (:error r) :reason name)}})))))
+                (when-let [{:keys [provider]} (session id)]
+                  (events/publish! {:event :session/turn-completed :session/id id :turn/id turn-id :provider provider
+                                    :result {:status (if (and timed-out? (not= :completed (:status r))) :timeout (:status r))
+                                             :answer (:answer r)
+                                             :error (some-> (:error r) :reason name)}}))))))
         (catch Throwable t
-          (events/publish! {:event :session/turn-completed :session/id id :turn/id turn-id
-                            :result {:status :failed :error (ex-message t)}})))
+          (when (session id)
+            (events/publish! {:event :session/turn-completed :session/id id :turn/id turn-id
+                              :result {:status :failed :answer nil :error (or (ex-message t) (str (type t)))}}))))
       (swap! handles update id (fn [h] (some-> h
                                                (update :turns #(vec (remove (fn [t] (= turn-id (:id t))) %)))
                                                (update :requests #(into {} (remove (fn [[_ v]] (= turn-id (:turn-id v)))) %))))))))
@@ -204,8 +217,9 @@
 
 (defn prompt!
   "Start a turn and return its :turn/id. Turns sent while one runs are queued
-   by clajent, up to 4; past that the request fails with :busy."
-  [id text]
+   by clajent, up to 4; past that the request fails with :busy. With
+   :timeout-ms the turn is interrupted if it runs longer."
+  [id text & {:keys [timeout-ms]}]
   (need-session! id)
   (let [conn (need-conn! id)
         ctx (registry/intercept :session/prompt {:session/id id :prompt text})]
@@ -218,8 +232,9 @@
                         (throw e))))
           turn-id (new-turn-id)]
       (swap! handles update-in [id :turns] (fnil conj []) {:id turn-id :turn turn})
-      (events/publish! {:event :session/turn-started :session/id id :turn/id turn-id :prompt (:prompt ctx)})
-      (watch-turn! id turn-id turn)
+      (events/publish! (cond-> {:event :session/turn-started :session/id id :turn/id turn-id :prompt (:prompt ctx)}
+                         timeout-ms (assoc :timeout-ms timeout-ms)))
+      (watch-turn! id turn-id turn timeout-ms)
       {:session/id id :turn/id turn-id :status :started})))
 
 (defn interrupt!
@@ -230,7 +245,7 @@
         {tid :id turn :turn} (if turn-id (first (filter #(= turn-id (:id %)) turns)) (first turns))]
     (cond
       turn (do (cs/interrupt! turn)
-               (events/publish! {:event :session/interrupt-requested :session/id id :turn/id tid})
+               (events/publish! {:event :session/interrupt-requested :session/id id :turn/id tid :reason :request})
                {:session/id id :turn/id tid :status :interrupt-requested})
       turn-id (fail! :not-found (str "turn " turn-id " is not running on " id) :session/id id :turn/id turn-id)
       :else {:session/id id :status :no-running-turn})))
@@ -250,17 +265,42 @@
                                         resume (assoc :resume resume))})
       binary (assoc :binary binary))))
 
+(defn- resolved-options
+  "What the session was actually opened with, for the record and for resume."
+  [{:keys [provider cwd provider-options binary]}]
+  (cond-> {:provider provider :cwd cwd :provider-options (dissoc provider-options :resume)}
+    (:model provider-options) (assoc :model (:model provider-options))
+    binary (assoc :binary binary)))
+
+(defn- watch-process!
+  "Report a session whose process exits while the kernel still holds it.
+   close! drops the handle first, so a deliberate close is not reported."
+  [id conn]
+  (future
+    (loop []
+      (Thread/sleep 1000)
+      (when (identical? conn (get-in @handles [id :conn]))
+        (let [{:keys [alive? exit-code]} (:connection (try (cs/snapshot conn) (catch Throwable _ nil)))]
+          (if (false? alive?)
+            (do (swap! handles dissoc id)
+                (events/publish! {:event :session/failed :session/id id
+                                  :error (str "the provider process exited"
+                                              (when exit-code (str " with code " exit-code)))}))
+            (recur)))))))
+
 (defn- open-async! [id request on-open]
   (future
     (try
-      (let [opened (cs/open! (opening request) 10000)]
+      (let [plan (opening request)
+            opened (cs/open! plan 10000)]
         (if (= :opened (:status opened))
           (let [conn (:handle opened)
                 thread-id (get-in opened [:opening-facts :thread :id])]
             (swap! handles assoc id {:conn conn :turns []})
             (when thread-id
               (events/publish! {:event :session/identified :session/id id :provider-session-id thread-id}))
-            (on-open))
+            (on-open (resolved-options plan))
+            (watch-process! id conn))
           (events/publish! {:event :session/failed :session/id id
                             :error (str "open failed: " (pr-str (or (get-in opened [:error :reason]) (:status opened))))})))
       (catch Throwable t
@@ -286,8 +326,8 @@
                         :session {:provider provider :cwd cwd
                                   :title (or title (some-> prompt (one-line 60)) id)}})
       (open-async! id request
-                   (fn []
-                     (events/publish! {:event :session/opened :session/id id :provider provider})
+                   (fn [options]
+                     (events/publish! {:event :session/opened :session/id id :provider provider :options options})
                      (when prompt (prompt! id prompt))))
       {:session/id id :provider provider})))
 
@@ -304,13 +344,14 @@
 (defn resume!
   "Reattach a detached Claude session to its provider session in a new process."
   [id]
-  (let [{:keys [provider status provider-session-id cwd]} (need-session! id)]
+  (let [{:keys [provider status provider-session-id cwd options]} (need-session! id)]
     (cond
       (not= :detached status) (fail! :invalid-state (str id " is " (name status) ", not detached") :session/id id)
       (not= :claude provider) (fail! :unsupported "only Claude sessions can be resumed (clajent has no Codex resume yet)" :session/id id)
       (nil? provider-session-id) (fail! :invalid-state "no provider session id was recorded" :session/id id)
-      :else (do (open-async! id {:provider :claude :cwd cwd :resume provider-session-id}
-                             #(events/publish! {:event :session/reattached :session/id id}))
+      ;; reopen with the options it had, not today's defaults
+      :else (do (open-async! id (assoc (or options {:provider :claude :cwd cwd}) :resume provider-session-id)
+                             (fn [_] (events/publish! {:event :session/reattached :session/id id})))
                 {:session/id id :status :reattaching}))))
 
 (defn detach-orphans!
@@ -322,3 +363,9 @@
 (defn close-all! []
   (doseq [[_ {:keys [conn]}] @handles]
     (try (cs/close! conn) (catch Throwable _ nil))))
+
+(defn reset-state!
+  "Close every session process and forget the handles. For tests."
+  []
+  (close-all!)
+  (reset! handles {}))

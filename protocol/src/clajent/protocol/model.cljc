@@ -27,10 +27,15 @@
       (assoc session :log (pop l))
       session)))
 
+(def terminal #{:failed :closed :detached})
+
 (defn- settle
-  "Status from what is still in flight."
+  "Status from what is still in flight. A session that has failed, closed or
+   been detached stays that way when its last turn reports in."
   [s]
-  (assoc s :status (cond (seq (:pending s)) :waiting (seq (:active s)) :running :else :idle)))
+  (if (terminal (:status s))
+    s
+    (assoc s :status (cond (seq (:pending s)) :waiting (seq (:active s)) :running :else :idle))))
 
 (defn apply-event
   "Fold one event into the view. Unknown events leave it unchanged."
@@ -40,11 +45,11 @@
                              (apply update-in view [:sessions id] (comp #(touch % ts) f) args)
                              view))]
     (case event
-      :kernel/snapshot (:view e)
+      (:kernel/snapshot :kernel/checkpoint) (:view e)
       :session/created (assoc-in view [:sessions id]
                                  (-> (:session e) (assoc :id id :status :opening :created ts :turns 0)
                                      (touch ts) (log ts (str "created (" (name (get-in e [:session :provider])) ")"))))
-      :session/opened (upd #(-> % (assoc :status :idle) (log ts "connection open")))
+      :session/opened (upd #(-> % (assoc :status :idle :options (:options e)) (log ts "connection open")))
       :session/reattached (upd #(-> % (assoc :status :idle) (log ts "reattached to provider session")))
       :session/turn-started (upd #(-> % (assoc :status :running :last-prompt (:prompt e))
                                       (update :turns inc)
@@ -70,7 +75,7 @@
                                           (log ts (if (= :completed status)
                                                     (str "◇ " (clip answer 160))
                                                     (str "✗ turn " (name status) (when error (str ": " (clip error 100)))))))))
-      :session/interrupt-requested (upd #(log % ts "interrupt requested"))
+      :session/interrupt-requested (upd #(log % ts (if (= :timeout (:reason e)) "turn timed out; interrupting" "interrupt requested")))
       :session/rejected view
       :session/failed (upd #(-> % (assoc :status :failed :error (:error e)) (log ts (str "✗ " (:error e)))))
       :session/closed (upd #(-> % (assoc :status :closed) (log ts "closed")))

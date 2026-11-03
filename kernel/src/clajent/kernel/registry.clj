@@ -49,6 +49,12 @@
                      (events/publish! {:event :extension/failed :extension/id id
                                        :reason :exception :message (ex-message t)}))))))))))
 
+(defn reset-state!
+  "Remove every extension and stop observer threads. For tests."
+  []
+  (doseq [id (keys @observer-threads)] (stop-observer! id))
+  (reset! registry {}))
+
 (defn register!
   [id spec]
   (check! id spec)

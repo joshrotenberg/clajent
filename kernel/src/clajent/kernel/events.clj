@@ -28,8 +28,19 @@
    and the CLIs persist their own transcripts."
   #{:session/native})
 
+(def ^:private initial {:seq 0 :view {:sessions {}} :buffer [] :subs {} :journal nil})
+
 (defonce ^:private lock (Object.))
-(defonce ^:private state (atom {:seq 0 :view {:sessions {}} :buffer [] :subs {} :journal nil}))
+(defonce ^:private state (atom initial))
+
+(defonce ^{:doc "When set, a fn called with each event before it is stamped,
+  e.g. a contract check in tests. It must not publish."}
+  check-hook (atom nil))
+
+(defn reset-state!
+  "Forget every event, subscriber and journal. For tests."
+  []
+  (locking lock (reset! state initial)))
 
 (defn current-seq [] (:seq @state))
 (defn view [] (:view @state))
@@ -54,6 +65,7 @@
   "Publish an event map with an :event keyword. Returns the stamped event."
   [e]
   (let [e (bound-frame e)]
+    (when-let [check @check-hook] (check e))
     (locking lock
       (let [{:keys [seq subs]} @state
             e (assoc e :seq (inc seq) :ts (System/currentTimeMillis))]
@@ -123,6 +135,25 @@
      :latest-seq seq
      :has-more (< (or (:seq (peek page)) since) seq)
      :lost (when (< since (dec oldest)) {:after since :oldest-buffered oldest})}))
+
+(def compact-threshold
+  "A journal longer than this many events is compacted at startup."
+  10000)
+
+(defn compact!
+  "Replace the journal with one :kernel/checkpoint holding the current view
+   and seq. Replay then starts from the checkpoint. Buffered events and live
+   subscribers are not affected. Returns the number of lines replaced."
+  []
+  (locking lock
+    (when-let [path (:journal @state)]
+      (let [f (io/file path)
+            before (if (.exists f) (with-open [r (io/reader f)] (count (line-seq r))) 0)
+            tmp (io/file (str path ".compacting"))
+            {:keys [seq view]} @state]
+        (spit tmp (str (pr-str {:event :kernel/checkpoint :seq seq :ts (System/currentTimeMillis) :view view}) "\n"))
+        (.renameTo tmp f)
+        before))))
 
 (defn recover!
   "Replay a journal into the view and seq, then journal new events to it.

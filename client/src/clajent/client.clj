@@ -153,18 +153,25 @@
              (throw (ex-info (ex-message e) (merge {:code :failed} err) e)))))))
 
 (defn create! [client params] (call client :session/create params))
-(defn prompt! [client id text] (call client :session/prompt {:session/id id :prompt text}))
+(defn prompt!
+  "Start a turn. With :timeout-ms the kernel interrupts it if it runs longer."
+  [client id text & {:keys [timeout-ms]}]
+  (call client :session/prompt (cond-> {:session/id id :prompt text} timeout-ms (assoc :timeout-ms timeout-ms))))
 (defn interrupt! [client id & [turn-id]]
   (call client :session/interrupt (cond-> {:session/id id} turn-id (assoc :turn/id turn-id))))
-(defn approve! [client id & {:keys [request-id turn-id]}]
+(defn approve!
+  "Allow a pending request; :by names the decider in the record."
+  [client id & {:keys [request-id turn-id by]}]
   (call client :session/approve (cond-> {:session/id id}
                                   (some? request-id) (assoc :request-id request-id)
-                                  turn-id (assoc :turn/id turn-id))))
-(defn deny! [client id & {:keys [request-id turn-id message]}]
+                                  turn-id (assoc :turn/id turn-id)
+                                  by (assoc :by by))))
+(defn deny! [client id & {:keys [request-id turn-id message by]}]
   (call client :session/deny (cond-> {:session/id id}
                                (some? request-id) (assoc :request-id request-id)
                                turn-id (assoc :turn/id turn-id)
-                               message (assoc :message message))))
+                               message (assoc :message message)
+                               by (assoc :by by))))
 (defn close! [client id] (call client :session/close {:session/id id}))
 (defn resume! [client id] (call client :session/resume {:session/id id}))
 (defn events [client & {:keys [since limit]}]
@@ -176,15 +183,16 @@
 
 (defn await-turn
   "The result of a turn: {:status :answer :error :turn/id :session/id}, or
-   {:status :timeout} after timeout-ms. A turn that finished before the call
-   is answered from the client's result cache."
+   {:status :pending} if it has not finished after timeout-ms (the turn keeps
+   running). A turn that finished before the call is answered from the
+   client's result cache."
   [client turn-id timeout-ms]
   (let [w (promise)]
     (swap! (:waiters client) update turn-id (fnil conj []) w)
     (when-let [r (get @(:turns client) turn-id)] (deliver w r))
     (let [r (deref w timeout-ms ::timeout)]
       (swap! (:waiters client) update turn-id #(vec (remove #{w} %)))
-      (if (= ::timeout r) {:status :timeout :turn/id turn-id} r))))
+      (if (= ::timeout r) {:status :pending :turn/id turn-id} r))))
 
 (defn await-session
   "Block until (pred session) holds, up to timeout-ms. Returns the session,
@@ -212,8 +220,8 @@
   "A scope owns the sessions opened through it. Options: :on-approval
    (fn [request session] -> :allow | :deny | [:deny message] | nil), where nil
    leaves the request for someone else, such as a person in the TUI."
-  [client & {:keys [on-approval] :or {on-approval deny-all}}]
-  {:client client :sessions (atom []) :cancelled (atom false) :on-approval on-approval})
+  [client & {:keys [on-approval label] :or {on-approval deny-all label "script"}}]
+  {:client client :sessions (atom []) :cancelled (atom false) :on-approval on-approval :label label})
 
 (defn cancel! [scope] (reset! (:cancelled scope) true))
 (defn cancelled? [scope] @(:cancelled scope))
@@ -246,8 +254,8 @@
                                                 (get-in st [:view :sessions id]))
                           [d msg] (if (vector? decision) decision [decision nil])]
                       (case d
-                        :allow (approve! client id :request-id (:request-id e) :turn-id (:turn/id e))
-                        :deny (deny! client id :request-id (:request-id e) :turn-id (:turn/id e) :message msg)
+                        :allow (approve! client id :request-id (:request-id e) :turn-id (:turn/id e) :by (:label scope))
+                        :deny (deny! client id :request-id (:request-id e) :turn-id (:turn/id e) :message msg :by (:label scope))
                         nil))
                     (catch Throwable _ nil))))))
     k))
@@ -263,13 +271,14 @@
       {:status :cancelled}
       (let [k (answer-approvals! worker (or on-approval (:on-approval scope)))]
         (try
-          (let [{turn-id :turn/id} (prompt! client id prompt)
+          ;; the kernel enforces the deadline too, so a turn cannot outlive a script that died
+          (let [{turn-id :turn/id} (prompt! client id prompt :timeout-ms timeout-ms)
                 deadline (+ (System/currentTimeMillis) timeout-ms)
                 r (loop []
                     (let [left (- deadline (System/currentTimeMillis))
                           r (await-turn client turn-id (max 1 (min left 250)))]
                       (cond
-                        (not= :timeout (:status r)) r
+                        (not= :pending (:status r)) r
                         (cancelled? scope) {:status :cancelled :turn/id turn-id}
                         (<= left 250) {:status :timeout :turn/id turn-id}
                         :else (recur))))]
@@ -321,7 +330,7 @@
      (try
        (when-not (await-live client# (:connect-timeout-ms opts# 10000))
          (throw (ex-info "could not reach the kernel" {:code :not-connected :port (:port opts# 7980)})))
-       (let [~sym (scope client# :on-approval (:on-approval opts# deny-all))]
+       (let [~sym (scope client# :on-approval (:on-approval opts# deny-all) :label (:label opts# "script"))]
          (try ~@body
               (finally (close-scope! ~sym))))
        (finally (disconnect client#)))))

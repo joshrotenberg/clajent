@@ -9,15 +9,17 @@
    [agent.kernel.rpc :as rpc]
    [agent.kernel.sessions :as sessions]))
 
-(defonce ^:private started (atom false))
+(defonce ^:private hook (delay (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable sessions/close-all!))))
 
 (defn ensure-kernel!
-  "Start the embedded kernel once per process. No socket; a journal only if
-   one is given. Its sessions are closed when the process exits."
+  "Start the embedded kernel unless this process already runs one. No socket;
+   a journal only if one is given. Its sessions are closed when the process
+   exits."
   [{:keys [journal ext] :or {ext '[agent.ext.examples]}}]
-  (when (compare-and-set! started false true)
-    (core/start! {:port nil :journal journal :ext ext})
-    (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable sessions/close-all!))))
+  (locking hook
+    (when-not (core/running?)
+      (core/start! {:port nil :journal journal :ext ext})
+      @hook)))
 
 (defn transport [opts]
   (ensure-kernel! opts)
