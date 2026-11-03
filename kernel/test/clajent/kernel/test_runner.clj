@@ -11,6 +11,7 @@
     agent.sessions-test
     agent.client-test
     agent.tasks-test
+    agent.cli-test
     agent.daemon-test])
 
 (defn -main [& [pattern]]
