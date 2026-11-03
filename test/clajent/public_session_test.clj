@@ -21,6 +21,8 @@
    'cancel-turn! [#'managed/cancel-turn! 1]
    'turn-signals [#'managed/turn-signals 1] 'await-turn [#'managed/await-turn 2]
    'turn-snapshot [#'managed/turn-snapshot 1] 'next-observation! [#'managed/next-observation! 2]
+   'next-root-observation! [#'managed/next-root-observation! 2]
+   'pending-callbacks [#'managed/pending-callbacks 1] 'respond-callback! [#'managed/respond-callback! 3]
    'interrupt! [#'managed/interrupt! 1] 'control-signals [#'managed/control-signals 1]
    'await-control [#'managed/await-control 2]})
 
@@ -28,7 +30,7 @@
   (is (= (set (keys exports)) (set (keys (ns-publics 'clajent.session)))))
   (doseq [[name [target arity]] exports]
     (let [public (ns-resolve 'clajent.session name)
-          args (take arity [{:literal [nil false "λ"]} 0])
+          args (take arity [{:literal [nil false "λ"]} 0 "accept"])
           calls (atom []) result (promise)
           error (ex-info "native contract" {:kind :invalid-input :path [:native]})]
       (is (= (list arity) (map count (:arglists (meta public)))))
@@ -57,7 +59,9 @@
                   #(session/start-turn! {} {:prompt "literal"}) #(session/turn-plan nil {:prompt "literal"})
                   #(session/turn-signals nil) #(session/await-turn nil 1) #(session/turn-snapshot nil)
                   #(session/cancel-turn! nil)
-                  #(session/next-observation! nil 0) #(session/interrupt! nil)
+                  #(session/next-observation! nil 0) #(session/next-root-observation! nil 0)
+                  #(session/pending-callbacks nil) #(session/respond-callback! nil "id" "accept")
+                  #(session/interrupt! nil)
                   #(session/control-signals nil) #(session/await-control nil 1)]]
       (is (= :invalid-input (:kind (opening/error call)))))))
 

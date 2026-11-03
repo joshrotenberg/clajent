@@ -25,9 +25,20 @@
 (defn next-message! [turn timeout-ms]
   (.poll ^ArrayBlockingQueue (:messages turn) timeout-ms TimeUnit/MILLISECONDS))
 
+(def root-limit 256)
+(defn next-root-message! [turn timeout-ms]
+  (.poll ^ArrayBlockingQueue (:root-messages turn) timeout-ms TimeUnit/MILLISECONDS))
+
 (defn- side! [turn frame]
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
     (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow)))))
+
+(defn- root!
+  "Copy a frame already consumed as root evidence. A full root queue only counts
+  the frame as dropped; it never fails the turn or changes its evidence."
+  [turn frame]
+  (when-not (.offer ^ArrayBlockingQueue (:root-messages turn) frame)
+    (swap! (:state turn) update :root-dropped-count inc)))
 
 (defn- observe [turn evidence frame turn-id]
   (approval/observe! (:connection turn) turn frame)
@@ -44,12 +55,14 @@
           "item/agentMessage/delta"
           (let [delta (get p "delta") item-id (get p "itemId")]
             (when-not (and (string? delta) (string? item-id)) (fail! :invalid-delta))
+            (root! turn frame)
             (assoc e :delta-item item-id
                    :partial (tail (str (when (= item-id (:delta-item e)) (:partial e)) delta) 8192)))
           "item/completed"
           (let [item (get p "item")]
             (if (= "agentMessage" (get item "type"))
               (do (when-not (string? (get item "text")) (fail! :invalid-agent-message))
+                  (root! turn frame)
                   (if (= "final_answer" (get item "phase"))
                     (assoc e :final-item item)
                     (assoc e :partial (tail (get item "text") 8192))))
@@ -61,6 +74,7 @@
             (locking (get-in turn [:connection :lock])
               (approval/expire! (:approvals turn))
               (swap! (:state turn) assoc :phase :settling))
+            (root! turn frame)
             (assoc e :terminal terminal))
           (do (side! turn frame) e))))))
 
@@ -144,7 +158,9 @@
                   :approvals (approval/tracker)
                   :written (:written request) :ack (:reply request)
                   :started (promise) :result (promise) :messages (ArrayBlockingQueue. 64)
-                  :state (atom {:phase :starting :turn-id nil :event-count 0 :text-preview ""})}]
+                  :root-messages (ArrayBlockingQueue. root-limit)
+                  :state (atom {:phase :starting :turn-id nil :event-count 0 :text-preview ""
+                                :root-dropped-count 0})}]
         (locking (:lock conn)
           (if (:closed? @(:state conn))
             (approval/expire! (:approvals turn))

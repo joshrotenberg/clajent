@@ -15,6 +15,11 @@
      :encoding-count (count (filter #{:encoding} phases)) :admitted-count (:admitted-count s)
      :closed? (:closed? s)}))
 
+(defn pending
+  "Still-pending entries as [id entry] pairs, in observation order. Read-only."
+  [tracker]
+  (->> (:entries @tracker) (filter #(= :pending (:phase (val %)))) (sort-by #(:seq (val %))) vec))
+
 (defn- active? [conn turn]
   (and (not (:closed? @(:state conn))) (= :running (:phase @(:state turn)))
        (string? (:session-id @(:state turn)))
@@ -41,7 +46,7 @@
             (when (>= (count (:seen @tracker)) 64)
               (throw (ex-info "Permission request limit exceeded" (issue :capacity :permission-overflow))))
             (swap! tracker #(-> % (update :seen conj id)
-                                (assoc-in [:entries id] {:phase :pending :request (:request frame)})))))))))
+                                (assoc-in [:entries id] {:phase :pending :seq (count (:seen %)) :request (:request frame)})))))))))
 
 (defn params
   "Pure decision mapping. Plain allow keeps an observed JSON object input; absent/
