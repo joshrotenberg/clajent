@@ -267,6 +267,8 @@
         (is (= [:decision-open] (kinds (assoc ok :decision "hold"))))
         (is (= [:merge-conflict :behind-main]
                (kinds (assoc ok :problem :merge-conflict :paths ["a"] :includes-main? false))))
+        (is (= [{:kind :dirty-worktree :paths ["stray.txt"]}]
+               (merge-blockers (assoc ok :problem :dirty-worktree :paths ["stray.txt"]))))
         (testing "GitHub's checks: passing or none pass, failing, pending or unnamed ones block"
           (is (= [] (kinds (assoc ok :ci {:state :pass}))))
           (is (= [] (kinds (assoc ok :ci {:state :none}))) "a repository without hosted checks")
@@ -840,6 +842,69 @@
             (is (= [[12 "--squash"] [13 "--squash"]] (:merged @state)))
             (doseq [n [12 13]]
               (is (str/includes? (get-in @state [:prs n :body]) "in any order; the check passed on all of them")))))))))
+
+(deftest a-fix-committed-after-a-failed-batch-is-what-the-batch-tests-on-resume
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [worktrees remote] :as env} (setup! dir {7 "seven.txt" 8 "eight.txt"})
+            state (atom {})
+            events (atom [])
+            ;; The batch passes only once a fix is committed on issue-7's branch.
+            check (fn [checkout]
+                    (if (and (str/starts-with? (branch-of checkout) "ship-batch-")
+                             (not (.exists (io/file checkout "fixed.txt"))))
+                      {:ok? false :failed [:bb-test] :skipped [] :steps {:bb-test {:ok? false}}}
+                      passing))
+            run (durable-run env state events {:check check} "ship-fix" {:issues ["7,8"] :merge true})
+            first-run (run)
+            wt (worktrees 7)]
+        (is (= :failed (:status first-run)))
+        (testing "an uncommitted fix fails its branch instead of being tested"
+          (write! wt "fixed.txt" "fixed\n")
+          (reset! events [])
+          (let [second-run (run)
+                prs (get-in second-run [:error :data :cj/result :prs])]
+            (is (= :failed (:status second-run)))
+            (is (= [:failed :dirty-worktree ["fixed.txt"]]
+                   ((juxt :state (comp :kind :error) (comp :paths :error)) (first prs))))
+            (is (= [[13 "--squash"]] (:merged @state)) "the other branch goes on, alone and without a batch")))
+        (testing "a committed fix is checked, pushed and tested by the batch, then its pull request merges"
+          (git/git wt "add" "fixed.txt")
+          (git/git wt "commit" "-q" "-m" "fix: the batch")
+          (reset! events [])
+          (let [fix (git/resolve-commit wt "HEAD")
+                third-run (run)]
+            (is (= :completed (:status third-run)))
+            (is (= fix (get-in third-run [:value :batch :heads "issue-7-fix-7"])))
+            (is (true? (get-in third-run [:value :batch :ok?])))
+            (is (= [:check "issue-7-fix-7"] (first (filterv vector? @events))) "the moved branch is checked first")
+            (is (some? (git/git remote "merge-base" "--is-ancestor" fix "refs/heads/main")) "and merged")
+            (is (= [[13 "--squash"] [12 "--squash"]] (:merged @state)))
+            (is (str/includes? (git/git remote "show" "refs/heads/main:fixed.txt") "fixed"))))))))
+
+(deftest a-dirty-worktree-blocks-the-merge
+  (load!)
+  (with-directory
+    (fn [dir]
+      (let [{:keys [worktrees] :as env} (setup! dir {7 "seven.txt"})
+            wt (worktrees 7)
+            state (atom {})
+            events (atom [])
+            checks (atom 0)
+            ;; The second check leaves a stray file behind, after which the branch is pushed as it was.
+            check (fn [checkout]
+                    (when (= 2 (swap! checks inc)) (spit (io/file checkout "stray.txt") "stray\n"))
+                    passing)
+            result (with-ship env state events {:check check}
+                     #((v '-main) (assoc defaults :worktree [wt] :merge true)))
+            p (first (:prs result))]
+        (is (= :blocked (:state p)))
+        (is (= [{:kind :dirty-worktree :paths ["stray.txt"]}] (:blockers p)))
+        (is (= 2 @checks) "no check runs on the dirty worktree")
+        (is (nil? (:merged @state)))
+        (is (not-any? #{:pr-merge} @events))
+        (is (.exists (io/file wt "stray.txt")))))))
 
 (deftest an-interrupted-address-turn-continues-on-resume
   (load!)

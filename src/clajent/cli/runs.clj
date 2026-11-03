@@ -95,6 +95,14 @@
       (task/run! ctx {:key key} (fn [_] (binding [*retry* (pos? started)] (f)))))
     (f)))
 
+(defn stored?
+  "Whether the current durable cj run has completed the step key, so step
+  would return its stored value; false outside a durable run."
+  [key]
+  (if-let [ctx (context)]
+    (= :completed (get-in @(:state (durable-runtime/runtime ctx)) [:steps (conj (:path ctx) key) :status]))
+    false))
+
 (defn durable-args
   "[durable? args] for cj run of the recipe entry with argument strings args:
   durable? when args include --durable or the recipe declares :cj/durable

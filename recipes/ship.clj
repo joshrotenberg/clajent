@@ -77,11 +77,18 @@
   failing check, stops each of its branches at :step :batch with :kind
   :batch-failed: its Result says how, and its pull request stays, or is
   made, a draft. The failed batch is not stored as a step, so cj resume runs
-  it again, from REMOTE/BASE as it is then, on the same commits.
+  it again, from REMOTE/BASE as it is then. Before the batch, a branch whose
+  worktree has moved past the commit it was prepared at, as when a fix was
+  committed there after a failed batch, is checked, pushed and waited for at
+  its new commit, and the batch tests that commit; a worktree with
+  uncommitted changes then fails its branch with :kind :dirty-worktree.
 
   Merging (--merge). After step 7, the pull requests merge in order, each
   only when all of these hold, checked in code right before the merge:
 
+  - the worktree has no uncommitted changes. Ship does not merge, check or
+    push one that has, since a check there would not test the commit that
+    merges;
   - the branch includes current REMOTE/BASE. A branch behind it, as one is
     after an earlier pull request of the batch merged, first merges it again,
     runs the check and pushes and waits for the head;
@@ -97,7 +104,7 @@
     while one is pending.
 
   A pull request that fails one has :state :blocked and :blockers, each with
-  a :kind (:merge-conflict, :nothing-to-ship, :behind-main, :head-not-reported,
+  a :kind (:dirty-worktree, :merge-conflict, :nothing-to-ship, :behind-main, :head-not-reported,
   :check-not-passed, :unresolved-findings, :batch-failed, :batch-stale,
   :decision-open, :ci-failing, :ci-pending, :ci-unknown). One that passes is
   merged with gh pr merge --match-head-commit, by squash unless
@@ -363,6 +370,12 @@
 
 (defn- includes? [checkout commit]
   (= "0" (str/trim (git/git checkout "rev-list" "--count" (str "HEAD.." commit)))))
+
+(defn- dirty
+  "The paths git status reports changed or untracked in checkout."
+  [checkout]
+  (let [{:keys [changes untracked]} (git/status checkout)]
+    (into (mapv :path changes) untracked)))
 
 (defn- conflicted [checkout]
   (vec (remove str/blank? (str/split-lines (git/git checkout "diff" "--name-only" "--diff-filter=U")))))
@@ -671,8 +684,9 @@
 (defn merge-blockers
   "What keeps a pull request from merging, one map with :kind each; empty
   when it may merge. head is the branch's commit and pr-head the head GitHub
-  reports; problem :merge-conflict (with paths) or :nothing-to-ship when
-  merging REMOTE/BASE in again failed; check the last check; batch nil for a
+  reports; problem :dirty-worktree (with paths) when the worktree has
+  uncommitted changes, or :merge-conflict (with paths) or :nothing-to-ship
+  when merging REMOTE/BASE in again failed; check the last check; batch nil for a
   single branch, else with the :heads it tested by branch; untested the
   commits head brings that the batch did not test (see untested); decision
   the answer to decisions; ci the summary gh/pr-checks returns for the pull
@@ -680,6 +694,7 @@
   do not block, :fail, :pending and :unknown do."
   [{:keys [head pr-head includes-main? problem paths check addressed branch batch untested decisions decision ci]}]
   (cond-> []
+    (= :dirty-worktree problem) (conj {:kind :dirty-worktree :paths (vec paths)})
     (= :merge-conflict problem) (conj {:kind :merge-conflict :paths (vec paths)})
     (= :nothing-to-ship problem) (conj {:kind :nothing-to-ship})
     (not includes-main?) (conj {:kind :behind-main})
@@ -878,6 +893,34 @@
                :decisions (decisions (:summary work) (:addressed address))))
       (catch clojure.lang.ExceptionInfo e (failed @p e)))))
 
+(defn refresh-branch!
+  "A prepared branch p at the commit its worktree is at now. In a resumed
+  durable run, prepare-branch!'s steps replay the head an earlier attempt
+  pushed; a fix committed in the worktree since, as after a failed batch, is
+  checked, pushed and waited for here, in steps keyed by that commit, so the
+  batch tests it. Moved means HEAD has a commit, merges aside, that neither
+  the prepared head nor REMOTE/BASE has (untested), so ship's own merges of
+  REMOTE/BASE are not a move. A worktree with uncommitted changes fails the
+  branch with :dirty-worktree; one already removed, as after its pull request
+  merged, leaves p as it is. Returns p, with the new :head and check when it
+  moved."
+  [cwd opts {:keys [worktree branch pr head] :as p}]
+  (try
+    (let [now (when (.exists (io/file worktree))
+                ((in-worktree cwd worktree (str "ship " branch)
+                              #(if-let [paths (not-empty (dirty worktree))]
+                                 (throw (ex-info (str worktree " has uncommitted changes; commit or discard them first")
+                                                 {:kind :dirty-worktree :paths paths :worktree worktree}))
+                                 (when (seq (untested worktree opts head))
+                                   (git/resolve-commit worktree "HEAD"))))))]
+      (if-not now
+        p
+        (let [check (step! [:check branch now] (in-worktree cwd worktree (str "ship " branch) #(check! worktree opts)))
+              _ (step! [:push branch now] (in-worktree cwd worktree (str "ship " branch) #(push! worktree opts branch)))]
+          (step! [:head branch now] #(wait-for-head! cwd opts (:number pr) now))
+          (-> p (update :checks conj check) (assoc :head now)))))
+    (catch clojure.lang.ExceptionInfo e (failed p e))))
+
 (defn batch-heads
   "The commit each prepared branch of ps is at, by branch: the batch tests
   these, and its step key has them."
@@ -995,7 +1038,9 @@
   What remains to do follows from the branch, not from what this call did,
   so a retry after a crash finishes it: the check runs unless one at HEAD
   passed, the push runs unless the remote has HEAD, and the head wait runs
-  until GitHub reports HEAD."
+  until GitHub reports HEAD. A worktree with uncommitted changes is not
+  merged with REMOTE/BASE, checked or pushed: a check there would test those
+  changes while HEAD is what merges, so it blocks as :dirty-worktree."
   [cwd {:keys [repo merge-method] :as opts} batch decision
    {:keys [worktree branch pr head checks address decisions] :as p}]
   (let [number (:number pr)
@@ -1010,11 +1055,14 @@
                     cwd worktree (str "ship " branch)
                     (fn []
                       (let [main (fetch-base! worktree opts)
-                            up (try (merge-main! worktree opts)
-                                    (catch clojure.lang.ExceptionInfo e
-                                      (if (#{:merge-conflict :nothing-to-ship} (:kind (ex-data e)))
-                                        {:problem (:kind (ex-data e)) :paths (:paths (ex-data e))}
-                                        (throw e))))
+                            changes (dirty worktree)
+                            up (if (seq changes)
+                                 {:problem :dirty-worktree :paths changes}
+                                 (try (merge-main! worktree opts)
+                                      (catch clojure.lang.ExceptionInfo e
+                                        (if (#{:merge-conflict :nothing-to-ship} (:kind (ex-data e)))
+                                          {:problem (:kind (ex-data e)) :paths (:paths (ex-data e))}
+                                          (throw e)))))
                             now (git/resolve-commit worktree "HEAD")
                             prior (last (filter #(= now (:revision %)) checks))
                             fresh (when-not (or prior (:problem up)) (checked worktree opts))
@@ -1120,8 +1168,9 @@
     (assoc p :state :failed :step :batch
            :error {:kind :batch-failed :message (batch-line (:base opts) batch (get-in p [:pr :number]))
                    :hint (if-let [id (runs/id)]
-                           (str "cj resume " id " runs the batch again, from " (remote-base opts)
-                                " as it is then, on the same commits")
+                           (str "Commit any fix in the branch's worktree; cj resume " id " checks and pushes a"
+                                " branch that moved, then runs the batch again from " (remote-base opts)
+                                " as it is then, on each branch's current commit")
                            (str "Running ship again prepares each branch again, review turns included;"
                                 " under --durable, cj resume runs only the batch again"))})
     (catch clojure.lang.ExceptionInfo e (failed p e))))
@@ -1199,6 +1248,12 @@
                                         (cond-> t issue (assoc :issue issue) work (assoc :work work))))
                                     found))))
         ps (mapv #(prepare-branch! cwd opts %) chosen)
+        ;; Only a batch that has not passed needs this: land! checks and pushes a single
+        ;; branch at its HEAD, and a branch that moves after a passing batch is :batch-stale.
+        ps (let [prepared (filterv #(= :prepared (:state %)) ps)]
+             (if (and (< 1 (count prepared)) (not (runs/stored? [:batch (batch-heads prepared)])))
+               (mapv #(if (= :prepared (:state %)) (refresh-branch! cwd opts %) %) ps)
+               ps))
         prepared (filterv #(= :prepared (:state %)) ps)
         batch (when (< 1 (count prepared)) (batch-step! cwd opts prepared))
         ps (mapv #(cond (not= :prepared (:state %)) %
