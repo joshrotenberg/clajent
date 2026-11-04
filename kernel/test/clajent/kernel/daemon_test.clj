@@ -1,11 +1,11 @@
-(ns agent.daemon-test
+(ns clajent.kernel.daemon-test
   "The daemon as a real background process, each test in its own state dir."
   (:require
-   [agent.client :as a]
-   [agent.client.daemon :as daemon]
-   [agent.kernel.core :as core]
-   [agent.paths :as paths]
-   [agent.test-support :as ts]
+   [clajent.client :as a]
+   [clajent.client.daemon :as daemon]
+   [clajent.kernel.core :as core]
+   [clajent.protocol.paths :as paths]
+   [clajent.kernel.test-support :as ts]
    [babashka.process :as p]
    [clojure.java.io :as io]
    [clojure.test :refer [deftest is testing]]))
@@ -15,9 +15,12 @@
      (try ~@body
           (finally (daemon/stop! :state-dir ~sym)))))
 
-(defn- bb [& args]
-  (apply p/shell {:continue true :out :string :err :string :dir (daemon/root)}
-         "bb" "--config" (str (daemon/root) "/bb.edn") args))
+(defn- bb
+  "Run bb with a subproject's bb.edn (\"kernel\" or \"client\") from that directory."
+  [sub & args]
+  (let [dir (str (daemon/root) "/" sub)]
+    (apply p/shell {:continue true :out :string :err :string :dir dir}
+           "bb" "--config" (str dir "/bb.edn") args)))
 
 (deftest ensure-starts-once-and-reuses
   (with-state-dir [dir]
@@ -33,7 +36,7 @@
 (deftest one-kernel-per-state-dir
   (with-state-dir [dir]
     (let [{:keys [pid]} (daemon/ensure! :state-dir dir)
-          {:keys [exit err]} (bb "kernel" "--state-dir" dir "--port" "0")]
+          {:keys [exit err]} (bb "kernel" "kernel" "--state-dir" dir "--port" "0")]
       (is (= 1 exit))
       (is (re-find (re-pattern (str "already runs for .*pid " pid)) err)))))
 
@@ -47,7 +50,7 @@
 
 (deftest it-outlives-the-process-that-started-it
   (with-state-dir [dir]
-    (let [{:keys [exit]} (bb "-e" (str "(require 'agent.client.daemon) (agent.client.daemon/ensure! :state-dir \"" dir "\")"))]
+    (let [{:keys [exit]} (bb "client" "-e" (str "(require 'clajent.client.daemon) (clajent.client.daemon/ensure! :state-dir \"" dir "\")"))]
       (is (zero? exit))
       (is (:running (daemon/status :state-dir dir))))))
 

@@ -1,6 +1,6 @@
-(ns agent.schema-test
+(ns clajent.protocol.schema-test
   (:require
-   [agent.schema :as schema]
+   [clajent.protocol.schema :as schema]
    [clojure.test :refer [deftest is]]))
 
 (deftest valid-events-pass

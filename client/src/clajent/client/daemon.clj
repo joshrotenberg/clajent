@@ -1,4 +1,4 @@
-(ns agent.client.daemon
+(ns clajent.client.daemon
   "Find, start and stop the kernel daemon for a state directory.
 
    ensure! is what apps call: it returns the running kernel's port-file info,
@@ -6,8 +6,8 @@
    session (setsid), so it outlives the process that started it and ignores
    Ctrl-C in that process's terminal. It logs to kernel.log in the state dir."
   (:require
-   [agent.client.conn :as conn]
-   [agent.paths :as paths]
+   [clajent.client.conn :as conn]
+   [clajent.protocol.paths :as paths]
    [babashka.process :as p]
    [clojure.java.io :as io])
   (:import
@@ -38,13 +38,13 @@
       :else (assoc info :running false :stale true))))
 
 (defn root
-  "The agent-stack checkout whose bb.edn starts a kernel: $AGENT_STACK_ROOT,
-   else the directory above this source file that holds bb.edn."
+  "The clajent checkout whose kernel/bb.edn starts a kernel: $CLAJENT_ROOT,
+   else the directory above this source file that holds kernel/bb.edn."
   []
-  (or (System/getenv "AGENT_STACK_ROOT")
-      (loop [^File f (some-> (io/resource "agent/client/daemon.clj") io/file .getParentFile)]
-        (cond (nil? f) (throw (ex-info "cannot find the agent-stack bb.edn; set AGENT_STACK_ROOT" {:code :failed}))
-              (.exists (io/file f "bb.edn")) (.getCanonicalPath f)
+  (or (System/getenv "CLAJENT_ROOT")
+      (loop [^File f (some-> (io/resource "clajent/client/daemon.clj") io/file .getParentFile)]
+        (cond (nil? f) (throw (ex-info "cannot find kernel/bb.edn in a clajent checkout; set CLAJENT_ROOT" {:code :failed}))
+              (.exists (io/file f "kernel/bb.edn")) (.getCanonicalPath f)
               :else (recur (.getParentFile f))))))
 
 (defn start!
@@ -55,11 +55,11 @@
         root (root)
         log (io/file (paths/log-file dir))
         cmd ["perl" "-MPOSIX=setsid" "-e" "setsid(); exec @ARGV or die qq(exec: $!)" "--"
-             (or (System/getenv "AGENT_STACK_BB") "bb") "--config" (str root "/bb.edn")
+             (or (System/getenv "CLAJENT_BB") "bb") "--config" (str root "/kernel/bb.edn")
              "kernel" "--state-dir" dir "--port" "0"]]
     (io/make-parents log)
     (-> (ProcessBuilder. ^java.util.List cmd)
-        (.directory (io/file root))
+        (.directory (io/file root "kernel"))
         (.redirectInput (ProcessBuilder$Redirect/from (io/file "/dev/null")))
         (.redirectOutput (ProcessBuilder$Redirect/appendTo log))
         (.redirectErrorStream true)

@@ -1,9 +1,9 @@
-(ns agent.client-test
+(ns clajent.client-test
   (:require
-   [agent.client :as a]
-   [agent.kernel.events :as events]
-   [agent.kernel.rpc :as rpc]
-   [agent.test-support :as ts]
+   [clajent.client :as a]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.rpc :as rpc]
+   [clajent.kernel.test-support :as ts]
    [clojure.java.io :as io]
    [clojure.test :refer [deftest is testing use-fixtures]])
   (:import
@@ -111,7 +111,7 @@
 (deftest long-waits-are-not-cut-off-by-the-client
   (let [c (live :port *port*)]
     (events/publish! {:event :test/ping})
-    (agent.kernel.registry/register! :test/slow {:kind :command :params [:timeout-ms]
+    (clajent.kernel.registry/register! :test/slow {:kind :command :params [:timeout-ms]
                                                  :handler (fn [{:keys [timeout-ms]} _] (Thread/sleep timeout-ms) :done)})
     (is (= :done (a/call c :test/slow {:timeout-ms 11000})))
     (a/disconnect c)))

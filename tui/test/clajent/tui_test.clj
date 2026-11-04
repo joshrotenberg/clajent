@@ -1,14 +1,14 @@
-(ns agent.tui-test
+(ns clajent.tui-test
   "The TUI, headless: key presses through update-fn against an embedded
    kernel and the CLI doubles, and what view renders."
   (:require
-   [agent.client :as a]
-   [agent.kernel.core :as core]
-   [agent.kernel.events :as events]
-   [agent.test-support :as ts]
-   [agent.tui :as tui]
-   [agent.tui.chat :as chat]
-   [agent.tui.common :as c]
+   [clajent.client :as a]
+   [clajent.kernel.core :as core]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.test-support :as ts]
+   [clajent.tui :as tui]
+   [clajent.tui.chat :as chat]
+   [clajent.tui.common :as c]
    [charm.message :as msg]
    [clojure.java.io :as io]
    [clojure.string :as str]
@@ -19,7 +19,7 @@
 (defn with-tui [f]
   (core/reset-state!)
   (ts/check-events!)
-  (ts/start-kernel! :ext '[agent.ext.tasks])
+  (ts/start-kernel! :ext '[clajent.kernel.ext.tasks])
   (let [c (a/connect :kernel :local)]
     (try
       (is (a/await-live c 5000))
@@ -69,7 +69,7 @@
   (let [dir (ts/double-dir {:managed true :turn_cases [{:mode "controlled" :permissions [{:id "ask-1" :input {:file_path "notes.txt"}}]}]})
         s (start dir)
         s (press s "v")]
-    (is (str/includes? (screen s) "agent tasks"))
+    (is (str/includes? (screen s) "clajent tasks"))
     (is (str/includes? (screen s) "no tasks yet"))
     (testing "n opens a new-task modal; tab picks a profile; enter twice starts it"
       (let [s (-> (press s "n") (type-text "tidy up") (press "tab"))]
@@ -112,7 +112,7 @@
 
 (deftest the-sessions-screen-still-works
   (let [s (start (ts/temp-dir))]
-    (is (str/includes? (screen s) "agent sessions"))
+    (is (str/includes? (screen s) "clajent sessions"))
     (is (= :tasks (:screen (press s "v"))))
     (is (= :sessions (:screen (press s "v" "v"))))))
 

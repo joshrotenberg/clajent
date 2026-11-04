@@ -1,12 +1,12 @@
-(ns agent.mcp-test
+(ns clajent.mcp-test
   "The MCP server through presa's own client, in-process, against an
    embedded kernel and the CLI doubles."
   (:require
-   [agent.client :as a]
-   [agent.kernel.core :as core]
-   [agent.kernel.events :as events]
-   [agent.mcp :as mcp]
-   [agent.test-support :as ts]
+   [clajent.client :as a]
+   [clajent.kernel.core :as core]
+   [clajent.kernel.events :as events]
+   [clajent.mcp :as mcp]
+   [clajent.kernel.test-support :as ts]
    [clojure.java.io :as io]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]
@@ -22,7 +22,7 @@
 (defn with-mcp [f]
   (core/reset-state!)
   (ts/check-events!)
-  (ts/start-kernel! :ext '[agent.ext.tasks])
+  (ts/start-kernel! :ext '[clajent.kernel.ext.tasks])
   (let [[kc client] (connect-mcp)]
     (try
       (binding [*mcp* client] (f))

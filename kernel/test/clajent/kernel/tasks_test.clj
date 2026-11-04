@@ -1,13 +1,13 @@
-(ns agent.tasks-test
+(ns clajent.kernel.tasks-test
   "Tasks against clajent's CLI doubles: real processes, no model calls."
   (:require
-   [agent.client :as a]
-   [agent.ext.tasks :as tasks]
-   [agent.ext.tasks.model :as tm]
-   [agent.kernel.core :as core]
-   [agent.kernel.events :as events]
-   [agent.kernel.rpc :as rpc]
-   [agent.test-support :as ts]
+   [clajent.client :as a]
+   [clajent.kernel.ext.tasks :as tasks]
+   [clajent.protocol.tasks :as tm]
+   [clajent.kernel.core :as core]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.rpc :as rpc]
+   [clajent.kernel.test-support :as ts]
    [clojure.java.io :as io]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]))
@@ -15,7 +15,7 @@
 (defn with-tasks [f]
   (core/reset-state!)
   (ts/check-events!)
-  (ts/start-kernel! :ext '[agent.ext.tasks])
+  (ts/start-kernel! :ext '[clajent.kernel.ext.tasks])
   (try
     (f)
     (is (empty? @ts/violations) (str "events broke the contract: " (pr-str @ts/violations)))
@@ -158,14 +158,14 @@
 (deftest a-restart-marks-running-tasks-interrupted
   (let [journal (str (ts/temp-dir) "/j.edn")]
     (core/reset-state!)
-    (ts/start-kernel! :journal journal :ext '[agent.ext.tasks])
+    (ts/start-kernel! :journal journal :ext '[clajent.kernel.ext.tasks])
     (let [[done] (spawn {:managed true :turn_cases [{:text "OK"}]})
           _ (finished done)
           [running] (spawn (controlled))]
       (is (ts/wait-until #(seq (:attempts (tasks/task running)))))
       (core/reset-state!)
       (ts/check-events!)
-      (ts/start-kernel! :journal journal :ext '[agent.ext.tasks])
+      (ts/start-kernel! :journal journal :ext '[clajent.kernel.ext.tasks])
       (is (= :succeeded (:status (tasks/task done))) "finished tasks are rebuilt from the journal")
       (is (ts/wait-until #(= :interrupted (:status (tasks/task running))))))))
 

@@ -1,4 +1,4 @@
-(ns agent.model
+(ns clajent.protocol.model
   "The session view as a fold over kernel events.
 
    The kernel and every client apply the same function to the same events, so

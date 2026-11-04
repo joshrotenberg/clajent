@@ -1,4 +1,4 @@
-(ns agent.kernel.registry
+(ns clajent.kernel.registry
   "Extension registry. Three kinds, with different guarantees:
 
      :command      a new RPC op.  {:handler (fn [params ctx]) :doc :params :tui}
@@ -14,7 +14,7 @@
 
    Registering an id again replaces it, which is how the REPL edits a running kernel."
   (:require
-   [agent.kernel.events :as events]))
+   [clajent.kernel.events :as events]))
 
 (defonce ^:private registry (atom {}))
 (defonce ^:private observer-threads (atom {}))

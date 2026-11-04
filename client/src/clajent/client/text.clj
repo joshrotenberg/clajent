@@ -1,4 +1,4 @@
-(ns agent.client.text
+(ns clajent.client.text
   "Tasks as text for people and agents: receipts and wait results, shared by
    the CLI and the MCP server."
   (:require

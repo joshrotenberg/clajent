@@ -1,9 +1,9 @@
-(ns agent.rpc-test
+(ns clajent.kernel.rpc-test
   (:require
-   [agent.client.conn :as conn]
-   [agent.kernel.events :as events]
-   [agent.kernel.rpc :as rpc]
-   [agent.test-support :as ts]
+   [clajent.client.conn :as conn]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.rpc :as rpc]
+   [clajent.kernel.test-support :as ts]
    [clojure.java.io :as io]
    [clojure.test :refer [deftest is testing use-fixtures]])
   (:import

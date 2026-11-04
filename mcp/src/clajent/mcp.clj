@@ -1,8 +1,8 @@
-(ns agent.mcp
+(ns clajent.mcp
   "An MCP server for agents that delegate work to tasks. Task-level tools
    only: the loop runs in the kernel, so a parent agent starts tasks, waits
    in bounded steps, answers what tasks ask, and reads receipts. Built on
-   agent.client and presa; serves 2026-07-28 and the initialize-era
+   clajent.client and presa; serves 2026-07-28 and the initialize-era
    revisions, so Claude Code and Codex can both use it.
 
      bb mcp              tasks on the kernel daemon (started if needed)
@@ -11,9 +11,9 @@
    A task's cwd defaults to this server's working directory, which is the
    project the host launched it in."
   (:require
-   [agent.client :as a]
-   [agent.client.daemon :as daemon]
-   [agent.client.text :as text]
+   [clajent.client :as a]
+   [clajent.client.daemon :as daemon]
+   [clajent.client.text :as text]
    [babashka.cli :as cli]
    [clojure.string :as str]
    [clojure.walk :as walk]
@@ -189,7 +189,7 @@
            (server/tool-error (str "error" (when-let [c (:code (ex-data e))] (str " " (name c))) ": " (ex-message e)))))))
 
 (def instructions
-  (str "Delegate work to subagent tasks that run in a shared agent-stack kernel. spawn_task starts one "
+  (str "Delegate work to subagent tasks that run in a shared clajent kernel. spawn_task starts one "
        "(give it a check command when the result can be verified), wait_tasks follows tasks in bounded "
        "steps, answer_request decides tool requests a task's profile does not cover, task_receipt shows "
        "what it did. Read receipts critically before relying on them; clean_up_task when done."))
@@ -197,7 +197,7 @@
 (defn server
   "A presa server whose tools call the kernel through `call`."
   [call & {:keys [cwd] :or {cwd (System/getProperty "user.dir")}}]
-  (server/server {:name "agent-stack"
+  (server/server {:name "clajent"
                   :version "0.1.0"
                   :instructions instructions
                   :versions protocol/versions
@@ -208,7 +208,7 @@
   [connect]
   (let [client (delay (let [c (connect)]
                         (when-not (a/await-live c 10000)
-                          (throw (ex-info "the agent-stack kernel did not answer" {:code :not-connected})))
+                          (throw (ex-info "the clajent kernel did not answer" {:code :not-connected})))
                         c))]
     (fn [op params] (a/call @client op params))))
 

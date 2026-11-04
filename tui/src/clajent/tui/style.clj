@@ -1,4 +1,4 @@
-(ns agent.tui.style
+(ns clajent.tui.style
   "Shared look and small layout helpers for the TUI apps."
   (:require
    [charm.components.table :as table]

@@ -1,17 +1,17 @@
-(ns agent.tui
-  "Session TUI, built on agent.client. It renders the client's replica and
+(ns clajent.tui
+  "Session TUI, built on clajent.client. It renders the client's replica and
    sends ops; connecting, resuming and folding events are the client's job.
 
      bb tui                 the kernel daemon (started if needed)
      bb tui --port N        a kernel on that port
      bb tui --local         an embedded kernel in this process"
   (:require
-   [agent.client :as a]
-   [agent.client.daemon :as daemon]
-   [agent.tui.chat :as chat]
-   [agent.tui.common :as c]
-   [agent.tui.tasks :as tasks]
-   [agent.tui.style :as ui :refer [accent dim]]
+   [clajent.client :as a]
+   [clajent.client.daemon :as daemon]
+   [clajent.tui.chat :as chat]
+   [clajent.tui.common :as c]
+   [clajent.tui.tasks :as tasks]
+   [clajent.tui.style :as ui :refer [accent dim]]
    [babashka.cli :as cli]
    [charm.components.help :as help]
    [charm.components.spinner :as spinner]
@@ -242,7 +242,7 @@
         counts (frequencies (map :status (vals (get-in state [:view (if tasks? :tasks :sessions)]))))
         meta (if tasks? tasks/status-meta status-meta)
         pill (fn [k] (style/styled (str (get counts k 0) " " (name k)) :fg (:color (meta k))))]
-    (str (style/styled (if tasks? " ◇ agent tasks " " ◇ agent sessions ") :fg 235 :bg accent :bold true)
+    (str (style/styled (if tasks? " ◇ clajent tasks " " ◇ clajent sessions ") :fg 235 :bg accent :bold true)
          "   "
          (str/join (style/render dim " · ")
                    (map pill (if tasks?
@@ -309,7 +309,7 @@
         right-w (max 30 (- width left-width 4))
         tasks? (= :tasks (:screen state))
         screen (if (= :chat (:screen state))
-                 (str (style/styled " ◇ agent chat " :fg 235 :bg accent :bold true) "\n"
+                 (str (style/styled " ◇ clajent chat " :fg 235 :bg accent :bold true) "\n"
                       (chat/view state width (- height 3)) "\n" (help-line state))
                  (str (header state) "\n"
                     (style/join-horizontal

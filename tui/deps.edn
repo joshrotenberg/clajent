@@ -1,0 +1,4 @@
+;; The terminal UI over the client.
+{:paths ["src"]
+ :deps {io.github.joshrotenberg/clajent-client {:local/root "../client"}
+        io.github.timokramer/charm.clj {:git/tag "v0.2.125" :git/sha "2116edb"}}}

@@ -1,0 +1,5 @@
+;; The resident kernel over clajent.session. Written for Babashka: it uses
+;; babashka.cli, babashka.process and babashka.nrepl, which bb has built in.
+{:paths ["src"]
+ :deps {io.github.joshrotenberg/clajent {:local/root ".."}
+        io.github.joshrotenberg/clajent-protocol {:local/root "../protocol"}}}

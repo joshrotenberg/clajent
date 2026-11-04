@@ -1,6 +1,6 @@
-(ns agent.model-test
+(ns clajent.protocol.model-test
   (:require
-   [agent.model :as model]
+   [clajent.protocol.model :as model]
    [clojure.test :refer [deftest is testing]]))
 
 (defn fold [events]

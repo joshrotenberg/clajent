@@ -1,9 +1,9 @@
-(ns agent.kernel.daemon
+(ns clajent.kernel.daemon
   "The kernel's side of running as a daemon: one kernel per state directory
    (a file lock held for the process lifetime) and a port file that tells
    clients where it listens."
   (:require
-   [agent.paths :as paths]
+   [clajent.protocol.paths :as paths]
    [babashka.process :as p]
    [clojure.java.io :as io]
    [clojure.string :as str])

@@ -1,4 +1,4 @@
-(ns agent.kernel.events
+(ns clajent.kernel.events
   "The kernel event stream.
 
    publish! stamps each event with a monotonic :seq and :ts, folds it into the
@@ -13,7 +13,7 @@
   (:require
    [clojure.edn :as edn]
    [clojure.java.io :as io]
-   [agent.model :as model])
+   [clajent.protocol.model :as model])
   (:import
    (java.util.concurrent LinkedBlockingQueue TimeUnit)))
 

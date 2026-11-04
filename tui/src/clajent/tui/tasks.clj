@@ -1,11 +1,11 @@
-(ns agent.tui.tasks
+(ns clajent.tui.tasks
   "The TUI's tasks screen: tasks as they run, their receipts and session
    logs, and keys to answer, cancel, follow up, clean up and start tasks."
   (:require
-   [agent.client.text :as text]
-   [agent.ext.tasks.model :as tm]
-   [agent.tui.common :as c]
-   [agent.tui.style :as ui :refer [accent dim]]
+   [clajent.client.text :as text]
+   [clajent.protocol.tasks :as tm]
+   [clajent.tui.common :as c]
+   [clajent.tui.style :as ui :refer [accent dim]]
    [charm.components.spinner :as spinner]
    [charm.components.table :as table]
    [charm.components.text-input :as ti]

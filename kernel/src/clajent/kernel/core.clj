@@ -1,21 +1,21 @@
-(ns agent.kernel.core
+(ns clajent.kernel.core
   "Kernel entry point: recover the journal, register the built-in ops as
    commands, load extensions, serve RPC, and optionally nREPL.
 
-     bb kernel [--state-dir DIR] [--port 7980] [--nrepl 1667] [--journal FILE] [--ext ns ...]
+     bb --config kernel/bb.edn kernel [--state-dir DIR] [--port 7980] [--nrepl 1667] [--journal FILE] [--ext ns ...]
 
-   One kernel per state directory (default $AGENT_STACK_HOME, else
-   ~/.local/state/agent-stack). It writes a port file there so clients can
+   One kernel per state directory (default $CLAJENT_KERNEL_HOME, else
+   ~/.local/state/clajent/kernel). It writes a port file there so clients can
    find it; --port 0 picks a free port."
   (:require
-   [agent.paths :as paths]
+   [clajent.protocol.paths :as paths]
    [babashka.cli :as cli]
    [babashka.nrepl.server :as nrepl]
-   [agent.kernel.daemon :as daemon]
-   [agent.kernel.events :as events]
-   [agent.kernel.registry :as registry :refer [register!]]
-   [agent.kernel.rpc :as rpc]
-   [agent.kernel.sessions :as sessions]
+   [clajent.kernel.daemon :as daemon]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.registry :as registry :refer [register!]]
+   [clajent.kernel.rpc :as rpc]
+   [clajent.kernel.sessions :as sessions]
    [clojure.java.io :as io]))
 
 (defonce ^:private daemon-info (atom nil))
@@ -136,7 +136,7 @@
     (let [journal (or journal (paths/journal dir))
           {:keys [port replayed]} (start! {:port (if (some? port) port paths/default-port)
                                            :journal journal
-                                           :ext (or ext '[agent.ext.tasks])})
+                                           :ext (or ext '[clajent.kernel.ext.tasks])})
           pid (daemon/own-pid)
           info {:port port :pid pid :state-dir dir :journal journal
                 :started (System/currentTimeMillis) :nrepl nrepl}]

@@ -1,8 +1,8 @@
-(ns agent.registry-test
+(ns clajent.kernel.registry-test
   (:require
-   [agent.kernel.events :as events]
-   [agent.kernel.registry :as registry :refer [register!]]
-   [agent.test-support :as ts]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.registry :as registry :refer [register!]]
+   [clajent.kernel.test-support :as ts]
    [clojure.test :refer [deftest is testing use-fixtures]]))
 
 (use-fixtures :each ts/with-kernel)

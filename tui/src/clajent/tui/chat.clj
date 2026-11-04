@@ -1,4 +1,4 @@
-(ns agent.tui.chat
+(ns clajent.tui.chat
   "The TUI's chat screen: one kernel session as a conversation, modeled on
    pi's interactive mode. A transcript of prompts, streamed responses, tool
    calls with their results, approvals and errors; an editor at the bottom;
@@ -12,8 +12,8 @@
    pgup/pgdown scroll, a/d answer a pending request. /new /sessions /tasks
    /quit are commands."
   (:require
-   [agent.tui.common :as c]
-   [agent.tui.style :as ui :refer [accent dim]]
+   [clajent.tui.common :as c]
+   [clajent.tui.style :as ui :refer [accent dim]]
    [charm.components.spinner :as spinner]
    [charm.components.text-input :as ti]
    [charm.message :as msg]
@@ -222,7 +222,7 @@
   (program/cmd
    (fn []
      (loop [since 0 chat (empty-chat session-id)]
-       (let [{:keys [events has-more] last-seq :seq} (try ((requiring-resolve 'agent.client/events) client :since since :limit 256)
+       (let [{:keys [events has-more] last-seq :seq} (try ((requiring-resolve 'clajent.client/events) client :since since :limit 256)
                                                           (catch Exception _ {:events [] :has-more false}))
              chat (reduce fold chat events)]
          (if (and has-more (seq events))

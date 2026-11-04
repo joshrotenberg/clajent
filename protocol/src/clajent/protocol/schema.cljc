@@ -1,4 +1,4 @@
-(ns agent.schema
+(ns clajent.protocol.schema
   "The event contract, as malli schemas.
 
    Every event the kernel publishes in the kernel's own namespaces (:kernel,

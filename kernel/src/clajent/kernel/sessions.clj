@@ -1,4 +1,4 @@
-(ns agent.kernel.sessions
+(ns clajent.kernel.sessions
   "Session lifecycle over clajent managed sessions.
 
    The kernel owns one clajent connection per session. Everything a client can
@@ -7,9 +7,9 @@
   (:require
    [clajent.session :as cs]
    [clojure.string :as str]
-   [agent.kernel.events :as events]
-   [agent.model :as model]
-   [agent.kernel.registry :as registry]))
+   [clajent.kernel.events :as events]
+   [clajent.protocol.model :as model]
+   [clajent.kernel.registry :as registry]))
 
 ;; id -> {:conn handle :turns [turn ...] :requests {request-id {:turn :request}}}
 (defonce ^:private handles (atom {}))

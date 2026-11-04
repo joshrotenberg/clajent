@@ -1,4 +1,4 @@
-(ns agent.ext.tasks.model
+(ns clajent.protocol.tasks
   "Tasks as data: their events, the fold that turns them into the :tasks part
    of the view, and the receipt. Loaded by the kernel and by clients, so both
    fold task events the same way.
@@ -7,8 +7,8 @@
    then an optional check), tool requests answered by its profile or its
    parent, and a final status."
   (:require
-   [agent.model :as model]
-   [agent.schema :as schema]))
+   [clajent.protocol.model :as model]
+   [clajent.protocol.schema :as schema]))
 
 (def finished-statuses #{:succeeded :failed :cancelled :timed-out :interrupted})
 (def statuses (into #{:pending :running :needs-input} finished-statuses))

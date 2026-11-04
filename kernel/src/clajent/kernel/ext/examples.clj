@@ -1,12 +1,12 @@
-(ns agent.ext.examples
+(ns clajent.kernel.ext.examples
   "Example extensions, one of each kind, built only on the kernel's public API.
    Re-evaluate any form from the REPL to change a running kernel."
   (:require
    [clojure.string :as str]
-   [agent.kernel.events :as events]
-   [agent.model :as model]
-   [agent.kernel.registry :refer [register!]]
-   [agent.kernel.sessions :as sessions]))
+   [clajent.kernel.events :as events]
+   [clajent.protocol.model :as model]
+   [clajent.kernel.registry :refer [register!]]
+   [clajent.kernel.sessions :as sessions]))
 
 ;; observer: one line per lifecycle event on the kernel's stderr (stderr so an
 ;; embedded kernel does not mix into a script's or the CLI's output)

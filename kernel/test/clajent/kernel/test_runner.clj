@@ -1,21 +1,15 @@
-(ns agent.test-runner
+(ns clajent.kernel.test-runner
+  "Runs the kernel suite: bb test [ns-regex]."
   (:require
    [clojure.test :as t]))
 
 (def namespaces
-  '[agent.model-test
-    agent.schema-test
-    agent.events-test
-    agent.registry-test
-    agent.rpc-test
-    agent.sessions-test
-    agent.client-test
-    agent.tasks-test
-    agent.cli-test
-    agent.mcp-test
-    agent.plugin-test
-    agent.tui-test
-    agent.daemon-test])
+  '[clajent.kernel.events-test
+    clajent.kernel.registry-test
+    clajent.kernel.rpc-test
+    clajent.kernel.sessions-test
+    clajent.kernel.tasks-test
+    clajent.kernel.daemon-test])
 
 (defn -main [& [pattern]]
   (let [selected (cond->> namespaces pattern (filter #(re-find (re-pattern pattern) (str %))))]

@@ -1,12 +1,12 @@
-(ns agent.test-support
+(ns clajent.kernel.test-support
   "Shared test setup: a fresh in-process kernel per test with every published
-   event checked against agent.schema, temp dirs for the CLI doubles, and
+   event checked against clajent.protocol.schema, temp dirs for the CLI doubles, and
    polling helpers."
   (:require
-   [agent.kernel.core :as core]
-   [agent.kernel.events :as events]
-   [agent.kernel.sessions :as sessions]
-   [agent.schema :as schema]
+   [clajent.kernel.core :as core]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.sessions :as sessions]
+   [clajent.protocol.schema :as schema]
    [cheshire.core :as json]
    [clojure.java.io :as io]
    [clojure.test :refer [is]])
@@ -14,12 +14,14 @@
    (java.nio.file Files)
    (java.nio.file.attribute FileAttribute)))
 
-(def root (System/getProperty "user.dir"))
+;; suites run from their subproject directory; the CLI doubles are the
+;; repository's own, under the root test/fixtures
+(def root (.getCanonicalPath (io/file (System/getProperty "user.dir") "..")))
 (def claude-double (str root "/test/fixtures/claude_duplex.py"))
 (def codex-double (str root "/test/fixtures/app_server.py"))
 
 (defn temp-dir []
-  (str (Files/createTempDirectory "agent-stack-test-" (make-array FileAttribute 0))))
+  (str (Files/createTempDirectory "clajent-kernel-test-" (make-array FileAttribute 0))))
 
 (defn double-dir
   "A temp dir holding the fixture.json a CLI double reads at startup."

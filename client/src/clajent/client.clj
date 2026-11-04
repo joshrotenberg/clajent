@@ -1,8 +1,8 @@
-(ns agent.client
+(ns clajent.client
   "Client layer over the kernel RPC, for apps and scripts.
 
    A client keeps a replica of the kernel's view: it folds the event stream
-   with agent.model/apply-event (the kernel's own fold), skips events it has
+   with clajent.protocol.model/apply-event (the kernel's own fold), skips events it has
    already seen, and after a disconnect reconnects and resumes with :since, so
    the replica stays equal to the kernel's view at the replica's :seq.
 
@@ -17,10 +17,10 @@
                                              a callback (deny unless told
                                              otherwise), exec runs a verifier"
   (:require
-   [agent.client.conn :as conn]
-   [agent.ext.tasks.model]
-   [agent.model :as model]
-   [agent.paths :as paths]
+   [clajent.client.conn :as conn]
+   [clajent.protocol.tasks]
+   [clajent.protocol.model :as model]
+   [clajent.protocol.paths :as paths]
    [babashka.process :as p])
   (:import
    (java.util.concurrent TimeUnit)))
@@ -62,7 +62,11 @@
 (defn- open-transport [opts]
   (if (= :local (:kernel opts))
     ;; resolved at runtime so RPC-only apps never load the kernel or clajent
-    ((requiring-resolve 'agent.client.local/transport) opts)
+    (let [transport (try (requiring-resolve 'clajent.kernel.local/transport)
+                         (catch java.io.FileNotFoundException _ nil))]
+      (when-not transport
+        (throw (ex-info "an embedded kernel needs kernel/src on the classpath" {:code :unsupported})))
+      (transport opts))
     (socket-transport opts)))
 
 (defn- refresh-ops! [client t]
@@ -108,8 +112,8 @@
    disconnect.
      RPC:      :host (127.0.0.1) :port :codec (:edn or :transit). Without
                :port, the daemon's port file in :state-dir (default
-               $AGENT_STACK_HOME or ~/.local/state/agent-stack), else 7980.
-               agent.client.daemon/ensure! starts a daemon when none runs.
+               $CLAJENT_KERNEL_HOME or ~/.local/state/clajent/kernel), else 7980.
+               clajent.client.daemon/ensure! starts a daemon when none runs.
      embedded: :kernel :local, plus optional :journal and :ext for the kernel
    The API is the same either way."
   [& {:keys [host codec] :or {host "127.0.0.1" codec :edn} :as opts}]
@@ -342,7 +346,7 @@
   [[sym opts] & body]
   `(let [opts# ~opts
          _# (when (:daemon opts#)
-              ((requiring-resolve 'agent.client.daemon/ensure!) :state-dir (:state-dir opts#)))
+              ((requiring-resolve 'clajent.client.daemon/ensure!) :state-dir (:state-dir opts#)))
          client# (apply connect (mapcat identity (select-keys opts# [:host :port :state-dir :codec :kernel :journal :ext])))]
      (try
        (when-not (await-live client# (:connect-timeout-ms opts# 10000))

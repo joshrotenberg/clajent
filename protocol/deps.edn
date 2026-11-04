@@ -1,0 +1,5 @@
+;; The kernel's contract: event schemas, the view fold, wire codecs and paths.
+;; transit and malli are its only deps.
+{:paths ["src"]
+ :deps {metosin/malli {:mvn/version "0.20.1"}
+        com.cognitect/transit-clj {:mvn/version "1.0.333"}}}

@@ -1,6 +1,6 @@
-(ns agent.kernel.rpc
+(ns clajent.kernel.rpc
   "RPC over a loopback socket, one message per line, EDN or transit+json
-   (agent.wire). Every op is a :command in the registry; this namespace only
+   (clajent.protocol.wire). Every op is a :command in the registry; this namespace only
    frames, validates, dispatches and streams.
 
    Errors are {:id :error {:code kw :message str ...}}. Codes: :parse-error,
@@ -15,9 +15,9 @@
    [clojure.java.io :as io]
    [clojure.set :as set]
    [clojure.string :as str]
-   [agent.kernel.events :as events]
-   [agent.kernel.registry :as registry]
-   [agent.wire :as wire])
+   [clajent.kernel.events :as events]
+   [clajent.kernel.registry :as registry]
+   [clajent.protocol.wire :as wire])
   (:import
    (java.io BufferedReader)
    (java.net InetAddress ServerSocket Socket)))

@@ -1,4 +1,4 @@
-(ns agent.wire
+(ns clajent.protocol.wire
   "Line-delimited message framing with two codecs: EDN and transit+json.
 
    Every message is one line. Requests are {:id :op :params}, replies are

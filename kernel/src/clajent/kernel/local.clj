@@ -1,13 +1,13 @@
-(ns agent.client.local
+(ns clajent.kernel.local
   "Embedded transport: a kernel inside this process, reached without a socket.
    Requests go to the same registry dispatch the RPC server uses, and events
    come from the same subscriptions, so a client cannot tell the difference.
    Loaded only when a client asks for :kernel :local."
   (:require
-   [agent.kernel.core :as core]
-   [agent.kernel.events :as events]
-   [agent.kernel.rpc :as rpc]
-   [agent.kernel.sessions :as sessions]))
+   [clajent.kernel.core :as core]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.rpc :as rpc]
+   [clajent.kernel.sessions :as sessions]))
 
 (defonce ^:private hook (delay (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable sessions/close-all!))))
 
@@ -15,7 +15,7 @@
   "Start the embedded kernel unless this process already runs one. No socket;
    a journal only if one is given. Its sessions are closed when the process
    exits."
-  [{:keys [journal ext] :or {ext '[agent.ext.tasks]}}]
+  [{:keys [journal ext] :or {ext '[clajent.kernel.ext.tasks]}}]
   (locking hook
     (when-not (core/running?)
       (core/start! {:port nil :journal journal :ext ext})

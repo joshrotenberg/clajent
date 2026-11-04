@@ -1,8 +1,8 @@
-(ns agent.events-test
+(ns clajent.kernel.events-test
   (:require
-   [agent.kernel.core :as core]
-   [agent.kernel.events :as events]
-   [agent.test-support :as ts]
+   [clajent.kernel.core :as core]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.test-support :as ts]
    [clojure.java.io :as io]
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]))

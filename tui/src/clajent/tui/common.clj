@@ -1,9 +1,9 @@
-(ns agent.tui.common
+(ns clajent.tui.common
   "What the TUI's screens share: sending ops off the UI thread, flash
    messages, inputs, modals, the approval box and log lines."
   (:require
-   [agent.client :as a]
-   [agent.tui.style :as ui :refer [accent dim]]
+   [clajent.client :as a]
+   [clajent.tui.style :as ui :refer [accent dim]]
    [charm.components.text-input :as ti]
    [charm.components.viewport :as vp]
    [charm.program :as program]

@@ -1,5 +1,7 @@
 # Architecture
 
+> This is agent-stack's architecture overview as it was imported (#238): commands such as `bb tui`, `bb cli` and `plugin/` refer to agent-stack's layout. `docs/KERNEL.md` replaces it (#240).
+
 State as of 2026-11-03, branch `feat/harden-foundation`. About 2,200 lines of
 Clojure plus 1,000 lines of tests, all running on babashka.
 
@@ -8,7 +10,7 @@ Clojure plus 1,000 lines of tests, all running on babashka.
 ```
  apps      bb tui         bb cli          scripts (bb script FILE)       [web: not built]
              │               │                  │
- client    agent.client: replica of the view · ops as fns · await · scopes
+ client    clajent.client: replica of the view · ops as fns · await · scopes
              │  transport: socket (RPC)  or  local (embedded kernel, no socket)
              │
  wire      one message per line · EDN or transit+json, detected per line
@@ -19,8 +21,8 @@ Clojure plus 1,000 lines of tests, all running on babashka.
              │        │
            events: seq · fold into view · journal · bounded subscriber queues
              │
- shared    agent.model: the fold from events to the session view (cljc)
-           agent.schema: the event contract (malli, cljc)
+ shared    clajent.protocol.model: the fold from events to the session view (cljc)
+           clajent.protocol.schema: the event contract (malli, cljc)
 ```
 
 Each layer uses only the one below it. The kernel is the only part that depends
@@ -30,13 +32,13 @@ on clajent. A client loads kernel code only when it asks for an embedded kernel.
 
 | Namespace | Role |
 |---|---|
-| `agent.kernel.events` | Publishes events: stamps `:seq` and `:ts`, folds them into the view, journals durable ones, offers them to subscribers, all under one lock. Buffer of the last 4,096 events. Paged reads. |
-| `agent.model` (shared) | `apply-event`: the view is a pure fold over events. The kernel and every client run it, so equal seq means equal view. |
-| `agent.kernel.registry` | Extensions by qualified keyword, three kinds. Registering an id again replaces it, which is how the REPL edits a running kernel. |
-| `agent.kernel.sessions` | Owns one clajent connection per session. A watcher per turn publishes frames, activity and approval requests until the turn settles. |
-| `agent.kernel.rpc` | Socket server, request validation against declared params, coded errors, event streaming. Every op is a registry command. |
-| `agent.kernel.core` | Startup: journal replay, built-in commands, extension loading, optional socket and nREPL. |
-| `agent.kernel.daemon` | One kernel per state directory (a file lock), and the port file clients use to find it. |
+| `clajent.kernel.events` | Publishes events: stamps `:seq` and `:ts`, folds them into the view, journals durable ones, offers them to subscribers, all under one lock. Buffer of the last 4,096 events. Paged reads. |
+| `clajent.protocol.model` (shared) | `apply-event`: the view is a pure fold over events. The kernel and every client run it, so equal seq means equal view. |
+| `clajent.kernel.registry` | Extensions by qualified keyword, three kinds. Registering an id again replaces it, which is how the REPL edits a running kernel. |
+| `clajent.kernel.sessions` | Owns one clajent connection per session. A watcher per turn publishes frames, activity and approval requests until the turn settles. |
+| `clajent.kernel.rpc` | Socket server, request validation against declared params, coded errors, event streaming. Every op is a registry command. |
+| `clajent.kernel.core` | Startup: journal replay, built-in commands, extension loading, optional socket and nREPL. |
+| `clajent.kernel.daemon` | One kernel per state directory (a file lock), and the port file clients use to find it. |
 
 **Extension kinds.**
 
@@ -47,8 +49,8 @@ on clajent. A client loads kernel code only when it asks for an embedded kernel.
 | `:interceptor` | `{:point kw :handler (fn [ctx] ctx') :order n :timeout-ms n}` | Runs in order at a decision point; a throw or timeout is reported as `:extension/failed` and skipped |
 
 **Extension state.** An extension can also ship a cljc model that registers a
-reducer for its event namespace (`agent.model/register-reducer!`) and schemas
-for its events (`agent.schema/register-events!`, which closes that namespace).
+reducer for its event namespace (`clajent.protocol.model/register-reducer!`) and schemas
+for its events (`clajent.protocol.schema/register-events!`, which closes that namespace).
 The kernel and clients load it, so its part of the view replicates like the
 rest. At startup the kernel requires each extension, calls its `install!` when
 it has one, and refolds the journal through the registered reducers.
@@ -92,13 +94,13 @@ Glob and Grep without asking and asks before anything else. Codex has
 **Guarantees.**
 - Events have one total order (`:seq`); the view at seq N is the fold of events 1..N.
 - The journal (`data/journal.edn`, EDN lines) holds every event except `:session/native`. A restarted kernel replays it, keeps seq continuous, and marks sessions that were open as detached. Claude sessions can be reattached with the provider's own resume. `:kernel/compact` (and startup, past 10,000 events) replaces the journal with one `:kernel/checkpoint` of the view.
-- Every kernel event matches its schema in `agent.schema`. Events in other namespaces belong to extensions and only need an `:event` keyword.
+- Every kernel event matches its schema in `clajent.protocol.schema`. Events in other namespaces belong to extensions and only need an `:event` keyword.
 - Publishing never waits on a subscriber. A subscriber that falls behind stops receiving offers and is refilled from the buffer once it drains its queue; it gets a `:lost` snapshot only when the buffer no longer has what it missed.
 - A broken extension cannot fail an op or block the kernel: interceptors have deadlines, observers have their own threads.
 
 ## Tasks
 
-`agent.ext.tasks` (loaded by default) runs an assignment on a session to an end
+`clajent.kernel.ext.tasks` (loaded by default) runs an assignment on a session to an end
 state: attempts of a turn and an optional check command, the check's failing
 output sent back as the next attempt, limits on attempts and time, and a
 receipt (status, answer, attempts with their checks, tool decisions and who
@@ -133,7 +135,7 @@ Built-in ops: `:ping`, `:ops/list`, `:extensions/list`, `:kernel/info`,
 
 ## Client
 
-`agent.client` keeps a replica (view, seq, ops, connection status), reconnects
+`clajent.client` keeps a replica (view, seq, ops, connection status), reconnects
 and resumes with `:since`, and exposes:
 
 - ops as functions; kernel errors throw `ex-info` with the `:code`
@@ -142,7 +144,7 @@ and resumes with `:since`, and exposes:
 
 Transports: a socket to a running kernel, found by `{:port N}` or through the
 daemon's port file, and `{:kernel :local}` for a kernel embedded in the same
-process. The API is the same for both. `agent.client.daemon` finds, starts and
+process. The API is the same for both. `clajent.client.daemon` finds, starts and
 stops the daemon: `ensure!` starts one in its own session (`setsid`) when none
 answers, and waits for its port file.
 
@@ -153,7 +155,7 @@ answers, and waits for its port file.
 - `bb cli`: `sessions`, `show`, `new`, `prompt --wait`, `approve`, `deny`, `interrupt`, `close`, `resume`, `ask`, `tail`, `ops`, `events`.
 - `examples/verify_fix.clj`: fix, check, revise loop as a script.
 - `plugin/`: the agent-stack plugin for Claude Code and Codex (the `subagents` skill and `bb mcp`), installed by `bb cli plugin install`.
-- `bb mcp`: an MCP server (stdio, on presa) with task-level tools for parent agents: `spawn_task`, `wait_tasks` (bounded, default 45s, under Codex's 60s tool timeout), `answer_request`, `task_receipt`, `list_tasks`, `follow_up`, `cancel_task`, `clean_up_task`. It serves MCP 2026-07-28 for Claude Code and the initialize-era revisions for Codex. Results carry structured content and the same receipt text the CLI prints (`agent.client.text`).
+- `bb mcp`: an MCP server (stdio, on presa) with task-level tools for parent agents: `spawn_task`, `wait_tasks` (bounded, default 45s, under Codex's 60s tool timeout), `answer_request`, `task_receipt`, `list_tasks`, `follow_up`, `cancel_task`, `clean_up_task`. It serves MCP 2026-07-28 for Claude Code and the initialize-era revisions for Codex. Results carry structured content and the same receipt text the CLI prints (`clajent.client.text`).
 
 ## Dependencies and runtime
 
@@ -171,7 +173,7 @@ schemas, the event stream (lag, loss, paging, compaction, replay), the registry
 real socket, sessions against clajent's CLI doubles (vendored in
 `test/fixtures` from the pinned sha: real processes, no model calls), and the
 client (both transports, reconnect, scopes, exec). Every event a test causes is
-validated against `agent.schema`.
+validated against `clajent.protocol.schema`.
 
 ## Known gaps
 

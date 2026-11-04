@@ -1,0 +1,6 @@
+;; The MCP server: task tools over the client, on presa.
+{:paths ["src"]
+ :deps {io.github.joshrotenberg/clajent-client {:local/root "../client"}
+        ;; presa branch agent-stack/v1, which presa keeps fixed for this server (#246)
+        io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git"
+                                       :git/sha "98aba8e8c1caa817fb22e29d6b6d959feb651f15"}}}

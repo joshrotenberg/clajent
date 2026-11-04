@@ -1,4 +1,4 @@
-(ns agent.ext.tasks
+(ns clajent.kernel.ext.tasks
   "Tasks: hand a session an assignment and let it run to an end state.
 
    A task opens a session with a permission profile, runs a turn, runs an
@@ -9,10 +9,10 @@
 
    Built only on the kernel's public API: sessions, events, the registry."
   (:require
-   [agent.ext.tasks.model :as tm]
-   [agent.kernel.events :as events]
-   [agent.kernel.registry :refer [register!]]
-   [agent.kernel.sessions :as sessions]
+   [clajent.protocol.tasks :as tm]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.registry :refer [register!]]
+   [clajent.kernel.sessions :as sessions]
    [babashka.process :as p]
    [clojure.java.io :as io]
    [clojure.string :as str])

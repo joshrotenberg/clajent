@@ -1,4 +1,4 @@
-(ns agent.client.conn
+(ns clajent.client.conn
   "Client for the session RPC server.
 
    A reader thread routes replies to the promise of the matching request id
@@ -7,7 +7,7 @@
    [clojure.edn :as edn]
    [clojure.java.io :as io]
    [clojure.pprint :as pp]
-   [agent.wire :as wire])
+   [clajent.protocol.wire :as wire])
   (:import
    (java.net InetSocketAddress Socket)
    (java.util.concurrent LinkedBlockingQueue)))

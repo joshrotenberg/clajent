@@ -1,13 +1,13 @@
 ;; Ask a worker to fix something, check the fix with a command, and send the
 ;; failing output back for one revision.
 ;;
-;;   bb script examples/verify_fix.clj --issue "..." --check "bb test" [--provider codex]
-;;                                     [--model M] [--cwd DIR] [--approve all] [--remote]
+;;   bb --config client/bb.edn script client/examples/verify_fix.clj --issue "..." --check "bb test" [--provider codex]
+;;       [--model M] [--cwd DIR] [--approve all] [--remote]
 ;;
 ;; Without --remote the agent runs in a kernel inside this process; with it,
 ;; the script drives sessions on the kernel daemon (started if needed), or on
 ;; the kernel at --port.
-(require '[agent.client :as a]
+(require '[clajent.client :as a]
          '[babashka.cli :as cli]
          '[clojure.string :as str])
 

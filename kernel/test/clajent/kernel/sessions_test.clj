@@ -1,12 +1,12 @@
-(ns agent.sessions-test
+(ns clajent.kernel.sessions-test
   "Sessions against clajent's CLI doubles (test/fixtures): real processes and
    protocols, no provider or model calls."
   (:require
-   [agent.kernel.core :as core]
-   [agent.kernel.events :as events]
-   [agent.kernel.registry :refer [register!]]
-   [agent.kernel.sessions :as sessions]
-   [agent.test-support :as ts :refer [session]]
+   [clajent.kernel.core :as core]
+   [clajent.kernel.events :as events]
+   [clajent.kernel.registry :refer [register!]]
+   [clajent.kernel.sessions :as sessions]
+   [clajent.kernel.test-support :as ts :refer [session]]
    [clojure.java.io :as io]
    [clojure.test :refer [deftest is testing use-fixtures]]))
 
