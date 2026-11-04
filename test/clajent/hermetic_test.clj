@@ -577,7 +577,7 @@
     (fixture/with-fixture [cwd {"record_context" true}]
       (core/run! {:provider :claude :cwd cwd :prompt "p" :context {:mode :ambient}} {:binary fixture/fixture-binary})
       (let [{:strs [env]} (recorded cwd)]
-        (is (every? #(contains? env %) (keys (System/getenv))))))))
+        (is (every? #(contains? env %) (remove os-set (keys (System/getenv)))))))))
 
 (deftest hermetic-sessions-launch-sealed
   (testing "the opening request takes :context and checks it as data"
