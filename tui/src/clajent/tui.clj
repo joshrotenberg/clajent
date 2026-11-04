@@ -293,12 +293,13 @@
        (help/help (help/from-pairs
                    (case (:screen state)
                      :chat [["enter" "send"] ["esc" "stop, or leave when idle"] ["ctrl+o" "tool output"]
-                            ["pgup/pgdn" "scroll"] ["/new /sessions /tasks /quit" ""]]
+                            ["pgup/pgdn" "scroll"]]
                      :tasks (concat tasks/help-pairs [["v" "sessions"] ["tab" "filter"] ["q" "quit"]])
                      (concat [["enter" "chat"] ["n" "new"] ["p" "prompt"] ["a/d" "allow/deny"] ["i" "interrupt"] ["x" "close"] ["r" "resume"]]
                              (for [[k op] (sort (ext-keys (:ops state)))] [k (get-in op [:tui :label])])
                              [["v" "tasks"] ["tab" "filter"] ["q" "quit"]])))
-                  :key-style (style/style :fg accent) :desc-style dim :separator-style dim)))))
+                  :key-style (style/style :fg accent) :desc-style dim :separator-style dim
+                  :width (:width state))))))
 
 (def modal c/modal)
 

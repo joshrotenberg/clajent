@@ -155,7 +155,9 @@
 
 (defn- indent [prefix lines] (map #(str prefix %) lines))
 
-(defn- entry-lines [{:keys [kind text name summary result error? status by tool detail]} width expanded?]
+(defn- entry-lines [entry width expanded?]
+  (let [{:keys [kind text name summary result error? status by tool detail]}
+        (reduce-kv (fn [m k v] (assoc m k (if (string? v) (c/clean v) v))) {} entry)]
   (case kind
     :user (cons "" (indent (style/styled "› " :fg accent :bold true) (map #(style/styled % :fg accent) (wrap text (- width 2)))))
     :assistant (cons "" (markdown-lines text width))
@@ -167,19 +169,21 @@
                           (take 40 ls)
                           [(str (first ls) (when (next ls) (style/render dim (str "  (+" (count (rest ls)) " lines, ctrl+o)"))))])))]
             (cons head (indent (style/render dim "  ⎿ ") (map #(ui/trunc % (- width 6)) out))))
-    :approval [(str (style/styled "? " :fg ui/yellow :bold true) tool " " (style/render dim (ui/trunc detail (- width 20)))
-                    "  " (case status
-                           :pending (style/styled "waiting for you" :fg ui/yellow)
-                           :allow (style/styled (str "allowed by " by) :fg ui/green)
-                           :deny (style/styled (str "denied by " by) :fg ui/red)))]
+    :approval (let [[label color] (case status
+                                    :pending ["waiting for you" ui/yellow]
+                                    :allow [(str "allowed by " by) ui/green]
+                                    :deny [(str "denied by " by) ui/red])]
+                [(str (style/styled "? " :fg ui/yellow :bold true) tool " "
+                      (style/render dim (ui/trunc detail (- width (count (str tool)) (count label) 6)))
+                      "  " (style/styled label :fg color))])
     :error ["" (style/styled (str "✗ " text) :fg ui/red)]
     :notice ["" (style/render dim (str "· " text))]
-    []))
+    [])))
 
 (defn transcript-lines [state chat width]
   (let [running? (#{:running :opening} (get-in state [:view :sessions (:session-id chat) :status]))]
     (concat (mapcat #(entry-lines % width (:expanded? chat)) (:entries chat))
-            (when (seq (:streaming chat)) (cons "" (markdown-lines (:streaming chat) width)))
+            (when (seq (:streaming chat)) (cons "" (markdown-lines (c/clean (:streaming chat)) width)))
             (when running? ["" (str (spinner/spinner-view (:spinner state)) (style/render dim " working · esc to stop"))]))))
 
 (defn- pending [state chat]
@@ -196,7 +200,7 @@
         editor (if waiting
                  (style/render (style/style :border border/rounded :border-fg ui/yellow :padding [0 1] :width (- width 2))
                                (str (style/styled (str "Allow " (:tool waiting) "?") :fg ui/yellow :bold true) "  "
-                                    (ui/trunc (:detail waiting) (- width 30))
+                                    (ui/trunc (c/clean (:detail waiting)) (- width 30))
                                     "\n" (style/render dim "a allow · d deny")))
                  (style/render (style/style :border border/rounded :border-fg 240 :padding [0 1] :width (- width 2))
                                (ti/text-input-view (:input state))))
@@ -218,11 +222,11 @@
   (program/cmd
    (fn []
      (loop [since 0 chat (empty-chat session-id)]
-       (let [{:keys [events has-more seq]} (try ((requiring-resolve 'agent.client/events) client :since since :limit 256)
-                                                (catch Exception _ {:events [] :has-more false}))
+       (let [{:keys [events has-more] last-seq :seq} (try ((requiring-resolve 'agent.client/events) client :since since :limit 256)
+                                                          (catch Exception _ {:events [] :has-more false}))
              chat (reduce fold chat events)]
          (if (and has-more (seq events))
-           (recur seq chat)
+           (recur last-seq chat)
            {:type :chat-opened :chat chat}))))))
 
 (defn editor-input [] (c/input "message, or /new /sessions /tasks /quit"))

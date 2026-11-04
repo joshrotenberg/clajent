@@ -8,6 +8,7 @@
    [agent.test-support :as ts]
    [agent.tui :as tui]
    [agent.tui.chat :as chat]
+   [agent.tui.common :as c]
    [charm.message :as msg]
    [clojure.java.io :as io]
    [clojure.string :as str]
@@ -151,6 +152,29 @@
     (testing "events from another session, or already folded, change nothing"
       (is (= c (chat/fold c {:event :session/turn-started :session/id "other" :prompt "x"})))
       (is (= c (chat/fold c (ev {:event :session/turn-started :turn/id "t0" :prompt "old" :seq 1})))))))
+
+(deftest opening-a-chat-pages-through-the-buffer
+  ;; the daemon's buffer is longer than one page; tests' kernels never were
+  (let [ev (fn [n] {:event :session/turn-started :session/id "s1" :turn/id (str "t" n) :prompt (str "p" n) :seq n})
+        pages {0 {:events (mapv ev (range 1 257)) :has-more true :seq 256}
+               256 {:events [(ev 257)] :has-more false :seq 257}}
+        client {:conn (atom {:request (fn [_ {:keys [since]}] (pages (or since 0)))})}
+        {:keys [chat]} ((:fn (chat/open-cmd client "s1")))]
+    (is (= 257 (count (:entries chat))))
+    (is (= "p257" (:text (last (:entries chat)))))))
+
+(deftest agent-text-is-made-safe-to-draw
+  (is (= "1   hello\n22  x" (c/clean "1\thello\r\n22\tx")))
+  (is (= "red plain" (c/clean "\u001b[31mred\u001b[0m plain\u0007")))
+  (is (= "title" (c/clean "\u001b]0;x\u0007title")))
+  (let [c (reduce chat/fold (chat/empty-chat "s1")
+                  [{:event :session/native :session/id "s1" :provider :claude :queue :root :turn/id "t1"
+                    :frame {:event-type "assistant" :native {"message" {"content" [{"type" "tool_use" "id" "tu1" "name" "Read" "input" {"file_path" "a.txt"}}]}}}}
+                   {:event :session/native :session/id "s1" :provider :claude :queue :side :turn/id "t1"
+                    :frame {:event-type "user" :native {"message" {"content" [{"type" "tool_result" "tool_use_id" "tu1" "content" "1\thello"}]}}}}])
+        out (strip (str/join "\n" (chat/transcript-lines {} (assoc c :expanded? true) 80)))]
+    (is (str/includes? out "1   hello"))
+    (is (not (str/includes? out "\t")))))
 
 (deftest wrapping-keeps-words-and-breaks
   (is (= ["one two" "three"] (vec (chat/wrap "one two three" 8))))
