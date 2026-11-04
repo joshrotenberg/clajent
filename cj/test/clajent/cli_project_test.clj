@@ -10,8 +10,13 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
+(defn- repo-root
+  "This repository's root, which holds its own .cj project layer, above cj/."
+  []
+  (.getParentFile (skills/source-root)))
+
 (deftest project-layer-recipes
-  (let [root (skills/source-root)]
+  (let [root (repo-root)]
     (src/add-to-classpath! [[:project (io/file root ".cj" "src")]])
     (load-file (str root "/.cj/recipes/live.clj"))
     (let [groups ((ns-resolve 'cj.project.live 'groups) (slurp (io/file root "docs" "LIVE-TESTS.md")))
@@ -44,7 +49,7 @@
                                ["--verbose"])))))
 
 (deftest check-recipe-summarizes-unless-verbose
-  (let [root (skills/source-root)]
+  (let [root (repo-root)]
     (src/add-to-classpath! [[:project (io/file root ".cj" "src")]])
     (load-file (str root "/.cj/recipes/check.clj"))
     (with-directory
@@ -84,7 +89,7 @@
             (is (= [] (get-in verbose [:steps :links :broken])))))))))
 
 (deftest check-recipe-finds-pod-sqlite
-  (let [root (skills/source-root)]
+  (let [root (repo-root)]
     (src/add-to-classpath! [[:project (io/file root ".cj" "src")]])
     (load-file (str root "/.cj/recipes/check.clj"))
     (let [pod-sqlite (ns-resolve 'cj.project.check 'pod-sqlite)]
@@ -150,7 +155,7 @@
           (is (= {:ok? false :reason "none"} (get-in r [:steps :recall-index-pod]))))))))
 
 (deftest project-checks-against-a-fixture-repository
-  (src/add-to-classpath! [[:project (io/file (skills/source-root) ".cj" "src")]])
+  (src/add-to-classpath! [[:project (io/file (repo-root) ".cj" "src")]])
   (require 'project.checks)
   (let [stale (ns-resolve 'project.checks 'stale-references)
         validate (ns-resolve 'project.checks 'plugin-validate)]

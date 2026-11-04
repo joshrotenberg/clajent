@@ -554,5 +554,5 @@
           (is (= 1 (:status run))))))))
 
 (deftest cj-skills-say-when-to-use-cj-agent
-  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "README.md"]]
+  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "../README.md"]]
     (is (str/includes? (slurp path) "cj agent") path)))

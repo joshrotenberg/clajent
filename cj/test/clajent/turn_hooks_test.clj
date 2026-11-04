@@ -306,7 +306,7 @@
               (is (= (get-in turn/capability-table [#{:read} :codex]) options))))
         (is (false? (:user-settings result)))
         (testing "instructions: this checkout's AGENTS.md for either provider, through :context"
-          (let [agents (.getAbsolutePath (io/file (System/getProperty "user.dir") "AGENTS.md"))]
+          (let [agents (.getCanonicalPath (io/file (System/getProperty "user.dir") ".." "AGENTS.md"))]
             (is (some #{agents} (:instructions result)))
             (is (= (:instructions result) (get-in @seen [:context :instructions])))
             (is (not (contains? options :append-system-prompt-file)))))))

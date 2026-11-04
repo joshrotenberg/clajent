@@ -40,7 +40,9 @@
 ;; this suite's runtime with clajent on the classpath by absolute path, since
 ;; a host runs in the run's directory.
 
-(def ^:private src-dir (.getCanonicalPath (io/file "src")))
+(def ^:private src-dir
+  ;; cj's src and the library's, the suite running from cj/.
+  (str/join java.io.File/pathSeparator (map #(.getCanonicalPath (io/file %)) ["src" "../src"])))
 
 (def ^:private classpath
   (nrepl/absolute-classpath (System/getProperty "user.dir") (System/getProperty "java.class.path")))

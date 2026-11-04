@@ -12,7 +12,7 @@
             [clojure.test :refer [deftest is testing]]))
 
 (deftest cj-skills-document-the-sandbox-workaround
-  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "README.md"]]
+  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "../README.md"]]
     (let [text (slurp path)]
       (is (str/includes? text "bb -Djava.io.tmpdir=\"$TMPDIR\" ~/.local/bin/cj doctor") path)
       (is (str/includes? text "ln -s \"$PWD/bin/cj\" ~/.local/bin/cj") path)))
@@ -179,7 +179,7 @@
 (deftest doctor-reports-state
   (let [report (with-redefs [clajent.cli.config/codex-config-file (constantly (io/file "/nonexistent/codex.toml"))
                              init/sign-in-status (constantly {:signed-in? true})]
-                 (init/doctor (System/getProperty "user.dir")))]
+                 (init/doctor (.getCanonicalPath (io/file (System/getProperty "user.dir") ".."))))]
     (is (= #{:bb-version :source-root :tools :plugin :skills :recipes :capabilities :config :recall :src :warnings :auth
              :project}
            (set (keys report))))
