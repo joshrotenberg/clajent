@@ -1,0 +1,13 @@
+;; The MCP server on Babashka.
+{:min-bb-version "1.13.225"
+ :paths ["src" "../client/src" "../protocol/src"]
+ :deps {metosin/malli {:mvn/version "0.20.1"}
+        ;; presa branch agent-stack/v1, which presa keeps fixed for this server (#246)
+        io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git"
+                                       :git/sha "98aba8e8c1caa817fb22e29d6b6d959feb651f15"}}
+ :tasks
+ {mcp {:doc "MCP server for delegating to tasks: bb mcp [--local] [--port N] [--state-dir DIR]"
+       :task (apply (requiring-resolve 'clajent.mcp/-main) *command-line-args*)}
+  test {:doc "Run the MCP suite: bb test [ns-regex]"
+        :extra-paths ["test" "../src" "../kernel/src" "../kernel/test"]
+        :task (apply (requiring-resolve 'clajent.mcp.test-runner/-main) *command-line-args*)}}}
