@@ -48,11 +48,13 @@
     (cond-> {:ok? (empty? broken) :checked (count files)}
       (seq broken) (assoc :broken (vec broken)))))
 
+(def ^:private em-dash (str (char 0x2014)))
+
 (defn em-dashes
   "Tracked Markdown, Clojure, EDN and JSON files that contain an em dash."
   [root]
   (let [files (tracked root "*.md" "*.clj" "*.cljc" "*.edn" "*.json")
-        found (vec (filter #(str/includes? (slurp (io/file root %)) "—") files))]
+        found (vec (filter #(str/includes? (slurp (io/file root %)) em-dash) files))]
     (cond-> {:ok? (empty? found) :checked (count files)}
       (seq found) (assoc :found found))))
 
