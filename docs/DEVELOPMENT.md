@@ -29,6 +29,7 @@ Run the checks before pushing. There is no hosted CI.
 bb test                    # the library suite, Babashka
 clojure -Srepro -M:test    # the library suite, JVM
 bb check                   # the library's checks, without cj
+bb test                    # in protocol/, kernel/, client/, tui/ or mcp/, that subproject's suite
 ```
 
 `bb check` (`clajent.check-runner`) runs both library suites, the
@@ -36,20 +37,25 @@ relative-link check over tracked Markdown and the em dash and commit message
 checks, prints a summarized report and exits 1 when a step failed;
 `--skip-jvm` skips the JVM suite. `cj run check` (or `cj/bin/cj run check`)
 from the repository root runs both library suites, both cj suites from `cj/`
-(`:cj-bb-test`, `:cj-jvm-test`), those checks, a search for retired names,
+(`:cj-bb-test`, `:cj-jvm-test`), the Babashka suites of the kernel
+subprojects, each `bb test` in its own directory (`:protocol-bb-test`,
+`:kernel-bb-test`, `:client-bb-test`, `:tui-bb-test`, `:mcp-bb-test`), those
+checks, a search for retired names,
 and `claude plugin validate cj/plugin/cj --strict`, and returns an EDN report
 with `:ok?` and a result per step. The report is summarized
 (`clajent.checks/summary`): a passing suite reports its test counts, and a
 failing one the `FAIL in` and `ERROR in` lines that name its tests and the
 last part of its output. `--verbose` returns every step's whole result. The generic steps come from
 `clajent.checks`; the retired-name search and plugin validation are in
-`.cj/src/project/checks.clj`. `--skip-jvm` skips both JVM suites; the plugin
+`.cj/src/project/checks.clj`. `--skip-jvm` skips both JVM suites; the kernel
+subprojects have no JVM suites, so it does not affect them. The plugin
 validation is skipped when `claude` is not on PATH. Skipped steps are listed in
 `:skipped`. The `clajent.recall-index` tests, and the `cj recall` tests on the
 index engine, need a pod-sqlite binary
 ([RECALL.md](RECALL.md#cj-recall) gives the install command): the check uses `CLAJENT_POD_SQLITE`
 when set, otherwise `pod-sqlite` on PATH (the lookup `cj recall` uses), passes
-it to every suite and reports it under `:pod`. Without one the tests are skipped
+it to every suite, the kernel subprojects' suites included, and reports it
+under `:pod`. Without one the tests are skipped
 and `:skipped` lists `:recall-index-pod`; `cj run check --require-pod` fails
 instead, and is the form [AGENTS.md](../AGENTS.md) asks for before pushing. A
 `CLAJENT_POD_SQLITE` that is not an absolute path or a name on PATH of an
