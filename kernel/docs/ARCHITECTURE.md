@@ -21,8 +21,10 @@ Clojure plus 1,000 lines of tests, all running on babashka.
              │        │
            events: seq · fold into view · journal · bounded subscriber queues
              │
- shared    clajent.protocol.model: the fold from events to the session view (cljc)
-           clajent.protocol.schema: the event contract (malli, cljc)
+ shared    clajent.protocol.model, clajent.protocol.tasks: the folds from events
+           to the view (cljc, no deps)
+           clajent.protocol.schema, clajent.protocol.schema.tasks: the event
+           contract (malli, cljc), loaded by the kernel and the tests, not clients
 ```
 
 Each layer uses only the one below it. The kernel is the only part that depends
@@ -49,10 +51,13 @@ on clajent. A client loads kernel code only when it asks for an embedded kernel.
 | `:interceptor` | `{:point kw :handler (fn [ctx] ctx') :order n :timeout-ms n}` | Runs in order at a decision point; a throw or timeout is reported as `:extension/failed` and skipped |
 
 **Extension state.** An extension can also ship a cljc model that registers a
-reducer for its event namespace (`clajent.protocol.model/register-reducer!`) and schemas
-for its events (`clajent.protocol.schema/register-events!`, which closes that namespace).
+reducer for its event namespace (`clajent.protocol.model/register-reducer!`).
 The kernel and clients load it, so its part of the view replicates like the
-rest. At startup the kernel requires each extension, calls its `install!` when
+rest, and it needs no deps. The extension's event schemas go in a separate
+namespace that calls `clajent.protocol.schema/register-events!` (which closes
+that event namespace) and that the extension requires from the kernel side, as
+`clajent.kernel.ext.tasks` requires `clajent.protocol.schema.tasks`. Clients
+do not load it, so they do not need malli. At startup the kernel requires each extension, calls its `install!` when
 it has one, and refolds the journal through the registered reducers.
 
 Decision points: `:session/select-provider`, `:session/create` (may veto),
@@ -161,7 +166,7 @@ answers, and waits for its port file.
 
 - babashka for everything, including the kernel. The JVM has not been tried.
 - clajent pinned by git sha to the head of clajent PR #235, whose session API the kernel uses (`next-root-observation!`, `pending-callbacks`, `respond-callback!`). Move the pin to the merge commit once it lands.
-- malli for the event contract.
+- malli for the event contract. The client and the folds load without it.
 - presa pinned by git sha for the MCP server.
 - charm.clj v0.2.125 for the TUI.
 
@@ -173,7 +178,8 @@ schemas, the event stream (lag, loss, paging, compaction, replay), the registry
 real socket, sessions against clajent's CLI doubles (vendored in
 `test/fixtures` from the pinned sha: real processes, no model calls), and the
 client (both transports, reconnect, scopes, exec). Every event a test causes is
-validated against `clajent.protocol.schema`.
+validated against `clajent.protocol.schema`, with the `:task/*` schemas from
+`clajent.protocol.schema.tasks`.
 
 ## Known gaps
 

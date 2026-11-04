@@ -1,48 +1,19 @@
 (ns clajent.protocol.tasks
-  "Tasks as data: their events, the fold that turns them into the :tasks part
-   of the view, and the receipt. Loaded by the kernel and by clients, so both
-   fold task events the same way.
+  "Tasks as data: the fold that turns :task/* events into the :tasks part of
+   the view, and the receipt. Loaded by the kernel and by clients, so both
+   fold task events the same way. Needs nothing beyond Clojure; the event
+   schemas live in clajent.protocol.schema.tasks, which clients do not load.
 
    A task runs an assignment on a session to an end state: attempts (a turn,
    then an optional check), tool requests answered by its profile or its
    parent, and a final status."
   (:require
-   [clajent.protocol.model :as model]
-   [clajent.protocol.schema :as schema]))
+   [clajent.protocol.model :as model]))
 
 (def finished-statuses #{:succeeded :failed :cancelled :timed-out :interrupted})
 (def statuses (into #{:pending :running :needs-input} finished-statuses))
 
 (defn finished? [task] (contains? finished-statuses (:status task)))
-
-;; ---------------------------------------------------------------------------
-;; Event contract
-;; ---------------------------------------------------------------------------
-
-(def task-id [:string {:min 1}])
-(def request-id [:or :string :int])
-
-(schema/register-events!
- {:task/created [:map [:task/id task-id] [:title :string] [:spec :map]]
-  :task/started [:map [:task/id task-id] [:session/id :string]]
-  :task/attempt-started [:map [:task/id task-id] [:attempt pos-int?] [:turn/id :string] [:prompt :string]]
-  :task/attempt-finished [:map [:task/id task-id] [:attempt pos-int?]
-                          [:turn [:map [:status :keyword] [:answer [:maybe :string]] [:error [:maybe :string]]]]]
-  :task/check-finished [:map [:task/id task-id] [:attempt pos-int?]
-                        [:check [:map [:status :keyword] [:exit-code [:maybe :int]]
-                                 [:duration-ms :int] [:output :string]]]]
-  :task/needs-input [:map [:task/id task-id] [:request-id request-id] [:turn/id :string]
-                     [:tool [:maybe :string]] [:detail :string] [:deadline :int]]
-  :task/approval [:map [:task/id task-id] [:request-id request-id] [:tool [:maybe :string]]
-                  [:detail :string] [:decision [:enum :allow :deny]] [:by [:maybe :string]]]
-  :task/finished [:map [:task/id task-id] [:status (into [:enum] finished-statuses)]
-                  [:reason [:maybe :string]]]
-  :task/resumed [:map [:task/id task-id] [:prompt :string]]
-  :task/changes [:map [:task/id task-id]
-                 [:changes [:map [:commits [:vector [:map [:sha :string] [:subject :string]]]]
-                            [:diff-stat :string] [:files [:vector :string]]
-                            [:untracked [:vector :string]] [:dirty :boolean]]]]
-  :task/cleaned-up [:map [:task/id task-id] [:removed {:optional true} [:maybe :string]]]})
 
 ;; ---------------------------------------------------------------------------
 ;; Fold

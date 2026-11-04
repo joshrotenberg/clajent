@@ -175,6 +175,12 @@
   (is (= :invalid-params (code-of #(tasks/spawn! {:prompt "x" :check {:args ["y"]}}))))
   (is (= :not-found (code-of #(tasks/wait ["k-none"] {:mode :any :timeout-ms 10})))))
 
+(deftest task-events-are-checked-against-their-schemas
+  (events/publish! {:event :task/invented :task/id "k-x"})
+  (is (= [:task/invented] (map :event @ts/violations)) "the :task namespace is closed")
+  ;; the fixture asserts no violations; this one was the point of the test
+  (reset! ts/violations []))
+
 (deftest clients-replicate-tasks-and-drive-them-over-rpc
   (let [ss (rpc/start! 0)
         c (a/connect :port (.getLocalPort ^java.net.ServerSocket ss))]
