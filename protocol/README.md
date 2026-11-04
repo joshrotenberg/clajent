@@ -63,12 +63,14 @@ lists one task, `test` (see below).
 - `clajent.protocol.paths`: the state directory (`$CLAJENT_KERNEL_HOME`,
   default `~/.local/state/clajent/kernel`) and its port, lock, log and
   journal files.
-- `clajent.protocol.tasks`: the tasks extension's events, schemas, fold and
-  receipt. cljc.
+- `clajent.protocol.tasks`: the tasks extension's fold and receipt. cljc.
+- `clajent.protocol.schema.tasks`: the `:task/*` event schemas, registered
+  when it loads. The kernel's tasks extension and the tests require it;
+  clients do not. cljc.
 
-Loading the tasks fold currently pulls in malli, because it registers its
-event schemas on load. Issue #241 removes that, so clients can run on
-Babashka built-ins alone.
+The folds (`model`, `tasks`) need nothing beyond Clojure, so a client loads
+them on Babashka built-ins alone; only the schema namespaces need malli.
+`client/`'s load test checks this.
 
 ## Test it
 
