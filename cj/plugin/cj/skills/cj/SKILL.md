@@ -125,8 +125,8 @@ Running `cj init` outside the sandbox replaces that launcher with one that write
 no temporary file; after that, plain `cj` works in the sandbox. A later
 `bbin install` or upgrade restores bbin's launcher until `cj init` runs again.
 
-Or install cj without bbin's launcher: from a clajent checkout,
-`ln -s "$PWD/bin/cj" ~/.local/bin/cj`. That launcher is a bash script that writes
+Or install cj without bbin's launcher: from a clajent checkout's root,
+`ln -s "$PWD/cj/bin/cj" ~/.local/bin/cj`. That launcher is a bash script that writes
 no temporary file; run `cj` directly with it, not through `bb -D...`.
 
 Inside the sandbox, either way, `cj doctor`, `cj skills`, `cj run` with no

@@ -148,10 +148,18 @@
 
 (defn- canonical [path] (.getCanonicalPath (io/file path)))
 
+(defn- before-move-root
+  "The checkout root a launcher from before cj moved into cj/ ran from: root's
+  parent, when root is a checkout's cj/ directory; else nil."
+  [root]
+  (let [f (io/file (str root))]
+    (when (= "cj" (.getName f)) (.getParent f))))
+
 (defn launcher-kind
   "Classify the cj launcher at path for source root: :bbin (bbin's launcher for
   root), :bbin-other-root, :cj (already a launcher from launcher-script for root),
-  :symlink, or :other."
+  :cj-before-move (launcher-script for the checkout root above root, which ran
+  cj before it moved into cj/), :symlink, or :other."
   [path root]
   (let [f (io/file path)]
     (if (java.nio.file.Files/isSymbolicLink (.toPath f))
@@ -160,13 +168,15 @@
             script-root (some->> text (re-find #"\(def script-root (\"(?:[^\"\\]|\\.)*\")\)") second edn/read-string)]
         (cond
           (= text (launcher-script root)) :cj
+          (some-> (before-move-root root) launcher-script (= text)) :cj-before-move
           (not (and (str/includes? text "; :bbin/start") script-root)) :other
           (= (canonical script-root) (canonical root)) :bbin
           :else :bbin-other-root)))))
 
 (defn- replace-launcher!
   "Overwrite bbin's launcher at path with launcher-script when it runs this source
-  root; leave any other launcher alone. The new launcher is written to a sibling
+  root, as well as a launcher from before cj moved into cj/ (:cj-before-move);
+  leave any other launcher alone. The new launcher is written to a sibling
   file and moved into place, so no reader sees a partial launcher. Returns a
   report, or nil without a path."
   [path root dry-run?]
@@ -175,8 +185,8 @@
       (try
         (let [kind (launcher-kind path root)]
           (cond
-            (not= :bbin kind) (assoc report :kind kind :action :kept)
-            dry-run? (assoc report :previous :bbin :action :would-replace)
+            (not (#{:bbin :cj-before-move} kind)) (assoc report :kind kind :action :kept)
+            dry-run? (assoc report :previous kind :action :would-replace)
             :else
             (let [target (.toPath (io/file path))
                   tmp (java.nio.file.Files/createTempFile (.getParent target) ".cj-launcher" ".tmp"
@@ -189,8 +199,9 @@
                                                                  [java.nio.file.StandardCopyOption/ATOMIC_MOVE
                                                                   java.nio.file.StandardCopyOption/REPLACE_EXISTING]))
                 (finally (java.nio.file.Files/deleteIfExists tmp)))
-              (assoc report :previous :bbin :action :replaced
-                     :note "A later bbin install or upgrade restores bbin's launcher until cj init runs again; bbin ls may no longer list cj."))))
+              (cond-> (assoc report :previous kind :action :replaced)
+                (= :bbin kind)
+                (assoc :note "A later bbin install or upgrade restores bbin's launcher until cj init runs again; bbin ls may no longer list cj.")))))
         (catch Exception e
           (assoc report :action :failed :error (or (ex-message e) (str (class e)))))))))
 
@@ -198,8 +209,9 @@
   "Install or refresh the plugin. Options: :dir (managed directory), :hosts (set of
   :claude/:codex; default those on PATH), :binaries ({host path}), :dry-run?,
   :stop-timeout-s (default default-stop-timeout-s), :launcher (path of the cj
-  launcher; when it is bbin's launcher for this source root it is replaced by
-  launcher-script, see :launcher in the report).
+  launcher; when it is bbin's launcher for this source root, or the launcher
+  cj init wrote before cj moved into cj/, it is replaced by launcher-script,
+  see :launcher in the report).
   Returns an EDN report; host failures are reported per host, not thrown.
   :hooks-changed? is true when the installed hooks.json differs from the one
   before, which makes Codex ask to approve the hooks again."

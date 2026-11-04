@@ -15,7 +15,7 @@
   (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "../README.md"]]
     (let [text (slurp path)]
       (is (str/includes? text "bb -Djava.io.tmpdir=\"$TMPDIR\" ~/.local/bin/cj doctor") path)
-      (is (str/includes? text "ln -s \"$PWD/bin/cj\" ~/.local/bin/cj") path)))
+      (is (str/includes? text "ln -s \"$PWD/cj/bin/cj\" ~/.local/bin/cj") path)))
   (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md"]]
     (is (str/includes? (slurp path) "## Sandboxed shells") path)))
 
@@ -136,6 +136,15 @@
           (is (str/includes? (slurp launcher) (str "exec bb --config '" root "/bb.edn' -m clajent.cli \"$@\"")))
           (is (.canExecute (io/file launcher)))
           (is (= ["cj"] (vec (.list (io/file dir "bin"))))))
+        (testing "the launcher cj init wrote before cj moved into cj/ is replaced"
+          (let [checkout (str (.getParentFile (io/file root)))]
+            (write! dir "bin/cj" (init/launcher-script checkout))
+            (is (= :cj-before-move (init/launcher-kind launcher root)))
+            (is (= {:path launcher :source-root root :previous :cj-before-move :action :replaced}
+                   (:launcher (init/init! opts))))
+            (is (= (init/launcher-script root) (slurp launcher)))
+            (is (= :other (init/launcher-kind launcher (str dir "/not-cj")))
+                "only for a source root named cj, under the checkout the old launcher ran")))
         (testing "an already replaced launcher is kept"
           (is (= {:path launcher :source-root root :kind :cj :action :kept}
                  (:launcher (init/init! opts)))))

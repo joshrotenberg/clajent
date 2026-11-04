@@ -13,32 +13,37 @@ their login, configuration, or permissions.
 ## cj
 
 `cj` is the command-line entry point. It needs Babashka; `bbin` installs it from
-this repository.
+the `cj/` directory of a clajent checkout.
 
 ```sh
 brew install borkdude/brew/babashka babashka/brew/bbin
-bbin install io.github.joshrotenberg/clajent --as cj
+git clone https://github.com/joshrotenberg/clajent.git
+bbin install clajent/cj --as cj
 cj init        # register the cj plugin with Claude Code and Codex
 cj doctor      # check tools on PATH, provider sign-in, plugin state and config
 cj config init # choose which CLI and models recipes use
 ```
 
-From a checkout, `bin/cj` runs the same command. To put that on PATH, link it:
+From a checkout, `cj/bin/cj` runs the same command. To put that on PATH, link
+it from the checkout's root:
 
 ```sh
-ln -s "$PWD/bin/cj" ~/.local/bin/cj
+ln -s "$PWD/cj/bin/cj" ~/.local/bin/cj
 ```
 
-`bin/cj` runs `bb --config <checkout>/bb.edn` directly and writes no temporary
-file, so it also works inside sandboxed shells such as Claude Code's Bash sandbox,
+`cj/bin/cj` runs `bb --config <checkout>/cj/bb.edn` directly and writes no
+temporary file, so it also works inside sandboxed shells such as Claude Code's Bash sandbox,
 where the launcher bbin generates fails (it writes its deps EDN to
 `java.io.tmpdir`).
 
-When `cj` on PATH is bbin's launcher for the same source root, `cj init`
-overwrites it with a bash launcher that runs
-`exec bb --config '<root>/bb.edn' -m clajent.cli "$@"`, as `bin/cj` does, and
+When `cj` on PATH is bbin's launcher for the same source root (the checkout's
+`cj/`), `cj init` overwrites it with a bash launcher that runs
+`exec bb --config '<root>/bb.edn' -m clajent.cli "$@"`, as `cj/bin/cj` does, and
 reports the change under `:launcher` (`--dry-run` shows it without writing). It
-leaves any other launcher alone, such as a symlink to a checkout's `bin/cj`. A
+does the same for the launcher it wrote for a checkout before cj moved into
+`cj/`, which ran the checkout's top-level `bb.edn`. It leaves any other launcher
+alone, such as a symlink to a checkout's `cj/bin/cj`; a symlink to the old
+`bin/cj` no longer resolves and has to be made again. A
 later `bbin install` or upgrade restores bbin's launcher until `cj init` runs
 again, and `bbin ls` may no longer list cj.
 

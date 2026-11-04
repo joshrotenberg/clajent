@@ -78,7 +78,7 @@ the real CLIs are opt-in and spend provider usage; see [LIVE-TESTS.md](LIVE-TEST
 ## cj
 
 `bin/cj` runs the CLI from this checkout. To test the installed path, run
-`bbin install . --as cj` and then `cj doctor`. After changing `plugin/`, run
+`bbin install ./cj --as cj` and then `cj doctor`. After changing `plugin/`, run
 `cj init` and reload plugins in the host.
 
 A built-in recipe is `recipes/NAME.clj`. Declare its arguments in `:cj/args`
