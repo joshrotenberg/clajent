@@ -6,6 +6,7 @@
             [clajent.cli.receipts :as receipts]
             [clajent.python-fixtures :as python]
             clajent.capabilities-test
+            clajent.cli-boundary-test
             clajent.plan-issue-test
             clajent.ask-test
             clajent.research-test
@@ -67,6 +68,7 @@
                              receipts/default-root (constantly receipts-root)
                              receipts/settings (constantly config/default-receipts)]
                  (test/run-tests 'clajent.capabilities-test
+                                 'clajent.cli-boundary-test
                                  'clajent.plan-issue-test
                                  'clajent.ask-test
                                  'clajent.research-test

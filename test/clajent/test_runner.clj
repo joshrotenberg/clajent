@@ -2,6 +2,7 @@
   (:require [clojure.test :as test]
             [clajent.python-fixtures :as python]
             clajent.checks-test
+            clajent.layout-test
             clajent.durable-test
             clajent.session-work-test
             clajent.common-control-live-harness-test
@@ -105,6 +106,7 @@
       (println (str "Python startup took " (:startup-ms python) " ms, which several fixture deadlines of"
                     " 300 ms cannot absorb; set CLAJENT_TEST_PYTHON to a faster interpreter."))))
   (let [result (test/run-tests 'clajent.checks-test
+                               'clajent.layout-test
                                'clajent.durable-test
                                'clajent.session-work-test
                                'clajent.common-control-live-harness-test

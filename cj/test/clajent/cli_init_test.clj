@@ -12,7 +12,7 @@
             [clojure.test :refer [deftest is testing]]))
 
 (deftest cj-skills-document-the-sandbox-workaround
-  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "../README.md"]]
+  (doseq [path ["skills/cj/SKILL.md" "plugin/cj/skills/cj/SKILL.md" "README.md"]]
     (let [text (slurp path)]
       (is (str/includes? text "bb -Djava.io.tmpdir=\"$TMPDIR\" ~/.local/bin/cj doctor") path)
       (is (str/includes? text "ln -s \"$PWD/cj/bin/cj\" ~/.local/bin/cj") path)))
