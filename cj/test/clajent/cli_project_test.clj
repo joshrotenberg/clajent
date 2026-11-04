@@ -132,25 +132,26 @@
           ;; repository replaced by a passing stub.
           stubbed (fn [lookup skip-jvm]
                     (for [[k f] (steps "/repo" lookup skip-jvm)]
-                      [k (if (#{:jvm-test :recall-index-pod} k) f (constantly {:ok? true}))]))]
+                      [k (if (#{:jvm-test :cj-jvm-test :recall-index-pod} k) f (constantly {:ok? true}))]))]
       (testing "the :recall-index-pod step is present only without a pod, after the suites"
         (is (nil? (run {:pod "/bin/pod-sqlite"} :recall-index-pod false)))
         (is (= {:ok? true :skipped? true :reason "none"} (run {:fail? false :reason "none"} :recall-index-pod false)))
         (is (= {:ok? false :reason "none"} (run {:fail? true :reason "none"} :recall-index-pod false)))
-        (is (= [:bb-test :jvm-test :recall-index-pod :links :stale-refs :em-dashes :commits :plugin]
+        (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test :recall-index-pod :links :stale-refs :em-dashes :commits :plugin]
                (mapv first (steps "/repo" {:fail? true :reason "none"} false))))
-        (is (= [:bb-test :jvm-test :links] (take 3 (map first (steps "/repo" {:pod "/bin/pod-sqlite"} false))))))
-      (testing "--skip-jvm makes :jvm-test a skipped step"
-        (is (= {:ok? true :skipped? true :reason "--skip-jvm"} (run {:pod "/bin/pod-sqlite"} :jvm-test true))))
+        (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test :links] (take 5 (map first (steps "/repo" {:pod "/bin/pod-sqlite"} false))))))
+      (testing "--skip-jvm makes both JVM suites skipped steps"
+        (doseq [step [:jvm-test :cj-jvm-test]]
+          (is (= {:ok? true :skipped? true :reason "--skip-jvm"} (run {:pod "/bin/pod-sqlite"} step true)) step)))
       (testing "the report names the root and pod, skips the pod tests, or fails"
         (let [r (report "/repo" {:pod "/bin/pod-sqlite"} (stubbed {:pod "/bin/pod-sqlite"} true))]
-          (is (= {:ok? true :root "/repo" :pod "/bin/pod-sqlite" :failed [] :skipped [:jvm-test]}
+          (is (= {:ok? true :root "/repo" :pod "/bin/pod-sqlite" :failed [] :skipped [:jvm-test :cj-jvm-test]}
                  (dissoc r :steps)))
-          (is (= [:bb-test :jvm-test :links :stale-refs :em-dashes :commits :plugin] (keys (:steps r)))))
-        (is (= {:ok? true :root "/repo" :pod nil :failed [] :skipped [:jvm-test :recall-index-pod]}
+          (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test :links :stale-refs :em-dashes :commits :plugin] (keys (:steps r)))))
+        (is (= {:ok? true :root "/repo" :pod nil :failed [] :skipped [:jvm-test :cj-jvm-test :recall-index-pod]}
                (dissoc (report "/repo" {:fail? false :reason "none"} (stubbed {:fail? false :reason "none"} true)) :steps)))
         (let [r (report "/repo" {:fail? true :reason "none"} (stubbed {:fail? true :reason "none"} true))]
-          (is (= {:ok? false :root "/repo" :pod nil :failed [:recall-index-pod] :skipped [:jvm-test]}
+          (is (= {:ok? false :root "/repo" :pod nil :failed [:recall-index-pod] :skipped [:jvm-test :cj-jvm-test]}
                  (dissoc r :steps)))
           (is (= {:ok? false :reason "none"} (get-in r [:steps :recall-index-pod]))))))))
 
@@ -179,7 +180,7 @@
                 passed (validate dir (fake "claude-ok" 0))
                 failed (validate dir (fake "claude-bad" 1))]
             (is (true? (:ok? passed)))
-            (is (= "plugin validate plugin/cj --strict\n" (:out passed)))
+            (is (= "plugin validate cj/plugin/cj --strict\n" (:out passed)))
             (is (false? (:ok? failed)))
             (is (= 1 (:exit failed)))
             (is (= {:ok? true :skipped? true :reason "claude is not on PATH"} (validate dir nil)))))))))
