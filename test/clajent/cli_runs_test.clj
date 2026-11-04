@@ -292,3 +292,65 @@
         (testing "resume continues past the answered gate"
           (is (= {:choice "merge"} (value (cj! dir "resume" id))))
           (is (= :completed (:status (durable/status {:root root :id id})))))))))
+
+(deftest a-recipe-that-goes-past-a-waiting-gate-prints-what-it-did
+  (with-runs
+    (fn [dir root]
+      (recipe! (str dir "/.cj") "held"
+               (str "(ns t.runs-held \"Merges one, holds one.\" {:cj/durable true}\n"
+                    "  (:require [clajent.cli.runs :as runs] [clajent.durable :as durable]))\n"
+                    "(defn -main [& _]\n"
+                    "  (let [done (runs/step :one (fn [] {:pr 1 :state :merged}))\n"
+                    "        held (try {:pr 2 :choice (durable/gate! (runs/context) {:key :pr-2 :message \"Merge 2?\" :choices [\"merge\" \"hold\"]})}\n"
+                    "                  (catch clojure.lang.ExceptionInfo e\n"
+                    "                    (if (= :durable-waiting (:kind (ex-data e))) {:pr 2 :state :held :gate (:gate (ex-data e))} (throw e))))]\n"
+                    "    (if (:gate held)\n"
+                    "      (throw (ex-info \"Waiting\" {:kind :durable-waiting :gate (:gate held) :cj/result {:prs [done held]}}))\n"
+                    "      {:prs [done held]})))\n"))
+      (let [r (cj! dir "run" "held")
+            id (id-of (:err r))]
+        (testing "the run waits at the gate, and its summary has what the recipe did first"
+          (is (= 0 (:status r)))
+          (is (= {:status :waiting :gates [{:gate [:pr-2] :message "Merge 2?" :choices ["merge" "hold"]}]
+                  :result {:prs [{:pr 1 :state :merged} {:pr 2 :state :held :gate [:pr-2]}]}}
+                 (select-keys (value r) [:status :gates :result]))))
+        (testing "a resume after the answer completes with the recipe's value"
+          (cj! dir "respond" id ":pr-2" "merge")
+          (is (= {:prs [{:pr 1 :state :merged} {:pr 2 :choice "merge"}]} (value (cj! dir "resume" id))))
+          (is (= :completed (:status (durable/status {:root root :id id})))))))))
+
+(deftest a-recipe-that-goes-past-a-failure-fails-the-run-and-prints-what-it-did
+  (with-runs
+    (fn [dir root]
+      (recipe! (str dir "/.cj") "partial"
+               (str "(ns t.runs-partial \"Two parts, each a step; the second fails while fail? is set.\" {:cj/durable true}\n"
+                    "  (:require [clajent.cli.runs :as runs]))\n"
+                    "(defn- part [n]\n"
+                    "  (try (runs/step [:part n] (fn [] (swap! clajent.cli-runs-test/calls conj n)\n"
+                    "                              (when (and (= 2 n) @clajent.cli-runs-test/fail?) (throw (ex-info \"broken\" {:kind :test})))\n"
+                    "                              {:part n}))\n"
+                    "       (catch clojure.lang.ExceptionInfo e {:part n :failed (ex-message e)})))\n"
+                    "(defn -main [& _]\n"
+                    "  (let [parts [(part 1) (part 2)]]\n"
+                    "    (if (some :failed parts)\n"
+                    "      (throw (ex-info \"A part failed\" {:kind :parts-failed :cj/result {:parts parts :status :failed}}))\n"
+                    "      {:parts parts})))\n"))
+      (reset! calls [])
+      (reset! fail? true)
+      (let [r (cj! dir "run" "partial")
+            id (id-of (:err r))]
+        (testing "the run ends failed, and cj prints its summary with what the recipe did and exits 1"
+          (is (= 1 (:status r)))
+          (is (= {:id id :recipe "partial" :status :failed :error "A part failed" :hint (str "cj resume " id)
+                  :result {:parts [{:part 1} {:part 2 :failed "broken"}] :status :failed}}
+                 (select-keys (value r) [:id :recipe :status :error :hint :result])))
+          (is (= :failed (:status (durable/status {:root root :id id}))))
+          (is (str/includes? (:err r) "cj: recipe reported :status :failed")))
+        (testing "cj resume runs it again, and only the step that failed runs"
+          (reset! calls [])
+          (reset! fail? false)
+          (let [again (cj! dir "resume" id)]
+            (is (= 0 (:status again)))
+            (is (= {:parts [{:part 1} {:part 2}]} (value again)))
+            (is (= [2] @calls))
+            (is (= :completed (:status (durable/status {:root root :id id}))))))))))

@@ -206,9 +206,11 @@
   [view]
   (some->> (get view "url") (re-matches #"https://[^/]+/([^/]+/[^/]+)/pull/[0-9]+") second))
 
-(defn -main [{:keys [pr repo provider focus model tier user-settings ambient add-dir budget-usd max-turns]}]
-  (let [cwd (System/getProperty "user.dir")
-        ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
+(defn review!
+  "Review the PR in cwd, a checkout of its repository, and return the result
+  map -main prints. args are -main's, with :tier resolved."
+  [cwd {:keys [pr repo provider focus model tier user-settings ambient add-dir budget-usd max-turns]}]
+  (let [ghopts (cond-> {:cwd cwd} repo (assoc :repo repo))
         fragment (config/tier tier {:provider provider :model model})
         provider (:provider fragment)]
     (turn/check-provider! provider)
@@ -259,3 +261,6 @@
         (:error result) (assoc :error (:error result))
         hint (assoc :hint hint)
         budget-usd (merge (budget-report provider budget-usd result))))))
+
+(defn -main [args]
+  (review! (System/getProperty "user.dir") args))

@@ -87,7 +87,9 @@
   says whether the worktree holds the turn's partial, unchecked edits. Once
   the limit resets, commit or discard them, since the recipe refuses a
   worktree with uncommitted changes, and run it again. Review the diff and
-  run the checks yourself before committing.
+  run the checks yourself before committing. A recipe that calls
+  address-pr! instead, as ship does, can pass that result as :resume to
+  continue the turn's session on the edits it left.
 
   Review packets
 
@@ -434,7 +436,10 @@
   (let [numbers (set (map :number findings))]
     (vec (distinct (remove numbers (keep #(when (map? %) (get % "finding")) (get data "addressed")))))))
 
-(defn- repository-id [url]
+(defn repository-id
+  "The repository a git remote URL names, as host/owner/name in lower case,
+  or nil when it is not an HTTPS or SSH URL of that form."
+  [url]
   ;; Accept explicit HTTPS/SSH hosts, not local paths or SSH aliases whose
   ;; relationship to the GitHub host cannot be established here.
   (when (string? url)
@@ -446,7 +451,10 @@
         (when (re-matches #"[^/]+/[^/]+" path)
           (str/lower-case (str host "/" path)))))))
 
-(defn- head-repository-id [view]
+(defn head-repository-id
+  "The head repository of a PR view with \"url\" and \"headRepository\", in
+  repository-id's form, or nil."
+  [view]
   (when-let [[_ host] (some->> (get view "url")
                               (re-matches #"https://([^/:]+)/[^/]+/[^/]+/pull/[0-9]+"))]
     (when-let [name (get-in view ["headRepository" "nameWithOwner"])]
@@ -566,9 +574,17 @@
                    "). Those reports are left out of :addressed; if the turn renumbered the findings, "
                    "its other notes may be paired with the wrong findings.")))))
 
-(defn -main [{:keys [pr review findings skip skip-finding allow-stale-review repo provider model tier no-gate user-settings ambient budget-usd full]}]
-  (let [cwd (System/getProperty "user.dir")
-        wanted (parse-severities findings)
+(defn address-pr!
+  "-main's work, run from cwd, a checkout of the repository. args are -main's,
+  with :tier resolved, and :resume, nil or the :interrupted result of an
+  earlier call for the same PR. With :resume, the turn continues that turn's
+  :session on its :tier in the worktree as it left it, so the worktree's
+  uncommitted changes, that turn's partial edits, are not refused."
+  [cwd {:keys [pr review findings skip skip-finding allow-stale-review repo provider model tier no-gate user-settings ambient
+               budget-usd full resume]}]
+  (when (and resume (not (and (= :interrupted (:status resume)) (= pr (:pr resume)))))
+    (invalid! (str ":resume must be an :interrupted result for PR " pr) {:argument :resume}))
+  (let [wanted (parse-severities findings)
         saved (read-review review pr)
         packet (select-keys saved packet-keys)
         all (get-in saved [:review "findings"])
@@ -593,7 +609,7 @@
           (try
             (worktree/with-worktree cwd {:path (:path target) :what (str "address-review " pr)}
               (fn [{checkout :path}]
-                (turn/check-clean! checkout)
+                (when-not resume (turn/check-clean! checkout))
                 (let [view (check-branch! checkout first-view pr view-opts)
                       head-sha (get view "headRefOid")
                       status (check-head! saved head-sha allow-stale-review)
@@ -616,7 +632,8 @@
                                                                      :no-gate no-gate
                                                                      :user-settings (config/user-settings? "address-review" user-settings)
                                                                      :ambient ambient
-                                                                     :budget budget})
+                                                                     :budget budget
+                                                                     :resume resume})
                                             :worktree checkout
                                             :review-packet (assoc packet :head-status status))
                                (:created? target) (assoc :created? true)
@@ -628,3 +645,6 @@
               (throw (if-let [left (and (:created? target) (not @started) (discard! cwd target))]
                        (ex-info (ex-message e) (merge (ex-data e) left) e)
                        e)))))))))
+
+(defn -main [args]
+  (address-pr! (System/getProperty "user.dir") args))
