@@ -8,6 +8,7 @@
   (:require
    [agent.client :as a]
    [agent.client.daemon :as daemon]
+   [agent.tui.chat :as chat]
    [agent.tui.common :as c]
    [agent.tui.tasks :as tasks]
    [agent.tui.style :as ui :refer [accent dim]]
@@ -156,11 +157,14 @@
         (session-op (assoc state :mode :normal) :session/close)
         [(assoc state :mode :normal) nil])
       (contains? tasks/modes (:mode state)) (tasks/handle-modal state m)
+      ;; the chat takes every key; ctrl+c still quits
+      (= :chat (:screen state)) (chat/handle-key state m)
 
       (msg/key-match? m "q") [state program/quit-cmd]
       (msg/key-match? m "tab") [(sync-all (update state :filter #(ui/cycle-in filters %))) nil]
       (msg/key-match? m "v") [(update state :screen #(ui/cycle-in screens %)) nil]
       (= :tasks (:screen state)) (or (tasks/handle-key state m) [state nil])
+      (msg/key-match? m "enter") (if-let [id (:selected-id state)] (chat/open state id) [state nil])
       (msg/key-match? m "n") [(assoc state :mode :new :mode-was :new :input (input "first prompt (optional)")) nil]
       (msg/key-match? m "p") [(if (selected state)
                                 (assoc state :mode :prompt :mode-was :prompt :input (input "prompt this session"))
@@ -189,7 +193,7 @@
                                                    (cond (:resumed? c) (str "connected, resumed after seq " (:since c))
                                                          (:since c) "reconnected from a snapshot"
                                                          :else "connected"))))]
-    [(sync-all state) (changes-cmd (:changes state))]))
+    [(-> state sync-all (chat/on-events events)) (changes-cmd (:changes state))]))
 
 (defn update-fn [state m]
   (cond
@@ -206,6 +210,8 @@
 
     (= :changed (:type m)) (on-changes state (:events m))
 
+    (= :chat-opened (:type m)) [(chat/opened state (:chat m)) nil]
+
     (= :reply (:type m))
     (cond
       (:error m) [(flash state (:error m) true) nil]
@@ -214,6 +220,9 @@
                                nil]
       (= :task/answer (:op m)) [(flash state (str (name (get-in m [:result :decision])) " "
                                                   (pr-str (get-in m [:result :request-id])))) nil]
+      (and (= :session/create (:op m)) (:open-chat-on-create state))
+      (chat/open (-> state (dissoc :open-chat-on-create) (assoc :selected-id (get-in m [:result :session/id])))
+                 (get-in m [:result :session/id]))
       (= :session/create (:op m)) [(-> state (assoc :selected-id (get-in m [:result :session/id]))
                                        (flash (str "created " (get-in m [:result :session/id])
                                                    " on " (some-> m :result :provider name))))
@@ -282,11 +291,13 @@
       (style/styled text :fg (if error? ui/red accent))
       (help/short-help-view
        (help/help (help/from-pairs
-                   (concat (if (= :tasks (:screen state))
-                             tasks/help-pairs
-                             (concat [["n" "new"] ["p" "prompt"] ["a/d" "allow/deny"] ["i" "interrupt"] ["x" "close"] ["r" "resume"]]
-                                     (for [[k op] (sort (ext-keys (:ops state)))] [k (get-in op [:tui :label])])))
-                           [["v" (if (= :tasks (:screen state)) "sessions" "tasks")] ["tab" "filter"] ["q" "quit"]]))
+                   (case (:screen state)
+                     :chat [["enter" "send"] ["esc" "stop, or leave when idle"] ["ctrl+o" "tool output"]
+                            ["pgup/pgdn" "scroll"] ["/new /sessions /tasks /quit" ""]]
+                     :tasks (concat tasks/help-pairs [["v" "sessions"] ["tab" "filter"] ["q" "quit"]])
+                     (concat [["enter" "chat"] ["n" "new"] ["p" "prompt"] ["a/d" "allow/deny"] ["i" "interrupt"] ["x" "close"] ["r" "resume"]]
+                             (for [[k op] (sort (ext-keys (:ops state)))] [k (get-in op [:tui :label])])
+                             [["v" "tasks"] ["tab" "filter"] ["q" "quit"]])))
                   :key-style (style/style :fg accent) :desc-style dim :separator-style dim)))))
 
 (def modal c/modal)
@@ -296,7 +307,10 @@
         body-h (max 10 (- height 7))
         right-w (max 30 (- width left-width 4))
         tasks? (= :tasks (:screen state))
-        screen (str (header state) "\n"
+        screen (if (= :chat (:screen state))
+                 (str (style/styled " ◇ agent chat " :fg 235 :bg accent :bold true) "\n"
+                      (chat/view state width (- height 3)) "\n" (help-line state))
+                 (str (header state) "\n"
                     (style/join-horizontal
                      :top
                      (if tasks?
@@ -308,7 +322,7 @@
                                (if tasks?
                                  (tasks/detail state (tasks/selected state) right-w (dec body-h))
                                  (detail state (selected state) right-w (dec body-h)))))
-                    "\n" (help-line state))]
+                    "\n" (help-line state)))]
     (case (:mode state)
       :new (overlay/center-overlay
             screen (modal "New session"
@@ -330,7 +344,7 @@
         (overlay/center-overlay screen (modal title body))
         screen))))
 
-(defn init [client]
+(defn init [client & [{:keys [chat-defaults new-chat]}]]
   (let [[sp sp-cmd] (spinner/spinner-init (spinner/spinner :dots))
         q (LinkedBlockingQueue.)]
     (a/watch! client ::tui (fn [e _] (.offer q e)))
@@ -341,6 +355,7 @@
       :cwd (System/getProperty "user.dir") :task-table (tasks/table-of) :selected-task nil
       ;; merged into every task this TUI starts (tests point :binary at a CLI double)
       :task-defaults {}
+      :chat-defaults (or chat-defaults {})
       :width 120 :height 32 :spinner sp :selected-id nil :flash nil
       :input (input "")
       :table (table/table columns [] :cursor 0 :height 20
@@ -348,8 +363,15 @@
                           :cursor-style (style/style :bg 236 :bold true))}
      (program/batch sp-cmd (changes-cmd q))]))
 
+(defn- with-new-chat
+  "init, then start a session and open its chat (bb chat)."
+  [[state cmd]]
+  (let [[state chat-cmd] (chat/new-session state)]
+    [state (program/batch cmd chat-cmd)]))
+
 (defn -main [& args]
-  (let [{:keys [port transit local state-dir]} (cli/parse-opts args {:coerce {:port :long}})
+  (let [{:keys [port transit local state-dir chat provider model]}
+        (cli/parse-opts args {:coerce {:port :long :provider :keyword}})
         codec (if transit :transit :edn)
         client (cond
                  local (a/connect :kernel :local)
@@ -357,5 +379,7 @@
                  :else (do (daemon/ensure! :state-dir state-dir)
                            (a/connect :state-dir state-dir :codec codec)))]
     (try
-      (program/run {:init #(init client) :update #'update-fn :view #'view :alt-screen true})
+      (program/run {:init #(cond-> (init client {:chat-defaults {:provider provider :model model}})
+                              chat with-new-chat)
+                    :update #'update-fn :view #'view :alt-screen true})
       (finally (a/disconnect client)))))

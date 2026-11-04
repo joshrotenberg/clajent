@@ -149,6 +149,7 @@ answers, and waits for its port file.
 ## Apps
 
 - `bb tui`: two screens, switched with `v`. Sessions: table, detail with event log and pending approvals, keys for new, prompt, allow, deny, interrupt, close, resume, plus keys that extension commands declare. Tasks: table, the receipt (the same text as the CLI and MCP), pending requests and the task session's log, keys to start a task in the TUI's directory (profile, worktree, check), answer, follow up, cancel and clean up.
+- `bb chat` (and `enter` on a session in `bb tui`): a chat screen modeled on pi's interactive mode. The transcript (prompts, streamed text, tool calls with collapsible results, inline approvals, errors) is a client-side fold over the session's events, rebuilt from the kernel's buffer when a chat opens. Enter sends or queues, esc stops a turn, ctrl+o expands tool output, and `/new`, `/sessions`, `/tasks` and `/quit` are commands. Claude chat sessions ask for partial messages, so text streams.
 - `bb cli`: `sessions`, `show`, `new`, `prompt --wait`, `approve`, `deny`, `interrupt`, `close`, `resume`, `ask`, `tail`, `ops`, `events`.
 - `examples/verify_fix.clj`: fix, check, revise loop as a script.
 - `plugin/`: the agent-stack plugin for Claude Code and Codex (the `subagents` skill and `bb mcp`), installed by `bb cli plugin install`.
@@ -164,7 +165,7 @@ answers, and waits for its port file.
 
 ## Tests
 
-`bb test` runs 90 tests offline in about 40 seconds: the model fold, the
+`bb test` runs 95 tests offline in about 41 seconds: the model fold, the
 schemas, the event stream (lag, loss, paging, compaction, replay), the registry
 (ordering, veto, broken extensions, observer replacement), the protocol over a
 real socket, sessions against clajent's CLI doubles (vendored in

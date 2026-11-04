@@ -7,6 +7,7 @@
    [agent.kernel.events :as events]
    [agent.test-support :as ts]
    [agent.tui :as tui]
+   [agent.tui.chat :as chat]
    [charm.message :as msg]
    [clojure.java.io :as io]
    [clojure.string :as str]
@@ -42,14 +43,21 @@
       (#(first (tui/update-fn % (msg/window-size 160 40))))
       refresh))
 
+(defn- follow
+  "Run a command and feed its message back, following up to three hops (an
+   op's reply can send another op)."
+  [state cmd]
+  (loop [s state cmd cmd n 0]
+    (if (and cmd (= :cmd (:type cmd)) (< n 3))
+      (let [[s next-cmd] (tui/update-fn s ((:fn cmd)))] (recur s next-cmd (inc n)))
+      s)))
+
 (defn- press
   "Press keys; run any op they send and feed its reply back."
   [state & keys]
   (reduce (fn [s k]
             (let [[s cmd] (tui/update-fn s (msg/key-press k))]
-              (if (and cmd (= :cmd (:type cmd)))
-                (first (tui/update-fn s ((:fn cmd))))
-                s)))
+              (follow s cmd)))
           state keys))
 
 (defn- type-text [state text] (apply press state (map str text)))
@@ -106,3 +114,102 @@
     (is (str/includes? (screen s) "agent sessions"))
     (is (= :tasks (:screen (press s "v"))))
     (is (= :sessions (:screen (press s "v" "v"))))))
+
+;; ---------------------------------------------------------------------------
+;; Chat
+;; ---------------------------------------------------------------------------
+
+(deftest the-transcript-folds-both-providers-frames
+  (let [ev (fn [m] (merge {:session/id "s1"} m))
+        claude (fn [queue frame] (ev {:event :session/native :provider :claude :queue queue :turn/id "t1" :frame frame}))
+        c (reduce chat/fold (chat/empty-chat "s1")
+                  [(ev {:event :session/turn-started :turn/id "t1" :prompt "list files" :seq 1})
+                   (claude :root {:event-type "stream_event" :native {"type" "stream_event" "event" {"type" "content_block_delta" "delta" {"type" "text_delta" "text" "Look"}}}})
+                   (claude :root {:event-type "stream_event" :native {"type" "stream_event" "event" {"type" "content_block_delta" "delta" {"type" "text_delta" "text" "ing"}}}})]
+                  )]
+    (is (= "Looking" (:streaming c)) "partials stream in")
+    (let [c (reduce chat/fold c
+                    [(claude :root {:event-type "assistant" :native {"message" {"content" [{"type" "text" "text" "Let me look."}
+                                                                                           {"type" "tool_use" "id" "tu1" "name" "Bash" "input" {"command" "ls"}}]}}})
+                     (claude :side {:event-type "user" :native {"message" {"content" [{"type" "tool_result" "tool_use_id" "tu1" "content" "a.txt\nb.txt"}]}}})
+                     (ev {:event :session/approval-requested :request-id "r1" :turn/id "t1" :tool "Write" :detail "c.txt"})
+                     (ev {:event :session/approval-decided :request-id "r1" :turn/id "t1" :tool "Write" :decision :allow :by "user"})
+                     (ev {:event :session/turn-completed :turn/id "t1" :result {:status :completed :answer "Two files." :error nil}})])]
+      (is (= [:user :assistant :tool :approval :assistant] (map :kind (:entries c))))
+      (is (= "" (:streaming c)) "a complete message replaces the partials")
+      (is (= {:name "Bash" :summary "ls" :result "a.txt\nb.txt"} (select-keys (nth (:entries c) 2) [:name :summary :result])))
+      (is (= [:allow "user"] ((juxt :status :by) (nth (:entries c) 3))))
+      (is (= "Two files." (:text (last (:entries c))))))
+    (testing "codex frames"
+      (let [codex (fn [method params] (ev {:event :session/native :provider :codex :queue :root :turn/id "t2" :frame {:method method :params params}}))
+            c (reduce chat/fold (chat/empty-chat "s1")
+                      [(codex "item/agentMessage/delta" {"delta" "Work"})
+                       (codex "item/completed" {"item" {"type" "commandExecution" "id" "i1" "command" "ls -la" "aggregatedOutput" "x" "exitCode" 1}})
+                       (codex "item/completed" {"item" {"type" "agentMessage" "id" "i2" "text" "Done."}})])]
+        (is (= [:tool :assistant] (map :kind (:entries c))))
+        (is (true? (:error? (first (:entries c)))))))
+    (testing "events from another session, or already folded, change nothing"
+      (is (= c (chat/fold c {:event :session/turn-started :session/id "other" :prompt "x"})))
+      (is (= c (chat/fold c (ev {:event :session/turn-started :turn/id "t0" :prompt "old" :seq 1})))))))
+
+(deftest wrapping-keeps-words-and-breaks
+  (is (= ["one two" "three"] (vec (chat/wrap "one two three" 8))))
+  (is (= ["a" "" "b"] (vec (chat/wrap "a\n\nb" 10))))
+  (is (= ["abcd" "efgh"] (vec (chat/wrap "abcdefgh" 4)))))
+
+(defn- open-session [config]
+  (let [dir (ts/double-dir config)
+        {id :session/id} (a/call *client* :session/create {:provider :claude :cwd dir :binary ts/claude-double})]
+    (is (ts/wait-until #(= :idle (get-in (events/view) [:sessions id :status]))))
+    [id dir]))
+
+(defn- reopen
+  "Leave the chat and open it again, rebuilding the transcript from the kernel."
+  [state]
+  (let [s (refresh state)
+        s (if (= :chat (:screen s)) (assoc s :screen :sessions) s)]
+    (press (assoc s :selected-id (get-in state [:chat :session-id] (:selected-id s))) "enter")))
+
+(deftest chat-with-a-session
+  (let [[id] (open-session {:managed true :turn_cases [{:text "FOUR"}]})
+        s (-> (start (ts/temp-dir)) (assoc :selected-id id) (press "enter"))]
+    (is (= :chat (:screen s)))
+    (is (= id (get-in s [:chat :session-id])))
+    (let [s (-> (type-text s "what is 2+2?") (press "enter"))]
+      (is (ts/wait-until #(= :completed (get-in (events/view) [:sessions id :last-result]))))
+      (let [out (screen (reopen s))]
+        (is (str/includes? out "› what is 2+2?"))
+        (is (str/includes? out "FOUR"))
+        (is (str/includes? out (str id)) "the footer names the session")))
+    (testing "/sessions leaves, as esc does when idle"
+      (is (= :sessions (:screen (-> s (type-text "/sessions") (press "enter")))))
+      ;; a terminal sends escape; "esc" is only an alias when matching
+      (is (= :sessions (:screen (press s "escape")))))))
+
+(deftest approvals-replace-the-editor
+  (let [[id dir] (open-session {:managed true :turn_cases [{:mode "controlled" :permissions [{:id "ask-1" :input {:file_path "notes.txt"}}]}]})
+        s (-> (start dir) (assoc :selected-id id) (press "enter") (type-text "tidy") (press "enter"))]
+    (is (ts/wait-until #(get-in (events/view) [:sessions id :pending "ask-1"])))
+    (let [s (reopen s)]
+      (is (str/includes? (screen s) "Allow "))
+      (is (str/includes? (screen s) "a allow · d deny"))
+      (while (seq (get-in (events/view) [:sessions id :pending]))
+        (press (reopen s) "a")
+        (Thread/sleep 100))
+      (spit (io/file dir "finish-turn") "")
+      (is (ts/wait-until #(= :idle (get-in (events/view) [:sessions id :status]))))
+      (let [out (screen (reopen s))]
+        (is (str/includes? out "allowed by user"))
+        (is (not (str/includes? out "a allow · d deny")) "the editor is back")))))
+
+(deftest new-opens-a-chat-in-this-directory
+  (let [dir (ts/double-dir {:managed true :turn_cases [{:text "HI"}]})
+        s (-> (start dir) (assoc :selected-id nil :screen :chat :chat (chat/empty-chat nil) :input (chat/editor-input))
+              (type-text "/new") (press "enter"))
+        id (get-in s [:chat :session-id])]
+    (is (re-find #"^s-" (str id)))
+    (is (= :chat (:screen s)))
+    (is (ts/wait-until #(= dir (get-in (events/view) [:sessions id :cwd]))))
+    (is (ts/wait-until #(get-in (events/view) [:sessions id :options])) "options are recorded once it opens")
+    (is (true? (get-in (events/view) [:sessions id :options :provider-options :include-partial-messages]))
+        "chat sessions stream partial text")))
