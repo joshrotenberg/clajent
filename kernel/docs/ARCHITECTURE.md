@@ -151,17 +151,19 @@ answers, and waits for its port file.
 - `bb tui`: sessions table, detail with event log and pending approvals, keys for new, prompt, allow, deny, interrupt, close, resume, plus keys that extension commands declare.
 - `bb cli`: `sessions`, `show`, `new`, `prompt --wait`, `approve`, `deny`, `interrupt`, `close`, `resume`, `ask`, `tail`, `ops`, `events`.
 - `examples/verify_fix.clj`: fix, check, revise loop as a script.
+- `bb mcp`: an MCP server (stdio, on presa) with task-level tools for parent agents: `spawn_task`, `wait_tasks` (bounded, default 45s, under Codex's 60s tool timeout), `answer_request`, `task_receipt`, `list_tasks`, `follow_up`, `cancel_task`, `clean_up_task`. It serves MCP 2026-07-28 for Claude Code and the initialize-era revisions for Codex. Results carry structured content and the same receipt text the CLI prints (`agent.client.text`).
 
 ## Dependencies and runtime
 
 - babashka for everything, including the kernel. The JVM has not been tried.
 - clajent pinned by git sha to the head of clajent PR #235, whose session API the kernel uses (`next-root-observation!`, `pending-callbacks`, `respond-callback!`). Move the pin to the merge commit once it lands.
 - malli for the event contract.
+- presa pinned by git sha for the MCP server.
 - charm.clj v0.2.125 for the TUI.
 
 ## Tests
 
-`bb test` runs 77 tests offline in about 39 seconds: the model fold, the
+`bb test` runs 84 tests offline in about 39 seconds: the model fold, the
 schemas, the event stream (lag, loss, paging, compaction, replay), the registry
 (ordering, veto, broken extensions, observer replacement), the protocol over a
 real socket, sessions against clajent's CLI doubles (vendored in
