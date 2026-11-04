@@ -116,6 +116,15 @@
     (is (= :tasks (:screen (press s "v"))))
     (is (= :sessions (:screen (press s "v" "v"))))))
 
+(deftest moving-in-an-empty-table-is-a-no-op
+  ;; charm's table scrolls past its rows on down, j, end or G when it has
+  ;; none, and drawing it then failed; a fresh kernel has no tasks
+  (let [s (start (ts/temp-dir))]
+    (doseq [screen-key [[] ["v"]] k ["down" "j" "end" "G" "pgdown" "up" "k" "home" "g"]]
+      (let [s2 (apply press s (conj screen-key k))]
+        (is (string? (screen s2)) (str "view after " screen-key " " k))
+        (is (zero? (:offset (if (seq screen-key) (:task-table s2) (:table s2)))))))))
+
 ;; ---------------------------------------------------------------------------
 ;; Chat
 ;; ---------------------------------------------------------------------------

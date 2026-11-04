@@ -181,7 +181,7 @@
           (session-op state (:id op))
           (send-op state (:id op) {})))
       :else
-      (let [[tbl cmd] (table/table-update (:table state) m)
+      (let [[tbl cmd] (ui/table-nav (:table state) m)
             vs (visible state)]
         [(assoc state :table tbl :selected-id (:id (get vs (table/table-cursor tbl)))) cmd]))))
 

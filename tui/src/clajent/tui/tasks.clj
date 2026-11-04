@@ -156,7 +156,7 @@
                               nil]
       (msg/key-match? m "x") [(if (and t (tm/finished? t)) (assoc state :mode :task-confirm-clean-up) state) nil]
       (some #(msg/key-match? m %) ["up" "down" "j" "k" "pgup" "pgdown" "home" "end" "g" "G"])
-      (let [[tbl cmd] (table/table-update (:task-table state) m)
+      (let [[tbl cmd] (ui/table-nav (:task-table state) m)
             ts (visible state)]
         [(assoc state :task-table tbl :selected-task (:id (get ts (table/table-cursor tbl)))) cmd])
       :else nil)))
