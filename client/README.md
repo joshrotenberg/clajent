@@ -26,9 +26,9 @@ Claude or Codex directly without a kernel, use the root library (`src/clajent/*`
 ## Depend on it
 
 ```clojure
-io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                 :git/sha "SHA"
-                                 :deps/root "client"}
+io.github.joshrotenberg/clajent-client {:git/url "https://github.com/joshrotenberg/clajent.git"
+                                        :git/sha "SHA"
+                                        :deps/root "client"}
 ```
 
 The repository is private for now, so the coordinate resolves only with access
@@ -102,5 +102,5 @@ Fetched: `metosin/malli` 0.20.1 (`bb.edn`), and the sibling `protocol/`
 ## Docs
 
 - [Kernel architecture](../kernel/docs/ARCHITECTURE.md): agent-stack's overview, as imported.
-- [Root README](../README.md): the library the kernel runs.
+- [Root README](../README.md): the repository's entry point; the library is [../docs/LIBRARY.md](../docs/LIBRARY.md).
 - `docs/KERNEL.md` (issue #240) and `docs/OVERVIEW.md` (issue #248) are planned.

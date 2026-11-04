@@ -30,9 +30,9 @@ library in `../src/`.
 From outside this repository, in `deps.edn`:
 
 ```clojure
-io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                 :git/sha "SHA"
-                                 :deps/root "protocol"}
+io.github.joshrotenberg/clajent-protocol {:git/url "https://github.com/joshrotenberg/clajent.git"
+                                          :git/sha "SHA"
+                                          :deps/root "protocol"}
 ```
 
 The repository is private for now, so fetching it needs access to

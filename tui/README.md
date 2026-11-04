@@ -11,9 +11,9 @@ You want to watch and drive live Claude and Codex sessions and tasks interactive
 ## Depend on it
 
 ```clojure
-io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                 :git/sha "SHA"
-                                 :deps/root "tui"}
+io.github.joshrotenberg/clajent-tui {:git/url "https://github.com/joshrotenberg/clajent.git"
+                                     :git/sha "SHA"
+                                     :deps/root "tui"}
 ```
 
 The repository is private for now, so the coordinate resolves only with access to it. Inside this repository, `tui/bb.edn` reaches the siblings through `:paths` (`"src" "../client/src" "../protocol/src"`), and `tui/deps.edn` uses `:local/root "../client"`.

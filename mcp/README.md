@@ -19,9 +19,9 @@ You want an agent host (Claude Code, Codex) to spawn and follow subagent tasks t
 The repository is private for now. In `deps.edn`:
 
 ```clojure
-io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                 :git/sha "SHA"
-                                 :deps/root "mcp"}
+io.github.joshrotenberg/clajent-mcp {:git/url "https://github.com/joshrotenberg/clajent.git"
+                                     :git/sha "SHA"
+                                     :deps/root "mcp"}
 ```
 
 Code inside this repository reaches it with `:paths ["../mcp/src" ...]` in a sibling's `bb.edn`, together with the paths it needs below it (`../client/src`, `../protocol/src`). Its own `deps.edn` takes the client as `{:local/root "../client"}`.

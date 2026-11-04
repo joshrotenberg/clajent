@@ -13,9 +13,9 @@ Sessions must outlive the process that starts them, or several clients must watc
 From another project's `deps.edn`:
 
 ```clojure
-io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                 :git/sha "SHA"
-                                 :deps/root "kernel"}
+io.github.joshrotenberg/clajent-kernel {:git/url "https://github.com/joshrotenberg/clajent.git"
+                                        :git/sha "SHA"
+                                        :deps/root "kernel"}
 ```
 
 The repository is private for now, so the coordinate only resolves for users with access to it.
@@ -80,6 +80,6 @@ Fetched: `metosin/malli` 0.20.1 (from `bb.edn`). `deps.edn` adds the root librar
 ## Docs
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the stack's overview, as imported from agent-stack.
-- [../README.md](../README.md): the library.
+- [../README.md](../README.md): the repository's entry point; the library itself is [../docs/LIBRARY.md](../docs/LIBRARY.md).
 - [../docs/UNIFIED-SESSIONS.md](../docs/UNIFIED-SESSIONS.md): sessions.
 - `docs/KERNEL.md` (issue #240) and `docs/OVERVIEW.md` (issue #248): planned, not written yet.
