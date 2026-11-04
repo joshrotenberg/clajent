@@ -1,12 +1,14 @@
 (ns clajent.kernel.test-support
   "Shared test setup: a fresh in-process kernel per test with every published
-   event checked against clajent.protocol.schema, temp dirs for the CLI doubles, and
-   polling helpers."
+   event checked against clajent.protocol.schema (and the :task/* schemas in
+   clajent.protocol.schema.tasks, whether or not the tasks extension is
+   loaded), temp dirs for the CLI doubles, and polling helpers."
   (:require
    [clajent.kernel.core :as core]
    [clajent.kernel.events :as events]
    [clajent.kernel.sessions :as sessions]
    [clajent.protocol.schema :as schema]
+   [clajent.protocol.schema.tasks]
    [cheshire.core :as json]
    [clojure.java.io :as io]
    [clojure.test :refer [is]])

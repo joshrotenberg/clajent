@@ -137,9 +137,13 @@
         (is (nil? (run {:pod "/bin/pod-sqlite"} :recall-index-pod false)))
         (is (= {:ok? true :skipped? true :reason "none"} (run {:fail? false :reason "none"} :recall-index-pod false)))
         (is (= {:ok? false :reason "none"} (run {:fail? true :reason "none"} :recall-index-pod false)))
-        (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test :recall-index-pod :links :stale-refs :em-dashes :commits :plugin]
+        (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test
+                :protocol-bb-test :kernel-bb-test :client-bb-test :tui-bb-test :mcp-bb-test
+                :recall-index-pod :links :stale-refs :em-dashes :commits :plugin]
                (mapv first (steps "/repo" {:fail? true :reason "none"} false))))
-        (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test :links] (take 5 (map first (steps "/repo" {:pod "/bin/pod-sqlite"} false))))))
+        (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test
+                :protocol-bb-test :kernel-bb-test :client-bb-test :tui-bb-test :mcp-bb-test :links]
+               (take 10 (map first (steps "/repo" {:pod "/bin/pod-sqlite"} false))))))
       (testing "--skip-jvm makes both JVM suites skipped steps"
         (doseq [step [:jvm-test :cj-jvm-test]]
           (is (= {:ok? true :skipped? true :reason "--skip-jvm"} (run {:pod "/bin/pod-sqlite"} step true)) step)))
@@ -147,13 +151,47 @@
         (let [r (report "/repo" {:pod "/bin/pod-sqlite"} (stubbed {:pod "/bin/pod-sqlite"} true))]
           (is (= {:ok? true :root "/repo" :pod "/bin/pod-sqlite" :failed [] :skipped [:jvm-test :cj-jvm-test]}
                  (dissoc r :steps)))
-          (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test :links :stale-refs :em-dashes :commits :plugin] (keys (:steps r)))))
+          (is (= [:bb-test :jvm-test :cj-bb-test :cj-jvm-test
+                  :protocol-bb-test :kernel-bb-test :client-bb-test :tui-bb-test :mcp-bb-test
+                  :links :stale-refs :em-dashes :commits :plugin]
+                 (keys (:steps r)))))
         (is (= {:ok? true :root "/repo" :pod nil :failed [] :skipped [:jvm-test :cj-jvm-test :recall-index-pod]}
                (dissoc (report "/repo" {:fail? false :reason "none"} (stubbed {:fail? false :reason "none"} true)) :steps)))
         (let [r (report "/repo" {:fail? true :reason "none"} (stubbed {:fail? true :reason "none"} true))]
           (is (= {:ok? false :root "/repo" :pod nil :failed [:recall-index-pod] :skipped [:jvm-test :cj-jvm-test]}
                  (dissoc r :steps)))
           (is (= {:ok? false :reason "none"} (get-in r [:steps :recall-index-pod]))))))))
+
+(deftest check-recipe-runs-each-suite-in-its-directory
+  (let [root (repo-root)]
+    (src/add-to-classpath! [[:project (io/file root ".cj" "src")]])
+    (load-file (str root "/.cj/recipes/check.clj"))
+    (let [steps (ns-resolve 'cj.project.check 'steps)
+          ;; Each suite step's call to clajent.checks/command, recorded
+          ;; instead of run.
+          calls (fn [lookup skip-jvm]
+                  (let [by-name (into {} (steps "/repo" lookup skip-jvm))]
+                    (into {}
+                          (for [k [:bb-test :cj-bb-test :protocol-bb-test :kernel-bb-test
+                                   :client-bb-test :tui-bb-test :mcp-bb-test]]
+                            (let [seen (atom nil)]
+                              (with-redefs [checks/command (fn [dir argv opts]
+                                                             (reset! seen {:dir dir :argv argv :opts opts})
+                                                             {:ok? true})]
+                                ((by-name k)))
+                              [k @seen])))))
+          dirs {:bb-test "/repo" :cj-bb-test "/repo/cj"
+                :protocol-bb-test "/repo/protocol" :kernel-bb-test "/repo/kernel"
+                :client-bb-test "/repo/client" :tui-bb-test "/repo/tui" :mcp-bb-test "/repo/mcp"}]
+      (doseq [[lookup pod skip-jvm] [[{:pod "/bin/pod-sqlite"} "/bin/pod-sqlite" false]
+                                     [{:fail? false :reason "none"} "" false]
+                                     [{:pod "/bin/pod-sqlite"} "/bin/pod-sqlite" true]]]
+        (testing (str "each Babashka suite runs bb test in its own directory, " (pr-str lookup) " skip-jvm " skip-jvm)
+          (doseq [[k call] (calls lookup skip-jvm)]
+            (is (= (dirs k) (:dir call)) k)
+            (is (= ["bb" "test"] (:argv call)) k)
+            (is (= {"CLAJENT_POD_SQLITE" pod} (get-in call [:opts :env])) k)
+            (is (= checks/clojure-test-failures (get-in call [:opts :failures])) k)))))))
 
 (deftest project-checks-against-a-fixture-repository
   (src/add-to-classpath! [[:project (io/file (repo-root) ".cj" "src")]])
