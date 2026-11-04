@@ -1,0 +1,9 @@
+;; cj on Babashka. The library is on :paths as ../src, not a :deps entry, so
+;; bin/cj resolves nothing and writes no temporary file (sandboxed shells).
+{:min-bb-version "1.13.225"
+ :bbin/bin {cj {:main-opts ["-m" "clajent.cli"]}}
+ :paths ["src" "../src"]
+ :tasks
+ {test {:doc "Run the cj suite; never launches Claude or Codex."
+        :extra-paths ["test" "../test"]
+        :task (apply (requiring-resolve 'clajent.cli-test-runner/-main) *command-line-args*)}}}

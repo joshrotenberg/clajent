@@ -1,5 +1,4 @@
 {:min-bb-version "1.13.225"
- :bbin/bin {cj {:main-opts ["-m" "clajent.cli"]}}
  :paths ["src" "examples" "test"]
  :tasks
  {test:live:common:controls {:doc "Opt-in public native interrupt: select exactly one provider, two starts/one interrupt."
@@ -8,7 +7,9 @@
                      :task (apply (requiring-resolve 'clajent.common-live-test-runner/-main) *command-line-args*)}
   test:live:codex:structured {:doc "Opt-in managed structured final JSON: one fresh turn, no retry."
                                :task (apply (requiring-resolve 'clajent.codex-structured-live-test-runner/-main) *command-line-args*)}
-  test {:doc "Run synthetic behavior tests; never launches Claude or Codex."
+  check {:doc "Library checks without cj: both suites, links, em dashes, commits (--skip-jvm)."
+         :task (apply (requiring-resolve 'clajent.check-runner/-main) *command-line-args*)}
+  test {:doc "Run the library's synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
   test:live:codex:queue:selection {:doc "Opt-in non-head queue selection and automatic tail: three expected total turns."
                                 :task (apply (requiring-resolve 'clajent.codex-queue-selection-runner/-main) *command-line-args*)}

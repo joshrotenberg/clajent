@@ -124,7 +124,7 @@
 ;; you can. The server listens on 127.0.0.1 only, but any local process can
 ;; connect to it. Recipe turns run without your user settings, so they do not
 ;; load your user MCP servers and a recipe's agent does not reach a clojure-mcp
-;; configured there (the README covers recipe turns and --user-settings). A
+;; configured there (cj/README.md covers recipe turns and --user-settings). A
 ;; recipe that gives its turn a REPL must treat that as write access:
 ;; deny-writes does not see what a REPL evaluation does.
 ;;

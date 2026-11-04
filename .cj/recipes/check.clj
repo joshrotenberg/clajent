@@ -1,11 +1,15 @@
 (ns cj.project.check
   "Run the pre-push checks for clajent and return a pass/fail report. Changes nothing.
 
-  Steps, in order, from the repository root. The generic ones come from
-  clajent.checks; :stale-refs and :plugin from project.checks.
+  Steps, in order, from the repository root, the cj suites from cj/. The
+  generic ones come from clajent.checks; :stale-refs and :plugin from
+  project.checks.
 
-  - :bb-test        bb test
-  - :jvm-test       clojure -Srepro -M:test (skipped with --skip-jvm)
+  - :bb-test        bb test, the library suite
+  - :jvm-test       clojure -Srepro -M:test, the library suite (skipped with
+                    --skip-jvm)
+  - :cj-bb-test     bb test in cj/, the cj suite
+  - :cj-jvm-test    clojure -Srepro -M:test in cj/ (skipped with --skip-jvm)
   - :recall-index-pod
                     present only when no pod-sqlite binary is used: skipped,
                     or failed when CLAJENT_POD_SQLITE names no executable or
@@ -16,7 +20,7 @@
   - :commits        commits in origin/main..HEAD have conventional-commit
                     subjects and no attribution trailers or \"Generated with\"
                     lines (skipped when origin/main does not exist)
-  - :plugin         claude plugin validate plugin/cj --strict (skipped when
+  - :plugin         claude plugin validate cj/plugin/cj --strict (skipped when
                     claude is not on PATH)
 
   Every step runs even when an earlier one fails. Returns
@@ -41,12 +45,12 @@
 
   The clajent.recall-index tests need a pod-sqlite binary. The check uses
   CLAJENT_POD_SQLITE when it is set and not blank, otherwise pod-sqlite on
-  PATH, and passes the path to both suites; :pod names the binary used.
+  PATH, and passes the path to every suite; :pod names the binary used.
   Without one, the suites skip those tests and :skipped lists
   :recall-index-pod, or, with --require-pod, a failed :recall-index-pod step
   says where it looked. A CLAJENT_POD_SQLITE that names no executable always
   fails that step."
-  {:cj/args [{:name :skip-jvm :type :boolean :doc "Skip the JVM Clojure suite"}
+  {:cj/args [{:name :skip-jvm :type :boolean :doc "Skip the JVM Clojure suites"}
              {:name :require-pod :type :boolean :doc "Fail when no pod-sqlite binary is found"}
              {:name :verbose :type :boolean :doc "Return each step's whole result, with the output of passing suites"}]
    :cj/examples ["cj run check" "cj run check --skip-jvm" "cj run check --require-pod" "cj run check --verbose"]}
@@ -86,13 +90,17 @@
   :pod, or an empty CLAJENT_POD_SQLITE so they skip the pod tests, and
   :recall-index-pod is present only when there is no pod."
   [root {:keys [pod fail? reason]} skip-jvm]
-  (let [suite #(checks/command root % {:env {"CLAJENT_POD_SQLITE" (or pod "")}
-                                       :failures checks/clojure-test-failures})]
+  (let [suite (fn [dir argv] (checks/command dir argv {:env {"CLAJENT_POD_SQLITE" (or pod "")}
+                                                    :failures checks/clojure-test-failures}))
+        jvm (fn [dir] (if skip-jvm
+                        #(checks/skipped "--skip-jvm")
+                        #(suite dir ["clojure" "-Srepro" "-M:test"])))
+        cj (str root "/cj")]
     (filterv some?
-             [[:bb-test #(suite ["bb" "test"])]
-              [:jvm-test (if skip-jvm
-                           #(checks/skipped "--skip-jvm")
-                           #(suite ["clojure" "-Srepro" "-M:test"]))]
+             [[:bb-test #(suite root ["bb" "test"])]
+              [:jvm-test (jvm root)]
+              [:cj-bb-test #(suite cj ["bb" "test"])]
+              [:cj-jvm-test (jvm cj)]
               (when-not pod
                 [:recall-index-pod (constantly (if fail? {:ok? false :reason reason} (checks/skipped reason)))])
               [:links #(checks/broken-links root)]

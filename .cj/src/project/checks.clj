@@ -25,10 +25,10 @@
        {:ok? (empty? matches) :patterns patterns :matches matches}))))
 
 (defn plugin-validate
-  "claude plugin validate plugin/cj --strict with the claude binary at path, or a
+  "claude plugin validate cj/plugin/cj --strict with the claude binary at path, or a
   skipped result when path is nil. Returns clajent.checks/command's map, or
   {:ok? true :skipped? true :reason}."
   [root claude]
   (if claude
-    (checks/command root [claude "plugin" "validate" "plugin/cj" "--strict"])
+    (checks/command root [claude "plugin" "validate" "cj/plugin/cj" "--strict"])
     (checks/skipped "claude is not on PATH")))

@@ -1,8 +1,7 @@
 (ns clajent.worktree-test
-  (:require [clajent.cli-support :refer [issues-repo!]]
-            [clajent.gh]
+  (:require [clajent.gh]
             [clajent.git :as git]
-            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clajent.tools-test-support :refer [with-directory write! error-data issues-repo!]]
             [clajent.worktree :as worktree]
             [clojure.java.io :as io]
             [clojure.string :as str]
