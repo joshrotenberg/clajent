@@ -1,5 +1,5 @@
 (ns clajent.cli-prepare-issue-test
-  (:require [clajent.cli-support :refer [fake-issue-view in-dir]]
+  (:require [clajent.cli-support :refer [fake-gh fake-issue-view in-dir]]
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
@@ -114,3 +114,47 @@
             (is (= :usage-limit (get-in result [:error :kind])))
             (is (not (worktree/branch-exists? repo "issue-7-limited")))
             (is (empty? @gh-calls))))))))
+
+(deftest work-issue-existing-reads-the-plan-prepare-issue-wrote
+  (load!)
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            remote (str dir "/remote.git")
+            state (atom {})
+            prompts (atom [])
+            run (fn [f]
+                  (with-redefs [config/user-file (constantly (io/file dir "no-user" "cj.edn"))
+                                skills/config-dir (constantly (io/file dir "no-user"))
+                                clajent.gh/issue-view fake-issue-view
+                                clajent.gh/run (fake-gh remote state (atom []))
+                                clajent.core/run! (fn [request & _]
+                                                    (if (:output-schema request)
+                                                      {:status :completed :data plan}
+                                                      (do (swap! prompts conj (:prompt request))
+                                                          {:status :completed :text "done"})))]
+                    (in-dir repo f)))]
+        (git/git dir "init" "-q" "--bare" remote)
+        (git/git repo "remote" "add" "origin" remote)
+        (doseq [[k v] {"user.email" "t@example.invalid" "user.name" "T" "commit.gpgSign" "false" "core.hooksPath" "/dev/null"}]
+          (git/git repo "config" k v))
+        (let [prepared (run #((var-of '-main) {:issue 7 :remote "origin" :provider :claude}))
+              _ (swap! state assoc-in [:prs 12 :comments]
+                       [{"author" {"login" "ann"} "createdAt" "2026-01-01T00:00:00Z" "body" "Answer: keep the flag."}])
+              result (run #((ns-resolve 'cj.recipes.work-issue '-main)
+                            {:issue 7 :branch "issue-7-fix-7" :existing true :provider :claude :no-gate true}))
+              prompt (first @prompts)
+              parts ["Issue #7: Fix 7\n\nBody." "Plan (the body of pull request #12" (str/trim (:pr-body prepared))
+                     "--- ann at 2026-01-01T00:00:00Z\nAnswer: keep the flag."]
+              at (mapv #(some-> prompt (str/index-of %)) parts)]
+          (is (= {:number 12 :url "https://github.com/o/r/pull/12"} (:pr prepared)))
+          (is (= :turn (:plan-source prepared)) "the planning turn wrote the body")
+          (is (= 1 (count @prompts)) "one working turn")
+          (is (= :completed (:status result)))
+          (is (every? some? at) (pr-str (zipmap parts at)))
+          (is (and (every? some? at) (apply < at)) "the issue, then the plan, then the pull request's comment")
+          (is (some #(= ["pr" "list" "--head" "issue-7-fix-7"] (take 4 %)) (:calls @state)))
+          (is (= {:pr 12 :url "https://github.com/o/r/pull/12" :truncated? false :comments {:count 1 :truncated? false}}
+                 (get-in result [:context :plan])))
+          (is (not (contains? result :warnings))))))))

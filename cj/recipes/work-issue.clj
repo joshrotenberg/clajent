@@ -20,6 +20,16 @@
      such as the kickoff commit of cj run prepare-issue, and diffs against the
      worktree's HEAD when the turn starts.
 
+     Either also reads the branch's open pull request with gh (gh pr list
+     --head; its head commit must be the worktree's HEAD or an ancestor of
+     it, so a fork's pull request on a branch of the same name does not
+     count), such as the draft prepare-issue opened, and adds its body after
+     the issue comments, labeled as the plan, keeping its first 50,000
+     characters. The pull request's comments follow it, oldest first, with
+     the same cap as issue comments. When open pull requests are on the
+     branch but not exactly one counts, no plan is added and :warnings says
+     why.
+
      --here creates and switches to the branch in the current checkout
      instead, and refuses to start when that checkout is dirty.
 
@@ -112,7 +122,10 @@
       :user-settings false
       :instructions [\"/repo/AGENTS.md\"]  ; instruction files the turn was given
       :context {:mode :hermetic :house-rules [{:path :bytes}]
-                :instructions [{:path :bytes}] :keep #{} :env [...]}
+                :instructions [{:path :bytes}] :keep #{} :env [...]
+                :plan {:pr 12 :url \"https://github.com/o/r/pull/12\" :truncated? false
+                       :comments {:count 1 :truncated? false}}}
+                                     ; :plan only when a pull request's plan was added
       :settings-sources [\"project\" \"local\"]  ; Claude, --ambient only
       :hook-events [...]             ; hooks Claude reported firing
       :usage {...} :cost-usd 0.85    ; usage of the last turn, cost of all turns
@@ -186,11 +199,19 @@
         n (max 0 (- limit (count head)))]
     (str head (subs body (max 0 (- (count body) n))))))
 
+(def issue-comments-heading
+  "Comments (oldest first; later comments can change or narrow the issue body, and the most recent instruction wins):")
+
+(def pr-comments-heading
+  "Pull request comments (oldest first; later comments can change or narrow the plan, and the most recent instruction wins):")
+
 (defn comments-section
-  "Format issue comments oldest first, keeping the newest that fit in limit
-  characters. Returns {:text :count :truncated?}; :text is nil without comments."
+  "Format comments oldest first under heading (default issue-comments-heading),
+  keeping the newest that fit in limit characters. Returns {:text :count
+  :truncated?}; :text is nil without comments."
   ([comments] (comments-section comments max-comments))
-  ([comments limit]
+  ([comments limit] (comments-section comments limit issue-comments-heading))
+  ([comments limit heading]
    (let [all (vec (sort-by #(str (get % "createdAt")) comments))
          [kept cut?] (loop [kept () size 0 [c & more] (rseq all)]
                        (if-not c
@@ -204,15 +225,43 @@
      {:count (count all)
       :truncated? (or cut? (pos? omitted))
       :text (when (seq all)
-              (str "Comments (oldest first; later comments can change or narrow the issue body, "
-                   "and the most recent instruction wins):\n\n"
+              (str heading "\n\n"
                    (when (pos? omitted) (str "[" omitted " older comments omitted]\n\n"))
                    (str/join "\n\n" kept)))})))
 
+(def ^:private plan-cut "\n[rest of the plan omitted]")
+
+(defn plan-section
+  "The prompt section for pr, a gh pull request view with \"number\", \"body\"
+  and \"comments\": the body labeled as the plan, keeping its start within limit
+  characters (default max-comments), then the pull request's comments as
+  comments-section formats them under pr-comments-heading, with their own
+  limit. Returns {:text :truncated? :comments {:count :truncated?}}, where
+  :truncated? says the body was cut, or nil when pr is nil or has a blank body
+  and no comments."
+  ([pr] (plan-section pr max-comments))
+  ([pr limit]
+   (let [body (str/trim (str (get pr "body")))
+         comments (comments-section (get pr "comments") limit pr-comments-heading)]
+     (when (and pr (or (seq body) (:text comments)))
+       (let [cut? (> (count body) limit)]
+         {:text (str "Plan (the body of pull request #" (get pr "number")
+                     ", written for this issue before work started; check it against the code):\n\n"
+                     (cond cut? (str (subs body 0 (max 0 (- limit (count plan-cut)))) plan-cut)
+                           (seq body) body
+                           :else "[The pull request has no body.]")
+                     (when-let [text (:text comments)] (str "\n\n" text)))
+          :truncated? cut?
+          :comments (select-keys comments [:count :truncated?])})))))
+
 (defn prompt
+  "The working turn's prompt: the issue, its comments, and, when pr is given,
+  the plan in its body and its comments (see plan-section)."
   ([issue] (prompt issue false))
-  ([issue check?]
-   (let [{:keys [text]} (comments-section (get issue "comments"))]
+  ([issue check?] (prompt issue check? nil))
+  ([issue check? pr]
+   (let [{:keys [text]} (comments-section (get issue "comments"))
+         plan (:text (plan-section pr))]
      (str "Resolve this GitHub issue in the current repository. Read the code first, make the "
           "smallest complete change, and add or update tests. "
           (turn/checks-instruction check?)
@@ -222,7 +271,8 @@
           "changed and the result of the checks.\n\n"
           "Issue #" (get issue "number") ": " (get issue "title") "\n\n"
           (get issue "body")
-          (when text (str "\n\n" text))))))
+          (when text (str "\n\n" text))
+          (when plan (str "\n\n" plan))))))
 
 (defn issue-view
   "The issue with its comments, read with gh from cwd."
@@ -230,17 +280,59 @@
   (gh/issue-view issue (cond-> {:cwd cwd :fields (conj gh/issue-view-fields "comments")}
                          repo (assoc :repo repo))))
 
+(defn- on-head?
+  "Whether sha is checkout's HEAD or one of its ancestors."
+  [checkout sha]
+  (boolean (and (string? sha) (re-matches #"[0-9a-f]{40}|[0-9a-f]{64}" sha)
+                (try (git/git checkout "merge-base" "--is-ancestor" sha "HEAD") true
+                     (catch clojure.lang.ExceptionInfo _ false)))))
+
+(defn branch-pr
+  "The open pull request on branch whose body is the plan, read with gh from
+  checkout. gh pr list --head matches by branch name, forks included, so a
+  pull request counts only when its head commit is checkout's HEAD or an
+  ancestor of it. Returns {:pr view}, view having \"number\", \"url\", \"body\"
+  and \"comments\", when exactly one counts; {:warning text} when open pull
+  requests are on branch but none or more than one counts; nil when there are
+  none. gh failures propagate."
+  [checkout branch repo]
+  (let [with-repo #(cond-> % repo (assoc :repo repo))
+        rows (filterv #(= branch (get % "headRefName"))
+                      (gh/pr-list (with-repo {:cwd checkout :head branch :state "open"
+                                              :fields ["number" "url" "headRefName" "headRefOid"]})))
+        ours (filterv #(on-head? checkout (get % "headRefOid")) rows)
+        numbers (fn [rs] (str/join ", " (map #(str "#" (get % "number")) rs)))]
+    (cond
+      (empty? rows) nil
+      (= 1 (count ours))
+      {:pr (gh/pr-view (get (first ours) "number")
+                       (with-repo {:cwd checkout :fields ["number" "url" "body" "comments"]}))}
+      (empty? ours)
+      {:warning (if (next rows)
+                  (str "Open pull requests " (numbers rows) " on " branch " have head commits that are not on"
+                       " the local branch; no plan was added")
+                  (str "Open pull request " (numbers rows) " on " branch " has a head commit that is not on"
+                       " the local branch; its body was not added as the plan"))}
+      :else
+      {:warning (str branch " has more than one open pull request on its commits (" (numbers ours)
+                     "); no plan was added")})))
+
 (defn default-branch [issue view]
   (str "issue-" issue "-" (slug (get view "title"))))
 
 (defn work!
   "Run the issue's turn in cwd, a checkout already on branch, and return the
-  result map. base is the commit the branch started from; see
+  result map. base is the commit the branch started from; pr, when given, is
+  the branch's pull request (see branch-pr), whose body and comments go into
+  the prompt as the plan, recorded under [:context :plan]. See
   clajent.cli.turn/run-turn! for the other options."
-  [cwd view {:keys [issue branch base] :as opts}]
-  (merge {:issue issue :title (get view "title") :branch branch :base base
-          :comments (select-keys (comments-section (get view "comments")) [:count :truncated?])}
-         (dissoc (turn/run-turn! cwd {:prompt (prompt view (turn/check-recipe? cwd))} opts) :data)))
+  [cwd view {:keys [issue branch base pr] :as opts}]
+  (let [plan (plan-section pr)]
+    (cond-> (merge {:issue issue :title (get view "title") :branch branch :base base
+                    :comments (select-keys (comments-section (get view "comments")) [:count :truncated?])}
+                   (dissoc (turn/run-turn! cwd {:prompt (prompt view (turn/check-recipe? cwd) pr)} opts) :data))
+      plan (assoc-in [:context :plan] (merge {:pr (get pr "number") :url (get pr "url")}
+                                             (select-keys plan [:truncated? :comments]))))))
 
 (defn- invalid! [message argument]
   (throw (ex-info message {:kind :invalid-input :argument argument})))
@@ -311,7 +403,10 @@
                          (str cwd " has uncommitted changes; the new worktree starts from HEAD without them"))))]
       (in-checkout! cwd issue view args
                     (fn [checkout branch base]
-                      (let [result (cond-> (assoc (work! checkout view {:issue issue :branch branch :base base
+                      (let [{:keys [pr warning]} (when (or (:worktree args) (:existing args))
+                                                   (branch-pr checkout branch repo))
+                            result (cond-> (assoc (work! checkout view {:issue issue :branch branch :base base
+                                                                        :pr pr
                                                                         :fragment fragment :tier tier
                                                                         :fallback fallback
                                                                         :no-gate no-gate
@@ -320,5 +415,6 @@
                                                                         :budget budget})
                                                   :worktree checkout)
                                      left-out (update :warnings (fnil conj []) left-out)
+                                     warning (update :warnings (fnil conj []) warning)
                                      (:warning fallback) (update :warnings (fnil conj []) (:warning fallback)))]
                         (turn/with-budget result budget (map :provider (:attempts result)))))))))

@@ -31,8 +31,9 @@
       :pr-body \"## Summary ...\"}
 
   cj run work-issue NUMBER --worktree PATH, or --branch BRANCH --existing,
-  then works the issue there, and work-issues --plan runs a prepared issue on
-  its branch rather than waiting on it."
+  then works the issue there with this pull request's body and comments in
+  its prompt as the plan, and work-issues --plan runs a prepared issue on its
+  branch rather than waiting on it."
   {:cj/args [{:name :issue :type :int :positional true :required true :doc "Issue number"}
              {:name :plan :type :string :doc "A saved plan-issues or plan-issue result holding the issue's plan"}
              {:name :branch :type :string :doc "Branch name (default issue-NUMBER-title-slug)"}
