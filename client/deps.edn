@@ -1,4 +1,0 @@
-;; The client library: a replica of the kernel's view, socket transport, ops
-;; as functions. An embedded kernel (:kernel :local) also needs kernel/.
-{:paths ["src"]
- :deps {io.github.joshrotenberg/clajent-protocol {:local/root "../protocol"}}}

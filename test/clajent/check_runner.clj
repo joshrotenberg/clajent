@@ -1,26 +1,103 @@
 (ns clajent.check-runner
-  "bb check: the library's checks, without cj. Runs, from the repository root,
-  the library suites (bb test, and clojure -Srepro -M:test unless --skip-jvm),
-  the relative-link check over tracked Markdown, the em dash check and the
-  commit message check, prints clajent.checks/summary's report as EDN, and
-  exits 1 when a step failed. CLAJENT_POD_SQLITE reaches the suites as it is
-  set. cj run check runs these and the cj suites."
-  (:require [clajent.checks :as checks]
-            [clojure.pprint :as pprint]))
+  "bb check: the checks to run before pushing. From the repository root it runs
+  the library suite on Babashka (bb test) and on the JVM (clojure -Srepro
+  -M:test, skipped with --skip-jvm), checks that relative links in tracked
+  Markdown resolve, that tracked Markdown, Clojure, EDN and JSON files contain
+  no em dash, and that commits in origin/main..HEAD have conventional-commit
+  subjects and no attribution trailers. Prints a report as EDN and exits 1 when
+  a step failed. Every step runs even when an earlier one fails."
+  (:require [clojure.java.io :as io]
+            [clojure.java.shell :as shell]
+            [clojure.pprint :as pprint]
+            [clojure.string :as str]))
+
+(defn- sh [root & args]
+  (apply shell/sh (concat args [:dir root])))
+
+(defn- tail [s n]
+  (let [lines (str/split-lines (str s))]
+    (str/join "\n" (drop (max 0 (- (count lines) n)) lines))))
+
+(defn- tracked [root & pathspecs]
+  (let [{:keys [out]} (apply sh root "git" "ls-files" "-z" "--" pathspecs)]
+    (vec (remove str/blank? (str/split out #"\u0000")))))
+
+(defn suite
+  "Run a test command; pass when it exits 0. Keeps the summary line
+  clojure.test prints, and the end of the output when it fails."
+  [root command]
+  (let [{:keys [exit out err]} (apply sh root command)
+        output (str out err)
+        counts (last (re-seq #"Ran \d+ tests containing \d+ assertions\." output))]
+    (cond-> {:ok? (zero? exit) :command (str/join " " command)}
+      counts (assoc :ran counts)
+      (not (zero? exit)) (assoc :exit exit :output (tail output 40)))))
+
+(defn broken-links
+  "Relative links in tracked Markdown files whose targets do not exist."
+  [root]
+  (let [files (tracked root "*.md")
+        broken (for [file files
+                     :let [dir (.getParentFile (io/file root file))
+                           text (str/replace (slurp (io/file root file)) #"(?s)```.*?```" "")]
+                     [_ target] (re-seq #"\]\(([^)\s]+)\)" text)
+                     :let [path (first (str/split target #"#"))]
+                     :when (and (not (str/blank? path)) (not (re-find #"^[a-z][a-z0-9+.-]*:" path)))
+                     :when (not (.exists (io/file dir path)))]
+                 {:file file :target target})]
+    (cond-> {:ok? (empty? broken) :checked (count files)}
+      (seq broken) (assoc :broken (vec broken)))))
+
+(defn em-dashes
+  "Tracked Markdown, Clojure, EDN and JSON files that contain an em dash."
+  [root]
+  (let [files (tracked root "*.md" "*.clj" "*.cljc" "*.edn" "*.json")
+        found (vec (filter #(str/includes? (slurp (io/file root %)) "—") files))]
+    (cond-> {:ok? (empty? found) :checked (count files)}
+      (seq found) (assoc :found found))))
+
+(def ^:private conventional
+  #"^(feat|fix|docs|refactor|test|chore|build|perf|ci|style|revert)(\([^)]+\))?!?: \S")
+
+(defn commit-messages
+  "Commits in origin/main..HEAD: conventional subjects, and no Co-Authored-By
+  or Generated with lines. Skipped when origin/main does not exist."
+  [root]
+  (if-not (zero? (:exit (sh root "git" "rev-parse" "--verify" "-q" "origin/main")))
+    {:ok? true :skipped "origin/main does not exist"}
+    (let [{:keys [out]} (sh root "git" "log" "--format=%H%x00%s%x00%b%x01" "origin/main..HEAD")
+          commits (for [entry (str/split out #"\u0001") :when (not (str/blank? entry))
+                        :let [[sha subject body] (str/split (str/triml entry) #"\u0000" 3)]]
+                    {:sha (subs sha 0 (min 12 (count sha))) :subject subject :body (str body)})
+          bad (for [{:keys [sha subject body]} commits
+                    :let [problems (cond-> []
+                                     (not (re-find conventional subject)) (conj :subject)
+                                     (re-find #"(?mi)^(co-authored-by:|.*generated with)" body) (conj :attribution))]
+                    :when (seq problems)]
+                {:sha sha :subject subject :problems problems})]
+      (cond-> {:ok? (empty? bad) :checked (count commits)}
+        (seq bad) (assoc :bad (vec bad))))))
 
 (defn steps
   "The steps for root as [name f] pairs in run order."
   [root skip-jvm]
-  (let [suite #(checks/command root % {:failures checks/clojure-test-failures})]
-    [[:bb-test #(suite ["bb" "test"])]
-     [:jvm-test (if skip-jvm #(checks/skipped "--skip-jvm") #(suite ["clojure" "-Srepro" "-M:test"]))]
-     [:links #(checks/broken-links root)]
-     [:em-dashes #(checks/em-dashes root)]
-     [:commits #(checks/commit-messages root)]]))
+  [[:bb-test #(suite root ["bb" "test"])]
+   [:jvm-test (if skip-jvm (constantly {:ok? true :skipped "--skip-jvm"}) #(suite root ["clojure" "-Srepro" "-M:test"]))]
+   [:links #(broken-links root)]
+   [:em-dashes #(em-dashes root)]
+   [:commits #(commit-messages root)]])
+
+(defn report [root skip-jvm]
+  (let [results (into (array-map) (for [[k f] (steps root skip-jvm)] [k (f)]))]
+    {:ok? (every? :ok? (vals results))
+     :failed (vec (for [[k r] results :when (not (:ok? r))] k))
+     :skipped (vec (for [[k r] results :when (:skipped r)] k))
+     :root root
+     :steps results}))
 
 (defn -main [& args]
-  (let [root (checks/repo-root (System/getProperty "user.dir"))
-        report (checks/summary (assoc (checks/run-steps (steps root (some #{"--skip-jvm"} args))) :root root))]
-    (pprint/pprint report)
+  (let [root (str/trim (:out (shell/sh "git" "rev-parse" "--show-toplevel")))
+        r (report root (some #{"--skip-jvm"} args))]
+    (pprint/pprint r)
     (shutdown-agents)
-    (System/exit (if (:ok? report) 0 1))))
+    (System/exit (if (:ok? r) 0 1))))

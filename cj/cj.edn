@@ -1,3 +1,0 @@
-;; Built-in cj config. ~/.config/cj/cj.edn (user) and .cj/cj.edn (project) merge
-;; over it. No models are named here; `cj config init` writes a user config.
-{:tiers {:default {:provider :auto}}}
