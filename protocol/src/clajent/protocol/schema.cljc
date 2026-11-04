@@ -76,7 +76,11 @@
 (defn register-events!
   "Add an extension's event schemas, {event-keyword map-schema}. A namespace
    with registered schemas is closed like the kernel's: an event in it without
-   a schema is a violation."
+   a schema is a violation.
+
+   Call it from a schema namespace of the extension's own (like
+   clajent.protocol.schema.tasks) that the kernel side and the tests require,
+   not from the model namespace clients load, so a client never needs malli."
   [m]
   (swap! extension-events merge m))
 

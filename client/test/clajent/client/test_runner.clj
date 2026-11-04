@@ -4,7 +4,8 @@
    [clojure.test :as t]))
 
 (def namespaces
-  '[clajent.client-test])
+  '[clajent.client-test
+    clajent.client.load-test])
 
 (defn -main [& [pattern]]
   (let [selected (cond->> namespaces pattern (filter #(re-find (re-pattern pattern) (str %))))]
