@@ -48,6 +48,7 @@
             clajent.proc-test
             clajent.http-test
             clajent.rest-test
+            clajent.cli-api-turns-test
             clajent.python-fixtures-test
             clajent.recall-test
             clajent.recall-followup-test
@@ -216,7 +217,7 @@
                                  'clajent.cli-ship-test
                                  'clajent.cli-project-init-test 'clajent.cli-worktree-test
                                  'clajent.worktree-test
-                                 'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.http-test 'clajent.rest-test 'clajent.python-fixtures-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.recall-compressed-test 'clajent.history-test 'clajent.context-live-harness-test 'clajent.hermetic-test 'clajent.schedule-test 'clajent.schedule-recovery-test))]
+                                 'clajent.run-test 'clajent.context-test 'clajent.proc-test 'clajent.http-test 'clajent.rest-test 'clajent.cli-api-turns-test 'clajent.python-fixtures-test 'clajent.recall-test 'clajent.recall-followup-test 'clajent.recall-index-test 'clajent.recall-compressed-test 'clajent.history-test 'clajent.context-live-harness-test 'clajent.hermetic-test 'clajent.schedule-test 'clajent.schedule-recovery-test))]
     (run! #(.delete ^java.io.File %) (reverse (file-seq (java.io.File. receipts-root))))
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

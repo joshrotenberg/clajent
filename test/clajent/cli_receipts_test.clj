@@ -1,5 +1,5 @@
 (ns clajent.cli-receipts-test
-  (:require [clajent.cli-support :refer [cj! issues-repo! recipe! run-id]]
+  (:require [clajent.cli-support :refer [cj! recipe! run-id]]
             [clajent.cli.config :as config]
             [clajent.cli.hooks :as hooks]
             [clajent.cli.receipts :as receipts]
@@ -9,7 +9,7 @@
             [clajent.git]
             [clajent.internal.liveness :as liveness]
             [clajent.python-fixtures :as python]
-            [clajent.tools-test-support :refer [with-directory write!]]
+            [clajent.tools-test-support :refer [with-directory write! issues-repo!]]
             [clajent.worktree :as worktree]
             [clojure.data.json :as json]
             [clojure.edn :as edn]

@@ -1,12 +1,13 @@
 (ns clajent.cli-recall-test
   (:require [clajent.cli :as cli]
             [clajent.cli.recall :as recall]
+            [clajent.python-fixtures :as python]
             [clajent.tools-test-support :refer [with-directory write! error-data]]
             [clojure.data.json :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
-(defn- fixture [path] (slurp (str "test/fixtures/recall/" path) :encoding "UTF-8"))
+(defn- fixture [path] (slurp (python/fixture-path (str "recall/" path)) :encoding "UTF-8"))
 
 (defn- jsonl [records] (str (str/join "\n" (map json/write-str records)) "\n"))
 

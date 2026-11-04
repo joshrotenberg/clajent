@@ -1,5 +1,5 @@
 (ns clajent.cli-work-issue-test
-  (:require [clajent.cli-support :refer [cj! cut-journal! double-files fake-issue-view in-dir issue-of issues-repo! run-id]]
+  (:require [clajent.cli-support :refer [cj! cut-journal! double-files fake-issue-view in-dir issue-of run-id]]
             [clajent.cli.config :as config]
             [clajent.cli.receipts :as receipts]
             [clajent.cli.recipes :as recipes]
@@ -14,7 +14,7 @@
             [clajent.internal.liveness :as liveness]
             [clajent.python-fixtures :as python]
             [clajent.worktree :as worktree]
-            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clajent.tools-test-support :refer [with-directory write! error-data issues-repo!]]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]

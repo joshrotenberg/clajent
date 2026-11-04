@@ -1,5 +1,5 @@
 (ns clajent.cli-dash-test
-  (:require [clajent.cli-support :refer [issues-repo!]]
+  (:require 
             [clajent.cli.dash :as dash]
             [clajent.cli.recall :as recall]
             [clajent.gh :as gh]
@@ -7,7 +7,7 @@
             [clajent.http :as http]
             [clajent.internal.liveness :as liveness]
             [clajent.recall-index-test :refer [pod-binary]]
-            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clajent.tools-test-support :refer [with-directory write! error-data issues-repo!]]
             [clajent.worktree :as worktree]
             [clojure.data.json :as json]
             [clojure.edn :as edn]

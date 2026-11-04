@@ -27,7 +27,7 @@
   [root path spec]
   (write! root path (json/write-str spec)))
 
-(defn- decoder! [root] (python/script! (io/file root "bin" "zstd") "test/fixtures/recall_decoder.py"))
+(defn- decoder! [root] (python/script! (io/file root "bin" "zstd") (python/fixture-path "recall_decoder.py")))
 
 (defn- ctx [root zstd]
   {:cwd "/invented/project" :home "/nonexistent" :zstd zstd
@@ -93,7 +93,7 @@
   (with-directory
     (fn [root]
       (let [on-path (decoder! root)
-            configured (python/script! (io/file root "opt" "bin" "zstd") "test/fixtures/recall_decoder.py")]
+            configured (python/script! (io/file root "opt" "bin" "zstd") (python/fixture-path "recall_decoder.py"))]
         (is (= {:binary configured :from :config}
                (recall/zstd {:recall {:zstd (str root "/opt/bin/../bin/zstd")}} {"PATH" (str root "/bin")}))
             "the user's setting wins over PATH and is normalized")
@@ -112,7 +112,7 @@
   (with-directory
     (fn [root]
       (let [user-zstd (decoder! root)
-            project-zstd (python/script! (io/file root "project-bin" "zstd") "test/fixtures/recall_decoder.py")
+            project-zstd (python/script! (io/file root "project-bin" "zstd") (python/fixture-path "recall_decoder.py"))
             project (str root "/project")
             user-file (io/file root "user" "cj.edn")
             dispatched (fn []

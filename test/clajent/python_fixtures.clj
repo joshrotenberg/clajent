@@ -102,6 +102,18 @@
      (.setExecutable f true)
      (.getAbsolutePath f))))
 
+(def ^:private fixtures-dir
+  ;; test/fixtures beside the test/clajent this file is in, so a suite that runs
+  ;; from another directory, as cj's does from cj/, finds the doubles.
+  (delay (let [url (or (io/resource "clajent/python_fixtures.clj")
+                       (throw (ex-info "clajent/python_fixtures.clj is not on the classpath" {})))]
+           (-> (io/file (.toURI url)) .getParentFile .getParentFile (io/file "fixtures") .getCanonicalFile))))
+
+(defn fixture-path
+  "The absolute path of test/fixtures/NAME, from any working directory."
+  [name]
+  (.getPath (io/file @fixtures-dir name)))
+
 (def ^:private wrapper-dir
   (delay (let [dir (.toFile (Files/createTempDirectory "clajent-python-fixtures-" (make-array FileAttribute 0)))]
            (.deleteOnExit dir)
@@ -112,6 +124,6 @@
   resolved interpreter, written once per run under a temporary directory."
   (memoize (fn [name]
              (let [file (io/file @wrapper-dir (str/replace name #"\.py$" ""))]
-               (script! file (str "test/fixtures/" name))
+               (script! file (fixture-path name))
                (.deleteOnExit file)
                (.getCanonicalPath file)))))

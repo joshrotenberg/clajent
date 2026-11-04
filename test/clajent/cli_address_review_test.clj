@@ -1,5 +1,5 @@
 (ns clajent.cli-address-review-test
-  (:require [clajent.cli-support :refer [double-files in-dir issues-repo!]]
+  (:require [clajent.cli-support :refer [double-files in-dir]]
             [clajent.cli.config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.skills :as skills]
@@ -10,7 +10,7 @@
             [clajent.internal.hermetic :as hermetic]
             [clajent.python-fixtures :as python]
             [clajent.worktree :as worktree]
-            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clajent.tools-test-support :refer [with-directory write! error-data issues-repo!]]
             [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]

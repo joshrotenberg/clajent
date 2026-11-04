@@ -1,10 +1,10 @@
 (ns clajent.cli-review-pr-test
-  (:require [clajent.cli-support :refer [in-dir issues-repo!]]
+  (:require [clajent.cli-support :refer [in-dir]]
             [clajent.cli.config :as config]
             [clajent.cli.skills :as skills]
             [clajent.core]
             [clajent.gh]
-            [clajent.tools-test-support :refer [with-directory error-data]]
+            [clajent.tools-test-support :refer [with-directory error-data issues-repo!]]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))

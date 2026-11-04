@@ -1,5 +1,5 @@
 (ns clajent.cli-ship-test
-  (:require [clajent.cli-support :refer [cj! fake-issue-view in-dir issues-repo!]]
+  (:require [clajent.cli-support :refer [cj! fake-issue-view in-dir]]
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.runs :as runs]
@@ -8,7 +8,7 @@
             [clajent.gh]
             [clajent.git :as git]
             [clajent.internal.tools :as tools]
-            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clajent.tools-test-support :refer [with-directory write! error-data issues-repo!]]
             [clajent.worktree :as worktree]
             [clojure.data.json :as json]
             [clojure.edn :as edn]

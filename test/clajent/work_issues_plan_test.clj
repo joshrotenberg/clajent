@@ -1,5 +1,5 @@
 (ns clajent.work-issues-plan-test
-  (:require [clajent.cli-support :refer [cj! cut-journal! in-dir issue-of issues-repo! run-id]]
+  (:require [clajent.cli-support :refer [cj! cut-journal! in-dir issue-of run-id]]
             [clajent.cli.config :as config]
             [clajent.cli.recipes :as recipes]
             [clajent.cli.runs :as runs]
@@ -7,7 +7,7 @@
             [clajent.core]
             [clajent.gh]
             [clajent.git]
-            [clajent.tools-test-support :refer [with-directory write! error-data]]
+            [clajent.tools-test-support :refer [with-directory write! error-data issues-repo!]]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]

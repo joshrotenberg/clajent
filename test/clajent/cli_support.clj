@@ -46,18 +46,6 @@
         n (count (take-while #(not (pred (edn/read-string %))) lines))]
     (spit file (str (str/join "\n" (take (inc n) lines)) "\n"))))
 
-(defn issues-repo!
-  "A git repository at dir/repo with one commit; returns its path."
-  [dir]
-  (let [repo (str dir "/repo")
-        g #(apply clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T"
-                  "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)]
-    (write! repo "a.txt" "a")
-    (g "init" "-q" "--initial-branch=main")
-    (g "add" "a.txt")
-    (g "commit" "-q" "-m" "init")
-    repo))
-
 (defn issue-of [prompt]
   (parse-long (second (re-find #"Issue #(\d+):" prompt))))
 

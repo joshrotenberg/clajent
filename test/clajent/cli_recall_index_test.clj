@@ -29,7 +29,7 @@
     (.setExecutable (io/file file) true)
     file))
 
-(defn- decoder! [root] (python/script! (io/file root "bin" "zstd") "test/fixtures/recall_decoder.py"))
+(defn- decoder! [root] (python/script! (io/file root "bin" "zstd") (python/fixture-path "recall_decoder.py")))
 
 (defn- with-ctx
   "Call f with root and homes!'s ctx on the index engine, its index under
