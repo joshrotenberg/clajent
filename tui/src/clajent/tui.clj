@@ -8,6 +8,8 @@
   (:require
    [agent.client :as a]
    [agent.client.daemon :as daemon]
+   [agent.tui.common :as c]
+   [agent.tui.tasks :as tasks]
    [agent.tui.style :as ui :refer [accent dim]]
    [babashka.cli :as cli]
    [charm.components.help :as help]
@@ -24,7 +26,7 @@
   (:import
    (java.util.concurrent LinkedBlockingQueue)))
 
-(defn now [] (System/currentTimeMillis))
+(def now c/now)
 
 (def status-meta
   {:opening  {:icon nil :color ui/yellow}
@@ -80,8 +82,11 @@
 
 (defn selected [state] (get-in state [:view :sessions (:selected-id state)]))
 
-(defn flash [state text & [error?]]
-  (assoc state :flash {:text text :error? error? :until (+ (now) (if error? 5000 2500))}))
+(def flash c/flash)
+
+(def screens [:sessions :tasks])
+
+(defn sync-all [state] (-> state sync-table tasks/sync-table))
 
 ;; ---------------------------------------------------------------------------
 ;; Client plumbing: changes in, ops out, both off the UI thread
@@ -95,13 +100,7 @@
                    {:type :changed :events (loop [es [first-e]]
                                              (if-let [e (.poll q)] (recur (conj es e)) es))}))))
 
-(defn request-cmd [client op params]
-  (program/cmd
-   (fn []
-     (try {:type :reply :op op :result (a/call client op params)}
-          (catch clojure.lang.ExceptionInfo e {:type :reply :op op :error (ex-message e) :code (:code (ex-data e))})))))
-
-(defn send-op [state op params] [state (request-cmd (:client state) op params)])
+(def send-op c/send-op)
 
 (defn ext-keys
   "Extension commands that ask for a key, as {key op-spec}."
@@ -116,9 +115,7 @@
 ;; Update
 ;; ---------------------------------------------------------------------------
 
-(defn input [placeholder]
-  (ti/text-input :prompt "› " :placeholder placeholder :width 54
-                 :prompt-style (style/style :fg accent :bold true)))
+(def input c/input)
 
 (def providers [:auto :claude :codex])
 
@@ -158,9 +155,12 @@
       (if (msg/key-match? m "y")
         (session-op (assoc state :mode :normal) :session/close)
         [(assoc state :mode :normal) nil])
+      (contains? tasks/modes (:mode state)) (tasks/handle-modal state m)
 
       (msg/key-match? m "q") [state program/quit-cmd]
-      (msg/key-match? m "tab") [(sync-table (update state :filter #(ui/cycle-in filters %))) nil]
+      (msg/key-match? m "tab") [(sync-all (update state :filter #(ui/cycle-in filters %))) nil]
+      (msg/key-match? m "v") [(update state :screen #(ui/cycle-in screens %)) nil]
+      (= :tasks (:screen state)) (or (tasks/handle-key state m) [state nil])
       (msg/key-match? m "n") [(assoc state :mode :new :mode-was :new :input (input "first prompt (optional)")) nil]
       (msg/key-match? m "p") [(if (selected state)
                                 (assoc state :mode :prompt :mode-was :prompt :input (input "prompt this session"))
@@ -189,25 +189,31 @@
                                                    (cond (:resumed? c) (str "connected, resumed after seq " (:since c))
                                                          (:since c) "reconnected from a snapshot"
                                                          :else "connected"))))]
-    [(sync-table state) (changes-cmd (:changes state))]))
+    [(sync-all state) (changes-cmd (:changes state))]))
 
 (defn update-fn [state m]
   (cond
     (msg/window-size? m)
     [(-> state (assoc :width (:width m) :height (:height m))
          (update :table #(assoc % :height (max 5 (- (:height m) 9))))
-         sync-table)
+         (update :task-table #(assoc % :height (max 5 (- (:height m) 9))))
+         sync-all)
      nil]
 
     (spinner/tick-msg? m)
     (let [[sp cmd] (spinner/spinner-update (:spinner state) m)]
-      [(sync-table (assoc state :spinner sp)) cmd])
+      [(sync-all (assoc state :spinner sp)) cmd])
 
     (= :changed (:type m)) (on-changes state (:events m))
 
     (= :reply (:type m))
     (cond
       (:error m) [(flash state (:error m) true) nil]
+      (= :task/spawn (:op m)) [(-> state (assoc :selected-task (get-in m [:result :task/id]) :screen :tasks)
+                                   (flash (str "started " (get-in m [:result :task/id]))))
+                               nil]
+      (= :task/answer (:op m)) [(flash state (str (name (get-in m [:result :decision])) " "
+                                                  (pr-str (get-in m [:result :request-id])))) nil]
       (= :session/create (:op m)) [(-> state (assoc :selected-id (get-in m [:result :session/id]))
                                        (flash (str "created " (get-in m [:result :session/id])
                                                    " on " (some-> m :result :provider name))))
@@ -223,11 +229,16 @@
 ;; ---------------------------------------------------------------------------
 
 (defn header [state]
-  (let [counts (frequencies (map :status (vals (get-in state [:view :sessions]))))
-        pill (fn [k] (style/styled (str (get counts k 0) " " (name k)) :fg (:color (status-meta k))))]
-    (str (style/styled " ◇ agent sessions " :fg 235 :bg accent :bold true)
+  (let [tasks? (= :tasks (:screen state))
+        counts (frequencies (map :status (vals (get-in state [:view (if tasks? :tasks :sessions)]))))
+        meta (if tasks? tasks/status-meta status-meta)
+        pill (fn [k] (style/styled (str (get counts k 0) " " (name k)) :fg (:color (meta k))))]
+    (str (style/styled (if tasks? " ◇ agent tasks " " ◇ agent sessions ") :fg 235 :bg accent :bold true)
          "   "
-         (str/join (style/render dim " · ") (map pill [:running :waiting :idle :opening :detached :failed :closed]))
+         (str/join (style/render dim " · ")
+                   (map pill (if tasks?
+                               [:running :needs-input :succeeded :failed :timed-out :cancelled]
+                               [:running :waiting :idle :opening :detached :failed :closed])))
          "\n\n"
          (str/join "  " (for [f filters]
                           (if (= f (:filter state))
@@ -271,25 +282,32 @@
       (style/styled text :fg (if error? ui/red accent))
       (help/short-help-view
        (help/help (help/from-pairs
-                   (concat [["n" "new"] ["p" "prompt"] ["a/d" "allow/deny"] ["i" "interrupt"] ["x" "close"] ["r" "resume"]]
-                           (for [[k op] (sort (ext-keys (:ops state)))] [k (get-in op [:tui :label])])
-                           [["tab" "filter"] ["q" "quit"]]))
+                   (concat (if (= :tasks (:screen state))
+                             tasks/help-pairs
+                             (concat [["n" "new"] ["p" "prompt"] ["a/d" "allow/deny"] ["i" "interrupt"] ["x" "close"] ["r" "resume"]]
+                                     (for [[k op] (sort (ext-keys (:ops state)))] [k (get-in op [:tui :label])])))
+                           [["v" (if (= :tasks (:screen state)) "sessions" "tasks")] ["tab" "filter"] ["q" "quit"]]))
                   :key-style (style/style :fg accent) :desc-style dim :separator-style dim)))))
 
-(defn modal [title body]
-  (style/render (style/style :border border/rounded :border-fg accent :padding [1 2] :width 64)
-                (str (style/styled title :fg accent :bold true) "\n\n" body)))
+(def modal c/modal)
 
 (defn view [state]
   (let [{:keys [width height]} state
         body-h (max 10 (- height 7))
         right-w (max 30 (- width left-width 4))
+        tasks? (= :tasks (:screen state))
         screen (str (header state) "\n"
                     (style/join-horizontal
                      :top
-                     (ui/panel left-width body-h (str "Sessions (" (count (visible state)) ")")
-                               (table/table-view (:table state)))
-                     (ui/panel right-w body-h "Detail" (detail state (selected state) right-w (dec body-h))))
+                     (if tasks?
+                       (ui/panel left-width body-h (str "Tasks (" (count (tasks/visible state)) ")")
+                                 (table/table-view (:task-table state)))
+                       (ui/panel left-width body-h (str "Sessions (" (count (visible state)) ")")
+                                 (table/table-view (:table state))))
+                     (ui/panel right-w body-h "Detail"
+                               (if tasks?
+                                 (tasks/detail state (tasks/selected state) right-w (dec body-h))
+                                 (detail state (selected state) right-w (dec body-h)))))
                     "\n" (help-line state))]
     (case (:mode state)
       :new (overlay/center-overlay
@@ -308,7 +326,9 @@
       :confirm-close (overlay/center-overlay
                       screen (modal (str "Close " (:selected-id state) "?")
                                     (style/render dim "stops its process · y confirm · any other key cancels")))
-      screen)))
+      (if-let [[title body] (tasks/modal-view state)]
+        (overlay/center-overlay screen (modal title body))
+        screen))))
 
 (defn init [client]
   (let [[sp sp-cmd] (spinner/spinner-init (spinner/spinner :dots))
@@ -317,7 +337,10 @@
     (.offer q {:event :client/start})
     [{:client client :changes q
       :view {:sessions {}} :seq 0 :ops [] :status :connecting
-      :mode :normal :provider :auto :filter :live
+      :mode :normal :provider :auto :filter :live :screen :sessions
+      :cwd (System/getProperty "user.dir") :task-table (tasks/table-of) :selected-task nil
+      ;; merged into every task this TUI starts (tests point :binary at a CLI double)
+      :task-defaults {}
       :width 120 :height 32 :spinner sp :selected-id nil :flash nil
       :input (input "")
       :table (table/table columns [] :cursor 0 :height 20

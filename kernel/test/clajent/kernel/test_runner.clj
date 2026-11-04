@@ -14,6 +14,7 @@
     agent.cli-test
     agent.mcp-test
     agent.plugin-test
+    agent.tui-test
     agent.daemon-test])
 
 (defn -main [& [pattern]]
