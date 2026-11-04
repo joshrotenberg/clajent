@@ -94,8 +94,10 @@ scopes. It runs against an embedded kernel and the CLI doubles under the root
 
 ## Dependencies
 
-Fetched: `metosin/malli` 0.20.1 (`bb.edn`), and the sibling `protocol/`
-(`deps.edn`, `:local/root`). Babashka provides the rest built in:
+The client loads on Babashka built-ins and `protocol/` alone (the sibling
+`protocol/`, a `:local/root` in `deps.edn`); its load test runs it with no
+deps. `bb.edn` still fetches `metosin/malli` 0.20.1 because its `test` and
+`script` tasks load the kernel, whose event contract uses it. Babashka provides the rest built in:
 `babashka.process`, `babashka.cli` (used by the example), `clojure.edn`, and
 `java.net` sockets. Requires Babashka 1.13.225 or later.
 

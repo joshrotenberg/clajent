@@ -117,8 +117,8 @@ bb tasks                   # other tasks, including opt-in live tests
 
 The cj suite runs from `cj/` (`bb test`, `clojure -Srepro -M:test`), and each
 kernel module's suite with `bb test` from its directory. `cj run check
---require-pod` from the root runs the library and cj suites and the repository
-checks before a push; the kernel modules' suites join it in #239.
+--require-pod` from the root runs the library, cj and kernel module suites and
+the repository checks before a push.
 
 Tests never start a real provider: provider and `gh` tests use Python doubles
 and temporary repositories. Live tests are opt-in and spend provider usage; see

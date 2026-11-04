@@ -68,7 +68,7 @@ Kernel errors come back as `isError` tool results, not protocol errors. Each res
 
 ## Dependencies
 
-Fetched: `metosin/malli` 0.20.1 and `io.github.joshrotenberg/presa`. presa is a private dependency pinned by sha to the branch `agent-stack/v1`, which presa keeps fixed for this server (issue #246). In `deps.edn` the client comes in as a local root; in `bb.edn` it and the protocol come in as `:paths`. The test task also adds `../src`, `../kernel/src` and `../kernel/test`.
+Fetched: `metosin/malli` 0.20.1 and `io.github.joshrotenberg/presa` 0.1.1 from Clojars. In `deps.edn` the client comes in as a local root; in `bb.edn` it and the protocol come in as `:paths`. The test task also adds `../src`, `../kernel/src` and `../kernel/test`.
 
 Babashka provides `babashka.cli`, `clojure.string`, `clojure.walk` and `clojure.test` built in. `bb.edn` requires Babashka 1.13.225 or newer.
 
