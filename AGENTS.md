@@ -9,7 +9,8 @@ The `cj` CLI over it is a subproject in [cj/](cj/README.md). Read
 - Work on a branch and open a PR; do not commit to `main`.
 - Run `cj run check --require-pod` from the repository root before pushing
   (`cj/bin/cj` when cj is not on PATH); it must report `:ok? true`. It runs the
-  library and cj suites and the repository checks. The flag fails the check
+  library and cj suites, the suites of the kernel subprojects (`protocol/`,
+  `kernel/`, `client/`, `tui/`, `mcp/`) and the repository checks. The flag fails the check
   when no pod-sqlite binary is found instead of skipping the recall-index
   tests. `bb check` runs the library's checks alone, without cj.
 - Public namespaces are `src/clajent/*.clj`. `src/clajent/internal/` is private.
