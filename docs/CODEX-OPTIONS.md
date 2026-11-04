@@ -523,18 +523,13 @@ Planning checks cwd existence, but does not read images, create a worktree,
 load or validate native configuration files, or discover session state. Native
 errors can still occur when an otherwise valid request is executed.
 
-## Recipe turns without user config
+## Turns without user config
 
-cj recipe turns are hermetic by default: a `:context` gives the turn a
-generated `CODEX_HOME` with links to the user's `auth.json` and `sessions/`
-(see [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)). This section describes
-ambient turns (`--ambient`).
-
-cj recipes that run an ambient Codex turn (`work-issue`, `review-pr`) pass
-`:ignore-user-config true` (`--ignore-user-config`). `--user-settings`, or
-`:recipes NAME {:user-settings true}` in the user's own `cj.edn` (not a
-project's), leaves it off. The result
-reports `:user-settings`.
+A hermetic `:context` gives the turn a generated `CODEX_HOME` with links to the
+user's `auth.json` and `sessions/` (see
+[CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)). Without one,
+`:ignore-user-config true` (`--ignore-user-config`) keeps the user's
+`config.toml` out of the turn.
 
 Observed with Codex 0.163.0 on 2026-10-28, comparing `codex exec` runs with and
 without the flag (the turn was asked what it could see):
@@ -545,30 +540,24 @@ without the flag (the turn was asked what it could see):
   server connection was attempted.
 - Authentication still came from `CODEX_HOME`.
 - `config.toml` also holds the user's `model`, reasoning effort and project
-  trust entries, so a recipe turn without a model from its tier uses Codex's
-  default model. Set the model in a cj tier, or opt in to user config.
+  trust entries, so a turn without `:model` uses Codex's default model.
 
 A hermetic `:context` isolates the turn with a generated `CODEX_HOME` that
 links to the user's `auth.json`. `:profile` cannot be combined with
-`:ignore-user-config` (see above), and tiers cannot set it.
+`:ignore-user-config` (see above).
 
-## Recipe spend budgets
+## Spend budgets
 
-A cj recipe run can carry a spend cap in US dollars: `--budget-usd N`, or
-`:budget-usd` under `:recipes NAME` or on a tier in the user's own `cj.edn`
-(not a project's). Claude enforces it natively with `--max-budget-usd`. Codex
-has no native dollar cap and `codex exec` reports no cost, so the cap does not
-limit a Codex turn, and the recipe's result warns when a Codex turn ran under
-one. The closest native control is the token-based
+Claude caps a turn's spend natively with `--max-budget-usd`. Codex has no
+native dollar cap and `codex exec` reports no cost. The closest native control is the token-based
 [rollout budget](#native-rollout-budget); clajent does not convert dollars to
 tokens, because the price per token depends on the model and on how the
 backend weighs input, cached and output tokens.
 
 ## Per-run hooks
 
-cj recipes attach hooks to the Claude turns they drive (`clajent.cli.hooks`).
-Codex turns run without them and their results report `:hooks :unsupported`.
-What is known about Codex 0.163.0, from `codex features list`, `codex exec --help`
+Per-run hooks are passed to Claude turns through `--settings`; Codex has no
+per-run form that has been verified. What is known about Codex 0.163.0, from `codex features list`, `codex exec --help`
 and strings in the binary, without a live run:
 
 - The `hooks` feature is stable and on by default. Hooks come from
@@ -576,7 +565,7 @@ and strings in the binary, without a live run:
   a trusted project's `.codex/config.toml`), with the same event names as
   Claude (`PreToolUse`, `Stop`, and others) and `matcher`/`hooks` groups.
 - `-c` overrides any `config.toml` value by dotted path with a TOML value, so
-  `-c 'hooks.Stop=[{hooks=[{type="command",command="cj hook --turn stop-gate"}]}]'`
+  `-c 'hooks.Stop=[{hooks=[{type="command",command="my-hook"}]}]'`
   is the likely per-run form. It has not been run.
 - Hooks need persisted trust: Codex records a `trusted_hash` per hook after
   review in `/hooks`. `:dangerously-bypass-hook-trust` (`--dangerously-bypass-hook-trust`)
@@ -585,7 +574,7 @@ and strings in the binary, without a live run:
 
 Supporting Codex needs one live run that sets a hook through `-c` with and
 without the bypass flag and checks that it fires. Until then clajent does not
-pass the bypass flag on a recipe's behalf.
+pass the bypass flag on a caller's behalf.
 
 ## Not yet supported
 

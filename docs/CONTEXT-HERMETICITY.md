@@ -2,9 +2,8 @@
 
 A turn that runs without supervision should see the context it is given and
 nothing it picks up from the machine. The `:context` request option says which
-of the two a turn gets. It is accepted by `clajent.core` requests (and so by
-`clajent.task/agent!` and durable steps, which pass requests through) and by
-`clajent.session` opening requests.
+of the two a turn gets. It is accepted by `clajent.core` requests and by `clajent.session` opening
+requests.
 
 ```clojure
 {:mode :hermetic                          ; or :ambient
@@ -82,7 +81,7 @@ or say how it connects, and give it no context:
 The request's own `env` values and credential commands win over carried ones. A
 settings file that does not parse is skipped, as Claude skips it; one over
 1,000,000 bytes fails the plan with `:invalid-input`. Hooks, plugins, MCP
-servers and the rest of these files do not apply (`--ambient` in cj loads
+servers and the rest of these files do not apply (`:mode :ambient` loads
 them).
 
 House rules and then instructions are appended to the system prompt from a
@@ -118,8 +117,8 @@ directory with more than 10,000 directories fails the plan with
 are not turned off, as managed settings are not for Claude.
 
 The generated home is a temporary directory holding links to the user's
-`auth.json`, `sessions/` (created when missing, so transcripts land where
-`clajent.recall` reads them) and `rules/` (when it exists, so the user's
+`auth.json`, `sessions/` (created when missing, so transcripts land where Codex keeps
+them) and `rules/` (when it exists, so the user's
 execpolicy rules still restrict commands, as they did with
 `--ignore-user-config`), and an `AGENTS.md` with the house rules and then the
 instructions. It is deleted, without following links, when the turn ends or the
@@ -236,40 +235,3 @@ user rules file in the same directory, excluded the same way, is, in a turn
 that keeps the user's settings so only `claudeMdExcludes` can keep it out.
 Hermetic owned sessions (Claude duplex and `codex app-server`) are tested only
 against the provider doubles.
-
-## cj
-
-cj's recipe turns are hermetic by default. The user's own
-`~/.config/cj/cj.edn` sets the context; a project's `.cj/cj.edn` cannot, since
-it can come from a checked-out branch:
-
-```clojure
-{:context {:mode :hermetic                       ; or :ambient
-           :house-rules ["~/.claude/CLAUDE.md"]
-           :project-instructions true            ; the default
-           :env-passthrough ["HTTPS_PROXY"]
-           :keep #{:cwd}}}
-```
-
-House rules paths may start with `~/`; relative ones are under the user config
-directory (`~/.config/cj`, or `$XDG_CONFIG_HOME/cj`). With `:project-instructions true` a turn is given the
-repository's `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md` and the Markdown
-files under `.claude/rules` (at the repository root, then in each directory
-down to the turn's, each file once) as `:instructions`, for either provider. A
-file whose real path is outside the repository, such as a link to a file
-elsewhere, is left out, and so is a file whose only content is `@` imports of
-files already given, such as a `CLAUDE.md` holding `@AGENTS.md`. Links to
-directories under `.claude/rules` are not followed. A turn's `:env-passthrough` is
-the configured list followed by the variables cj reads (`XDG_CONFIG_HOME`,
-`XDG_DATA_HOME`, `CJ_HOME`, `CJ_BIN`), so a `cj` command the turn runs finds
-the same config and source root. `--ambient` on a recipe run, or `:mode
-:ambient`, runs the turn as recipe turns ran before `:context`: Claude with
-`--setting-sources project,local` and the checkout's `AGENTS.md` appended,
-Codex with `--ignore-user-config`. `--user-settings` adds `:keep
-:user-settings` to a hermetic turn. `cj config init` names house rules under
-`:context`: `house-rules.md` beside the config it writes when that file exists,
-else `~/.claude/CLAUDE.md` when it exists (`--no-house-rules` names neither).
-It copies nothing, so later edits to the file reach every hermetic turn, and
-its `@` imports resolve beside it as they do for Claude. `cj doctor` lists a
-`:context` it cannot use, such as a house rules file that does not exist, under
-`:config :problems`.

@@ -1,6 +1,0 @@
-{
-  "name": "cj",
-  "version": "0.1.0",
-  "description": "Run clajent skills and Clojure over git, GitHub and agent runs through the cj CLI.",
-  "author": {"name": "Josh Rotenberg"}
-}

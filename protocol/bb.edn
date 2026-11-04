@@ -1,8 +1,0 @@
-;; protocol on Babashka. Transit is built into bb; malli is fetched.
-{:min-bb-version "1.13.225"
- :paths ["src"]
- :deps {metosin/malli {:mvn/version "0.20.1"}}
- :tasks
- {test {:doc "Run the protocol suite: bb test [ns-regex]"
-        :extra-paths ["test"]
-        :task (apply (requiring-resolve 'clajent.protocol.test-runner/-main) *command-line-args*)}}}

@@ -1,2 +1,0 @@
-{"type": "user", "sessionId": "invented-claude-root", "cwd": "/invented/project", "timestamp": "2026-10-01T00:00:00Z", "message": {"content": "Please inspect the parser λ 🦀 tests."}}
-{"type": "assistant", "sessionId": "invented-claude-root", "message": {"content": [{"type": "text", "text": "The parser tests pass."}]}}

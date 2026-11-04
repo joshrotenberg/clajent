@@ -1,7 +1,0 @@
-;; The kernel's contract: event schemas, the view fold, wire codecs and paths.
-;; transit and malli are its only deps. malli is needed only by the
-;; clajent.protocol.schema namespaces; model, tasks, wire and paths load on
-;; Babashka's built-ins.
-{:paths ["src"]
- :deps {metosin/malli {:mvn/version "0.20.1"}
-        com.cognitect/transit-clj {:mvn/version "1.0.333"}}}

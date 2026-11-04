@@ -1,8 +1,0 @@
-{:paths ["src"]
- :deps {io.github.joshrotenberg/clajent {:local/root ".."}}
- :aliases {:test {:extra-paths ["test" "../test"]
-                  :extra-deps {babashka/babashka.pods {:mvn/version "0.2.0"}
-                               nrepl/nrepl {:mvn/version "1.8.0"}}
-                  :main-opts ["-m" "clajent.cli-test-runner"]}
-           :nrepl {:extra-deps {nrepl/nrepl {:mvn/version "1.8.0"}}
-                   :main-opts ["-m" "clajent.cli.nrepl"]}}}

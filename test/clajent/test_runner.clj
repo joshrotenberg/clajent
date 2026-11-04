@@ -1,10 +1,7 @@
 (ns clajent.test-runner
   (:require [clojure.test :as test]
             [clajent.python-fixtures :as python]
-            clajent.checks-test
             clajent.layout-test
-            clajent.durable-test
-            clajent.session-work-test
             clajent.common-control-live-harness-test
             clajent.public-session-test
             clajent.session-capabilities-test
@@ -71,29 +68,13 @@
             clajent.claude-turn-test
             clajent.claude-control-test
             clajent.claude-permission-test
-            clajent.work-test
             clajent.process-test
             clajent.runtime-test
-            clajent.toolbox-test
             clajent.claude-options-test
             clajent.codex-options-test
-            clajent.git-test
-            clajent.gh-test
-            clajent.worktree-test
-            clajent.run-test
-            clajent.context-test
-            clajent.proc-test
-            clajent.http-test
-            clajent.rest-test
             clajent.python-fixtures-test
-            clajent.recall-test
-            clajent.recall-followup-test
-            clajent.recall-index-test
-            clajent.history-test
             clajent.context-live-harness-test
-            clajent.hermetic-test
-            clajent.schedule-test
-            clajent.schedule-recovery-test))
+            clajent.hermetic-test))
 
 (defn -main [& _]
   (let [python (python/describe)]
@@ -105,10 +86,7 @@
     (when (< 100 (:startup-ms python))
       (println (str "Python startup took " (:startup-ms python) " ms, which several fixture deadlines of"
                     " 300 ms cannot absorb; set CLAJENT_TEST_PYTHON to a faster interpreter."))))
-  (let [result (test/run-tests 'clajent.checks-test
-                               'clajent.layout-test
-                               'clajent.durable-test
-                               'clajent.session-work-test
+  (let [result (test/run-tests 'clajent.layout-test
                                'clajent.common-control-live-harness-test
                                'clajent.public-session-test
                                'clajent.session-capabilities-test
@@ -175,28 +153,12 @@
                                'clajent.claude-turn-test
                                'clajent.claude-control-test
                                'clajent.claude-permission-test
-                               'clajent.work-test
                                'clajent.process-test
                                'clajent.runtime-test
-                               'clajent.toolbox-test
                                'clajent.claude-options-test
                                'clajent.codex-options-test
-                               'clajent.git-test
-                               'clajent.gh-test
-                               'clajent.worktree-test
-                               'clajent.run-test
-                               'clajent.context-test
-                               'clajent.proc-test
-                               'clajent.http-test
-                               'clajent.rest-test
                                'clajent.python-fixtures-test
-                               'clajent.recall-test
-                               'clajent.recall-followup-test
-                               'clajent.recall-index-test
-                               'clajent.history-test
                                'clajent.context-live-harness-test
-                               'clajent.hermetic-test
-                               'clajent.schedule-test
-                               'clajent.schedule-recovery-test)]
+                               'clajent.hermetic-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

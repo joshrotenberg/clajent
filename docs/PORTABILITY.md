@@ -1,7 +1,7 @@
 # JVM and Babashka compatibility
 
 Portability is now a design target, replacing the original "Babashka later"
-position. Requests, results, events, work definitions and public functions have
+position. Requests, results, events and public functions have
 the same API in both runtimes. The implementation uses the same source files,
 parser and execution path; no reader conditionals or runtime-specific adapter
 have been needed.
@@ -52,70 +52,14 @@ adding a second process abstraction was unnecessary for this bounded change.
 clojure -Srepro -M:test
 bb test
 bb tasks
-bb review:fixture /absolute/temporary/artifact-directory
 ```
 
-The test runner includes pure request/work/parser cases, actual Python fixture
-processes, and explicit portable handle tests. The toolbox adds pinned Git
-context and explicit artifact checks. Test fixtures never launch Claude or Codex.
-See TOOLBOX.md for task commands and [LIVE-TESTS.md](LIVE-TESTS.md) for the
-opt-in checks that do launch providers.
-
-## Git and GitHub helpers
-
-`clajent.git` and `clajent.gh` use the same source and existing dependencies on
-both runtimes. Explicit cwd validation, literal argv/environment, NUL-delimited
-Git paths/history, strict GitHub JSON, check-status handling and native errors
-are covered by real local Git and synthetic gh tests on both runtimes. The helpers
-are synchronous and do not add a timeout, output-size bound or process-tree
-supervision contract. Pagination needs gh 2.48.0+ for `--slurp`. UTF-8 byte-path
-and inherited Git environment limits are explicit in [AGENT-TOOLS.md](AGENT-TOOLS.md).
-
-## HTTP
-
-`clajent.http` ([HTTP.md](HTTP.md)) uses http-kit, which Babashka bundles as
-`org.httpkit.client` and `org.httpkit.server`. It was chosen over
-babashka.http-client, which Babashka also bundles, because it brings a server
-as well as a client: `cj mcp` over Streamable HTTP and dashboards need one. The
-address guard and byte caps are clajent's own code, and JSON stays on
-`clajent.internal.strict-json`.
-
-`clajent.http` needs Babashka 1.13.229 or later, the version it was tested on.
-That release bundles http-kit 2.9.0-beta4 (its stack traces match that
-release's source line for line), and `deps.edn` pins the same version for the
-JVM. Earlier Babashka releases have not been tested.
-
-Findings in Babashka 1.13.229 that shaped the code:
-
-- http-kit's client calls its address finder on the thread that starts the
-  request, so a dynamic binding hands it the address the guard checked. A
-  Clojure function works as `:address-finder` because http-kit's own compiled
-  `reify` wraps it.
-- `reify` of `org.httpkit.client.IFilter` is not available, and http-kit's
-  `max-body-filter` aborts the connection and delivers no status, headers or
-  body. A body whose bytes on the wire pass the cap therefore throws
-  `:too-large`; only a gzip body, which clajent decodes itself, can come back
-  as a truncated prefix.
-- `org.httpkit.client.TimeoutException` and `AbortException` do not resolve as
-  classes, so errors are matched by class name.
-- `InetAddress` predicates such as `isSiteLocalAddress` fail without a type
-  hint (no reflection registration), and the JDK predicates miss ranges such
-  as 100.64/10 and fc00::/7, so addresses are classified from their bytes.
-- http-kit sends string bodies as UTF-8 whatever the Content-Type says, so
-  clajent encodes request and response bodies in the declared charset itself.
-
-The tests run local http-kit servers on 127.0.0.1 with the guard's opt-outs;
-guard tests use IP literals and `localhost`, so no test contacts the network.
-TLS is not exercised by the suite.
+The test runner includes pure request and parser cases, actual Python fixture
+processes, and explicit portable handle tests. Test fixtures never launch Claude
+or Codex. See [LIVE-TESTS.md](LIVE-TESTS.md) for the opt-in checks that do
+launch providers.
 
 ## One-shot tasks and persistent REPLs
-
-Tasks and scheduling use the same source and native promise/metadata/thread
-primitives on both runtimes. Tests exercise dynamic binding conveyance,
-cancellation, journal serialization, original provider result retention,
-scheduler ticks and timer shutdown. This establishes process-local library
-behavior, not a persistent service. See [WORKFLOWS.md](WORKFLOWS.md) for the
-execution contracts and [RECOVERY.md](RECOVERY.md) for scheduler restoration.
 
 The [Babashka task runner](https://book.babashka.org/#task-runner) provides
 discoverable documented commands in `bb.edn`. A one-shot task loads saved source
@@ -123,25 +67,12 @@ and exchanges explicit EDN files with later tasks. Running handles, atoms and
 function values cannot be serialized into those files as a continuation of the
 runtime. Tasks that launch work must collect it before exiting.
 
-In a persistent Babashka REPL or nREPL, ordinary bindings can retain captured work
-definitions, inputs and active handles across evaluations. The same functions
+In a persistent Babashka REPL or nREPL, ordinary bindings can retain requests,
+inputs and active handles across evaluations. The same functions
 and data can be used there. A JVM nREPL refresh of shared helpers has been checked
 to preserve older handles and complete new synthetic turns with child cleanup;
-this is not a guarantee of general whole-namespace reload safety. `cj nrepl`
-starts a Babashka nREPL server, or with `--jvm` a JVM one; on the JVM it adds
-the user and project source roots to the class loader of the thread that
-starts the server, which the server's session threads inherit.
+this is not a guarantee of general whole-namespace reload safety.
 
 Expanded Claude parameters use the same shared launch path on both runtimes.
 Babashka validation uses real processes running synthetic fixtures. See
 CLAUDE-OPTIONS.md for native parameter and transport boundaries.
-
-## History store
-
-The explicit terminal-history store uses the same source on both runtimes.
-Independent publisher processes are tested to produce one winner, one collision
-and a fresh reader. Hard-link publication has been exercised on a local macOS
-filesystem; unsupported filesystems, power-loss durability and other OSes are not
-established. Every query page is a bounded full scan, without snapshot isolation.
-Exact path identity preserves symlink and `..` semantics shared with publication
-and lookup. See [HISTORY.md](HISTORY.md).

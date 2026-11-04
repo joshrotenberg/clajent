@@ -259,10 +259,6 @@ beyond `:next-cursor` throws `:invalid-input`. The log is not part of the
 result; use `:retain-events` to keep events in the result. No unbounded event
 history is retained.
 
-Malli is an optional dependency for data boundaries; Spec-compatible work
-checkers are supported. See [data contract direction](DATA-CONTRACTS.md) and
-run `clojure -Srepro -M:contracts` or `bb contracts:test` for the optional example.
-
 Live integration tests are opt-in: `CLAJENT_LIVE_TESTS=1 bb test:live` or
 `CLAJENT_LIVE_TESTS=1 clojure -Srepro -M:live` makes two fresh paid provider turns.
 Managed duplex and app-server controls beyond basic turns are covered by fixtures;

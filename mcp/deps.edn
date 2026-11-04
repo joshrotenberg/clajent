@@ -1,4 +1,0 @@
-;; The MCP server: task tools over the client, on presa.
-{:paths ["src"]
- :deps {io.github.joshrotenberg/clajent-client {:local/root "../client"}
-        io.github.joshrotenberg/presa {:mvn/version "0.1.1"}}}

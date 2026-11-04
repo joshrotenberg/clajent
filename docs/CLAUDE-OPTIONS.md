@@ -149,8 +149,7 @@ existence are not validated by `plan`.
 
 Structured output remains separate from final text. A present `:data nil` means
 JSON null, while missing `:data` means no decoded output. Schema submission and
-decoding are not independent JSON Schema validation; configured `work/check`
-functions provide separate local checks.
+decoding are not independent JSON Schema validation.
 
 ## Prompt, model, and budgets
 
@@ -264,28 +263,16 @@ skipping OAuth/keychain reads. Safe mode retains normal auth/model/permission
 behavior while disabling broad customizations; managed settings still apply.
 Clajent leaves these decisions to the explicit caller.
 
-### Recipe turns without user settings
+### Turns without user settings
 
-cj recipe turns are hermetic by default and pass a `:context` instead of these
-options (see [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)). This section
-describes ambient turns (`--ambient`).
+A hermetic `:context` is the usual way to keep a turn from loading the
+machine's configuration (see [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)).
+Without one, `:setting-sources ["project" "local"]` leaves out the `user`
+source. `disableAllHooks` is not a substitute, because it also turns off hooks
+passed through `--settings`, and `--bare` changes authentication.
 
-cj recipes that run an ambient Claude turn (`work-issue`, `review-pr`) pass
-`:setting-sources ["project" "local"]`, leaving out the `user` source.
-`--user-settings`, or `:recipes NAME {:user-settings true}` in the user's own
-`cj.edn` (not a project's), passes
-`["user" "project" "local"]` instead. The result reports `:user-settings` and
-`:settings-sources`. `disableAllHooks` is not used because it also turns off the
-hooks a recipe passes through `--settings`; `--bare` is not used because it
-changes authentication.
-
-A recipe run with a spend cap (`--budget-usd N`, or `:budget-usd` under
-`:recipes NAME` or on a tier in the user's own `cj.edn`) passes
-`:max-budget-usd` with what is left of the cap when each turn starts; turns a
-recipe runs together each get a share of what is left instead (see
-`--budget-usd` in [cj/README.md](../cj/README.md)). A turn that reaches it fails with error kind
-`:max-budget`; a recipe that would start another turn after the cap is spent
-stops with error kind `:budget` instead.
+`:max-budget-usd` caps one turn's spend in US dollars; a turn that reaches it
+fails with error kind `:max-budget`.
 
 Observed with Claude Code on 2026-10-28, from the `init` event of a print-mode
 turn run with `--setting-sources project,local` against one with all three
@@ -307,7 +294,7 @@ sources:
   `AGENTS.md`; asked to quote a line of this repository's `AGENTS.md`, the turn
   reported it as not visible. Codex reads a project's `AGENTS.md` itself.
 
-For a repository's instructions to reach recipe turns, keep them in
+For a repository's instructions to reach such turns, keep them in
 `CLAUDE.md`, or keep them in `AGENTS.md` and add a `CLAUDE.md` that imports it:
 
 ```markdown
@@ -315,16 +302,14 @@ For a repository's instructions to reach recipe turns, keep them in
 ```
 
 When a repository has an `AGENTS.md` that its `CLAUDE.md` does not import (or
-has no `CLAUDE.md`), the recipes pass it to the Claude turn with
-`:append-system-prompt-file`, and the result reports `:instructions [PATH]`.
-`:instructions` is `[]` otherwise, and always for Codex.
+has no `CLAUDE.md`), pass it to the Claude turn with
+`:append-system-prompt-file`.
 
 Rules that must hold, such as commit message format, are better checked than
-left to what a turn happens to load. This repository's `cj run check` checks
-em dashes in tracked text and commit messages on the branch.
+left to what a turn happens to load.
 
-Codex turns started by recipes get the equivalent through `:ignore-user-config`;
-see [CODEX-OPTIONS.md](CODEX-OPTIONS.md#recipe-turns-without-user-config).
+Codex turns get the equivalent through `:ignore-user-config`; see
+[CODEX-OPTIONS.md](CODEX-OPTIONS.md#turns-without-user-config).
 
 ## Sessions and output controls
 
