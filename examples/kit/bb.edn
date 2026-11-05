@@ -2,9 +2,9 @@
 ;; with `bb --config ~/.config/kit/bb.edn <task>`; the working directory is the
 ;; project. The plugin's MCP server is its mcp task. See README.md here.
 {:deps {io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git"
-                                       :git/sha "dfece0c6492297f0b15ae7c1bb6873b1344b4420"}
+                                       :git/sha "ab05c87bfe3f2831f815e4ef21eb43afcf43cbe0"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "210581c6206f38717b1830edded4a6e46d5d0a0b"}}
+                                         :git/sha "fb191927c8134578b69eb47362c9ecb714cc1072"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR, else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
