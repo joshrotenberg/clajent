@@ -1,5 +1,6 @@
 (ns clajent.mcp.engine-test
-  (:require [clojure.java.io :as io]
+  (:require [clajent.core]
+            [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp.engine :as e]
             [clajent.mcp.profiles :as profiles]))
@@ -93,3 +94,56 @@
     (is (= {:cancelled 1 :unsettled []} (e/close! g)))
     (is (= "cancelled" (:outcome (e/inspect g run))))
     (is (thrown-with-msg? Exception #"closed" (spawn g "x")))))
+
+(deftest options-reach-the-command-line
+  (let [g (eng (profiles/parse (pr-str {:p {:provider :claude :cwd cwd :model "haiku" :effort "high"
+                                            :native-options {:permission-mode "dontAsk" :max-turns 3}}})))
+        {:keys [run]} (e/spawn g {:profile "p" :model "sonnet" :prompt "show args"})
+        text (get-in (first (:runs (e/wait g [run] {}))) [:result :text])]
+    (is (re-find #"--model sonnet" text) "an explicit field overrides the profile")
+    (is (re-find #"--effort high" text))
+    (is (re-find #"--permission-mode dontAsk" text))
+    (is (re-find #"--max-turns 3" text))))
+
+(deftest pruned-sessions-still-follow-up
+  (with-redefs [e/max-retained-runs 1]
+    (let [g (eng)
+          {:keys [run session]} (spawn g "first")
+          native (do (e/wait g [run] {}) (get-in (e/inspect g run) [:result :native-session-id]))]
+      (e/wait g [(:run (spawn g "second"))] {})
+      (spawn g "third")
+      (is (thrown-with-msg? Exception #"unknown or expired" (e/inspect g run)) "the first run is forgotten")
+      (let [next (e/follow-up g session {:prompt "again"})]
+        (is (= {:native-session-id native :from-run "pruned" :skipped-runs []} (:resumed next)))
+        (is (= (str "echo: again (resumed " native ")")
+               (get-in (first (:runs (e/wait g [(:run next)] {}))) [:result :text])))))))
+
+(deftest a-follow-up-reports-what-it-resumed
+  (let [g (eng)
+        {:keys [run session]} (spawn g "first")
+        _ (e/wait g [run] {})
+        early (e/follow-up g session {:prompt "die early"})
+        _ (e/wait g [(:run early)] {})
+        next (e/follow-up g session {:prompt "again"})]
+    (is (= run (get-in next [:resumed :from-run])))
+    (is (= [(:run early)] (get-in next [:resumed :skipped-runs]))
+        "the newer turn that named no session is reported as skipped")))
+
+(deftest admission-is-reserved
+  (let [g (eng)
+        {:keys [run session]} (spawn g "first")]
+    (e/wait g [run] {})
+    (swap! g assoc-in [:sessions session :reserved?] true)
+    (is (thrown-with-msg? Exception #"busy" (e/follow-up g session {:prompt "x"})) "a reserved session is busy")
+    (swap! g update-in [:sessions session] dissoc :reserved?)
+    (testing "a failed start releases the reservation"
+      (with-redefs [clajent.core/start! (fn [& _] (throw (ex-info "no start" {})))]
+        (is (thrown-with-msg? Exception #"no start" (e/follow-up g session {:prompt "x"}))))
+      (is (string? (:run (e/follow-up g session {:prompt "y"})))))))
+
+(deftest a-turn-started-while-closing-is-cancelled
+  (let [g (eng)
+        start clajent.core/start!]
+    (with-redefs [clajent.core/start! (fn [& args] (let [h (apply start args)] (e/close! g) h))]
+      (let [{:keys [run]} (spawn g "sleep 30")]
+        (is (= "cancelled" (:outcome (first (:runs (e/wait g [run] {:timeout-ms 15000}))))))))))

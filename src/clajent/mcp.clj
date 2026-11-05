@@ -8,7 +8,12 @@
   `part` returns the tools as data, {:tools :resources :instructions
   :close!}, for a server assembled from several parts (see presa.bb).
   `server` and `serve!` make a server of this part alone, and `-main`
-  serves it over stdio from the command line."
+  serves it over stdio from the command line.
+
+  The MCP client is trusted. Profiles are defaults, not policy: explicit
+  fields override them, and a follow_up with a saved_session brings that
+  session's own configuration, native options included. :roots and
+  :providers are the only limits the server enforces."
   (:require [clojure.pprint :as pprint]
             [clojure.string :as str]
             [clajent.mcp.engine :as engine]
