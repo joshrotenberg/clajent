@@ -28,9 +28,14 @@
 (defn- temp-dir []
   (.toFile (java.nio.file.Files/createTempDirectory "recall" (make-array java.nio.file.attribute.FileAttribute 0))))
 
-(defn- write-jsonl! [^java.io.File f records]
+(def an-hour-ago (- (System/currentTimeMillis) 3600000))
+
+(defn- write-jsonl!
+  "Write records to f, dated an hour ago so the session is not active."
+  [^java.io.File f records]
   (io/make-parents f)
-  (spit f (str (str/join "\n" (map json/write-str records)) "\n")))
+  (spit f (str (str/join "\n" (map json/write-str records)) "\n"))
+  (.setLastModified f an-hour-ago))
 
 (def codex-id "019b1e96-6935-7a02-a61e-325504b0b832")
 (def zst-id "019b1e96-6935-7a02-a61e-325504b0b833")
@@ -65,7 +70,8 @@
                     "payload" {"type" "message" "role" "user"
                                "content" [{"type" "input_text" "text" "rotate the key sk-ant-abcdefghijklmnopqrstuvwxyz0123"}]}}])
     (let [p (.start (ProcessBuilder. ^java.util.List ["zstd" "-q" "--rm" (str zst)]))]
-      (.waitFor p))
+      (.waitFor p)
+      (.setLastModified (io/file (str zst ".zst")) an-hour-ago))
     {:dir dir :claude-file claude
      :roots [{:provider :claude :path (str (io/file dir "claude"))}
              {:provider :codex :path (str (io/file dir "codex"))}]}))
@@ -113,7 +119,8 @@
               :append true)
         (.setLastModified claude-file (+ 5000 (System/currentTimeMillis)))
         (is (= 1 (:indexed (recall/refresh! idx))))
-        (is (seq (recall/search idx "websockets" {})))
+        (is (empty? (recall/search idx "websockets" {})) "a file written just now is active")
+        (is (seq (recall/search idx "websockets" {:active? true})))
         (io/delete-file claude-file)
         (is (= 1 (:removed (recall/refresh! idx))))
         (is (empty? (recall/search idx "flaky" {})))
@@ -132,6 +139,11 @@
       (is (= 1 (count (get (call "sessions" {"provider" "claude"}) "sessions"))))
       (is (= "user" (get-in (call "transcript" {"session" "c1"}) ["items" 0 "type"])))
       (is (get (client/call-tool c "transcript" {"session" "nope"}) "isError"))
+      (testing "filters and regex"
+        (is (= #{"c1"} (set (map #(get-in % ["session" "session_id"])
+                           (get (call "search" {"query" "flak+y" "regex" true}) "hits")))))
+        (is (true? (get (call "search" {"query" "flak+y" "regex" true}) "complete")))
+        (is (empty? (get (call "sessions" {"since" "2030-01-01"}) "sessions"))))
       (finally (client/close c) ((:close! p))))))
 
 (deftest-recall what-is-not-indexed
@@ -237,3 +249,67 @@
        (.toPath db) (java.nio.file.attribute.PosixFilePermissions/fromString "rw-r--r--"))
       (recall/close! (recall/open {:db (str db) :roots []}))
       (is (= "rw-------" (mode db))))))
+
+(deftest-recall filters
+  (let [dir (temp-dir)
+        exec-id "019b1e96-6935-7a02-a61e-325504b0b836"
+        claude (fn [n records] (write-jsonl! (io/file dir (str "claude/proj/" n ".jsonl")) records))
+        user (fn [id ts entry text] {"type" "user" "sessionId" id "timestamp" ts "entrypoint" entry
+                                     "message" {"role" "user" "content" text}})]
+    (claude "old" [(user "old" "2026-10-01T00:00:00Z" "cli" "an old question about parsers")])
+    (claude "new" [(user "new" "2026-11-04T12:00:00Z" "claude-desktop" "a new question about parsers, error E1234")])
+    (claude "sdk" [(user "sdk" "2026-11-04T13:00:00Z" "sdk-cli" "an automated run about parsers")])
+    (write-jsonl! (io/file dir (str "codex/2026/11/04/rollout-2026-11-04T00-00-00-" exec-id ".jsonl"))
+                  [{"type" "session_meta" "timestamp" "2026-11-04T14:00:00Z"
+                    "payload" {"id" exec-id "cwd" "/w" "source" "exec" "originator" "codex_exec"}}
+                   {"type" "response_item" "timestamp" "2026-11-04T14:00:01Z"
+                    "payload" {"type" "message" "role" "user" "content" [{"type" "input_text" "text" "codex exec about parsers"}]}}])
+    (let [idx (recall/open {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}
+                                    {:provider :codex :path (str (io/file dir "codex"))}]})
+          ids (fn [rows] (set (map :session_id rows)))
+          hit-ids (fn [hits] (set (map #(get-in % [:session :session_id]) hits)))]
+      (try
+        (recall/refresh! idx)
+        (testing "automated sessions are left out unless asked for, with their origin kept"
+          (is (= #{"old" "new"} (ids (recall/sessions idx {}))))
+          (is (= #{"old" "new" "sdk" exec-id} (ids (recall/sessions idx {:automated? true}))))
+          (is (= #{"old" "new"} (hit-ids (recall/search idx "parsers" {}))))
+          (is (= {"sdk" ["sdk-cli" true] exec-id ["exec" true] "new" ["claude-desktop" false]}
+                 (into {} (keep (fn [r] (when (#{"sdk" exec-id "new"} (:session_id r))
+                                          [(:session_id r) [(:origin r) (:automated r)]])))
+                       (recall/sessions idx {:automated? true})))))
+        (testing "since and until bound the last event"
+          (is (= #{"new"} (ids (recall/sessions idx {:since "2026-11-01"}))))
+          (is (= #{"old"} (ids (recall/sessions idx {:until "2026-11-01"}))))
+          (is (= #{"old" "new"} (ids (recall/sessions idx {:since "3650d"})))))
+        (testing "an active session is left out unless asked for"
+          (.setLastModified (io/file dir "claude/proj/new.jsonl") (System/currentTimeMillis))
+          (recall/refresh! idx)
+          (is (= #{"old"} (ids (recall/sessions idx {}))))
+          (is (= #{"old" "new"} (ids (recall/sessions idx {:active? true})))))
+        (testing "regex search"
+          (let [hits (recall/search idx "E\\d{4}" {:regex? true :active? true})]
+            (is (= #{"new"} (hit-ids hits)))
+            (is (re-find #"\[E1234\]" (:snippet (first hits))))
+            (is (true? (:complete? (meta hits)))))
+          (is (= #{"old"} (hit-ids (recall/search idx "OLD question" {:regex? true}))) "case-insensitive")
+          (is (thrown-with-msg? Exception #"invalid regex" (recall/search idx "(" {:regex? true}))))
+        (finally (recall/close! idx))))))
+
+(deftest roots-from-the-environment
+  (is (= ["/c/projects" "/x/sessions" "/x/archived_sessions"]
+         (mapv :path (recall/default-roots "/h" {"CLAUDE_CONFIG_DIR" "/c" "CODEX_HOME" "/x"}))))
+  (is (= ["/h/.claude/projects" "/h/.codex/sessions" "/h/.codex/archived_sessions"]
+         (mapv :path (recall/default-roots "/h" {})))))
+
+(deftest regex-literals
+  (testing "runs every match must contain, lowercased"
+    (is (= ["presa" "part"] (recall/regex-literals "presa\\.part")))
+    (is (= ["clajent"] (recall/regex-literals "(?i)Clajent")))
+    (is (= ["hello_world"] (recall/regex-literals "[xyz]hello_world+"))))
+  (testing "nothing optional or alternative"
+    (is (= [] (recall/regex-literals "foo|bar")))
+    (is (= ["colo" "scheme"] (recall/regex-literals "colou?r scheme")))
+    (is (= ["defg"] (recall/regex-literals "(abc)?defg")))
+    (is (= [] (recall/regex-literals "E\\d{4}x{9}")))))
