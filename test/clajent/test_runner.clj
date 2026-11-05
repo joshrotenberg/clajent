@@ -2,6 +2,10 @@
   (:require [clojure.test :as test]
             [clajent.python-fixtures :as python]
             clajent.layout-test
+            clajent.mcp.engine-test
+            clajent.mcp-test
+            clajent.mcp.plugin-test
+            clajent.recall-test
             clajent.common-control-live-harness-test
             clajent.public-session-test
             clajent.session-capabilities-test
@@ -159,6 +163,10 @@
                                'clajent.codex-options-test
                                'clajent.python-fixtures-test
                                'clajent.context-live-harness-test
-                               'clajent.hermetic-test)]
+                               'clajent.hermetic-test
+                               'clajent.mcp.engine-test
+                               'clajent.mcp-test
+                               'clajent.mcp.plugin-test
+                               'clajent.recall-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))

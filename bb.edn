@@ -1,5 +1,7 @@
 {:min-bb-version "1.13.225"
  :paths ["src" "test"]
+ ;; for the clajent.mcp tests; clajent itself does not depend on presa
+ :deps {io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git" :git/sha "dfece0c6492297f0b15ae7c1bb6873b1344b4420"}}
  :tasks
  {test:live:common:controls {:doc "Opt-in public native interrupt: select exactly one provider, two starts/one interrupt."
                              :task (apply (requiring-resolve 'clajent.common-control-live-test-runner/-main) *command-line-args*)}

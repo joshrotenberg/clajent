@@ -1,0 +1,161 @@
+(ns clajent.mcp
+  "Subagent delegation as MCP tools: spawn, follow_up, inspect, wait and
+  interrupt over clajent.core turns, served by presa.
+
+  presa is not a dependency of clajent; add io.github.joshrotenberg/presa
+  to use this namespace.
+
+  `part` returns the tools as data, {:tools :resources :instructions
+  :close!}, for a server assembled from several parts (see presa.bb).
+  `server` and `serve!` make a server of this part alone, and `-main`
+  serves it over stdio from the command line."
+  (:require [clojure.pprint :as pprint]
+            [clojure.string :as str]
+            [clajent.mcp.engine :as engine]
+            [clajent.mcp.recipe :as recipe]
+            [clajent.mcp.util :refer [guarded json-out kebab-keys]]
+            [clajent.mcp.profiles :as profiles]
+            [presa.protocol :as protocol]
+            [presa.server :as server]
+            [presa.transport.stdio :as stdio]))
+
+;; Tools
+
+(def ^:private assignment-properties
+  {:provider {:type :string :enum [:claude :codex]}
+   :prompt {:type :string :description "A self-contained assignment."}
+   :cwd {:type :string :description "Absolute, existing working directory."}
+   :model {:type :string}
+   :effort {:type :string}
+   :timeout_ms {:type :integer :description "Deadline for the assignment itself."}
+   :ephemeral {:type :boolean :description "Do not persist the native session; it cannot be followed up."}
+   :native_options {:type :object :description "Provider options as clajent names them (permission_mode, sandbox, ...)."}
+   :profile {:type :string :description "A named profile; explicit fields override it."}})
+
+(def ^:private run-ref {:type :string :description "A run reference returned by spawn or follow_up."})
+
+(defn tools
+  "The five tools over engine eng."
+  [eng]
+  [{:name "spawn"
+    :description (str "Start one assignment in a fresh conversation with claude or codex. Returns after "
+                      "admission with a run reference; use wait or inspect for the result. Fields left "
+                      "out come from the named profile.")
+    :input-schema {:type :object :properties assignment-properties :required [:prompt]}
+    :handler (fn [args _] (guarded #(engine/spawn eng (kebab-keys args))))}
+   {:name "follow_up"
+    :description (str "Start another assignment in an idle conversation, by live session reference or a "
+                      "saved_session object from a snapshot. Reuses that session's configuration; a busy "
+                      "session is rejected.")
+    :input-schema {:type :object
+                   :properties {:session {:description "A session reference string, or a saved_session object."}
+                                :prompt {:type :string}
+                                :timeout_ms {:type :integer}}
+                   :required [:session :prompt]}
+    :handler (fn [{:strs [session] :as args} _]
+               (guarded #(engine/follow-up eng (if (map? session) (kebab-keys session) session)
+                                           (kebab-keys (dissoc args "session")))))}
+   {:name "inspect"
+    :description "A snapshot of one run. Reading it does not consume or change anything."
+    :input-schema {:type :object :properties {:run run-ref} :required [:run]}
+    :handler (fn [{:strs [run]} _] (guarded #(engine/inspect eng run)))}
+   {:name "wait"
+    :description (str "Wait until any or all of the runs are finished, or the wait times out "
+                      "(condition_met false; the runs keep going). Returns their snapshots.")
+    :input-schema {:type :object
+                   :properties {:runs {:type :array :items run-ref :minItems 1}
+                                :until {:type :string :enum [:any :all]}
+                                :timeout_ms {:type :integer :description "Default 30000."}}
+                   :required [:runs]}
+    :handler (fn [{:strs [runs until timeout_ms]} {:keys [cancelled?]}]
+               (guarded #(engine/wait eng runs (cond-> {:cancelled? cancelled?}
+                                                 until (assoc :until (keyword until))
+                                                 timeout_ms (assoc :timeout-ms timeout_ms)))))}
+   {:name "interrupt"
+    :description (str "Cancel one run and wait for it to settle. A finished run returns its original "
+                      "snapshot. Cancellation does not roll back files or other effects.")
+    :input-schema {:type :object :properties {:run run-ref} :required [:run]}
+    :handler (fn [{:strs [run]} _] (guarded #(engine/interrupt eng run)))}])
+
+(def instructions
+  (str "Delegate work to claude or codex subagents: spawn starts a run and returns at once; "
+       "wait (any or all) or inspect reads results; follow_up continues a finished run's "
+       "conversation; interrupt cancels. Write each prompt as a self-contained assignment: "
+       "the subagent does not see this conversation. A succeeded outcome means the run "
+       "finished, not that its work is correct; check it."))
+
+;; Parts and servers
+
+(defn- deep-merge [a b] (if (and (map? a) (map? b)) (merge-with deep-merge a b) b))
+
+(defn- profile-map
+  "Profiles from a map, the path of an EDN file holding one (which must
+  exist), or a vector of those, merged in order: a later profile of the same
+  name is merged over an earlier one, nested maps such as :native-options
+  included."
+  [profiles]
+  (cond (map? profiles) (into {} (map (fn [[k v]] [(keyword k) (profiles/validate-profile k v)])) profiles)
+        (string? profiles) (if (.isFile (java.io.File. ^String profiles))
+                             (profiles/load-file* profiles)
+                             (throw (ex-info (str "No profiles file at " profiles) {:profiles profiles})))
+        (sequential? profiles) (reduce (fn [acc x] (merge-with deep-merge acc (profile-map x))) {} profiles)
+        (nil? profiles) {}
+        :else (throw (ex-info ":profiles is a map, a path or a vector of them" {:profiles profiles}))))
+
+(defn part
+  "The delegation tools as a part: {:tools :resources :instructions
+  :close!}. :close! cancels and settles the runs still going. Options:
+
+  - :profiles  a map of named partial assignments, the path of an EDN file
+               holding one, or a vector of those merged in order (user
+               profiles, then a project's)
+  - :providers  allowed providers (default [:claude :codex])
+  - :roots  directories an assignment's cwd must be under
+  - :execution-options  passed to clajent.core/start!"
+  ([] (part {}))
+  ([{:keys [profiles] :as opts}]
+   (let [eng (engine/engine (assoc opts :profiles (profile-map profiles)))]
+     {:tools (tools eng)
+      :resources [{:uri "clajent-mcp://profiles" :name "profiles" :mime-type "application/edn"
+                   :description "The profiles spawn accepts, as EDN."
+                   :handler (fn [_] (with-out-str (pprint/pprint (:profiles @eng))))}]
+      :instructions instructions
+      :engine eng
+      :close! #(engine/close! eng)})))
+
+(defn recipe-part
+  "A part with a tool per recipe in recipes (see clajent.mcp.recipe), run on
+  the engine of agent-part, a part from `part`. project is the default cwd."
+  [agent-part recipes project]
+  {:tools (recipe/tools (:engine agent-part) recipes project {:json-out json-out :guarded guarded})})
+
+(defn server
+  "A presa server of a part alone, and the part, for its :close!:
+  [server part]."
+  [opts]
+  (let [p (part opts)]
+    [(server/server {:name "clajent-mcp" :version "0.0.1"
+                     :versions protocol/versions
+                     :instructions (:instructions p)
+                     :tools (:tools p)
+                     :resources (:resources p)})
+     p]))
+
+(defn serve!
+  "Serve the delegation tools over stdio until stdin closes, then settle
+  what is still running."
+  [opts]
+  (let [[srv p] (server opts)]
+    (try (stdio/serve! srv)
+         (finally (binding [*out* *err*] (println "clajent-mcp: closing" ((:close! p))))))))
+
+(defn- flag-values [args flag] (keep (fn [[a b]] (when (= flag a) b)) (partition 2 1 args)))
+
+(defn -main
+  "clajent-mcp [--profiles path] [--root dir ...] [--provider claude|codex ...]"
+  [& args]
+  (serve! (cond-> {:profiles (or (seq (flag-values args "--profiles"))
+                                 (filterv #(.isFile (java.io.File. ^String %)) [(profiles/default-path)]))}
+            (seq (flag-values args "--root")) (assoc :roots (vec (flag-values args "--root")))
+            (seq (flag-values args "--provider")) (assoc :providers (mapv keyword (flag-values args "--provider")))))
+  (shutdown-agents))
