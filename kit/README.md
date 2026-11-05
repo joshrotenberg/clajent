@@ -77,9 +77,11 @@ bb plugin-install
 `plugin-install` writes the plugin to `~/.config/kit/plugin/` and changes host
 state only through the hosts' commands: `claude plugin marketplace add` and
 `claude plugin install` (user scope), and `codex mcp add`. Run it again after
-updating clajent in `bb.edn`, since the plugin's skill comes from it; editing
-recipes or profiles only needs a new session. `bb plugin-uninstall` removes all
-of it.
+updating clajent in `bb.edn`, since the plugin's skill comes from it. Edits to
+`agents.edn` apply to the next run, because a running server re-reads it when
+it changes; new or changed recipes, and new profile names in `agent_spawn`'s
+schema, need a new session (or reconnecting the `kit` server). `bb
+plugin-uninstall` removes all of it.
 
 For `codex exec` with `approval_policy = "never"`, Codex also needs the kit's
 tools approved, which `codex mcp add` cannot set:
@@ -92,8 +94,8 @@ default_tools_approval_mode = "approve"
 ## Adding a recipe
 
 A recipe is a task in `bb.edn` with an `:agent/recipe` map, plus a profile in
-`agents.edn` saying who runs it and what it may do. A new session picks it up;
-nothing needs reinstalling.
+`agents.edn` saying who runs it and what it may do. A new session picks it up
+(or reconnecting the `kit` server); nothing needs reinstalling.
 
 ```clojure
 ;; bb.edn, under :tasks
