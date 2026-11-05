@@ -99,7 +99,7 @@
               (vector? content) (map #(block role %) content)
               :else [{:type :unknown}]))
       (when-not (#{"summary" "system" "progress" "file-history-snapshot" "queue-operation"
-                   "last-prompt" "mode" "custom-title" "ai-title" "agent-name"} (get m "type"))
+                   "last-prompt" "mode" "custom-title" "ai-title" "agent-name" "session-owner"} (get m "type"))
         [{:type :unknown}]))
     (let [p (get m "payload")]
       (case (get m "type")
@@ -138,8 +138,13 @@
         observed-parent (cond (string? parent) {:id (cut parent 512) :basis :native}
                               (and claude? (:subagent? session) (string? (or prior-conversation native-id)))
                               {:id (cut (or prior-conversation native-id) 512) :basis :native-session-id})
-        timestamp (get m "timestamp")]
+        timestamp (get m "timestamp")
+        origin (if claude?
+                 (get m "entrypoint")
+                 (when (= "session_meta" (get m "type"))
+                   (let [source (get p "source")] (if (string? source) source (get p "originator")))))]
     (cond-> session
+      (and (string? origin) (nil? (:origin session))) (assoc :origin (cut origin 128))
       (and (string? id) (:id session) (not= id (:id session))) (assoc :identity-conflict? true)
       (and (string? id) (<= 1 (count id) 512) (nil? (:id session))) (assoc :id id :identity-source :native)
       (and meta? (string? (get p "cwd")) (nil? (:cwd session))) (assoc :cwd (cut (get p "cwd") 4096))
@@ -151,4 +156,5 @@
 (defn initial-session [source]
   (let [relative (.relativize (.toPath (io/file (:root source))) (.toPath (io/file (:path source))))
         sub? (and (= :claude (:provider source)) (some #{"subagents"} (map str relative)))]
-    (merge source {:id nil :identity-source nil :cwd nil :title nil :parent nil :subagent? (boolean sub?)})))
+    (merge source {:id nil :identity-source nil :cwd nil :title nil :parent nil :origin nil
+                  :subagent? (boolean sub?)})))

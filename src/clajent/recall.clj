@@ -19,12 +19,27 @@
 ;; Archives
 
 (defn default-roots
-  "Where the CLIs keep sessions, under home."
-  ([] (default-roots (System/getProperty "user.home")))
-  ([home]
-   [{:provider :claude :path (str home "/.claude/projects")}
-    {:provider :codex :path (str home "/.codex/sessions")}
-    {:provider :codex :path (str home "/.codex/archived_sessions")}]))
+  "Where the CLIs keep sessions: under CLAUDE_CONFIG_DIR (else home/.claude)
+  and CODEX_HOME (else home/.codex), as env names them."
+  ([] (default-roots (System/getProperty "user.home") (System/getenv)))
+  ([home] (default-roots home {}))
+  ([home env]
+   (let [claude (or (not-empty (get env "CLAUDE_CONFIG_DIR")) (str home "/.claude"))
+         codex (or (not-empty (get env "CODEX_HOME")) (str home "/.codex"))]
+     [{:provider :claude :path (str claude "/projects")}
+      {:provider :codex :path (str codex "/sessions")}
+      {:provider :codex :path (str codex "/archived_sessions")}])))
+
+(defn automated?
+  "Whether a session's origin marks it as started by a program: Claude Code's
+  sdk-* entrypoints (claude -p and the SDKs) and Codex's exec source
+  (codex exec; codex_exec as the originator in older files)."
+  [provider origin]
+  (boolean (and (string? origin)
+                (case provider
+                  :claude (str/starts-with? origin "sdk-")
+                  :codex (contains? #{"exec" "codex_exec"} origin)
+                  false))))
 
 (defn archive-files
   "Every session file under roots: {:provider :root :path :size :mtime}."
@@ -141,7 +156,7 @@
      path text primary key, provider text not null, session_id text, parent text,
      subagent integer not null, cwd text, title text, started_at text, last_event_at text,
      size integer not null, mtime integer not null, items integer not null, omitted integer not null,
-     first_row integer, last_row integer);
+     first_row integer, last_row integer, origin text, automated integer not null default 0);
    create index if not exists files_session on files (session_id);
    create virtual table if not exists records using fts5(
      text, path unindexed, idx unindexed, kind unindexed,
@@ -151,8 +166,9 @@
   "The version of what the index derives from a file (titles, which items are
   indexed), kept in `pragma user_version`. An index at an older one has every
   file re-read by the next refreshes. 1: titles from Claude title records and
-  without <system-reminder> blocks, Codex's apps page injected (#276)."
-  1)
+  without <system-reminder> blocks, Codex's apps page injected (#276). 2:
+  each session's origin and whether it is automated."
+  2)
 
 (defn- owner-only!
   "Set path's mode to mode (\"rw-------\" and the like) where the file system
@@ -184,6 +200,9 @@
   (let [conn ((sql pod :open) db)
         q (fn [s] ((sql pod :query) conn s []))]
     ((sql pod :execute-batch!) conn schema)
+    (when-not (some #(= "origin" (:name %)) (q "pragma table_info(files)"))
+      ((sql pod :execute-batch!) conn (str "alter table files add column origin text;"
+                                          " alter table files add column automated integer not null default 0;")))
     (doseq [suffix ["" "-wal" "-shm" "-journal"]
             :let [f (io/file (str db suffix))]
             :when (.exists f)]
@@ -228,11 +247,14 @@
       (when (seq rows)
         ((sql pod :execute-many!) conn "insert into records (rowid, text, path, idx, kind) values (?, ?, ?, ?, ?)"
          (vec (map-indexed (fn [i row] (into [(+ lo i)] row)) rows))))
-      (x! idx "insert into files values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+      (x! idx (str "insert into files (path, provider, session_id, parent, subagent, cwd, title, started_at,"
+                   " last_event_at, size, mtime, items, omitted, first_row, last_row, origin, automated)"
+                   " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           [(:path source) (name (:provider source)) (:id session) (get-in session [:parent :id])
            (if (:subagent? session) 1 0) (:cwd session) (some-> (:title session) redact)
            (:started-at session) (:last-event-at session) (:size source) (:mtime source)
-           (count items) omitted (when (seq rows) lo) (when (seq rows) (+ lo (count rows) -1))]))
+           (count items) omitted (when (seq rows) lo) (when (seq rows) (+ lo (count rows) -1))
+           (:origin session) (if (automated? (:provider source) (:origin session)) 1 0)]))
     ((sql pod :commit!) conn)
     (catch Exception e ((sql pod :rollback!) conn) (throw e)))
   (count rows))
@@ -271,21 +293,51 @@
   (-> r
       (update :provider keyword)
       (update :subagent pos?)
-      (dissoc :size :mtime)))
+      (update :automated #(boolean (and % (pos? %))))
+      (dissoc :size :mtime :first_row :last_row)))
+
+(def active-ms
+  "A session whose file was written this recently is active (the caller's
+  own among them), and left out unless asked for."
+  300000)
+
+(defn- time-bound
+  "An ISO date or time as given, or a duration back from now (30m, 2d, 1w)
+  as an ISO instant."
+  [s]
+  (if-let [[_ n unit] (re-matches #"(\d+)([smhdw])" (str s))]
+    (str (.minusSeconds (java.time.Instant/now)
+                        (* (parse-long n) ({"s" 1 "m" 60 "h" 3600 "d" 86400 "w" 604800} unit))))
+    (str s)))
+
+(defn- file-filters
+  "[clauses params] over the files table aliased f, for the shared options:
+  :provider, :cwd (prefix), :subagents?, :automated?, :active? (each default
+  false), :since and :until (on the last event; see time-bound)."
+  [{:keys [provider cwd subagents? automated? active? since until]}]
+  (reduce (fn [[w p] [clause & vs]] [(conj w clause) (into p vs)])
+          [["1=1"] []]
+          (cond-> []
+            provider (conj ["f.provider = ?" (name provider)])
+            cwd (conj ["f.cwd like ?" (str cwd "%")])
+            (not subagents?) (conj ["f.subagent = ?" 0])
+            (not automated?) (conj ["f.automated = ?" 0])
+            (not active?) (conj ["f.mtime < ?" (- (System/currentTimeMillis) active-ms)])
+            since (conj ["f.last_event_at >= ?" (time-bound since)])
+            until (conj ["f.last_event_at < ?" (time-bound until)]))))
 
 (defn sessions
   "Indexed sessions, newest first. Options: :provider, :cwd (a prefix),
-  :subagents? (default false), :limit (default 20), :offset."
-  [idx {:keys [provider cwd subagents? limit offset] :or {limit 20 offset 0}}]
-  (let [[where params] (reduce (fn [[w p] [clause v]] [(conj w clause) (conj p v)])
-                               [["1=1"] []]
-                               (cond-> []
-                                 provider (conj ["provider = ?" (name provider)])
-                                 cwd (conj ["cwd like ?" (str cwd "%")])
-                                 (not subagents?) (conj ["subagent = ?" 0])))]
+  :subagents?, :automated? and :active? (each default false: subagent,
+  automated and active sessions are left out), :since and :until (an ISO
+  date or time, or a duration back from now such as 2d), :limit (default
+  20), :offset. A session is active when its file was written in the last
+  `active-ms`; automated when `automated?` says so of its origin."
+  [idx {:keys [limit offset] :or {limit 20 offset 0} :as opts}]
+  (let [[where params] (file-filters opts)]
     (mapv session-row
-          (q idx (str "select * from files where " (str/join " and " where)
-                      " order by last_event_at desc limit ? offset ?")
+          (q idx (str "select f.* from files f where " (str/join " and " where)
+                      " order by f.last_event_at desc limit ? offset ?")
              (conj params limit offset)))))
 
 (defn find-session
@@ -303,30 +355,89 @@
        (map (fn [[_ phrase word]] (str "\"" (str/replace (or phrase word) "\"" "") "\"")))
        (str/join " ")))
 
+(defn- regex-snippet
+  "The text around the first match of re in text, the match in brackets."
+  [^java.util.regex.Matcher m ^String text]
+  (let [start (.start m) end (.end m)
+        from (max 0 (- start 60)) to (min (count text) (+ end 60))]
+    (str (when (pos? from) "...") (subs text from start) "[" (subs text start end) "]"
+         (subs text end to) (when (< to (count text)) "..."))))
+
+(defn regex-literals
+  "ASCII letter, digit and underscore runs of 3 or more that every match of
+  regex must contain, found conservatively: none when it has an alternation,
+  escapes, classes, groups and other metacharacters end a run, and a run
+  loses its last character to a following ?, * or { quantifier, and all of
+  itself when inside a group that one follows. Lowercased, for a LIKE
+  prefilter that SQLite runs before any text reaches the caller."
+  [regex]
+  (if (str/includes? regex "|")
+    []
+    (let [s (-> regex
+                (str/replace #"\\." " ")
+                (str/replace #"\[[^\]]*\]" " ")
+                (str/replace #"\([^()]*\)[?*{]" " "))]
+      (->> (re-seq #"([A-Za-z0-9_]+)([?*{])?" s)
+           (keep (fn [[_ run q]] (let [run (if q (subs run 0 (dec (count run))) run)]
+                                   (when (>= (count run) 3) (str/lower-case run)))))
+           distinct
+           vec))))
+
+(defn- regex-search
+  "Rows matching the regex query, newest rows first, scanned in pages until
+  limit hits or budget-ms run out. SQLite first keeps only rows that contain
+  the regex's literals (see regex-literals). The result's metadata says
+  whether the scan was :complete?."
+  [idx query where params limit budget-ms]
+  (let [re (try (java.util.regex.Pattern/compile query java.util.regex.Pattern/CASE_INSENSITIVE)
+                (catch java.util.regex.PatternSyntaxException e
+                  (throw (ex-info (str "invalid regex: " (ex-message e)) {:query query}))))
+        deadline (+ (System/currentTimeMillis) budget-ms)
+        page 2000
+        literals (regex-literals query)
+        where (into where (repeat (count literals) "r.text like ? escape '\\'"))
+        params (into params (map #(str "%" (str/replace % "_" "\\_") "%") literals))]
+    (loop [before Long/MAX_VALUE hits []]
+      (let [rows (q idx (str "select f.*, r.rowid as rid, r.text as text, r.idx as idx, r.kind as kind"
+                             " from records r join files f on f.path = r.path"
+                             " where r.rowid < ? and " (str/join " and " where)
+                             " order by r.rowid desc limit ?")
+                    (into [before] (conj params page)))
+            hits (into hits (keep (fn [r]
+                                    (let [m (.matcher re ^String (:text r))]
+                                      (when (.find m)
+                                        {:session (session-row (dissoc r :rid :text :idx :kind))
+                                         :index (:idx r) :kind (:kind r) :snippet (regex-snippet m (:text r))}))))
+                       rows)]
+        (cond (>= (count hits) limit) (with-meta (subvec hits 0 limit) {:complete? true})
+              (< (count rows) page) (with-meta hits {:complete? true})
+              (>= (System/currentTimeMillis) deadline) (with-meta hits {:complete? false})
+              :else (recur (:rid (peek rows)) hits))))))
+
 (defn search
   "Items matching query (words and \"quoted phrases\", all required), best
   first: {:session {...} :index :kind :snippet}. :index is the transcript
-  offset of the item. Options: :provider, :cwd (prefix), :subagents?
-  (default false), :exclude-session (an id), :limit (default 10), :fts?
-  (query is raw FTS5 syntax)."
-  [idx query {:keys [provider cwd subagents? exclude-session limit fts?] :or {limit 10}}]
-  (let [clauses (cond-> ["records match ?"]
-                  provider (conj "f.provider = ?")
-                  cwd (conj "f.cwd like ?")
-                  (not subagents?) (conj "f.subagent = 0")
-                  exclude-session (conj "coalesce(f.session_id, '') <> ?"))
-        params (cond-> [(if fts? query (match-expression query))]
-                 provider (conj (name provider))
-                 cwd (conj (str cwd "%"))
-                 exclude-session (conj exclude-session))]
-    (mapv (fn [r]
-            {:session (session-row (dissoc r :idx :kind :snippet))
-             :index (:idx r) :kind (:kind r) :snippet (:snippet r)})
-          (q idx (str "select f.*, r.idx as idx, r.kind as kind,"
-                      " snippet(records, 0, '[', ']', '...', 16) as snippet"
-                      " from records r join files f on f.path = r.path"
-                      " where " (str/join " and " clauses) " order by rank limit ?")
-             (conj params limit)))))
+  offset of the item. Options: those of `sessions` but :offset, plus
+  :exclude-session (an id), :limit (default 10), :fts? (query is raw FTS5
+  syntax), and :regex? (query is a case-insensitive Java regex, scanned
+  newest rows first for at most :budget-ms, default 10000; the result's
+  metadata has :complete? false when the scan stopped early)."
+  [idx query {:keys [exclude-session limit fts? regex? budget-ms] :or {limit 10 budget-ms 10000} :as opts}]
+  (let [[where params] (cond-> (file-filters opts)
+                         exclude-session (-> (update 0 conj "coalesce(f.session_id, '') <> ?")
+                                             (update 1 conj exclude-session)))]
+    (if regex?
+      (regex-search idx query where params limit budget-ms)
+      (with-meta
+        (mapv (fn [r]
+                {:session (session-row (dissoc r :idx :kind :snippet))
+                 :index (:idx r) :kind (:kind r) :snippet (:snippet r)})
+              (q idx (str "select f.*, r.idx as idx, r.kind as kind,"
+                          " snippet(records, 0, '[', ']', '...', 16) as snippet"
+                          " from records r join files f on f.path = r.path"
+                          " where records match ? and " (str/join " and " where) " order by rank limit ?")
+                 (-> [(if fts? query (match-expression query))] (into params) (conj limit))))
+        {:complete? true}))))
 
 (defn transcript
   "Items of the session ref (see find-session) from :offset (default 0), at
