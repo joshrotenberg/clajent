@@ -1,7 +1,7 @@
 ;; A user-level kit: ~/.config/kit/bb.edn. Run its tasks from any directory
 ;; with `bb --config ~/.config/kit/bb.edn <task>`; the working directory is the
-;; project. The plugin's MCP server is its mcp task. See examples/kit/README.md
-;; in https://github.com/joshrotenberg/clajent.
+;; project. The plugin's MCP server is its mcp task. See kit/README.md in
+;; https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git"
                                        :git/sha "ab05c87bfe3f2831f815e4ef21eb43afcf43cbe0"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
@@ -85,12 +85,48 @@
        :requires ([presa.part :as part])
        :task (part/serve! -kit)}
 
+  -run-recipe {:doc "A function that runs the calling task's :agent/recipe with the command-line arguments"
+               :depends [-project -agent]
+               :requires ([clajent.mcp.recipe :as recipe] [babashka.tasks :refer [current-task]])
+               :task (fn []
+                       (let [t (current-task)]
+                         (recipe/run! (:engine -agent) (:agent/recipe t) *command-line-args*
+                                      {:name (str (:name t)) :project -project})))}
+
+  ;; Recipes. Each is a task with an :agent/recipe map and the same two lines
+  ;; below it; see "Adding a recipe" in the README.
+
   review-pr {:doc "Have a subagent review a pull request"
              :agent/recipe {:profile :review-pr
                             :args {:repo {:desc "owner/name" :require true}
                                    :pr {:desc "pull request number" :require true}}
                             :prompt "Review pull request #{{pr}} in {{repo}}. Read it with `gh pr view {{pr}} -R {{repo}}` and `gh pr diff {{pr}} -R {{repo}}`. The working directory need not be this repository or its head, so read a file at the head with `gh api 'repos/{{repo}}/contents/PATH?ref=SHA' --jq '.content | @base64d'`, and list a directory with `--jq '.[].path'`, where SHA is `gh pr view {{pr}} -R {{repo}} --json headRefOid -q .headRefOid`. Run each command by itself, from the working directory: no cd, and nothing joined with ;, && or |. List bugs, risky behavior and missing tests, most important first, in at most ten bullets, each naming the file. Do not change anything."}
-             :depends [-project -agent]
-             :requires ([clajent.mcp.recipe :as recipe] [babashka.tasks :refer [current-task]])
-             :task (recipe/run! (:engine -agent) (:agent/recipe (current-task)) *command-line-args*
-                                {:name "review-pr" :project -project})}}}
+             :depends [-run-recipe]
+             :task (-run-recipe)}
+
+  review-diff {:doc "Have a subagent review this checkout's branch and uncommitted changes"
+               :agent/recipe {:profile :review-diff
+                              :prompt "Review the changes in this git checkout: the commits on the current branch that its base does not have, and any uncommitted changes. Find the base with `git rev-parse --abbrev-ref origin/HEAD` (else use origin/main), see the branch's changes with `git diff BASE...HEAD` and `git log --oneline BASE..HEAD`, and the uncommitted ones with `git diff HEAD`. Read the surrounding code where a change needs it. Run each command by itself: no cd, and nothing joined with ;, && or |. List bugs, risky behavior and missing tests, most important first, in at most ten bullets, each naming the file and line. Do not change anything."}
+               :depends [-run-recipe]
+               :task (-run-recipe)}
+
+  explain {:doc "Have a subagent answer a question about the project's code"
+           :agent/recipe {:profile :explain
+                          :args {:question {:desc "what to explain" :require true}}
+                          :prompt "Answer this question about the code in the working directory: {{question}}\n\nRead the code to answer it rather than guessing. Cite file:line for each claim. Say plainly what you could not determine. Keep it as short as the answer allows. Do not change anything."}
+           :depends [-run-recipe]
+           :task (-run-recipe)}
+
+  second-opinion {:doc "Ask Codex for a second opinion on a plan, question or change"
+                  :agent/recipe {:profile :second-opinion
+                                 :args {:question {:desc "the plan, question or change to weigh in on" :require true}}
+                                 :prompt "Give a second opinion on the following. Read the code in the working directory where it bears on it.\n\n{{question}}\n\nSay where you agree, where you disagree and why, and what is missing or risky, most important first. Be specific: name files, functions and concrete cases. Do not change anything."}
+                  :depends [-run-recipe]
+                  :task (-run-recipe)}
+
+  research {:doc "Have a subagent find something out and bring back the answer with sources"
+            :agent/recipe {:profile :research
+                           :args {:question {:desc "what to find out" :require true}}
+                           :prompt "Find out: {{question}}\n\nUse web search and fetch, and the code in the working directory where it is relevant. Prefer primary sources (official docs, source code, specifications, release notes) and check claims against them. Report the answer first, then the evidence with a source for each point (URL or file:line), then what you could not establish and how confident you are. Do not change anything."}
+            :depends [-run-recipe]
+            :task (-run-recipe)}}}

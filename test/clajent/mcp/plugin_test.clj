@@ -22,6 +22,8 @@
     (testing "the skill names no recipe and points at the profiles"
       (is (not (re-find #"review" (files "kit/skills/kit/SKILL.md"))))
       (is (re-find #"clajent-mcp://profiles" (files "kit/skills/kit/SKILL.md"))))
+    (testing "the skill names the kit's file for adding a recipe"
+      (is (str/includes? (files "kit/skills/kit/SKILL.md") "`/home/me/.config/kit/bb.edn`")))
     (testing "names and the kit path are checked"
       (is (= ["--config" "/k/bb.edn" "mcp"]
              (get-in (json/read-str ((pl/plugin-files {:kit "/k/bb.edn" :name "tools"}) "tools/.mcp.json"))

@@ -5,6 +5,7 @@
             clajent.mcp.engine-test
             clajent.mcp-test
             clajent.mcp.plugin-test
+            clajent.kit-test
             clajent.recall-test
             clajent.common-control-live-harness-test
             clajent.public-session-test
@@ -167,6 +168,7 @@
                                'clajent.mcp.engine-test
                                'clajent.mcp-test
                                'clajent.mcp.plugin-test
+                               'clajent.kit-test
                                'clajent.recall-test)]
     (shutdown-agents)
     (when (pos? (+ (:fail result) (:error result))) (System/exit 1))))
