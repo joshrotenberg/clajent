@@ -19,6 +19,9 @@
       (is (= [["kit" "./kit"]] (map (juxt #(get % "name") #(get % "source"))
                                     (get (json/read-str (files ".claude-plugin/marketplace.json")) "plugins")))))
     (is (str/starts-with? (files "kit/skills/kit/SKILL.md") "---\nname: kit\n"))
+    (testing "the skill names no recipe and points at the profiles"
+      (is (not (re-find #"review" (files "kit/skills/kit/SKILL.md"))))
+      (is (re-find #"clajent-mcp://profiles" (files "kit/skills/kit/SKILL.md"))))
     (testing "names and the kit path are checked"
       (is (= ["--config" "/k/bb.edn" "mcp"]
              (get-in (json/read-str ((pl/plugin-files {:kit "/k/bb.edn" :name "tools"}) "tools/.mcp.json"))

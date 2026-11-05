@@ -1,6 +1,7 @@
 ;; A user-level kit: ~/.config/kit/bb.edn. Run its tasks from any directory
 ;; with `bb --config ~/.config/kit/bb.edn <task>`; the working directory is the
-;; project. The plugin's MCP server is its mcp task. See README.md here.
+;; project. The plugin's MCP server is its mcp task. See examples/kit/README.md
+;; in https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git"
                                        :git/sha "ab05c87bfe3f2831f815e4ef21eb43afcf43cbe0"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
@@ -88,7 +89,7 @@
              :agent/recipe {:profile :review-pr
                             :args {:repo {:desc "owner/name" :require true}
                                    :pr {:desc "pull request number" :require true}}
-                            :prompt "Review pull request #{{pr}} in {{repo}}. Read it with `gh pr view {{pr}} -R {{repo}}` and `gh pr diff {{pr}} -R {{repo}}`. List bugs, risky behavior and missing tests, most important first, in at most ten bullets, each naming the file. Do not change anything."}
+                            :prompt "Review pull request #{{pr}} in {{repo}}. Read it with `gh pr view {{pr}} -R {{repo}}` and `gh pr diff {{pr}} -R {{repo}}`. The working directory need not be this repository or its head, so read a file at the head with `gh api 'repos/{{repo}}/contents/PATH?ref=SHA' --jq '.content | @base64d'`, and list a directory with `--jq '.[].path'`, where SHA is `gh pr view {{pr}} -R {{repo}} --json headRefOid -q .headRefOid`. List bugs, risky behavior and missing tests, most important first, in at most ten bullets, each naming the file. Do not change anything."}
              :depends [-project -agent]
              :requires ([clajent.mcp.recipe :as recipe] [babashka.tasks :refer [current-task]])
              :task (recipe/run! (:engine -agent) (:agent/recipe (current-task)) *command-line-args*

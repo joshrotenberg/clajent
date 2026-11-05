@@ -21,7 +21,20 @@
 
 ;; Tools
 
-(def ^:private assignment-properties
+(defn- profile-property
+  "spawn's profile parameter: the names of profiles as an enum, each listed in
+  the description with its provider and model, or effort."
+  [profiles]
+  (let [summary (fn [[n p]] (str (name n) " ("
+                                 (str/join ", " (keep identity [(some-> (:provider p) name)
+                                                                (or (:model p) (some->> (:effort p) (str "effort ")))]))
+                                 ")"))]
+    (cond-> {:type :string :description "A named profile; explicit fields override it."}
+      (seq profiles) (assoc :enum (mapv (comp name key) (sort-by key profiles))
+                            :description (str "A named profile; explicit fields override it. Profiles: "
+                                              (str/join ", " (map summary (sort-by key profiles))) ".")))))
+
+(defn- assignment-properties [profiles]
   {:provider {:type :string :enum [:claude :codex]}
    :prompt {:type :string :description "A self-contained assignment."}
    :cwd {:type :string :description "Absolute, existing working directory."}
@@ -30,7 +43,7 @@
    :timeout_ms {:type :integer :description "Deadline for the assignment itself."}
    :ephemeral {:type :boolean :description "Do not persist the native session; it cannot be followed up."}
    :native_options {:type :object :description "Provider options as clajent names them (permission_mode, sandbox, ...)."}
-   :profile {:type :string :description "A named profile; explicit fields override it."}})
+   :profile (profile-property profiles)})
 
 (def ^:private run-ref {:type :string :description "A run reference returned by spawn or follow_up."})
 
@@ -41,7 +54,7 @@
     :description (str "Start one assignment in a fresh conversation with claude or codex. Returns after "
                       "admission with a run reference; use wait or inspect for the result. Fields left "
                       "out come from the named profile.")
-    :input-schema {:type :object :properties assignment-properties :required [:prompt]}
+    :input-schema {:type :object :properties (assignment-properties (:profiles @eng)) :required [:prompt]}
     :handler (fn [args _] (guarded #(engine/spawn eng (kebab-keys args))))}
    {:name "follow_up"
     :description (str "Start another assignment in an idle conversation, by live session reference or a "
@@ -125,9 +138,11 @@
 
 (defn recipe-part
   "A part with a tool per recipe in recipes (see clajent.mcp.recipe), run on
-  the engine of agent-part, a part from `part`. project is the default cwd."
+  the engine of agent-part, a part from `part`, and instructions that list
+  them. project is the default cwd."
   [agent-part recipes project]
-  {:tools (recipe/tools (:engine agent-part) recipes project {:json-out json-out :guarded guarded})})
+  (cond-> {:tools (recipe/tools (:engine agent-part) recipes project {:json-out json-out :guarded guarded})}
+    (seq recipes) (assoc :instructions (recipe/instructions recipes))))
 
 (defn server
   "A presa server of a part alone, and the part, for its :close!:

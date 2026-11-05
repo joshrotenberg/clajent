@@ -51,6 +51,19 @@
         (is (= "succeeded" (get-in (call c "wait" {"runs" [run]}) ["runs" 0 "outcome"]))))
       (finally (client/close c) ((:close! p))))))
 
+(deftest profiles-in-spawns-schema
+  (let [p (mcp/part {:profiles {:review {:provider :claude :model "haiku"}
+                                :deep {:provider :codex :effort "high"}}
+                     :execution-options {:binary fake}})
+        profile (get-in (first (:tools p)) [:input-schema :properties :profile])]
+    (is (= ["deep" "review"] (:enum profile)))
+    (is (re-find #"deep \(codex, effort high\), review \(claude, haiku\)" (:description profile)))
+    ((:close! p)))
+  (testing "no profiles, no enum"
+    (let [p (mcp/part {:execution-options {:binary fake}})]
+      (is (nil? (get-in (first (:tools p)) [:input-schema :properties :profile :enum])))
+      ((:close! p)))))
+
 (deftest profiles-from-a-file
   (let [f (java.io.File/createTempFile "profiles" ".edn")]
     (spit f (pr-str {:quick {:provider :claude}}))
@@ -87,6 +100,9 @@
                                                                    :tools (into (:tools agent) (:tools p))})))]
     (try
       (is (some #(= "review_pr" (get % "name")) (client/list-tools c)))
+      (testing "the instructions list the recipes by tool name"
+        (is (re-find #"review_pr" (:instructions p)))
+        (is (nil? (:instructions (mcp/recipe-part agent {} cwd)))))
       (testing "a call renders the prompt, appends to it, and waits when asked"
         (let [done (call c "review_pr" {"repo" "o/r" "pr" "7" "prompt" "focus on tests" "wait" true})]
           (is (= "succeeded" (get done "outcome")))
