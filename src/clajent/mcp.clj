@@ -53,14 +53,16 @@
 (def ^:private run-ref {:type :string :description "A run reference returned by spawn or follow_up."})
 
 (defn tools
-  "The five tools over engine eng."
-  [eng]
+  "The five tools over engine eng. refresh! (default: nothing) runs before
+  each spawn, to bring the engine's profiles up to date."
+  ([eng] (tools eng (constantly nil)))
+  ([eng refresh!]
   [{:name "spawn"
     :description (str "Start one assignment in a fresh conversation with claude or codex. Returns after "
                       "admission with a run reference; use wait or inspect for the result. Fields left "
                       "out come from the named profile.")
     :input-schema {:type :object :properties (assignment-properties (:profiles @eng)) :required [:prompt]}
-    :handler (fn [args _] (guarded #(engine/spawn eng (kebab-keys args))))}
+    :handler (fn [args _] (guarded #(do (refresh!) (engine/spawn eng (kebab-keys args)))))}
    {:name "follow_up"
     :description (str "Start another assignment in an idle conversation, by live session reference or a "
                       "saved_session object from a snapshot. Reuses that session's configuration; a busy "
@@ -93,7 +95,7 @@
     :description (str "Cancel one run and wait for it to settle. A finished run returns its original "
                       "snapshot. Cancellation does not roll back files or other effects.")
     :input-schema {:type :object :properties {:run run-ref} :required [:run]}
-    :handler (fn [{:strs [run]} _] (guarded #(engine/interrupt eng run)))}])
+    :handler (fn [{:strs [run]} _] (guarded #(engine/interrupt eng run)))}]))
 
 (def instructions
   (str "Delegate work to claude or codex subagents: spawn starts a run and returns at once; "
@@ -120,25 +122,58 @@
         (nil? profiles) {}
         :else (throw (ex-info ":profiles is a map, a path or a vector of them" {:profiles profiles}))))
 
+(defn- profile-files [profiles]
+  (cond (string? profiles) [profiles]
+        (sequential? profiles) (vec (mapcat profile-files profiles))
+        :else []))
+
+(defn- profile-reloader
+  "A function that re-reads the profile files in profiles into engine eng
+  when any of their modification times changed since the last good read. A
+  read that fails throws ex-info naming the problem and leaves the engine's
+  profiles as they were, so the next call tries again."
+  [eng profiles]
+  (let [files (profile-files profiles)
+        stamp #(mapv (fn [f] (.lastModified (java.io.File. ^String f))) files)
+        seen (atom (stamp))]
+    (fn []
+      (when (and (seq files) (not= (stamp) @seen))
+        (locking seen
+          (let [now (stamp)]
+            (when (not= now @seen)
+              (let [m (try (profile-map profiles)
+                           (catch Exception e
+                             (throw (ex-info (str "profiles could not be re-read: " (ex-message e))
+                                             {:files files}))))]
+                (swap! eng assoc :profiles m)
+                (reset! seen now)))))))))
+
 (defn part
   "The delegation tools as a part: {:tools :resources :instructions
-  :close!}. :close! cancels and settles the runs still going. Options:
+  :close! :refresh-profiles!}. :close! cancels and settles the runs still
+  going. Options:
 
   - :profiles  a map of named partial assignments, the path of an EDN file
                holding one, or a vector of those merged in order (user
-               profiles, then a project's)
+               profiles, then a project's). Files are re-read when they
+               change, before the next spawn, recipe call or read of the
+               profiles resource; runs already started keep their
+               configuration. spawn's profile enum is built here, so a new
+               profile name reaches it in a new part.
   - :providers  allowed providers (default [:claude :codex])
   - :roots  directories an assignment's cwd must be under
   - :execution-options  passed to clajent.core/start!"
   ([] (part {}))
   ([{:keys [profiles] :as opts}]
-   (let [eng (engine/engine (assoc opts :profiles (profile-map profiles)))]
-     {:tools (tools eng)
+   (let [eng (engine/engine (assoc opts :profiles (profile-map profiles)))
+         refresh! (profile-reloader eng profiles)]
+     {:tools (tools eng refresh!)
       :resources [{:uri "clajent-mcp://profiles" :name "profiles" :mime-type "application/edn"
                    :description "The profiles spawn accepts, as EDN."
-                   :handler (fn [_] (with-out-str (pprint/pprint (:profiles @eng))))}]
+                   :handler (fn [_] (refresh!) (with-out-str (pprint/pprint (:profiles @eng))))}]
       :instructions instructions
       :engine eng
+      :refresh-profiles! refresh!
       :close! #(engine/close! eng)})))
 
 (defn recipe-part
@@ -146,7 +181,10 @@
   the engine of agent-part, a part from `part`, and instructions that list
   them. project is the default cwd."
   [agent-part recipes project]
-  (cond-> {:tools (recipe/tools (:engine agent-part) recipes project {:json-out json-out :guarded guarded})}
+  (cond-> {:tools (recipe/tools (:engine agent-part) recipes project
+                                {:json-out json-out
+                                 :guarded (fn [f] (guarded #(do ((or (:refresh-profiles! agent-part) (constantly nil)))
+                                                                (f))))})}
     (seq recipes) (assoc :instructions (recipe/instructions recipes))))
 
 (defn server
