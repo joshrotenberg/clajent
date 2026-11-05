@@ -37,7 +37,9 @@
   "Blocks Codex records as user messages that a person did not type, by opening
   and closing tag."
   [["<environment_context>" "</environment_context>"]
-   ["<external_codex_apps_open_page>" "</external_codex_apps_open_page>"]])
+   ["<external_codex_apps_open_page>" "</external_codex_apps_open_page>"]
+   ["<recommended_plugins>" "</recommended_plugins>"]
+   ["<turn_aborted>" "</turn_aborted>"]])
 (def ^:private injected-starts (into ["# AGENTS.md instructions"] (map first injected-tags)))
 (defn injected-start?
   "Whether text, past leading whitespace, starts as a block Codex injects
@@ -65,8 +67,8 @@
                  (let [more (str/triml (subs s end))] (or (empty? more) (recur more))))))))
 (defn- injected?
   "Whether Codex user content is only blocks Codex records as user messages
-  that a person did not type: the AGENTS.md instructions, the environment
-  context and the apps page."
+  that a person did not type: the AGENTS.md instructions and the tagged
+  blocks in `injected-tags`."
   [content]
   (let [parts (if (string? content) [content] (when (vector? content) (map #(when (map? %) (get % "text")) content)))]
     (boolean (and (seq parts) (every? injected-block? parts)))))

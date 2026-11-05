@@ -171,6 +171,7 @@
 (deftest-recall titles-without-injected-text
   (let [dir (temp-dir)
         codex-app-id "019b1e96-6935-7a02-a61e-325504b0b835"
+        codex-plugins-id "019b1e96-6935-7a02-a61e-325504b0b836"
         claude (fn [n records] (write-jsonl! (io/file dir (str "claude/proj/" n ".jsonl")) records))
         user (fn [id text] {"type" "user" "sessionId" id "message" {"role" "user" "content" text}})]
     (claude "c3" [(user "c3" "fix the parser\n\n<system-reminder>\n<session-mentions>[[x]]</session-mentions>\n</system-reminder>")])
@@ -187,6 +188,18 @@
                                "content" [{"type" "input_text" "text" "<external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>"}]}}
                    {"type" "response_item"
                     "payload" {"type" "message" "role" "user" "content" [{"type" "input_text" "text" "what I asked Codex"}]}}])
+    (write-jsonl! (io/file dir (str "codex/2026/11/05/rollout-2026-11-05T00-00-01-" codex-plugins-id ".jsonl"))
+                  [{"type" "session_meta" "payload" {"id" codex-plugins-id "cwd" "/w"}}
+                   {"type" "response_item"
+                    "payload" {"type" "message" "role" "user"
+                               "content" [{"type" "input_text" "text" "<recommended_plugins>\nHere is a list of plugins that are available but not installed.\n\n- Slack (slack@curated)\n</recommended_plugins>"}
+                                          {"type" "input_text" "text" "# AGENTS.md instructions for /w\n\n<INSTRUCTIONS>\nhouse rules\n</INSTRUCTIONS>"}
+                                          {"type" "input_text" "text" "<environment_context>\n  <cwd>/w</cwd>\n</environment_context>"}]}}
+                   {"type" "response_item"
+                    "payload" {"type" "message" "role" "user"
+                               "content" [{"type" "input_text" "text" "<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>"}]}}
+                   {"type" "response_item"
+                    "payload" {"type" "message" "role" "user" "content" [{"type" "input_text" "text" "what I asked next"}]}}])
     (let [idx (recall/open {:db (str (io/file dir "recall.db"))
                             :roots [{:provider :claude :path (str (io/file dir "claude"))}
                                     {:provider :codex :path (str (io/file dir "codex"))}]})
@@ -207,6 +220,10 @@
         (testing "Codex's apps page block is injected"
           (is (= "what I asked Codex" (title codex-app-id)))
           (is (empty? (recall/search idx "external_codex_apps_open_page" {}))))
+        (testing "Codex's recommended plugins and aborted turn blocks are injected"
+          (is (= "what I asked next" (title codex-plugins-id)))
+          (is (empty? (recall/search idx "recommended_plugins" {})))
+          (is (empty? (recall/search idx "turn_aborted" {}))))
         (finally (recall/close! idx))))))
 
 (deftest-recall an-older-index-is-re-read

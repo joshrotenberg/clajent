@@ -151,8 +151,9 @@
   "The version of what the index derives from a file (titles, which items are
   indexed), kept in `pragma user_version`. An index at an older one has every
   file re-read by the next refreshes. 1: titles from Claude title records and
-  without <system-reminder> blocks, Codex's apps page injected (#276)."
-  1)
+  without <system-reminder> blocks, Codex's apps page injected (#276). 2:
+  Codex's recommended plugins and aborted turn blocks injected."
+  2)
 
 (defn- owner-only!
   "Set path's mode to mode (\"rw-------\" and the like) where the file system
