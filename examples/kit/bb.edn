@@ -1,6 +1,7 @@
 ;; A user-level kit: ~/.config/kit/bb.edn. Run its tasks from any directory
 ;; with `bb --config ~/.config/kit/bb.edn <task>`; the working directory is the
-;; project. The plugin's MCP server is its mcp task. See README.md here.
+;; project. The plugin's MCP server is its mcp task. See examples/kit/README.md
+;; in https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git"
                                        :git/sha "ab05c87bfe3f2831f815e4ef21eb43afcf43cbe0"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"

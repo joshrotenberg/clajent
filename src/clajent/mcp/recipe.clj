@@ -77,6 +77,16 @@
 ;; get the same name this way
 (defn- tool-name [task] (str/replace (str task) #"[^A-Za-z0-9_]" "_"))
 
+(defn instructions
+  "Server instructions that list recipes (a map of name to recipe) by tool
+  name and doc."
+  [recipes]
+  (str "Recipes, prepared assignments run as subagents: "
+       (str/join "; " (for [[n recipe] (sort-by (comp str key) recipes)]
+                        (str (tool-name n) (when-let [d (:doc recipe)] (str " (" d ")")))))
+       ". Each takes its own arguments plus provider, model, effort, cwd, prompt (appended to the "
+       "recipe's) and session (continue an earlier run); pass wait to get the finished result."))
+
 (defn tools
   "A tool per recipe in recipes (a map of name to recipe, such as the
   :agent/recipe entries of a bb.edn's tasks), over engine eng. A call

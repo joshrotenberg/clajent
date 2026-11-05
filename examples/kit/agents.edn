@@ -1,10 +1,10 @@
 ;; User-level profiles; a project's agents.edn is merged over these.
+;; :review-pr is the review-pr recipe's. :review and :deep-review are examples
+;; for agent_spawn's profile parameter; no recipe uses them.
 {:review {:provider :claude :model "haiku" :timeout-ms 180000
           :native-options {:tools [] :permission-mode "dontAsk" :max-turns 2}}
  :review-pr {:provider :claude :model "sonnet" :timeout-ms 600000
              :native-options {:permission-mode "dontAsk" :max-turns 20
                               :allowed-tools ["Bash(gh pr view:*)" "Bash(gh pr diff:*)" "Read" "Grep"]}}
- :quick {:provider :claude :model "haiku" :timeout-ms 120000
-         :native-options {:tools [] :permission-mode "dontAsk" :max-turns 2}}
  :deep-review {:provider :codex :effort "high"
                :native-options {:sandbox "read-only" :approval-policy "never"}}}
