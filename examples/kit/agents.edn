@@ -1,10 +1,17 @@
 ;; User-level profiles; a project's agents.edn is merged over these.
-;; :review-pr is the review-pr recipe's. :review and :deep-review are examples
+;; :review-pr is the review-pr recipe's. It reads the pull request's files at
+;; its head through GitHub's contents API, not the session's checkout, and its
+;; deny rules keep gh api to reads. :review and :deep-review are examples
 ;; for agent_spawn's profile parameter; no recipe uses them.
 {:review {:provider :claude :model "haiku" :timeout-ms 180000
           :native-options {:tools [] :permission-mode "dontAsk" :max-turns 2}}
  :review-pr {:provider :claude :model "sonnet" :timeout-ms 600000
              :native-options {:permission-mode "dontAsk" :max-turns 20
-                              :allowed-tools ["Bash(gh pr view:*)" "Bash(gh pr diff:*)" "Read" "Grep"]}}
+                              :allowed-tools ["Bash(gh pr view *)" "Bash(gh pr diff *)"
+                                              "Bash(gh api *repos/*/contents/*)"]
+                              :disallowed-tools ["Bash(gh api * -X*)" "Bash(gh api * --method*)"
+                                                 "Bash(gh api * -f*)" "Bash(gh api * -F*)"
+                                                 "Bash(gh api * --field*)" "Bash(gh api * --raw-field*)"
+                                                 "Bash(gh api * --input*)"]}}
  :deep-review {:provider :codex :effort "high"
                :native-options {:sandbox "read-only" :approval-policy "never"}}}

@@ -89,7 +89,7 @@
              :agent/recipe {:profile :review-pr
                             :args {:repo {:desc "owner/name" :require true}
                                    :pr {:desc "pull request number" :require true}}
-                            :prompt "Review pull request #{{pr}} in {{repo}}. Read it with `gh pr view {{pr}} -R {{repo}}` and `gh pr diff {{pr}} -R {{repo}}`. List bugs, risky behavior and missing tests, most important first, in at most ten bullets, each naming the file. Do not change anything."}
+                            :prompt "Review pull request #{{pr}} in {{repo}}. Read it with `gh pr view {{pr}} -R {{repo}}` and `gh pr diff {{pr}} -R {{repo}}`. The working directory need not be this repository or its head, so read a file at the head with `gh api 'repos/{{repo}}/contents/PATH?ref=SHA' --jq '.content | @base64d'`, and list a directory with `--jq '.[].path'`, where SHA is `gh pr view {{pr}} -R {{repo}} --json headRefOid -q .headRefOid`. List bugs, risky behavior and missing tests, most important first, in at most ten bullets, each naming the file. Do not change anything."}
              :depends [-project -agent]
              :requires ([clajent.mcp.recipe :as recipe] [babashka.tasks :refer [current-task]])
              :task (recipe/run! (:engine -agent) (:agent/recipe (current-task)) *command-line-args*
