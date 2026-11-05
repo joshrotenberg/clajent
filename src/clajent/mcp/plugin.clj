@@ -22,8 +22,9 @@
 (defn skill-text
   "The skill that tells an agent what the kit offers. The server's
   instructions, in a session's context from the start, describe the tools;
-  this says only what they do not, so it is the same for every kit."
-  [{:keys [name]}]
+  this says only what they do not: where the kit is, and how to add a recipe
+  to it."
+  [{:keys [name kit]}]
   (str "---\n"
        "name: " name "\n"
        "description: Use the " name " MCP tools to delegate work to Claude or Codex subagents (agent_*), "
@@ -37,7 +38,17 @@
        "- Profiles are named in `agent_spawn`'s `profile` parameter; the `clajent-mcp://profiles` "
        "resource has each one's full settings.\n"
        "- The kit's recipes, if it has any, are listed in the server's instructions by tool name.\n"
-       "- Other tools come from the project's own bb.edn, when it has one.\n"))
+       "- Other tools come from the project's own bb.edn, when it has one.\n\n"
+       "## Adding a recipe\n\n"
+       "When the user asks for a new recipe, add it to the kit, `" kit "`, and its profiles, "
+       "`agents.edn` in the same directory. A recipe is a task with an `:agent/recipe` map "
+       "(`:profile`, `:args` with `:desc` and `:require`, and a `:prompt` template using `{{arg}}`), "
+       "followed by `:depends [-run-recipe]` and `:task (-run-recipe)`; copy an existing one. "
+       "Its profile allows only what the recipe needs, with `:permission-mode \"dontAsk\"` and "
+       "`:setting-sources []` for Claude, or a read-only sandbox and `:ignore-user-config true` for "
+       "Codex. The kit's README, in clajent's `kit/` directory, explains each part. Tell the user "
+       "to start a new session to get the tool, and suggest trying it once from a terminal with "
+       "`bb --config " kit " <recipe> ... --model haiku`.\n"))
 
 (defn plugin-files
   "The plugin directory's files, as {relative path: text}: a local
@@ -65,7 +76,7 @@
                                      ;; server's environment; this names it for the kit
                                      "env" (merge {"KIT_PROJECT" "${CLAUDE_PROJECT_DIR}"} env)}}})
      (str name "/skills/" name "/SKILL.md")
-     (skill-text {:name name})
+     (skill-text {:name name :kit kit})
      marker
      (json-text {"kit" kit})}))
 

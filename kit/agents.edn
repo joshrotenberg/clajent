@@ -1,0 +1,43 @@
+;; User-level profiles; a project's agents.edn is merged over these.
+;;
+;; One profile per recipe in bb.edn, named after it. Every one is read-only and
+;; loads none of the machine's settings: Claude with :setting-sources [], Codex
+;; with :ignore-user-config. A user hook that rewrites commands (rtk's does)
+;; would stop them matching the allow rules, and a recipe should see tools'
+;; own output. :permission-mode "dontAsk" denies anything a profile does not
+;; allow instead of waiting for an answer no one will give.
+;;
+;; :review is an example for agent_spawn's profile parameter; no recipe uses it.
+{:review {:provider :claude :model "haiku" :timeout-ms 180000
+          :native-options {:tools [] :permission-mode "dontAsk" :max-turns 2 :setting-sources []}}
+
+ ;; reads the pull request at its head through gh, not the checkout; the deny
+ ;; rules keep gh api to reads
+ :review-pr {:provider :claude :model "sonnet" :timeout-ms 600000
+             :native-options {:permission-mode "dontAsk" :max-turns 20 :setting-sources []
+                              :allowed-tools ["Bash(gh pr view *)" "Bash(gh pr diff *)"
+                                              "Bash(gh api *repos/*/contents/*)"]
+                              :disallowed-tools ["Bash(gh api * -X*)" "Bash(gh api * --method*)"
+                                                 "Bash(gh api * -f*)" "Bash(gh api * -F*)"
+                                                 "Bash(gh api * --field*)" "Bash(gh api * --raw-field*)"
+                                                 "Bash(gh api * --input*)"]}}
+
+ :review-diff {:provider :claude :model "sonnet" :timeout-ms 600000
+               :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
+                                :allowed-tools ["Read" "Grep" "Glob" "Bash(git diff *)" "Bash(git log *)"
+                                                "Bash(git show *)" "Bash(git status *)" "Bash(git rev-parse *)"]
+                                ;; git diff, log and show write a file with --output
+                                :disallowed-tools ["Bash(git * --output*)"]}}
+
+ :explain {:provider :claude :model "sonnet" :timeout-ms 600000
+           :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
+                            :allowed-tools ["Read" "Grep" "Glob" "Bash(git log *)" "Bash(git show *)"
+                                            "Bash(git blame *)"]
+                            :disallowed-tools ["Bash(git * --output*)"]}}
+
+ :second-opinion {:provider :codex :effort "high" :timeout-ms 900000
+                  :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}
+
+ :research {:provider :claude :model "sonnet" :timeout-ms 1200000
+            :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
+                             :allowed-tools ["WebSearch" "WebFetch" "Read" "Grep" "Glob"]}}}

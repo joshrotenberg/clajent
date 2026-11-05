@@ -102,8 +102,14 @@ They need presa, which clajent does not declare: add
 | `clajent.mcp.recall` | the recall part: search, sessions, transcript |
 | `clajent.mcp.plugin` | install a kit as a Claude Code plugin and a Codex MCP server |
 
-[examples/kit](examples/kit/README.md) is a user-level kit built from them,
-with install steps.
+## kit
+
+[kit/](kit/README.md) is a user-level agent toolkit built on these: one
+`bb.edn` at `~/.config/kit/bb.edn`, run from a terminal and installed as a
+Claude Code plugin and a Codex MCP server. It ships five read-only recipes
+(`review-pr`, `review-diff`, `explain`, `second-opinion`, `research`),
+subagent delegation and session recall, and explains how to add recipes of
+your own.
 
 ## Docs
 

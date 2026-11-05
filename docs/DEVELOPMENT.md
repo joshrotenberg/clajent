@@ -4,10 +4,11 @@
 
 | Path | Contents |
 |---|---|
-| `src/clajent/*.clj` | Public namespaces: `core`, `session`, `claude`, `codex` |
+| `src/clajent/*.clj` | Public namespaces: `core`, `session`, `claude`, `codex`, `recall`, `mcp`, and `mcp/*` |
 | `src/clajent/internal/` | Implementation; not a supported API |
 | `deps.edn`, `bb.edn` | The library, its test alias and the opt-in live test aliases and tasks |
 | `test/` | Behavior tests, live harnesses, the check runner, and the Python CLI doubles in `test/fixtures/` |
+| `kit/` | The user-level toolkit: its `bb.edn`, `agents.edn` and README; `test/clajent/kit_test.clj` checks its recipes against its profiles |
 
 The `stack` branch holds cj, the kernel stack and the toolkit namespaces that
 used to live here; see [PARKED-APPS.md](PARKED-APPS.md).
