@@ -125,3 +125,35 @@
          (clajent.mcp.recipe/parse-args ["--repo" "o/r" "--pr=7" "--prompt" "x y" "--wait"])))
   (is (= [:spawn {:prompt "review o/r#7" :cwd "/p" :profile "quick" :model "opus"}]
          (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :model "opus"} "/p"))))
+
+(deftest profile-files-are-re-read
+  (let [f (java.io.File/createTempFile "profiles" ".edn")
+        write! (fn [text] (spit f text) (.setLastModified f (+ (.lastModified f) 2000)))
+        _ (spit f (pr-str {:p {:provider :claude :model "haiku" :cwd cwd}}))
+        agent (mcp/part {:profiles (.getPath f) :execution-options {:binary fake}})
+        recipes (mcp/recipe-part agent {'r {:profile :p :prompt "recipe"}} cwd)
+        c (client/connect (client/in-process (presa.server/server {:name "t" :version "1"
+                                                                   :tools (into (:tools agent) (:tools recipes))
+                                                                   :resources (:resources agent)})))
+        model (fn [snap] (get-in snap ["saved_session" "config" "model"]))
+        spawned (fn [] (let [{:strs [run]} (call c "spawn" {"profile" "p" "prompt" "hi"})]
+                         (first (get (call c "wait" {"runs" [run]}) "runs"))))]
+    (try
+      (is (= "haiku" (model (spawned))))
+      (testing "an edit applies to the next spawn and recipe call"
+        (write! (pr-str {:p {:provider :claude :model "sonnet" :cwd cwd}}))
+        (is (= "sonnet" (model (spawned))))
+        (write! (pr-str {:p {:provider :claude :model "opus" :cwd cwd}}))
+        (is (= "opus" (model (call c "r" {"wait" true}))))
+        (is (re-find #"opus" (get-in (client/read-resource c "clajent-mcp://profiles") [0 "text"]))))
+      (testing "a broken file is an error until it is fixed"
+        (write! "{:p {:provider")
+        (is (re-find #"could not be re-read" (:error (call c "spawn" {"profile" "p" "prompt" "hi"}))))
+        (write! (pr-str {:p {:provider :claude :model "haiku" :cwd cwd}}))
+        (is (= "haiku" (model (spawned)))))
+      (finally (client/close c) ((:close! agent)) (.delete f)))))
+
+(deftest a-profile-map-is-not-re-read
+  (let [p (mcp/part {:profiles {:q {:provider :claude}} :execution-options {:binary fake}})]
+    (is (nil? ((:refresh-profiles! p))))
+    ((:close! p))))
