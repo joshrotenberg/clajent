@@ -74,8 +74,10 @@
   "A session file read through: {:session metadata :items [...] :omitted n
   :inherited n}. Each item is {:index :type :text :name}; :index is its
   position, the offset a transcript is paged by. Items a person did not
-  write (Codex's injected blocks, Claude meta records) are kept with
-  :injected? true and never indexed. A forked Codex child's copy of its
+  write (Codex's injected blocks, Claude meta records, user items that are
+  only <system-reminder> blocks) are kept with :injected? true and never
+  indexed. The session's :title is its last Claude custom-title, else its
+  last ai-title, else its first prompt. A forked Codex child's copy of its
   parent's history is skipped and counted in :inherited. Unparsable lines
   and records the projection does not know are counted in :omitted, never
   silently dropped."
@@ -91,6 +93,9 @@
                   session (cond-> (p/metadata session m)
                             (:subagent? header) (assoc :subagent? true)
                             (:parent header) (update :parent #(or % {:id (:parent header) :basis :native})))]
+              (if-let [[kind t] (when (= :claude (:provider source)) (p/claude-title m))]
+                (recur (inc ordinal) (assoc session (if (= kind :custom) ::custom-title ::ai-title) t)
+                       items omitted inherited own-from)
               (if (< ordinal own-from)
                 (recur (inc ordinal) session items omitted (if header inherited (inc inherited)) own-from)
                 (let [projected (remove nil? (p/project (:provider source) m))
@@ -106,13 +111,16 @@
                                                        ;; Claude Code's context blocks (CLAUDE.md,
                                                        ;; skill lists) arrive as user text
                                                        (and (= :user (:type it)) (string? (:text it))
-                                                            (str/starts-with? (str/triml (:text it)) "<system-reminder>")))
+                                                            (str/blank? (p/prompt-text (:text it)))))
                                                    (assoc :injected? true))))
                                     items known)]
                   (recur (inc ordinal) session items (+ omitted (- (count projected) (count known)))
-                         inherited own-from))))
+                         inherited own-from)))))
             (recur (inc ordinal) session items (inc omitted) inherited own-from)))
-        {:session session :items (persistent! items) :omitted omitted :inherited inherited}))))
+        {:session (-> session
+                      (assoc :title (or (::custom-title session) (::ai-title session) (:title session)))
+                      (dissoc ::custom-title ::ai-title))
+         :items (persistent! items) :omitted omitted :inherited inherited}))))
 
 ;; The index
 
@@ -139,14 +147,49 @@
      text, path unindexed, idx unindexed, kind unindexed,
      tokenize = 'unicode61 remove_diacritics 2')")
 
+(def ^:private derivation
+  "The version of what the index derives from a file (titles, which items are
+  indexed), kept in `pragma user_version`. An index at an older one has every
+  file re-read by the next refreshes. 1: titles from Claude title records and
+  without <system-reminder> blocks, Codex's apps page injected (#276)."
+  1)
+
+(defn- owner-only!
+  "Set path's mode to mode (\"rw-------\" and the like) where the file system
+  has POSIX modes."
+  [^java.io.File f mode]
+  (try (java.nio.file.Files/setPosixFilePermissions
+        (.toPath f) (java.nio.file.attribute.PosixFilePermissions/fromString mode))
+       (catch UnsupportedOperationException _ nil)))
+
+(defn- create-private!
+  "Create db's missing directories 0700 and db itself, empty, 0600."
+  [db]
+  (let [f (.getAbsoluteFile (io/file db))
+        missing (vec (take-while #(not (.exists ^java.io.File %)) (iterate #(.getParentFile ^java.io.File %) (.getParentFile f))))]
+    (io/make-parents f)
+    (doseq [d missing] (owner-only! d "rwx------"))
+    (when (.createNewFile f) (owner-only! f "rw-------"))))
+
 (defn open
   "An index at db (a path), created when missing. Options: :pod (the
   pod-sqlite executable, default \"pod-sqlite\" on the PATH), :roots (default
-  `default-roots`)."
+  `default-roots`).
+
+  The index holds transcript text, so only its owner may read it: directories
+  open creates are 0700, and the database and its -wal, -shm and -journal
+  files are set to 0600, an existing index's too."
   [{:keys [db pod roots] :or {pod "pod-sqlite"}}]
-  (io/make-parents (io/file db))
-  (let [conn ((sql pod :open) db)]
+  (create-private! db)
+  (let [conn ((sql pod :open) db)
+        q (fn [s] ((sql pod :query) conn s []))]
     ((sql pod :execute-batch!) conn schema)
+    (doseq [suffix ["" "-wal" "-shm" "-journal"]
+            :let [f (io/file (str db suffix))]
+            :when (.exists f)]
+      (owner-only! f "rw-------"))
+    (when (< (or (:user_version (first (q "pragma user_version"))) 0) derivation)
+      ((sql pod :execute-batch!) conn (str "update files set mtime = -1; pragma user_version = " derivation ";")))
     {:conn conn :pod pod :roots (or roots (default-roots))}))
 
 (defn close! [{:keys [conn pod]}] ((sql pod :close!) conn))
@@ -165,7 +208,8 @@
   (let [{:keys [items] :as read} (read-session source)]
     [source read
      (vec (for [{:keys [type text index injected?]} items
-                :let [cap (indexed-kinds type)]
+                :let [cap (indexed-kinds type)
+                      text (if (= :user type) (p/prompt-text text) text)]
                 :when (and cap (not injected?) (string? text) (not (str/blank? text)))]
             [(redact (p/cut text cap)) (:path source) index (name type)]))]))
 

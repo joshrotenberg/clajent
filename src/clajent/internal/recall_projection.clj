@@ -33,7 +33,12 @@
       "tool_use" {:type :tool-call :name (get b "name") :text (json-text (get b "input"))}
       "tool_result" (text-item {:type :tool-result} (get b "content"))
       {:type :unknown})))
-(def ^:private injected-starts ["# AGENTS.md instructions" "<environment_context>"])
+(def ^:private injected-tags
+  "Blocks Codex records as user messages that a person did not type, by opening
+  and closing tag."
+  [["<environment_context>" "</environment_context>"]
+   ["<external_codex_apps_open_page>" "</external_codex_apps_open_page>"]])
+(def ^:private injected-starts (into ["# AGENTS.md instructions"] (map first injected-tags)))
 (defn injected-start?
   "Whether text, past leading whitespace, starts as a block Codex injects
   before a prompt does. A title cut short can end before the block does."
@@ -41,11 +46,12 @@
   (boolean (and (string? text) (some #(str/starts-with? (str/triml text) %) injected-starts))))
 (defn- injected-end
   "The index just past the complete injected block s starts with, or nil: a
-  header line and <INSTRUCTIONS>...</INSTRUCTIONS>, or
-  <environment_context>...</environment_context>."
+  header line and <INSTRUCTIONS>...</INSTRUCTIONS>, or one of `injected-tags`
+  from its opening tag to its closing one."
   [s]
   (letfn [(close [tag from] (some-> (str/index-of s tag from) (+ (count tag))))]
-    (cond (str/starts-with? s "<environment_context>") (close "</environment_context>" 0)
+    (cond (some (fn [[open _]] (str/starts-with? s open)) injected-tags)
+          (close (some (fn [[open end]] (when (str/starts-with? s open) end)) injected-tags) 0)
           (str/starts-with? s "# AGENTS.md instructions")
           (let [line (or (str/index-of s "\n") (count s)) open (str/index-of s "<INSTRUCTIONS>")]
             (when (and open (or (< open line) (str/blank? (subs s line open))))
@@ -58,17 +64,33 @@
                (when-let [end (injected-end s)]
                  (let [more (str/triml (subs s end))] (or (empty? more) (recur more))))))))
 (defn- injected?
-  "Whether Codex user content is only the blocks Codex records as user messages
-  before a prompt: the AGENTS.md instructions and the environment context."
+  "Whether Codex user content is only blocks Codex records as user messages
+  that a person did not type: the AGENTS.md instructions, the environment
+  context and the apps page."
   [content]
   (let [parts (if (string? content) [content] (when (vector? content) (map #(when (map? %) (get % "text")) content)))]
     (boolean (and (seq parts) (every? injected-block? parts)))))
+(defn prompt-text
+  "text without the <system-reminder> blocks Claude Code adds to user items,
+  before or after what the person typed; an unclosed block runs to the end.
+  Trimmed. Blank when text is only such blocks."
+  [text]
+  (when (string? text)
+    (str/trim (str/replace text #"(?s)<system-reminder>.*?(?:</system-reminder>|\z)" ""))))
 (defn title
-  "The title an item gives its session: the start of a user item's text,
-  unless Codex injected that text."
+  "The title an item gives its session: the start of a user item's prompt
+  text, unless Codex injected that text or it is blank."
   [item]
-  (when (and (= :user (:type item)) (string? (:text item)) (not (::injected? item)))
-    (cut (:text item) 200)))
+  (when (and (= :user (:type item)) (not (::injected? item)))
+    (let [t (prompt-text (:text item))]
+      (when-not (str/blank? t) (cut t 200)))))
+(defn claude-title
+  "The title a Claude record names for its session, as [kind text]: a
+  custom-title (set by the person) or an ai-title (written by Claude Code)."
+  [m]
+  (let [[kind k] (case (get m "type") "custom-title" [:custom "customTitle"] "ai-title" [:ai "aiTitle"] nil)
+        t (when k (get m k))]
+    (when (and (string? t) (not (str/blank? t))) [kind (cut (str/trim t) 200)])))
 (defn project [provider m]
   (if (= provider :claude)
     (if (#{"user" "assistant"} (get m "type"))
@@ -77,7 +99,7 @@
               (vector? content) (map #(block role %) content)
               :else [{:type :unknown}]))
       (when-not (#{"summary" "system" "progress" "file-history-snapshot" "queue-operation"
-                   "last-prompt" "mode" "custom-title" "agent-name"} (get m "type"))
+                   "last-prompt" "mode" "custom-title" "ai-title" "agent-name"} (get m "type"))
         [{:type :unknown}]))
     (let [p (get m "payload")]
       (case (get m "type")

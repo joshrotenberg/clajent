@@ -167,3 +167,73 @@
           (is (= "what I typed" (:title (recall/find-session idx "c2"))))
           (is (true? (:injected? (first (:items (recall/transcript idx "c2" {})))))))
         (finally (recall/close! idx))))))
+
+(deftest-recall titles-without-injected-text
+  (let [dir (temp-dir)
+        codex-app-id "019b1e96-6935-7a02-a61e-325504b0b835"
+        claude (fn [n records] (write-jsonl! (io/file dir (str "claude/proj/" n ".jsonl")) records))
+        user (fn [id text] {"type" "user" "sessionId" id "message" {"role" "user" "content" text}})]
+    (claude "c3" [(user "c3" "fix the parser\n\n<system-reminder>\n<session-mentions>[[x]]</session-mentions>\n</system-reminder>")])
+    (claude "c4" [(user "c4" "<system-reminder>context</system-reminder>")
+                  (user "c4" "the second prompt")
+                  {"type" "ai-title" "aiTitle" "Named by Claude Code" "sessionId" "c4"}
+                  {"type" "custom-title" "customTitle" "first name" "sessionId" "c4"}
+                  {"type" "custom-title" "customTitle" "named by me" "sessionId" "c4"}])
+    (claude "c5" [(user "c5" "a prompt") {"type" "ai-title" "aiTitle" "Named by Claude Code" "sessionId" "c5"}])
+    (write-jsonl! (io/file dir (str "codex/2026/11/05/rollout-2026-11-05T00-00-00-" codex-app-id ".jsonl"))
+                  [{"type" "session_meta" "payload" {"id" codex-app-id "cwd" "/w"}}
+                   {"type" "response_item"
+                    "payload" {"type" "message" "role" "user"
+                               "content" [{"type" "input_text" "text" "<external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>"}]}}
+                   {"type" "response_item"
+                    "payload" {"type" "message" "role" "user" "content" [{"type" "input_text" "text" "what I asked Codex"}]}}])
+    (let [idx (recall/open {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}
+                                    {:provider :codex :path (str (io/file dir "codex"))}]})
+          title #(:title (recall/find-session idx %))]
+      (try
+        (recall/refresh! idx)
+        (testing "a reminder after the prompt is cut from the title and not indexed"
+          (is (= "fix the parser" (title "c3")))
+          (is (empty? (recall/search idx "session-mentions" {})))
+          (is (seq (recall/search idx "parser" {}))))
+        (testing "a user item that is only reminders is injected and titles nothing"
+          (is (true? (:injected? (first (:items (recall/transcript idx "c4" {})))))))
+        (testing "the last custom-title wins, then the ai-title, then the first prompt"
+          (is (= "named by me" (title "c4")))
+          (is (= "Named by Claude Code" (title "c5"))))
+        (testing "title records are not counted as omitted"
+          (is (zero? (:omitted (recall/transcript idx "c4" {})))))
+        (testing "Codex's apps page block is injected"
+          (is (= "what I asked Codex" (title codex-app-id)))
+          (is (empty? (recall/search idx "external_codex_apps_open_page" {}))))
+        (finally (recall/close! idx))))))
+
+(deftest-recall an-older-index-is-re-read
+  (let [{:keys [dir roots]} (fixture)
+        db (str (io/file dir "recall.db"))
+        idx (recall/open {:db db :roots roots})]
+    (recall/refresh! idx)
+    ((requiring-resolve 'pod.joshrotenberg.sqlite/execute!) (:conn idx) "pragma user_version = 0" [])
+    (recall/close! idx)
+    (let [idx (recall/open {:db db :roots roots})]
+      (try
+        (is (= 3 (:indexed (recall/refresh! idx))) "every file is read again")
+        (is (= 0 (:indexed (recall/refresh! idx))))
+        (finally (recall/close! idx))))))
+
+(deftest-recall the-index-is-owner-only
+  (let [dir (temp-dir)
+        db (io/file dir "kit/recall.db")
+        mode #(java.nio.file.attribute.PosixFilePermissions/toString
+               (java.nio.file.Files/getPosixFilePermissions (.toPath ^java.io.File %) (make-array java.nio.file.LinkOption 0)))
+        idx (recall/open {:db (str db) :roots []})]
+    (try
+      (is (= "rw-------" (mode db)))
+      (is (= "rwx------" (mode (.getParentFile db))))
+      (finally (recall/close! idx)))
+    (testing "an existing index is tightened"
+      (java.nio.file.Files/setPosixFilePermissions
+       (.toPath db) (java.nio.file.attribute.PosixFilePermissions/fromString "rw-r--r--"))
+      (recall/close! (recall/open {:db (str db) :roots []}))
+      (is (= "rw-------" (mode db))))))
