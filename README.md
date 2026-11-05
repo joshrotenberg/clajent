@@ -87,6 +87,24 @@ queues up to n follow-up turns that start in order as the turn ahead settles;
 [CLAUDE-DUPLEX.md](docs/CLAUDE-DUPLEX.md), and
 [CODEX-APP-SERVER.md](docs/CODEX-APP-SERVER.md).
 
+## MCP: subagents, recall and recipes
+
+`clajent.mcp` and its sub-namespaces serve these over MCP, as
+[presa](https://github.com/joshrotenberg/presa) parts that a server combines.
+They need presa, which clajent does not declare: add
+`io.github.joshrotenberg/presa` to use them.
+
+| Namespace | Does |
+|---|---|
+| `clajent.mcp` | `part`: spawn, follow_up, inspect, wait and interrupt over `clajent.core` turns, with profiles; `recipe-part`; `serve!` and `-main` for a server of this part alone |
+| `clajent.mcp.recipe` | assignments as data (arguments, a prompt template, a profile), run from a bb task or offered as tools |
+| `clajent.recall` | local Claude Code and Codex sessions: an SQLite FTS5 index (through [pod-sqlite](https://github.com/joshrotenberg/babashka-pod)), `refresh!`, `sessions`, `search`, `transcript`, redacted |
+| `clajent.mcp.recall` | the recall part: search, sessions, transcript |
+| `clajent.mcp.plugin` | install a kit as a Claude Code plugin and a Codex MCP server |
+
+[examples/kit](examples/kit/README.md) is a user-level kit built from them,
+with install steps.
+
 ## Docs
 
 - [API.md](docs/API.md): request fields, results, events, errors and limits.

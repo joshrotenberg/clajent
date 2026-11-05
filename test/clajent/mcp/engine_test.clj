@@ -1,0 +1,95 @@
+(ns clajent.mcp.engine-test
+  (:require [clojure.java.io :as io]
+            [clojure.test :refer [deftest is testing]]
+            [clajent.mcp.engine :as e]
+            [clajent.mcp.profiles :as profiles]))
+
+(def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
+(def cwd (System/getProperty "user.dir"))
+
+(defn eng
+  ([] (eng {}))
+  ([profiles] (e/engine {:profiles profiles :execution-options {:binary fake}})))
+
+(defn- spawn [eng prompt & {:as more}]
+  (e/spawn eng (merge {:provider "claude" :cwd cwd :prompt prompt} more)))
+
+(deftest spawn-wait-inspect
+  (let [g (eng)
+        {:keys [run state]} (spawn g "hello")]
+    (is (= "running" state))
+    (let [{:keys [condition-met runs]} (e/wait g [run] {})]
+      (is condition-met)
+      (is (= "succeeded" (:outcome (first runs))))
+      (is (= "echo: hello" (get-in (first runs) [:result :text]))))
+    (testing "inspect is repeatable"
+      (is (= (dissoc (e/inspect g run) :progress) (dissoc (e/inspect g run) :progress))))))
+
+(deftest failure-is-data
+  (let [g (eng)
+        {:keys [run]} (spawn g "please fail")
+        snap (first (:runs (e/wait g [run] {})))]
+    (is (= "failed" (:outcome snap)))))
+
+(deftest wait-any-all-and-timeout
+  (let [g (eng)
+        fast (:run (spawn g "quick"))
+        slow (:run (spawn g "sleep 3"))]
+    (testing "any returns once one is done"
+      (let [{:keys [condition-met runs]} (e/wait g [fast slow] {:until :any :timeout-ms 10000})]
+        (is condition-met)
+        (is (= #{"finished" "running"} (set (map :state runs))))))
+    (testing "a wait timeout leaves the run going"
+      (let [{:keys [condition-met]} (e/wait g [slow] {:timeout-ms 200})]
+        (is (false? condition-met))
+        (is (= "running" (:state (e/inspect g slow))))))
+    (testing "all"
+      (is (:condition-met (e/wait g [fast slow] {:until :all :timeout-ms 10000}))))))
+
+(deftest follow-up-resumes-and-rejects-busy
+  (let [g (eng)
+        {:keys [run session]} (spawn g "sleep 1")]
+    (is (thrown-with-msg? Exception #"busy" (e/follow-up g session {:prompt "again"})))
+    (e/wait g [run] {})
+    (let [native (get-in (e/inspect g run) [:result :native-session-id])
+          next (e/follow-up g session {:prompt "again"})
+          snap (first (:runs (e/wait g [(:run next)] {})))]
+      (is (= session (:session next)))
+      (is (= (str "echo: again (resumed " native ")") (get-in snap [:result :text])))
+      (testing "a saved session resumes in a fresh engine"
+        (let [saved (:saved-session snap)
+              g2 (eng)
+              r (e/follow-up g2 saved {:prompt "later"})]
+          (is (re-find #"resumed" (get-in (first (:runs (e/wait g2 [(:run r)] {}))) [:result :text]))))))))
+
+(deftest interrupt-settles
+  (let [g (eng)
+        {:keys [run]} (spawn g "sleep 30")
+        snap (e/interrupt g run)]
+    (is (= "cancelled" (:outcome snap)))
+    (is (= "confirmed" (:settlement snap)))
+    (testing "interrupting a finished run returns the same terminal snapshot"
+      (is (= (:outcome snap) (:outcome (e/interrupt g run)))))))
+
+(deftest profiles-fill-defaults
+  (let [ps (profiles/parse (pr-str {:echo {:provider :claude :cwd cwd :model "haiku"}}))
+        g (eng ps)
+        {:keys [session run]} (e/spawn g {:profile "echo" :prompt "hi"})]
+    (e/wait g [run] {})
+    (is (= "haiku" (get-in (e/saved-session g session) [:config :model])))
+    (is (thrown-with-msg? Exception #"unknown profile" (e/spawn g {:profile "nope" :prompt "x"})))
+    (is (thrown-with-msg? Exception #"unknown keys" (profiles/parse "{:bad {:colour :red}}")))))
+
+(deftest invalid-input-is-rejected-before-launch
+  (let [g (eng)]
+    (is (thrown-with-msg? Exception #"provider" (e/spawn g {:provider "gemini" :cwd cwd :prompt "x"})))
+    (is (thrown-with-msg? Exception #"absolute" (e/spawn g {:provider "claude" :cwd "rel" :prompt "x"})))
+    (is (thrown-with-msg? Exception #"unknown or expired" (e/inspect g "run-999")))
+    (is (empty? (:runs @g)))))
+
+(deftest close-cancels-live-work
+  (let [g (eng)
+        {:keys [run]} (spawn g "sleep 30")]
+    (is (= {:cancelled 1 :unsettled []} (e/close! g)))
+    (is (= "cancelled" (:outcome (e/inspect g run))))
+    (is (thrown-with-msg? Exception #"closed" (spawn g "x")))))

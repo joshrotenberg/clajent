@@ -1,0 +1,111 @@
+(ns clajent.mcp-test
+  (:require [clojure.java.io :as io]
+            [clojure.test :refer [deftest is testing]]
+            [clajent.mcp :as mcp]
+            [clajent.mcp.recipe]
+            [presa.client :as client]
+            [presa.server]))
+
+(def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
+(def cwd (System/getProperty "user.dir"))
+
+(defn- call [c tool args]
+  (let [r (client/call-tool c tool args)]
+    (if (get r "isError") {:error (client/text r)} (get r "structuredContent"))))
+
+(deftest five-tools-over-mcp
+  (let [[srv p] (mcp/server {:execution-options {:binary fake}})
+        c (client/connect (client/in-process srv))]
+    (try
+      (is (= #{"spawn" "follow_up" "inspect" "wait" "interrupt"}
+             (set (map #(get % "name") (client/list-tools c)))))
+      (let [{:strs [run session]} (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "hi"
+                                                  "native_options" {"permission_mode" "dontAsk"}})
+            waited (call c "wait" {"runs" [run] "until" "all" "timeout_ms" 10000})]
+        (is (true? (get waited "condition_met")))
+        (is (= "echo: hi" (get-in waited ["runs" 0 "result" "text"])))
+        (is (= "succeeded" (get (call c "inspect" {"run" run}) "outcome")))
+        (let [saved (get-in waited ["runs" 0 "saved_session"])
+              again (call c "follow_up" {"session" saved "prompt" "more"})]
+          (is (string? (get again "run")))
+          (is (not= session (get again "session"))))
+        (let [slow (get (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "sleep 30"}) "run")]
+          (is (= "cancelled" (get (call c "interrupt" {"run" slow}) "outcome")))))
+      (is (re-find #"unknown or expired" (:error (call c "inspect" {"run" "run-404"}))))
+      (is (re-find #"cwd" (:error (call c "spawn" {"provider" "codex" "cwd" "/nope/x" "prompt" "x"}))))
+      (finally (client/close c) ((:close! p))))))
+
+(deftest part-options
+  (let [p (mcp/part {:profiles {:quick {:provider :claude :model "haiku"}}
+                     :providers [:claude]
+                     :roots [cwd]
+                     :execution-options {:binary fake}})
+        [srv] [(presa.server/server {:name "t" :version "1" :tools (:tools p) :resources (:resources p)})]
+        c (client/connect (client/in-process srv))]
+    (try
+      (is (string? (:instructions p)))
+      (is (re-find #"haiku" (get-in (client/read-resource c "clajent-mcp://profiles") [0 "text"])))
+      (is (re-find #"one of claude" (:error (call c "spawn" {"provider" "codex" "cwd" cwd "prompt" "x"}))))
+      (is (re-find #"outside the allowed roots" (:error (call c "spawn" {"profile" "quick" "cwd" "/tmp" "prompt" "x"}))))
+      (let [{:strs [run]} (call c "spawn" {"profile" "quick" "cwd" cwd "prompt" "hi"})]
+        (is (= "succeeded" (get-in (call c "wait" {"runs" [run]}) ["runs" 0 "outcome"]))))
+      (finally (client/close c) ((:close! p))))))
+
+(deftest profiles-from-a-file
+  (let [f (java.io.File/createTempFile "profiles" ".edn")]
+    (spit f (pr-str {:quick {:provider :claude}}))
+    (let [p (mcp/part {:profiles (.getPath f) :execution-options {:binary fake}})]
+      (is (= 5 (count (:tools p))))
+      ((:close! p)))
+    (.delete f)))
+
+(deftest layered-profiles
+  (let [user (java.io.File/createTempFile "user" ".edn")
+        project (java.io.File/createTempFile "project" ".edn")]
+    (spit user (pr-str {:review {:provider :claude :model "haiku" :native-options {:tools [] :max-turns 2}}
+                        :quick {:provider :claude}}))
+    (spit project (pr-str {:review {:model "sonnet" :native-options {:max-turns 4}}}))
+    (let [p (mcp/part {:profiles [(.getPath user) (.getPath project)] :execution-options {:binary fake}})
+          merged (read-string ((:handler (first (:resources p))) nil))]
+      (is (= {:provider :claude :model "sonnet" :native-options {:tools [] :max-turns 4}}
+             (:review merged))
+          "a project profile is merged over the user's, nested maps included")
+      (is (= {:provider :claude} (:quick merged)))
+      ((:close! p)))
+    (is (thrown-with-msg? Exception #"No profiles file" (mcp/part {:profiles "/no/such/profiles.edn"})))
+    (.delete user) (.delete project)))
+
+(def review-pr
+  {:profile :quick
+   :args {:repo {:desc "owner/name" :require true} :pr {:desc "number" :require true}}
+   :prompt "review {{repo}}#{{pr}}"})
+
+(deftest recipes
+  (let [agent (mcp/part {:profiles {:quick {:provider :claude}} :execution-options {:binary fake}})
+        p (mcp/recipe-part agent {'review-pr review-pr} cwd)
+        c (client/connect (client/in-process (presa.server/server {:name "t" :version "1"
+                                                                   :tools (into (:tools agent) (:tools p))})))]
+    (try
+      (is (some #(= "review_pr" (get % "name")) (client/list-tools c)))
+      (testing "a call renders the prompt, appends to it, and waits when asked"
+        (let [done (call c "review_pr" {"repo" "o/r" "pr" "7" "prompt" "focus on tests" "wait" true})]
+          (is (= "succeeded" (get done "outcome")))
+          (is (= "echo: review o/r#7\n\nfocus on tests" (get-in done ["result" "text"])))
+          (testing "session continues it with a follow-up"
+            (let [again (call c "review_pr" {"repo" "o/r" "pr" "7" "session" (get done "session") "wait" true})]
+              (is (= (get done "session") (get again "session")))
+              (is (re-find #"resumed" (get-in again ["result" "text"])))))))
+      (testing "without wait it returns at admission"
+        (let [snap (call c "review_pr" {"repo" "o/r" "pr" "8"})]
+          (is (string? (get snap "run")))
+          (is (= "succeeded" (get-in (call c "wait" {"runs" [(get snap "run")]}) ["runs" 0 "outcome"])))))
+      (testing "required and unknown arguments"
+        (is (:error (call c "review_pr" {"repo" "o/r"})))
+        (is (re-find #"unknown arguments: colour" (:error (call c "review_pr" {"repo" "o/r" "pr" "1" "colour" "red"})))))
+      (finally (client/close c) ((:close! agent))))))
+
+(deftest recipe-command-lines
+  (is (= {:repo "o/r" :pr "7" :prompt "x y" :wait "true"}
+         (clajent.mcp.recipe/parse-args ["--repo" "o/r" "--pr=7" "--prompt" "x y" "--wait"])))
+  (is (= [:spawn {:prompt "review o/r#7" :cwd "/p" :profile "quick" :model "opus"}]
+         (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :model "opus"} "/p"))))

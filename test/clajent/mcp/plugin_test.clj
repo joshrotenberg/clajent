@@ -1,0 +1,42 @@
+(ns clajent.mcp.plugin-test
+  (:require [clojure.data.json :as json]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [clajent.mcp.plugin :as pl]))
+
+(deftest plugin-files
+  (let [files (pl/plugin-files {:kit "/home/me/.config/kit/bb.edn" :author "me" :env {"X" "1"}})
+        server (get-in (json/read-str (files "kit/.mcp.json")) ["mcpServers" "kit"])]
+    (is (= #{".claude-plugin/marketplace.json" "kit/.claude-plugin/plugin.json" "kit/.mcp.json"
+             "kit/skills/kit/SKILL.md" ".kit-plugin"}
+           (set (keys files))))
+    (testing "the server runs the kit's mcp task, with the project named for it"
+      (is (= "bb" (server "command")))
+      (is (= ["--config" "/home/me/.config/kit/bb.edn" "mcp"] (server "args")))
+      (is (= {"KIT_PROJECT" "${CLAUDE_PROJECT_DIR}" "X" "1"} (server "env"))))
+    (testing "the marketplace lists the plugin from its subdirectory"
+      (is (= [["kit" "./kit"]] (map (juxt #(get % "name") #(get % "source"))
+                                    (get (json/read-str (files ".claude-plugin/marketplace.json")) "plugins")))))
+    (is (str/starts-with? (files "kit/skills/kit/SKILL.md") "---\nname: kit\n"))
+    (testing "names and the kit path are checked"
+      (is (= ["--config" "/k/bb.edn" "mcp"]
+             (get-in (json/read-str ((pl/plugin-files {:kit "/k/bb.edn" :name "tools"}) "tools/.mcp.json"))
+                     ["mcpServers" "tools" "args"])))
+      (is (thrown-with-msg? Exception #"absolute" (pl/plugin-files {:kit "bb.edn"}))))))
+
+(deftest writing
+  (let [dir (.toFile (java.nio.file.Files/createTempDirectory "plugin" (make-array java.nio.file.attribute.FileAttribute 0)))
+        target (io/file dir "kit-plugin")]
+    (pl/write! (str target) {:kit "/k/bb.edn"})
+    (is (.isFile (io/file target "kit/.mcp.json")))
+    (testing "rewriting replaces what it wrote"
+      (spit (io/file target "kit/stale.txt") "old")
+      (pl/write! (str target) {:kit "/k/bb.edn"})
+      (is (not (.exists (io/file target "kit/stale.txt")))))
+    (testing "a directory it did not write is refused"
+      (let [other (io/file dir "mine")]
+        (io/make-parents (io/file other "keep.txt"))
+        (spit (io/file other "keep.txt") "mine")
+        (is (thrown-with-msg? Exception #"not written" (pl/write! (str other) {:kit "/k/bb.edn"})))
+        (is (.exists (io/file other "keep.txt")))))))
