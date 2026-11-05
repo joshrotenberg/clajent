@@ -98,12 +98,29 @@
 
 (defn- session-of [eng sid] (get-in @eng [:sessions sid]))
 
-(defn- latest-native-id
-  "The native session id observed on the session's most recent finished run."
+(defn- resume-source
+  "Where a follow-up of session sid resumes from: {:native-session-id
+  :from-run :skipped-runs}. The native id is the one observed on the newest
+  finished run that observed one; :from-run is that run, or \"pruned\" or
+  \"imported\" when the id was kept from a forgotten run or a saved
+  session. :skipped-runs are newer finished runs that observed no native id
+  (a turn cancelled or failed before the provider named its session), whose
+  effects are not part of the resumed conversation. nil when there is no id."
   [eng sid]
-  (let [{:keys [runs]} @eng]
-    (some (fn [rid] (some-> (get runs rid) :handle realized-result native-session-id))
-          (rseq (:runs (session-of eng sid))))))
+  (let [{:keys [runs]} @eng
+        s (session-of eng sid)
+        finished (keep (fn [rid] (when-let [r (some-> (get runs rid) :handle realized-result)] [rid r]))
+                       (rseq (:runs s)))
+        [skipped [[rid result]]] (split-with (fn [[_ r]] (nil? (native-session-id r))) finished)
+        base (cond rid {:native-session-id (native-session-id result) :from-run rid}
+                   (:native-id s) {:native-session-id (:native-id s) :from-run "pruned"}
+                   (:imported s) {:native-session-id (:imported s) :from-run "imported"})]
+    (when base (assoc base :skipped-runs (mapv first skipped)))))
+
+(defn- latest-native-id
+  "The native session id a follow-up of session sid resumes, if any."
+  [eng sid]
+  (:native-session-id (resume-source eng sid)))
 
 (defn saved-session
   "A serializable resume descriptor for session sid, or nil when the session
@@ -116,7 +133,7 @@
        :cwd (:cwd (:config s))
        :config (dissoc (:config s) :provider :cwd)})))
 
-(defn- run-snapshot [eng {:keys [id session-id handle started-at]}]
+(defn- run-snapshot [eng {:keys [id session-id handle started-at resumed]}]
   (let [result (realized-result handle)
         progress (when-not result (agent/snapshot handle))]
     (cond-> {:run id
@@ -124,6 +141,7 @@
              :provider (name (:provider (:config (session-of eng session-id))))
              :started-at started-at
              :state (if result "finished" "running")}
+      resumed (assoc :resumed resumed)
       progress (assoc :progress (select-keys progress [:status :elapsed-ms :text :process]))
       result (assoc :outcome (outcomes (:status result))
                     :result (cond-> (select-keys result [:text :usage :cost-usd :duration-ms :error])
@@ -141,36 +159,67 @@
 
 (defn- prune!
   "Forget the oldest finished runs beyond the retention bound. Sessions keep
-  their configuration; their run lists drop forgotten ids."
+  their configuration, and the newest native session id among their
+  forgotten runs (:native-id), so they can still be followed up; their run
+  lists drop forgotten ids."
   [eng]
   (swap! eng
          (fn [{:keys [runs] :as st}]
            (let [finished (->> (vals runs) (filter (comp realized? :handle)) (sort-by :seq))
                  excess (- (count runs) max-retained-runs)
-                 drop-ids (set (map :id (take (max 0 excess) finished)))]
+                 drop-ids (set (map :id (take (max 0 excess) finished)))
+                 kept-id (fn [s] (or (some #(when (drop-ids %) (some-> (get runs %) :handle deref native-session-id))
+                                           (rseq (:runs s)))
+                                     (:native-id s)))]
              (if (empty? drop-ids)
                st
                (-> st
                    (update :runs #(apply dissoc % drop-ids))
                    (update :sessions update-vals
-                           (fn [s] (update s :runs #(vec (remove drop-ids %)))))))))))
+                           (fn [s] (-> s
+                                       (assoc :native-id (kept-id s))
+                                       (update :runs #(vec (remove drop-ids %))))))))))))
 
 ;; The five functions
 
+(defn- busy?
+  "Whether session sid has a running turn, in engine state st."
+  [st sid]
+  (some #(some-> (get-in st [:runs % :handle]) realized? not)
+        (get-in st [:sessions sid :runs])))
+
+(defn- reserve!
+  "Reserve session sid for one admission, in one swap: the engine must be
+  open and the session neither reserved nor busy. A follow-up's resume
+  source is read under the reservation."
+  [eng sid]
+  (swap! eng (fn [st]
+               (when (:closed? st) (invalid "engine is closed"))
+               (when (or (get-in st [:sessions sid :reserved?]) (busy? st sid))
+                 (invalid (str "session " sid " is busy") {:session sid}))
+               (assoc-in st [:sessions sid :reserved?] true))))
+
 (defn- admit!
-  "Start one clajent turn for session sid and register it."
-  [eng sid prompt timeout-ms native-session]
-  (when (:closed? @eng) (invalid "engine is closed"))
-  (let [config (:config (session-of eng sid))
-        req (request config prompt timeout-ms native-session)
-        ;; validation errors throw here, before anything starts
-        handle (agent/start! req (:execution-options @eng))
+  "Start one clajent turn for session sid, reserved by `reserve!`, and
+  register it. The process starts outside the swap; a failure to start
+  releases the reservation. A turn registered after close! began is
+  cancelled at once, since close! did not see it."
+  [eng sid prompt timeout-ms resumed]
+  (let [release! #(swap! eng update-in [:sessions sid] dissoc :reserved?)
+        handle (try (agent/start! (request (:config (session-of eng sid)) prompt timeout-ms
+                                           (:native-session-id resumed))
+                                  (:execution-options @eng))
+                    ;; validation errors throw here, before anything starts
+                    (catch Throwable e (release!) (throw e)))
         rid (next-id! eng "run")
-        run {:id rid :seq (:counter @eng) :session-id sid :handle handle
-             :started-at (str (java.time.Instant/now))}]
-    (swap! eng #(-> %
-                    (assoc-in [:runs rid] run)
-                    (update-in [:sessions sid :runs] conj rid)))
+        run (cond-> {:id rid :seq (:counter @eng) :session-id sid :handle handle
+                     :started-at (str (java.time.Instant/now))}
+              resumed (assoc :resumed resumed))
+        st (swap! eng #(-> %
+                           (assoc-in [:runs rid] run)
+                           (update-in [:sessions sid :runs] conj rid)
+                           (update-in [:sessions sid] dissoc :reserved?)))]
+    (when (:closed? st) (agent/cancel! handle))
     (prune! eng)
     (run-snapshot eng run)))
 
@@ -185,14 +234,11 @@
     (swap! eng assoc-in [:sessions sid]
            {:id sid :config (dissoc resolved :prompt :timeout-ms) :runs []})
     (try
+      (reserve! eng sid)
       (admit! eng sid (:prompt resolved) (:timeout-ms resolved) nil)
       (catch Exception e
         (swap! eng update :sessions dissoc sid)
         (throw e)))))
-
-(defn- busy? [eng sid]
-  (some #(some-> (get-in @eng [:runs % :handle]) realized? not)
-        (:runs (session-of eng sid))))
 
 (defn- import-saved!
   "A new engine session from a saved descriptor."
@@ -219,10 +265,11 @@
               (or (:id (session-of eng session)) (invalid (str "unknown session " session))))
         s (session-of eng sid)]
     (when (:ephemeral (:config s)) (invalid "session is ephemeral and cannot be resumed"))
-    (when (busy? eng sid) (invalid (str "session " sid " is busy") {:session sid}))
-    (let [native (or (latest-native-id eng sid) (:imported s)
-                     (invalid "no native session id observed for this session yet"))]
-      (admit! eng sid prompt timeout-ms native))))
+    (reserve! eng sid)
+    (let [resumed (or (resume-source eng sid)
+                      (do (swap! eng update-in [:sessions sid] dissoc :reserved?)
+                          (invalid "no native session id observed for this session yet")))]
+      (admit! eng sid prompt timeout-ms resumed))))
 
 (defn inspect
   "A non-consuming snapshot of run rid."
@@ -261,12 +308,14 @@
             (assoc (run-snapshot eng run) :settlement (if settled "confirmed" "unconfirmed")))))))
 
 (defn close!
-  "Reject new work and settle every running turn. Returns a report."
+  "Reject new work and settle every running turn: cancel them all, then wait
+  for them against one deadline of interrupt-settle-ms. Returns a report."
   [eng]
   (swap! eng assoc :closed? true)
-  (let [live (remove (comp realized? :handle) (vals (:runs @eng)))]
-    (run! (comp agent/cancel! :handle) live)
+  (let [live (remove (comp realized? :handle) (vals (:runs @eng)))
+        _ (run! (comp agent/cancel! :handle) live)
+        deadline (+ (System/currentTimeMillis) interrupt-settle-ms)]
     {:cancelled (count live)
      :unsettled (->> live
-                     (remove #(not= ::pending (deref (:handle %) interrupt-settle-ms ::pending)))
+                     (remove #(not= ::pending (deref (:handle %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
                      (mapv :id))}))

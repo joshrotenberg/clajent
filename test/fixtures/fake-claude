@@ -1,13 +1,16 @@
 #!/usr/bin/env bb
 ;; A synthetic `claude --print` for tests: invented events, not captured output.
 ;; The prompt (stdin) drives it: "sleep N" waits N seconds, "fail" ends with
-;; an error result. A resumed turn echoes the session it resumed.
+;; an error result, "die early" exits 1 before naming a session, and "show
+;; args" answers with the command line. A resumed turn echoes the session it
+;; resumed.
 (require '[cheshire.core :as json] '[clojure.string :as str])
 (let [args (vec *command-line-args*)
       after (fn [flag] (some->> (.indexOf args flag) (#(when (>= % 0) (get args (inc %))))))
       sid (or (after "--resume") (after "--session-id") (str (random-uuid)))
       prompt (slurp *in*)
       emit #(println (json/generate-string %))]
+  (when (str/includes? prompt "die early") (System/exit 1))
   (emit {:type "system" :subtype "init" :session_id sid})
   (when-let [[_ n] (re-find #"sleep (\d+)" prompt)]
     (Thread/sleep (* 1000 (parse-long n))))
@@ -15,6 +18,8 @@
           {:type "result" :subtype "error_during_execution" :is_error true
            :result "it failed" :session_id sid}
           {:type "result" :subtype "success" :is_error false
-           :result (str "echo: " (str/trim prompt) (when (after "--resume") (str " (resumed " sid ")")))
+           :result (if (str/includes? prompt "show args")
+                     (str/join " " args)
+                     (str "echo: " (str/trim prompt) (when (after "--resume") (str " (resumed " sid ")"))))
            :session_id sid :total_cost_usd 0.0
            :usage {:input_tokens 1 :output_tokens 2}})))
