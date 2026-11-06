@@ -92,7 +92,7 @@ queues up to n follow-up turns that start in order as the turn ahead settles;
 `clajent.mcp` and its sub-namespaces serve these over MCP, as
 [presa](https://github.com/joshrotenberg/presa) parts that a server combines.
 They need presa, which clajent does not declare: add
-`io.github.joshrotenberg/presa` to use them. Running a recipe from a command
+`io.github.joshrotenberg/presa {:mvn/version "0.1.2"}` (or later) to use them. Running a recipe from a command
 line (`clajent.mcp.recipe/run!`) also needs babashka.cli, which Babashka
 includes; on the JVM, add `org.babashka/cli`.
 
