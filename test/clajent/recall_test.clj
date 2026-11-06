@@ -297,6 +297,30 @@
           (is (thrown-with-msg? Exception #"invalid regex" (recall/search idx "(" {:regex? true}))))
         (finally (recall/close! idx))))))
 
+(deftest-recall runs-started-inside-the-desktop-app-are-automated
+  (let [dir (temp-dir)
+        claude (fn [n turn-origin] (write-jsonl! (io/file dir (str "claude/proj/" n ".jsonl"))
+                                                 [{"type" "user" "sessionId" n "timestamp" "2026-11-05T10:00:00Z"
+                                                   "entrypoint" "claude-desktop" "promptSource" "sdk" "turnOrigin" turn-origin
+                                                   "message" {"role" "user" "content" (str "prompt of " n)}}]))]
+    (claude "typed" "human")
+    (claude "scripted" "sdk")
+    (let [idx (recall/open {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}]})]
+      (try
+        (recall/refresh! idx)
+        (is (= ["typed"] (mapv :session_id (recall/sessions idx {}))))
+        (is (= #{"typed" "scripted"} (set (map :session_id (recall/sessions idx {:automated? true})))))
+        (finally (recall/close! idx))))))
+
+(deftest automated-origins
+  (is (true? (recall/automated? :claude "sdk-cli")))
+  (is (true? (recall/automated? :claude "claude-desktop" "sdk")))
+  (is (false? (recall/automated? :claude "claude-desktop" "human")))
+  (is (false? (recall/automated? :claude nil nil)))
+  (is (true? (recall/automated? :codex "exec")))
+  (is (false? (recall/automated? :codex "vscode" "sdk"))))
+
 (deftest roots-from-the-environment
   (is (= ["/c/projects" "/x/sessions" "/x/archived_sessions"]
          (mapv :path (recall/default-roots "/h" {"CLAUDE_CONFIG_DIR" "/c" "CODEX_HOME" "/x"}))))

@@ -31,15 +31,18 @@
       {:provider :codex :path (str codex "/archived_sessions")}])))
 
 (defn automated?
-  "Whether a session's origin marks it as started by a program: Claude Code's
-  sdk-* entrypoints (claude -p and the SDKs) and Codex's exec source
+  "Whether a session was started by a program. Claude: an sdk-* entrypoint
+  (claude -p and the SDKs), or a first prompt whose turnOrigin is \"sdk\",
+  which also marks a claude -p started from inside the desktop app, where
+  the entrypoint is inherited as claude-desktop. Codex: the exec source
   (codex exec; codex_exec as the originator in older files)."
-  [provider origin]
-  (boolean (and (string? origin)
-                (case provider
-                  :claude (str/starts-with? origin "sdk-")
-                  :codex (contains? #{"exec" "codex_exec"} origin)
-                  false))))
+  ([provider origin] (automated? provider origin nil))
+  ([provider origin turn-origin]
+   (boolean (case provider
+              :claude (or (and (string? origin) (str/starts-with? origin "sdk-"))
+                          (= "sdk" turn-origin))
+              :codex (contains? #{"exec" "codex_exec"} origin)
+              false))))
 
 (defn archive-files
   "Every session file under roots: {:provider :root :path :size :mtime}."
@@ -167,8 +170,9 @@
   indexed), kept in `pragma user_version`. An index at an older one has every
   file re-read by the next refreshes. 1: titles from Claude title records and
   without <system-reminder> blocks, Codex's apps page injected (#276). 2:
-  each session's origin and whether it is automated."
-  2)
+  each session's origin and whether it is automated. 3: a Claude first prompt
+  with turnOrigin sdk is automated."
+  3)
 
 (defn- owner-only!
   "Set path's mode to mode (\"rw-------\" and the like) where the file system
@@ -254,7 +258,7 @@
            (if (:subagent? session) 1 0) (:cwd session) (some-> (:title session) redact)
            (:started-at session) (:last-event-at session) (:size source) (:mtime source)
            (count items) omitted (when (seq rows) lo) (when (seq rows) (+ lo (count rows) -1))
-           (:origin session) (if (automated? (:provider source) (:origin session)) 1 0)]))
+           (:origin session) (if (automated? (:provider source) (:origin session) (:turn-origin session)) 1 0)]))
     ((sql pod :commit!) conn)
     (catch Exception e ((sql pod :rollback!) conn) (throw e)))
   (count rows))
