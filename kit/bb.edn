@@ -4,7 +4,7 @@
 ;; https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:mvn/version "0.1.2"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "8b109eb7cca4bb0e2a6c81d482549bb53cfe511b"}}
+                                         :git/sha "1290dcc993e6e7d6b895ad11810144b39006cd00"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR (either only when it names an existing directory), else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
@@ -16,8 +16,22 @@
                                                   (take-while some? (iterate fs/parent cwd))))
                                    cwd)))))}
 
-  -agent {:doc "The delegation engine, with user profiles and then the project's"
-          :depends [-project]
+  -store-db {:doc "Where delegation keeps runs, sessions and lanes: KIT_STORE_DB, else next to this file"
+             :task (or (not-empty (System/getenv "KIT_STORE_DB"))
+                       (str (.getParent (java.io.File. (System/getProperty "babashka.config"))) "/runs.db"))}
+
+  -store {:doc "The store every kit server shares, or nil, with a note on stderr, when it cannot be opened"
+          :depends [-store-db -pod]
+          :requires ([clajent.mcp.store :as store])
+          :task (try (store/sqlite {:db -store-db :pod -pod})
+                     (catch Exception e
+                       (binding [*out* *err*]
+                         (println (str "kit: runs are kept in memory only; the store at " -store-db
+                                       " could not be opened: " (ex-message e))))
+                       nil))}
+
+  -agent {:doc "The delegation engine, with user profiles and then the project's, over the shared store"
+          :depends [-project -store]
           :requires ([clajent.mcp :as delegate] [babashka.fs :as fs])
           ;; a line of provider output may be large: Codex web search returns
           ;; fetched pages as single events, past clajent's 1 MiB default
@@ -25,7 +39,8 @@
                                 :profiles (filterv fs/regular-file?
                                                    [(str (fs/path (fs/parent (System/getProperty "babashka.config")) "agents.edn"))
                                                     (str (fs/path -project "agents.edn"))])
-                                :roots [-project]})}
+                                :roots [-project]
+                                :store -store})}
 
   -recall-db {:doc "Where the recall index lives: KIT_RECALL_DB, else next to this file"
               :task (or (not-empty (System/getenv "KIT_RECALL_DB"))

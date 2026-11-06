@@ -58,6 +58,10 @@ its prompt), `session` (continue an earlier run) and `affinity` (below). Pass
   choose. A run's snapshot names its provider.
 - **Follow-ups.** `agent_follow_up` or a recipe's `session` continues the same
   conversation on the same provider, so the subagent keeps its context.
+- **Earlier runs.** Runs and sessions are kept across sessions, in Claude Code
+  and in Codex: a run or session id from an earlier session still works with
+  `agent_inspect`, `agent_wait` and `agent_follow_up`. A run whose server
+  exited before it finished has outcome `lost`.
 - **Affinity.** For a run of related questions about one area, give each the
   same `affinity` (a short lane name, such as `engine`) on a recipe or
   `agent_spawn`. Runs in a lane continue one conversation while it is idle and

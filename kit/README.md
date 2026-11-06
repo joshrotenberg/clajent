@@ -62,9 +62,28 @@ lane keeps the old one. A run's snapshot says which happened (`started`,
 `followed`, `rolled` or `parallel`) and why. `agent_spawn` takes `affinity`
 too, and `affinity_max_context_tokens` to change the limit for that spawn.
 
-Lanes live in the kit server's memory, so they last as long as the host
-session that started it. A recipe run from a terminal is a process of its own,
-so `--affinity` there always starts a new lane.
+Lanes are kept in the store (below), so they last across sessions, and a
+lane started in one session, or from a terminal, continues in another.
+
+### Runs, sessions and the store
+
+Every kit server, one per Claude Code or Codex session, and every recipe run
+from a terminal keeps its runs, sessions and lanes in one SQLite file:
+`KIT_STORE_DB`, else `runs.db` next to the kit's `bb.edn`. So:
+
+- Run and session ids are unique across them, and `agent_inspect`,
+  `agent_wait` and `agent_follow_up` (or a recipe's `session`) work on runs and
+  sessions another session started, including ones that have ended. A
+  session still runs in its own directory, so it can be followed up only from
+  a session whose project contains it.
+- A session running in one is busy in all of them; a follow-up there is
+  refused, and an affinity spawn runs alongside.
+- A run whose server exited before it finished reads as finished with outcome
+  `lost`. A run can be interrupted only from the server running it.
+
+The store holds subagent output, so only its owner may read it (0600, like the
+recall index). Nothing is removed from it yet. When it cannot be opened (no
+pod, say), the kit says so on stderr and keeps runs in memory, as before.
 
 ## Other tasks
 
@@ -84,8 +103,8 @@ into its `.mcp.json`; `bb plugin-install` rewrites it without.
 ## Install
 
 Needs Babashka 1.13.225 or later, `claude` and or `codex`, `gh` for
-`review-pr`, and for recall `zstd` (Codex compresses finished rollouts) and
-the SQLite pod, `pod-sqlite`. Download the pod for your platform from its
+`review-pr`, for recall `zstd` (Codex compresses finished rollouts), and for
+recall and the run store the SQLite pod, `pod-sqlite`. Download the pod for your platform from its
 [release](https://github.com/joshrotenberg/babashka-pod/releases/tag/pod-sqlite-v0.1.0)
 (`macos-aarch64`, `macos-x86_64`, `linux-amd64`, `linux-aarch64` or
 `windows-amd64`) and put it on the `PATH`:
