@@ -7,12 +7,20 @@
 ;; own output. :permission-mode "dontAsk" denies anything a profile does not
 ;; allow instead of waiting for an answer no one will give.
 ;;
+;; A profile for one provider is flat. A profile that can run on either has
+;; :providers and a section per provider holding that provider's model, effort
+;; and native options; shared fields such as :timeout-ms stay at the top. Each
+;; fresh run picks the provider with fewer runs so far (ties at random), so
+;; usage spreads across both; --provider on a recipe, or provider on
+;; agent_spawn, picks one explicitly.
+;;
 ;; :review is an example for agent_spawn's profile parameter; no recipe uses it.
 {:review {:provider :claude :model "haiku" :timeout-ms 180000
           :native-options {:tools [] :permission-mode "dontAsk" :max-turns 2 :setting-sources []}}
 
  ;; reads the pull request at its head through gh, not the checkout; the deny
- ;; rules keep gh api to reads
+ ;; rules keep gh api to reads. Claude only: a Codex read-only sandbox has no
+ ;; network for gh.
  :review-pr {:provider :claude :model "sonnet" :timeout-ms 600000
              :native-options {:permission-mode "dontAsk" :max-turns 20 :setting-sources []
                               :allowed-tools ["Bash(gh pr view *)" "Bash(gh pr diff *)"
@@ -22,22 +30,32 @@
                                                  "Bash(gh api * --field*)" "Bash(gh api * --raw-field*)"
                                                  "Bash(gh api * --input*)"]}}
 
- :review-diff {:provider :claude :model "sonnet" :timeout-ms 600000
-               :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
-                                :allowed-tools ["Read" "Grep" "Glob" "Bash(git diff *)" "Bash(git log *)"
-                                                "Bash(git show *)" "Bash(git status *)" "Bash(git rev-parse *)"]
-                                ;; git diff, log and show write a file with --output
-                                :disallowed-tools ["Bash(git * --output*)"]}}
+ :review-diff {:providers [:claude :codex] :timeout-ms 600000
+               :claude {:model "sonnet"
+                        :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
+                                         :allowed-tools ["Read" "Grep" "Glob" "Bash(git diff *)" "Bash(git log *)"
+                                                         "Bash(git show *)" "Bash(git status *)" "Bash(git rev-parse *)"]
+                                         ;; git diff, log and show write a file with --output
+                                         :disallowed-tools ["Bash(git * --output*)"]}}
+               :codex {:effort "medium"
+                       :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
 
- :explain {:provider :claude :model "sonnet" :timeout-ms 600000
-           :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
-                            :allowed-tools ["Read" "Grep" "Glob" "Bash(git log *)" "Bash(git show *)"
-                                            "Bash(git blame *)"]
-                            :disallowed-tools ["Bash(git * --output*)"]}}
+ :explain {:providers [:claude :codex] :timeout-ms 600000
+           :claude {:model "sonnet"
+                    :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
+                                     :allowed-tools ["Read" "Grep" "Glob" "Bash(git log *)" "Bash(git show *)"
+                                                     "Bash(git blame *)"]
+                                     :disallowed-tools ["Bash(git * --output*)"]}}
+           :codex {:effort "medium"
+                   :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
 
  :second-opinion {:provider :codex :effort "high" :timeout-ms 900000
                   :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}
 
- :research {:provider :claude :model "sonnet" :timeout-ms 1200000
-            :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
-                             :allowed-tools ["WebSearch" "WebFetch" "Read" "Grep" "Glob"]}}}
+ :research {:providers [:claude :codex] :timeout-ms 1200000
+            :claude {:model "sonnet"
+                     :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
+                                      :allowed-tools ["WebSearch" "WebFetch" "Read" "Grep" "Glob"]}}
+            :codex {:effort "medium"
+                    :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true
+                                     :web-search "live"}}}}

@@ -20,10 +20,18 @@ also offers what it provides: its `mcp` server, proxied, or its tasks marked
 | Recipe | Runs | Does |
 |---|---|---|
 | `review-pr` | Claude | reviews a pull request at its head through `gh`: `review-pr --repo owner/name --pr 72` |
-| `review-diff` | Claude | reviews this checkout's branch against its base, plus uncommitted changes |
-| `explain` | Claude | answers a question about the project's code, citing file and line: `explain --question "..."` |
+| `review-diff` | Claude or Codex | reviews this checkout's branch against its base, plus uncommitted changes |
+| `explain` | Claude or Codex | answers a question about the project's code, citing file and line: `explain --question "..."` |
 | `second-opinion` | Codex | weighs in on a plan, question or change: `second-opinion --question "..."` |
-| `research` | Claude | finds something out on the web and in the project, and reports the answer with sources, gaps and confidence: `research --question "..."` |
+| `research` | Claude or Codex | finds something out on the web and in the project, and reports the answer with sources, gaps and confidence: `research --question "..."` |
+
+A recipe that runs on either provider picks, for each fresh run, the one this
+kit server has started fewer runs on (ties at random), so usage spreads across
+both subscriptions. `--provider claude` or `--provider codex` picks one; a
+follow-up (`--session`) stays on its conversation's provider, so it takes no
+provider, model, effort or cwd. A run's snapshot names its provider and, when
+it was picked, the candidates and why. `review-pr` runs only on Claude: a
+Codex read-only sandbox has no network for `gh`.
 
 Run one from a project directory with `bb --config ~/.config/kit/bb.edn
 <recipe> ...` (an alias such as `alias kit='bb --config ~/.config/kit/bb.edn'`
@@ -137,6 +145,14 @@ changelog {:doc "Have a subagent draft release notes since a tag"
   options (see clajent's [CLAUDE-OPTIONS.md](../docs/CLAUDE-OPTIONS.md) and
   [CODEX-OPTIONS.md](../docs/CODEX-OPTIONS.md)). A project's `agents.edn` is
   merged over yours, profile by profile.
+- **To run on either provider,** give the profile `:providers [:claude :codex]`
+  and a `:claude` and a `:codex` section, each with that provider's model,
+  effort and native options; shared fields such as `:timeout-ms` stay at the
+  top (see `:research` in `agents.edn`). Model, effort and native options at
+  the top of such a profile are an error, so one provider's settings never
+  reach the other. Check that each provider can do what the recipe asks: a
+  Codex read-only sandbox reads files and runs local commands, but has no
+  network unless `:web-search` is on.
 
 What keeps a recipe working when no one is watching:
 

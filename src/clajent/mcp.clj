@@ -28,12 +28,18 @@
 
 (defn- profile-property
   "spawn's profile parameter: the names of profiles as an enum, each listed in
-  the description with its provider and model, or effort."
+  the description with its provider and model, or effort; a profile with
+  several providers lists them."
   [profiles]
-  (let [summary (fn [[n p]] (str (name n) " ("
-                                 (str/join ", " (keep identity [(some-> (:provider p) name)
-                                                                (or (:model p) (some->> (:effort p) (str "effort ")))]))
-                                 ")"))]
+  (let [settings (fn [p] (or (:model p) (some->> (:effort p) (str "effort "))))
+        summary (fn [[n p]]
+                  (let [cs (profiles/candidates p)]
+                    (str (name n) " ("
+                         (if (< 1 (count cs))
+                           (str (str/join " or " (map name cs)) ", balanced")
+                           (str/join ", " (keep identity [(some-> (first cs) name)
+                                                          (settings (if (profiles/sectioned? p) (get p (first cs)) p))])))
+                         ")")))]
     (cond-> {:type :string :description "A named profile; explicit fields override it."}
       (seq profiles) (assoc :enum (mapv (comp name key) (sort-by key profiles))
                             :description (str "A named profile; explicit fields override it. Profiles: "
@@ -112,13 +118,16 @@
   "Profiles from a map, the path of an EDN file holding one (which must
   exist), or a vector of those, merged in order: a later profile of the same
   name is merged over an earlier one, nested maps such as :native-options
-  included."
+  included. Each merged profile is validated again, so layers that combine
+  into an invalid profile (a flat user profile under a sectioned project one)
+  are an error naming it."
   [profiles]
   (cond (map? profiles) (into {} (map (fn [[k v]] [(keyword k) (profiles/validate-profile k v)])) profiles)
         (string? profiles) (if (.isFile (java.io.File. ^String profiles))
                              (profiles/load-file* profiles)
                              (throw (ex-info (str "No profiles file at " profiles) {:profiles profiles})))
-        (sequential? profiles) (reduce (fn [acc x] (merge-with deep-merge acc (profile-map x))) {} profiles)
+        (sequential? profiles) (into {} (map (fn [[k v]] [k (profiles/validate-profile k v)]))
+                                     (reduce (fn [acc x] (merge-with deep-merge acc (profile-map x))) {} profiles))
         (nil? profiles) {}
         :else (throw (ex-info ":profiles is a map, a path or a vector of them" {:profiles profiles}))))
 
@@ -162,7 +171,9 @@
                profile name reaches it in a new part.
   - :providers  allowed providers (default [:claude :codex])
   - :roots  directories an assignment's cwd must be under
-  - :execution-options  passed to clajent.core/start!"
+  - :execution-options  passed to clajent.core/start!
+  - :choose-provider  picks the provider when a profile names several (see
+                      clajent.mcp.engine/engine)"
   ([] (part {}))
   ([{:keys [profiles] :as opts}]
    (let [eng (engine/engine (assoc opts :profiles (profile-map profiles)))

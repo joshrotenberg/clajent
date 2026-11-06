@@ -147,3 +147,49 @@
     (with-redefs [clajent.core/start! (fn [& args] (let [h (apply start args)] (e/close! g) h))]
       (let [{:keys [run]} (spawn g "sleep 30")]
         (is (= "cancelled" (:outcome (first (:runs (e/wait g [run] {:timeout-ms 15000}))))))))))
+
+(def both {:p {:providers [:claude :codex] :timeout-ms 5000
+               :claude {:model "haiku" :cwd cwd} :codex {:effort "low" :cwd cwd}}})
+
+(deftest providers-are-balanced-by-admitted-runs
+  (let [g (e/engine {:profiles both :execution-options {:binary fake}})
+        claim #(#'e/claim! g :p %)]
+    (testing "fewest admitted runs, so alternating counts"
+      (let [picks (repeatedly 10 #(:provider (claim nil)))]
+        (is (= {:claude 5 :codex 5} (frequencies picks)))
+        (is (= {:claude 5 :codex 5} (:provider-counts @g)))))
+    (testing "the selection says why"
+      (is (= {:candidates ["claude" "codex"] :reason "fewest admitted runs"} (:selection (claim nil)))))
+    (testing "an explicit provider is taken as given, without selection"
+      (is (= {:provider :codex} (claim "codex"))))))
+
+(deftest a-chooser-picks-among-the-candidates
+  (let [seen (atom nil)
+        g (e/engine {:profiles both :execution-options {:binary fake}
+                     :choose-provider (fn [n cs counts] (reset! seen [n cs counts]) :codex)})]
+    (is (= :codex (:provider (#'e/claim! g :p nil))))
+    (is (= [:p [:claude :codex] {}] @seen))
+    (is (= "choose-provider" (get-in (#'e/claim! g :p nil) [:selection :reason]))))
+  (let [g (e/engine {:profiles both :choose-provider (fn [_ _ _] :gemini)})]
+    (is (thrown-with-msg? Exception #"not one of" (#'e/claim! g :p nil)))))
+
+(deftest allowed-providers-narrow-the-candidates
+  (let [g (e/engine {:profiles both :providers [:claude] :execution-options {:binary fake}})]
+    (is (= :claude (:provider (#'e/claim! g :p nil))))
+    (is (= ["claude"] (get-in (#'e/claim! g :p nil) [:selection :candidates])))))
+
+(deftest a-selected-run-records-its-selection-and-counts
+  (let [g (e/engine {:profiles both :execution-options {:binary fake} :choose-provider (fn [_ _ _] :claude)})]
+    (testing "a spawn that fails validation gives its count back"
+      (is (thrown? Exception (e/spawn g {:profile "p" :prompt "x" :cwd "relative"})))
+      (is (= 0 (get-in @g [:provider-counts :claude]))))
+    (let [{:keys [run session]} (e/spawn g {:profile "p" :prompt "hi"})
+          snap (first (:runs (e/wait g [run] {})))]
+      (is (= "claude" (:provider snap)))
+      (is (= {:candidates ["claude" "codex"] :reason "choose-provider"} (:selection snap)))
+      (is (= "haiku" (get-in snap [:saved-session :config :model])) "the claude section applied")
+      (testing "a follow-up counts toward its session's provider, without selection"
+        (let [next (e/follow-up g session {:prompt "again"})]
+          (e/wait g [(:run next)] {})
+          (is (nil? (:selection (e/inspect g (:run next)))))
+          (is (= 2 (get-in @g [:provider-counts :claude]))))))))
