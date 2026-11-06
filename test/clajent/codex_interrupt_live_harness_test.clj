@@ -1,5 +1,5 @@
 (ns clajent.codex-interrupt-live-harness-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is use-fixtures]]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clajent.live-support :as live]

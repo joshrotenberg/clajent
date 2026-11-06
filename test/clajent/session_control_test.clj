@@ -1,5 +1,5 @@
 (ns clajent.session-control-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.data.json :as json]
             [clojure.string :as str]

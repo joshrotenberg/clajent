@@ -1,5 +1,5 @@
 (ns clajent.continuation-live-harness-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is use-fixtures]]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clajent.internal.claude-turn :as turn]

@@ -15,6 +15,7 @@
     review-pr {:agent/recipe {...}
                :task (recipe/run! engine (:agent/recipe (current-task))
                                   *command-line-args*)}"
+  (:refer-clojure :exclude [run!])
   (:require [clojure.string :as str]
             [clajent.mcp.engine :as engine]))
 
@@ -91,8 +92,8 @@
   "A tool per recipe in recipes (a map of name to recipe, such as the
   :agent/recipe entries of a bb.edn's tasks), over engine eng. A call
   starts the run and returns its snapshot; with wait true it waits for the
-  run first. json-out shapes the result (see clajent.mcp)."
-  [eng recipes project {:keys [json-out guarded]}]
+  run first. guarded wraps each call (see clajent.mcp)."
+  [eng recipes project {:keys [guarded]}]
   (vec (for [[n recipe] recipes]
          {:name (tool-name n)
           :description (str (or (:doc recipe) (str "Run the " n " recipe.")) " Starts a subagent run"

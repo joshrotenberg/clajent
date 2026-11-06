@@ -1,5 +1,5 @@
 (ns clajent.codex-initialize-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clajent.internal.codex-initialize :as initialize]
             [clajent.internal.codex-connection :as connection]

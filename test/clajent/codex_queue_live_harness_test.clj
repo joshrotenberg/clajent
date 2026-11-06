@@ -1,8 +1,8 @@
 (ns clajent.codex-queue-live-harness-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.edn]
+            [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clajent.live-support :as live]
-            [clajent.managed-live-support :as managed]
             [clajent.codex-queue-live-support :as queue]
             [clajent.process-test :as fixture]
             [clajent.codex-connection-test :as peer]

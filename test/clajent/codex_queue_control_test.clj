@@ -1,5 +1,6 @@
 (ns clajent.codex-queue-control-test
-  (:require [clojure.test :refer :all]
+  (:require [clajent.internal.codex-turn]
+            [clojure.test :refer [deftest is]]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clajent.live-support :as live]

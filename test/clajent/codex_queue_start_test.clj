@@ -1,5 +1,5 @@
 (ns clajent.codex-queue-start-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.data.json :as json]
             [clajent.internal.codex-queue :as queue]

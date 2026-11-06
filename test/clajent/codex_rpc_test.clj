@@ -1,5 +1,5 @@
 (ns clajent.codex-rpc-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.data.json :as json]
             [clajent.internal.codex-rpc :as rpc]
             [clajent.internal.jsonl :as jsonl])

@@ -1,7 +1,8 @@
 (ns clajent.check-runner
   "bb check: the checks to run before pushing. From the repository root it runs
   the library suite on Babashka (bb test) and on the JVM (clojure -Srepro
-  -M:test, skipped with --skip-jvm), checks that relative links in tracked
+  -M:test, skipped with --skip-jvm), lints with clj-kondo (through its pod,
+  configured in .clj-kondo/config.edn), checks that relative links in tracked
   Markdown resolve, that tracked Markdown, Clojure, EDN and JSON files contain
   no em dash, and that commits in origin/main..HEAD have conventional-commit
   subjects and no attribution trailers. Prints a report as EDN and exits 1 when
@@ -58,6 +59,29 @@
     (cond-> {:ok? (empty? found) :checked (count files)}
       (seq found) (assoc :found found))))
 
+(def clj-kondo-version
+  "The clj-kondo pod lint loads from the Babashka pod registry."
+  "2026.08.04")
+
+(def lint-paths ["src" "test" "bb.edn" "kit/bb.edn"])
+
+(defn lint
+  "clj-kondo over lint-paths, through its pod: passes with no errors and no
+  warnings. Info findings are reported but do not fail."
+  [root]
+  ((requiring-resolve 'babashka.pods/load-pod) 'clj-kondo/clj-kondo clj-kondo-version)
+  (let [{:keys [findings summary]}
+        ((requiring-resolve 'pod.borkdude.clj-kondo/run!)
+         {:lint (mapv #(str (io/file root %)) lint-paths)
+          :config-dir (str (io/file root ".clj-kondo"))
+          :parallel true})
+        shown (fn [f] (str (.relativize (.toPath (io/file root)) (.toPath (io/file (:filename f))))
+                           ":" (:row f) " " (name (:type f)) " " (:message f)))
+        failing (filter #(#{:error :warning} (:level %)) findings)]
+    (cond-> {:ok? (empty? failing)
+             :errors (:error summary 0) :warnings (:warning summary 0) :info (:info summary 0)}
+      (seq findings) (assoc :findings (mapv shown (take 50 findings))))))
+
 (def ^:private conventional
   #"^(feat|fix|docs|refactor|test|chore|build|perf|ci|style|revert)(\([^)]+\))?!?: \S")
 
@@ -85,6 +109,7 @@
   [root skip-jvm]
   [[:bb-test #(suite root ["bb" "test"])]
    [:jvm-test (if skip-jvm (constantly {:ok? true :skipped "--skip-jvm"}) #(suite root ["clojure" "-Srepro" "-M:test"]))]
+   [:lint #(lint root)]
    [:links #(broken-links root)]
    [:em-dashes #(em-dashes root)]
    [:commits #(commit-messages root)]])

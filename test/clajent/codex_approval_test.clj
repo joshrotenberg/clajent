@@ -1,6 +1,5 @@
 (ns clajent.codex-approval-test
-  (:require [clojure.test :refer :all]
-            [clojure.java.io :as io]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.data.json :as json]
             [clajent.codex-connection-test :as peer]
             [clajent.codex-turn-test :as turns]

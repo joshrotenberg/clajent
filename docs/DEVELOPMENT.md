@@ -29,12 +29,25 @@ clojure -Srepro -M:test    # the suite, JVM
 bb check                   # both suites and the repository checks
 ```
 
-`bb check` (`clajent.check-runner`) runs both suites, checks that relative
-links in tracked Markdown resolve, that tracked Markdown, Clojure, EDN and JSON
+`bb check` (`clajent.check-runner`) runs both suites, lints `src`, `test`,
+`bb.edn` and `kit/bb.edn` with clj-kondo, checks that relative links in tracked
+Markdown resolve, that tracked Markdown, Clojure, EDN and JSON
 files contain no em dash, and that commits in `origin/main..HEAD` have
 conventional-commit subjects and no attribution trailers. It prints an EDN
 report with `:ok?`, `:failed`, `:skipped` and a result per step, and exits 1
 when a step failed. `--skip-jvm` skips the JVM suite.
+
+The lint step loads clj-kondo as a Babashka pod (the version is
+`clj-kondo-version` in the check runner), so there is nothing to install; the
+first run downloads it. It fails on any error or warning and lists the
+findings. `.clj-kondo/config.edn` holds the configuration: hooks that tell
+clj-kondo which names the test macros (`with-peer`, `with-fixture` and the
+like) bind, and two checks turned off where they only report false positives
+(`:locking-suspicious-lock`, and `:type-mismatch` in tests, which pass invalid
+input on purpose). A new macro that binds names needs a hook there, or a
+`:lint-as` entry when it binds like a core form. To lint while editing, run
+`clj-kondo --lint src test` if it is installed, or let your editor's
+clj-kondo integration pick up the same configuration.
 
 New test namespaces must be added to `test/clajent/test_runner.clj` in both the
 `:require` list and the `run-tests` call.

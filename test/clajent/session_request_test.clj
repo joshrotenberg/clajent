@@ -1,5 +1,5 @@
 (ns clajent.session-request-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clajent.internal.session-request :as session]
             [clajent.internal.claude-duplex :as claude]
             [clajent.internal.codex-connection :as codex]

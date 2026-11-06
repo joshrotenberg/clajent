@@ -1,5 +1,6 @@
 (ns clajent.session-result-test
-  (:require [clojure.test :refer :all]
+  (:require [clajent.process-test]
+            [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clajent.turn-request-test :as fixtures]

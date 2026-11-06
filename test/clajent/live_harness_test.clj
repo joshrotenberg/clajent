@@ -3,7 +3,7 @@
             [clajent.core :as core]
             [clajent.process-test :as fixture]
             [clojure.java.io :as io]
-            [clojure.test :refer :all]))
+            [clojure.test :refer [deftest is]]))
 
 (deftest exact-opt-in-is-required-and-disabled-harness-never-launches
   (is (true? (live/enabled? "1")))

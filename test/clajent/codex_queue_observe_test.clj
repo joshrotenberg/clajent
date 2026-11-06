@@ -1,5 +1,5 @@
 (ns clajent.codex-queue-observe-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.edn :as edn]
             [clajent.live-support :as live]

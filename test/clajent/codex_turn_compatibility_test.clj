@@ -1,5 +1,5 @@
 (ns clajent.codex-turn-compatibility-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.data.json :as json]
             [clajent.codex-connection-test :as peer]
             [clajent.codex-turn-test :as support]

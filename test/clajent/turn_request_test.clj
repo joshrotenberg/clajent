@@ -1,5 +1,6 @@
 (ns clajent.turn-request-test
-  (:require [clojure.test :refer :all]
+  (:require [clajent.codex-connection-test]
+            [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clajent.internal.turn-request :as request]
             [clajent.internal.session :as session]

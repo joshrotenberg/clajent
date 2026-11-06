@@ -1,5 +1,5 @@
 (ns clajent.codex-thread-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clajent.internal.codex-thread :as thread]
             [clajent.internal.codex-connection :as connection]
