@@ -14,7 +14,7 @@
     (testing "the server runs the kit's mcp task, with the project named for it"
       (is (= "bb" (server "command")))
       (is (= ["--config" "/home/me/.config/kit/bb.edn" "mcp"] (server "args")))
-      (is (= {"KIT_PROJECT" "${CLAUDE_PROJECT_DIR}" "X" "1"} (server "env"))))
+      (is (= {"X" "1"} (server "env")) "no project variable, which could name a spare folder"))
     (testing "the marketplace lists the plugin from its subdirectory"
       (is (= [["kit" "./kit"]] (map (juxt #(get % "name") #(get % "source"))
                                     (get (json/read-str (files ".claude-plugin/marketplace.json")) "plugins")))))

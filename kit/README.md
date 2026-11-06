@@ -58,9 +58,11 @@ All five are read-only: their profiles allow reading and nothing else.
 | `plugin-install`, `plugin-uninstall`, `plugin-status` | install this kit as a Claude Code plugin and a Codex MCP server, user scope |
 
 The session's project is `KIT_PROJECT`, else `CLAUDE_PROJECT_DIR` (Claude Code
-sets it for a plugin's server), else the nearest directory up from the working
-directory with `.git` or `bb.edn` (Codex starts servers in the session's
-directory), else the working directory.
+sets it for a plugin's server), either only when it names an existing
+directory, else the nearest directory up from the working directory with
+`.git` or `bb.edn` (Codex starts servers in the session's directory), else the
+working directory. A plugin installed before this release wrote `KIT_PROJECT`
+into its `.mcp.json`; `bb plugin-install` rewrites it without.
 
 ## Install
 
