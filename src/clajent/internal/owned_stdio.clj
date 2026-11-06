@@ -35,7 +35,7 @@
   "Close admission and pending waits now; owned-child cleanup completes via :done.
   A write already attempted can have remote effects. First cause is retained."
   ([connection] (close! connection (error connection :cancelled :local-close)))
-  ([{:keys [state lock writes on-close!] :as connection} cause]
+  ([{:keys [state lock writes on-close!]} cause]
    (locking lock
      (when-not (:closed? @state)
        (let [pending (:pending-writes @state)]

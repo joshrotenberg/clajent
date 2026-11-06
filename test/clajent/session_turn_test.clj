@@ -1,10 +1,11 @@
 (ns clajent.session-turn-test
-  (:require [clojure.test :refer :all]
+  (:require [clajent.process-test]
+            [clajent.internal.codex-connection]
+            [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.data.json :as json]
             [clojure.string :as str]
             [clajent.turn-request-test :as fixture-session]
-            [clajent.codex-connection-test :as codex-peer]
             [clajent.internal.session :as session]
             [clajent.internal.codex-turn :as codex-turn]
             [clajent.internal.claude-turn :as claude-turn]

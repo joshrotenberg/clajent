@@ -1,5 +1,5 @@
 (ns clajent.session-capabilities-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clajent.internal.session-capabilities :as capability]
             [clajent.internal.session :as session]
             [clajent.internal.owned-stdio :as stdio]

@@ -1,5 +1,5 @@
 (ns clajent.public-session-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clajent.session :as session]

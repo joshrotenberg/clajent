@@ -1,5 +1,5 @@
 (ns clajent.jsonl-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clajent.internal.jsonl :as jsonl])
   (:import (java.io ByteArrayInputStream)
            (java.nio.charset StandardCharsets)))

@@ -1,5 +1,5 @@
 (ns clajent.artifact-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clajent.internal.artifact :as artifact])
   (:import (java.io ByteArrayInputStream)
            (java.nio.charset StandardCharsets)

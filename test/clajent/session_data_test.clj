@@ -1,5 +1,5 @@
 (ns clajent.session-data-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clajent.internal.session-data :as data]))
 
 (def connection-id "019b1e96-6935-7a02-a61e-325504b0b832")
@@ -63,6 +63,7 @@
 (def result {:status :completed :provider :claude :transport :claude-duplex
              :identity {:observed {:status :unknown} :native-turn-id {:status :unknown} :local-turn-index 0}
              :answer "exact" :partial-text "partial" :error nil})
+#_{:clj-kondo/ignore [:redefined-var]}
 (def cases
   (into cases
         [[data/turn-result result true]
@@ -90,6 +91,7 @@
 (def receipt {:provider :codex :transport :codex-app-server :action :interrupt :status :acknowledged
               :request-id {:status :known :id 3 :source :native-control}
               :identity (:identity result) :error nil})
+#_{:clj-kondo/ignore [:redefined-var]}
 (def cases
   (into cases [[data/control-receipt receipt true]
                [data/control-receipt (assoc-in receipt [:request-id :id] "literal λ") true]
@@ -107,6 +109,7 @@
 (def observation {:provider :claude :transport :claude-duplex :connection-id connection-id
                   :source :managed-side :status :observed
                   :native {:frame {:type :future :native {"literal" [false nil "λ"]}}}})
+#_{:clj-kondo/ignore [:redefined-var]}
 (def cases
   (into cases [[data/side-observation observation true]
                [data/side-observation (assoc observation :status :empty) false]
@@ -129,6 +132,7 @@
                  :callbacks {:kind :claude-permission :observed-count 0 :pending-count 0 :encoding-count 0 :admitted-count 0 :closed? false}
                  :root-queue {:limit 256 :dropped-count 0}
                  :error nil})
+#_{:clj-kondo/ignore [:redefined-var]}
 (def cases
   (into cases (concat
                (for [phase [:queued :not-started :starting :running :settling :closing :completed :failed :interrupted :closed]]
@@ -159,6 +163,7 @@
 (def callback {:provider :codex :transport :codex-app-server :action :callback-response :status :written
                :request-id {:status :known :id 7 :source :native-control}
                :identity (:identity result) :error nil})
+#_{:clj-kondo/ignore [:redefined-var]}
 (def cases
   (into cases [[data/pending-callbacks pending true]
                [data/pending-callbacks (assoc pending :requests []) true]

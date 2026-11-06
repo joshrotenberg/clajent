@@ -1,5 +1,5 @@
 (ns clajent.common-live-harness-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.edn :as edn]
             [clajent.internal.session :as session]

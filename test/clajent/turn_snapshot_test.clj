@@ -1,5 +1,6 @@
 (ns clajent.turn-snapshot-test
-  (:require [clojure.test :refer :all]
+  (:require [clajent.process-test]
+            [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clajent.turn-request-test :as fixtures]
@@ -99,7 +100,7 @@
     (let [case (case provider :claude {"mode" "controlled" "permissions" [{"id" "PRIVATE_CALLBACK"}]}
                              :codex {"mode" "controlled" "approvals" [{"id" "PRIVATE_CALLBACK"}]})]
       (fixtures/with-session [h conn cwd provider {"managed" true "turn_cases" [case]} false]
-        (let [[turn native] (observation/start-captured! provider h)]
+        (let [[turn _native] (observation/start-captured! provider h)]
           (loop [n 0]
             (when-not (pos? (get-in (session/turn-snapshot turn) [:callbacks :pending-count]))
               (when (> n 400) (throw (ex-info "Pending callback missing" {})))

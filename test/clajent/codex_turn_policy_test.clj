@@ -1,5 +1,5 @@
 (ns clajent.codex-turn-policy-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clajent.codex-connection-test :as peer]
             [clajent.codex-turn-test :as support]
             [clajent.codex-approval-test :as callbacks]

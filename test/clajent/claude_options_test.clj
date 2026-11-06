@@ -4,7 +4,7 @@
             [clajent.internal.request :as request]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is]]))
 
 (def cwd (.getCanonicalPath (java.io.File. ".")))
 (def prompt "--literal-prompt\nReview λ; $(not-a-shell-command).")

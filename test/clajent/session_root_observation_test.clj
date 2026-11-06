@@ -1,5 +1,5 @@
 (ns clajent.session-root-observation-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clajent.turn-request-test :as fixtures]
             [clajent.session :as session]
             [clajent.internal.session-data :as data]))

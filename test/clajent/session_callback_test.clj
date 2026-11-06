@@ -1,5 +1,5 @@
 (ns clajent.session-callback-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clajent.turn-request-test :as fixtures]
             [clajent.session-turn-test :as turns]
             [clajent.session-control-test :as controls]

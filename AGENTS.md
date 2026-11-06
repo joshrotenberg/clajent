@@ -6,8 +6,8 @@ and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for layout, workflow, and checks.
 
 - Work on a branch and open a PR; do not commit to `main`.
 - Run `bb check` from the repository root before pushing; it must report
-  `:ok? true`. It runs the suite on Babashka and the JVM and the link, em dash
-  and commit message checks.
+  `:ok? true`. It runs the suite on Babashka and the JVM, clj-kondo (no errors
+  or warnings), and the link, em dash and commit message checks.
 - Public namespaces are `clajent.core`, `clajent.session`, `clajent.claude`,
   `clajent.codex`, `clajent.recall`, `clajent.mcp` and `clajent.mcp.*`.
   `src/clajent/internal/` is private. `clajent.mcp*` need presa, which clajent

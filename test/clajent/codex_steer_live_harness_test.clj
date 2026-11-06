@@ -1,5 +1,5 @@
 (ns clajent.codex-steer-live-harness-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is use-fixtures]]
             [clojure.java.io :as io]
             [clojure.edn :as edn]
             [clojure.string :as str]

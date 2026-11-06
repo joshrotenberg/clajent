@@ -1,5 +1,5 @@
 (ns clajent.codex-turn-program-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.data.json :as json]
             [clajent.codex-connection-test :as peer]
             [clajent.codex-turn-test :as support]
@@ -12,7 +12,7 @@
 (def thread-id "019b1e96-6935-7a02-a61e-325504b0b832")
 (def context "daybreakBlue")
 (def invalid-contexts [false true "" "future" "daybreak_blue" "DaybreakBlue" :standard 7 [] {} "standard\u0000"])
-(defn create! [conn cwd]
+(defn create! [conn _cwd]
   (connection/initialize! conn (assoc peer/client "capabilities" {"experimentalApi" true}) 2000)
   (:thread (deref (:result (thread/start! conn {})) 2000 ::stuck)))
 (defn turn-calls [cwd] (filter #(= "turn/start" (get % "method")) (peer/seen cwd)))

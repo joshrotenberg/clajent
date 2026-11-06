@@ -1,5 +1,5 @@
 (ns clajent.codex-structured-live-harness-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]

@@ -1,5 +1,5 @@
 (ns clajent.control-live-harness-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is use-fixtures]]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]

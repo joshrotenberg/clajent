@@ -1,5 +1,5 @@
 (ns clajent.codex-queue-mutation-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clajent.live-support :as live]
             [clajent.codex-queue-live-support :as plan]

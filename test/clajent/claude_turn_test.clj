@@ -1,5 +1,6 @@
 (ns clajent.claude-turn-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.string]
+            [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clojure.data.json :as json]
             [clajent.claude-duplex-test :as peer]

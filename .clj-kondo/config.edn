@@ -1,0 +1,15 @@
+;; clj-kondo configuration. bb check runs clj-kondo through its pod (see
+;; test/clajent/check_runner.clj).
+{:lint-as {clajent.recall-test/deftest-recall clojure.test/deftest}
+ :hooks {:macroexpand {clajent.process-test/with-fixture hooks.clajent-test/with-fixture
+                       clajent.claude-duplex-test/with-peer hooks.clajent-test/with-peer
+                       clajent.codex-connection-test/with-peer hooks.clajent-test/with-peer
+                       clajent.claude-duplex-options-test/with-options hooks.clajent-test/with-peer
+                       clajent.session-queue-test/with-queue hooks.clajent-test/with-queue
+                       clajent.turn-request-test/with-session hooks.clajent-test/with-session}}
+ :linters {;; every lock is a shared object held in a connection or state map
+           :locking-suspicious-lock {:level :off}}
+ ;; tests pass nil or a wrong connection on purpose, to check that a call
+ ;; rejects it before using it
+ :ns-groups [{:filename-pattern "(.*/)?test/.*" :name tests}]
+ :config-in-ns {tests {:linters {:type-mismatch {:level :off}}}}}

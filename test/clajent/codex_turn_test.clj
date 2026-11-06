@@ -1,5 +1,5 @@
 (ns clajent.codex-turn-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.test :refer [deftest is]]
             [clojure.java.io :as io]
             [clajent.codex-connection-test :as peer]
             [clajent.process-test :as fixture]
