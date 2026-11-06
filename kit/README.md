@@ -57,12 +57,20 @@ directory), else the working directory.
 
 Needs Babashka 1.13.225 or later, `claude` and or `codex`, `gh` for
 `review-pr`, and for recall `zstd` (Codex compresses finished rollouts) and
-`pod-sqlite` on the `PATH`:
+the SQLite pod, `pod-sqlite`. Download the pod for your platform from its
+[release](https://github.com/joshrotenberg/babashka-pod/releases/tag/pod-sqlite-v0.1.0)
+(`macos-aarch64`, `macos-x86_64`, `linux-amd64`, `linux-aarch64` or
+`windows-amd64`) and put it on the `PATH`:
 
 ```sh
 brew install zstd
-cargo install --git https://github.com/joshrotenberg/babashka-pod pod-sqlite
+curl -fsSLO https://github.com/joshrotenberg/babashka-pod/releases/download/pod-sqlite-v0.1.0/pod-sqlite-0.1.0-macos-aarch64.zip
+unzip pod-sqlite-0.1.0-macos-aarch64.zip -d ~/.local/bin
 ```
+
+The kit uses `KIT_POD` when it names the pod's path, else `pod-sqlite` on the
+`PATH`, else `joshrotenberg/sqlite` 0.1.0 from the Babashka pod registry,
+which `bb` downloads on first use once the pod is listed there.
 
 Then copy the kit, build the recall index once, and install the plugin:
 

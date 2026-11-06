@@ -156,12 +156,15 @@
 (def ^:private pod-fns (atom nil))
 
 (defn- sql
-  "The pod-sqlite function named f, loading the pod on first use."
+  "The pod-sqlite function named f, loading the pod on first use. pod is
+  an executable (a path, or a name on the PATH) or a pod registry
+  coordinate, [name version] such as ['joshrotenberg/sqlite \"0.1.0\"]."
   [pod f]
   (when-not @pod-fns
     (locking pod-fns
       (when-not @pod-fns
-        ((requiring-resolve 'babashka.pods/load-pod) [pod])
+        (let [load-pod (requiring-resolve 'babashka.pods/load-pod)]
+          (if (vector? pod) (load-pod (symbol (first pod)) (second pod)) (load-pod [pod])))
         (reset! pod-fns true))))
   (requiring-resolve (symbol "pod.joshrotenberg.sqlite" (name f))))
 
@@ -207,8 +210,9 @@
 
 (defn open
   "An index at db (a path), created when missing. Options: :pod (the
-  pod-sqlite executable, default \"pod-sqlite\" on the PATH), :roots (default
-  `default-roots`).
+  pod-sqlite executable, default \"pod-sqlite\" on the PATH, or a pod
+  registry coordinate such as ['joshrotenberg/sqlite \"0.1.0\"]), :roots
+  (default `default-roots`).
 
   The index holds transcript text, so only its owner may read it: directories
   open creates are 0700, and the database and its -wal, -shm and -journal
