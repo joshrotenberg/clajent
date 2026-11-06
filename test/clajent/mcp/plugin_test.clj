@@ -9,6 +9,7 @@
   (let [files (pl/plugin-files {:kit "/home/me/.config/kit/bb.edn" :author "me" :env {"X" "1"}})
         server (get-in (json/read-str (files "kit/.mcp.json")) ["mcpServers" "kit"])]
     (is (= #{".claude-plugin/marketplace.json" "kit/.claude-plugin/plugin.json" "kit/.mcp.json"
+             ".agents/plugins/marketplace.json" "kit/.codex-plugin/plugin.json"
              "kit/skills/kit/SKILL.md" ".kit-plugin"}
            (set (keys files))))
     (testing "the server runs the kit's mcp task, with the project named for it"
@@ -45,3 +46,20 @@
         (spit (io/file other "keep.txt") "mine")
         (is (thrown-with-msg? Exception #"not written" (pl/write! (str other) {:kit "/k/bb.edn"})))
         (is (.exists (io/file other "keep.txt")))))))
+
+(deftest skills-come-from-the-kits-skills-directory
+  (let [dir (.toFile (java.nio.file.Files/createTempDirectory "kit" (make-array java.nio.file.attribute.FileAttribute 0)))
+        kit (str (io/file dir "bb.edn"))]
+    (io/make-parents (io/file dir "skills/kit/SKILL.md"))
+    (spit (io/file dir "skills/kit/SKILL.md") "---\nname: kit\n---\nThe {{name}} server, from {{kit}}; {{since}} stays.\n")
+    (io/make-parents (io/file dir "skills/kit-recipes/notes.txt"))
+    (spit (io/file dir "skills/kit-recipes/notes.txt") "left as {{kit}}")
+    (let [files (pl/plugin-files {:kit kit :name "tools"})]
+      (testing "every file under skills/ lands in the plugin, placeholders filled in SKILL.md only"
+        (is (= (str "---\nname: kit\n---\nThe tools server, from " kit "; {{since}} stays.\n")
+               (files "tools/skills/kit/SKILL.md")))
+        (is (= "left as {{kit}}" (files "tools/skills/kit-recipes/notes.txt"))))
+      (testing "both hosts get a marketplace and a manifest pointing at the same skills and server"
+        (is (= "./tools" (get-in (json/read-str (files ".agents/plugins/marketplace.json")) ["plugins" 0 "source" "path"])))
+        (is (= ["./skills/" "./.mcp.json"]
+               ((juxt #(get % "skills") #(get % "mcpServers")) (json/read-str (files "tools/.codex-plugin/plugin.json")))))))))

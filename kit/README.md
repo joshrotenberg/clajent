@@ -55,7 +55,7 @@ All five are read-only: their profiles allow reading and nothing else.
 |---|---|
 | `mcp` | serves the toolkit over stdio for the session's project |
 | `recall-index` | brings the recall index up to date (the first run reads every session and takes minutes) |
-| `plugin-install`, `plugin-uninstall`, `plugin-status` | install this kit as a Claude Code plugin and a Codex MCP server, user scope |
+| `plugin-install`, `plugin-uninstall`, `plugin-status` | install this kit as a plugin for Claude Code and for Codex (its MCP server and its skills), user scope |
 
 The session's project is `KIT_PROJECT`, else `CLAUDE_PROJECT_DIR` (Claude Code
 sets it for a plugin's server), either only when it names an existing
@@ -87,28 +87,25 @@ Then copy the kit, build the recall index once, and install the plugin:
 
 ```sh
 mkdir -p ~/.config/kit
-cp bb.edn agents.edn ~/.config/kit/
+cp -R bb.edn agents.edn skills ~/.config/kit/
 cd ~/.config/kit
 bb recall-index
 bb plugin-install
 ```
 
-`plugin-install` writes the plugin to `~/.config/kit/plugin/` and changes host
-state only through the hosts' commands: `claude plugin marketplace add` and
-`claude plugin install` (user scope), and `codex mcp add`. Run it again after
-updating clajent in `bb.edn`, since the plugin's skill comes from it. Edits to
+`plugin-install` writes one plugin directory, `~/.config/kit/plugin/`, for both
+hosts, and changes host state only through the hosts' commands: `claude plugin
+marketplace add` and `claude plugin install` (user scope), and `codex plugin
+marketplace add` and `codex plugin add`. It also removes a `kit` server that
+earlier installs added with `codex mcp add`, so Codex does not run two. Run it
+again after editing a skill or updating clajent in `bb.edn`. Edits to
 `agents.edn` apply to the next run, because a running server re-reads it when
 it changes; new or changed recipes, and new profile names in `agent_spawn`'s
 schema, need a new session (or reconnecting the `kit` server). `bb
 plugin-uninstall` removes all of it.
 
-For `codex exec` with `approval_policy = "never"`, Codex also needs the kit's
-tools approved, which `codex mcp add` cannot set:
-
-```toml
-[mcp_servers.kit]
-default_tools_approval_mode = "approve"
-```
+In Codex the plugin's tools work under `codex exec` with
+`approval_policy = "never"` too; no extra configuration is needed.
 
 ## Adding a recipe
 
@@ -177,5 +174,5 @@ What keeps a recipe working when no one is watching:
 - **Try it once by hand** from a project, with a cheap model
   (`--model haiku`), before relying on it.
 
-To have an agent add one, ask it to; the kit's skill tells it where this
-file is and what a recipe needs.
+To have an agent add one, ask it to; the kit's `kit-recipes` skill tells it
+where this file is and what a recipe needs.
