@@ -4,7 +4,7 @@
 ;; https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:mvn/version "0.1.2"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "fb4b7bd00e94a6d834660adfb79d25a2df056540"}}
+                                         :git/sha "8b109eb7cca4bb0e2a6c81d482549bb53cfe511b"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR (either only when it names an existing directory), else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])

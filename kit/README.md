@@ -29,7 +29,7 @@ A recipe that runs on either provider picks, for each fresh run, the one this
 kit server has started fewer runs on (ties at random), so usage spreads across
 both subscriptions. `--provider claude` or `--provider codex` picks one; a
 follow-up (`--session`) stays on its conversation's provider, so it takes no
-provider, model, effort or cwd. A run's snapshot names its provider and, when
+provider, model, effort, cwd or affinity. A run's snapshot names its provider and, when
 it was picked, the candidates and why. `review-pr` runs only on Claude: a
 Codex read-only sandbox has no network for `gh`.
 
@@ -46,8 +46,25 @@ with underscores (`review_pr`). Every recipe also takes:
 | `prompt` | text appended to the recipe's prompt |
 | `cwd` | the working directory (default: the project) |
 | `session` | continue an earlier run's conversation instead of starting one |
+| `affinity` | a lane name: keep using one conversation for related runs (below) |
 
 All five are read-only: their profiles allow reading and nothing else.
+
+### Affinity lanes
+
+Runs with the same `affinity`, profile and working directory share a lane: a
+new run continues the lane's conversation instead of starting one, so related
+questions build on what it already read. A fresh conversation starts, and
+takes over the lane, when the last one is over 120000 tokens of context, when
+its size is unknown, or when the run is set up differently. When the lane's
+conversation is still running, the new run starts its own alongside and the
+lane keeps the old one. A run's snapshot says which happened (`started`,
+`followed`, `rolled` or `parallel`) and why. `agent_spawn` takes `affinity`
+too, and `affinity_max_context_tokens` to change the limit for that spawn.
+
+Lanes live in the kit server's memory, so they last as long as the host
+session that started it. A recipe run from a terminal is a process of its own,
+so `--affinity` there always starts a new lane.
 
 ## Other tasks
 
