@@ -116,6 +116,17 @@
         (let [snap (call c "review_pr" {"repo" "o/r" "pr" "8"})]
           (is (string? (get snap "run")))
           (is (= "succeeded" (get-in (call c "wait" {"runs" [(get snap "run")]}) ["runs" 0 "outcome"])))))
+      (testing "affinity keeps related calls in one conversation"
+        (let [a (call c "review_pr" {"repo" "o/r" "pr" "9" "affinity" "o/r" "prompt" "context 100" "wait" true})
+              b (call c "review_pr" {"repo" "o/r" "pr" "9" "affinity" "o/r" "prompt" "context 100" "wait" true})]
+          (is (= ["started" "followed"] [(get-in a ["affinity" "action"]) (get-in b ["affinity" "action"])]))
+          (is (= (get a "session") (get b "session")))
+          (is (= {"tokens" 100} (get-in b ["result" "context_size"])))))
+      (testing "spawn takes affinity"
+        (let [a (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "context 100" "affinity" "x"})]
+          (call c "wait" {"runs" [(get a "run")]})
+          (is (= "followed" (get-in (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "y" "affinity" "x"})
+                                    ["affinity" "action"])))))
       (testing "required and unknown arguments"
         (is (:error (call c "review_pr" {"repo" "o/r"})))
         (is (re-find #"unknown arguments: colour" (:error (call c "review_pr" {"repo" "o/r" "pr" "1" "colour" "red"})))))
@@ -125,7 +136,10 @@
   (is (= [:follow-up "s1" {:prompt "review o/r#7"}]
          (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :session "s1"} "/p")))
   (is (thrown-with-msg? Exception #"provider, model cannot change it"
-                        (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :session "s1" :provider "codex" :model "x"} "/p"))))
+                        (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :session "s1" :provider "codex" :model "x"} "/p")))
+  (is (thrown-with-msg? Exception #"affinity cannot change it"
+                        (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :session "s1" :affinity "a"} "/p")))
+  (is (= "a" (:affinity (second (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :affinity "a"} "/p"))))))
 
 (deftest layered-profiles-are-validated-together
   (is (thrown-with-msg? Exception #"profile r has both :provider and :providers"

@@ -13,6 +13,7 @@
 
 (def max-retained-runs 256)
 (def interrupt-settle-ms 10000)
+(def default-max-context-tokens 120000)
 
 (defn- invalid [message & [data]]
   (throw (ex-info message (assoc data :clajent.mcp/invalid true))))
@@ -32,14 +33,18 @@
                       to the runs this engine has admitted on it. It runs
                       outside the engine's state update and must return one
                       of candidates. Default: the fewest admitted runs, ties
-                      broken at random."
+                      broken at random.
+  - :affinity  limits for affinity lanes (see spawn): {:max-context-tokens n
+               :max-runs m}. Default 120000 tokens and no run limit."
   ([] (engine {}))
-  ([{:keys [profiles providers roots execution-options choose-provider]}]
+  ([{:keys [profiles providers roots execution-options choose-provider affinity]}]
    (atom {:profiles (or profiles {})
           :providers (set (or providers [:claude :codex]))
           :roots (some->> roots (mapv canonical))
           :execution-options (or execution-options {})
           :choose-provider choose-provider
+          :affinity (merge {:max-context-tokens default-max-context-tokens} affinity)
+          :lanes {}
           :provider-counts {}
           :counter 0
           :runs {}
@@ -142,7 +147,7 @@
        :cwd (:cwd (:config s))
        :config (dissoc (:config s) :provider :cwd)})))
 
-(defn- run-snapshot [eng {:keys [id session-id handle started-at resumed]}]
+(defn- run-snapshot [eng {:keys [id session-id handle started-at resumed affinity]}]
   (let [result (realized-result handle)
         progress (when-not result (agent/snapshot handle))]
     (cond-> {:run id
@@ -151,10 +156,11 @@
              :started-at started-at
              :state (if result "finished" "running")}
       resumed (assoc :resumed resumed)
+      affinity (assoc :affinity affinity)
       (and (not resumed) (:selection (session-of eng session-id))) (assoc :selection (:selection (session-of eng session-id)))
       progress (assoc :progress (select-keys progress [:status :elapsed-ms :text :process]))
       result (assoc :outcome (outcomes (:status result))
-                    :result (cond-> (select-keys result [:text :usage :cost-usd :duration-ms :error])
+                    :result (cond-> (select-keys result [:text :usage :context-size :cost-usd :duration-ms :error])
                               (contains? result :data) (assoc :data (:data result))
                               (native-session-id result) (assoc :native-session-id (native-session-id result))
                               (get-in result [:native :process]) (assoc :process (select-keys (get-in result [:native :process])
@@ -206,7 +212,7 @@
   (swap! eng (fn [st]
                (when (:closed? st) (invalid "engine is closed"))
                (when (or (get-in st [:sessions sid :reserved?]) (busy? st sid))
-                 (invalid (str "session " sid " is busy") {:session sid}))
+                 (invalid (str "session " sid " is busy") {:session sid ::busy true}))
                (assoc-in st [:sessions sid :reserved?] true))))
 
 (defn- admit!
@@ -272,12 +278,9 @@
 (defn- unclaim! [eng provider]
   (when provider (swap! eng update-in [:provider-counts provider] (fnil dec 1))))
 
-(defn spawn
-  "Validate and admit one assignment in a fresh conversation. With
-  :profile, that profile's fields are defaults under the explicit ones. A
-  profile naming several providers (:providers) has one picked per
-  conversation (see engine's :choose-provider); an explicit :provider always
-  wins and never falls back."
+(defn- spawn-fresh
+  "Validate and admit one assignment in a fresh conversation; see spawn.
+  Returns the snapshot of its run."
   [eng {:keys [profile provider] :as assignment}]
   (let [{chosen :provider selection :selection} (claim! eng profile provider)
         resolved (try (validate-assignment
@@ -295,6 +298,128 @@
         (unclaim! eng chosen)
         (swap! eng update :sessions dissoc sid)
         (throw e)))))
+
+(defn- annotate!
+  "Record affinity on run rid and its snapshot snap."
+  [eng snap affinity]
+  (swap! eng assoc-in [:runs (:run snap) :affinity] affinity)
+  (assoc snap :affinity affinity))
+
+(defn- lane-key
+  "A lane is one affinity key, profile and working directory."
+  [{:keys [affinity profile cwd]}]
+  [affinity (some-> profile name) (when (string? cwd) (canonical cwd))])
+
+(defn- last-context
+  "The context size of session sid's newest finished run: its tokens, or nil
+  when the run reported none or no finished run is retained."
+  [eng sid]
+  (let [{:keys [runs]} @eng]
+    (some (fn [rid] (when-let [r (some-> (get runs rid) :handle realized-result)]
+                      (or (get-in r [:context-size :tokens]) ::unknown)))
+          (rseq (:runs (session-of eng sid))))))
+
+(defn- same-config?
+  "Whether assignment, resolved on session s's provider, would configure a
+  conversation the way s is configured."
+  [eng s assignment]
+  (try
+    (= (:config s)
+       (dissoc (validate-assignment
+                eng
+                (profiles/resolve-assignment (:profiles @eng) (:profile assignment)
+                                             (dissoc assignment :profile)
+                                             (:provider (:config s))))
+               :prompt :timeout-ms))
+    (catch Exception _ false)))
+
+(defn- lane-decision
+  "What a spawn with affinity does with lane: [:follow] or [:fresh action
+  reason]."
+  [eng lane assignment max-tokens]
+  (let [sid (:session lane)
+        s (session-of eng sid)
+        max-runs (get-in @eng [:affinity :max-runs])
+        tokens (when s (last-context eng sid))]
+    (cond
+      (nil? s) [:fresh "started" nil]
+      (let [st @eng] (or (get-in st [:sessions sid :reserved?]) (busy? st sid)))
+      [:fresh "parallel" (str "lane session " sid " is busy")]
+      (not (same-config? eng s assignment)) [:fresh "rolled" "the assignment is configured differently"]
+      (nil? (resume-source eng sid)) [:fresh "rolled" "no native session to resume"]
+      (or (nil? tokens) (= ::unknown tokens)) [:fresh "rolled" "the last run reported no context size"]
+      (>= tokens max-tokens) [:fresh "rolled" (str "context " tokens " tokens reached the limit of " max-tokens)]
+      (and max-runs (>= (:turns lane 0) max-runs)) [:fresh "rolled" (str (:turns lane) " runs reached the limit of " max-runs)]
+      :else [:follow])))
+
+(declare follow-up)
+
+(defn- spawn-affine
+  "spawn with :affinity: continue the lane's conversation, or start one."
+  [eng {:keys [affinity affinity-max-context-tokens] :as assignment}]
+  (when-not (and (string? affinity) (not (str/blank? affinity)))
+    (invalid "affinity must be a nonblank string"))
+  (when (some? affinity-max-context-tokens)
+    (when-not (pos-int? affinity-max-context-tokens)
+      (invalid "affinity-max-context-tokens must be a positive integer")))
+  (when (:ephemeral assignment)
+    (invalid "an assignment with affinity cannot be ephemeral"))
+  (let [assignment (dissoc assignment :affinity :affinity-max-context-tokens)
+        key (lane-key (assoc assignment :affinity affinity))
+        max-tokens (or affinity-max-context-tokens (get-in @eng [:affinity :max-context-tokens]))
+        lane (get-in @eng [:lanes key])
+        fresh! (fn [action reason]
+                 (let [snap (spawn-fresh eng (dissoc assignment :affinity))
+                       info (cond-> {:key affinity :action action}
+                              reason (assoc :reason reason)
+                              (and lane (= action "rolled")) (assoc :previous-session (:session lane)))]
+                   (when (not= action "parallel")
+                     (swap! eng assoc-in [:lanes key] {:session (:session snap) :turns 1}))
+                   (annotate! eng snap info)))
+        [decision action reason] (lane-decision eng lane assignment max-tokens)]
+    (if (= decision :follow)
+      (let [snap (try (follow-up eng (:session lane) (select-keys assignment [:prompt :timeout-ms]))
+                      (catch clojure.lang.ExceptionInfo e
+                        (if (::busy (ex-data e)) ::busy (throw e))))]
+        (if (= ::busy snap)
+          (fresh! "parallel" (str "lane session " (:session lane) " is busy"))
+          (do (swap! eng update-in [:lanes key :turns] (fnil inc 0))
+              (annotate! eng snap {:key affinity :action "followed"}))))
+      (fresh! action reason))))
+
+(defn spawn
+  "Validate and admit one assignment in a fresh conversation. With
+  :profile, that profile's fields are defaults under the explicit ones. A
+  profile naming several providers (:providers) has one picked per
+  conversation (see engine's :choose-provider); an explicit :provider always
+  wins and never falls back.
+
+  With :affinity, a nonblank string, spawns with the same affinity, profile
+  and cwd share a lane: one conversation they continue while it is idle,
+  configured the same way (the assignment resolved on the lane's provider),
+  and under the limits: its last run's context size below
+  :affinity-max-context-tokens (default: the engine's :affinity
+  :max-context-tokens), and, when the engine sets :max-runs, fewer runs.
+  Otherwise a fresh conversation starts and becomes the lane (rolled), except
+  when the lane is busy: then it runs alongside and the lane stays
+  (parallel). The snapshot's :affinity has :key, :action (started, followed,
+  rolled or parallel) and :reason. A lane whose last run reported no context
+  size rolls."
+  [eng assignment]
+  (if (contains? assignment :affinity)
+    (spawn-affine eng assignment)
+    (spawn-fresh eng assignment)))
+
+(defn lanes
+  "The engine's affinity lanes: [{:affinity :profile :cwd :session :turns
+  :context-tokens}]."
+  [eng]
+  (vec (for [[[affinity profile cwd] {:keys [session turns]}] (sort-by (comp str key) (:lanes @eng))]
+         (let [t (last-context eng session)]
+           (cond-> {:affinity affinity :session session :turns turns}
+             profile (assoc :profile profile)
+             cwd (assoc :cwd cwd)
+             (int? t) (assoc :context-tokens t))))))
 
 (defn- import-saved!
   "A new engine session from a saved descriptor."
