@@ -12,6 +12,8 @@ and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for layout, workflow, and checks.
   `clajent.codex`, `clajent.recall`, `clajent.mcp` and `clajent.mcp.*`.
   `src/clajent/internal/` is private. `clajent.mcp*` need presa, which clajent
   does not declare; `bb.edn` and the `:test` alias add it for the tests.
+  `clajent.mcp.recipe/run!` parses command lines with babashka.cli, built
+  into Babashka; the `:test` alias adds `org.babashka/cli` for the JVM.
 - `kit/` is the user-level toolkit over the library. Its recipes are read-only
   and load no user settings; `kit/README.md` says why and how to add one.
 - Keep library functions explicit: absolute `:cwd`, plain data in and out,

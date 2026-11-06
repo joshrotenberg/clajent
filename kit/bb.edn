@@ -96,7 +96,7 @@
                :requires ([clajent.mcp.recipe :as recipe] [babashka.tasks :refer [current-task]])
                :task (fn []
                        (let [t (current-task)]
-                         (recipe/run! (:engine -agent) (:agent/recipe t) *command-line-args*
+                         (recipe/run! (:engine -agent) (assoc (:agent/recipe t) :doc (:doc t)) *command-line-args*
                                       {:name (str (:name t)) :project -project})))}
 
   ;; Recipes. Each is a task with an :agent/recipe map and the same two lines

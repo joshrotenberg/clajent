@@ -28,8 +28,9 @@ also offers what it provides: its `mcp` server, proxied, or its tasks marked
 Run one from a project directory with `bb --config ~/.config/kit/bb.edn
 <recipe> ...` (an alias such as `alias kit='bb --config ~/.config/kit/bb.edn'`
 helps). It prints the result, and exits nonzero when the run did not succeed.
-An agent calls the same recipes as tools, named with underscores
-(`review_pr`). Every recipe also takes:
+`<recipe> --help` lists its arguments; an unknown or missing one is an error
+that prints the same list. An agent calls the same recipes as tools, named
+with underscores (`review_pr`). Every recipe also takes:
 
 | Argument | Does |
 |---|---|
