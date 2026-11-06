@@ -1,0 +1,195 @@
+(ns clajent.mcp.store
+  "Where a delegation engine keeps runs, sessions and affinity lanes beyond
+  its own memory (see clajent.mcp.engine/engine's :store). Engines sharing a
+  store share ids, sessions, finished runs and lanes, and see each other's
+  sessions as busy.
+
+  `memory` keeps them in an atom, for engines in one process; `sqlite` keeps
+  them in a file through pod-sqlite, for engines in several processes.
+  Values are plain data; the SQLite store writes them as EDN text."
+  (:require [clojure.edn :as edn]
+            [clajent.internal.sqlite :as sqlite]))
+
+(defprotocol Store
+  (next-id! [s kind] "The next number for kind (\"run\", \"session\"), never given out before by this store.")
+  (put-session! [s session] "Record a new session, {:id :config}.")
+  (session [s sid] "Session sid: {:id :config :native-id :native-run :last-run :context-tokens :holder}, or nil. :native-id is the newest native session id observed, on :native-run; :last-run is the newest finished run and :context-tokens its context size, nil when it reported none; :holder is {:owner :run} while an engine holds the session.")
+  (claim-session! [s sid owner stale?] "Hold session sid for owner. nil when held; otherwise the current holder, which another engine keeps. A holder for which (stale? holder) is true is replaced.")
+  (release-session! [s sid owner] "Drop owner's hold on sid, if it has one.")
+  (put-run! [s run] "Record a started run, {:id :session :provider :owner :started-at :affinity}; it becomes the run holding its session.")
+  (finish-run! [s rid finish] "Record run rid finished, if it was running: finish is {:snapshot :native-id :context-tokens}. Updates its session and drops the session's hold by rid. Returns whether the run was running.")
+  (run [s rid] "Run rid: {:id :session :provider :owner :state :started-at :snapshot :affinity}, :state \"running\" or \"finished\", or nil.")
+  (lane [s k] "The lane at key k, [affinity profile cwd]: {:session :turns}, or nil.")
+  (put-lane! [s k lane] "Set the lane at key k.")
+  (bump-lane! [s k sid] "Count one more run in the lane at k, if session sid is still its session.")
+  (lanes [s] "Every lane, {key lane}.")
+  (close! [s] "Release what the store holds open."))
+
+;; Memory
+
+(defn- held-by [st sid] (get-in st [:sessions sid :holder]))
+
+(defn memory
+  "A store in an atom, shared by the engines given it."
+  []
+  (let [st (atom {:ids {} :sessions {} :runs {} :lanes {}})]
+    (reify Store
+      (next-id! [_ kind] (get-in (swap! st update-in [:ids kind] (fnil inc 0)) [:ids kind]))
+      (put-session! [_ {:keys [id config]}]
+        (swap! st assoc-in [:sessions id] {:id id :config config}))
+      (session [_ sid] (get-in @st [:sessions sid]))
+      (claim-session! [_ sid owner stale?]
+        (let [result (atom nil)]
+          (swap! st (fn [m]
+                      (when-not (get-in m [:sessions sid])
+                        (throw (ex-info (str "unknown session " sid) {:session sid})))
+                      (let [h (held-by m sid)]
+                        (if (or (nil? h) (stale? h))
+                          (do (reset! result nil) (assoc-in m [:sessions sid :holder] {:owner owner}))
+                          (do (reset! result h) m)))))
+          @result))
+      (release-session! [_ sid owner]
+        (swap! st (fn [m] (cond-> m
+                            (= owner (:owner (held-by m sid))) (update-in [:sessions sid] dissoc :holder)))))
+      (put-run! [_ {:keys [id session owner] :as r}]
+        (swap! st (fn [m] (cond-> (assoc-in m [:runs id] (assoc r :state "running"))
+                            (= owner (:owner (held-by m session))) (assoc-in [:sessions session :holder :run] id)))))
+      (finish-run! [_ rid {:keys [snapshot native-id context-tokens]}]
+        (let [was (atom false)]
+          (swap! st (fn [m]
+                      (let [r (get-in m [:runs rid])]
+                        (if (not= "running" (:state r))
+                          (do (reset! was false) m)
+                          (let [sid (:session r)]
+                            (reset! was true)
+                            (cond-> (-> m
+                                        (update-in [:runs rid] assoc :state "finished" :snapshot snapshot)
+                                        (update-in [:sessions sid] assoc :last-run rid :context-tokens context-tokens))
+                              native-id (update-in [:sessions sid] assoc :native-id native-id :native-run rid)
+                              (= rid (:run (held-by m sid))) (update-in [:sessions sid] dissoc :holder)))))))
+          @was))
+      (run [_ rid] (get-in @st [:runs rid]))
+      (lane [_ k] (get-in @st [:lanes k]))
+      (put-lane! [_ k l] (swap! st assoc-in [:lanes k] l))
+      (bump-lane! [_ k sid]
+        (swap! st (fn [m] (cond-> m (= sid (get-in m [:lanes k :session])) (update-in [:lanes k :turns] (fnil inc 0))))))
+      (lanes [_] (:lanes @st))
+      (close! [_] nil))))
+
+;; SQLite
+
+(def ^:private schema
+  "pragma journal_mode = wal;
+   create table if not exists ids (kind text primary key, n integer not null);
+   create table if not exists sessions (
+     id text primary key, config text not null, native_id text, native_run text,
+     last_run text, context_tokens integer, holder_owner text, holder_run text);
+   create table if not exists runs (
+     id text primary key, session text not null, provider text, owner text, state text not null,
+     started_at text, finished_at text, snapshot text, affinity text);
+   create index if not exists runs_session on runs (session);
+   create table if not exists lanes (
+     affinity text not null, profile text not null, cwd text not null, session text not null,
+     turns integer not null, primary key (affinity, profile, cwd))")
+
+(defn- edn-text [v] (when (some? v) (pr-str v)))
+(defn- read-text [s] (when s (edn/read-string s)))
+
+(defn- lane-cols [[affinity profile cwd]] [affinity (or profile "") (or cwd "")])
+(defn- lane-key [{:keys [affinity profile cwd]}]
+  [affinity (not-empty profile) (not-empty cwd)])
+
+(defn sqlite
+  "A store in the SQLite file db, created when missing, through pod-sqlite.
+  Options: :db (required), :pod (the pod-sqlite executable, default
+  \"pod-sqlite\" on the PATH, or a pod registry coordinate such as
+  ['joshrotenberg/sqlite \"0.1.0\"]). Several processes may open one file.
+
+  Runs hold subagent output, so only the owner may read the store: its
+  directories are created 0700 and its files set to 0600."
+  [{:keys [db pod] :or {pod "pod-sqlite"}}]
+  (when-not (string? db) (throw (ex-info "an sqlite store needs :db, a path" {:db db})))
+  (sqlite/create-private! db)
+  (let [f #(sqlite/f pod %)
+        conn ((f :open) db)
+        q (fn [s & [params]] ((f :query) conn s (vec params)))
+        x! (fn [s & [params]] (:changes ((f :execute!) conn s (vec params))))
+        in-tx (fn [body]
+                ((f :execute-batch!) conn "begin immediate")
+                (try (let [v (body)] ((f :commit!) conn) v)
+                     (catch Throwable e ((f :rollback!) conn) (throw e))))
+        lock (Object.)
+        session-row (fn [sid]
+                      (when-let [r (first (q "select * from sessions where id = ?" [sid]))]
+                        (cond-> {:id (:id r) :config (read-text (:config r))
+                                 :native-id (:native_id r) :native-run (:native_run r)
+                                 :last-run (:last_run r) :context-tokens (:context_tokens r)}
+                          (:holder_owner r) (assoc :holder (cond-> {:owner (read-text (:holder_owner r))}
+                                                             (:holder_run r) (assoc :run (:holder_run r)))))))]
+    (q "pragma busy_timeout = 10000")
+    ((f :execute-batch!) conn schema)
+    (sqlite/restrict-files! db)
+    (reify Store
+      (next-id! [_ kind]
+        (locking lock
+          (in-tx #(do (x! "insert into ids (kind, n) values (?, 1) on conflict (kind) do update set n = n + 1" [kind])
+                      (:n (first (q "select n from ids where kind = ?" [kind])))))))
+      (put-session! [_ {:keys [id config]}]
+        (locking lock (x! "insert into sessions (id, config) values (?, ?)" [id (edn-text config)])))
+      (session [_ sid] (locking lock (session-row sid)))
+      (claim-session! [_ sid owner stale?]
+        (locking lock
+          (in-tx (fn []
+                   (let [row (or (session-row sid) (throw (ex-info (str "unknown session " sid) {:session sid})))
+                         h (:holder row)]
+                     (if (or (nil? h) (stale? h))
+                       (do (x! "update sessions set holder_owner = ?, holder_run = null where id = ?" [(edn-text owner) sid])
+                           nil)
+                       h))))))
+      (release-session! [_ sid owner]
+        (locking lock
+          (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_owner = ?"
+              [sid (edn-text owner)])))
+      (put-run! [_ {:keys [id session provider owner started-at affinity]}]
+        (locking lock
+          (in-tx #(do (x! "insert into runs (id, session, provider, owner, state, started_at, affinity) values (?, ?, ?, ?, 'running', ?, ?)"
+                          [id session (some-> provider name) (edn-text owner) started-at (edn-text affinity)])
+                      (x! "update sessions set holder_run = ? where id = ? and holder_owner = ?"
+                          [id session (edn-text owner)])))))
+      (finish-run! [_ rid {:keys [snapshot native-id context-tokens]}]
+        (locking lock
+          (in-tx (fn []
+                   (if-let [sid (:session (first (q "select session from runs where id = ? and state = 'running'" [rid])))]
+                     (do (x! "update runs set state = 'finished', finished_at = ?, snapshot = ? where id = ?"
+                             [(str (java.time.Instant/now)) (edn-text snapshot) rid])
+                         (x! "update sessions set last_run = ?, context_tokens = ? where id = ?" [rid context-tokens sid])
+                         (when native-id
+                           (x! "update sessions set native_id = ?, native_run = ? where id = ?" [native-id rid sid]))
+                         (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_run = ?" [sid rid])
+                         true)
+                     false)))))
+      (run [_ rid]
+        (locking lock
+          (when-let [r (first (q "select * from runs where id = ?" [rid]))]
+            (cond-> {:id (:id r) :session (:session r) :provider (some-> (:provider r) keyword)
+                     :owner (read-text (:owner r)) :state (:state r) :started-at (:started_at r)}
+              (:snapshot r) (assoc :snapshot (read-text (:snapshot r)))
+              (:affinity r) (assoc :affinity (read-text (:affinity r)))))))
+      (lane [_ k]
+        (locking lock
+          (when-let [r (first (q "select session, turns from lanes where affinity = ? and profile = ? and cwd = ?" (lane-cols k)))]
+            {:session (:session r) :turns (:turns r)})))
+      (put-lane! [_ k {:keys [session turns]}]
+        (locking lock
+          (x! "insert into lanes (affinity, profile, cwd, session, turns) values (?, ?, ?, ?, ?)
+               on conflict (affinity, profile, cwd) do update set session = excluded.session, turns = excluded.turns"
+              (conj (lane-cols k) session turns))))
+      (bump-lane! [_ k sid]
+        (locking lock
+          (x! "update lanes set turns = turns + 1 where affinity = ? and profile = ? and cwd = ? and session = ?"
+              (conj (lane-cols k) sid))))
+      (lanes [_]
+        (locking lock
+          (into {} (for [r (q "select * from lanes")]
+                     [(lane-key r) {:session (:session r) :turns (:turns r)}]))))
+      (close! [_] (locking lock ((f :close!) conn))))))

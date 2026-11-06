@@ -182,7 +182,9 @@
   - :choose-provider  picks the provider when a profile names several (see
                       clajent.mcp.engine/engine)
   - :affinity  limits for affinity lanes, {:max-context-tokens :max-runs} (see
-               clajent.mcp.engine/engine)"
+               clajent.mcp.engine/engine)
+  - :store  a clajent.mcp.store/Store shared with other servers (see
+            clajent.mcp.engine/engine); the caller opens and closes it"
   ([] (part {}))
   ([{:keys [profiles] :as opts}]
    (let [eng (engine/engine (assoc opts :profiles (profile-map profiles)))

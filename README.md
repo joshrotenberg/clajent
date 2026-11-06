@@ -99,6 +99,7 @@ includes; on the JVM, add `org.babashka/cli`.
 | Namespace | Does |
 |---|---|
 | `clajent.mcp` | `part`: spawn, follow_up, inspect, wait and interrupt over `clajent.core` turns, with profiles and affinity lanes (related spawns continue one conversation until it reaches a context limit); `recipe-part`; `serve!` and `-main` for a server of this part alone |
+| `clajent.mcp.store` | where an engine keeps runs, sessions and lanes beyond its memory: `memory`, or `sqlite` (a file several servers share, through pod-sqlite), so runs, sessions and lanes outlive a server and are shared between servers |
 | `clajent.mcp.recipe` | assignments as data (arguments, a prompt template, a profile), run from a bb task or offered as tools |
 | `clajent.recall` | local Claude Code and Codex sessions: an SQLite FTS5 index (through [pod-sqlite](https://github.com/joshrotenberg/babashka-pod)), `refresh!`, `sessions`, `search`, `transcript`, redacted |
 | `clajent.mcp.recall` | the recall part: search, sessions, transcript |

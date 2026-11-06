@@ -14,6 +14,7 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clajent.internal.recall-projection :as p]
+            [clajent.internal.sqlite :as sqlite]
             [clajent.internal.redact :refer [redact]]))
 
 ;; Archives
@@ -153,20 +154,7 @@
 
 ;; The index
 
-(def ^:private pod-fns (atom nil))
-
-(defn- sql
-  "The pod-sqlite function named f, loading the pod on first use. pod is
-  an executable (a path, or a name on the PATH) or a pod registry
-  coordinate, [name version] such as ['joshrotenberg/sqlite \"0.1.0\"]."
-  [pod f]
-  (when-not @pod-fns
-    (locking pod-fns
-      (when-not @pod-fns
-        (let [load-pod (requiring-resolve 'babashka.pods/load-pod)]
-          (if (vector? pod) (load-pod (symbol (first pod)) (second pod)) (load-pod [pod])))
-        (reset! pod-fns true))))
-  (requiring-resolve (symbol "pod.joshrotenberg.sqlite" (name f))))
+(defn- sql [pod f] (sqlite/f pod f))
 
 (def ^:private schema
   "create table if not exists files (
@@ -191,23 +179,6 @@
   records are not counted as omitted."
   3)
 
-(defn- owner-only!
-  "Set path's mode to mode (\"rw-------\" and the like) where the file system
-  has POSIX modes."
-  [^java.io.File f mode]
-  (try (java.nio.file.Files/setPosixFilePermissions
-        (.toPath f) (java.nio.file.attribute.PosixFilePermissions/fromString mode))
-       (catch UnsupportedOperationException _ nil)))
-
-(defn- create-private!
-  "Create db's missing directories 0700 and db itself, empty, 0600."
-  [db]
-  (let [f (.getAbsoluteFile (io/file db))
-        missing (vec (take-while #(not (.exists ^java.io.File %)) (iterate #(.getParentFile ^java.io.File %) (.getParentFile f))))]
-    (io/make-parents f)
-    (doseq [d missing] (owner-only! d "rwx------"))
-    (when (.createNewFile f) (owner-only! f "rw-------"))))
-
 (defn open
   "An index at db (a path), created when missing. Options: :pod (the
   pod-sqlite executable, default \"pod-sqlite\" on the PATH, or a pod
@@ -218,7 +189,7 @@
   open creates are 0700, and the database and its -wal, -shm and -journal
   files are set to 0600, an existing index's too."
   [{:keys [db pod roots] :or {pod "pod-sqlite"}}]
-  (create-private! db)
+  (sqlite/create-private! db)
   (let [conn ((sql pod :open) db)
         q (fn [s] ((sql pod :query) conn s []))]
     ((sql pod :execute-batch!) conn schema)
@@ -228,10 +199,7 @@
                                             " alter table files add column automated integer not null default 0;")))
       (when-not (columns "turn_origin")
         ((sql pod :execute-batch!) conn "alter table files add column turn_origin text;")))
-    (doseq [suffix ["" "-wal" "-shm" "-journal"]
-            :let [f (io/file (str db suffix))]
-            :when (.exists f)]
-      (owner-only! f "rw-------"))
+    (sqlite/restrict-files! db)
     (when (< (or (:user_version (first (q "pragma user_version"))) 0) derivation)
       ((sql pod :execute-batch!) conn (str "update files set mtime = -1; pragma user_version = " derivation ";")))
     {:conn conn :pod pod :roots (or roots (default-roots))}))
