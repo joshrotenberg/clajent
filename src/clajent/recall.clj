@@ -183,7 +183,9 @@
   file re-read by the next refreshes. 1: titles from Claude title records and
   without <system-reminder> blocks, Codex's apps page injected (#276). 2:
   each session's origin and whether it is automated. 3: a Claude first prompt
-  with turnOrigin sdk is automated."
+  with turnOrigin sdk is automated; messages typed during a turn
+  (queued_command attachments) are user items; Claude Code's bookkeeping
+  records are not counted as omitted."
   3)
 
 (defn- owner-only!

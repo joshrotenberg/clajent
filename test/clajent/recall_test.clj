@@ -324,6 +324,26 @@
             "the first real prompt decides, and the evidence is kept")
         (finally (recall/close! idx))))))
 
+(deftest-recall messages-typed-during-a-turn-are-searchable
+  (let [dir (temp-dir)]
+    (write-jsonl! (io/file dir "claude/proj/q.jsonl")
+                  [{"type" "user" "sessionId" "q" "turnOrigin" "human" "message" {"role" "user" "content" "start the review"}}
+                   {"type" "attachment" "sessionId" "q"
+                    "attachment" {"type" "queued_command" "commandMode" "prompt" "prompt" "also check the websocket path"}}
+                   {"type" "attachment" "sessionId" "q" "attachment" {"type" "total_tokens_reminder" "content" "tokens used"}}
+                   {"type" "api-request" "sessionId" "q"}
+                   {"type" "atis-latch" "sessionId" "q"}])
+    (let [idx (recall/open {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}]})]
+      (try
+        (recall/refresh! idx)
+        (is (seq (recall/search idx "websocket" {})) "the queued message is indexed")
+        (is (empty? (recall/search idx "tokens" {})) "other attachments are not")
+        (let [t (recall/transcript idx "q" {})]
+          (is (= [:user :user] (mapv :type (:items t))))
+          (is (zero? (:omitted t)) "bookkeeping records are not counted as omitted"))
+        (finally (recall/close! idx))))))
+
 (deftest automated-origins
   (is (true? (recall/automated? :claude "sdk-cli")))
   (is (true? (recall/automated? :claude "claude-desktop" "sdk")))
