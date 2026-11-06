@@ -14,11 +14,11 @@
   (let [r (client/call-tool c tool args)]
     (if (get r "isError") {:error (client/text r)} (get r "structuredContent"))))
 
-(deftest five-tools-over-mcp
+(deftest six-tools-over-mcp
   (let [[srv p] (mcp/server {:execution-options {:binary fake}})
         c (client/connect (client/in-process srv))]
     (try
-      (is (= #{"spawn" "follow_up" "inspect" "wait" "interrupt"}
+      (is (= #{"spawn" "follow_up" "inspect" "wait" "interrupt" "status"}
              (set (map #(get % "name") (client/list-tools c)))))
       (let [{:strs [run session]} (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "hi"
                                                   "native_options" {"permission_mode" "dontAsk"}})
@@ -31,7 +31,14 @@
           (is (string? (get again "run")))
           (is (not= session (get again "session"))))
         (let [slow (get (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "sleep 30"}) "run")]
-          (is (= "cancelled" (get (call c "interrupt" {"run" slow}) "outcome")))))
+          (is (= "cancelled" (get (call c "interrupt" {"run" slow}) "outcome"))))
+        (let [limited (get (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "usage limit 4102444800"}) "run")]
+          (call c "wait" {"runs" [limited] "timeout_ms" 10000})
+          (is (= [{"provider" "claude" "state" "usage-limit" "until" "2100-01-01T00:00:00Z"}
+                  {"provider" "codex" "state" "ok"}]
+                 (mapv #(select-keys % ["provider" "state" "until"]) (get (call c "status" {}) "providers"))))
+          (is (re-find #"claude is at its usage limit"
+                       (:error (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "x"}))))))
       (is (re-find #"unknown or expired" (:error (call c "inspect" {"run" "run-404"}))))
       (is (re-find #"cwd" (:error (call c "spawn" {"provider" "codex" "cwd" "/nope/x" "prompt" "x"}))))
       (finally (client/close c) ((:close! p))))))
@@ -69,7 +76,7 @@
   (let [f (java.io.File/createTempFile "profiles" ".edn")]
     (spit f (pr-str {:quick {:provider :claude}}))
     (let [p (mcp/part {:profiles (.getPath f) :execution-options {:binary fake}})]
-      (is (= 5 (count (:tools p))))
+      (is (= 6 (count (:tools p))))
       ((:close! p)))
     (.delete f)))
 
