@@ -297,6 +297,61 @@
           (is (thrown-with-msg? Exception #"invalid regex" (recall/search idx "(" {:regex? true}))))
         (finally (recall/close! idx))))))
 
+(deftest-recall runs-started-inside-the-desktop-app-are-automated
+  (let [dir (temp-dir)
+        claude (fn [n turn-origin] (write-jsonl! (io/file dir (str "claude/proj/" n ".jsonl"))
+                                                 [{"type" "user" "sessionId" n "timestamp" "2026-11-05T10:00:00Z"
+                                                   "entrypoint" "claude-desktop" "promptSource" "sdk" "turnOrigin" turn-origin
+                                                   "message" {"role" "user" "content" (str "prompt of " n)}}]))]
+    (claude "typed" "human")
+    (claude "scripted" "sdk")
+    ;; a typed first prompt, then a scripted follow-up: launched by a person
+    (write-jsonl! (io/file dir "claude/proj/mixed.jsonl")
+                  [{"type" "user" "sessionId" "mixed" "isMeta" true "turnOrigin" "sdk"
+                    "message" {"role" "user" "content" "injected skill body"}}
+                   {"type" "user" "sessionId" "mixed" "entrypoint" "claude-desktop" "turnOrigin" "human"
+                    "message" {"role" "user" "content" "what I typed"}}
+                   {"type" "user" "sessionId" "mixed" "turnOrigin" "sdk"
+                    "message" {"role" "user" "content" "a scripted follow-up"}}])
+    (let [idx (recall/open {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}]})]
+      (try
+        (recall/refresh! idx)
+        (is (= #{"typed" "mixed"} (set (map :session_id (recall/sessions idx {})))))
+        (is (= #{"typed" "scripted" "mixed"} (set (map :session_id (recall/sessions idx {:automated? true})))))
+        (is (= {"typed" "human" "scripted" "sdk" "mixed" "human"}
+               (into {} (map (juxt :session_id :turn_origin)) (recall/sessions idx {:automated? true})))
+            "the first real prompt decides, and the evidence is kept")
+        (finally (recall/close! idx))))))
+
+(deftest-recall messages-typed-during-a-turn-are-searchable
+  (let [dir (temp-dir)]
+    (write-jsonl! (io/file dir "claude/proj/q.jsonl")
+                  [{"type" "user" "sessionId" "q" "turnOrigin" "human" "message" {"role" "user" "content" "start the review"}}
+                   {"type" "attachment" "sessionId" "q"
+                    "attachment" {"type" "queued_command" "commandMode" "prompt" "prompt" "also check the websocket path"}}
+                   {"type" "attachment" "sessionId" "q" "attachment" {"type" "total_tokens_reminder" "content" "tokens used"}}
+                   {"type" "api-request" "sessionId" "q"}
+                   {"type" "atis-latch" "sessionId" "q"}])
+    (let [idx (recall/open {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}]})]
+      (try
+        (recall/refresh! idx)
+        (is (seq (recall/search idx "websocket" {})) "the queued message is indexed")
+        (is (empty? (recall/search idx "tokens" {})) "other attachments are not")
+        (let [t (recall/transcript idx "q" {})]
+          (is (= [:user :user] (mapv :type (:items t))))
+          (is (zero? (:omitted t)) "bookkeeping records are not counted as omitted"))
+        (finally (recall/close! idx))))))
+
+(deftest automated-origins
+  (is (true? (recall/automated? :claude "sdk-cli")))
+  (is (true? (recall/automated? :claude "claude-desktop" "sdk")))
+  (is (false? (recall/automated? :claude "claude-desktop" "human")))
+  (is (false? (recall/automated? :claude nil nil)))
+  (is (true? (recall/automated? :codex "exec")))
+  (is (false? (recall/automated? :codex "vscode" "sdk"))))
+
 (deftest roots-from-the-environment
   (is (= ["/c/projects" "/x/sessions" "/x/archived_sessions"]
          (mapv :path (recall/default-roots "/h" {"CLAUDE_CONFIG_DIR" "/c" "CODEX_HOME" "/x"}))))

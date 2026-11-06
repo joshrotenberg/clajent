@@ -98,9 +98,21 @@
         (cond (string? content) [{:type role :text content}]
               (vector? content) (map #(block role %) content)
               :else [{:type :unknown}]))
-      (when-not (#{"summary" "system" "progress" "file-history-snapshot" "queue-operation"
-                   "last-prompt" "mode" "custom-title" "ai-title" "agent-name" "session-owner"} (get m "type"))
-        [{:type :unknown}]))
+      (let [t (get m "type") a (get m "attachment")]
+        (cond
+          ;; a message the person typed while a turn was running
+          (and (= "attachment" t) (map? a) (= "queued_command" (get a "type"))
+               (= "prompt" (get a "commandMode")) (string? (get a "prompt")))
+          [{:type :user :text (get a "prompt")}]
+          ;; other attachments are context Claude Code adds (reminders, tool
+          ;; lists, hook results); the rest is its bookkeeping
+          (#{"attachment" "summary" "system" "progress" "file-history-snapshot" "file-history-delta"
+             "queue-operation" "last-prompt" "mode" "permission-mode" "custom-title" "ai-title"
+             "agent-name" "session-owner" "api-request" "api-request-blob" "api-request-shape"
+             "atis-latch" "bridge-session" "pr-link" "relocated" "tools-used" "cost-state"
+             "continued-in"} t)
+          nil
+          :else [{:type :unknown}])))
     (let [p (get m "payload")]
       (case (get m "type")
         "response_item"
@@ -156,5 +168,5 @@
 (defn initial-session [source]
   (let [relative (.relativize (.toPath (io/file (:root source))) (.toPath (io/file (:path source))))
         sub? (and (= :claude (:provider source)) (some #{"subagents"} (map str relative)))]
-    (merge source {:id nil :identity-source nil :cwd nil :title nil :parent nil :origin nil
+    (merge source {:id nil :identity-source nil :cwd nil :title nil :parent nil :origin nil :turn-origin nil
                   :subagent? (boolean sub?)})))
