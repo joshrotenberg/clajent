@@ -131,7 +131,7 @@
   [argv]
   (boolean (some (fn [[prev a]]
                    (and (#{"--help" "-h"} a)
-                        (not (and prev (str/starts-with? prev "--") (not (str/includes? prev "=")))))))
+                        (not (and prev (str/starts-with? prev "--") (not (str/includes? prev "="))))))
                  (map vector (cons nil argv) argv))))
 
 (defn parse-args
