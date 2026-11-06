@@ -145,9 +145,6 @@
                    (let [source (get p "source")] (if (string? source) source (get p "originator")))))]
     (cond-> session
       (and (string? origin) (nil? (:origin session))) (assoc :origin (cut origin 128))
-      ;; how the first prompt arrived: "sdk" for claude -p, wherever it ran
-      (and claude? (= "user" (get m "type")) (string? (get m "turnOrigin")) (nil? (:turn-origin session)))
-      (assoc :turn-origin (cut (get m "turnOrigin") 128))
       (and (string? id) (:id session) (not= id (:id session))) (assoc :identity-conflict? true)
       (and (string? id) (<= 1 (count id) 512) (nil? (:id session))) (assoc :id id :identity-source :native)
       (and meta? (string? (get p "cwd")) (nil? (:cwd session))) (assoc :cwd (cut (get p "cwd") 4096))

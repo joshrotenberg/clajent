@@ -31,7 +31,10 @@
       {:provider :codex :path (str codex "/archived_sessions")}])))
 
 (defn automated?
-  "Whether a session was started by a program. Claude: an sdk-* entrypoint
+  "Whether a session was launched by a program, in print mode or through an
+  SDK, rather than in an interactive client, whoever wrote its prompts. A
+  person who runs claude -p by hand counts too, and a session resumed
+  interactively keeps how it was launched. Claude: an sdk-* entrypoint
   (claude -p and the SDKs), or a first prompt whose turnOrigin is \"sdk\",
   which also marks a claude -p started from inside the desktop app, where
   the entrypoint is inherited as claude-desktop. Codex: the exec source
@@ -122,6 +125,14 @@
                       session (if-let [t (and (nil? (:title session)) (not meta?) (some p/title known))]
                                 (assoc session :title t)
                                 session)
+                      ;; how the first prompt a person or program sent arrived: Claude
+                      ;; Code's turnOrigin on that record, "sdk" for claude -p wherever it
+                      ;; ran; later records, injected ones and tool results do not count
+                      session (if (and (= :claude (:provider source)) (not meta?) (not (::prompted? session))
+                                       (some #(and (= :user (:type %)) (not (str/blank? (p/prompt-text (:text %))))) known))
+                                (assoc session ::prompted? true
+                                       :turn-origin (some-> (get m "turnOrigin") (#(when (string? %) (p/cut % 128)))))
+                                session)
                       items (reduce (fn [acc it]
                                       (conj! acc (cond-> (-> (select-keys it [:type :text :name])
                                                              (assoc :index (count acc)))
@@ -137,7 +148,7 @@
             (recur (inc ordinal) session items (inc omitted) inherited own-from)))
         {:session (-> session
                       (assoc :title (or (::custom-title session) (::ai-title session) (:title session)))
-                      (dissoc ::custom-title ::ai-title))
+                      (dissoc ::custom-title ::ai-title ::prompted?))
          :items (persistent! items) :omitted omitted :inherited inherited}))))
 
 ;; The index
@@ -159,7 +170,8 @@
      path text primary key, provider text not null, session_id text, parent text,
      subagent integer not null, cwd text, title text, started_at text, last_event_at text,
      size integer not null, mtime integer not null, items integer not null, omitted integer not null,
-     first_row integer, last_row integer, origin text, automated integer not null default 0);
+     first_row integer, last_row integer, origin text, automated integer not null default 0,
+     turn_origin text);
    create index if not exists files_session on files (session_id);
    create virtual table if not exists records using fts5(
      text, path unindexed, idx unindexed, kind unindexed,
@@ -204,9 +216,12 @@
   (let [conn ((sql pod :open) db)
         q (fn [s] ((sql pod :query) conn s []))]
     ((sql pod :execute-batch!) conn schema)
-    (when-not (some #(= "origin" (:name %)) (q "pragma table_info(files)"))
-      ((sql pod :execute-batch!) conn (str "alter table files add column origin text;"
-                                          " alter table files add column automated integer not null default 0;")))
+    (let [columns (set (map :name (q "pragma table_info(files)")))]
+      (when-not (columns "origin")
+        ((sql pod :execute-batch!) conn (str "alter table files add column origin text;"
+                                            " alter table files add column automated integer not null default 0;")))
+      (when-not (columns "turn_origin")
+        ((sql pod :execute-batch!) conn "alter table files add column turn_origin text;")))
     (doseq [suffix ["" "-wal" "-shm" "-journal"]
             :let [f (io/file (str db suffix))]
             :when (.exists f)]
@@ -252,13 +267,14 @@
         ((sql pod :execute-many!) conn "insert into records (rowid, text, path, idx, kind) values (?, ?, ?, ?, ?)"
          (vec (map-indexed (fn [i row] (into [(+ lo i)] row)) rows))))
       (x! idx (str "insert into files (path, provider, session_id, parent, subagent, cwd, title, started_at,"
-                   " last_event_at, size, mtime, items, omitted, first_row, last_row, origin, automated)"
-                   " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+                   " last_event_at, size, mtime, items, omitted, first_row, last_row, origin, automated, turn_origin)"
+                   " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           [(:path source) (name (:provider source)) (:id session) (get-in session [:parent :id])
            (if (:subagent? session) 1 0) (:cwd session) (some-> (:title session) redact)
            (:started-at session) (:last-event-at session) (:size source) (:mtime source)
            (count items) omitted (when (seq rows) lo) (when (seq rows) (+ lo (count rows) -1))
-           (:origin session) (if (automated? (:provider source) (:origin session) (:turn-origin session)) 1 0)]))
+           (:origin session) (if (automated? (:provider source) (:origin session) (:turn-origin session)) 1 0)
+           (:turn-origin session)]))
     ((sql pod :commit!) conn)
     (catch Exception e ((sql pod :rollback!) conn) (throw e)))
   (count rows))

@@ -305,12 +305,23 @@
                                                    "message" {"role" "user" "content" (str "prompt of " n)}}]))]
     (claude "typed" "human")
     (claude "scripted" "sdk")
+    ;; a typed first prompt, then a scripted follow-up: launched by a person
+    (write-jsonl! (io/file dir "claude/proj/mixed.jsonl")
+                  [{"type" "user" "sessionId" "mixed" "isMeta" true "turnOrigin" "sdk"
+                    "message" {"role" "user" "content" "injected skill body"}}
+                   {"type" "user" "sessionId" "mixed" "entrypoint" "claude-desktop" "turnOrigin" "human"
+                    "message" {"role" "user" "content" "what I typed"}}
+                   {"type" "user" "sessionId" "mixed" "turnOrigin" "sdk"
+                    "message" {"role" "user" "content" "a scripted follow-up"}}])
     (let [idx (recall/open {:db (str (io/file dir "recall.db"))
                             :roots [{:provider :claude :path (str (io/file dir "claude"))}]})]
       (try
         (recall/refresh! idx)
-        (is (= ["typed"] (mapv :session_id (recall/sessions idx {}))))
-        (is (= #{"typed" "scripted"} (set (map :session_id (recall/sessions idx {:automated? true})))))
+        (is (= #{"typed" "mixed"} (set (map :session_id (recall/sessions idx {})))))
+        (is (= #{"typed" "scripted" "mixed"} (set (map :session_id (recall/sessions idx {:automated? true})))))
+        (is (= {"typed" "human" "scripted" "sdk" "mixed" "human"}
+               (into {} (map (juxt :session_id :turn_origin)) (recall/sessions idx {:automated? true})))
+            "the first real prompt decides, and the evidence is kept")
         (finally (recall/close! idx))))))
 
 (deftest automated-origins
