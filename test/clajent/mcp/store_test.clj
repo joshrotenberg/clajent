@@ -42,6 +42,13 @@
         (is (not= (:run x) (:run y)))
         (is (not= (:session x) (:session y)))
         (done a x) (done b y)))
+    (testing "provider health is shared"
+      (done a (spawn a "usage limit 4102444800"))
+      (is (= "usage-limit" (:state (first (:providers (e/status b))))))
+      (is (thrown-with-msg? Exception #"usage limit" (spawn b "x")))
+      (testing "and cleared for both by a later success"
+        (#'e/record-health! b {:id "run-x" :started-at (str (java.time.Instant/now))} :claude {:status :completed})
+        (is (= "ok" (:state (first (:providers (e/status a))))))))
     (testing "a run is visible to the other engine"
       (let [x (spawn a "hello")
             mine (done a x)
@@ -170,6 +177,24 @@
     (is (= {["k" "explain" "/tmp"] {:session "session-1" :turns 2}
             ["k" nil nil] {:session "session-9" :turns 1}}
            (store/lanes s))))
+  (testing "provider marks"
+    (let [m {:kind :usage-limit :until "2100-01-01T00:00:00Z" :since "2026-01-01T00:00:00Z" :run "run-1"}]
+      (store/mark-provider! s :claude m)
+      (store/mark-provider! s :codex (assoc m :kind :capacity))
+      (is (= {:claude m :codex (assoc m :kind :capacity)} (store/provider-marks s)))
+      (store/clear-provider! s :claude "2025-01-01T00:00:00Z")
+      (is (= m (:claude (store/provider-marks s))))
+      (store/clear-provider! s :claude "2026-01-01T00:00:00Z")
+      (is (= #{:codex} (set (keys (store/provider-marks s)))))))
+  (testing "forgetting finished runs keeps sessions and running runs"
+    (store/claim-session! s "session-1" owner-a (constantly false))
+    (store/put-run! s {:id "run-3" :session "session-1" :provider :claude :owner owner-a :started-at "t"})
+    (is (= 0 (store/forget-runs! s "2000-01-01T00:00:00Z")))
+    (is (= 2 (store/forget-runs! s (str (.plusSeconds (java.time.Instant/now) 5)))))
+    (is (nil? (store/run s "run-1")))
+    (is (= "running" (:state (store/run s "run-3"))))
+    (is (= "n1" (:native-id (store/session s "session-1"))))
+    (store/finish-run! s "run-3" {:snapshot {:run "run-3"}}))
   (testing "unknown things"
     (is (nil? (store/run s "run-99")))
     (is (nil? (store/session s "session-99")))
@@ -184,11 +209,12 @@
           s (store/sqlite {:db db})]
       (try
         (contract s)
-        (testing "a second connection sees the same store"
-          (let [s2 (store/sqlite {:db db})]
+        (testing "a second connection sees the same store, and retention runs when it opens"
+          (let [s2 (store/sqlite {:db db :retain-days 1})]
             (try
               (is (= 3 (store/next-id! s2 "run")))
               (is (= {:session "session-1" :turns 2} (store/lane s2 ["k" "explain" "/tmp"])))
+              (is (= "finished" (:state (store/run s2 "run-3"))))
               (finally (store/close! s2)))))
         (testing "only its owner may read it"
           (is (= "rw-------" (java.nio.file.attribute.PosixFilePermissions/toString

@@ -287,3 +287,88 @@
     (is (thrown-with-msg? Exception #"nonblank" (spawn g "x" :affinity " ")))
     (is (thrown-with-msg? Exception #"positive integer" (spawn g "x" :affinity "p" :affinity-max-context-tokens 0)))
     (is (thrown-with-msg? Exception #"ephemeral" (spawn g "x" :affinity "p" :ephemeral true)))))
+
+;; Provider health
+
+(defn- health-of [g provider]
+  (first (filter #(= provider (:provider %)) (:providers (e/status g)))))
+
+(deftest a-usage-limit-marks-the-provider-until-it-resets
+  (let [g (eng)
+        before (done g (spawn g "hello"))
+        failed (done g (spawn g "usage limit 4102444800"))]
+    (is (= :usage-limit (get-in failed [:result :error :kind])))
+    (testing "status names the mark"
+      (is (= {:provider "claude" :state "usage-limit" :until "2100-01-01T00:00:00Z" :run (:run failed)
+              :reason "claude is at its usage limit until 2100-01-01T00:00:00Z" :limit-type "five_hour"}
+             (dissoc (health-of g "claude") :since)))
+      (is (= {:provider "codex" :state "ok"} (health-of g "codex"))))
+    (testing "an explicit spawn on it fails at once"
+      (is (thrown-with-msg? Exception #"claude is at its usage limit until 2100-01-01T00:00:00Z"
+                            (spawn g "again"))))
+    (testing "so does a follow-up"
+      (is (thrown-with-msg? Exception #"usage limit" (e/follow-up g (:session before) {:prompt "again"}))))))
+
+(deftest a-usage-limit-without-a-reset-time-uses-the-default
+  (let [g (e/engine {:execution-options {:binary fake} :health {:usage-limit-ms 60000}})
+        t0 (java.time.Instant/now)
+        _ (done g (spawn g "usage limit 0"))
+        until (java.time.Instant/parse (:until (health-of g "claude")))]
+    (is (not (.isBefore until (.plusSeconds t0 59))))
+    (is (.isBefore until (.plusSeconds t0 90)))))
+
+(deftest a-capacity-error-marks-without-blocking
+  (let [g (e/engine {:execution-options {:binary fake} :health {:capacity-ms 600000}})
+        slow (spawn g "sleep 2")
+        _ (done g (spawn g "overloaded"))]
+    (is (= "capacity" (:state (health-of g "claude"))))
+    (testing "a run that started before the mark does not clear it"
+      (done g slow)
+      (is (= "capacity" (:state (health-of g "claude")))))
+    (testing "an explicit spawn still runs, and its success clears the mark"
+      (is (= "succeeded" (:outcome (done g (spawn g "hello")))))
+      (is (= "ok" (:state (health-of g "claude")))))))
+
+(deftest a-mark-expires
+  (let [g (e/engine {:execution-options {:binary fake} :health {:capacity-ms 1}})]
+    (done g (spawn g "overloaded"))
+    (Thread/sleep 20)
+    (is (= "ok" (:state (health-of g "claude"))))))
+
+(defn- mark [kind] {:kind kind :until "2100-01-01T00:00:00Z" :since "2026-01-01T00:00:00Z" :run "run-0"})
+
+(deftest selection-picks-around-marked-providers
+  (let [g (e/engine {:profiles both :execution-options {:binary fake}})
+        claim #(#'e/claim! g :p nil)
+        marks! #(swap! g assoc :health-marks %)]
+    (testing "a provider at its usage limit is skipped"
+      (marks! {:claude (mark :usage-limit)})
+      (let [{:keys [provider selection]} (claim)]
+        (is (= :codex provider))
+        (is (= {"claude" "claude is at its usage limit until 2100-01-01T00:00:00Z"} (:skipped selection)))
+        (is (= ["claude" "codex"] (:candidates selection)))))
+    (testing "a capacity-marked provider is avoided"
+      (marks! {:claude (mark :capacity)})
+      (is (every? #(= :codex %) (repeatedly 4 #(:provider (claim))))))
+    (testing "but used when the rest are at their usage limit"
+      (marks! {:claude (mark :capacity) :codex (mark :usage-limit)})
+      (is (= :claude (:provider (claim)))))
+    (testing "all at their usage limit is an error"
+      (marks! {:claude (mark :usage-limit) :codex (mark :usage-limit)})
+      (is (thrown-with-msg? Exception #"usage limit" (claim))))
+    (testing "an explicit provider at its usage limit is an error"
+      (marks! {:codex (mark :usage-limit)})
+      (is (thrown-with-msg? Exception #"codex is at its usage limit" (#'e/claim! g :p "codex"))))
+    (testing "expired marks are ignored"
+      (marks! {:claude (assoc (mark :usage-limit) :until "2020-01-01T00:00:00Z")})
+      (is (nil? (:skipped (:selection (claim))))))))
+
+(deftest a-lane-on-a-limited-provider-rolls
+  (let [g (eng)
+        a (done g (spawn g "context 100" :affinity "lim"))
+        lane (get-in @g [:lanes ["lim" nil cwd]])]
+    (is (= [:follow] (#'e/lane-decision g lane {:provider "claude" :cwd cwd :prompt "x"} 120000)))
+    (swap! g assoc :health-marks {:claude (mark :usage-limit)})
+    (is (= [:fresh "rolled" "claude is at its usage limit until 2100-01-01T00:00:00Z"]
+           (#'e/lane-decision g lane {:provider "claude" :cwd cwd :prompt "x"} 120000)))
+    (is (= (:session a) (:session lane)))))

@@ -15,6 +15,10 @@
 (def max-retained-runs 256)
 (def interrupt-settle-ms 10000)
 (def default-max-context-tokens 120000)
+(def default-health
+  "How long a provider stays marked after a usage limit with no reset time,
+  and after a capacity error (rate limited or overloaded)."
+  {:usage-limit-ms (* 30 60 1000) :capacity-ms (* 2 60 1000)})
 
 (defn- invalid [message & [data]]
   (throw (ex-info message (assoc data :clajent.mcp/invalid true))))
@@ -59,11 +63,17 @@
             are shared. A run whose engine's process exited reads as
             finished with outcome lost. Default: none, everything in memory.
   - :owner  who this engine is in the store, {:pid :started} (the process
-            id and its start time, as a string). Default: this process."
+            id and its start time, as a string). Default: this process.
+  - :health  how long a provider is marked after a run on it fails with a
+             usage limit that names no reset time, and after a capacity
+             error: {:usage-limit-ms :capacity-ms}, default 30 and 2
+             minutes. See spawn."
   ([] (engine {}))
-  ([{:keys [profiles providers roots execution-options choose-provider affinity store owner]}]
+  ([{:keys [profiles providers roots execution-options choose-provider affinity store owner health]}]
    (atom {:profiles (or profiles {})
           :store store
+          :health (merge default-health health)
+          :health-marks {}
           :owner (assoc (or owner (current-owner)) :instance (str (random-uuid)))
           :providers (set (or providers [:claude :codex]))
           :roots (some->> roots (mapv canonical))
@@ -313,20 +323,60 @@
   (swap! eng update-in [:sessions sid] dissoc :reserved?)
   (some-> (:store @eng) (store/release-session! sid (:owner @eng))))
 
-(defn- persist!
-  "Write run's finish to the store, then deliver done, so the store is
-  never behind what this engine reports."
-  [eng s run done result]
+(defn- instant [s] (java.time.Instant/parse s))
+
+(defn- health-marks
+  "Each provider's mark, {provider mark}, the store's with a store."
+  [eng]
+  (if-let [s (:store @eng)] (store/provider-marks s) (:health-marks @eng)))
+
+(defn- active-marks
+  "The marks still in force: {provider mark}."
+  [eng]
+  (let [now (java.time.Instant/now)]
+    (into {} (filter (fn [[_ m]] (.isAfter (instant (:until m)) now))) (health-marks eng))))
+
+(defn- record-health!
+  "Mark provider after a run on it failed with a usage limit or a capacity
+  error; clear its mark after a run that started after the mark succeeded."
+  [eng {:keys [id started-at]} provider result]
+  (let [{:keys [kind resets-at limit-type]} (:error result)
+        now (java.time.Instant/now)
+        s (:store @eng)
+        {:keys [usage-limit-ms capacity-ms]} (:health @eng)]
+    (cond
+      (#{:usage-limit :capacity} kind)
+      (let [until (or (when (and (= kind :usage-limit) resets-at (.isAfter (instant resets-at) now)) resets-at)
+                      (str (.plusMillis now (if (= kind :usage-limit) usage-limit-ms capacity-ms))))
+            mark (cond-> {:kind kind :until until :since (str now) :run id}
+                   limit-type (assoc :limit-type limit-type))]
+        (if s (store/mark-provider! s provider mark) (swap! eng assoc-in [:health-marks provider] mark)))
+
+      (= :completed (:status result))
+      (when-let [{:keys [since]} (get (health-marks eng) provider)]
+        (when (.isAfter (instant started-at) (instant since))
+          (if s
+            (store/clear-provider! s provider since)
+            (swap! eng update :health-marks
+                   (fn [m] (cond-> m (= since (get-in m [provider :since])) (dissoc provider))))))))))
+
+(defn- finish!
+  "Record run's result (provider health, and the store's copy of the run),
+  then deliver done, so neither is behind what this engine reports."
+  [eng run done result]
   (try
-    (let [snap (cond-> (run-snapshot* eng run result)
-                 (and (native-session-id result) (not (:ephemeral (:config (session-of eng (:session-id run))))))
-                 (assoc :saved-session (descriptor (:config (session-of eng (:session-id run))) (native-session-id result))))]
-      (store/finish-run! s (:id run) {:snapshot snap
-                                      :native-id (native-session-id result)
-                                      :context-tokens (get-in result [:context-size :tokens])}))
+    (let [config (:config (session-of eng (:session-id run)))]
+      (record-health! eng run (:provider config) result)
+      (when-let [s (:store @eng)]
+        (let [snap (cond-> (run-snapshot* eng run result)
+                     (and (native-session-id result) (not (:ephemeral config)))
+                     (assoc :saved-session (descriptor config (native-session-id result))))]
+          (store/finish-run! s (:id run) {:snapshot snap
+                                          :native-id (native-session-id result)
+                                          :context-tokens (get-in result [:context-size :tokens])}))))
     (catch Throwable e
       (binding [*out* *err*]
-        (println (str "clajent.mcp.engine: run " (:id run) " could not be written to the store: " (ex-message e)))))
+        (println (str "clajent.mcp.engine: run " (:id run) " could not be recorded: " (ex-message e)))))
     (finally (deliver done result))))
 
 (defn- admit!
@@ -342,7 +392,7 @@
                                   (:execution-options @eng))
                     ;; validation errors throw here, before anything starts
                     (catch Throwable e (release! eng sid) (throw e)))
-        done (if s (promise) handle)
+        done (promise)
         run (cond-> {:id rid :seq (:counter @eng) :session-id sid :handle handle :done done
                      :started-at (str (java.time.Instant/now))}
               resumed (assoc :resumed resumed)
@@ -353,8 +403,8 @@
            (catch Throwable e
              (agent/cancel! handle)
              (release! eng sid)
-             (throw e)))
-      (future (persist! eng s run done (deref handle))))
+             (throw e))))
+    (future (finish! eng run done (deref handle)))
     (let [st (swap! eng #(-> %
                              (assoc-in [:runs rid] run)
                              (update-in [:sessions sid :runs] conj rid)
@@ -369,35 +419,60 @@
   (let [low (apply min (map #(get counts % 0) candidates))]
     (rand-nth (filterv #(= low (get counts % 0)) candidates))))
 
+(defn- health-reason [provider {:keys [kind until]}]
+  (str (name provider) (if (= kind :usage-limit) " is at its usage limit" " is rate limited or overloaded")
+       " until " until))
+
+(defn- blocked
+  "provider's mark when it is at its usage limit, else nil."
+  [marks provider]
+  (let [m (get marks (keyword provider))] (when (= :usage-limit (:kind m)) m)))
+
+(defn- unavailable! [provider mark]
+  (invalid (health-reason provider mark)
+           {:provider (name provider) :health mark ::unavailable true}))
+
 (defn- claim!
   "Pick the provider for a fresh conversation and count it, in one swap:
   {:provider p :selection {...}} (:selection only when several were
-  possible). explicit is the assignment's own provider."
+  possible). explicit is the assignment's own provider. Providers at their
+  usage limit are skipped, and capacity-marked ones used only when nothing
+  else is left; an explicit or only provider at its usage limit is an
+  error."
   [eng profile-name explicit]
   (let [st @eng
+        marks (active-marks eng)
         profile (profiles/lookup (:profiles st) profile-name)
         listed (profiles/candidates profile)
         candidates (when (and (not explicit) (< 1 (count listed)))
                      (or (seq (filterv (:providers st) listed))
                          (invalid (str "profile " (name profile-name) " names no allowed provider")
                                   {:profile profile-name :candidates listed})))
+        pool (when candidates
+               (let [usable (remove #(blocked marks %) candidates)]
+                 (or (seq (remove marks usable))
+                     (seq usable)
+                     (unavailable! (first candidates) (blocked marks (first candidates))))))
+        skipped (into {} (for [p candidates :when (not (some #{p} pool))]
+                           [(name p) (health-reason p (get marks p))]))
         chooser (:choose-provider st)
-        chosen-outside (when (and candidates chooser)
-                         (let [p (some-> (chooser (keyword profile-name) (vec candidates) (:provider-counts st)) keyword)]
-                           (when-not (some #{p} candidates)
-                             (invalid (str "choose-provider returned " (pr-str p) ", not one of " (vec candidates))
-                                      {:profile profile-name :candidates (vec candidates)}))
+        chosen-outside (when (and pool chooser)
+                         (let [p (some-> (chooser (keyword profile-name) (vec pool) (:provider-counts st)) keyword)]
+                           (when-not (some #{p} pool)
+                             (invalid (str "choose-provider returned " (pr-str p) ", not one of " (vec pool))
+                                      {:profile profile-name :candidates (vec pool)}))
                            p))
+        single (when-not pool (or (some-> explicit keyword) (first listed)))
         picked (atom nil)]
+    (when-let [m (and single (blocked marks single))] (unavailable! single m))
     (swap! eng (fn [st]
-                 (let [p (or (some-> explicit keyword) chosen-outside
-                             (when candidates (fewest candidates (:provider-counts st)))
-                             (first listed))]
+                 (let [p (or single chosen-outside (when pool (fewest pool (:provider-counts st))))]
                    (reset! picked p)
                    (cond-> st p (update-in [:provider-counts p] (fnil inc 0))))))
     (cond-> {:provider @picked}
-      candidates (assoc :selection {:candidates (mapv name candidates)
-                                    :reason (if chooser "choose-provider" "fewest admitted runs")}))))
+      candidates (assoc :selection (cond-> {:candidates (mapv name candidates)
+                                            :reason (if chooser "choose-provider" "fewest admitted runs")}
+                                     (seq skipped) (assoc :skipped skipped))))))
 
 (defn- unclaim! [eng provider]
   (when provider (swap! eng update-in [:provider-counts provider] (fnil dec 1))))
@@ -498,6 +573,8 @@
       (nil? s) [:fresh "rolled" (str "lane session " sid " could not be loaded")]
       (let [st @eng] (or (get-in st [:sessions sid :reserved?]) (busy? st sid) (held-elsewhere? eng sid)))
       [:fresh "parallel" (str "lane session " sid " is busy")]
+      (blocked (active-marks eng) (:provider (:config s)))
+      [:fresh "rolled" (health-reason (:provider (:config s)) (blocked (active-marks eng) (:provider (:config s))))]
       (not (same-config? eng s assignment)) [:fresh "rolled" "the assignment is configured differently"]
       (nil? (resume-source eng sid)) [:fresh "rolled" "no native session to resume"]
       (or (nil? tokens) (= ::unknown tokens)) [:fresh "rolled" "the last run reported no context size"]
@@ -557,7 +634,18 @@
   when the lane is busy: then it runs alongside and the lane stays
   (parallel). The snapshot's :affinity has :key, :action (started, followed,
   rolled or parallel) and :reason. A lane whose last run reported no context
-  size rolls."
+  size rolls.
+
+  Provider health: a run that fails with a usage limit marks its provider
+  until the limit resets (the engine's :health :usage-limit-ms when the
+  provider names no reset time); one that fails with a capacity error (rate
+  limited, overloaded) marks it for :health :capacity-ms. A later run that
+  succeeds on it clears the mark. Among a profile's providers, one at its
+  usage limit is skipped and a capacity-marked one used only when nothing
+  else is left; :selection :skipped says why. An explicit provider, a
+  profile's only provider, or a follow-up or lane on a provider at its usage
+  limit is an error (a lane rolls instead), naming the reset time. See
+  status."
   [eng assignment]
   (if (contains? assignment :affinity)
     (spawn-affine eng assignment)
@@ -574,6 +662,21 @@
                profile (assoc :profile profile)
                cwd (assoc :cwd cwd)
                (int? t) (assoc :context-tokens t)))))))
+
+(defn status
+  "What needs attention: {:providers [...] :lanes (lanes eng)}. Each
+  allowed provider is {:provider :state}, :state \"ok\", or \"usage-limit\"
+  or \"capacity\" while a mark from a failed run is in force, with :until,
+  :since, :run, :reason and, when the provider named it, :limit-type."
+  [eng]
+  (let [marks (active-marks eng)]
+    {:providers (vec (for [p (sort (:providers @eng))]
+                       (if-let [m (get marks p)]
+                         (cond-> {:provider (name p) :state (name (:kind m)) :until (:until m)
+                                  :since (:since m) :run (:run m) :reason (health-reason p m)}
+                           (:limit-type m) (assoc :limit-type (:limit-type m)))
+                         {:provider (name p) :state "ok"})))
+     :lanes (lanes eng)}))
 
 (defn- import-saved!
   "A new engine session from a saved descriptor."
@@ -600,6 +703,8 @@
                   (invalid (str "unknown session " session))))
         s (session-of eng sid)]
     (when (:ephemeral (:config s)) (invalid "session is ephemeral and cannot be resumed"))
+    (when-let [m (blocked (active-marks eng) (:provider (:config s)))]
+      (unavailable! (:provider (:config s)) m))
     (reserve! eng sid)
     (let [resumed (or (resume-source eng sid)
                       (do (release! eng sid)
