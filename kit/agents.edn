@@ -20,9 +20,12 @@
 
  ;; reads the pull request at its head through gh, not the checkout; the deny
  ;; rules keep gh api to reads. Claude only: a Codex read-only sandbox has no
- ;; network for gh.
+ ;; network for gh. gh runs outside Claude's sandbox when one is on (for example
+ ;; by an organization's managed settings): under macOS Seatbelt it fails TLS
+ ;; verification or is cut off from api.github.com.
  :review-pr {:provider :claude :model "sonnet" :timeout-ms 600000
              :native-options {:permission-mode "dontAsk" :max-turns 20 :setting-sources []
+                              :settings {"sandbox" {"excludedCommands" ["gh *"]}}
                               :allowed-tools ["Bash(gh pr view *)" "Bash(gh pr diff *)"
                                               "Bash(gh api *repos/*/contents/*)"]
                               :disallowed-tools ["Bash(gh api * -X*)" "Bash(gh api * --method*)"

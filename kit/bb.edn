@@ -6,11 +6,11 @@
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
                                          :git/sha "af19964cfdee0f0a0ce7c0734cbff4b778b5e2a1"}}
  :tasks
- {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR, else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
+ {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR (either only when it names an existing directory), else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
              :task (str (fs/canonicalize
-                         (or (not-empty (System/getenv "KIT_PROJECT"))
-                             (System/getenv "CLAUDE_PROJECT_DIR")
+                         (or (some (fn [d] (when (and (not-empty d) (fs/directory? d)) d))
+                                   [(System/getenv "KIT_PROJECT") (System/getenv "CLAUDE_PROJECT_DIR")])
                              (let [cwd (fs/canonicalize ".")]
                                (or (first (filter (fn [d] (or (fs/exists? (fs/path d ".git")) (fs/exists? (fs/path d "bb.edn"))))
                                                   (take-while some? (iterate fs/parent cwd))))
@@ -108,7 +108,7 @@
              :agent/recipe {:profile :review-pr
                             :args {:repo {:desc "owner/name" :require true}
                                    :pr {:desc "pull request number" :require true}}
-                            :prompt "Review pull request #{{pr}} in {{repo}}. Read it with `gh pr view {{pr}} -R {{repo}}` and `gh pr diff {{pr}} -R {{repo}}`. The working directory need not be this repository or its head, so read a file at the head with `gh api 'repos/{{repo}}/contents/PATH?ref=SHA' --jq '.content | @base64d'`, and list a directory with `--jq '.[].path'`, where SHA is `gh pr view {{pr}} -R {{repo}} --json headRefOid -q .headRefOid`. Run each command by itself, from the working directory: no cd, and nothing joined with ;, && or |. List bugs, risky behavior and missing tests, most important first, in at most ten bullets, each naming the file. Do not change anything."}
+                            :prompt "Review pull request #{{pr}} in {{repo}}. Read it with `gh pr view {{pr}} -R {{repo}}` and `gh pr diff {{pr}} -R {{repo}}`. The working directory need not be this repository or its head, so read a file at the head with `gh api 'repos/{{repo}}/contents/PATH?ref=SHA' --jq '.content | @base64d'`, and list a directory with `--jq '.[].path'`, where SHA is `gh pr view {{pr}} -R {{repo}} --json headRefOid -q .headRefOid`. Run each command by itself, from the working directory: no cd, and nothing joined with ;, && or |. List bugs, risky behavior and missing tests, most important first, in at most ten bullets, each naming the file. If you cannot read the pull request, make your first line `cannot read the pull request: ` and the reason, and stop. Do not change anything."}
              :depends [-run-recipe]
              :task (-run-recipe)}
 

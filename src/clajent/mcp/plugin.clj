@@ -72,9 +72,11 @@
      (str name "/.mcp.json")
      (json-text {"mcpServers" {name {"command" bb
                                      "args" ["--config" kit "mcp"]
-                                     ;; Claude Code also sets CLAUDE_PROJECT_DIR in the
-                                     ;; server's environment; this names it for the kit
-                                     "env" (merge {"KIT_PROJECT" "${CLAUDE_PROJECT_DIR}"} env)}}})
+                                     ;; no project variable here: Claude Code sets
+                                     ;; CLAUDE_PROJECT_DIR in the server's environment,
+                                     ;; while ${CLAUDE_PROJECT_DIR} in this file can expand
+                                     ;; to a desktop session's temporary spare folder
+                                     "env" (or env {})}}})
      (str name "/skills/" name "/SKILL.md")
      (skill-text {:name name :kit kit})
      marker
