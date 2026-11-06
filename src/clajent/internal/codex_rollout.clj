@@ -1,8 +1,11 @@
 (ns clajent.internal.codex-rollout
-  "The error Codex records for a turn in its session rollout. codex exec --json
-  reports a failed turn's error as message text only ({\"message\" ...}); the
-  rollout's task_complete event for the turn also has codex_error_info, the
-  typed cause, such as usage_limit_exceeded. Rollouts are
+  "What Codex records for a turn in its session rollout and codex exec --json
+  does not report. A failed turn's error: exec reports message text only
+  ({\"message\" ...}); the rollout's task_complete event for the turn also has
+  codex_error_info, the typed cause, such as usage_limit_exceeded. The
+  conversation's size: exec's usage sums every model call in the turn; the
+  rollout's token_count events have the last call's usage and the model's
+  context window. Rollouts are
   HOME/sessions/YYYY/MM/DD/rollout-TIME-THREAD.jsonl, by local date; a hermetic
   turn's generated home links sessions/ to the user's."
   (:require [clajent.internal.strict-json :as strict-json]
@@ -79,4 +82,38 @@
           (cond-> (select-keys error ["message" "codex_error_info"])
             (string? (get error "message"))
             (update "message" #(subs % 0 (min (count %) message-limit)))))))
+    (catch Exception _ nil)))
+
+(defn- token-count [line]
+  (when (str/includes? line "\"token_count\"")
+    (let [record (try (strict-json/read-document line) (catch Exception _ nil))
+          payload (when (map? record) (get record "payload"))
+          info (when (map? payload) (get payload "info"))]
+      (when (and (= "event_msg" (get record "type")) (= "token_count" (get payload "type")) (map? info))
+        (assoc info "timestamp" (get record "timestamp"))))))
+
+(defn- count? [x] (and (integer? x) (not (neg? x))))
+
+(defn context
+  "The conversation's size after the last model call of the turn in the
+  rollout of thread id under home: {:tokens n}, with :window when the rollout
+  names the model's context window, from the last token_count event, when it
+  was recorded no earlier than start-ms (Unix milliseconds); nil otherwise,
+  including when the rollout cannot be found or read."
+  [home id start-ms]
+  (try
+    (when-let [f (and home (string? id) (file home id start-ms))]
+      (let [info (some token-count (tail-lines f))
+            last-usage (get info "last_token_usage")
+            at (some-> (get info "timestamp") Instant/parse .toEpochMilli)
+            tokens (when (map? last-usage)
+                     (let [total (get last-usage "total_tokens")
+                           in (get last-usage "input_tokens")
+                           out (get last-usage "output_tokens")]
+                       (cond (count? total) total
+                             (and (count? in) (count? out)) (+ in out))))
+            window (get info "model_context_window")]
+        (when (and tokens at (>= at (- start-ms 1000)))
+          (cond-> {:tokens tokens}
+            (and (count? window) (pos? window)) (assoc :window window)))))
     (catch Exception _ nil)))

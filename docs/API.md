@@ -124,8 +124,17 @@ ancestry, so this validates child identity without claiming copied-history proof
 ## Results, events, and errors
 
 Common result fields include `:run-id`, `:provider`, `:status`, `:text`,
-`:session`, `:usage`, `:cost-usd`, `:duration-ms`, `:schema-validation`, `:error`,
+`:session`, `:usage`, `:context-size`, `:cost-usd`, `:duration-ms`, `:schema-validation`, `:error`,
 and `:native`, and `:context` when the request had one. Runtime failures resolve terminal maps with partial evidence.
+
+`:context-size` is the conversation's size at the end of the turn,
+`{:tokens n}`, with `:window` when the provider names the model's context
+window, or nil when unknown. It is not `:usage`, which adds up every model
+call in the turn. Claude's comes from the last root assistant message's usage
+(input, cache read, cache creation and output tokens). Codex's comes from the
+last `token_count` event its session rollout recorded for the turn
+(`last_token_usage` and `model_context_window`), since `codex exec --json`
+reports only the summed usage.
 Statuses are `:completed`, `:failed`, `:cancelled`, and `:timed-out`.
 
 `:completed` means the provider completed a turn. It does not prove the task

@@ -210,3 +210,80 @@
     (e/wait g [run] {})
     (e/wait g [(:run (e/follow-up g session {:prompt "now"}))] {})
     (is (= 2 (get-in @g [:provider-counts :claude])))))
+
+(defn- done [g snap] (first (:runs (e/wait g [(:run snap)] {:timeout-ms 10000}))))
+
+(deftest a-result-reports-its-context-size
+  (let [g (eng)]
+    (is (= {:tokens 5000} (get-in (done g (spawn g "context 5000")) [:result :context-size])) "in the snapshot")
+    (is (nil? (:context-size @(clajent.core/start! {:provider :claude :cwd cwd :prompt "hello"} {:binary fake}))))
+    (is (= {:tokens 5000} (:context-size @(clajent.core/start! {:provider :claude :cwd cwd :prompt "context 5000"}
+                                                          {:binary fake}))))))
+
+(deftest affinity-follows-up-until-the-limit
+  (let [g (e/engine {:execution-options {:binary fake} :affinity {:max-context-tokens 10000}})
+        a (done g (spawn g "context 2000" :affinity "presa"))
+        b (done g (spawn g "context 6000" :affinity "presa"))
+        c (done g (spawn g "context 12000" :affinity "presa"))
+        d (done g (spawn g "context 100" :affinity "presa"))]
+    (testing "the first spawn starts the lane"
+      (is (= {:key "presa" :action "started"} (:affinity a))))
+    (testing "the next continues its conversation"
+      (is (= {:key "presa" :action "followed"} (:affinity b)))
+      (is (= (:session a) (:session b)))
+      (is (re-find #"resumed" (get-in b [:result :text]))))
+    (testing "under the limit it still follows"
+      (is (= "followed" (get-in c [:affinity :action]))))
+    (testing "at the limit the lane rolls to a fresh conversation"
+      (is (= "rolled" (get-in d [:affinity :action])))
+      (is (re-find #"12000 tokens" (get-in d [:affinity :reason])))
+      (is (= (:session a) (get-in d [:affinity :previous-session])))
+      (is (not= (:session a) (:session d)))
+      (is (not (re-find #"resumed" (get-in d [:result :text])))))
+    (testing "lanes"
+      (is (= [{:affinity "presa" :session (:session d) :turns 1 :cwd cwd :context-tokens 100}]
+             (e/lanes g))))
+    (testing "the limit can be set per spawn"
+      (is (= "rolled" (get-in (done g (spawn g "x" :affinity "presa" :affinity-max-context-tokens 50)) [:affinity :action]))))))
+
+(deftest affinity-lanes-are-separate
+  (let [g (eng)
+        a (done g (spawn g "context 100" :affinity "presa"))
+        b (done g (spawn g "context 100" :affinity "pod"))
+        c (done g (spawn g "context 100" :affinity "presa" :model "haiku"))]
+    (is (not= (:session a) (:session b)) "another affinity is another lane")
+    (testing "an assignment configured differently rolls the lane"
+      (is (= "rolled" (get-in c [:affinity :action])))
+      (is (re-find #"configured differently" (get-in c [:affinity :reason]))))))
+
+(deftest a-busy-lane-runs-alongside
+  (let [g (eng)
+        a (done g (spawn g "context 100" :affinity "presa"))
+        slow (spawn g "context 100 sleep 2" :affinity "presa")
+        meanwhile (spawn g "context 100" :affinity "presa")]
+    (is (= "followed" (get-in slow [:affinity :action])))
+    (is (= "parallel" (get-in meanwhile [:affinity :action])))
+    (is (not= (:session a) (:session meanwhile)))
+    (done g slow)
+    (done g meanwhile)
+    (testing "the lane stays on its own conversation"
+      (is (= (:session a) (:session (spawn g "context 100" :affinity "presa")))))))
+
+(deftest unknown-context-rolls-the-lane
+  (let [g (eng)
+        a (done g (spawn g "hello" :affinity "presa"))
+        b (spawn g "again" :affinity "presa")]
+    (is (= "started" (get-in a [:affinity :action])))
+    (is (= "rolled" (get-in b [:affinity :action])))
+    (is (re-find #"no context size" (get-in b [:affinity :reason])))))
+
+(deftest a-run-limit-rolls-the-lane
+  (let [g (e/engine {:execution-options {:binary fake} :affinity {:max-runs 2}})
+        runs (mapv (fn [_] (done g (spawn g "context 100" :affinity "presa"))) (range 3))]
+    (is (= ["started" "followed" "rolled"] (mapv #(get-in % [:affinity :action]) runs)))))
+
+(deftest affinity-input-is-checked
+  (let [g (eng)]
+    (is (thrown-with-msg? Exception #"nonblank" (spawn g "x" :affinity " ")))
+    (is (thrown-with-msg? Exception #"positive integer" (spawn g "x" :affinity "p" :affinity-max-context-tokens 0)))
+    (is (thrown-with-msg? Exception #"ephemeral" (spawn g "x" :affinity "p" :ephemeral true)))))

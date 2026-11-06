@@ -863,3 +863,51 @@
   (let [native (retained :codex 5 [codex-init codex-spawn
                                    {"type" "turn.failed" "error" {"message" "boom"}}])]
     (is (= [codex-spawn] (:events native)))))
+
+(deftest context-is-the-conversations-size-at-the-end-of-the-turn
+  (let [assistant (fn [u] {"type" "assistant" "session_id" "claude-session"
+                           "message" {"role" "assistant" "content" [{"type" "text" "text" "x"}] "usage" u}})
+        full {"input_tokens" 3 "cache_read_input_tokens" 9000 "cache_creation_input_tokens" 500 "output_tokens" 40}]
+    (testing "Claude: the last root assistant message's usage"
+      (is (= {:tokens 9543}
+             (:context-size (project :claude [claude-init (assistant {"input_tokens" 1 "output_tokens" 1}) (assistant full)
+                                         claude-success]))))
+      (is (= {:tokens 7} (:context-size (project :claude [claude-init (assistant {"input_tokens" 5 "output_tokens" 2})
+                                                     claude-success])))
+          "missing cache counts are zero"))
+    (testing "unknown without a usable assistant usage"
+      (is (nil? (:context-size (project :claude [claude-init claude-success]))))
+      (is (nil? (:context-size (project :claude [claude-init (assistant {"output_tokens" 2}) claude-success]))))
+      (is (nil? (:context-size (project :claude [claude-init (assistant (assoc full "output_tokens" -1)) claude-success])))))
+    (testing "Codex: the rollout's, not the turn's summed usage"
+      (is (= {:tokens 12 :window 100}
+             (:context-size (project :codex [codex-init codex-success] {:last-message "final" :rollout-context {:tokens 12 :window 100}}))))
+      (is (nil? (:context-size (project :codex [codex-init codex-success] {:last-message "final"})))))))
+
+(deftest codex-rollout-context-is-the-last-token-count-of-the-turn
+  (with-directory
+    (fn [home]
+      (let [now (System/currentTimeMillis)
+            at (fn [ms] (str (java.time.Instant/ofEpochMilli ms)))
+            tc (fn [ms last window] {"timestamp" (at ms) "type" "event_msg"
+                                     "payload" {"type" "token_count"
+                                                "info" (when last {"total_token_usage" {"input_tokens" 999999 "total_tokens" 999999}
+                                                                   "last_token_usage" last
+                                                                   "model_context_window" window})}})
+            write! (fn [file & records]
+                     (io/make-parents file)
+                     (spit file (str/join (for [r records] (str (json/write-str r) "\n")))))
+            id "c5bcce9c-3562-4d6f-b665-447d9b410333"
+            rollout (io/file (session-dir home now) (str "rollout-2026-10-29T13-00-00-" id ".jsonl"))]
+        (testing "the last token_count with usage, by total_tokens"
+          (write! rollout (tc now {"input_tokens" 100 "output_tokens" 5 "total_tokens" 105} 475000)
+                  (tc now {"input_tokens" 200 "output_tokens" 7 "total_tokens" 207} 475000)
+                  (tc now nil nil))
+          (is (= {:tokens 207 :window 475000} (codex-rollout/context (str home) id (- now 500)))))
+        (testing "input plus output without total_tokens, and no window when absent"
+          (write! rollout (tc now {"input_tokens" 200 "output_tokens" 7} nil))
+          (is (= {:tokens 207} (codex-rollout/context (str home) id (- now 500)))))
+        (testing "nothing from before the turn or without a rollout"
+          (write! rollout (tc (- now 60000) {"input_tokens" 1 "output_tokens" 1 "total_tokens" 2} 10))
+          (is (nil? (codex-rollout/context (str home) id (- now 500))))
+          (is (nil? (codex-rollout/context (str home) "a1bcdef0-1234-4567-89ab-cdef01234567" now))))))))

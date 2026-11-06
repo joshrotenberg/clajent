@@ -54,7 +54,13 @@
    :timeout_ms {:type :integer :description "Deadline for the assignment itself."}
    :ephemeral {:type :boolean :description "Do not persist the native session; it cannot be followed up."}
    :native_options {:type :object :description "Provider options as clajent names them (permission_mode, sandbox, ...)."}
-   :profile (profile-property profiles)})
+   :profile (profile-property profiles)
+   :affinity {:type :string
+              :description (str "A lane name. Spawns with the same affinity, profile and cwd continue one "
+                                "conversation while it is idle, configured the same way and under the context "
+                                "limit; otherwise a fresh one starts. The snapshot's affinity says which.")}
+   :affinity_max_context_tokens {:type :integer
+                                 :description "Roll the lane once its conversation reaches this many tokens."}})
 
 (def ^:private run-ref {:type :string :description "A run reference returned by spawn or follow_up."})
 
@@ -106,7 +112,8 @@
 (def instructions
   (str "Delegate work to claude or codex subagents: spawn starts a run and returns at once; "
        "wait (any or all) or inspect reads results; follow_up continues a finished run's "
-       "conversation; interrupt cancels. Write each prompt as a self-contained assignment: "
+       "conversation; spawn with affinity keeps related work in one conversation until it grows "
+       "too large; interrupt cancels. Write each prompt as a self-contained assignment: "
        "the subagent does not see this conversation. A succeeded outcome means the run "
        "finished, not that its work is correct; check it."))
 
@@ -173,7 +180,9 @@
   - :roots  directories an assignment's cwd must be under
   - :execution-options  passed to clajent.core/start!
   - :choose-provider  picks the provider when a profile names several (see
-                      clajent.mcp.engine/engine)"
+                      clajent.mcp.engine/engine)
+  - :affinity  limits for affinity lanes, {:max-context-tokens :max-runs} (see
+               clajent.mcp.engine/engine)"
   ([] (part {}))
   ([{:keys [profiles] :as opts}]
    (let [eng (engine/engine (assoc opts :profiles (profile-map profiles)))

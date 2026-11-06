@@ -155,6 +155,9 @@
               message-start? (and (= type "stream_event")
                                   (= "message_start" (get-in native ["event" "type"])))]
           (cond-> evidence
+            ;; The last root assistant message's usage is the conversation's
+            ;; size after its model call (see context-size).
+            (= type "assistant") (assoc :context-usage (let [u (get-in native ["message" "usage"])] (when (map? u) u)))
             ;; The last root assistant message's error category ("rate_limit"),
             ;; typed api_error ("usage_limit_reached") and its rate_limit_info.
             (= type "assistant") (assoc :api-error (let [e (get native "error")] (when (string? e) e))
@@ -510,6 +513,22 @@
                       :when (every? #(contains? % k) counts)]
                   [k (reduce + (map k counts))]))))))
 
+(defn- context-size
+  ;; The conversation's size at the end of the turn: {:tokens n}, plus
+  ;; :window when the provider reports one, or nil when unknown. Not :usage,
+  ;; which sums every model call in the turn. Claude: the last root assistant
+  ;; message's input, cache and output tokens. Codex: the rollout's last
+  ;; token_count for the turn (rollout-context, see clajent.internal.codex-rollout).
+  [provider evidence rollout-context]
+  (case provider
+    :claude (let [u (:context-usage evidence)
+                  ks ["input_tokens" "cache_read_input_tokens" "cache_creation_input_tokens" "output_tokens"]]
+              (when (and (map? u) (integer? (get u "input_tokens"))
+                         (every? #(valid-count? (get u %)) ks))
+                {:tokens (reduce + (keep #(get u %) ks))}))
+    :codex rollout-context
+    nil))
+
 (defn retention
   "Retained events and their accounting for :native, or nil when not requested."
   [evidence]
@@ -525,9 +544,10 @@
   "Project collected native evidence into terminal common fields.
   Context includes :request, :exit-code, :last-message (Codex), :stderr, and
   :turn-error (Codex), the error the session rollout recorded for a failed
+  turn, and :rollout-context (Codex), the rollout's last context size for the
   turn (see clajent.internal.codex-rollout).
   The caller adds identity/duration and may override transport/cancellation status."
-  [provider evidence {:keys [request exit-code last-message stderr turn-error]}]
+  [provider evidence {:keys [request exit-code last-message stderr turn-error rollout-context]}]
   (let [evidence (cond-> evidence (and (= :codex provider) (map? turn-error)) (assoc :turn-error turn-error))
         terminal (:terminal evidence)
         schema? (contains? request :output-schema)
@@ -576,6 +596,7 @@
                 :text (or native-text (when error (:partial-text evidence)) "")
                 :session (when (:session-id evidence) {:provider provider :id (:session-id evidence)})
                 :usage (summed-usage provider (conj (vec (:intermediate-results evidence)) terminal))
+                :context-size (context-size provider evidence rollout-context)
                 :cost-usd cost
                 :schema-validation (if schema? :not-performed :not-requested)
                 :error (cond-> error

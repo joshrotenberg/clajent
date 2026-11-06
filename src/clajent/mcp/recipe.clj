@@ -27,7 +27,8 @@
    :effort {:desc "the effort, instead of the profile's"}
    :prompt {:desc "text appended to the recipe's prompt"}
    :cwd {:desc "the working directory (default: the project)"}
-   :session {:desc "continue this session (from an earlier run) with a follow-up instead of spawning"}})
+   :session {:desc "continue this session (from an earlier run) with a follow-up instead of spawning"}
+   :affinity {:desc "a lane name: runs with the same affinity, profile and cwd continue one conversation while it stays small"}})
 
 (defn- invalid [message & [data]]
   (throw (ex-info message (assoc data :clajent.mcp/invalid true))))
@@ -47,7 +48,7 @@
   args (a map of keyword to string). Required recipe arguments must be
   present; unknown arguments are an error. project is the default cwd. A
   follow-up continues its session's provider, model and directory, so
-  session with provider, model, effort or cwd is an error."
+  session with provider, model, effort, cwd or affinity is an error."
   [recipe args project]
   (let [known (merge overrides (:args recipe))]
     (when-let [unknown (seq (remove known (keys args)))]
@@ -60,7 +61,7 @@
     (let [prompt (cond-> (render (:prompt recipe) args)
                    (not (str/blank? (:prompt args))) (str "\n\n" (:prompt args)))]
       (if-let [session (:session args)]
-        (if-let [conflicts (seq (filter #(contains? args %) [:provider :model :effort :cwd]))]
+        (if-let [conflicts (seq (filter #(contains? args %) [:provider :model :effort :cwd :affinity]))]
           (invalid (str "session continues its own conversation; "
                         (str/join ", " (map name conflicts)) " cannot change it (start a fresh run instead)")
                    {:conflicts (vec conflicts)})
@@ -69,7 +70,8 @@
                   (:profile recipe) (assoc :profile (name (:profile recipe)))
                   (:provider args) (assoc :provider (:provider args))
                   (:model args) (assoc :model (:model args))
-                  (:effort args) (assoc :effort (:effort args)))]))))
+                  (:effort args) (assoc :effort (:effort args))
+                  (:affinity args) (assoc :affinity (:affinity args)))]))))
 
 (defn start!
   "Start recipe with args on engine eng; the run's snapshot."
@@ -93,7 +95,8 @@
        (str/join "; " (for [[n recipe] (sort-by (comp str key) recipes)]
                         (str (tool-name n) (when-let [d (:doc recipe)] (str " (" d ")")))))
        ". Each takes its own arguments plus provider, model, effort, cwd, prompt (appended to the "
-       "recipe's) and session (continue an earlier run); pass wait to get the finished result."))
+       "recipe's), session (continue an earlier run) and affinity (keep using one conversation for "
+       "related calls); pass wait to get the finished result."))
 
 (defn tools
   "A tool per recipe in recipes (a map of name to recipe, such as the

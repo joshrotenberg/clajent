@@ -221,6 +221,14 @@
     (codex-rollout/turn-error (or (get-in plan [:codex-home :source]) (hermetic/codex-source-home (System/getenv)))
                               (:session-id evidence) started-ms)))
 
+(defn- codex-context
+  "For a Codex turn with a native session, the conversation's size its
+  session rollout recorded (see clajent.internal.codex-rollout); else nil."
+  [provider plan evidence started-ms]
+  (when (and (= :codex provider) (:session-id evidence))
+    (codex-rollout/context (or (get-in plan [:codex-home :source]) (hermetic/codex-source-home (System/getenv)))
+                           (:session-id evidence) started-ms)))
+
 (defn start! [request options plan]
   (let [run-id (str (UUID/randomUUID))
         provider (:provider request)
@@ -511,11 +519,12 @@
                           (evidence/project provider @collected
                                             {:request request :exit-code @exit-code
                                              :last-message @last-message :stderr @stderr
-                                             :turn-error (codex-turn-error provider plan @collected @exit-code started-ms)})
+                                             :turn-error (codex-turn-error provider plan @collected @exit-code started-ms)
+                                             :rollout-context (codex-context provider plan @collected started-ms)})
                           (catch Throwable t
                             {:status :failed :text (or (:partial-text @collected) "")
                              :session (when-let [id (:session-id @collected)] {:provider provider :id id})
-                             :usage nil :cost-usd nil
+                             :usage nil :context-size nil :cost-usd nil
                              :schema-validation (if (contains? request :output-schema) :not-performed :not-requested)
                              :error {:kind :protocol :message (message t)}
                              :native (merge {:terminal (:terminal @collected) :exit-code @exit-code
