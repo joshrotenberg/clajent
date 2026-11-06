@@ -5,12 +5,12 @@
 {:deps {io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git"
                                        :git/sha "ab05c87bfe3f2831f815e4ef21eb43afcf43cbe0"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "3567aa65db88370ea4dfc0ae0d2cf9ddfbbcf165"}}
+                                         :git/sha "6ecffcb44ccab9cc9d7e0c945cb6e1dcaa4196af"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR, else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
              :task (str (fs/canonicalize
-                         (or (System/getenv "KIT_PROJECT")
+                         (or (not-empty (System/getenv "KIT_PROJECT"))
                              (System/getenv "CLAUDE_PROJECT_DIR")
                              (let [cwd (fs/canonicalize ".")]
                                (or (first (filter (fn [d] (or (fs/exists? (fs/path d ".git")) (fs/exists? (fs/path d "bb.edn"))))
@@ -26,12 +26,12 @@
                                 :roots [-project]})}
 
   -recall-db {:doc "Where the recall index lives: KIT_RECALL_DB, else next to this file"
-              :task (or (System/getenv "KIT_RECALL_DB")
+              :task (or (not-empty (System/getenv "KIT_RECALL_DB"))
                         (str (.getParent (java.io.File. (System/getProperty "babashka.config"))) "/recall.db"))}
 
   -pod {:doc "The SQLite pod recall uses: KIT_POD (a path), else pod-sqlite on the PATH, else joshrotenberg/sqlite from the pod registry"
         :requires ([babashka.fs :as fs])
-        :task (or (System/getenv "KIT_POD")
+        :task (or (not-empty (System/getenv "KIT_POD"))
                   (some-> (fs/which "pod-sqlite") str)
                   ['joshrotenberg/sqlite "0.1.0"])}
 
