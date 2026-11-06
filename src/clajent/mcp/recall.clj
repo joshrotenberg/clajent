@@ -28,7 +28,7 @@
 
 (defn part
   "The recall tools as a part. Options: :db (the index file, required), :pod
-  (pod-sqlite executable), :roots (archives; default
+  (see clajent.recall/open), :roots (archives; default
   clajent.recall/default-roots), :refresh-ms (indexing time per call,
   default 3000)."
   [{:keys [refresh-ms] :or {refresh-ms 3000} :as opts}]

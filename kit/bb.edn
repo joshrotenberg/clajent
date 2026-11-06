@@ -29,15 +29,21 @@
               :task (or (System/getenv "KIT_RECALL_DB")
                         (str (.getParent (java.io.File. (System/getProperty "babashka.config"))) "/recall.db"))}
 
+  -pod {:doc "The SQLite pod recall uses: KIT_POD (a path), else pod-sqlite on the PATH, else joshrotenberg/sqlite from the pod registry"
+        :requires ([babashka.fs :as fs])
+        :task (or (System/getenv "KIT_POD")
+                  (some-> (fs/which "pod-sqlite") str)
+                  ['joshrotenberg/sqlite "0.1.0"])}
+
   -recall {:doc "Session history: search, sessions, transcript"
-           :depends [-recall-db]
+           :depends [-recall-db -pod]
            :requires ([clajent.mcp.recall :as recall])
-           :task (recall/part {:db -recall-db})}
+           :task (recall/part {:db -recall-db :pod -pod})}
 
   recall-index {:doc "Bring the recall index up to date, all of it (the first run takes minutes)"
-                :depends [-recall-db]
+                :depends [-recall-db -pod]
                 :requires ([clajent.recall :as r])
-                :task (let [idx (r/open {:db -recall-db})]
+                :task (let [idx (r/open {:db -recall-db :pod -pod})]
                         (loop []
                           (let [res (r/refresh! idx {:budget-ms 30000})]
                             (println (dissoc res :fresh?))
