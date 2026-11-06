@@ -3,7 +3,8 @@
         org.clojure/data.json {:mvn/version "2.5.2"}}
  :aliases {:test {:extra-paths ["test"]
                   ;; for the clajent.mcp tests; clajent itself does not depend on presa
-                  :extra-deps {io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git" :git/sha "ab05c87bfe3f2831f815e4ef21eb43afcf43cbe0"}}
+                  :extra-deps {org.babashka/cli {:mvn/version "0.12.92"}
+                               io.github.joshrotenberg/presa {:git/url "https://github.com/joshrotenberg/presa.git" :git/sha "ab05c87bfe3f2831f815e4ef21eb43afcf43cbe0"}}
                   :main-opts ["-m" "clajent.test-runner"]}
            :live-common-controls {:extra-paths ["test"] :main-opts ["-m" "clajent.common-control-live-test-runner"]}
            :live-common {:extra-paths ["test"] :main-opts ["-m" "clajent.common-live-test-runner"]}

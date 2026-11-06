@@ -1,5 +1,6 @@
 (ns clajent.mcp-test
   (:require [clojure.java.io :as io]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp :as mcp]
             [clajent.mcp.recipe]
@@ -121,8 +122,25 @@
       (finally (client/close c) ((:close! agent))))))
 
 (deftest recipe-command-lines
-  (is (= {:repo "o/r" :pr "7" :prompt "x y" :wait "true"}
-         (clajent.mcp.recipe/parse-args ["--repo" "o/r" "--pr=7" "--prompt" "x y" "--wait"])))
+  (let [parse #(clajent.mcp.recipe/parse-args review-pr %)
+        error #(try (parse %) nil (catch clojure.lang.ExceptionInfo e (ex-message e)))]
+    (testing "--name value and --name=value, every value a string"
+      (is (= {:repo "o/r" :pr "007" :prompt "x y" :model "true"}
+             (parse ["--repo" "o/r" "--pr=007" "--prompt" "x y" "--model" "true"]))))
+    (testing "errors"
+      (is (re-find #"Required option: --pr" (error ["--repo" "o/r"])))
+      (is (re-find #"Unknown option: --colour" (error ["--repo" "o/r" "--pr" "1" "--colour" "red"])))
+      (is (re-find #"Missing value for option --repo" (error ["--pr" "1" "--repo"])))
+      (is (re-find #"unexpected arguments: extra" (error ["--repo" "o/r" "--pr" "1" "extra"])))
+      (is (:clajent.mcp/invalid (try (parse ["--repo" "o/r"]) (catch clojure.lang.ExceptionInfo e (ex-data e)))))))
+  (testing "help"
+    (is (clajent.mcp.recipe/help? ["--repo" "o/r" "--help"]))
+    (is (clajent.mcp.recipe/help? ["-h"]))
+    (is (not (clajent.mcp.recipe/help? ["--repo" "o/r"])))
+    (let [u (clajent.mcp.recipe/usage "review-pr" (assoc review-pr :doc "Review a pull request"))]
+      (is (str/starts-with? u "Review a pull request\n\nusage: review-pr --repo <value> --pr <value> [options]"))
+      (is (re-find #"--repo <value>\s+owner/name \(required\)" u))
+      (is (re-find #"--session <value>" u) "the overrides are listed")))
   (is (= [:spawn {:prompt "review o/r#7" :cwd "/p" :profile "quick" :model "opus"}]
          (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :model "opus"} "/p"))))
 

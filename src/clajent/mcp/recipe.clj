@@ -10,7 +10,8 @@
   It resolves to a spawn, or to a follow_up when the caller passes a
   session, so it runs on the same engine as the agent tools. Every recipe
   also takes the overrides below. `tools` makes MCP tools of recipes;
-  `run!` runs one from a command line, as a bb task body:
+  `run!` runs one from a command line, as a bb task body, parsing it with
+  babashka.cli (built into Babashka; on the JVM, add org.babashka/cli):
 
     review-pr {:agent/recipe {...}
                :task (recipe/run! engine (:agent/recipe (current-task))
@@ -116,52 +117,70 @@
 
 ;; Command lines
 
-(defn parse-args
-  "--name value and --name=value pairs as a map of keyword to string; a bare
-  --flag is \"true\". Anything else is an error."
-  [argv]
-  (loop [[a & more :as argv] argv acc {}]
-    (cond
-      (empty? argv) acc
-      (str/starts-with? a "--")
-      (let [[k v] (str/split (subs a 2) #"=" 2)]
-        (cond
-          (some? v) (recur more (assoc acc (keyword k) v))
-          (and (seq more) (not (str/starts-with? (first more) "--"))) (recur (rest more) (assoc acc (keyword k) (first more)))
-          :else (recur more (assoc acc (keyword k) "true"))))
-      :else (invalid (str "expected --name value, got " a)))))
+(defn- arg-spec
+  "A babashka.cli spec for recipe: its own arguments, then the overrides,
+  every value a string."
+  [recipe]
+  (into (array-map)
+        (for [[k {:keys [desc require]}] (concat (:args recipe) (remove (comp (set (keys (:args recipe))) key) overrides))]
+          [k (cond-> {:desc desc :coerce :string :ref "<value>"} require (assoc :require true))])))
 
-(defn usage [n recipe]
-  (str/join "\n" (concat [(str "usage: " n " " (str/join " " (for [[k {:keys [require]}] (:args recipe)]
-                                                                 (if require (str "--" (name k) " ...")
-                                                                     (str "[--" (name k) " ...]"))))
-                               " [overrides]")]
-                         (for [[k {:keys [desc require]}] (merge (:args recipe) overrides)]
-                           (format "  --%-10s %s%s" (name k) desc (if require " (required)" ""))))))
+(defn help?
+  "Whether argv asks for help: --help or -h."
+  [argv]
+  (boolean (some #{"--help" "-h"} argv)))
+
+(defn parse-args
+  "recipe's command-line arguments as a map of keyword to string, parsed by
+  babashka.cli with the recipe's :args and the overrides as the spec:
+  --name value or --name=value. Unknown options, a missing required one, an
+  option without a value and positional arguments are errors."
+  [recipe argv]
+  (let [{:keys [opts args]}
+        (try ((requiring-resolve 'babashka.cli/parse-args) argv {:spec (arg-spec recipe) :restrict true})
+             (catch clojure.lang.ExceptionInfo e
+               (if (= :org.babashka/cli (:type (ex-data e)))
+                 (invalid (ex-message e) {:option (:option (ex-data e))})
+                 (throw e))))]
+    (when (seq args) (invalid (str "unexpected arguments: " (str/join " " args))))
+    opts))
+
+(defn usage
+  "The help for recipe n: its doc, a usage line and its options."
+  [n recipe]
+  (let [spec (arg-spec recipe)]
+    (str (when-let [d (:doc recipe)] (str d "\n\n"))
+         "usage: " n
+         (apply str (for [[k {:keys [require]}] (:args recipe) :when require] (str " --" (name k) " <value>")))
+         " [options]\n\n"
+         ((requiring-resolve 'babashka.cli/format-opts) {:spec spec :order (vec (keys spec))}))))
 
 (defn run!
   "Run recipe from a command line (argv) on engine eng: start it, wait,
   print the result's text to stdout and a status line to stderr. Returns
   the finished snapshot; exits 1 when the arguments are wrong or the run
-  did not succeed, so a task's exit code reflects the run."
+  did not succeed, so a task's exit code reflects the run. --help or -h
+  prints the recipe's usage and starts nothing."
   [eng recipe argv & [{:keys [name project] :or {name "recipe"}}]]
-  (try
-    (let [project (or project (System/getProperty "user.dir"))
-          snap (start! eng recipe (parse-args argv) project)
-          done (loop []
-                 (let [{:keys [condition-met runs]} (engine/wait eng [(:run snap)] {:timeout-ms 30000})]
-                   (if condition-met
-                     (first runs)
-                     (do (binding [*out* *err*] (println (str name ": still running " (:run snap))))
-                         (recur)))))]
-      (binding [*out* *err*]
-        (println (str name ": " (:outcome done) " in " (get-in done [:result :duration-ms]) " ms, session "
-                      (:session done))))
-      (println (or (get-in done [:result :text]) (pr-str (get-in done [:result :error]))))
-      (when-not (= "succeeded" (:outcome done)) (System/exit 1))
-      done)
-    (catch clojure.lang.ExceptionInfo e
-      (if (:clajent.mcp/invalid (ex-data e))
-        (do (binding [*out* *err*] (println (ex-message e)) (println (usage name recipe)))
-            (System/exit 1))
-        (throw e)))))
+  (if (help? argv)
+    (println (usage name recipe))
+    (try
+      (let [project (or project (System/getProperty "user.dir"))
+            snap (start! eng recipe (parse-args recipe argv) project)
+            done (loop []
+                   (let [{:keys [condition-met runs]} (engine/wait eng [(:run snap)] {:timeout-ms 30000})]
+                     (if condition-met
+                       (first runs)
+                       (do (binding [*out* *err*] (println (str name ": still running " (:run snap))))
+                           (recur)))))]
+        (binding [*out* *err*]
+          (println (str name ": " (:outcome done) " in " (get-in done [:result :duration-ms]) " ms, session "
+                        (:session done))))
+        (println (or (get-in done [:result :text]) (pr-str (get-in done [:result :error]))))
+        (when-not (= "succeeded" (:outcome done)) (System/exit 1))
+        done)
+      (catch clojure.lang.ExceptionInfo e
+        (if (:clajent.mcp/invalid (ex-data e))
+          (do (binding [*out* *err*] (println (ex-message e)) (println) (println (usage name recipe)))
+              (System/exit 1))
+          (throw e))))))
