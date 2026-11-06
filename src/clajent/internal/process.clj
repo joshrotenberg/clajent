@@ -392,7 +392,7 @@
              (let [out (stream!
                         :stdout
                         #(with-open [input (io/input-stream (.getInputStream child))]
-                           (let [read-frame! (jsonl/frame-reader input)]
+                           (let [read-frame! (jsonl/frame-reader input (or (:frame-limit-bytes options) jsonl/frame-limit-bytes))]
                              (loop []
                                (when-not @failure
                                  (when-let [line (read-frame!)]

@@ -22,7 +22,9 @@ the CLI as strings (`{:type :object}` as `{"type":"object"}`, `:a/b` as
 `:data` keeps string keys either way.
 
 The optional second argument to `plan`, `start!`, and `run!` accepts only
-`:binary`, `:on-event`, `:retain-events`, and `:interrupt-grace-ms`. Binary overrides make deployment and deterministic
+`:binary`, `:on-event`, `:retain-events`, `:interrupt-grace-ms`, and
+`:frame-limit-bytes` (the stdout frame limit below, an integer from 1,024 to
+268,435,456). Binary overrides make deployment and deterministic
 testing possible. No shell is used; even a Unicode, multiline prompt beginning
 with `--` is stdin data. Unknown, conflicting, cross-provider, or wrongly typed
 settings throw `ex-info` before launch. Plans include argv, cwd, stdin and named
@@ -323,7 +325,8 @@ string-keyed maps with every string longer than 4096 characters cut to its first
 the top level. This covers the CLI runners (`core`, `claude`, `codex`), not
 owned app-server or duplex sessions.
 
-Stdout frames are limited to 1 MiB (1,048,576 raw payload bytes), excluding LF,
+Stdout frames are limited to 1 MiB (1,048,576 raw payload bytes) unless the
+`:frame-limit-bytes` execution option sets another limit, excluding LF,
 CR or CRLF delimiters. The reader checks before growing beyond that limit, so it
 can reject an oversized unterminated frame without waiting for EOF or a newline.
 Frames exactly at the limit remain valid; UTF-8 multibyte characters count by

@@ -1,5 +1,5 @@
 (ns clajent.process-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.test :refer [deftest is testing]]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -331,6 +331,22 @@
             (is (= 0 (get-in result [:native :exit-code])))
             (is (false? (fixture-alive? cwd))))
           (finally (core/cancel! handle) (deref handle 5000 nil)))))))
+
+(deftest the-frame-limit-is-an-execution-option
+  (doseq [provider [:claude :codex]]
+    (testing "a smaller limit fails a frame over it, and reports that limit"
+      (with-fixture [cwd {"mode" "frame-sized" "frame_size" 4096}]
+        (let [result (deref (core/start! (request provider cwd) {:binary fixture-binary :frame-limit-bytes 2048}) 10000 ::stuck)]
+          (is (= :failed (:status result)) (pr-str result))
+          (is (= [:output-limit :frame-too-large 2048 2049]
+                 ((juxt :kind :reason :limit-bytes :observed-bytes) (:error result)))))))
+    (testing "a larger limit admits a frame over the default"
+      (with-fixture [cwd {"mode" "frame-sized" "frame_size" (inc jsonl/frame-limit-bytes)}]
+        (let [result (deref (core/start! (request provider cwd)
+                                         {:binary fixture-binary :frame-limit-bytes (* 2 jsonl/frame-limit-bytes)})
+                            10000 ::stuck)]
+          (is (= :completed (:status result)) (pr-str result))
+          (is (= "Terminal answer" (:text result))))))))
 
 (deftest reader-setup-failures-signal-the-live-supervisor
   (doseq [provider [:claude :codex] stream [:stdout :stderr]]
