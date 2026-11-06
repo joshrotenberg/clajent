@@ -25,13 +25,22 @@
   - :profiles  a map of named partial assignments (see clajent.mcp.profiles)
   - :providers  the providers assignments may use (default #{:claude :codex})
   - :roots  directories an assignment's cwd must be under (default: any)
-  - :execution-options  passed to clajent.core/start!, e.g. {:binary ...}"
+  - :execution-options  passed to clajent.core/start!, e.g. {:binary ...}
+  - :choose-provider  (fn [profile-name candidates counts] provider), picking
+                      the provider for a fresh conversation when a profile
+                      names several (:providers). counts maps each provider
+                      to the runs this engine has admitted on it. It runs
+                      outside the engine's state update and must return one
+                      of candidates. Default: the fewest admitted runs, ties
+                      broken at random."
   ([] (engine {}))
-  ([{:keys [profiles providers roots execution-options]}]
+  ([{:keys [profiles providers roots execution-options choose-provider]}]
    (atom {:profiles (or profiles {})
           :providers (set (or providers [:claude :codex]))
           :roots (some->> roots (mapv canonical))
           :execution-options (or execution-options {})
+          :choose-provider choose-provider
+          :provider-counts {}
           :counter 0
           :runs {}
           :sessions {}
@@ -142,6 +151,7 @@
              :started-at started-at
              :state (if result "finished" "running")}
       resumed (assoc :resumed resumed)
+      (and (not resumed) (:selection (session-of eng session-id))) (assoc :selection (:selection (session-of eng session-id)))
       progress (assoc :progress (select-keys progress [:status :elapsed-ms :text :process]))
       result (assoc :outcome (outcomes (:status result))
                     :result (cond-> (select-keys result [:text :usage :cost-usd :duration-ms :error])
@@ -223,20 +233,66 @@
     (prune! eng)
     (run-snapshot eng run)))
 
+(defn- fewest
+  "The candidate with the fewest admitted runs in counts, ties at random."
+  [candidates counts]
+  (let [low (apply min (map #(get counts % 0) candidates))]
+    (rand-nth (filterv #(= low (get counts % 0)) candidates))))
+
+(defn- claim!
+  "Pick the provider for a fresh conversation and count it, in one swap:
+  {:provider p :selection {...}} (:selection only when several were
+  possible). explicit is the assignment's own provider."
+  [eng profile-name explicit]
+  (let [st @eng
+        profile (profiles/lookup (:profiles st) profile-name)
+        listed (profiles/candidates profile)
+        candidates (when (and (not explicit) (< 1 (count listed)))
+                     (or (seq (filterv (:providers st) listed))
+                         (invalid (str "profile " (name profile-name) " names no allowed provider")
+                                  {:profile profile-name :candidates listed})))
+        chooser (:choose-provider st)
+        chosen-outside (when (and candidates chooser)
+                         (let [p (some-> (chooser (keyword profile-name) (vec candidates) (:provider-counts st)) keyword)]
+                           (when-not (some #{p} candidates)
+                             (invalid (str "choose-provider returned " (pr-str p) ", not one of " (vec candidates))
+                                      {:profile profile-name :candidates (vec candidates)}))
+                           p))
+        picked (atom nil)]
+    (swap! eng (fn [st]
+                 (let [p (or (some-> explicit keyword) chosen-outside
+                             (when candidates (fewest candidates (:provider-counts st)))
+                             (first listed))]
+                   (reset! picked p)
+                   (cond-> st p (update-in [:provider-counts p] (fnil inc 0))))))
+    (cond-> {:provider @picked}
+      candidates (assoc :selection {:candidates (mapv name candidates)
+                                    :reason (if chooser "choose-provider" "fewest admitted runs")}))))
+
+(defn- unclaim! [eng provider]
+  (when provider (swap! eng update-in [:provider-counts provider] (fnil dec 1))))
+
 (defn spawn
   "Validate and admit one assignment in a fresh conversation. With
-  :profile, that profile's fields are defaults under the explicit ones."
-  [eng {:keys [profile] :as assignment}]
-  (let [resolved (validate-assignment
-                  eng
-                  (profiles/resolve-assignment (:profiles @eng) profile (dissoc assignment :profile)))
+  :profile, that profile's fields are defaults under the explicit ones. A
+  profile naming several providers (:providers) has one picked per
+  conversation (see engine's :choose-provider); an explicit :provider always
+  wins and never falls back."
+  [eng {:keys [profile provider] :as assignment}]
+  (let [{chosen :provider selection :selection} (claim! eng profile provider)
+        resolved (try (validate-assignment
+                       eng
+                       (profiles/resolve-assignment (:profiles @eng) profile (dissoc assignment :profile) chosen))
+                      (catch Exception e (unclaim! eng chosen) (throw e)))
         sid (next-id! eng "session")]
     (swap! eng assoc-in [:sessions sid]
-           {:id sid :config (dissoc resolved :prompt :timeout-ms) :runs []})
+           (cond-> {:id sid :config (dissoc resolved :prompt :timeout-ms) :runs []}
+             selection (assoc :selection selection)))
     (try
       (reserve! eng sid)
       (admit! eng sid (:prompt resolved) (:timeout-ms resolved) nil)
       (catch Exception e
+        (unclaim! eng chosen)
         (swap! eng update :sessions dissoc sid)
         (throw e)))))
 
@@ -268,8 +324,11 @@
     (reserve! eng sid)
     (let [resumed (or (resume-source eng sid)
                       (do (swap! eng update-in [:sessions sid] dissoc :reserved?)
-                          (invalid "no native session id observed for this session yet")))]
-      (admit! eng sid prompt timeout-ms resumed))))
+                          (invalid "no native session id observed for this session yet")))
+          snap (admit! eng sid prompt timeout-ms resumed)]
+      ;; counted once it has started, so a rejected follow-up does not skew balancing
+      (swap! eng update-in [:provider-counts (:provider (:config s))] (fnil inc 0))
+      snap)))
 
 (defn inspect
   "A non-consuming snapshot of run rid."

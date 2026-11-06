@@ -121,6 +121,26 @@
         (is (re-find #"unknown arguments: colour" (:error (call c "review_pr" {"repo" "o/r" "pr" "1" "colour" "red"})))))
       (finally (client/close c) ((:close! agent))))))
 
+(deftest a-session-keeps-its-own-provider
+  (is (= [:follow-up "s1" {:prompt "review o/r#7"}]
+         (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :session "s1"} "/p")))
+  (is (thrown-with-msg? Exception #"provider, model cannot change it"
+                        (clajent.mcp.recipe/resolve-call review-pr {:repo "o/r" :pr "7" :session "s1" :provider "codex" :model "x"} "/p"))))
+
+(deftest layered-profiles-are-validated-together
+  (is (thrown-with-msg? Exception #"profile r has both :provider and :providers"
+                        (mcp/part {:profiles [{:r {:provider :claude :model "haiku"}}
+                                              {:r {:providers [:claude :codex] :claude {:model "sonnet"} :codex {}}}]})))
+  (is (thrown-with-msg? Exception #"profile r has provider sections, so its provider-specific fields \(:model\)"
+                        (mcp/part {:profiles [{:r {:model "haiku"}}
+                                              {:r {:providers [:claude :codex] :claude {:model "sonnet"} :codex {}}}]})))
+  (let [p (mcp/part {:profiles [{:r {:providers [:claude :codex] :claude {:model "haiku"} :codex {:effort "low"}}}
+                                {:r {:claude {:model "sonnet"}}}]
+                     :execution-options {:binary fake}})
+        profile (get-in (first (:tools p)) [:input-schema :properties :profile])]
+    (is (re-find #"r \(claude or codex, balanced\)" (:description profile)))
+    ((:close! p))))
+
 (deftest recipe-command-lines
   (let [parse #(clajent.mcp.recipe/parse-args review-pr %)
         error #(try (parse %) nil (catch clojure.lang.ExceptionInfo e (ex-message e)))]

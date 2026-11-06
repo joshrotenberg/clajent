@@ -45,7 +45,9 @@
 (defn resolve-call
   "[:spawn assignment] or [:follow-up session follow-up] for recipe with
   args (a map of keyword to string). Required recipe arguments must be
-  present; unknown arguments are an error. project is the default cwd."
+  present; unknown arguments are an error. project is the default cwd. A
+  follow-up continues its session's provider, model and directory, so
+  session with provider, model, effort or cwd is an error."
   [recipe args project]
   (let [known (merge overrides (:args recipe))]
     (when-let [unknown (seq (remove known (keys args)))]
@@ -58,7 +60,11 @@
     (let [prompt (cond-> (render (:prompt recipe) args)
                    (not (str/blank? (:prompt args))) (str "\n\n" (:prompt args)))]
       (if-let [session (:session args)]
-        [:follow-up session {:prompt prompt}]
+        (if-let [conflicts (seq (filter #(contains? args %) [:provider :model :effort :cwd]))]
+          (invalid (str "session continues its own conversation; "
+                        (str/join ", " (map name conflicts)) " cannot change it (start a fresh run instead)")
+                   {:conflicts (vec conflicts)})
+          [:follow-up session {:prompt prompt}])
         [:spawn (cond-> {:prompt prompt :cwd (or (:cwd args) project)}
                   (:profile recipe) (assoc :profile (name (:profile recipe)))
                   (:provider args) (assoc :provider (:provider args))

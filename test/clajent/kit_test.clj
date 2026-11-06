@@ -25,10 +25,22 @@
         (is (not (str/includes? prompt "{{")) "every placeholder is an argument")))))
 
 (deftest profiles-stay-read-only
-  (doseq [[n {:keys [provider native-options]}] agents]
-    (testing (str n)
+  (doseq [[n p] agents
+          provider (profiles/candidates p)
+          :let [native-options (:native-options (if (profiles/sectioned? p) (get p provider) p))]]
+    (testing (str n " on " (name provider))
       (case provider
         :claude (do (is (= "dontAsk" (:permission-mode native-options)))
                     (is (= [] (:setting-sources native-options))))
         :codex (do (is (= "read-only" (:sandbox native-options)))
                    (is (true? (:ignore-user-config native-options))))))))
+
+(deftest every-recipe-resolves-on-each-of-its-providers
+  (doseq [[n {r :agent/recipe}] recipes
+          provider (profiles/candidates (get agents (:profile r)))]
+    (testing (str n " on " (name provider))
+      (let [resolved (profiles/resolve-assignment agents (:profile r) {:prompt "x"} provider)]
+        (is (= provider (:provider resolved)))
+        (is (map? (:native-options resolved)))
+        (is (not (contains? resolved :claude)))
+        (is (not (contains? resolved :codex)))))))
