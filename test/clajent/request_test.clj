@@ -112,6 +112,8 @@
   (doseq [execution [nil {:typo true} {:binary nil} {:binary ""} {:on-event :keyword}
                      {:retain-events nil} {:retain-events 0} {:retain-events -1}
                      {:retain-events 1.5} {:retain-events "10"} {:retain-events 10001}
+                     {:frame-limit-bytes nil} {:frame-limit-bytes 1023} {:frame-limit-bytes 1.5}
+                     {:frame-limit-bytes "1048576"} {:frame-limit-bytes (inc (* 256 1024 1024))}
                      {:interrupt-grace-ms nil} {:interrupt-grace-ms -1} {:interrupt-grace-ms 1.5}
                      {:interrupt-grace-ms 60001}]]
     (is (= :invalid-input (:kind (error-data #(request/plan (base :claude) execution)))))))

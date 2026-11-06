@@ -11,7 +11,9 @@
 (def ^:private common-keys
   #{:provider :prompt :cwd :model :session :output-schema :timeout-ms
     :provider-options :metadata :context})
-(def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms})
+(def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms :frame-limit-bytes})
+(def frame-limit-min 1024)
+(def frame-limit-max (* 256 1024 1024))
 (def retain-events-max 10000)
 (def interrupt-grace-max-ms 60000)
 (def ^:private provider-keys
@@ -139,6 +141,11 @@
        (when-not (and (integer? n) (<= 0 n interrupt-grace-max-ms))
          (invalid! (str "interrupt-grace-ms must be an integer from 0 to " interrupt-grace-max-ms)
                    {:path [:execution-options :interrupt-grace-ms]}))))
+   (when (contains? execution-options :frame-limit-bytes)
+     (let [n (:frame-limit-bytes execution-options)]
+       (when-not (and (integer? n) (<= frame-limit-min n frame-limit-max))
+         (invalid! (str "frame-limit-bytes must be an integer from " frame-limit-min " to " frame-limit-max)
+                   {:path [:execution-options :frame-limit-bytes]}))))
    (when (contains? request :provider-options)
      (let [options (:provider-options request)]
        (plain-map! options [:provider-options])

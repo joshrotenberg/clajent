@@ -20,7 +20,10 @@
   -agent {:doc "The delegation engine, with user profiles and then the project's"
           :depends [-project]
           :requires ([clajent.mcp :as delegate] [babashka.fs :as fs])
-          :task (delegate/part {:profiles (filterv fs/regular-file?
+          ;; a line of provider output may be large: Codex web search returns
+          ;; fetched pages as single events, past clajent's 1 MiB default
+          :task (delegate/part {:execution-options {:frame-limit-bytes (* 64 1024 1024)}
+                                :profiles (filterv fs/regular-file?
                                                    [(str (fs/path (fs/parent (System/getProperty "babashka.config")) "agents.edn"))
                                                     (str (fs/path -project "agents.edn"))])
                                 :roots [-project]})}
