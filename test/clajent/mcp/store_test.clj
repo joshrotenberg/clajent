@@ -1,0 +1,198 @@
+(ns clajent.mcp.store-test
+  "Engines sharing a store, and the store contract. The SQLite store's tests
+  need Babashka with pod-sqlite on the PATH and are skipped elsewhere."
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [clajent.mcp.engine :as e]
+            [clajent.mcp.store :as store]))
+
+(def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
+(def cwd (System/getProperty "user.dir"))
+
+(defn- on-path? [cmd]
+  (some #(.canExecute (io/file % cmd)) (str/split (or (System/getenv "PATH") "") #":")))
+
+(def sqlite?
+  (and (System/getProperty "babashka.version") (on-path? "pod-sqlite")))
+
+(defn- temp-db []
+  (str (.toFile (java.nio.file.Files/createTempDirectory "store" (make-array java.nio.file.attribute.FileAttribute 0)))
+       "/runs.db"))
+
+(def dead-owner
+  "An owner whose process is not running."
+  {:pid 999999999 :started "1970-01-01T00:00:00Z"})
+
+(defn- eng [s & {:as more}]
+  (e/engine (merge {:store s :execution-options {:binary fake}} more)))
+
+(defn- spawn [g prompt & {:as more}]
+  (e/spawn g (merge {:provider "claude" :cwd cwd :prompt prompt} more)))
+
+(defn- done [g snap] (first (:runs (e/wait g [(:run snap)] {:timeout-ms 10000}))))
+
+(defn- shared-engines
+  "The engine tests, on two engines sharing store s."
+  [s]
+  (let [a (eng s)
+        b (eng s)]
+    (testing "ids are unique across the engines"
+      (let [x (spawn a "one") y (spawn b "two")]
+        (is (not= (:run x) (:run y)))
+        (is (not= (:session x) (:session y)))
+        (done a x) (done b y)))
+    (testing "a run is visible to the other engine"
+      (let [x (spawn a "hello")
+            mine (done a x)
+            theirs (done b x)]
+        (is (= "succeeded" (:outcome theirs)))
+        (is (= (:result mine) (:result theirs)))
+        (is (= (:result mine) (:result (e/inspect b (:run x)))))))
+    (testing "a session continues in the other engine, and back"
+      (let [x (done a (spawn a "first"))
+            y (done b (e/follow-up b (:session x) {:prompt "second"}))
+            z (done a (e/follow-up a (:session x) {:prompt "third"}))]
+        (is (= (:session x) (:session y) (:session z)))
+        (is (= (:run x) (get-in y [:resumed :from-run])))
+        (is (= (:run y) (get-in z [:resumed :from-run])))
+        (is (re-find #"resumed" (get-in z [:result :text])))))
+    (testing "a session running in one engine is busy in the other"
+      (let [x (done a (spawn a "first"))
+            slow (e/follow-up a (:session x) {:prompt "sleep 2"})]
+        (is (thrown-with-msg? Exception #"busy in another server"
+                              (e/follow-up b (:session x) {:prompt "again"})))
+        (testing "and cannot be interrupted there"
+          (is (thrown-with-msg? Exception #"running in another server" (e/interrupt b (:run slow)))))
+        (done a slow)
+        (is (= "succeeded" (:outcome (done b (e/follow-up b (:session x) {:prompt "now"})))))))
+    (testing "lanes are shared"
+      (let [x (done a (spawn a "context 100" :affinity "shared"))
+            y (done b (spawn b "context 200" :affinity "shared"))]
+        (is (= "started" (get-in x [:affinity :action])))
+        (is (= "followed" (get-in y [:affinity :action])))
+        (is (= (:session x) (:session y)))
+        (is (= (:affinity y) (get-in (e/inspect a (:run y)) [:affinity])))
+        (is (= [{:affinity "shared" :session (:session x) :turns 2 :cwd cwd :context-tokens 200}]
+               (filterv #(= "shared" (:affinity %)) (e/lanes a))))))
+    (testing "a lane busy in the other engine runs alongside"
+      (let [x (done a (spawn a "context 100" :affinity "busy"))
+            slow (spawn a "context 100 sleep 2" :affinity "busy")
+            y (spawn b "context 100" :affinity "busy")]
+        (is (= (:session x) (:session slow)))
+        (is (= "parallel" (get-in y [:affinity :action])))
+        (done a slow) (done b y)))))
+
+(deftest engines-share-a-memory-store
+  (shared-engines (store/memory)))
+
+(deftest engines-share-an-sqlite-store
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})]
+      (try (shared-engines s) (finally (store/close! s))))
+    (println "skipping engines-share-an-sqlite-store: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest a-run-whose-server-exited-is-lost
+  (let [s (store/memory)
+        gone (eng s :owner dead-owner)
+        here (eng s)
+        x (done gone (spawn gone "first"))
+        slow (e/follow-up gone (:session x) {:prompt "sleep 2"})]
+    (testing "its run reads as lost"
+      (let [snap (done here slow)]
+        (is (= "finished" (:state snap)))
+        (is (= "lost" (:outcome snap)))
+        (is (= :lost (get-in snap [:result :error :kind])))))
+    (testing "its session is taken over"
+      (is (= "succeeded" (:outcome (done here (e/follow-up here (:session x) {:prompt "again"}))))))
+    (done gone slow)))
+
+(deftest without-a-store-ids-stay-per-engine
+  (let [a (e/engine {:execution-options {:binary fake}})
+        b (e/engine {:execution-options {:binary fake}})
+        x (done a (spawn a "one"))]
+    (is (= (:run x) (:run (done b (spawn b "one")))))
+    (is (thrown-with-msg? Exception #"unknown or expired run" (e/inspect b "run-99")))))
+
+;; The store contract
+
+(def owner-a {:pid 1 :instance "a"})
+(def owner-b {:pid 2 :instance "b"})
+(def config {:provider :claude :cwd "/tmp" :model "haiku" :native-options {:allowed-tools ["Read"]}})
+
+(defn- contract [s]
+  (testing "ids count per kind"
+    (is (= [1 2 1] [(store/next-id! s "run") (store/next-id! s "run") (store/next-id! s "session")])))
+  (store/put-session! s {:id "session-1" :config config})
+  (testing "a session keeps its config"
+    (is (= {:id "session-1" :config config} (into {} (remove (comp nil? val)) (store/session s "session-1")))))
+  (testing "a claim holds the session until released"
+    (is (nil? (store/claim-session! s "session-1" owner-a (constantly false))))
+    (is (= owner-a (:owner (store/claim-session! s "session-1" owner-b (constantly false)))))
+    (store/release-session! s "session-1" owner-b)
+    (is (= owner-a (get-in (store/session s "session-1") [:holder :owner])))
+    (store/release-session! s "session-1" owner-a)
+    (is (nil? (:holder (store/session s "session-1")))))
+  (testing "a stale claim is taken over"
+    (is (nil? (store/claim-session! s "session-1" owner-a (constantly false))))
+    (is (nil? (store/claim-session! s "session-1" owner-b (fn [h] (= owner-a (:owner h))))))
+    (is (= owner-b (get-in (store/session s "session-1") [:holder :owner])))
+    (store/release-session! s "session-1" owner-b))
+  (testing "a run holds its session until it finishes"
+    (is (nil? (store/claim-session! s "session-1" owner-a (constantly false))))
+    (store/put-run! s {:id "run-1" :session "session-1" :provider :claude :owner owner-a
+                       :started-at "t" :affinity {:key "k" :action "started"}})
+    (is (= {:owner owner-a :run "run-1"} (:holder (store/session s "session-1"))))
+    (is (= {:id "run-1" :session "session-1" :provider :claude :owner owner-a :state "running"
+            :started-at "t" :affinity {:key "k" :action "started"}}
+           (store/run s "run-1")))
+    (is (true? (store/finish-run! s "run-1" {:snapshot {:run "run-1" :outcome "succeeded"}
+                                              :native-id "n1" :context-tokens 500})))
+    (is (false? (store/finish-run! s "run-1" {:snapshot {:run "run-1" :outcome "lost"}})))
+    (is (= {:run "run-1" :outcome "succeeded"} (:snapshot (store/run s "run-1"))))
+    (is (= "finished" (:state (store/run s "run-1"))))
+    (let [row (store/session s "session-1")]
+      (is (nil? (:holder row)))
+      (is (= ["n1" "run-1" "run-1" 500] ((juxt :native-id :native-run :last-run :context-tokens) row)))))
+  (testing "a run without a native id or context keeps the session's native id"
+    (store/claim-session! s "session-1" owner-a (constantly false))
+    (store/put-run! s {:id "run-2" :session "session-1" :provider :claude :owner owner-a :started-at "t"})
+    (store/finish-run! s "run-2" {:snapshot {:run "run-2"}})
+    (is (= ["n1" "run-1" "run-2" nil]
+           ((juxt :native-id :native-run :last-run :context-tokens) (store/session s "session-1")))))
+  (testing "lanes"
+    (store/put-lane! s ["k" "explain" "/tmp"] {:session "session-1" :turns 1})
+    (store/put-lane! s ["k" nil nil] {:session "session-9" :turns 1})
+    (store/bump-lane! s ["k" "explain" "/tmp"] "session-1")
+    (store/bump-lane! s ["k" "explain" "/tmp"] "session-other")
+    (is (= {:session "session-1" :turns 2} (store/lane s ["k" "explain" "/tmp"])))
+    (is (nil? (store/lane s ["nope" nil nil])))
+    (is (= {["k" "explain" "/tmp"] {:session "session-1" :turns 2}
+            ["k" nil nil] {:session "session-9" :turns 1}}
+           (store/lanes s))))
+  (testing "unknown things"
+    (is (nil? (store/run s "run-99")))
+    (is (nil? (store/session s "session-99")))
+    (is (thrown? Exception (store/claim-session! s "session-99" owner-a (constantly false))))))
+
+(deftest the-memory-store-keeps-the-contract
+  (contract (store/memory)))
+
+(deftest the-sqlite-store-keeps-the-contract
+  (if sqlite?
+    (let [db (temp-db)
+          s (store/sqlite {:db db})]
+      (try
+        (contract s)
+        (testing "a second connection sees the same store"
+          (let [s2 (store/sqlite {:db db})]
+            (try
+              (is (= 3 (store/next-id! s2 "run")))
+              (is (= {:session "session-1" :turns 2} (store/lane s2 ["k" "explain" "/tmp"])))
+              (finally (store/close! s2)))))
+        (testing "only its owner may read it"
+          (is (= "rw-------" (java.nio.file.attribute.PosixFilePermissions/toString
+                              (java.nio.file.Files/getPosixFilePermissions
+                               (.toPath (io/file db)) (make-array java.nio.file.LinkOption 0))))))
+        (finally (store/close! s))))
+    (println "skipping the-sqlite-store-keeps-the-contract: needs Babashka with pod-sqlite on the PATH")))

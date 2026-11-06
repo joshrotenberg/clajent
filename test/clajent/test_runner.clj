@@ -3,6 +3,7 @@
             [clajent.python-fixtures :as python]
             clajent.layout-test
             clajent.mcp.engine-test
+            clajent.mcp.store-test
             clajent.mcp-test
             clajent.mcp.plugin-test
             clajent.kit-test
@@ -166,6 +167,7 @@
                                'clajent.context-live-harness-test
                                'clajent.hermetic-test
                                'clajent.mcp.engine-test
+                               'clajent.mcp.store-test
                                'clajent.mcp-test
                                'clajent.mcp.plugin-test
                                'clajent.kit-test

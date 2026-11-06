@@ -9,7 +9,8 @@
   (:require [clajent.core :as agent]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [clajent.mcp.profiles :as profiles]))
+            [clajent.mcp.profiles :as profiles]
+            [clajent.mcp.store :as store]))
 
 (def max-retained-runs 256)
 (def interrupt-settle-ms 10000)
@@ -19,6 +20,19 @@
   (throw (ex-info message (assoc data :clajent.mcp/invalid true))))
 
 (defn- canonical [path] (.getCanonicalPath (io/file path)))
+
+(defn- start-instant [^java.lang.ProcessHandle h]
+  (some-> (.orElse (.startInstant (.info h)) nil) str))
+
+(defn- current-owner []
+  (let [h (java.lang.ProcessHandle/current)]
+    {:pid (.pid h) :started (start-instant h)}))
+
+(defn- alive?
+  "Whether owner's process is still running: its pid, started when it says."
+  [{:keys [pid started]}]
+  (let [^java.lang.ProcessHandle h (when (int? pid) (.orElse (java.lang.ProcessHandle/of (long pid)) nil))]
+    (boolean (and h (.isAlive h) (or (nil? started) (= started (start-instant h)))))))
 
 (defn engine
   "A new engine. Options:
@@ -35,10 +49,22 @@
                       of candidates. Default: the fewest admitted runs, ties
                       broken at random.
   - :affinity  limits for affinity lanes (see spawn): {:max-context-tokens n
-               :max-runs m}. Default 120000 tokens and no run limit."
+               :max-runs m}. Default 120000 tokens and no run limit.
+  - :store  a clajent.mcp.store/Store to keep runs, sessions and lanes in,
+            shared with the other engines using it. Ids then come from the
+            store; a session is held in the store while one of its turns
+            runs, so it is busy for every engine; a finished run is written
+            to the store before it reads as finished; inspect, wait and
+            follow-up reach runs and sessions of other engines, and lanes
+            are shared. A run whose engine's process exited reads as
+            finished with outcome lost. Default: none, everything in memory.
+  - :owner  who this engine is in the store, {:pid :started} (the process
+            id and its start time, as a string). Default: this process."
   ([] (engine {}))
-  ([{:keys [profiles providers roots execution-options choose-provider affinity]}]
+  ([{:keys [profiles providers roots execution-options choose-provider affinity store owner]}]
    (atom {:profiles (or profiles {})
+          :store store
+          :owner (assoc (or owner (current-owner)) :instance (str (random-uuid)))
           :providers (set (or providers [:claude :codex]))
           :roots (some->> roots (mapv canonical))
           :execution-options (or execution-options {})
@@ -52,7 +78,8 @@
           :closed? false})))
 
 (defn- next-id! [eng prefix]
-  (str prefix "-" (:counter (swap! eng update :counter inc))))
+  (let [n (:counter (swap! eng update :counter inc))]
+    (str prefix "-" (if-let [s (:store @eng)] (store/next-id! s prefix) n))))
 
 ;; Assignment validation and translation to a clajent request
 
@@ -103,7 +130,7 @@
 (def ^:private outcomes
   {:completed "succeeded" :failed "failed" :timed-out "timed_out" :cancelled "cancelled"})
 
-(defn- realized-result [handle] (when (realized? handle) @handle))
+(defn- realized-result [done] (when (realized? done) @done))
 
 (defn- native-session-id
   "The native session observed on a finished run, if any."
@@ -112,18 +139,12 @@
 
 (defn- session-of [eng sid] (get-in @eng [:sessions sid]))
 
-(defn- resume-source
-  "Where a follow-up of session sid resumes from: {:native-session-id
-  :from-run :skipped-runs}. The native id is the one observed on the newest
-  finished run that observed one; :from-run is that run, or \"pruned\" or
-  \"imported\" when the id was kept from a forgotten run or a saved
-  session. :skipped-runs are newer finished runs that observed no native id
-  (a turn cancelled or failed before the provider named its session), whose
-  effects are not part of the resumed conversation. nil when there is no id."
-  [eng sid]
+(defn- stored-session [eng sid] (some-> (:store @eng) (store/session sid)))
+
+(defn- local-resume-source [eng sid]
   (let [{:keys [runs]} @eng
         s (session-of eng sid)
-        finished (keep (fn [rid] (when-let [r (some-> (get runs rid) :handle realized-result)] [rid r]))
+        finished (keep (fn [rid] (when-let [r (some-> (get runs rid) :done realized-result)] [rid r]))
                        (rseq (:runs s)))
         [skipped [[rid result]]] (split-with (fn [[_ r]] (nil? (native-session-id r))) finished)
         base (cond rid {:native-session-id (native-session-id result) :from-run rid}
@@ -131,10 +152,34 @@
                    (:imported s) {:native-session-id (:imported s) :from-run "imported"})]
     (when base (assoc base :skipped-runs (mapv first skipped)))))
 
+(defn- resume-source
+  "Where a follow-up of session sid resumes from: {:native-session-id
+  :from-run :skipped-runs}. The native id is the one observed on the newest
+  finished run that observed one; :from-run is that run, or \"pruned\" or
+  \"imported\" when the id was kept from a forgotten run or a saved
+  session. :skipped-runs are newer finished runs that observed no native id
+  (a turn cancelled or failed before the provider named its session), whose
+  effects are not part of the resumed conversation. nil when there is no id.
+  With a store, a native id observed on a run this engine does not hold (one
+  another engine ran) is the newer, since runs in a session never overlap
+  and a run is in the store before it reads as finished here."
+  [eng sid]
+  (let [local (local-resume-source eng sid)
+        {:keys [native-id native-run]} (stored-session eng sid)]
+    (if (and native-id (not (get-in @eng [:runs native-run])) (not= native-run (:from-run local)))
+      {:native-session-id native-id :from-run native-run :skipped-runs []}
+      local)))
+
 (defn- latest-native-id
   "The native session id a follow-up of session sid resumes, if any."
   [eng sid]
   (:native-session-id (resume-source eng sid)))
+
+(defn- descriptor [config native]
+  {:provider (name (:provider config))
+   :native-session-id native
+   :cwd (:cwd config)
+   :config (dissoc config :provider :cwd)})
 
 (defn saved-session
   "A serializable resume descriptor for session sid, or nil when the session
@@ -142,22 +187,21 @@
   [eng sid]
   (let [s (session-of eng sid)]
     (when-let [native (and (not (:ephemeral (:config s))) (latest-native-id eng sid))]
-      {:provider (name (:provider (:config s)))
-       :native-session-id native
-       :cwd (:cwd (:config s))
-       :config (dissoc (:config s) :provider :cwd)})))
+      (descriptor (:config s) native))))
 
-(defn- run-snapshot [eng {:keys [id session-id handle started-at resumed affinity]}]
-  (let [result (realized-result handle)
-        progress (when-not result (agent/snapshot handle))]
+(defn- run-snapshot*
+  "The snapshot of run, finished with result when result is not nil."
+  [eng {:keys [id session-id handle started-at resumed affinity]} result]
+  (let [progress (when-not result (agent/snapshot handle))
+        s (session-of eng session-id)]
     (cond-> {:run id
              :session session-id
-             :provider (name (:provider (:config (session-of eng session-id))))
+             :provider (name (:provider (:config s)))
              :started-at started-at
              :state (if result "finished" "running")}
       resumed (assoc :resumed resumed)
       affinity (assoc :affinity affinity)
-      (and (not resumed) (:selection (session-of eng session-id))) (assoc :selection (:selection (session-of eng session-id)))
+      (and (not resumed) (:selection s)) (assoc :selection (:selection s))
       progress (assoc :progress (select-keys progress [:status :elapsed-ms :text :process]))
       result (assoc :outcome (outcomes (:status result))
                     :result (cond-> (select-keys result [:text :usage :context-size :cost-usd :duration-ms :error])
@@ -167,9 +211,46 @@
                                                                                               [:stop-reason :stop-outcome :exit-code]))))
       result (assoc :saved-session (saved-session eng session-id)))))
 
-(defn- run-of [eng rid]
+(defn- lost-snapshot [{:keys [id session provider started-at affinity owner]}]
+  (cond-> {:run id :session session :provider (some-> provider name) :started-at started-at
+           :state "finished" :outcome "lost"
+           :result {:error {:kind :lost
+                            :message (str "the process running it (pid " (:pid owner) ") exited before it finished")}}}
+    affinity (assoc :affinity affinity)))
+
+(defn- stored-snapshot
+  "The snapshot of a run another engine started, from its store record. A
+  running record whose engine's process exited is recorded as lost."
+  [eng {:keys [id session provider started-at affinity owner state snapshot] :as r}]
+  (cond
+    (= "finished" state) snapshot
+    (alive? owner) (cond-> {:run id :session session :provider (some-> provider name)
+                            :started-at started-at :state "running" :owner {:pid (:pid owner)}}
+                     affinity (assoc :affinity affinity))
+    :else (let [lost (lost-snapshot r)]
+            (if (store/finish-run! (:store @eng) id {:snapshot lost})
+              lost
+              (:snapshot (store/run (:store @eng) id))))))
+
+(defn- run-snapshot [eng run]
+  (if (:stored run)
+    (stored-snapshot eng (store/run (:store @eng) (:id run)))
+    (run-snapshot* eng run (realized-result (:done run)))))
+
+(defn- run-of
+  "Run rid: this engine's, or with a store another engine's, as {:id rid
+  :stored true}."
+  [eng rid]
   (or (get-in @eng [:runs rid])
+      (when-let [s (:store @eng)] (when (store/run s rid) {:id rid :stored true}))
       (invalid (str "unknown or expired run " rid) {:run rid})))
+
+(defn- finished?
+  "Whether run (see run-of) has finished."
+  [eng run]
+  (if (:stored run)
+    (= "finished" (:state (run-snapshot eng run)))
+    (realized? (:done run))))
 
 ;; Retention
 
@@ -181,10 +262,10 @@
   [eng]
   (swap! eng
          (fn [{:keys [runs] :as st}]
-           (let [finished (->> (vals runs) (filter (comp realized? :handle)) (sort-by :seq))
+           (let [finished (->> (vals runs) (filter (comp realized? :done)) (sort-by :seq))
                  excess (- (count runs) max-retained-runs)
                  drop-ids (set (map :id (take (max 0 excess) finished)))
-                 kept-id (fn [s] (or (some #(when (drop-ids %) (some-> (get runs %) :handle deref native-session-id))
+                 kept-id (fn [s] (or (some #(when (drop-ids %) (some-> (get runs %) :done deref native-session-id))
                                            (rseq (:runs s)))
                                      (:native-id s)))]
              (if (empty? drop-ids)
@@ -201,8 +282,15 @@
 (defn- busy?
   "Whether session sid has a running turn, in engine state st."
   [st sid]
-  (some #(some-> (get-in st [:runs % :handle]) realized? not)
+  (some #(some-> (get-in st [:runs % :done]) realized? not)
         (get-in st [:sessions sid :runs])))
+
+(defn- stale-holder?
+  "Whether a store hold on a session can be taken over by eng: it is eng's
+  own (eng's memory, checked first, says the session is free) or its
+  process exited."
+  [eng {:keys [owner]}]
+  (or (= (:instance owner) (:instance (:owner @eng))) (not (alive? owner))))
 
 (defn- reserve!
   "Reserve session sid for one admission, in one swap: the engine must be
@@ -213,29 +301,65 @@
                (when (:closed? st) (invalid "engine is closed"))
                (when (or (get-in st [:sessions sid :reserved?]) (busy? st sid))
                  (invalid (str "session " sid " is busy") {:session sid ::busy true}))
-               (assoc-in st [:sessions sid :reserved?] true))))
+               (assoc-in st [:sessions sid :reserved?] true)))
+  (when-let [s (:store @eng)]
+    (when-let [holder (try (store/claim-session! s sid (:owner @eng) #(stale-holder? eng %))
+                           (catch Throwable e (swap! eng update-in [:sessions sid] dissoc :reserved?) (throw e)))]
+      (swap! eng update-in [:sessions sid] dissoc :reserved?)
+      (invalid (str "session " sid " is busy in another server (pid " (get-in holder [:owner :pid]) ")")
+               {:session sid ::busy true}))))
+
+(defn- release! [eng sid]
+  (swap! eng update-in [:sessions sid] dissoc :reserved?)
+  (some-> (:store @eng) (store/release-session! sid (:owner @eng))))
+
+(defn- persist!
+  "Write run's finish to the store, then deliver done, so the store is
+  never behind what this engine reports."
+  [eng s run done result]
+  (try
+    (let [snap (cond-> (run-snapshot* eng run result)
+                 (and (native-session-id result) (not (:ephemeral (:config (session-of eng (:session-id run))))))
+                 (assoc :saved-session (descriptor (:config (session-of eng (:session-id run))) (native-session-id result))))]
+      (store/finish-run! s (:id run) {:snapshot snap
+                                      :native-id (native-session-id result)
+                                      :context-tokens (get-in result [:context-size :tokens])}))
+    (catch Throwable e
+      (binding [*out* *err*]
+        (println (str "clajent.mcp.engine: run " (:id run) " could not be written to the store: " (ex-message e)))))
+    (finally (deliver done result))))
 
 (defn- admit!
   "Start one clajent turn for session sid, reserved by `reserve!`, and
   register it. The process starts outside the swap; a failure to start
   releases the reservation. A turn registered after close! began is
   cancelled at once, since close! did not see it."
-  [eng sid prompt timeout-ms resumed]
-  (let [release! #(swap! eng update-in [:sessions sid] dissoc :reserved?)
-        handle (try (agent/start! (request (:config (session-of eng sid)) prompt timeout-ms
-                                           (:native-session-id resumed))
+  [eng sid prompt timeout-ms resumed affinity]
+  (let [s (:store @eng)
+        config (:config (session-of eng sid))
+        rid (try (next-id! eng "run") (catch Throwable e (release! eng sid) (throw e)))
+        handle (try (agent/start! (request config prompt timeout-ms (:native-session-id resumed))
                                   (:execution-options @eng))
                     ;; validation errors throw here, before anything starts
-                    (catch Throwable e (release!) (throw e)))
-        rid (next-id! eng "run")
-        run (cond-> {:id rid :seq (:counter @eng) :session-id sid :handle handle
+                    (catch Throwable e (release! eng sid) (throw e)))
+        done (if s (promise) handle)
+        run (cond-> {:id rid :seq (:counter @eng) :session-id sid :handle handle :done done
                      :started-at (str (java.time.Instant/now))}
-              resumed (assoc :resumed resumed))
-        st (swap! eng #(-> %
-                           (assoc-in [:runs rid] run)
-                           (update-in [:sessions sid :runs] conj rid)
-                           (update-in [:sessions sid] dissoc :reserved?)))]
-    (when (:closed? st) (agent/cancel! handle))
+              resumed (assoc :resumed resumed)
+              affinity (assoc :affinity affinity))]
+    (when s
+      (try (store/put-run! s {:id rid :session sid :provider (:provider config) :owner (:owner @eng)
+                              :started-at (:started-at run) :affinity affinity})
+           (catch Throwable e
+             (agent/cancel! handle)
+             (release! eng sid)
+             (throw e)))
+      (future (persist! eng s run done (deref handle))))
+    (let [st (swap! eng #(-> %
+                             (assoc-in [:runs rid] run)
+                             (update-in [:sessions sid :runs] conj rid)
+                             (update-in [:sessions sid] dissoc :reserved?)))]
+      (when (:closed? st) (agent/cancel! handle)))
     (prune! eng)
     (run-snapshot eng run)))
 
@@ -281,43 +405,70 @@
 (defn- spawn-fresh
   "Validate and admit one assignment in a fresh conversation; see spawn.
   Returns the snapshot of its run."
-  [eng {:keys [profile provider] :as assignment}]
+  [eng {:keys [profile provider] :as assignment} affinity]
   (let [{chosen :provider selection :selection} (claim! eng profile provider)
         resolved (try (validate-assignment
                        eng
                        (profiles/resolve-assignment (:profiles @eng) profile (dissoc assignment :profile) chosen))
                       (catch Exception e (unclaim! eng chosen) (throw e)))
-        sid (next-id! eng "session")]
+        config (dissoc resolved :prompt :timeout-ms)
+        sid (try (let [sid (next-id! eng "session")]
+                   (some-> (:store @eng) (store/put-session! {:id sid :config config}))
+                   sid)
+                 (catch Exception e (unclaim! eng chosen) (throw e)))]
     (swap! eng assoc-in [:sessions sid]
-           (cond-> {:id sid :config (dissoc resolved :prompt :timeout-ms) :runs []}
+           (cond-> {:id sid :config config :runs []}
              selection (assoc :selection selection)))
     (try
       (reserve! eng sid)
-      (admit! eng sid (:prompt resolved) (:timeout-ms resolved) nil)
+      (admit! eng sid (:prompt resolved) (:timeout-ms resolved) nil affinity)
       (catch Exception e
         (unclaim! eng chosen)
         (swap! eng update :sessions dissoc sid)
         (throw e)))))
-
-(defn- annotate!
-  "Record affinity on run rid and its snapshot snap."
-  [eng snap affinity]
-  (swap! eng assoc-in [:runs (:run snap) :affinity] affinity)
-  (assoc snap :affinity affinity))
 
 (defn- lane-key
   "A lane is one affinity key, profile and working directory."
   [{:keys [affinity profile cwd]}]
   [affinity (some-> profile name) (when (string? cwd) (canonical cwd))])
 
+(defn- lane-get [eng k]
+  (if-let [s (:store @eng)] (store/lane s k) (get-in @eng [:lanes k])))
+
+(defn- lane-put! [eng k lane]
+  (if-let [s (:store @eng)] (store/put-lane! s k lane) (swap! eng assoc-in [:lanes k] lane)))
+
+(defn- lane-bump! [eng k sid]
+  (if-let [s (:store @eng)]
+    (store/bump-lane! s k sid)
+    (swap! eng update-in [:lanes k :turns] (fnil inc 0))))
+
 (defn- last-context
-  "The context size of session sid's newest finished run: its tokens, or nil
-  when the run reported none or no finished run is retained."
+  "The context size of session sid's newest finished run: its tokens,
+  ::unknown when the run reported none, or nil when no finished run is
+  known."
   [eng sid]
-  (let [{:keys [runs]} @eng]
-    (some (fn [rid] (when-let [r (some-> (get runs rid) :handle realized-result)]
-                      (or (get-in r [:context-size :tokens]) ::unknown)))
-          (rseq (:runs (session-of eng sid))))))
+  (if-let [row (stored-session eng sid)]
+    (when (:last-run row) (or (:context-tokens row) ::unknown))
+    (let [{:keys [runs]} @eng]
+      (some (fn [rid] (when-let [r (some-> (get runs rid) :done realized-result)]
+                        (or (get-in r [:context-size :tokens]) ::unknown)))
+            (rseq (:runs (session-of eng sid)))))))
+
+(defn- held-elsewhere?
+  "Whether another engine, still running, holds session sid in the store."
+  [eng sid]
+  (when-let [h (:holder (stored-session eng sid))]
+    (not (stale-holder? eng h))))
+
+(defn- load-stored!
+  "Session sid from the store into this engine, under its roots and
+  providers. Returns sid, or nil when the store has no such session."
+  [eng sid]
+  (when-let [{:keys [config]} (stored-session eng sid)]
+    (let [config (dissoc (validate-assignment eng (assoc config :prompt "-")) :prompt :timeout-ms)]
+      (swap! eng update-in [:sessions sid] #(or % {:id sid :config config :runs []}))
+      sid)))
 
 (defn- same-config?
   "Whether assignment, resolved on session s's provider, would configure a
@@ -338,12 +489,14 @@
   reason]."
   [eng lane assignment max-tokens]
   (let [sid (:session lane)
-        s (session-of eng sid)
+        s (when sid (or (session-of eng sid)
+                        (try (some->> (load-stored! eng sid) (session-of eng)) (catch Exception _ nil))))
         max-runs (get-in @eng [:affinity :max-runs])
         tokens (when s (last-context eng sid))]
     (cond
-      (nil? s) [:fresh "started" nil]
-      (let [st @eng] (or (get-in st [:sessions sid :reserved?]) (busy? st sid)))
+      (nil? lane) [:fresh "started" nil]
+      (nil? s) [:fresh "rolled" (str "lane session " sid " could not be loaded")]
+      (let [st @eng] (or (get-in st [:sessions sid :reserved?]) (busy? st sid) (held-elsewhere? eng sid)))
       [:fresh "parallel" (str "lane session " sid " is busy")]
       (not (same-config? eng s assignment)) [:fresh "rolled" "the assignment is configured differently"]
       (nil? (resume-source eng sid)) [:fresh "rolled" "no native session to resume"]
@@ -352,7 +505,7 @@
       (and max-runs (>= (:turns lane 0) max-runs)) [:fresh "rolled" (str (:turns lane) " runs reached the limit of " max-runs)]
       :else [:follow])))
 
-(declare follow-up)
+(declare follow-up*)
 
 (defn- spawn-affine
   "spawn with :affinity: continue the lane's conversation, or start one."
@@ -367,24 +520,24 @@
   (let [assignment (dissoc assignment :affinity :affinity-max-context-tokens)
         key (lane-key (assoc assignment :affinity affinity))
         max-tokens (or affinity-max-context-tokens (get-in @eng [:affinity :max-context-tokens]))
-        lane (get-in @eng [:lanes key])
+        lane (lane-get eng key)
         fresh! (fn [action reason]
-                 (let [snap (spawn-fresh eng (dissoc assignment :affinity))
-                       info (cond-> {:key affinity :action action}
+                 (let [info (cond-> {:key affinity :action action}
                               reason (assoc :reason reason)
-                              (and lane (= action "rolled")) (assoc :previous-session (:session lane)))]
+                              (and lane (= action "rolled")) (assoc :previous-session (:session lane)))
+                       snap (spawn-fresh eng assignment info)]
                    (when (not= action "parallel")
-                     (swap! eng assoc-in [:lanes key] {:session (:session snap) :turns 1}))
-                   (annotate! eng snap info)))
+                     (lane-put! eng key {:session (:session snap) :turns 1}))
+                   snap))
         [decision action reason] (lane-decision eng lane assignment max-tokens)]
     (if (= decision :follow)
-      (let [snap (try (follow-up eng (:session lane) (select-keys assignment [:prompt :timeout-ms]))
+      (let [snap (try (follow-up* eng (:session lane) (select-keys assignment [:prompt :timeout-ms])
+                                  {:key affinity :action "followed"})
                       (catch clojure.lang.ExceptionInfo e
                         (if (::busy (ex-data e)) ::busy (throw e))))]
         (if (= ::busy snap)
           (fresh! "parallel" (str "lane session " (:session lane) " is busy"))
-          (do (swap! eng update-in [:lanes key :turns] (fnil inc 0))
-              (annotate! eng snap {:key affinity :action "followed"}))))
+          (do (lane-bump! eng key (:session lane)) snap)))
       (fresh! action reason))))
 
 (defn spawn
@@ -408,18 +561,19 @@
   [eng assignment]
   (if (contains? assignment :affinity)
     (spawn-affine eng assignment)
-    (spawn-fresh eng assignment)))
+    (spawn-fresh eng assignment nil)))
 
 (defn lanes
-  "The engine's affinity lanes: [{:affinity :profile :cwd :session :turns
-  :context-tokens}]."
+  "The engine's affinity lanes, the store's with a store: [{:affinity
+  :profile :cwd :session :turns :context-tokens}]."
   [eng]
-  (vec (for [[[affinity profile cwd] {:keys [session turns]}] (sort-by (comp str key) (:lanes @eng))]
-         (let [t (last-context eng session)]
-           (cond-> {:affinity affinity :session session :turns turns}
-             profile (assoc :profile profile)
-             cwd (assoc :cwd cwd)
-             (int? t) (assoc :context-tokens t))))))
+  (let [all (if-let [s (:store @eng)] (store/lanes s) (:lanes @eng))]
+    (vec (for [[[affinity profile cwd] {:keys [session turns]}] (sort-by (comp str key) all)]
+           (let [t (last-context eng session)]
+             (cond-> {:affinity affinity :session session :turns turns}
+               profile (assoc :profile profile)
+               cwd (assoc :cwd cwd)
+               (int? t) (assoc :context-tokens t)))))))
 
 (defn- import-saved!
   "A new engine session from a saved descriptor."
@@ -429,31 +583,39 @@
   (let [config (validate-assignment
                 eng
                 (assoc (or config {}) :provider provider :cwd cwd :prompt "-"))
+        config (dissoc config :prompt :timeout-ms)
         sid (next-id! eng "session")]
+    (some-> (:store @eng) (store/put-session! {:id sid :config config}))
     (swap! eng assoc-in [:sessions sid]
-           {:id sid :config (dissoc config :prompt :timeout-ms) :runs [] :imported native-session-id})
+           {:id sid :config config :runs [] :imported native-session-id})
     sid))
 
-(defn follow-up
-  "Start another assignment in an idle conversation: a live session id, or a
-  saved-session map. Reuses the session's resolved configuration; a busy
-  session is rejected, not queued."
-  [eng session {:keys [prompt timeout-ms]}]
+(defn- follow-up* [eng session {:keys [prompt timeout-ms]} affinity]
   (when-not (and (string? prompt) (not (str/blank? prompt)))
     (invalid "prompt must be a nonblank string"))
   (let [sid (if (map? session)
               (import-saved! eng session)
-              (or (:id (session-of eng session)) (invalid (str "unknown session " session))))
+              (or (:id (session-of eng session))
+                  (load-stored! eng session)
+                  (invalid (str "unknown session " session))))
         s (session-of eng sid)]
     (when (:ephemeral (:config s)) (invalid "session is ephemeral and cannot be resumed"))
     (reserve! eng sid)
     (let [resumed (or (resume-source eng sid)
-                      (do (swap! eng update-in [:sessions sid] dissoc :reserved?)
+                      (do (release! eng sid)
                           (invalid "no native session id observed for this session yet")))
-          snap (admit! eng sid prompt timeout-ms resumed)]
+          snap (admit! eng sid prompt timeout-ms resumed affinity)]
       ;; counted once it has started, so a rejected follow-up does not skew balancing
       (swap! eng update-in [:provider-counts (:provider (:config s))] (fnil inc 0))
       snap)))
+
+(defn follow-up
+  "Start another assignment in an idle conversation: a live session id, or a
+  saved-session map. Reuses the session's resolved configuration; a busy
+  session is rejected, not queued. With a store, a session id this engine
+  does not hold is loaded from the store."
+  [eng session opts]
+  (follow-up* eng session opts nil))
 
 (defn inspect
   "A non-consuming snapshot of run rid."
@@ -463,43 +625,50 @@
 (defn wait
   "Wait on a nonempty set of runs. :until :any or :all (default :all);
   :timeout-ms bounds the wait, not the runs. :cancelled? is polled so a
-  cancelled MCP request stops waiting without touching the runs."
+  cancelled MCP request stops waiting without touching the runs. Runs of
+  other engines, read from the store, are polled there."
   [eng rids {:keys [until timeout-ms cancelled?] :or {until :all timeout-ms 30000}}]
   (when (empty? rids) (invalid "wait needs at least one run"))
   (let [runs (mapv #(run-of eng %) rids)
-        met? (case (keyword until)
-               :any #(some (comp realized? :handle) runs)
-               :all #(every? (comp realized? :handle) runs)
+        pick (case (keyword until)
+               :any some
+               :all every?
                (invalid "until must be any or all"))
+        pause (if (some :stored runs) 250 50)
         deadline (+ (System/currentTimeMillis) timeout-ms)]
     (loop []
-      (let [done (boolean (met?))]
+      (let [done (boolean (pick #(finished? eng %) runs))]
         (if (or done
                 (>= (System/currentTimeMillis) deadline)
                 (and cancelled? (cancelled?)))
           {:condition-met done :runs (mapv #(run-snapshot eng %) runs)}
-          (do (Thread/sleep 50) (recur)))))))
+          (do (Thread/sleep pause) (recur)))))))
 
 (defn interrupt
   "Request cancellation of run rid and wait for bounded settlement. A run
-  that already finished returns its original terminal snapshot."
+  that already finished returns its original terminal snapshot. A run
+  another engine is running cannot be interrupted here."
   [eng rid]
-  (let [{:keys [handle] :as run} (run-of eng rid)]
-    (if (realized? handle)
-      (run-snapshot eng run)
-      (do (agent/cancel! handle)
-          (let [settled (not= ::pending (deref handle interrupt-settle-ms ::pending))]
-            (assoc (run-snapshot eng run) :settlement (if settled "confirmed" "unconfirmed")))))))
+  (let [{:keys [handle done] :as run} (run-of eng rid)]
+    (cond
+      (finished? eng run) (run-snapshot eng run)
+      (:stored run) (invalid (str "run " rid " is running in another server (pid "
+                                  (get-in (run-snapshot eng run) [:owner :pid]) ")")
+                             {:run rid})
+      :else (do (agent/cancel! handle)
+                (let [settled (not= ::pending (deref done interrupt-settle-ms ::pending))]
+                  (assoc (run-snapshot eng run) :settlement (if settled "confirmed" "unconfirmed")))))))
 
 (defn close!
   "Reject new work and settle every running turn: cancel them all, then wait
-  for them against one deadline of interrupt-settle-ms. Returns a report."
+  for them against one deadline of interrupt-settle-ms. Returns a report.
+  The store, if any, stays open: it belongs to the caller."
   [eng]
   (swap! eng assoc :closed? true)
-  (let [live (remove (comp realized? :handle) (vals (:runs @eng)))
+  (let [live (remove (comp realized? :done) (vals (:runs @eng)))
         _ (run! (comp agent/cancel! :handle) live)
         deadline (+ (System/currentTimeMillis) interrupt-settle-ms)]
     {:cancelled (count live)
      :unsettled (->> live
-                     (remove #(not= ::pending (deref (:handle %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
+                     (remove #(not= ::pending (deref (:done %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
                      (mapv :id))}))
