@@ -322,11 +322,13 @@
         s (session-of eng sid)]
     (when (:ephemeral (:config s)) (invalid "session is ephemeral and cannot be resumed"))
     (reserve! eng sid)
-    (swap! eng update-in [:provider-counts (:provider (:config s))] (fnil inc 0))
     (let [resumed (or (resume-source eng sid)
                       (do (swap! eng update-in [:sessions sid] dissoc :reserved?)
                           (invalid "no native session id observed for this session yet")))]
-      (admit! eng sid prompt timeout-ms resumed))))
+      (let [snap (admit! eng sid prompt timeout-ms resumed)]
+        ;; counted once it has started, so a rejected follow-up does not skew balancing
+        (swap! eng update-in [:provider-counts (:provider (:config s))] (fnil inc 0))
+        snap))))
 
 (defn inspect
   "A non-consuming snapshot of run rid."

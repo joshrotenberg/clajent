@@ -193,3 +193,20 @@
           (e/wait g [(:run next)] {})
           (is (nil? (:selection (e/inspect g (:run next)))))
           (is (= 2 (get-in @g [:provider-counts :claude]))))))))
+
+(deftest several-providers-need-sections-for-their-settings
+  (is (thrown-with-msg? Exception #"lists several providers, so its provider-specific fields \(:model\) belong inside a section per provider"
+                        (profiles/validate-profile :p {:providers [:claude :codex] :model "sonnet"})))
+  (is (= {:providers [:claude :codex] :timeout-ms 5}
+         (profiles/validate-profile :p {:providers [:claude :codex] :timeout-ms 5}))
+      "shared fields alone are fine"))
+
+(deftest a-rejected-follow-up-is-not-counted
+  (let [g (eng)
+        {:keys [run session]} (spawn g "sleep 1")]
+    (is (= 1 (get-in @g [:provider-counts :claude])))
+    (is (thrown-with-msg? Exception #"busy" (e/follow-up g session {:prompt "too soon"})))
+    (is (= 1 (get-in @g [:provider-counts :claude])) "the busy follow-up did not count")
+    (e/wait g [run] {})
+    (e/wait g [(:run (e/follow-up g session {:prompt "now"}))] {})
+    (is (= 2 (get-in @g [:provider-counts :claude])))))

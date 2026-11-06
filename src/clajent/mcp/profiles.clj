@@ -62,10 +62,13 @@
         (when-not (map? section) (fail (str "has a " (clojure.core/name p) " section that is not a map")))
         (when-let [unknown (seq (remove section-keys (keys section)))]
           (fail (str "has unknown keys in its " (clojure.core/name p) " section: " (str/join ", " unknown))))))
-    (when (sectioned? profile)
+    (when (or (sectioned? profile) (< 1 (count (candidates profile))))
       (when-let [loose (seq (filter #(contains? profile %) provider-specific))]
-        (fail (str "has provider sections, so its provider-specific fields (" (str/join ", " loose) ") belong inside them")
-              {:loose (vec loose)}))
+        (fail (str (if (sectioned? profile) "has provider sections" "lists several providers")
+                   ", so its provider-specific fields (" (str/join ", " loose) ") belong inside "
+                   (if (sectioned? profile) "them" "a section per provider"))
+              {:loose (vec loose)})))
+    (when (sectioned? profile)
       (when-let [missing (seq (remove #(contains? profile %) (candidates profile)))]
         (fail (str "names " (str/join ", " (map clojure.core/name missing)) " without a section for it"))))
     profile))
