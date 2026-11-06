@@ -137,6 +137,8 @@
     (is (clajent.mcp.recipe/help? ["--repo" "o/r" "--help"]))
     (is (clajent.mcp.recipe/help? ["-h"]))
     (is (not (clajent.mcp.recipe/help? ["--repo" "o/r"])))
+    (is (not (clajent.mcp.recipe/help? ["--prompt" "-h"])) "a value that reads -h is a value")
+    (is (clajent.mcp.recipe/help? ["--prompt=x" "--help"]))
     (let [u (clajent.mcp.recipe/usage "review-pr" (assoc review-pr :doc "Review a pull request"))]
       (is (str/starts-with? u "Review a pull request\n\nusage: review-pr --repo <value> --pr <value> [options]"))
       (is (re-find #"--repo <value>\s+owner/name \(required\)" u))

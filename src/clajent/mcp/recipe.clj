@@ -126,9 +126,13 @@
           [k (cond-> {:desc desc :coerce :string :ref "<value>"} require (assoc :require true))])))
 
 (defn help?
-  "Whether argv asks for help: --help or -h."
+  "Whether argv asks for help: --help or -h where an option name goes, not
+  as the value of the option before it (every recipe option takes a value)."
   [argv]
-  (boolean (some #{"--help" "-h"} argv)))
+  (boolean (some (fn [[prev a]]
+                   (and (#{"--help" "-h"} a)
+                        (not (and prev (str/starts-with? prev "--") (not (str/includes? prev "=")))))))
+                 (map vector (cons nil argv) argv))))
 
 (defn parse-args
   "recipe's command-line arguments as a map of keyword to string, parsed by
