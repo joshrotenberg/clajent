@@ -1,0 +1,138 @@
+(ns clajent.mcp.worktree-test
+  (:require [clojure.java.io :as io]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [clajent.mcp.engine :as e]
+            [clajent.mcp.recipe :as recipe]
+            [clajent.mcp.store :as store]))
+
+(def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
+
+(defn- sh [dir & args]
+  (let [p (.start (doto (ProcessBuilder. ^java.util.List (vec args)) (.directory (io/file dir)) (.redirectErrorStream true)))
+        out (slurp (.getInputStream p))]
+    (when-not (zero? (.waitFor p)) (throw (ex-info (str args " failed: " out) {})))
+    out))
+
+(defn- repo
+  "A new repository with one commit, as a canonical path, inside a fresh
+  parent directory (worktrees go beside it)."
+  []
+  (let [parent (.toFile (java.nio.file.Files/createTempDirectory "wt" (make-array java.nio.file.attribute.FileAttribute 0)))
+        dir (io/file parent "proj")]
+    (.mkdirs dir)
+    (sh dir "git" "init" "-q" "-b" "main")
+    (sh dir "git" "config" "user.name" "Test")
+    (sh dir "git" "config" "user.email" "test@example.com")
+    (spit (io/file dir "README") "hi\n")
+    (sh dir "git" "add" "-A")
+    (sh dir "git" "commit" "-qm" "first")
+    (.getCanonicalPath dir)))
+
+(defn- eng [& [opts]]
+  (e/engine (merge {:execution-options {:binary fake}} opts)))
+
+(defn- done [g snap] (first (:runs (e/wait g [(:run snap)] {:timeout-ms 15000}))))
+
+(def schema {"type" "object"
+             "properties" {"summary" {"type" "string"} "commit_message" {"type" "string"}}
+             "required" ["summary" "commit_message"]})
+
+(deftest a-run-in-a-worktree-is-committed-when-it-succeeds
+  (let [dir (repo)
+        g (eng)
+        snap (done g (e/spawn g {:provider "claude" :cwd dir :prompt "write a.txt message: feat: add a"
+                                 :worktree {:branch "feat/a"} :output-schema schema}))
+        {:keys [path branch base commit commits dirty]} (:worktree snap)]
+    (is (= "succeeded" (:outcome snap)))
+    (is (= (str (.getParent (io/file dir)) "/proj.worktrees/feat-a") path) "beside the main checkout, / as -")
+    (is (= ["feat/a" "HEAD" false] [branch base dirty]))
+    (is (= [commit] (mapv :sha commits)))
+    (is (= "feat: add a" (:subject (first commits))) "the structured commit_message")
+    (is (= "feat: add a" (str/trim (sh path "git" "log" "-1" "--format=%B"))))
+    (is (= "Test\n" (sh path "git" "log" "-1" "--format=%an")) "as the repository's user")
+    (is (str/blank? (sh dir "git" "status" "--porcelain")) "the main checkout is untouched")
+    (testing "a follow-up runs in the same worktree and adds a commit"
+      (let [again (done g (e/follow-up g (:session snap) {:prompt "write b.txt"}))]
+        (is (= path (get-in again [:worktree :path])))
+        (is (= 2 (count (get-in again [:worktree :commits]))))
+        (is (= "agent: feat/a" (get-in again [:worktree :commits 0 :subject]))
+            "data without commit_message, so the default message; newest first")
+        (is (.exists (io/file path "b.txt")))))
+    (testing "a run that changes nothing commits nothing"
+      (let [quiet (done g (e/follow-up g (:session snap) {:prompt "just look"}))]
+        (is (nil? (get-in quiet [:worktree :commit])))
+        (is (= 2 (count (get-in quiet [:worktree :commits]))))))))
+
+(deftest the-default-branch-and-message
+  (let [dir (repo)
+        g (eng)
+        snap (done g (e/spawn g {:provider "claude" :cwd dir :prompt "write x.txt" :worktree true}))
+        branch (str "agent/" (:session snap))]
+    (is (= branch (get-in snap [:worktree :branch])))
+    (is (= (str "agent: " branch) (get-in snap [:worktree :commits 0 :subject])) "no output schema")))
+
+(deftest a-failed-run-leaves-its-changes-uncommitted
+  (let [dir (repo)
+        g (eng)
+        snap (done g (e/spawn g {:provider "claude" :cwd dir :prompt "write x.txt then fail" :worktree true}))]
+    (is (= "failed" (:outcome snap)))
+    (is (nil? (get-in snap [:worktree :commit])))
+    (is (= [] (get-in snap [:worktree :commits])))
+    (is (true? (get-in snap [:worktree :dirty])))))
+
+(deftest worktree-refusals
+  (let [dir (repo)
+        g (eng {:profiles {:impl {:provider :claude :worktree true}}})]
+    (sh dir "git" "branch" "taken")
+    (is (thrown-with-msg? Exception #"already exists"
+                          (e/spawn g {:provider "claude" :cwd dir :prompt "x" :worktree {:branch "taken"}})))
+    (is (thrown-with-msg? Exception #"not a valid branch name"
+                          (e/spawn g {:provider "claude" :cwd dir :prompt "x" :worktree {:branch "a..b"}})))
+    (is (thrown-with-msg? Exception #"is not a commit"
+                          (e/spawn g {:provider "claude" :cwd dir :prompt "x" :worktree {:base "nope"}})))
+    (is (thrown-with-msg? Exception #"git repository"
+                          (e/spawn g {:provider "claude" :cwd (.getParent (io/file dir)) :prompt "x" :worktree true})))
+    (is (thrown-with-msg? Exception #"must be true, false, or a map"
+                          (e/spawn g {:provider "claude" :cwd dir :prompt "x" :worktree {:path "/tmp"}})))
+    (is (thrown-with-msg? Exception #"cannot turn that off"
+                          (e/spawn g {:profile "impl" :cwd dir :prompt "x" :worktree false})))
+    (is (thrown-with-msg? Exception #"cannot run in a worktree"
+                          (e/spawn g {:profile "impl" :cwd dir :prompt "x" :affinity "lane"})))
+    (testing "the profile's worktree applies, and the explicit branch merges into it"
+      (let [snap (done g (e/spawn g {:profile "impl" :cwd dir :prompt "write y" :worktree {:branch "from-call"}}))]
+        (is (= "from-call" (get-in snap [:worktree :branch])))))))
+
+(deftest a-worktree-session-is-followed-up-from-another-engine
+  (let [dir (repo)
+        s (store/memory)
+        a (eng {:store s :roots [dir]})
+        b (eng {:store s :roots [dir]})
+        snap (done a (e/spawn a {:provider "claude" :cwd dir :prompt "write a" :worktree true}))
+        again (done b (e/follow-up b (:session snap) {:prompt "write b"}))]
+    (is (= (get-in snap [:worktree :path]) (get-in again [:worktree :path]))
+        "the worktree is outside the roots; its repository is checked")
+    (is (= 2 (count (get-in again [:worktree :commits]))))
+    (is (= (:worktree snap) (:worktree (e/inspect b (:run snap)))) "the stored snapshot has it")))
+
+(deftest a-worktree-recipe-takes-branch-and-base
+  (let [r {:profile :impl :worktree true :args {:task {:desc "what" :require true}} :prompt "Do {{task}}."}]
+    (is (= [:spawn {:prompt "Do it." :cwd "/p" :profile "impl" :worktree {:branch "b" :base "main"}}]
+           (recipe/resolve-call r {:task "it" :branch "b" :base "main"} "/p")))
+    (is (= {} (:worktree (second (recipe/resolve-call r {:task "it"} "/p")))))
+    (is (thrown-with-msg? Exception #"branch" (recipe/resolve-call r {:task "it" :session "s" :branch "b"} "/p")))
+    (is (thrown-with-msg? Exception #"unknown arguments: branch"
+                          (recipe/resolve-call (dissoc r :worktree) {:task "it" :branch "b"} "/p")))))
+
+(deftest spawn-over-mcp-keeps-the-schema-as-given
+  (let [dir (repo)
+        g (eng)
+        spawn (some #(when (= "spawn" (:name %)) %) ((requiring-resolve 'clajent.mcp/tools) g))
+        props (get-in spawn [:input-schema :properties])]
+    (is (contains? props :worktree))
+    (is (contains? props :output_schema))
+    ((:handler spawn) {"provider" "claude" "cwd" dir "prompt" "write m.txt message: fix: m"
+                       "worktree" {"branch" "m"} "output_schema" schema} {})
+    (let [snap (done g {:run (first (keys (:runs @g)))})]
+      (is (= "fix: m" (get-in snap [:worktree :commits 0 :subject]))
+          "commit_message reached the CLI's schema unrenamed"))))

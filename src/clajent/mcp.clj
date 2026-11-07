@@ -60,7 +60,24 @@
                                 "conversation while it is idle, configured the same way and under the context "
                                 "limit; otherwise a fresh one starts. The snapshot's affinity says which.")}
    :affinity_max_context_tokens {:type :integer
-                                 :description "Roll the lane once its conversation reaches this many tokens."}})
+                                 :description "Roll the lane once its conversation reaches this many tokens."}
+   :worktree {:type :object
+              :properties {:branch {:type :string :description "The new branch (default agent/<session>)."}
+                           :base {:type :string :description "The commit to start from (default HEAD of cwd)."}}
+              :description (str "Run in a new git worktree of cwd's repository, beside its main checkout; {} for "
+                                "the defaults. When a run succeeds, what it changed is committed (message: "
+                                "commit_message from output_schema's data, if any). The snapshot's worktree has "
+                                "the path, branch and commits. Follow-ups run in the same worktree.")}
+   :output_schema {:type :object
+                   :description "A JSON Schema for the final answer; the result's data holds it."}})
+
+(defn- spawn-assignment
+  "spawn's arguments as an assignment. output_schema is passed as given:
+  its property names are the caller's, not ours to rename."
+  [args]
+  (let [schema (get args "output_schema")]
+    (cond-> (kebab-keys (dissoc args "output_schema"))
+      schema (assoc :output-schema schema))))
 
 (def ^:private run-ref {:type :string :description "A run reference returned by spawn or follow_up."})
 
@@ -74,7 +91,7 @@
                       "admission with a run reference; use wait or inspect for the result. Fields left "
                       "out come from the named profile.")
     :input-schema {:type :object :properties (assignment-properties (:profiles @eng)) :required [:prompt]}
-    :handler (fn [args _] (guarded #(do (refresh!) (engine/spawn eng (kebab-keys args)))))}
+    :handler (fn [args _] (guarded #(do (refresh!) (engine/spawn eng (spawn-assignment args)))))}
    {:name "follow_up"
     :description (str "Start another assignment in an idle conversation, by live session reference or a "
                       "saved_session object from a snapshot. Reuses that session's configuration; a busy "
@@ -120,7 +137,9 @@
   (str "Delegate work to claude or codex subagents: spawn starts a run and returns at once; "
        "wait (any or all) or inspect reads results; follow_up continues a finished run's "
        "conversation; spawn with affinity keeps related work in one conversation until it grows "
-       "too large; interrupt cancels; status shows which providers are at a limit. Write each prompt as a self-contained assignment: "
+       "too large; spawn with worktree runs work that changes files in its own git worktree and commits it "
+       "when the run succeeds; interrupt cancels; status shows which providers are at a limit. "
+       "Write each prompt as a self-contained assignment: "
        "the subagent does not see this conversation. A succeeded outcome means the run "
        "finished, not that its work is correct; check it."))
 

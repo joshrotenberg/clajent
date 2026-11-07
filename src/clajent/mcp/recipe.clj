@@ -29,6 +29,9 @@
   one, replaces the recipe's. :with lists arguments that belong to that
   target only, so giving one without it is an error.
 
+  :worktree true runs the recipe in a new git worktree (see
+  clajent.mcp.engine/spawn), and adds the arguments branch and base.
+
   It resolves to a spawn, or to a follow_up when the caller passes a
   session, so it runs on the same engine as the agent tools. Every recipe
   also takes the overrides below. `tools` makes MCP tools of recipes;
@@ -51,6 +54,16 @@
    :cwd {:desc "the working directory (default: the project)"}
    :session {:desc "continue this session (from an earlier run) with a follow-up instead of spawning"}
    :affinity {:desc "a lane name: runs with the same affinity, profile and cwd continue one conversation while it stays small"}})
+
+(def worktree-args
+  "Arguments a recipe with :worktree true takes besides the overrides."
+  {:branch {:desc "the branch its worktree is made on (default agent/<session>)"}
+   :base {:desc "the commit its worktree starts from (default HEAD of cwd)"}})
+
+(defn- common-args
+  "The arguments recipe takes besides its own."
+  [recipe]
+  (cond-> overrides (:worktree recipe) (merge worktree-args)))
 
 (defn- invalid [message & [data]]
   (throw (ex-info message (assoc data :clajent.mcp/invalid true))))
@@ -106,7 +119,7 @@
   follow-up continues its session's provider, model and directory, so
   session with provider, model, effort, cwd or affinity is an error."
   [recipe args project]
-  (let [known (merge overrides (:args recipe))]
+  (let [known (merge (common-args recipe) (:args recipe))]
     (when-let [unknown (seq (remove known (keys args)))]
       (invalid (str "unknown arguments: " (str/join ", " (map name unknown)))
                {:known (sort (map name (keys known)))}))
@@ -120,7 +133,7 @@
                                                         (some-> (:prompt recipe) (render args))
                                                         (:prompt args)]))]
       (if-let [session (:session args)]
-        (if-let [conflicts (seq (filter #(contains? args %) [:provider :model :effort :cwd :affinity]))]
+        (if-let [conflicts (seq (filter #(contains? args %) [:provider :model :effort :cwd :affinity :branch :base]))]
           (invalid (str "session continues its own conversation; "
                         (str/join ", " (map name conflicts)) " cannot change it (start a fresh run instead)")
                    {:conflicts (vec conflicts)})
@@ -130,7 +143,8 @@
                   (:provider args) (assoc :provider (:provider args))
                   (:model args) (assoc :model (:model args))
                   (:effort args) (assoc :effort (:effort args))
-                  (:affinity args) (assoc :affinity (:affinity args)))]))))
+                  (:affinity args) (assoc :affinity (:affinity args))
+                  (:worktree recipe) (assoc :worktree (select-keys args [:branch :base])))]))))
 
 (defn start!
   "Start recipe with args on engine eng; the run's snapshot."
@@ -178,7 +192,7 @@
                             " get the finished result.")
           :keywordize-args? true
           :input-schema {:type :object
-                         :properties (merge (into {} (for [[k {:keys [desc]}] (merge overrides (:args recipe))]
+                         :properties (merge (into {} (for [[k {:keys [desc]}] (merge (common-args recipe) (:args recipe))]
                                                        [k {:type :string :description desc}]))
                                             {:wait {:type :boolean :description "Wait for the run to finish."}
                                              :wait_ms {:type :integer :description "How long to wait (default 600000)."}})
@@ -198,7 +212,7 @@
   "recipe's arguments, then the overrides it does not redefine, in order:
   [[k spec] ...], every value a string."
   [recipe]
-  (for [[k {:keys [desc require]}] (concat (:args recipe) (remove (comp (set (keys (:args recipe))) key) overrides))]
+  (for [[k {:keys [desc require]}] (concat (:args recipe) (remove (comp (set (keys (:args recipe))) key) (common-args recipe)))]
     [k (cond-> {:desc desc :coerce :string :ref "<value>"} require (assoc :require true))]))
 
 (defn- arg-spec
@@ -263,7 +277,13 @@
                            (recur)))))]
         (binding [*out* *err*]
           (println (str name ": " (:outcome done) " in " (get-in done [:result :duration-ms]) " ms, session "
-                        (:session done))))
+                        (:session done)))
+          (when-let [{:keys [path branch commit commits dirty error]} (:worktree done)]
+            (println (str name ": worktree " path " on " branch
+                          (if commit (str ", committed " (subs commit 0 (min 12 (count commit)))) ", nothing committed")
+                          " (" (count commits) " commit" (when (not= 1 (count commits)) "s") " since its base)"
+                          (when dirty ", uncommitted changes remain")
+                          (when error (str ", " error))))))
         (println (or (get-in done [:result :text]) (pr-str (get-in done [:result :error]))))
         (when-not (= "succeeded" (:outcome done)) (System/exit 1))
         done)
