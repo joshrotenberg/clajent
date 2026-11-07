@@ -10,8 +10,9 @@
         server (get-in (json/read-str (files "kit/.mcp.json")) ["mcpServers" "kit"])]
     (is (= #{".claude-plugin/marketplace.json" "kit/.claude-plugin/plugin.json" "kit/.mcp.json"
              ".agents/plugins/marketplace.json" "kit/.codex-plugin/plugin.json"
-             "kit/skills/kit/SKILL.md" ".kit-plugin"}
-           (set (keys files))))
+             ".kit-plugin"}
+           (set (keys files)))
+        "a kit without a skills/ directory gets no skills")
     (testing "the server runs the kit's mcp task, with the project named for it"
       (is (= "bb" (server "command")))
       (is (= ["--config" "/home/me/.config/kit/bb.edn" "mcp"] (server "args")))
@@ -19,12 +20,6 @@
     (testing "the marketplace lists the plugin from its subdirectory"
       (is (= [["kit" "./kit"]] (map (juxt #(get % "name") #(get % "source"))
                                     (get (json/read-str (files ".claude-plugin/marketplace.json")) "plugins")))))
-    (is (str/starts-with? (files "kit/skills/kit/SKILL.md") "---\nname: kit\n"))
-    (testing "the skill names no recipe and points at the profiles"
-      (is (not (re-find #"review" (files "kit/skills/kit/SKILL.md"))))
-      (is (re-find #"clajent-mcp://profiles" (files "kit/skills/kit/SKILL.md"))))
-    (testing "the skill names the kit's file for adding a recipe"
-      (is (str/includes? (files "kit/skills/kit/SKILL.md") "`/home/me/.config/kit/bb.edn`")))
     (testing "names and the kit path are checked"
       (is (= ["--config" "/k/bb.edn" "mcp"]
              (get-in (json/read-str ((pl/plugin-files {:kit "/k/bb.edn" :name "tools"}) "tools/.mcp.json"))
@@ -63,3 +58,88 @@
         (is (= "./tools" (get-in (json/read-str (files ".agents/plugins/marketplace.json")) ["plugins" 0 "source" "path"])))
         (is (= ["./skills/" "./.mcp.json"]
                ((juxt #(get % "skills") #(get % "mcpServers")) (json/read-str (files "tools/.codex-plugin/plugin.json")))))))))
+
+(deftest the-version-follows-the-files
+  (let [v (fn [opts] (pl/plugin-version (pl/plugin-files (merge {:kit "/k/bb.edn" :author "me"} opts))))
+        skills {"kit/SKILL.md" "---\nname: kit\n---\none\n"}]
+    (is (re-matches #"0\.0\.1\+[0-9a-f]{12}" (v {:skills skills})))
+    (is (= (v {:skills skills}) (v {:skills skills})) "the same files, the same version")
+    (is (not= (v {:skills skills}) (v {:skills (assoc skills "kit/SKILL.md" "---\nname: kit\n---\ntwo\n")}))
+        "a changed skill changes it")
+    (is (not= (v {}) (v {:kit "/other/bb.edn"})) "so does another kit")
+    (testing "every manifest carries it"
+      (let [files (pl/plugin-files {:kit "/k/bb.edn" :skills skills})
+            version (pl/plugin-version files)]
+        (is (= version (get (json/read-str (files "kit/.codex-plugin/plugin.json")) "version")))
+        (is (= version (get-in (json/read-str (files ".claude-plugin/marketplace.json")) ["plugins" 0 "version"])))))
+    (is (= "2.0.0" (v {:version "2.0.0"})) "a version given is used as is")))
+
+(def ^:private fake-host
+  "A stand-in for `claude` and `codex` that logs each call and keeps the
+  marketplace and plugin it was given in files under FAKE_DIR."
+  "#!/bin/sh
+host=$(basename \"$0\"); st=\"$FAKE_DIR/$host\"
+echo \"$host $*\" >> \"$FAKE_DIR/log\"
+version() { grep -o '\"version\":\"[^\"]*\"' \"$(cat \"$st.mk\")/kit/.claude-plugin/plugin.json\"; }
+case \"$*\" in
+  'plugin marketplace list --json')
+    if [ -f \"$st.mk\" ]; then printf '[{\"name\":\"kit-local\",\"path\":\"%s\"}]' \"$(cat \"$st.mk\")\"; else echo '[]'; fi;;
+  'plugin list --json')
+    if [ -f \"$st.pl\" ]; then echo '[{\"id\":\"kit@kit-local\"}]'; else echo '[]'; fi;;
+  'plugin marketplace add '*) printf '%s' \"$4\" > \"$st.mk\";;
+  'plugin marketplace remove '*) rm -f \"$st.mk\";;
+  'plugin install '*|'plugin add '*) touch \"$st.pl\"; version > \"$st.ver\";;
+  'plugin update '*)
+    if [ \"$(version)\" = \"$(cat \"$st.ver\")\" ]; then echo '{\"updateOutcome\":\"up_to_date\"}'
+    else version > \"$st.ver\"; echo '{\"updateOutcome\":\"updated\"}'; fi;;
+  'plugin uninstall '*|'plugin remove '*) rm -f \"$st.pl\";;
+esac
+")
+
+(deftest installing-updating-and-removing
+  (let [tmp (fn [prefix] (.toFile (java.nio.file.Files/createTempDirectory prefix (make-array java.nio.file.attribute.FileAttribute 0))))
+        bin (tmp "bin")
+        state (tmp "state")
+        kit-dir (tmp "kit")
+        commands (into {} (for [host [:claude :codex]
+                                :let [f (io/file bin (name host))]]
+                            (do (spit f fake-host) (.setExecutable f true) [host (str f)])))
+        opts {:dir (str (io/file kit-dir "plugin")) :kit (str (io/file kit-dir "bb.edn"))
+              :commands commands :host-env {"FAKE_DIR" (str state)}}
+        log-lines (fn [] (let [f (io/file state "log")]
+                           (if (.exists f) (str/split-lines (slurp f)) [])))
+        clear-log! #(io/delete-file (io/file state "log") true)
+        changes (fn [] (remove #(re-find #"list --json$" %) (log-lines)))
+        first-run (pl/install! opts)
+        dir (:dir first-run)]
+    (is (= [[:claude :installed] [:codex :installed]] (map (juxt :host :action) (:hosts first-run))))
+    (is (re-matches #"0\.0\.1\+[0-9a-f]{12}" (:version first-run)))
+    (is (= [(str "claude plugin marketplace add " dir " --scope user")
+            "claude plugin install kit@kit-local --scope user"
+            (str "codex plugin marketplace add " dir)
+            "codex plugin add kit@kit-local"]
+           (changes)))
+    (is (str/includes? (pl/report first-run) "claude: installed kit@kit-local"))
+    (testing "a second install updates in place, with no uninstall"
+      (clear-log!)
+      (let [again (pl/install! opts)]
+        (is (= [[:claude :current] [:codex :updated]] (map (juxt :host :action) (:hosts again)))
+            "nothing changed, so Claude Code's copy is current")
+        (is (= ["claude plugin marketplace update kit-local"
+                "claude plugin update kit@kit-local --scope user --json"
+                "codex plugin add kit@kit-local"]
+               (changes))))
+      (let [edited (pl/install! (assoc opts :description "changed"))]
+        (is (not= (:version first-run) (:version edited)))
+        (is (= :updated (:action (first (:hosts edited)))) "changed files reach Claude Code")))
+    (is (= {:dir (:dir opts) :claude {:marketplace dir :plugin true} :codex {:marketplace dir :plugin true}}
+           (pl/status opts)))
+    (testing "uninstall removes each host's plugin and marketplace, and the directory"
+      (clear-log!)
+      (pl/uninstall! opts)
+      (is (= ["claude plugin uninstall kit@kit-local" "claude plugin marketplace remove kit-local"
+              "codex plugin remove kit@kit-local" "codex plugin marketplace remove kit-local"]
+             (changes)))
+      (is (not (.exists (io/file (:dir opts)))))
+      (is (= {:dir nil :claude {:marketplace nil :plugin false} :codex {:marketplace nil :plugin false}}
+             (pl/status opts))))))

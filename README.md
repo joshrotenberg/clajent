@@ -103,7 +103,7 @@ includes; on the JVM, add `org.babashka/cli`.
 | `clajent.mcp.recipe` | assignments as data (arguments, a prompt template with optional sections, a profile, and targets that pick what to look at), run from a bb task or offered as tools |
 | `clajent.recall` | local Claude Code and Codex sessions: an SQLite FTS5 index (through [pod-sqlite](https://github.com/joshrotenberg/babashka-pod)), `refresh!`, `sessions`, `search`, `transcript`, redacted |
 | `clajent.mcp.recall` | the recall part: search, sessions, transcript |
-| `clajent.mcp.plugin` | install a kit as a Claude Code plugin and a Codex MCP server |
+| `clajent.mcp.plugin` | install a kit as a Claude Code and Codex plugin, versioned by its contents so a reinstall updates it in place |
 
 ## kit
 
