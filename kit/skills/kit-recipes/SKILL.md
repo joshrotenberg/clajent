@@ -26,6 +26,13 @@ changelog {:doc "Have a subagent draft release notes since a tag"
   Every value is a string. `{{arg}}` in `:prompt` is replaced by the argument.
 - `:prompt`: a self-contained assignment. The subagent sees only this. Say
   what to read, how to report, and what not to do.
+- Optional arguments: `{{#paths}}Start from {{paths}}.{{/paths}}` is kept
+  only when `paths` is given; `{{^paths}}...{{/paths}}` only when it is not.
+- `:targets`: when a recipe looks at one of several things, each target is
+  one of its `:args` with its own `:prompt` (put before the recipe's),
+  optional `:profile`, and `:with` (arguments that only go with it);
+  `:default` applies when none is given. `review` in the kit's `bb.edn` is the
+  example.
 - `:doc` becomes the tool's description and the first line of `--help`.
 
 ## A profile

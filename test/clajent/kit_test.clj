@@ -10,19 +10,41 @@
 (def recipes (into {} (for [[k v] tasks :when (and (map? v) (:agent/recipe v))] [k v])))
 (def agents (profiles/parse (slurp "kit/agents.edn")))
 
+(defn- calls
+  "Each way recipe r can be called: [label args], one per target (with its
+  :with arguments) and one with none, each with every required argument."
+  [r]
+  (let [required (into {} (for [[k {:keys [require]}] (:args r) :when require] [k "x"]))]
+    (cons ["no target" required]
+          (for [[t {:keys [with]}] (:targets r) :when (not= t :default)]
+            [(name t) (into (assoc required t "x") (map (fn [w] [w "x"]) with))]))))
+
 (deftest recipes-and-profiles
-  (is (= '#{review-pr review-diff explain second-opinion research} (set (keys recipes))))
+  (is (= '#{review design explain research} (set (keys recipes))))
   (doseq [[n {:keys [doc depends task] r :agent/recipe}] recipes]
     (testing (str n)
       (is (string? doc))
       (is (contains? agents (:profile r)) "its profile is in agents.edn")
       (is (= '[-run-recipe] depends))
       (is (= '(-run-recipe) task))
-      (let [args (into {} (for [[k {:keys [require]}] (:args r) :when require] [k "x"]))
-            [op {:keys [prompt profile]}] (recipe/resolve-call r args "/p")]
-        (is (= :spawn op))
-        (is (= (name (:profile r)) profile))
-        (is (not (str/includes? prompt "{{")) "every placeholder is an argument")))))
+      (doseq [[label args] (calls r)]
+        (testing label
+          (let [[op {:keys [prompt profile]}] (recipe/resolve-call r args "/p")]
+            (is (= :spawn op))
+            (is (contains? agents (keyword profile)) "its profile is in agents.edn")
+            (is (not (str/includes? prompt "{{")) "every placeholder is an argument")
+            (is (str/includes? prompt "Do not change anything"))))))))
+
+(deftest review-targets
+  (let [r (:agent/recipe (get recipes 'review))
+        call #(second (recipe/resolve-call r % "/p"))]
+    (is (= "review-pr" (:profile (call {:pr "7"}))))
+    (is (str/includes? (:prompt (call {:pr "7"})) "repos/{owner}/{repo}/contents/"))
+    (is (str/includes? (:prompt (call {:pr "7" :repo "o/r"})) "gh pr view 7 -R o/r"))
+    (is (str/includes? (:prompt (call {:pr "7" :repo "o/r"})) "repos/o/r/contents/"))
+    (is (= "review" (:profile (call {:commit "abc"}))))
+    (is (str/includes? (:prompt (call {})) "git diff BASE...HEAD"))
+    (is (str/includes? (:prompt (call {:subject "the plan"})) "the plan"))))
 
 (deftest profiles-stay-read-only
   (doseq [[n p] agents
@@ -37,9 +59,10 @@
 
 (deftest every-recipe-resolves-on-each-of-its-providers
   (doseq [[n {r :agent/recipe}] recipes
-          provider (profiles/candidates (get agents (:profile r)))]
-    (testing (str n " on " (name provider))
-      (let [resolved (profiles/resolve-assignment agents (:profile r) {:prompt "x"} provider)]
+          profile (distinct (cons (:profile r) (keep :profile (vals (:targets r)))))
+          provider (profiles/candidates (get agents profile))]
+    (testing (str n " " (name profile) " on " (name provider))
+      (let [resolved (profiles/resolve-assignment agents profile {:prompt "x"} provider)]
         (is (= provider (:provider resolved)))
         (is (map? (:native-options resolved)))
         (is (not (contains? resolved :claude)))
