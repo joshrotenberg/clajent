@@ -7,66 +7,85 @@
   only points at it: its MCP server runs `bb --config <kit> mcp`, so
   changing the kit needs a new session, not a reinstall. The plugin
   directory is written where the caller says; host state changes only
-  through the hosts' own commands (`claude plugin ...`, `codex mcp ...`),
+  through the hosts' own commands (`claude plugin ...`, `codex plugin ...`),
   never by writing their files."
   (:require [clojure.data.json :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
-(def defaults {:name "kit" :marketplace "kit-local" :version "0.0.1" :bb "bb"
+(def defaults {:name "kit" :marketplace "kit-local" :bb "bb"
                :description "A personal agent toolkit: subagents, session recall and recipes, from a bb.edn."})
+
+(def ^:private base-version "0.0.1")
 
 (def ^:private marker ".kit-plugin")
 
 (defn- json-text [v] (str (json/write-str v :escape-slash false) "\n"))
 
-(defn skill-text
-  "The skill that tells an agent what the kit offers. The server's
-  instructions, in a session's context from the start, describe the tools;
-  this says only what they do not: where the kit is, and how to add a recipe
-  to it."
-  [{:keys [name kit]}]
-  (str "---\n"
-       "name: " name "\n"
-       "description: Use the " name " MCP tools to delegate work to Claude or Codex subagents (agent_*), "
-       "to search and read earlier sessions on this machine (recall_*), and to run the kit's recipes. "
-       "Use recall before answering from memory about earlier work.\n"
-       "---\n\n"
-       "# " name "\n\n"
-       "The `" name "` MCP server comes from a bb.edn the user keeps. Its instructions describe the "
-       "agent and recall tools. Beyond them:\n\n"
-       "- Search recall before answering from memory about earlier work, decisions or sessions.\n"
-       "- Profiles are named in `agent_spawn`'s `profile` parameter; the `clajent-mcp://profiles` "
-       "resource has each one's full settings.\n"
-       "- The kit's recipes, if it has any, are listed in the server's instructions by tool name.\n"
-       "- Other tools come from the project's own bb.edn, when it has one.\n\n"
-       "## Adding a recipe\n\n"
-       "When the user asks for a new recipe, add it to the kit, `" kit "`, and its profiles, "
-       "`agents.edn` in the same directory. A recipe is a task with an `:agent/recipe` map "
-       "(`:profile`, `:args` with `:desc` and `:require`, and a `:prompt` template using `{{arg}}`), "
-       "followed by `:depends [-run-recipe]` and `:task (-run-recipe)`; copy an existing one. "
-       "Its profile allows only what the recipe needs, with `:permission-mode \"dontAsk\"` and "
-       "`:setting-sources []` for Claude, or a read-only sandbox and `:ignore-user-config true` for "
-       "Codex. The kit's README, in clajent's `kit/` directory, explains each part. Tell the user "
-       "to start a new session to get the tool, and suggest trying it once from a terminal with "
-       "`bb --config " kit " <recipe> ... --model haiku`.\n"))
-
 (defn skill-files
   "The kit's skills, as {path under skills/: text}: every file under the
   skills/ directory next to the kit's bb.edn, with {{kit}} replaced by the
   kit's path and {{name}} by the plugin's name in each SKILL.md. Without
-  that directory, one skill, <name>/SKILL.md, from `skill-text`."
-  [{:keys [kit name] :as opts}]
+  that directory, none."
+  [{:keys [kit name]}]
   (let [dir (io/file (.getParentFile (io/file kit)) "skills")
         fill (fn [path text] (if (str/ends-with? path "SKILL.md")
                                (-> text (str/replace "{{kit}}" kit) (str/replace "{{name}}" name))
                                text))]
-    (if (.isDirectory dir)
-      (into (sorted-map)
+    (into (sorted-map)
+          (when (.isDirectory dir)
             (for [^java.io.File f (file-seq dir) :when (.isFile f)
                   :let [path (str (.relativize (.toPath dir) (.toPath f)))]]
-              [path (fill path (slurp f))]))
-      {(str name "/SKILL.md") (skill-text opts)})))
+              [path (fill path (slurp f))])))))
+
+(defn- files-at
+  "plugin-files with the version given."
+  [{:keys [kit name marketplace version description bb env author skills] :as opts}]
+  (let [author {"name" (or author (System/getProperty "user.name"))}]
+    (merge
+     (into {} (for [[path text] (or skills (skill-files opts))] [(str name "/skills/" path) text]))
+     {".agents/plugins/marketplace.json"
+      (json-text {"name" marketplace
+                  "interface" {"displayName" (str name " (local kit)")}
+                  "plugins" [{"name" name
+                              "source" {"source" "local" "path" (str "./" name)}
+                              "policy" {"installation" "AVAILABLE" "authentication" "ON_INSTALL"}
+                              "category" "Developer Tools"}]})
+      (str name "/.codex-plugin/plugin.json")
+      (json-text {"name" name "version" version "description" description "author" author
+                  "skills" "./skills/" "mcpServers" "./.mcp.json"
+                  "interface" {"displayName" name
+                               "shortDescription" "Subagents, recipes and session recall from a local kit"
+                               "longDescription" description
+                               "developerName" (get author "name")
+                               "category" "Developer Tools"}})
+      ".claude-plugin/marketplace.json"
+      (json-text {"name" marketplace
+                  "description" (str "The " name " plugin, from a local kit")
+                  "owner" author
+                  "plugins" [{"name" name "description" description "source" (str "./" name) "version" version
+                              "author" author}]})
+      (str name "/.claude-plugin/plugin.json")
+      (json-text {"name" name "version" version "description" description "author" author})
+      (str name "/.mcp.json")
+      (json-text {"mcpServers" {name {"type" "stdio"
+                                      "command" bb
+                                      "args" ["--config" kit "mcp"]
+                                      ;; no project variable here: Claude Code sets
+                                      ;; CLAUDE_PROJECT_DIR in the server's environment,
+                                      ;; while ${CLAUDE_PROJECT_DIR} in this file can expand
+                                      ;; to a desktop session's temporary spare folder
+                                      "env" (or env {})}}})
+      marker
+      (json-text {"kit" kit})})))
+
+(defn- content-hash
+  "The first 12 hex digits of the SHA-256 of files, in path order."
+  [files]
+  (let [md (java.security.MessageDigest/getInstance "SHA-256")]
+    (doseq [[path text] (sort-by key files)]
+      (.update md (.getBytes (str path "\u0000" text "\u0000") "UTF-8")))
+    (subs (apply str (map #(format "%02x" (bit-and % 0xff)) (.digest md))) 0 12)))
 
 (defn plugin-files
   "The plugin directory's files, as {relative path: text}: a local
@@ -75,48 +94,26 @@
   for each host, its MCP server and its skills. Options: :kit (absolute path
   of the kit's bb.edn, required), :name, :marketplace, :version,
   :description, :author, :bb, :env (extra environment for the server),
-  :skills ({path under skills/: text}; default `skill-files`)."
+  :skills ({path under skills/: text}; default `skill-files`).
+
+  Without :version, the version is 0.0.1+ and a hash of the files, so it
+  changes whenever they do: Claude Code caches a plugin by version, and
+  `claude plugin update` refreshes it only when the version changes."
   [opts]
-  (let [{:keys [kit name marketplace version description bb env author skills] :as opts} (merge defaults opts)
-        author {"name" (or author (System/getProperty "user.name"))}]
+  (let [{:keys [kit version] :as opts} (merge defaults opts)]
     (when-not (and (string? kit) (.isAbsolute (io/file kit)))
       (throw (ex-info ":kit must be the absolute path of a bb.edn" {:kit kit})))
-    (merge
-     (into {} (for [[path text] (or skills (skill-files opts))] [(str name "/skills/" path) text]))
-     {".agents/plugins/marketplace.json"
-     (json-text {"name" marketplace
-                 "interface" {"displayName" (str name " (local kit)")}
-                 "plugins" [{"name" name
-                             "source" {"source" "local" "path" (str "./" name)}
-                             "policy" {"installation" "AVAILABLE" "authentication" "ON_INSTALL"}
-                             "category" "Developer Tools"}]})
-     (str name "/.codex-plugin/plugin.json")
-     (json-text {"name" name "version" version "description" description "author" author
-                 "skills" "./skills/" "mcpServers" "./.mcp.json"
-                 "interface" {"displayName" name
-                              "shortDescription" "Subagents, recipes and session recall from a local kit"
-                              "longDescription" description
-                              "developerName" (get author "name")
-                              "category" "Developer Tools"}})
-     ".claude-plugin/marketplace.json"
-     (json-text {"name" marketplace
-                 "description" (str "The " name " plugin, from a local kit")
-                 "owner" author
-                 "plugins" [{"name" name "description" description "source" (str "./" name) "version" version
-                             "author" author}]})
-     (str name "/.claude-plugin/plugin.json")
-     (json-text {"name" name "version" version "description" description "author" author})
-     (str name "/.mcp.json")
-     (json-text {"mcpServers" {name {"type" "stdio"
-                                     "command" bb
-                                     "args" ["--config" kit "mcp"]
-                                     ;; no project variable here: Claude Code sets
-                                     ;; CLAUDE_PROJECT_DIR in the server's environment,
-                                     ;; while ${CLAUDE_PROJECT_DIR} in this file can expand
-                                     ;; to a desktop session's temporary spare folder
-                                     "env" (or env {})}}})
-     marker
-     (json-text {"kit" kit})})))
+    (if version
+      (files-at opts)
+      (let [opts (cond-> opts (not (:skills opts)) (assoc :skills (skill-files opts)))]
+        (files-at (assoc opts :version (str base-version "+" (content-hash (files-at (assoc opts :version base-version))))))))))
+
+(defn plugin-version
+  "The version in files, as `plugin-files` writes them."
+  [files]
+  (some (fn [[path text]] (when (str/ends-with? path "/.claude-plugin/plugin.json")
+                            (get (json/read-str text) "version")))
+        files))
 
 (defn- delete-tree! [^java.io.File f]
   (when (.isDirectory f) (run! delete-tree! (.listFiles f)))
@@ -140,11 +137,13 @@
 ;; Hosts
 
 (defn- run-cmd
-  "Run cmd; {:cmd :exit :out :err}. env adds to the environment (tests point
-  the hosts at a scratch home this way)."
-  [cmd env]
-  (let [pb (ProcessBuilder. ^java.util.List cmd)]
-    (doseq [[k v] env] (.put (.environment pb) k v))
+  "Run host's command (:commands names its executable, default the host's
+  name) with args; {:cmd :exit :out :err}. :host-env adds to the
+  environment (tests point the hosts at a scratch home this way)."
+  [{:keys [commands host-env]} host & args]
+  (let [cmd (into [(get commands host (name host))] args)
+        pb (ProcessBuilder. ^java.util.List cmd)]
+    (doseq [[k v] host-env] (.put (.environment pb) k v))
     (.redirectInput pb (java.lang.ProcessBuilder$Redirect/from (io/file "/dev/null")))
     (let [p (.start pb)
           out (future (slurp (.getInputStream p)))
@@ -159,9 +158,9 @@
 (defn- read-json [s] (try (json/read-str s) (catch Exception _ nil)))
 
 (defn- marketplaces
-  "host's (\"claude\" or \"codex\") registered plugin marketplaces."
-  [host env]
-  (let [v (read-json (:out (check! (run-cmd [host "plugin" "marketplace" "list" "--json"] env))))]
+  "host's registered plugin marketplaces."
+  [opts host]
+  (let [v (read-json (:out (check! (run-cmd opts host "plugin" "marketplace" "list" "--json"))))]
     (if (map? v) (get v "marketplaces") v)))
 
 (defn- marketplace-root [m] (or (get m "path") (get m "root") (get m "installLocation")
@@ -169,107 +168,103 @@
 
 (defn- installed?
   "Whether host has plugin-id installed."
-  [host env plugin-id]
-  (let [v (read-json (:out (check! (run-cmd [host "plugin" "list" "--json"] env))))
+  [opts host plugin-id]
+  (let [v (read-json (:out (check! (run-cmd opts host "plugin" "list" "--json"))))
         plugins (if (map? v) (or (get v "plugins") (get v "installed")) v)]
     (boolean (some #(= plugin-id (or (get % "id") (get % "pluginId") (get % "name"))) plugins))))
 
 (defn- registered
   "host's marketplace named marketplace, refusing one registered at another
   directory than dir."
-  [host dir marketplace env]
-  (let [existing (some #(when (= marketplace (get % "name")) %) (marketplaces host env))]
+  [opts host dir marketplace]
+  (let [existing (some #(when (= marketplace (get % "name")) %) (marketplaces opts host))]
     (when (and existing (marketplace-root existing)
                (not= (str (.getCanonicalFile (io/file (marketplace-root existing)))) dir))
-      (throw (ex-info (str host " has marketplace " marketplace " registered at " (marketplace-root existing)
-                           "; remove it first with `" host " plugin marketplace remove " marketplace "`")
+      (throw (ex-info (str (name host) " has marketplace " marketplace " registered at " (marketplace-root existing)
+                           "; remove it first with `" (name host) " plugin marketplace remove " marketplace "`")
                       {:marketplace existing})))
     existing))
 
 (defn- install-claude!
   "Register dir as a Claude Code marketplace (or refresh it), then install
-  the plugin. An installed plugin is uninstalled first: Claude Code caches a
-  plugin by version, and `claude plugin update` leaves the cached copy when
-  the version has not changed, so edited skills would never arrive."
-  [dir {:keys [name marketplace]} env]
-  (let [plugin-id (str name "@" marketplace)
-        existing (registered "claude" dir marketplace env)]
-    (check! (run-cmd (if existing
-                       ["claude" "plugin" "marketplace" "update" marketplace]
-                       ["claude" "plugin" "marketplace" "add" dir "--scope" "user"])
-                     env))
-    (when (installed? "claude" env plugin-id)
-      (check! (run-cmd ["claude" "plugin" "uninstall" plugin-id] env)))
-    (check! (run-cmd ["claude" "plugin" "install" plugin-id "--scope" "user"] env))
-    {:host :claude :plugin plugin-id :marketplace marketplace}))
-
-(defn- remove-codex-server!
-  "Remove the `codex mcp` server name from Codex's configuration, as
-  earlier kit installs added it; true when one was there. A plugin's own
-  server of the same name is not in the configuration, so it is left alone,
-  and Codex reports that no such server was found."
-  [name env]
-  (let [r (check! (run-cmd ["codex" "mcp" "remove" name] env))]
-    (not (re-find #"(?i)no mcp server named" (str (:out r) (:err r))))))
+  the plugin, or update it when it is installed. The update takes effect
+  when the version changed, as it does with the files unless :version was
+  given."
+  [dir {:keys [name marketplace] :as opts}]
+  (let [plugin-id (str name "@" marketplace)]
+    (check! (if (registered opts :claude dir marketplace)
+              (run-cmd opts :claude "plugin" "marketplace" "update" marketplace)
+              (run-cmd opts :claude "plugin" "marketplace" "add" dir "--scope" "user")))
+    (if (installed? opts :claude plugin-id)
+      (do (check! (run-cmd opts :claude "plugin" "update" plugin-id "--scope" "user"))
+          {:host :claude :plugin plugin-id :marketplace marketplace :action :updated})
+      (do (check! (run-cmd opts :claude "plugin" "install" plugin-id "--scope" "user"))
+          {:host :claude :plugin plugin-id :marketplace marketplace :action :installed}))))
 
 (defn- install-codex!
-  "Register dir as a Codex marketplace when it is not yet, add (or refresh)
-  the plugin, and remove the MCP server earlier kit installs added with
-  `codex mcp add`, which would run beside the plugin's."
-  [dir {:keys [name marketplace]} env]
-  (let [plugin-id (str name "@" marketplace)]
-    (when-not (registered "codex" dir marketplace env)
-      (check! (run-cmd ["codex" "plugin" "marketplace" "add" dir] env)))
-    (check! (run-cmd ["codex" "plugin" "add" plugin-id] env))
-    (cond-> {:host :codex :plugin plugin-id :marketplace marketplace}
-      (remove-codex-server! name env) (assoc :removed-mcp-server name))))
+  "Register dir as a Codex marketplace when it is not yet, then add the
+  plugin, which also refreshes an installed one."
+  [dir {:keys [name marketplace] :as opts}]
+  (let [plugin-id (str name "@" marketplace)
+        was (installed? opts :codex plugin-id)]
+    (when-not (registered opts :codex dir marketplace)
+      (check! (run-cmd opts :codex "plugin" "marketplace" "add" dir)))
+    (check! (run-cmd opts :codex "plugin" "add" plugin-id))
+    {:host :codex :plugin plugin-id :marketplace marketplace :action (if was :updated :installed)}))
 
 (defn install!
-  "Write the plugin directory at :dir and install it: for Claude Code a
-  local marketplace and a user-scope plugin (added, or updated when already
-  there), for Codex a local marketplace and the plugin (added again to
-  refresh it), removing a `codex mcp` server of the same name left by
-  earlier installs.
+  "Write the plugin directory at :dir and install it, user scope: for each
+  host a local marketplace and the plugin, installed or updated.
   Options: plugin-files' plus :dir (required), :hosts (default [:claude
-  :codex]) and :host-env (environment for the host commands). Returns what
-  was done per host."
-  [{:keys [dir hosts host-env] :or {hosts [:claude :codex]} :as opts}]
+  :codex]), :host-env (environment for the host commands) and :commands
+  ({host executable}, default the host's name). Returns {:dir :version
+  :hosts [{:host :plugin :marketplace :action}]}, :action :installed or
+  :updated."
+  [{:keys [dir hosts] :or {hosts [:claude :codex]} :as opts}]
   (let [opts (merge defaults opts)
         root (write! dir opts)]
     {:dir root
+     :version (plugin-version (plugin-files opts))
      :hosts (mapv #(case %
-                     :claude (install-claude! root opts host-env)
-                     :codex (install-codex! root opts host-env))
+                     :claude (install-claude! root opts)
+                     :codex (install-codex! root opts))
                   hosts)}))
 
 (defn uninstall!
-  "Undo install!: each host's plugin and marketplace, a `codex mcp` server
-  left by earlier installs, and the plugin directory. Steps that find nothing
-  to undo are skipped."
-  [{:keys [dir hosts host-env] :or {hosts [:claude :codex]} :as opts}]
-  (let [{:keys [name marketplace]} (merge defaults opts)]
+  "Undo install!: each host's plugin and marketplace, and the plugin
+  directory. Steps that find nothing to undo are skipped. Options as for
+  install!."
+  [{:keys [dir hosts] :or {hosts [:claude :codex]} :as opts}]
+  (let [{:keys [name marketplace] :as opts} (merge defaults opts)
+        plugin-id (str name "@" marketplace)]
     (when (some #{:claude} hosts)
-      (when (installed? "claude" host-env (str name "@" marketplace))
-        (check! (run-cmd ["claude" "plugin" "uninstall" (str name "@" marketplace)] host-env)))
-      (when (some #(= marketplace (get % "name")) (marketplaces "claude" host-env))
-        (check! (run-cmd ["claude" "plugin" "marketplace" "remove" marketplace] host-env))))
+      (when (installed? opts :claude plugin-id)
+        (check! (run-cmd opts :claude "plugin" "uninstall" plugin-id)))
+      (when (some #(= marketplace (get % "name")) (marketplaces opts :claude))
+        (check! (run-cmd opts :claude "plugin" "marketplace" "remove" marketplace))))
     (when (some #{:codex} hosts)
-      (when (installed? "codex" host-env (str name "@" marketplace))
-        (check! (run-cmd ["codex" "plugin" "remove" (str name "@" marketplace)] host-env)))
-      (when (some #(= marketplace (get % "name")) (marketplaces "codex" host-env))
-        (check! (run-cmd ["codex" "plugin" "marketplace" "remove" marketplace] host-env)))
-      (remove-codex-server! name host-env))
+      (when (installed? opts :codex plugin-id)
+        (check! (run-cmd opts :codex "plugin" "remove" plugin-id)))
+      (when (some #(= marketplace (get % "name")) (marketplaces opts :codex))
+        (check! (run-cmd opts :codex "plugin" "marketplace" "remove" marketplace))))
     (when (and dir (.exists (io/file dir marker))) (delete-tree! (io/file dir)))
     {:removed true}))
 
 (defn status
   "What is installed: {:dir :claude {:marketplace :plugin} :codex
-  {:marketplace :plugin}}."
-  [{:keys [dir host-env] :as opts}]
-  (let [{:keys [name marketplace]} (merge defaults opts)
-        root (fn [host] (some #(when (= marketplace (get % "name")) (marketplace-root %)) (marketplaces host host-env)))]
+  {:marketplace :plugin}}. Options as for install!."
+  [{:keys [dir] :as opts}]
+  (let [{:keys [name marketplace] :as opts} (merge defaults opts)
+        plugin-id (str name "@" marketplace)
+        root (fn [host] (some #(when (= marketplace (get % "name")) (marketplace-root %)) (marketplaces opts host)))]
     {:dir (when (and dir (.exists (io/file dir marker))) dir)
-     :claude {:marketplace (root "claude")
-              :plugin (installed? "claude" host-env (str name "@" marketplace))}
-     :codex {:marketplace (root "codex")
-             :plugin (installed? "codex" host-env (str name "@" marketplace))}}))
+     :claude {:marketplace (root :claude) :plugin (installed? opts :claude plugin-id)}
+     :codex {:marketplace (root :codex) :plugin (installed? opts :codex plugin-id)}}))
+
+(defn report
+  "install!'s result as lines for a person."
+  [{:keys [dir version hosts]}]
+  (str/join "\n" (concat [(str "plugin " version " written to " dir)]
+                         (for [{:keys [host plugin action]} hosts]
+                           (str "  " (name host) ": " (name action) " " plugin))
+                         ["Start a new session, or reconnect its MCP server, to use it."])))
