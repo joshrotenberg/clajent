@@ -7,6 +7,28 @@
             :pr {:desc \"pull request number\" :require true}}
      :prompt \"Review pull request #{{pr}} in {{repo}} ...\"}
 
+  A template may hold optional sections: {{#name}}...{{/name}} is kept only
+  when the argument name is given (and not blank), {{^name}}...{{/name}}
+  only when it is not.
+
+  :targets lets a recipe look at one of several things, chosen by which
+  argument the caller gives:
+
+    {:profile :review
+     :args {:pr {:desc \"pull request number\"} :repo {:desc \"owner/name\"}
+            :commit {:desc \"a commit\"}}
+     :targets {:pr {:prompt \"Review pull request {{pr}}...\" :profile :review-pr
+                    :with [:repo]}
+               :commit {:prompt \"Review commit {{commit}}...\"}
+               :default {:prompt \"Review this checkout's changes...\"}}
+     :prompt \"List bugs ... Do not change anything.\"}
+
+  Each target is named by one of the recipe's arguments, and at most one may
+  be given; with none, :default applies (when there is one). The chosen
+  target's :prompt comes before the recipe's, and its :profile, when it has
+  one, replaces the recipe's. :with lists arguments that belong to that
+  target only, so giving one without it is an error.
+
   It resolves to a spawn, or to a follow_up when the caller passes a
   session, so it runs on the same engine as the agent tools. Every recipe
   also takes the overrides below. `tools` makes MCP tools of recipes;
@@ -33,15 +55,44 @@
 (defn- invalid [message & [data]]
   (throw (ex-info message (assoc data :clajent.mcp/invalid true))))
 
+(defn- given? [args k] (not (str/blank? (some-> (get args (keyword k)) str))))
+
 (defn render
-  "template with each {{name}} replaced by the argument name. A name with
-  no argument is an error."
+  "template with each {{name}} replaced by the argument name, after its
+  optional sections are resolved: {{#name}}...{{/name}} is kept when the
+  argument is given and not blank, {{^name}}...{{/name}} when it is not.
+  Sections do not nest. A placeholder left for an argument that is not
+  given is an error."
   [template args]
-  (str/replace template #"\{\{([A-Za-z0-9_-]+)\}\}"
-               (fn [[_ k]]
-                 (let [v (get args (keyword k))]
-                   (when (nil? v) (invalid (str "missing argument " k)))
-                   (str v)))))
+  (-> template
+      (str/replace #"(?s)\{\{([#^])([A-Za-z0-9_-]+)\}\}(.*?)\{\{/\2\}\}"
+                   (fn [[_ kind k body]]
+                     (if (= (= kind "#") (given? args k)) body "")))
+      (str/replace #"\{\{([A-Za-z0-9_-]+)\}\}"
+                   (fn [[_ k]]
+                     (let [v (get args (keyword k))]
+                       (when (nil? v) (invalid (str "missing argument " k)))
+                       (str v))))))
+
+(defn- target-names [recipe] (sort (map name (remove #{:default} (keys (:targets recipe))))))
+
+(defn- choose-target
+  "[name target] for the target args choose in recipe, or nil when the
+  recipe has no targets or none applies. More than one given, or a :with
+  argument given without its target, is an error."
+  [recipe args]
+  (when-let [targets (:targets recipe)]
+    (let [chosen (filter #(given? args %) (remove #{:default} (keys targets)))]
+      (when (< 1 (count chosen))
+        (invalid (str "give at most one of " (str/join ", " (target-names recipe))
+                      "; got " (str/join ", " (map name (sort chosen))))))
+      (let [[k t] (if-let [k (first chosen)] [k (get targets k)] (when (:default targets) [:default (:default targets)]))]
+        (doseq [[other {:keys [with]}] targets
+                :when (not= other k)
+                w with
+                :when (and (given? args w) (not (some #{w} (:with t))))]
+          (invalid (str (name w) " goes with " (name other))))
+        (when t [k t])))))
 
 (defn resolve-call
   "[:spawn assignment] or [:follow-up session follow-up] for recipe with
@@ -58,8 +109,11 @@
                                   :when (and require (str/blank? (str (get args k))))]
                               (name k)))]
       (invalid (str "missing required arguments: " (str/join ", " missing))))
-    (let [prompt (cond-> (render (:prompt recipe) args)
-                   (not (str/blank? (:prompt args))) (str "\n\n" (:prompt args)))]
+    (let [[_ target] (choose-target recipe args)
+          profile (or (:profile target) (:profile recipe))
+          prompt (str/join "\n\n" (remove str/blank? [(some-> (:prompt target) (render args))
+                                                        (some-> (:prompt recipe) (render args))
+                                                        (:prompt args)]))]
       (if-let [session (:session args)]
         (if-let [conflicts (seq (filter #(contains? args %) [:provider :model :effort :cwd :affinity]))]
           (invalid (str "session continues its own conversation; "
@@ -67,7 +121,7 @@
                    {:conflicts (vec conflicts)})
           [:follow-up session {:prompt prompt}])
         [:spawn (cond-> {:prompt prompt :cwd (or (:cwd args) project)}
-                  (:profile recipe) (assoc :profile (name (:profile recipe)))
+                  profile (assoc :profile (name profile))
                   (:provider args) (assoc :provider (:provider args))
                   (:model args) (assoc :model (:model args))
                   (:effort args) (assoc :effort (:effort args))
@@ -98,6 +152,12 @@
        "recipe's), session (continue an earlier run) and affinity (keep using one conversation for "
        "related calls); pass wait to get the finished result."))
 
+(defn- targets-note [recipe]
+  (when (seq (target-names recipe))
+    (str " Give at most one of " (str/join ", " (target-names recipe))
+         (if-let [d (get-in recipe [:targets :default :doc])] (str "; with none, " d) "")
+         ".")))
+
 (defn tools
   "A tool per recipe in recipes (a map of name to recipe, such as the
   :agent/recipe entries of a bb.edn's tasks), over engine eng. A call
@@ -106,7 +166,9 @@
   [eng recipes project {:keys [guarded]}]
   (vec (for [[n recipe] recipes]
          {:name (tool-name n)
-          :description (str (or (:doc recipe) (str "Run the " n " recipe.")) " Starts a subagent run"
+          :description (str (or (:doc recipe) (str "Run the " n " recipe."))
+                            (targets-note recipe)
+                            " Starts a subagent run"
                             " (or continues one with session) and returns its snapshot; pass wait to"
                             " get the finished result.")
           :keywordize-args? true
@@ -166,7 +228,9 @@
     (str (when-let [d (:doc recipe)] (str d "\n\n"))
          "usage: " n
          (apply str (for [[k {:keys [require]}] (:args recipe) :when require] (str " --" (name k) " <value>")))
-         " [options]\n\n"
+         " [options]\n"
+         (when-let [note (targets-note recipe)] (str "\n" (str/trim note) "\n"))
+         "\n"
          ((requiring-resolve 'babashka.cli/format-opts) {:spec spec :order (vec (keys spec))}))))
 
 (defn run!

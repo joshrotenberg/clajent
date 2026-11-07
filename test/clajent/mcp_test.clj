@@ -218,3 +218,51 @@
   (let [p (mcp/part {:profiles {:q {:provider :claude}} :execution-options {:binary fake}})]
     (is (nil? ((:refresh-profiles! p))))
     ((:close! p))))
+
+;; Optional sections and targets
+
+(deftest optional-sections
+  (let [render clajent.mcp.recipe/render]
+    (is (= "Answer q. Start from src/." (render "Answer {{q}}.{{#paths}} Start from {{paths}}.{{/paths}}" {:q "q" :paths "src/"})))
+    (is (= "Answer q." (render "Answer {{q}}.{{#paths}} Start from {{paths}}.{{/paths}}" {:q "q"})))
+    (is (= "Answer q." (render "Answer {{q}}.{{#paths}} Start from {{paths}}.{{/paths}}" {:q "q" :paths " "})) "blank is not given")
+    (is (= "everything" (render "{{^paths}}everything{{/paths}}{{#paths}}{{paths}}{{/paths}}" {})))
+    (is (= "a\nb" (render "{{#x}}a\nb{{/x}}" {:x "1"})) "a section may span lines")
+    (is (= "1 2" (render "{{#a}}{{a}}{{/a}} {{#b}}{{b}}{{/b}}" {:a "1" :b "2"})))
+    (is (thrown-with-msg? Exception #"missing argument q" (render "{{q}}" {})))))
+
+(def review
+  {:profile :review
+   :args {:pr {:desc "pull request"} :repo {:desc "owner/name"} :commit {:desc "commit"} :path {:desc "path"}}
+   :targets {:pr {:prompt "Review PR {{pr}}{{#repo}} in {{repo}}{{/repo}}." :profile :review-pr :with [:repo]}
+             :commit {:prompt "Review commit {{commit}}."}
+             :path {:prompt "Review {{path}}."}
+             :default {:prompt "Review the branch." :doc "the branch and uncommitted changes"}}
+   :prompt "List bugs."})
+
+(deftest targets
+  (let [call #(clajent.mcp.recipe/resolve-call review % "/p")]
+    (testing "the chosen target's prompt comes first, and its profile wins"
+      (is (= [:spawn {:prompt "Review PR 7 in o/r.\n\nList bugs." :cwd "/p" :profile "review-pr"}]
+             (call {:pr "7" :repo "o/r"})))
+      (is (= [:spawn {:prompt "Review commit abc.\n\nList bugs." :cwd "/p" :profile "review"}]
+             (call {:commit "abc"}))))
+    (testing "none chosen uses the default, and the caller's prompt comes last"
+      (is (= [:spawn {:prompt "Review the branch.\n\nList bugs.\n\nfocus on tests" :cwd "/p" :profile "review"}]
+             (call {:prompt "focus on tests"}))))
+    (testing "at most one target"
+      (is (thrown-with-msg? Exception #"give at most one of commit, path, pr; got commit, pr"
+                            (call {:pr "7" :commit "abc"}))))
+    (testing "an argument that goes with another target"
+      (is (thrown-with-msg? Exception #"repo goes with pr" (call {:commit "abc" :repo "o/r"})))
+      (is (thrown-with-msg? Exception #"repo goes with pr" (call {:repo "o/r"}))))
+    (testing "a blank target argument is not a choice"
+      (is (= "review" (:profile (second (call {:pr ""}))))))
+    (testing "without a default, no target means no target prompt"
+      (is (= "List bugs." (:prompt (second (clajent.mcp.recipe/resolve-call (update review :targets dissoc :default) {} "/p")))))))
+  (testing "the tool description and usage list the targets"
+    (let [tool (first (clajent.mcp.recipe/tools nil {'review review} "/p" {:guarded identity}))]
+      (is (re-find #"Give at most one of commit, path, pr; with none, the branch and uncommitted changes\."
+                   (:description tool))))
+    (is (re-find #"Give at most one of commit, path, pr"
+                 (clajent.mcp.recipe/usage "review" review)))))
