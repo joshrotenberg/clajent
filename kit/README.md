@@ -122,7 +122,7 @@ into its `.mcp.json`; `bb plugin-install` rewrites it without.
 ## Install
 
 Needs Babashka 1.13.225 or later, `claude` and or `codex`, `gh` for
-`review-pr`, for recall `zstd` (Codex compresses finished rollouts), and for
+`review --pr`, for recall `zstd` (Codex compresses finished rollouts), and for
 recall and the run store the SQLite pod, `pod-sqlite`. Download the pod for your platform from its
 [release](https://github.com/joshrotenberg/babashka-pod/releases/tag/pod-sqlite-v0.1.0)
 (`macos-aarch64`, `macos-x86_64`, `linux-amd64`, `linux-aarch64` or
