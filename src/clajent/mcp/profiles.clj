@@ -8,7 +8,7 @@
 
 (def assignment-keys
   "Keys an assignment (and so a profile) may hold."
-  #{:provider :prompt :cwd :model :effort :timeout-ms :ephemeral :native-options})
+  #{:provider :prompt :cwd :model :effort :timeout-ms :ephemeral :native-options :worktree :output-schema})
 
 (def provider-names #{:claude :codex})
 

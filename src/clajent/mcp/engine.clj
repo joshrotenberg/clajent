@@ -10,7 +10,8 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clajent.mcp.profiles :as profiles]
-            [clajent.mcp.store :as store]))
+            [clajent.mcp.store :as store]
+            [clajent.internal.worktree :as worktree]))
 
 (def max-retained-runs 256)
 (def interrupt-settle-ms 10000)
@@ -118,7 +119,27 @@
       (invalid "prompt must be a nonblank string"))
     (when-let [t (:timeout-ms a)]
       (when-not (pos-int? t) (invalid "timeout-ms must be a positive integer")))
+    (let [w (:worktree a)]
+      (when-not (or (nil? w) (boolean? w)
+                    (and (map? w) (every? #{:branch :base} (keys w))
+                         (every? #(and (string? %) (not (str/blank? %))) (vals w))))
+        (invalid "worktree must be true, false, or a map of branch and base (nonblank strings)" {:worktree w})))
+    (when-let [o (:output-schema a)]
+      (when-not (map? o) (invalid "output-schema must be a JSON Schema object")))
     (assoc a :provider provider :cwd (canonical-dir (:roots @eng) (:cwd a)))))
+
+(defn- validate-config
+  "A session's stored config, checked as validate-assignment checks an
+  assignment. A worktree session's directory is outside the roots, so its
+  repository is checked instead, and the worktree must still exist."
+  [eng config]
+  (let [wt (:worktree config)
+        checked (dissoc (validate-assignment eng (cond-> (assoc config :prompt "-")
+                                                   (map? wt) (assoc :cwd (:repo wt) :worktree true)))
+                        :prompt :timeout-ms)]
+    (if (map? wt)
+      (assoc checked :cwd (canonical-dir nil (:path wt)) :worktree wt)
+      checked)))
 
 (defn- provider-options
   "Portable effort and ephemeral fields plus the provider's native options."
@@ -133,6 +154,7 @@
     (cond-> {:provider (:provider config) :cwd (:cwd config) :prompt prompt}
       (:model config) (assoc :model (:model config))
       timeout-ms (assoc :timeout-ms timeout-ms)
+      (:output-schema config) (assoc :output-schema (:output-schema config))
       native-session (assoc :session {:provider (:provider config) :id native-session})
       (seq po) (assoc :provider-options po))))
 
@@ -213,6 +235,8 @@
       resumed (assoc :resumed resumed)
       affinity (assoc :affinity affinity)
       (and (not resumed) (:selection s)) (assoc :selection (:selection s))
+      (map? (:worktree (:config s))) (assoc :worktree (or (:worktree result)
+                                                         (select-keys (:worktree (:config s)) [:path :branch :base])))
       progress (assoc :progress (select-keys progress [:status :elapsed-ms :text :process]))
       result (assoc :outcome (outcomes (:status result))
                     :result (cond-> (select-keys result [:text :usage :context-size :cost-usd :duration-ms :error])
@@ -361,12 +385,30 @@
             (swap! eng update :health-marks
                    (fn [m] (cond-> m (= since (get-in m [provider :since])) (dissoc provider))))))))))
 
+(defn- commit-message
+  "The commit message for a worktree run's result: its structured
+  commit_message, else agent: <branch>."
+  [result branch]
+  (let [m (get (:data result) "commit_message")]
+    (if (and (string? m) (not (str/blank? m))) m (str "agent: " branch))))
+
+(defn- settle-worktree
+  "result with :worktree, after committing a succeeded run's changes, when
+  the session runs in a worktree."
+  [config result]
+  (if-let [wt (when (map? (:worktree config)) (:worktree config))]
+    (assoc result :worktree (worktree/settle! wt (= :completed (:status result))
+                                              (commit-message result (:branch wt))))
+    result))
+
 (defn- finish!
-  "Record run's result (provider health, and the store's copy of the run),
-  then deliver done, so neither is behind what this engine reports."
+  "Settle a worktree run (commit what it changed), record run's result
+  (provider health, and the store's copy of the run), then deliver done, so
+  none of them is behind what this engine reports."
   [eng run done result]
-  (try
-    (let [config (:config (session-of eng (:session-id run)))]
+  (let [config (:config (session-of eng (:session-id run)))
+        result (try (settle-worktree config result) (catch Throwable _ result))]
+    (try
       (record-health! eng run (:provider config) result)
       (when-let [s (:store @eng)]
         (let [snap (cond-> (run-snapshot* eng run result)
@@ -374,11 +416,11 @@
                      (assoc :saved-session (descriptor config (native-session-id result))))]
           (store/finish-run! s (:id run) {:snapshot snap
                                           :native-id (native-session-id result)
-                                          :context-tokens (get-in result [:context-size :tokens])}))))
-    (catch Throwable e
-      (binding [*out* *err*]
-        (println (str "clajent.mcp.engine: run " (:id run) " could not be recorded: " (ex-message e)))))
-    (finally (deliver done result))))
+                                          :context-tokens (get-in result [:context-size :tokens])})))
+      (catch Throwable e
+        (binding [*out* *err*]
+          (println (str "clajent.mcp.engine: run " (:id run) " could not be recorded: " (ex-message e)))))
+      (finally (deliver done result)))))
 
 (defn- admit!
   "Start one clajent turn for session sid, reserved by `reserve!`, and
@@ -482,16 +524,26 @@
   "Validate and admit one assignment in a fresh conversation; see spawn.
   Returns the snapshot of its run."
   [eng {:keys [profile provider] :as assignment} affinity]
+  (when (and (false? (:worktree assignment)) (:worktree (profiles/lookup (:profiles @eng) profile)))
+    (invalid (str "profile " (name profile) " runs in a worktree; an assignment cannot turn that off")
+             {:profile profile}))
   (let [{chosen :provider selection :selection} (claim! eng profile provider)
         resolved (try (validate-assignment
                        eng
                        (profiles/resolve-assignment (:profiles @eng) profile (dissoc assignment :profile) chosen))
                       (catch Exception e (unclaim! eng chosen) (throw e)))
         config (dissoc resolved :prompt :timeout-ms)
-        sid (try (let [sid (next-id! eng "session")]
-                   (some-> (:store @eng) (store/put-session! {:id sid :config config}))
-                   sid)
-                 (catch Exception e (unclaim! eng chosen) (throw e)))]
+        [sid config] (try (let [sid (next-id! eng "session")
+                                w (:worktree config)
+                                config (if w
+                                         (let [wt (worktree/create! {:cwd (:cwd config)
+                                                                     :branch (or (:branch w) (str "agent/" sid))
+                                                                     :base (:base w)})]
+                                           (assoc config :cwd (:path wt) :worktree wt))
+                                         (dissoc config :worktree))]
+                            (some-> (:store @eng) (store/put-session! {:id sid :config config}))
+                            [sid config])
+                          (catch Exception e (unclaim! eng chosen) (throw e)))]
     (swap! eng assoc-in [:sessions sid]
            (cond-> {:id sid :config config :runs []}
              selection (assoc :selection selection)))
@@ -542,7 +594,7 @@
   providers. Returns sid, or nil when the store has no such session."
   [eng sid]
   (when-let [{:keys [config]} (stored-session eng sid)]
-    (let [config (dissoc (validate-assignment eng (assoc config :prompt "-")) :prompt :timeout-ms)]
+    (let [config (validate-config eng config)]
       (swap! eng update-in [:sessions sid] #(or % {:id sid :config config :runs []}))
       sid)))
 
@@ -595,6 +647,10 @@
       (invalid "affinity-max-context-tokens must be a positive integer")))
   (when (:ephemeral assignment)
     (invalid "an assignment with affinity cannot be ephemeral"))
+  (when (or (:worktree assignment)
+            (and (not (false? (:worktree assignment)))
+                 (:worktree (profiles/lookup (:profiles @eng) (:profile assignment)))))
+    (invalid "an assignment with affinity cannot run in a worktree; follow up its session instead"))
   (let [assignment (dissoc assignment :affinity :affinity-max-context-tokens)
         key (lane-key (assoc assignment :affinity affinity))
         max-tokens (or affinity-max-context-tokens (get-in @eng [:affinity :max-context-tokens]))
@@ -646,7 +702,24 @@
   else is left; :selection :skipped says why. An explicit provider, a
   profile's only provider, or a follow-up or lane on a provider at its usage
   limit is an error (a lane rolls instead), naming the reset time. See
-  status."
+  status.
+
+  With :worktree (true, or {:branch :base}), the conversation runs in a new
+  git worktree of the repository :cwd is in, at REPO.worktrees/<branch>
+  beside its main checkout (a / in the branch becomes -), on a new branch
+  (default agent/<session id>) from :base (default HEAD of :cwd). An
+  existing branch or directory is an error. Follow-ups run there too. When
+  a run succeeds and the worktree has changes, they are all committed, as
+  the repository's configured user, with the result's structured
+  commit_message (see :output-schema), else agent: <branch>; a run that does
+  not succeed leaves them uncommitted. The snapshot's :worktree has :path,
+  :branch, :base and, once finished, :commit (this run's, or nil), :commits
+  (the branch's since its base), :dirty and, when git failed, :error.
+  Worktrees are kept. An assignment cannot set :worktree false when its
+  profile sets it, nor combine it with :affinity.
+
+  :output-schema, a JSON Schema map, asks for a structured final answer, in
+  the result's :data."
   [eng assignment]
   (if (contains? assignment :affinity)
     (spawn-affine eng assignment)
@@ -684,10 +757,7 @@
   [eng {:keys [provider native-session-id cwd config]}]
   (when-not (and (string? native-session-id) (not (str/blank? native-session-id)))
     (invalid "a saved session needs native-session-id"))
-  (let [config (validate-assignment
-                eng
-                (assoc (or config {}) :provider provider :cwd cwd :prompt "-"))
-        config (dissoc config :prompt :timeout-ms)
+  (let [config (validate-config eng (assoc (or config {}) :provider provider :cwd cwd))
         sid (next-id! eng "session")]
     (some-> (:store @eng) (store/put-session! {:id sid :config config}))
     (swap! eng assoc-in [:sessions sid]

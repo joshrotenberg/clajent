@@ -4,6 +4,7 @@
             clajent.layout-test
             clajent.mcp.engine-test
             clajent.mcp.store-test
+            clajent.mcp.worktree-test
             clajent.mcp-test
             clajent.mcp.plugin-test
             clajent.kit-test
@@ -168,6 +169,7 @@
                                'clajent.hermetic-test
                                'clajent.mcp.engine-test
                                'clajent.mcp.store-test
+                               'clajent.mcp.worktree-test
                                'clajent.mcp-test
                                'clajent.mcp.plugin-test
                                'clajent.kit-test
