@@ -7,7 +7,7 @@ description: The user's agent toolkit, the {{name}} MCP server. Use it to hand w
 
 The `{{name}}` MCP server comes from the user's kit, `{{kit}}`: a Babashka
 toolkit built on clajent. It runs Claude and Codex as subagents, offers
-prepared recipes for common read-only jobs, and indexes every earlier Claude
+prepared recipes for common jobs, and indexes every earlier Claude
 Code and Codex session on this machine. The same tools work in Claude Code and
 in Codex.
 
@@ -38,6 +38,7 @@ A subagent costs a turn of its own and knows only its prompt.
 | A second opinion on a plan, question or change | `review` with `subject` |
 | A plan for a change, without making it | `design` with `goal` (and `paths`) |
 | A question about the project's code, answered with file:line | `explain` with `question` (and `paths`) |
+| A change made and committed on a branch of its own, apart from this checkout | `implement` with `task` (and `paths`, `check`, `branch`, `base`) |
 | Find something out, with sources | `research` with `question` |
 | Any other assignment | `agent_spawn` with a self-contained `prompt` (and a `profile` from its list) |
 | Earlier sessions | `recall_search`, then `recall_transcript` for the hits; `recall_sessions` to list |
@@ -53,8 +54,14 @@ its prompt), `session` (continue an earlier run) and `affinity` (below). Pass
 - **A succeeded run finished; it was not necessarily right.** Check its claims
   against the code or the sources before relying on them, and say what you
   checked.
-- **Recipes are read-only.** They read, search and report; they never edit,
-  commit or push. Act on their findings yourself.
+- **Recipes other than `implement` are read-only.** They read, search and
+  report; they never edit, commit or push. Act on their findings yourself.
+- **`implement` commits on a branch of its own.** Its result names the
+  worktree (`REPO.worktrees/<branch>`), the branch and the commit. Review the
+  diff (`git diff BASE...BRANCH`) before merging or cherry-picking it; it is
+  not in this checkout until you do. Its commands have no network, so a check
+  that downloads dependencies fails there. Leave the worktree for the user to
+  remove unless they ask.
 - **Providers.** Recipes that run on either provider pick the one with fewer
   runs so far, so usage spreads across both subscriptions, and skip a provider
   at its usage limit or overloaded. Pass `provider` to choose. A run's
