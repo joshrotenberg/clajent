@@ -37,14 +37,11 @@
                    (or (System/getenv "CLAUDECODE") (System/getenv "CLAUDE_PROJECT_DIR")) :claude
                    (= "mcp" (System/getProperty "babashka.task")) :codex))}
 
-  -choose-provider {:doc "Picks the provider for a profile that names several: for review, the one that is not the host, so the review is not anchored on the author's model; else, and when that is not possible, the one with the fewest runs (ties at random)"
+  -choose-provider {:doc "Picks the provider for a profile that names several: for review, the one that is not the host, so the review is not anchored on the author's model; else nil, leaving the engine's default (the fewest runs)"
                     :depends [-host]
-                    :task (fn [profile candidates counts]
-                            (let [runs (fn [p] (get counts p 0))
-                                  fewest (fn [cs] (let [low (apply min (map runs cs))]
-                                                    (rand-nth (filterv (fn [p] (= low (runs p))) cs))))
-                                  others (when (and -host (= profile :review)) (seq (remove (fn [p] (= p -host)) candidates)))]
-                              (fewest (vec (or others candidates)))))}
+                    :task (fn [profile candidates _counts]
+                            (when (and -host (= profile :review))
+                              (first (remove (fn [p] (= p -host)) candidates))))}
 
   -agent {:doc "The delegation engine, with user profiles and then the project's, over the shared store"
           :depends [-project -store -choose-provider]

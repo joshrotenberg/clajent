@@ -15,9 +15,29 @@
   :with arguments) and one with none, each with every required argument."
   [r]
   (let [required (into {} (for [[k {:keys [require]}] (:args r) :when require] [k "x"]))]
-    (cons ["no target" required]
+    (concat
+     [["no target" required]]
+     (when (contains? (:args r) :paths) [["paths" (assoc required :paths "src/x")]])
           (for [[t {:keys [with]}] (:targets r) :when (not= t :default)]
             [(name t) (into (assoc required t "x") (map (fn [w] [w "x"]) with))]))))
+
+(deftest paths-add-a-starting-point
+  (doseq [n '[design explain research]]
+    (let [r (:agent/recipe (get recipes n))
+          prompt #(str/lower-case (:prompt (second (recipe/resolve-call r (merge (select-keys {:goal "g" :question "q"} (keys (:args r))) %) "/p"))))]
+      (testing (str n)
+        (is (str/includes? (prompt {:paths "src/x"}) "start from src/x"))
+        (is (not (str/includes? (prompt {}) "start from")))))))
+
+(deftest review-prefers-the-provider-that-is-not-the-host
+  (let [form (:task (get tasks '-choose-provider))
+        chooser (fn [host] (eval (list 'let ['-host host] form)))]
+    (is (= :codex ((chooser :claude) :review [:claude :codex] {})))
+    (is (= :claude ((chooser :codex) :review [:claude :codex] {})))
+    (testing "nil leaves the pick to the engine"
+      (is (nil? ((chooser :claude) :explain [:claude :codex] {})))
+      (is (nil? ((chooser nil) :review [:claude :codex] {})) "no host, as in a terminal")
+      (is (nil? ((chooser :claude) :review [:claude] {})) "only the host is left"))))
 
 (deftest recipes-and-profiles
   (is (= '#{review design explain research} (set (keys recipes))))
