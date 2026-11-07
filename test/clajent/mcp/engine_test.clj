@@ -171,7 +171,12 @@
     (is (= [:p [:claude :codex] {}] @seen))
     (is (= "choose-provider" (get-in (#'e/claim! g :p nil) [:selection :reason]))))
   (let [g (e/engine {:profiles both :choose-provider (fn [_ _ _] :gemini)})]
-    (is (thrown-with-msg? Exception #"not one of" (#'e/claim! g :p nil)))))
+    (is (thrown-with-msg? Exception #"not one of" (#'e/claim! g :p nil))))
+  (testing "nil leaves the pick to the default"
+    (let [g (e/engine {:profiles both :choose-provider (fn [_ _ _] nil)})
+          picks (repeatedly 6 #(#'e/claim! g :p nil))]
+      (is (= {:claude 3 :codex 3} (frequencies (map :provider picks))))
+      (is (= #{"fewest admitted runs"} (set (map (comp :reason :selection) picks)))))))
 
 (deftest allowed-providers-narrow-the-candidates
   (let [g (e/engine {:profiles both :providers [:claude] :execution-options {:binary fake}})]

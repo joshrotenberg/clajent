@@ -62,12 +62,15 @@
   optional sections are resolved: {{#name}}...{{/name}} is kept when the
   argument is given and not blank, {{^name}}...{{/name}} when it is not.
   Sections do not nest. A placeholder left for an argument that is not
-  given is an error."
+  given, or a section tag without its pair, is an error."
   [template args]
   (-> template
       (str/replace #"(?s)\{\{([#^])([A-Za-z0-9_-]+)\}\}(.*?)\{\{/\2\}\}"
                    (fn [[_ kind k body]]
                      (if (= (= kind "#") (given? args k)) body "")))
+      (as-> s (if-let [tag (re-find #"\{\{[#^/][A-Za-z0-9_-]+\}\}" s)]
+                (invalid (str "unmatched section tag " tag))
+                s))
       (str/replace #"\{\{([A-Za-z0-9_-]+)\}\}"
                    (fn [[_ k]]
                      (let [v (get args (keyword k))]
@@ -82,6 +85,8 @@
   argument given without its target, is an error."
   [recipe args]
   (when-let [targets (:targets recipe)]
+    (when-let [undeclared (seq (remove (set (keys (:args recipe))) (remove #{:default} (keys targets))))]
+      (invalid (str "targets must be arguments of the recipe: " (str/join ", " (map name (sort undeclared))))))
     (let [chosen (filter #(given? args %) (remove #{:default} (keys targets)))]
       (when (< 1 (count chosen))
         (invalid (str "give at most one of " (str/join ", " (target-names recipe))
@@ -189,13 +194,17 @@
 
 ;; Command lines
 
-(defn- arg-spec
-  "A babashka.cli spec for recipe: its own arguments, then the overrides,
-  every value a string."
+(defn- arg-entries
+  "recipe's arguments, then the overrides it does not redefine, in order:
+  [[k spec] ...], every value a string."
   [recipe]
-  (into (array-map)
-        (for [[k {:keys [desc require]}] (concat (:args recipe) (remove (comp (set (keys (:args recipe))) key) overrides))]
-          [k (cond-> {:desc desc :coerce :string :ref "<value>"} require (assoc :require true))])))
+  (for [[k {:keys [desc require]}] (concat (:args recipe) (remove (comp (set (keys (:args recipe))) key) overrides))]
+    [k (cond-> {:desc desc :coerce :string :ref "<value>"} require (assoc :require true))]))
+
+(defn- arg-spec
+  "A babashka.cli spec for recipe (see arg-entries)."
+  [recipe]
+  (into {} (arg-entries recipe)))
 
 (defn help?
   "Whether argv asks for help: --help or -h where an option name goes, not
@@ -224,14 +233,15 @@
 (defn usage
   "The help for recipe n: its doc, a usage line and its options."
   [n recipe]
-  (let [spec (arg-spec recipe)]
+  (let [spec (arg-spec recipe)
+        order (mapv first (arg-entries recipe))]
     (str (when-let [d (:doc recipe)] (str d "\n\n"))
          "usage: " n
          (apply str (for [[k {:keys [require]}] (:args recipe) :when require] (str " --" (name k) " <value>")))
          " [options]\n"
          (when-let [note (targets-note recipe)] (str "\n" (str/trim note) "\n"))
          "\n"
-         ((requiring-resolve 'babashka.cli/format-opts) {:spec spec :order (vec (keys spec))}))))
+         ((requiring-resolve 'babashka.cli/format-opts) {:spec spec :order order}))))
 
 (defn run!
   "Run recipe from a command line (argv) on engine eng: start it, wait,

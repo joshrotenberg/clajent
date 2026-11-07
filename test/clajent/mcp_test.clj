@@ -229,7 +229,11 @@
     (is (= "everything" (render "{{^paths}}everything{{/paths}}{{#paths}}{{paths}}{{/paths}}" {})))
     (is (= "a\nb" (render "{{#x}}a\nb{{/x}}" {:x "1"})) "a section may span lines")
     (is (= "1 2" (render "{{#a}}{{a}}{{/a}} {{#b}}{{b}}{{/b}}" {:a "1" :b "2"})))
-    (is (thrown-with-msg? Exception #"missing argument q" (render "{{q}}" {})))))
+    (is (thrown-with-msg? Exception #"missing argument q" (render "{{q}}" {})))
+    (testing "a section tag without its pair is an error"
+      (is (thrown-with-msg? Exception #"unmatched section tag \{\{#paths\}\}" (render "a{{#paths}} b" {:paths "x"})))
+      (is (thrown-with-msg? Exception #"unmatched section tag \{\{/paths\}\}" (render "a{{/paths}}" {})))
+      (is (thrown-with-msg? Exception #"unmatched section tag \{\{#a\}\}" (render "{{#a}}x{{/b}}" {:a "1"}))))))
 
 (def review
   {:profile :review
@@ -258,6 +262,9 @@
       (is (thrown-with-msg? Exception #"repo goes with pr" (call {:repo "o/r"}))))
     (testing "a blank target argument is not a choice"
       (is (= "review" (:profile (second (call {:pr ""}))))))
+    (testing "a target must be one of the recipe's arguments"
+      (is (thrown-with-msg? Exception #"targets must be arguments of the recipe: sha"
+                            (clajent.mcp.recipe/resolve-call (assoc-in review [:targets :sha] {:prompt "x"}) {} "/p"))))
     (testing "without a default, no target means no target prompt"
       (is (= "List bugs." (:prompt (second (clajent.mcp.recipe/resolve-call (update review :targets dissoc :default) {} "/p")))))))
   (testing "the tool description and usage list the targets"
@@ -265,4 +272,9 @@
       (is (re-find #"Give at most one of commit, path, pr; with none, the branch and uncommitted changes\."
                    (:description tool))))
     (is (re-find #"Give at most one of commit, path, pr"
-                 (clajent.mcp.recipe/usage "review" review)))))
+                 (clajent.mcp.recipe/usage "review" review))))
+  (testing "usage lists the recipe's arguments in order, then the shared ones"
+    (let [u (clajent.mcp.recipe/usage "review" review)
+          at #(str/index-of u (str "--" % " "))]
+      (is (< (at "pr") (at "repo") (at "commit") (at "path") (at "provider") (at "model") (at "effort")
+             (at "prompt") (at "cwd") (at "session") (at "affinity"))))))
