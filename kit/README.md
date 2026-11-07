@@ -17,21 +17,29 @@ also offers what it provides: its `mcp` server, proxied, or its tasks marked
 
 ## Recipes
 
-| Recipe | Runs | Does |
-|---|---|---|
-| `review-pr` | Claude | reviews a pull request at its head through `gh`: `review-pr --repo owner/name --pr 72` |
-| `review-diff` | Claude or Codex | reviews this checkout's branch against its base, plus uncommitted changes |
-| `explain` | Claude or Codex | answers a question about the project's code, citing file and line: `explain --question "..."` |
-| `second-opinion` | Codex | weighs in on a plan, question or change: `second-opinion --question "..."` |
-| `research` | Claude or Codex | finds something out on the web and in the project, and reports the answer with sources, gaps and confidence: `research --question "..."` |
+| Recipe | Does |
+|---|---|
+| `review` | reviews one thing and reports bugs, risks and missing tests: this checkout's branch and uncommitted changes by default, or `--pr 72` (and `--repo owner/name`, default this checkout's), `--commit`, `--range main..HEAD`, `--path`, or `--subject "a plan or question"` for a second opinion |
+| `design` | plans a change without making it: approach, files, steps, tests, risks and open questions: `design --goal "..."`, optionally `--paths` |
+| `explain` | answers a question about the project's code, citing file and line: `explain --question "..."`, optionally `--paths` |
+| `research` | finds something out on the web and in the project, and reports the answer with sources, gaps and confidence: `research --question "..."`, optionally `--paths` |
 
-A recipe that runs on either provider picks, for each fresh run, the one this
-kit server has started fewer runs on (ties at random), so usage spreads across
-both subscriptions. `--provider claude` or `--provider codex` picks one; a
+They cover the common jobs; for anything else, `agent_spawn` takes a prompt
+and a profile. A target such as `--pr` or `--commit` picks what `review`
+looks at; give at most one.
+
+Every recipe runs on Claude or Codex, except `review --pr`, which runs on
+Claude: a Codex read-only sandbox has no network for `gh`. For each fresh run,
+`review` picks the provider that is not the one calling it (Claude Code or
+Codex), so a review is not anchored on the author's model; the others pick the
+one this kit server has started fewer runs on (ties at random), so usage
+spreads across both subscriptions. The caller is `KIT_HOST` (`claude`, `codex`
+or `none`), else Claude when Claude Code's environment (`CLAUDECODE` or
+`CLAUDE_PROJECT_DIR`) is set, else Codex when serving MCP, else none, as in a
+terminal outside Claude Code, where `review` balances too. `--provider claude` or `--provider codex` picks one; a
 follow-up (`--session`) stays on its conversation's provider, so it takes no
 provider, model, effort, cwd or affinity. A run's snapshot names its provider and, when
-it was picked, the candidates and why. `review-pr` runs only on Claude: a
-Codex read-only sandbox has no network for `gh`.
+it was picked, the candidates and why.
 
 Picking also follows provider health. A run that fails at the provider's usage
 limit marks it until the limit resets (30 minutes when the provider names no
@@ -48,7 +56,7 @@ Run one from a project directory with `bb --config ~/.config/kit/bb.edn
 helps). It prints the result, and exits nonzero when the run did not succeed.
 `<recipe> --help` lists its arguments; an unknown or missing one is an error
 that prints the same list. An agent calls the same recipes as tools, named
-with underscores (`review_pr`). Every recipe also takes:
+with underscores. Every recipe also takes:
 
 | Argument | Does |
 |---|---|
@@ -58,7 +66,7 @@ with underscores (`review_pr`). Every recipe also takes:
 | `session` | continue an earlier run's conversation instead of starting one |
 | `affinity` | a lane name: keep using one conversation for related runs (below) |
 
-All five are read-only: their profiles allow reading and nothing else.
+All four are read-only: their profiles allow reading and nothing else.
 
 ### Affinity lanes
 
@@ -114,7 +122,7 @@ into its `.mcp.json`; `bb plugin-install` rewrites it without.
 ## Install
 
 Needs Babashka 1.13.225 or later, `claude` and or `codex`, `gh` for
-`review-pr`, for recall `zstd` (Codex compresses finished rollouts), and for
+`review --pr`, for recall `zstd` (Codex compresses finished rollouts), and for
 recall and the run store the SQLite pod, `pod-sqlite`. Download the pod for your platform from its
 [release](https://github.com/joshrotenberg/babashka-pod/releases/tag/pod-sqlite-v0.1.0)
 (`macos-aarch64`, `macos-x86_64`, `linux-amd64`, `linux-aarch64` or
@@ -181,7 +189,14 @@ changelog {:doc "Have a subagent draft release notes since a tag"
 - **`:args`**: each argument's `:desc`, and `:require true` when it must be
   given. Every argument is a string. `{{name}}` in `:prompt` is replaced by
   the argument; a placeholder for an argument that was not given is an
-  error, so put optional details in the shared `prompt` argument instead.
+  error. For an optional argument, put its text in a section:
+  `{{#paths}}Start from {{paths}}.{{/paths}}` is kept only when `paths` is
+  given, and `{{^paths}}...{{/paths}}` only when it is not.
+- **`:targets`**: for a recipe that looks at one of several things, as
+  `review` does. Each target is one of `:args`, with its own `:prompt` (put
+  before the recipe's), optionally its own `:profile`, and `:with`, the
+  arguments that only go with it; `:default` applies when none is given. A
+  caller gives at most one. See `review` in `bb.edn`.
 - **`:prompt`**: a self-contained assignment. The subagent sees only this,
   not the conversation that called it. Say what to read, how to report, and
   what not to do.

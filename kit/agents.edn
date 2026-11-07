@@ -1,6 +1,7 @@
 ;; User-level profiles; a project's agents.edn is merged over these.
 ;;
-;; One profile per recipe in bb.edn, named after it. Every one is read-only and
+;; One profile per recipe in bb.edn, named after it, plus :review-pr for
+;; review's pr target. Every one is read-only and
 ;; loads none of the machine's settings: Claude with :setting-sources [], Codex
 ;; with :ignore-user-config. A user hook that rewrites commands (rtk's does)
 ;; would stop them matching the allow rules, and a recipe should see tools'
@@ -14,11 +15,11 @@
 ;; usage spreads across both; --provider on a recipe, or provider on
 ;; agent_spawn, picks one explicitly.
 ;;
-;; :review is an example for agent_spawn's profile parameter; no recipe uses it.
-{:review {:provider :claude :model "haiku" :timeout-ms 180000
+;; :quick is an example for agent_spawn's profile parameter; no recipe uses it.
+{:quick {:provider :claude :model "haiku" :timeout-ms 180000
           :native-options {:tools [] :permission-mode "dontAsk" :max-turns 2 :setting-sources []}}
 
- ;; reads the pull request at its head through gh, not the checkout; the deny
+ ;; review --pr: reads the pull request at its head through gh, not the checkout; the deny
  ;; rules keep gh api to reads. Claude only: a Codex read-only sandbox has no
  ;; network for gh. gh runs outside Claude's sandbox when one is on (for example
  ;; by an organization's managed settings): under macOS Seatbelt it fails TLS
@@ -33,15 +34,26 @@
                                                  "Bash(gh api * --field*)" "Bash(gh api * --raw-field*)"
                                                  "Bash(gh api * --input*)"]}}
 
- :review-diff {:providers [:claude :codex] :timeout-ms 600000
-               :claude {:model "sonnet"
-                        :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
-                                         :allowed-tools ["Read" "Grep" "Glob" "Bash(git diff *)" "Bash(git log *)"
-                                                         "Bash(git show *)" "Bash(git status *)" "Bash(git rev-parse *)"]
-                                         ;; git diff, log and show write a file with --output
-                                         :disallowed-tools ["Bash(git * --output*)"]}}
-               :codex {:effort "medium"
-                       :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
+ ;; review's other targets, and review with none
+ :review {:providers [:claude :codex] :timeout-ms 900000
+          :claude {:model "sonnet"
+                   :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
+                                    :allowed-tools ["Read" "Grep" "Glob" "Bash(git diff *)" "Bash(git log *)"
+                                                    "Bash(git show *)" "Bash(git status *)" "Bash(git rev-parse *)"
+                                                    "Bash(git blame *)"]
+                                    ;; git diff, log and show write a file with --output
+                                    :disallowed-tools ["Bash(git * --output*)"]}}
+          :codex {:effort "high"
+                  :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
+
+ :design {:providers [:claude :codex] :timeout-ms 900000
+          :claude {:model "sonnet"
+                   :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
+                                    :allowed-tools ["Read" "Grep" "Glob" "Bash(git log *)" "Bash(git show *)"
+                                                    "Bash(git blame *)"]
+                                    :disallowed-tools ["Bash(git * --output*)"]}}
+          :codex {:effort "high"
+                  :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
 
  :explain {:providers [:claude :codex] :timeout-ms 600000
            :claude {:model "sonnet"
@@ -51,9 +63,6 @@
                                      :disallowed-tools ["Bash(git * --output*)"]}}
            :codex {:effort "medium"
                    :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
-
- :second-opinion {:provider :codex :effort "high" :timeout-ms 900000
-                  :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}
 
  :research {:providers [:claude :codex] :timeout-ms 1200000
             :claude {:model "sonnet"

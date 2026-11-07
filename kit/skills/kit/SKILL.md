@@ -19,7 +19,8 @@ in Codex.
 - **The work splits.** Start several subagents, keep working, and collect the
   results with `agent_wait`.
 - **The other provider should look.** Codex reviewing Claude's work, or the
-  reverse, catches different things.
+  reverse, catches different things. `review` picks the provider that is not
+  your own unless you pass `provider`.
 - **Something needs finding out.** Research on the web, with sources, without
   filling this conversation with pages.
 - **The user refers to earlier work.** "We fixed this before", "what did Codex
@@ -32,10 +33,11 @@ A subagent costs a turn of its own and knows only its prompt.
 
 | Need | Use |
 |---|---|
-| Review a pull request | `review_pr` with `repo` and `pr` |
-| Review this checkout's branch and uncommitted changes | `review_diff` |
-| A question about the project's code, answered with file:line | `explain` with `question` |
-| A second opinion on a plan, question or change, from Codex | `second_opinion` with `question` |
+| Review this checkout's branch and uncommitted changes | `review` |
+| Review a pull request, a commit, a range or a path | `review` with `pr` (and `repo` if not this checkout's), `commit`, `range` or `path`: one of them |
+| A second opinion on a plan, question or change | `review` with `subject` |
+| A plan for a change, without making it | `design` with `goal` (and `paths`) |
+| A question about the project's code, answered with file:line | `explain` with `question` (and `paths`) |
 | Find something out, with sources | `research` with `question` |
 | Any other assignment | `agent_spawn` with a self-contained `prompt` (and a `profile` from its list) |
 | Earlier sessions | `recall_search`, then `recall_transcript` for the hits; `recall_sessions` to list |
