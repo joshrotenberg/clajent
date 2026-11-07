@@ -50,8 +50,9 @@
                       names several (:providers). counts maps each provider
                       to the runs this engine has admitted on it. It runs
                       outside the engine's state update and must return one
-                      of candidates. Default: the fewest admitted runs, ties
-                      broken at random.
+                      of candidates, or nil to leave the pick to the default:
+                      the fewest admitted runs, ties broken at random, chosen
+                      inside the update so concurrent spawns spread out.
   - :affinity  limits for affinity lanes (see spawn): {:max-context-tokens n
                :max-runs m}. Default 120000 tokens and no run limit.
   - :store  a clajent.mcp.store/Store to keep runs, sessions and lanes in,
@@ -458,7 +459,7 @@
         chooser (:choose-provider st)
         chosen-outside (when (and pool chooser)
                          (let [p (some-> (chooser (keyword profile-name) (vec pool) (:provider-counts st)) keyword)]
-                           (when-not (some #{p} pool)
+                           (when-not (or (nil? p) (some #{p} pool))
                              (invalid (str "choose-provider returned " (pr-str p) ", not one of " (vec pool))
                                       {:profile profile-name :candidates (vec pool)}))
                            p))
@@ -471,7 +472,7 @@
                    (cond-> st p (update-in [:provider-counts p] (fnil inc 0))))))
     (cond-> {:provider @picked}
       candidates (assoc :selection (cond-> {:candidates (mapv name candidates)
-                                            :reason (if chooser "choose-provider" "fewest admitted runs")}
+                                            :reason (if chosen-outside "choose-provider" "fewest admitted runs")}
                                      (seq skipped) (assoc :skipped skipped))))))
 
 (defn- unclaim! [eng provider]
