@@ -7,7 +7,7 @@ session reaches through an MCP server. It offers:
 - **Recipes:** prepared, read-only assignments for a Claude or Codex
   subagent, run from a terminal or called by an agent as tools.
 - **Delegation:** the `agent_*` tools, to start, wait on, follow up and
-  interrupt subagent runs.
+  interrupt subagent runs, and to see provider health.
 - **Recall:** the `recall_*` tools, to search and read earlier Claude Code and
   Codex sessions on this machine.
 
@@ -32,6 +32,16 @@ follow-up (`--session`) stays on its conversation's provider, so it takes no
 provider, model, effort, cwd or affinity. A run's snapshot names its provider and, when
 it was picked, the candidates and why. `review-pr` runs only on Claude: a
 Codex read-only sandbox has no network for `gh`.
+
+Picking also follows provider health. A run that fails at the provider's usage
+limit marks it until the limit resets (30 minutes when the provider names no
+time), and one that fails rate limited or overloaded marks it for 2 minutes; a
+later successful run clears the mark. A marked provider is skipped, or used
+only when nothing else is left, and the snapshot's selection says so. Asking
+for a provider at its usage limit, by `--provider`, a one-provider recipe or a
+follow-up, fails at once with the reset time. The `agent_status` tool shows
+each provider's health and the affinity lanes. Marks are kept in the store, so
+every session sees them.
 
 Run one from a project directory with `bb --config ~/.config/kit/bb.edn
 <recipe> ...` (an alias such as `alias kit='bb --config ~/.config/kit/bb.edn'`
@@ -62,9 +72,29 @@ lane keeps the old one. A run's snapshot says which happened (`started`,
 `followed`, `rolled` or `parallel`) and why. `agent_spawn` takes `affinity`
 too, and `affinity_max_context_tokens` to change the limit for that spawn.
 
-Lanes live in the kit server's memory, so they last as long as the host
-session that started it. A recipe run from a terminal is a process of its own,
-so `--affinity` there always starts a new lane.
+Lanes are kept in the store (below), so they last across sessions, and a
+lane started in one session, or from a terminal, continues in another.
+
+### Runs, sessions and the store
+
+Every kit server, one per Claude Code or Codex session, and every recipe run
+from a terminal keeps its runs, sessions and lanes in one SQLite file:
+`KIT_STORE_DB`, else `runs.db` next to the kit's `bb.edn`. So:
+
+- Run and session ids are unique across them, and `agent_inspect`,
+  `agent_wait` and `agent_follow_up` (or a recipe's `session`) work on runs and
+  sessions another session started, including ones that have ended. A
+  session still runs in its own directory, so it can be followed up only from
+  a session whose project contains it.
+- A session running in one is busy in all of them; a follow-up there is
+  refused, and an affinity spawn runs alongside.
+- A run whose server exited before it finished reads as finished with outcome
+  `lost`. A run can be interrupted only from the server running it.
+
+The store holds subagent output, so only its owner may read it (0600, like the
+recall index). Runs that finished more than 30 days ago are removed when a
+kit server starts; sessions and lanes stay. When it cannot be opened (no
+pod, say), the kit says so on stderr and keeps runs in memory, as before.
 
 ## Other tasks
 
@@ -84,8 +114,8 @@ into its `.mcp.json`; `bb plugin-install` rewrites it without.
 ## Install
 
 Needs Babashka 1.13.225 or later, `claude` and or `codex`, `gh` for
-`review-pr`, and for recall `zstd` (Codex compresses finished rollouts) and
-the SQLite pod, `pod-sqlite`. Download the pod for your platform from its
+`review-pr`, for recall `zstd` (Codex compresses finished rollouts), and for
+recall and the run store the SQLite pod, `pod-sqlite`. Download the pod for your platform from its
 [release](https://github.com/joshrotenberg/babashka-pod/releases/tag/pod-sqlite-v0.1.0)
 (`macos-aarch64`, `macos-x86_64`, `linux-amd64`, `linux-aarch64` or
 `windows-amd64`) and put it on the `PATH`:
