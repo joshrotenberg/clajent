@@ -54,8 +54,11 @@ its prompt), `session` (continue an earlier run) and `affinity` (below). Pass
 - **Recipes are read-only.** They read, search and report; they never edit,
   commit or push. Act on their findings yourself.
 - **Providers.** Recipes that run on either provider pick the one with fewer
-  runs so far, so usage spreads across both subscriptions. Pass `provider` to
-  choose. A run's snapshot names its provider.
+  runs so far, so usage spreads across both subscriptions, and skip a provider
+  at its usage limit or overloaded. Pass `provider` to choose. A run's
+  snapshot names its provider. An error saying a provider is at its usage
+  limit names when it resets: use the other provider or wait.
+  `agent_status` shows each provider's health and the affinity lanes.
 - **Follow-ups.** `agent_follow_up` or a recipe's `session` continues the same
   conversation on the same provider, so the subagent keeps its context.
 - **Earlier runs.** Runs and sessions are kept across sessions, in Claude Code

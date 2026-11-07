@@ -7,7 +7,7 @@ session reaches through an MCP server. It offers:
 - **Recipes:** prepared, read-only assignments for a Claude or Codex
   subagent, run from a terminal or called by an agent as tools.
 - **Delegation:** the `agent_*` tools, to start, wait on, follow up and
-  interrupt subagent runs.
+  interrupt subagent runs, and to see provider health.
 - **Recall:** the `recall_*` tools, to search and read earlier Claude Code and
   Codex sessions on this machine.
 
@@ -32,6 +32,16 @@ follow-up (`--session`) stays on its conversation's provider, so it takes no
 provider, model, effort, cwd or affinity. A run's snapshot names its provider and, when
 it was picked, the candidates and why. `review-pr` runs only on Claude: a
 Codex read-only sandbox has no network for `gh`.
+
+Picking also follows provider health. A run that fails at the provider's usage
+limit marks it until the limit resets (30 minutes when the provider names no
+time), and one that fails rate limited or overloaded marks it for 2 minutes; a
+later successful run clears the mark. A marked provider is skipped, or used
+only when nothing else is left, and the snapshot's selection says so. Asking
+for a provider at its usage limit, by `--provider`, a one-provider recipe or a
+follow-up, fails at once with the reset time. The `agent_status` tool shows
+each provider's health and the affinity lanes. Marks are kept in the store, so
+every session sees them.
 
 Run one from a project directory with `bb --config ~/.config/kit/bb.edn
 <recipe> ...` (an alias such as `alias kit='bb --config ~/.config/kit/bb.edn'`
@@ -82,7 +92,8 @@ from a terminal keeps its runs, sessions and lanes in one SQLite file:
   `lost`. A run can be interrupted only from the server running it.
 
 The store holds subagent output, so only its owner may read it (0600, like the
-recall index). Nothing is removed from it yet. When it cannot be opened (no
+recall index). Runs that finished more than 30 days ago are removed when a
+kit server starts; sessions and lanes stay. When it cannot be opened (no
 pod, say), the kit says so on stderr and keeps runs in memory, as before.
 
 ## Other tasks

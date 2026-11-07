@@ -4,7 +4,7 @@
 ;; https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:mvn/version "0.1.2"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "1290dcc993e6e7d6b895ad11810144b39006cd00"}}
+                                         :git/sha "5596d76224d54289f0ddbbf4e183d76dee30f5d3"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR (either only when it names an existing directory), else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
@@ -23,7 +23,7 @@
   -store {:doc "The store every kit server shares, or nil, with a note on stderr, when it cannot be opened"
           :depends [-store-db -pod]
           :requires ([clajent.mcp.store :as store])
-          :task (try (store/sqlite {:db -store-db :pod -pod})
+          :task (try (store/sqlite {:db -store-db :pod -pod :retain-days 30})
                      (catch Exception e
                        (binding [*out* *err*]
                          (println (str "kit: runs are kept in memory only; the store at " -store-db
