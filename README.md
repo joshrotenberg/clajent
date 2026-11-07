@@ -109,7 +109,7 @@ includes; on the JVM, add `org.babashka/cli`.
 
 [kit/](kit/README.md) is a user-level agent toolkit built on these: one
 `bb.edn` at `~/.config/kit/bb.edn`, run from a terminal and installed as a
-Claude Code plugin and a Codex MCP server. It ships four read-only recipes
+plugin for Claude Code and Codex. It ships four read-only recipes
 (`review`, `design`, `explain`, `research`),
 subagent delegation and session recall, and explains how to add recipes of
 your own.

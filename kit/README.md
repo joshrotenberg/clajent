@@ -151,9 +151,11 @@ bb plugin-install
 `plugin-install` writes one plugin directory, `~/.config/kit/plugin/`, for both
 hosts, and changes host state only through the hosts' commands: `claude plugin
 marketplace add` and `claude plugin install` (user scope), and `codex plugin
-marketplace add` and `codex plugin add`. It also removes a `kit` server that
-earlier installs added with `codex mcp add`, so Codex does not run two. Run it
-again after editing a skill or updating clajent in `bb.edn`. Edits to
+marketplace add` and `codex plugin add`. Run it again after editing a skill or
+updating clajent in `bb.edn`: the plugin's version is a hash of its files, so
+a second run updates the installed plugin in place (`claude plugin update`,
+`codex plugin add`) and keeps it enabled or disabled as it was. It prints, for
+each host, whether the plugin was installed, updated or already current. Edits to
 `agents.edn` apply to the next run, because a running server re-reads it when
 it changes; new or changed recipes, and new profile names in `agent_spawn`'s
 schema, need a new session (or reconnecting the `kit` server). `bb

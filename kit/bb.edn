@@ -4,7 +4,7 @@
 ;; https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:mvn/version "0.1.2"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "c7c997befd5fc4c965d3a60835cd0539079e2902"}}
+                                         :git/sha "4f4b15c6bfa827e5c69688e0dfb3041bef747316"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR (either only when it names an existing directory), else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
@@ -86,12 +86,12 @@
            :task (let [kit (str (fs/canonicalize (System/getProperty "babashka.config")))]
                    {:dir (str (fs/path (fs/parent kit) "plugin")) :kit kit})}
 
-  plugin-install {:doc "Install this kit as a Claude Code plugin and a Codex MCP server (user scope)"
+  plugin-install {:doc "Install this kit as a plugin for Claude Code and Codex (user scope), or update it"
                   :depends [-plugin]
-                  :requires ([clajent.mcp.plugin :as pl] [clojure.pprint :refer [pprint]])
-                  :task (pprint (pl/install! -plugin))}
+                  :requires ([clajent.mcp.plugin :as pl])
+                  :task (println (pl/report (pl/install! -plugin)))}
 
-  plugin-uninstall {:doc "Remove the plugin, its marketplace and the Codex server"
+  plugin-uninstall {:doc "Remove the plugin and its marketplace from Claude Code and Codex"
                     :depends [-plugin]
                     :requires ([clajent.mcp.plugin :as pl] [clojure.pprint :refer [pprint]])
                     :task (pprint (pl/uninstall! -plugin))}
