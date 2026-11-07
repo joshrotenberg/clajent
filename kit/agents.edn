@@ -1,7 +1,7 @@
 ;; User-level profiles; a project's agents.edn is merged over these.
 ;;
 ;; One profile per recipe in bb.edn, named after it, plus :review-pr for
-;; review's pr target. Every one is read-only and
+;; review's pr target. Every one but :implement is read-only, and every one
 ;; loads none of the machine's settings: Claude with :setting-sources [], Codex
 ;; with :ignore-user-config. A user hook that rewrites commands (rtk's does)
 ;; would stop them matching the allow rules, and a recipe should see tools'
@@ -45,6 +45,27 @@
                                     :disallowed-tools ["Bash(git * --output*)"]}}
           :codex {:effort "high"
                   :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
+
+ ;; implement: changes files, so it runs in its own git worktree (REPO.worktrees/<branch>)
+ ;; and the engine commits what it changed when the run succeeds. Commands run in each
+ ;; provider's OS sandbox: writes only in the worktree and the temp directory, no network.
+ ;; Claude: its sandbox, with no way to run a command outside it; Codex: workspace-write.
+ :implement {:providers [:claude :codex] :timeout-ms 1800000 :worktree true
+             :output-schema {"type" "object" "additionalProperties" false
+                             "required" ["summary" "commit_message"]
+                             "properties" {"summary" {"type" "string"}
+                                           "commit_message" {"type" "string"}}}
+             :claude {:model "sonnet"
+                      :native-options {:permission-mode "dontAsk" :max-turns 80 :setting-sources []
+                                       :allowed-tools ["Read" "Grep" "Glob" "Edit(./**)" "Write(./**)" "Bash"]
+                                       :disallowed-tools ["Bash(git commit *)" "Bash(git push *)"
+                                                          "Bash(git checkout *)" "Bash(git switch *)"]
+                                       :settings {"sandbox" {"enabled" true
+                                                             "autoAllowBashIfSandboxed" true
+                                                             "allowUnsandboxedCommands" false}}}}
+             :codex {:effort "medium"
+                     :native-options {:sandbox "workspace-write" :approval-policy "never"
+                                      :ignore-user-config true}}}
 
  :design {:providers [:claude :codex] :timeout-ms 900000
           :claude {:model "sonnet"

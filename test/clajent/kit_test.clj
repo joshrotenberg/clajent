@@ -22,9 +22,9 @@
             [(name t) (into (assoc required t "x") (map (fn [w] [w "x"]) with))]))))
 
 (deftest paths-add-a-starting-point
-  (doseq [n '[design explain research]]
+  (doseq [n '[design explain research implement]]
     (let [r (:agent/recipe (get recipes n))
-          prompt #(str/lower-case (:prompt (second (recipe/resolve-call r (merge (select-keys {:goal "g" :question "q"} (keys (:args r))) %) "/p"))))]
+          prompt #(str/lower-case (:prompt (second (recipe/resolve-call r (merge (select-keys {:goal "g" :question "q" :task "t"} (keys (:args r))) %) "/p"))))]
       (testing (str n)
         (is (str/includes? (prompt {:paths "src/x"}) "start from src/x"))
         (is (not (str/includes? (prompt {}) "start from")))))))
@@ -40,7 +40,7 @@
       (is (nil? ((chooser :claude) :review [:claude] {})) "only the host is left"))))
 
 (deftest recipes-and-profiles
-  (is (= '#{review design explain research} (set (keys recipes))))
+  (is (= '#{review design explain research implement} (set (keys recipes))))
   (doseq [[n {:keys [doc depends task] r :agent/recipe}] recipes]
     (testing (str n)
       (is (string? doc))
@@ -53,7 +53,9 @@
             (is (= :spawn op))
             (is (contains? agents (keyword profile)) "its profile is in agents.edn")
             (is (not (str/includes? prompt "{{")) "every placeholder is an argument")
-            (is (str/includes? prompt "Do not change anything"))))))))
+            (is (str/includes? prompt (if (= 'implement n)
+                                        "Do not commit, push or switch branches"
+                                        "Do not change anything")))))))))
 
 (deftest review-targets
   (let [r (:agent/recipe (get recipes 'review))
@@ -67,7 +69,7 @@
     (is (str/includes? (:prompt (call {:subject "the plan"})) "the plan"))))
 
 (deftest profiles-stay-read-only
-  (doseq [[n p] agents
+  (doseq [[n p] (dissoc agents :implement)
           provider (profiles/candidates p)
           :let [native-options (:native-options (if (profiles/sectioned? p) (get p provider) p))]]
     (testing (str n " on " (name provider))
@@ -87,3 +89,30 @@
         (is (map? (:native-options resolved)))
         (is (not (contains? resolved :claude)))
         (is (not (contains? resolved :codex)))))))
+
+(deftest implement-runs-in-a-worktree
+  (let [r (:agent/recipe (get recipes 'implement))
+        call #(second (recipe/resolve-call r (merge {:task "add a flag"} %) "/p"))]
+    (is (true? (:worktree r)))
+    (is (= {} (:worktree (call {}))) "a worktree with the default branch and base")
+    (is (= {:branch "agent/flag" :base "main"} (:worktree (call {:branch "agent/flag" :base "main"}))))
+    (is (str/includes? (:prompt (call {:check "bb test"})) "Check the change with `bb test`"))
+    (is (str/includes? (:prompt (call {})) "Find how the project runs its tests"))))
+
+(deftest implement-writes-only-in-its-worktree
+  (let [p (get agents :implement)
+        claude (:native-options (:claude p))
+        codex (:native-options (:codex p))]
+    (is (true? (:worktree p)))
+    (is (= ["summary" "commit_message"] (get-in p [:output-schema "required"])))
+    (testing "Claude: no settings loaded, writes scoped to the worktree, commands sandboxed"
+      (is (= "dontAsk" (:permission-mode claude)))
+      (is (= [] (:setting-sources claude)))
+      (is (empty? (filter #{"Edit" "Write"} (:allowed-tools claude))) "Edit and Write only with a path rule")
+      (is (some #{"Bash(git commit *)"} (:disallowed-tools claude)))
+      (is (= {"enabled" true "autoAllowBashIfSandboxed" true "allowUnsandboxedCommands" false}
+             (get-in claude [:settings "sandbox"]))))
+    (testing "Codex: workspace-write, never asking, no user config"
+      (is (= "workspace-write" (:sandbox codex)))
+      (is (= "never" (:approval-policy codex)))
+      (is (true? (:ignore-user-config codex))))))

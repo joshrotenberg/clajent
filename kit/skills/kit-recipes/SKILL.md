@@ -33,6 +33,10 @@ changelog {:doc "Have a subagent draft release notes since a tag"
   optional `:profile`, and `:with` (arguments that only go with it);
   `:default` applies when none is given. `review` in the kit's `bb.edn` is the
   example.
+- `:worktree true`: for a recipe that changes files. Each run gets a new git
+  worktree and branch, takes `branch` and `base`, and has its changes
+  committed when it succeeds. Its profile sets `:worktree true` too, and an
+  `:output-schema` asking for a `commit_message`. `implement` is the example.
 - `:doc` becomes the tool's description and the first line of `--help`.
 
 ## A profile
@@ -64,7 +68,10 @@ at the top, and model, effort and native options go only in the sections:
   refuses anything not in `:allowed-tools`. Deny write flags on read commands:
   `git diff`, `git log` and `git show` write a file with `--output`; `gh api`
   writes with `-X` or `-f`. For Codex, use `:sandbox "read-only"` and
-  `:approval-policy "never"`.
+  `:approval-policy "never"`. A recipe that writes, as `implement` does, runs
+  in a worktree with Claude's sandbox on (`allowUnsandboxedCommands false`),
+  Edit and Write limited to `./**`, and Codex's `workspace-write`; see the
+  `:implement` profile.
 - **Load none of the machine's settings.** `:setting-sources []` for Claude,
   `:ignore-user-config true` for Codex. A user hook that rewrites commands
   (rtk's turns `gh pr view` into `rtk gh pr view`) stops them matching the

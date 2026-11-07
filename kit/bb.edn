@@ -4,7 +4,7 @@
 ;; https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:mvn/version "0.1.2"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "4f4b15c6bfa827e5c69688e0dfb3041bef747316"}}
+                                         :git/sha "ac954c582e60419426afe1c7a25cf4fb0e2d7f6d"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR (either only when it names an existing directory), else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
@@ -152,6 +152,16 @@
                          :prompt "Run each command by itself, from the working directory: no cd, and nothing joined with ;, && or |. Report bugs, risky behavior and missing tests (for a plan or question: disagreements, gaps and risks), most important first, in at most ten bullets, each naming the file and line where there is one. Do not change anything."}
           :depends [-run-recipe]
           :task (-run-recipe)}
+
+  implement {:doc "Have a subagent make a change in its own git worktree and commit it"
+             :agent/recipe {:profile :implement
+                            :worktree true
+                            :args {:task {:desc "the change to make" :require true}
+                                   :paths {:desc "files or directories to start from"}
+                                   :check {:desc "the command that checks the change, such as bb test"}}
+                            :prompt "Make this change: {{task}}{{#paths}}\n\nStart from {{paths}}.{{/paths}}\n\nYou are in a new git worktree on a branch of your own. Change files only here. Keep the change to what the task asks; follow the project's existing style, and add or update tests for what you change. Run one command at a time. {{#check}}Check the change with `{{check}}` and fix what it reports.{{/check}}{{^check}}Find how the project runs its tests or checks (its README, bb.edn, Makefile, package.json or similar), run them, and fix what they report.{{/check}} Commands run in a sandbox with no network that can write only in this directory and the temp directory, so a check that downloads dependencies fails; when one does, say so rather than working around it. Do not commit, push or switch branches: your changes are committed for you when you finish.\n\nFinish with summary: what you changed and why, each command you ran to check it and its result, and anything left undone; and commit_message: a conventional-commit message (type: subject under 72 characters, then a blank line and a short body when it helps)."}
+             :depends [-run-recipe]
+             :task (-run-recipe)}
 
   design {:doc "Have a subagent design how to make a change, as a plan"
           :agent/recipe {:profile :design

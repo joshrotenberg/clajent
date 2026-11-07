@@ -4,8 +4,8 @@ A user-level agent toolkit on clajent: one `bb.edn`, kept at
 `~/.config/kit/bb.edn`, that a person runs from any directory and an agent
 session reaches through an MCP server. It offers:
 
-- **Recipes:** prepared, read-only assignments for a Claude or Codex
-  subagent, run from a terminal or called by an agent as tools.
+- **Recipes:** prepared assignments for a Claude or Codex subagent, run
+  from a terminal or called by an agent as tools.
 - **Delegation:** the `agent_*` tools, to start, wait on, follow up and
   interrupt subagent runs, and to see provider health.
 - **Recall:** the `recall_*` tools, to search and read earlier Claude Code and
@@ -23,6 +23,7 @@ also offers what it provides: its `mcp` server, proxied, or its tasks marked
 | `design` | plans a change without making it: approach, files, steps, tests, risks and open questions: `design --goal "..."`, optionally `--paths` |
 | `explain` | answers a question about the project's code, citing file and line: `explain --question "..."`, optionally `--paths` |
 | `research` | finds something out on the web and in the project, and reports the answer with sources, gaps and confidence: `research --question "..."`, optionally `--paths` |
+| `implement` | makes a change in its own git worktree, checks it, and commits it when the run succeeds: `implement --task "..."`, optionally `--paths`, `--check "bb test"`, `--branch` and `--base` |
 
 They cover the common jobs; for anything else, `agent_spawn` takes a prompt
 and a profile. A target such as `--pr` or `--commit` picks what `review`
@@ -66,7 +67,34 @@ with underscores. Every recipe also takes:
 | `session` | continue an earlier run's conversation instead of starting one |
 | `affinity` | a lane name: keep using one conversation for related runs (below) |
 
-All four are read-only: their profiles allow reading and nothing else.
+`review`, `design`, `explain` and `research` are read-only: their profiles
+allow reading and nothing else. `implement` changes files, in a worktree of
+its own (below).
+
+### implement
+
+`implement` runs in a new git worktree beside the repository, at
+`REPO.worktrees/<branch>` (a `/` in the branch becomes `-`), on a new
+branch: `--branch`, default
+`agent/<session>`, from `--base`, default the checkout's `HEAD`. An existing
+branch or directory is an error. The subagent edits and checks; it does not
+commit. When the run succeeds and changed something, the kit commits it all
+as the repository's user, hooks included, with the subagent's
+`commit_message`. A run that fails leaves its changes uncommitted. The result
+names the worktree, the branch, the commit, and whether uncommitted changes
+remain; from a terminal, a line on stderr says the same.
+
+A follow-up (`--session`) runs in the same worktree and commits again. The
+worktree and branch are kept: review the branch, merge or cherry-pick it, then
+remove them with `git worktree remove` on its path and
+`git branch -D <branch>`.
+
+Commands run in each provider's OS sandbox: they can write only in the
+worktree and the temp directory, and have no network. A check that downloads
+dependencies fails; the prompt asks the subagent to say so rather than work
+around it. On Claude the Edit and Write tools are limited to the worktree,
+and `git commit`, `push`, `checkout` and `switch` are refused; on Codex the
+sandbox is `workspace-write`.
 
 ### Affinity lanes
 
