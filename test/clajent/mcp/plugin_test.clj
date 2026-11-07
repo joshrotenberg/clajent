@@ -80,6 +80,7 @@
   "#!/bin/sh
 host=$(basename \"$0\"); st=\"$FAKE_DIR/$host\"
 echo \"$host $*\" >> \"$FAKE_DIR/log\"
+version() { grep -o '\"version\":\"[^\"]*\"' \"$(cat \"$st.mk\")/kit/.claude-plugin/plugin.json\"; }
 case \"$*\" in
   'plugin marketplace list --json')
     if [ -f \"$st.mk\" ]; then printf '[{\"name\":\"kit-local\",\"path\":\"%s\"}]' \"$(cat \"$st.mk\")\"; else echo '[]'; fi;;
@@ -87,7 +88,10 @@ case \"$*\" in
     if [ -f \"$st.pl\" ]; then echo '[{\"id\":\"kit@kit-local\"}]'; else echo '[]'; fi;;
   'plugin marketplace add '*) printf '%s' \"$4\" > \"$st.mk\";;
   'plugin marketplace remove '*) rm -f \"$st.mk\";;
-  'plugin install '*|'plugin add '*) touch \"$st.pl\";;
+  'plugin install '*|'plugin add '*) touch \"$st.pl\"; version > \"$st.ver\";;
+  'plugin update '*)
+    if [ \"$(version)\" = \"$(cat \"$st.ver\")\" ]; then echo '{\"updateOutcome\":\"up_to_date\"}'
+    else version > \"$st.ver\"; echo '{\"updateOutcome\":\"updated\"}'; fi;;
   'plugin uninstall '*|'plugin remove '*) rm -f \"$st.pl\";;
 esac
 ")
@@ -105,33 +109,37 @@ esac
         log-lines (fn [] (let [f (io/file state "log")]
                            (if (.exists f) (str/split-lines (slurp f)) [])))
         clear-log! #(io/delete-file (io/file state "log") true)
-        changes (fn [] (remove #(re-find #"--json$" %) (log-lines)))]
-    (let [first-run (pl/install! opts)
-          dir (:dir first-run)]
-      (is (= [[:claude :installed] [:codex :installed]] (map (juxt :host :action) (:hosts first-run))))
-      (is (re-matches #"0\.0\.1\+[0-9a-f]{12}" (:version first-run)))
-      (is (= [(str "claude plugin marketplace add " dir " --scope user")
-              "claude plugin install kit@kit-local --scope user"
-              (str "codex plugin marketplace add " dir)
-              "codex plugin add kit@kit-local"]
+        changes (fn [] (remove #(re-find #"list --json$" %) (log-lines)))
+        first-run (pl/install! opts)
+        dir (:dir first-run)]
+    (is (= [[:claude :installed] [:codex :installed]] (map (juxt :host :action) (:hosts first-run))))
+    (is (re-matches #"0\.0\.1\+[0-9a-f]{12}" (:version first-run)))
+    (is (= [(str "claude plugin marketplace add " dir " --scope user")
+            "claude plugin install kit@kit-local --scope user"
+            (str "codex plugin marketplace add " dir)
+            "codex plugin add kit@kit-local"]
+           (changes)))
+    (is (str/includes? (pl/report first-run) "claude: installed kit@kit-local"))
+    (testing "a second install updates in place, with no uninstall"
+      (clear-log!)
+      (let [again (pl/install! opts)]
+        (is (= [[:claude :current] [:codex :updated]] (map (juxt :host :action) (:hosts again)))
+            "nothing changed, so Claude Code's copy is current")
+        (is (= ["claude plugin marketplace update kit-local"
+                "claude plugin update kit@kit-local --scope user --json"
+                "codex plugin add kit@kit-local"]
+               (changes))))
+      (let [edited (pl/install! (assoc opts :description "changed"))]
+        (is (not= (:version first-run) (:version edited)))
+        (is (= :updated (:action (first (:hosts edited)))) "changed files reach Claude Code")))
+    (is (= {:dir (:dir opts) :claude {:marketplace dir :plugin true} :codex {:marketplace dir :plugin true}}
+           (pl/status opts)))
+    (testing "uninstall removes each host's plugin and marketplace, and the directory"
+      (clear-log!)
+      (pl/uninstall! opts)
+      (is (= ["claude plugin uninstall kit@kit-local" "claude plugin marketplace remove kit-local"
+              "codex plugin remove kit@kit-local" "codex plugin marketplace remove kit-local"]
              (changes)))
-      (is (str/includes? (pl/report first-run) "claude: installed kit@kit-local"))
-      (testing "a second install updates in place, with no uninstall"
-        (clear-log!)
-        (let [again (pl/install! opts)]
-          (is (= [[:claude :updated] [:codex :updated]] (map (juxt :host :action) (:hosts again))))
-          (is (= ["claude plugin marketplace update kit-local"
-                  "claude plugin update kit@kit-local --scope user"
-                  "codex plugin add kit@kit-local"]
-                 (changes)))))
-      (is (= {:dir (:dir opts) :claude {:marketplace dir :plugin true} :codex {:marketplace dir :plugin true}}
-             (pl/status opts)))
-      (testing "uninstall removes each host's plugin and marketplace, and the directory"
-        (clear-log!)
-        (pl/uninstall! opts)
-        (is (= ["claude plugin uninstall kit@kit-local" "claude plugin marketplace remove kit-local"
-                "codex plugin remove kit@kit-local" "codex plugin marketplace remove kit-local"]
-               (changes)))
-        (is (not (.exists (io/file (:dir opts)))))
-        (is (= {:dir nil :claude {:marketplace nil :plugin false} :codex {:marketplace nil :plugin false}}
-               (pl/status opts)))))))
+      (is (not (.exists (io/file (:dir opts)))))
+      (is (= {:dir nil :claude {:marketplace nil :plugin false} :codex {:marketplace nil :plugin false}}
+             (pl/status opts))))))

@@ -189,17 +189,18 @@
   "Register dir as a Claude Code marketplace (or refresh it), then install
   the plugin, or update it when it is installed. The update takes effect
   when the version changed, as it does with the files unless :version was
-  given."
+  given; otherwise the plugin is :current."
   [dir {:keys [name marketplace] :as opts}]
   (let [plugin-id (str name "@" marketplace)]
     (check! (if (registered opts :claude dir marketplace)
               (run-cmd opts :claude "plugin" "marketplace" "update" marketplace)
               (run-cmd opts :claude "plugin" "marketplace" "add" dir "--scope" "user")))
-    (if (installed? opts :claude plugin-id)
-      (do (check! (run-cmd opts :claude "plugin" "update" plugin-id "--scope" "user"))
-          {:host :claude :plugin plugin-id :marketplace marketplace :action :updated})
-      (do (check! (run-cmd opts :claude "plugin" "install" plugin-id "--scope" "user"))
-          {:host :claude :plugin plugin-id :marketplace marketplace :action :installed}))))
+    {:host :claude :plugin plugin-id :marketplace marketplace
+     :action (if (installed? opts :claude plugin-id)
+               (let [r (read-json (:out (check! (run-cmd opts :claude "plugin" "update" plugin-id "--scope" "user" "--json"))))]
+                 (if (= "up_to_date" (get r "updateOutcome")) :current :updated))
+               (do (check! (run-cmd opts :claude "plugin" "install" plugin-id "--scope" "user"))
+                   :installed))}))
 
 (defn- install-codex!
   "Register dir as a Codex marketplace when it is not yet, then add the
@@ -218,8 +219,8 @@
   Options: plugin-files' plus :dir (required), :hosts (default [:claude
   :codex]), :host-env (environment for the host commands) and :commands
   ({host executable}, default the host's name). Returns {:dir :version
-  :hosts [{:host :plugin :marketplace :action}]}, :action :installed or
-  :updated."
+  :hosts [{:host :plugin :marketplace :action}]}, :action :installed,
+  :updated, or (Claude Code, nothing changed) :current."
   [{:keys [dir hosts] :or {hosts [:claude :codex]} :as opts}]
   (let [opts (merge defaults opts)
         root (write! dir opts)]
