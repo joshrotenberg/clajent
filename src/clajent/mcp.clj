@@ -65,7 +65,7 @@
 (def ^:private run-ref {:type :string :description "A run reference returned by spawn or follow_up."})
 
 (defn tools
-  "The five tools over engine eng. refresh! (default: nothing) runs before
+  "The six tools over engine eng. refresh! (default: nothing) runs before
   each spawn, to bring the engine's profiles up to date."
   ([eng] (tools eng (constantly nil)))
   ([eng refresh!]
@@ -107,13 +107,20 @@
     :description (str "Cancel one run and wait for it to settle. A finished run returns its original "
                       "snapshot. Cancellation does not roll back files or other effects.")
     :input-schema {:type :object :properties {:run run-ref} :required [:run]}
-    :handler (fn [{:strs [run]} _] (guarded #(engine/interrupt eng run)))}]))
+    :handler (fn [{:strs [run]} _] (guarded #(engine/interrupt eng run)))}
+   {:name "status"
+    :description (str "Provider health and affinity lanes. A provider is marked after a run on it hits "
+                      "its usage limit (until the limit resets) or is rate limited or overloaded (for a "
+                      "short while); spawn picks around marked providers and refuses one at its usage "
+                      "limit when it is the only choice.")
+    :input-schema {:type :object :properties {}}
+    :handler (fn [_ _] (guarded #(engine/status eng)))}]))
 
 (def instructions
   (str "Delegate work to claude or codex subagents: spawn starts a run and returns at once; "
        "wait (any or all) or inspect reads results; follow_up continues a finished run's "
        "conversation; spawn with affinity keeps related work in one conversation until it grows "
-       "too large; interrupt cancels. Write each prompt as a self-contained assignment: "
+       "too large; interrupt cancels; status shows which providers are at a limit. Write each prompt as a self-contained assignment: "
        "the subagent does not see this conversation. A succeeded outcome means the run "
        "finished, not that its work is correct; check it."))
 
