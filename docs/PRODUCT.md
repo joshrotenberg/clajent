@@ -10,8 +10,8 @@ The library stays that narrow. Two layers over it live here too: the
 `clajent.mcp*` and `clajent.recall` namespaces, which offer subagent runs,
 recipes and session history as plain functions and MCP tools, and the
 [kit](../kit/README.md), a user-level toolkit built from them: a few
-general-purpose, read-only recipes, delegation and recall, and guidance for
-adding recipes. The kit succeeds cj with less: no workflows, no merging, no
+general-purpose recipes, read-only except for `implement`, which commits in
+its own git worktree, delegation and recall, and guidance for adding recipes. The kit succeeds cj with less: no workflows, no merging, no
 resident kernel. Workflows, Git and GitHub helpers, a resident kernel and
 frontends are built elsewhere (the `stack` branch holds what used to live
 here) and come back only when they are part of running the CLIs themselves.
