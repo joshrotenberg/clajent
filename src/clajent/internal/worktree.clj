@@ -8,7 +8,7 @@
 (defn- invalid [message data]
   (throw (ex-info message (assoc data :clajent.mcp/invalid true))))
 
-(defn- run-git
+(defn run-git
   "git args in dir: {:exit :out :err}."
   [dir & args]
   (let [pb (doto (ProcessBuilder. ^java.util.List (into ["git"] args))
