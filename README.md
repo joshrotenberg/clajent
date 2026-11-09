@@ -104,6 +104,7 @@ includes; on the JVM, add `org.babashka/cli`.
 | `clajent.recall` | local Claude Code and Codex sessions: an SQLite FTS5 index (through [pod-sqlite](https://github.com/joshrotenberg/babashka-pod)), `refresh!`, `sessions`, `search`, `transcript`, redacted |
 | `clajent.mcp.recall` | the recall part: search, sessions, transcript |
 | `clajent.mcp.plugin` | install a kit as a Claude Code and Codex plugin, versioned by its contents so a reinstall updates it in place |
+| `clajent.mcp.kit` | install a kit's files over an existing copy with a three-way merge, keeping edits to it |
 
 ## kit
 

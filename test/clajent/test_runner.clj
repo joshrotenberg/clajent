@@ -7,6 +7,7 @@
             clajent.mcp.worktree-test
             clajent.mcp-test
             clajent.mcp.plugin-test
+            clajent.mcp.kit-test
             clajent.kit-test
             clajent.recall-test
             clajent.common-control-live-harness-test
@@ -172,6 +173,7 @@
                                'clajent.mcp.worktree-test
                                'clajent.mcp-test
                                'clajent.mcp.plugin-test
+                               'clajent.mcp.kit-test
                                'clajent.kit-test
                                'clajent.recall-test)]
     (shutdown-agents)
