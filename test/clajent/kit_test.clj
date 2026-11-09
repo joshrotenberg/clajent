@@ -104,13 +104,15 @@
         claude (:native-options (:claude p))
         codex (:native-options (:codex p))]
     (is (true? (:worktree p)))
-    (is (= ["summary" "commit_message"] (get-in p [:output-schema "required"])))
+    (is (= ["summary" "checks_passed" "commit_message"] (get-in p [:output-schema "required"])))
     (testing "Claude: no settings loaded, writes scoped to the worktree, commands sandboxed"
       (is (= "dontAsk" (:permission-mode claude)))
       (is (= [] (:setting-sources claude)))
       (is (empty? (filter #{"Edit" "Write"} (:allowed-tools claude))) "Edit and Write only with a path rule")
       (is (some #{"Bash(git commit *)"} (:disallowed-tools claude)))
-      (is (= {"enabled" true "autoAllowBashIfSandboxed" true "allowUnsandboxedCommands" false}
+      (is (= {"enabled" true "autoAllowBashIfSandboxed" true "allowUnsandboxedCommands" false
+              "filesystem" {"allowWrite" ["/private/var/folders"]}
+              "network" {"allowLocalBinding" true}}
              (get-in claude [:settings "sandbox"]))))
     (testing "Codex: workspace-write, never asking, no user config"
       (is (= "workspace-write" (:sandbox codex)))
