@@ -4,7 +4,7 @@
 ;; https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:mvn/version "0.1.2"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "ac954c582e60419426afe1c7a25cf4fb0e2d7f6d"}}
+                                         :git/sha "4697c48c986986e685e9d09b5b46247d73d1643d"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR (either only when it names an existing directory), else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
@@ -85,6 +85,16 @@
            :requires ([babashka.fs :as fs])
            :task (let [kit (str (fs/canonicalize (System/getProperty "babashka.config")))]
                    {:dir (str (fs/path (fs/parent kit) "plugin")) :kit kit})}
+
+  install {:doc "Install or update the kit from a clajent checkout, with bb --config kit/bb.edn install: keeps your edits with a three-way merge, then installs the plugin. It goes to KIT_HOME, default ~/.config/kit"
+           :requires ([babashka.fs :as fs] [clajent.mcp.kit :as kit])
+           :task (let [from (str (fs/canonicalize (fs/parent (System/getProperty "babashka.config"))))
+                       to (str (or (not-empty (System/getenv "KIT_HOME")) (fs/path (fs/home) ".config" "kit")))
+                       result (kit/update! {:from from :to to})]
+                   (println (kit/report result))
+                   (if (:ok? result)
+                     (shell "bb" "--config" (str (fs/path to "bb.edn")) "plugin-install")
+                     (System/exit 1)))}
 
   plugin-install {:doc "Install this kit as a plugin for Claude Code and Codex (user scope), or update it"
                   :depends [-plugin]

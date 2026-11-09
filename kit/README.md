@@ -137,6 +137,7 @@ pod, say), the kit says so on stderr and keeps runs in memory, as before.
 | Task | Does |
 |---|---|
 | `mcp` | serves the toolkit over stdio for the session's project |
+| `install` | installs or updates the kit from a clajent checkout, keeping your edits (see Install) |
 | `recall-index` | brings the recall index up to date (the first run reads every session and takes minutes) |
 | `plugin-install`, `plugin-uninstall`, `plugin-status` | install this kit as a plugin for Claude Code and for Codex (its MCP server and its skills), user scope |
 
@@ -166,15 +167,35 @@ The kit uses `KIT_POD` when it names the pod's path, else `pod-sqlite` on the
 `PATH`, else `joshrotenberg/sqlite` 0.1.0 from the Babashka pod registry,
 which `bb` downloads on first use once the pod is listed there.
 
-Then copy the kit, build the recall index once, and install the plugin:
+Then, from a clajent checkout, install the kit and its plugin and build the
+recall index once:
 
 ```sh
-mkdir -p ~/.config/kit
-cp -R bb.edn agents.edn skills ~/.config/kit/
+bb --config kit/bb.edn install
 cd ~/.config/kit
 bb recall-index
-bb plugin-install
 ```
+
+`install` copies `bb.edn`, `agents.edn` and `skills/` to `KIT_HOME`, default
+`~/.config/kit`, and runs `plugin-install` there.
+
+### Updating
+
+Update your checkout and run `bb --config kit/bb.edn install` again. Edit the
+installed kit as you like: `install` keeps the last release it installed under
+`.kit-install/` and merges your changes with the new release, file by file.
+Files you added are left alone. A file the release no longer ships is removed
+only if you never edited it, and a file you removed stays removed.
+
+When your changes and the release touch the same lines, or a merged `.edn`
+file no longer parses, `install` changes no installed file, writes
+`<file>.merge` beside each one with conflict markers, and exits nonzero. Fix
+each `.merge` file and move it over the file, or delete it to keep the file as
+it is, then run `install` again.
+
+An install from before `install` existed has no record of its release. A file
+that matches a version in your checkout's history is updated; one that matches
+none is treated as a conflict.
 
 `plugin-install` writes one plugin directory, `~/.config/kit/plugin/`, for both
 hosts, and changes host state only through the hosts' commands: `claude plugin
