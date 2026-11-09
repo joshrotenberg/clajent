@@ -91,4 +91,8 @@ at the top, and model, effort and native options go only in the sections:
 - Try it once from a terminal with a cheap model:
   `bb --config {{kit}} changelog --since v1.0 --model haiku`, and
   `bb --config {{kit}} changelog --help`.
+- Edits here survive updates: `bb --config kit/bb.edn install` from a clajent
+  checkout merges them with the new release. If it reports a conflict, fix the
+  `<file>.merge` beside the file and move it over the file, or delete it to
+  keep the file as it is, and run it again.
 - The kit's README, in clajent's `kit/` directory, has more detail.
