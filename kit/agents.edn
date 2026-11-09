@@ -50,10 +50,14 @@
  ;; and the engine commits what it changed when the run succeeds. Commands run in each
  ;; provider's OS sandbox: writes only in the worktree and the temp directory, no network.
  ;; Claude: its sandbox, with no way to run a command outside it; Codex: workspace-write.
+ ;; Claude's can also write macOS's per-user temp directory, where the JVM and Babashka
+ ;; put temp files, and bind loopback ports for tests. checks_passed false leaves the
+ ;; run uncommitted.
  :implement {:providers [:claude :codex] :timeout-ms 1800000 :worktree true
              :output-schema {"type" "object" "additionalProperties" false
-                             "required" ["summary" "commit_message"]
+                             "required" ["summary" "checks_passed" "commit_message"]
                              "properties" {"summary" {"type" "string"}
+                                           "checks_passed" {"type" "boolean"}
                                            "commit_message" {"type" "string"}}}
              :claude {:model "sonnet"
                       :native-options {:permission-mode "dontAsk" :max-turns 80 :setting-sources []
@@ -62,7 +66,9 @@
                                                           "Bash(git checkout *)" "Bash(git switch *)"]
                                        :settings {"sandbox" {"enabled" true
                                                              "autoAllowBashIfSandboxed" true
-                                                             "allowUnsandboxedCommands" false}}}}
+                                                             "allowUnsandboxedCommands" false
+                                                             "filesystem" {"allowWrite" ["/private/var/folders"]}
+                                                             "network" {"allowLocalBinding" true}}}}}
              :codex {:effort "medium"
                      :native-options {:sandbox "workspace-write" :approval-policy "never"
                                       :ignore-user-config true}}}

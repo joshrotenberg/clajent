@@ -80,7 +80,10 @@ branch: `--branch`, default
 branch or directory is an error. The subagent edits and checks; it does not
 commit. When the run succeeds and changed something, the kit commits it all
 as the repository's user, hooks included, with the subagent's
-`commit_message`. A run that fails leaves its changes uncommitted. The result
+`commit_message`, without attribution trailers. A run that fails, or that
+reports its checks did not pass, leaves its changes uncommitted and makes
+`implement` exit nonzero; a follow-up can finish it. That report is the
+subagent's own. The result
 names the worktree, the branch, the commit, and whether uncommitted changes
 remain; from a terminal, a line on stderr says the same.
 
@@ -91,7 +94,8 @@ uncommitted changes, and a branch it sees as unmerged is kept, as a
 squash-merged one is; the task prints the command to delete it.
 
 Commands run in each provider's OS sandbox: they can write only in the
-worktree and the temp directory, and have no network. A check that downloads
+worktree and the temp directory, and have no network beyond loopback ports,
+which Claude's sandbox lets tests bind. A check that downloads
 dependencies fails; the prompt asks the subagent to say so rather than work
 around it. On Claude the Edit and Write tools are limited to the worktree,
 and `git commit`, `push`, `checkout` and `switch` are refused; on Codex the
