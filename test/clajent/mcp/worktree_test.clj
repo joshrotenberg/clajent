@@ -136,3 +136,29 @@
     (let [snap (done g {:run (first (keys (:runs @g)))})]
       (is (= "fix: m" (get-in snap [:worktree :commits 0 :subject]))
           "commit_message reached the CLI's schema unrenamed"))))
+
+(deftest attribution-stays-out-of-the-commit-message
+  (let [message (fn [m] (#'e/commit-message {:data {"commit_message" m}} "feat/a"))]
+    (is (= "feat: a\n\nThe body." (message "feat: a\n\nThe body.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n")))
+    (is (= "feat: a" (message "feat: a\n\nco-authored-by: x\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)")))
+    (is (= "agent: feat/a" (message "Co-Authored-By: x")) "nothing left, so the default")
+    (is (= "fix: Generated with care" (message "fix: Generated with care")) "only whole attribution lines")))
+
+(deftest a-run-reporting-failed-checks-is-not-committed
+  (let [dir (repo)
+        g (eng)
+        snap (done g (e/spawn g {:provider "claude" :cwd dir :prompt "write a.txt red checks message: feat: a"
+                                 :worktree {:branch "feat/a"} :output-schema schema}))
+        {:keys [path commit commits dirty not-committed]} (:worktree snap)]
+    (is (= "succeeded" (:outcome snap)) "the run finished; its work was not committed")
+    (is (nil? commit))
+    (is (= [] commits))
+    (is (true? dirty))
+    (is (str/includes? not-committed "checks did not pass"))
+    (is (.exists (io/file path "a.txt")) "its changes stay in the worktree")
+    (testing "a follow-up that does not report a failure commits them"
+      (let [again (done g (e/follow-up g (:session snap) {:prompt "write b.txt message: feat: a and b"
+                                                          :output-schema schema}))]
+        (is (nil? (get-in again [:worktree :not-committed])))
+        (is (= ["feat: a and b"] (mapv :subject (get-in again [:worktree :commits]))))
+        (is (false? (get-in again [:worktree :dirty])))))))

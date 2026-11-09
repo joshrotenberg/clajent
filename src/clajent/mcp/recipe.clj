@@ -278,14 +278,16 @@
         (binding [*out* *err*]
           (println (str name ": " (:outcome done) " in " (get-in done [:result :duration-ms]) " ms, session "
                         (:session done)))
-          (when-let [{:keys [path branch commit commits dirty error]} (:worktree done)]
+          (when-let [{:keys [path branch commit commits dirty error not-committed]} (:worktree done)]
             (println (str name ": worktree " path " on " branch
                           (if commit (str ", committed " (subs commit 0 (min 12 (count commit)))) ", nothing committed")
+                          (when not-committed (str ": " not-committed))
                           " (" (count commits) " commit" (when (not= 1 (count commits)) "s") " since its base)"
                           (when dirty ", uncommitted changes remain")
                           (when error (str ", " error))))))
         (println (or (get-in done [:result :text]) (pr-str (get-in done [:result :error]))))
-        (when-not (= "succeeded" (:outcome done)) (System/exit 1))
+        (when (or (not= "succeeded" (:outcome done)) (get-in done [:worktree :not-committed]))
+          (System/exit 1))
         done)
       (catch clojure.lang.ExceptionInfo e
         (if (:clajent.mcp/invalid (ex-data e))

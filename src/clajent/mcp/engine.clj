@@ -385,20 +385,36 @@
             (swap! eng update :health-marks
                    (fn [m] (cond-> m (= since (get-in m [provider :since])) (dissoc provider))))))))))
 
+(def ^:private attribution-line #"(?i)^\s*co-authored-by:|^\W*generated with\b")
+
+(defn- without-attribution
+  "message without its Co-Authored-By and Generated with lines."
+  [message]
+  (str/trim (str/join "\n" (remove #(re-find attribution-line %) (str/split-lines message)))))
+
 (defn- commit-message
   "The commit message for a worktree run's result: its structured
-  commit_message, else agent: <branch>."
+  commit_message without attribution lines, else agent: <branch>."
   [result branch]
-  (let [m (get (:data result) "commit_message")]
-    (if (and (string? m) (not (str/blank? m))) m (str "agent: " branch))))
+  (let [m (get (:data result) "commit_message")
+        m (when (string? m) (without-attribution m))]
+    (if (str/blank? m) (str "agent: " branch) m)))
+
+(defn- checks-failed?
+  "The run's own report, in its structured result, that its checks did not pass."
+  [result]
+  (false? (get (:data result) "checks_passed")))
 
 (defn- settle-worktree
   "result with :worktree, after committing a succeeded run's changes, when
   the session runs in a worktree."
   [config result]
   (if-let [wt (when (map? (:worktree config)) (:worktree config))]
-    (assoc result :worktree (worktree/settle! wt (= :completed (:status result))
-                                              (commit-message result (:branch wt))))
+    (let [failed? (checks-failed? result)]
+      (assoc result :worktree
+             (cond-> (worktree/settle! wt (and (= :completed (:status result)) (not failed?))
+                                       (commit-message result (:branch wt)))
+               failed? (assoc :not-committed "the run reported that its checks did not pass"))))
     result))
 
 (defn- finish!
@@ -711,10 +727,13 @@
   existing branch or directory is an error. Follow-ups run there too. When
   a run succeeds and the worktree has changes, they are all committed, as
   the repository's configured user, with the result's structured
-  commit_message (see :output-schema), else agent: <branch>; a run that does
-  not succeed leaves them uncommitted. The snapshot's :worktree has :path,
-  :branch, :base and, once finished, :commit (this run's, or nil), :commits
-  (the branch's since its base), :dirty and, when git failed, :error.
+  commit_message (see :output-schema) without Co-Authored-By or Generated
+  with lines, else agent: <branch>. A run that does not succeed, or whose
+  structured result has checks_passed false, leaves them uncommitted. The
+  snapshot's :worktree has :path, :branch, :base and, once finished, :commit
+  (this run's, or nil), :commits (the branch's since its base), :dirty,
+  :not-committed when checks_passed held the commit back and, when git
+  failed, :error.
   Worktrees are kept. An assignment cannot set :worktree false when its
   profile sets it, nor combine it with :affinity.
 

@@ -50,5 +50,6 @@
           (after "--json-schema")
           (assoc :structured_output
                  (cond-> {"summary" "did it"}
+                   (str/includes? prompt "red checks") (assoc "checks_passed" false)
                    (re-find #"message: (.+)" prompt)
                    (assoc "commit_message" (second (re-find #"message: (.+)" prompt))))))))

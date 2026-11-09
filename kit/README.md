@@ -89,8 +89,9 @@ remain; from a terminal, a line on stderr says the same.
 
 A follow-up (`--session`) runs in the same worktree and commits again. The
 worktree and branch are kept: review the branch, merge or cherry-pick it, then
-remove them with `git worktree remove` on its path and
-`git branch -D <branch>`.
+remove them with `worktrees --remove <branch>`. Git refuses a worktree with
+uncommitted changes, and a branch it sees as unmerged is kept, as a
+squash-merged one is; the task prints the command to delete it.
 
 Commands run in each provider's OS sandbox: they can write only in the
 worktree and the temp directory, and have no network beyond loopback ports,
@@ -142,6 +143,7 @@ pod, say), the kit says so on stderr and keeps runs in memory, as before.
 |---|---|
 | `mcp` | serves the toolkit over stdio for the session's project |
 | `install` | installs or updates the kit from a clajent checkout, keeping your edits (see Install) |
+| `worktrees` | lists this project's worktrees under `REPO.worktrees/`; `worktrees --remove BRANCH` removes one and its branch, as far as git allows |
 | `recall-index` | brings the recall index up to date (the first run reads every session and takes minutes) |
 | `plugin-install`, `plugin-uninstall`, `plugin-status` | install this kit as a plugin for Claude Code and for Codex (its MCP server and its skills), user scope |
 

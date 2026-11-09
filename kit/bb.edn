@@ -88,13 +88,55 @@
 
   install {:doc "Install or update the kit from a clajent checkout, with bb --config kit/bb.edn install: keeps your edits with a three-way merge, then installs the plugin. It goes to KIT_HOME, default ~/.config/kit"
            :requires ([babashka.fs :as fs] [clajent.mcp.kit :as kit])
-           :task (let [from (str (fs/canonicalize (fs/parent (System/getProperty "babashka.config"))))
-                       to (str (or (not-empty (System/getenv "KIT_HOME")) (fs/path (fs/home) ".config" "kit")))
-                       result (kit/update! {:from from :to to})]
-                   (println (kit/report result))
-                   (if (:ok? result)
-                     (shell "bb" "--config" (str (fs/path to "bb.edn")) "plugin-install")
-                     (System/exit 1)))}
+           :task (let [args *command-line-args*
+                       from (str (fs/canonicalize (fs/parent (System/getProperty "babashka.config"))))
+                       to (str (or (not-empty (System/getenv "KIT_HOME")) (fs/path (fs/home) ".config" "kit")))]
+                   (when (seq args)
+                     (println "usage: bb --config kit/bb.edn install\n\nTakes no arguments. Installs or updates the kit in KIT_HOME, default ~/.config/kit.")
+                     (System/exit (if (contains? #{"--help" "-h"} (first args)) 0 1)))
+                   (let [result (kit/update! {:from from :to to})]
+                     (println (kit/report result))
+                     (if (:ok? result)
+                       (shell "bb" "--config" (str (fs/path to "bb.edn")) "plugin-install")
+                       (System/exit 1))))}
+
+  worktrees {:doc "List this project's worktrees under REPO.worktrees/, or remove one with --remove BRANCH. Git refuses a worktree with uncommitted changes and keeps a branch with unmerged commits"
+             :depends [-project]
+             :requires ([clojure.java.shell :refer [sh]] [clojure.string :as str])
+             :task (let [git (fn [dir & args] (apply sh "git" "-C" dir args))
+                         entries (for [block (str/split (:out (git -project "worktree" "list" "--porcelain")) (re-pattern "\n\n"))]
+                                   {:path (second (re-find (re-pattern "(?m)^worktree (.+)$") block))
+                                    :branch (second (re-find (re-pattern "(?m)^branch refs/heads/(.+)$") block))})
+                         main (:path (first entries))
+                         root (str main ".worktrees/")
+                         found (filterv (fn [e] (and (:path e) (str/starts-with? (:path e) root))) entries)
+                         [flag branch & more] *command-line-args*
+                         usage "usage: worktrees [--remove BRANCH]"]
+                     (cond
+                       (nil? flag)
+                       (if (empty? found)
+                         (println (str "no worktrees under " root))
+                         (doseq [{:keys [path branch]} found
+                                 :let [ahead (str/trim (:out (git main "rev-list" "--count" (str "HEAD.." branch))))
+                                       dirty (seq (str/trim (:out (git path "status" "--porcelain"))))]]
+                           (println (str branch "  " ahead " commits not in HEAD" (when dirty ", uncommitted changes") "  " path))))
+
+                       (contains? #{"--help" "-h"} flag) (println usage)
+
+                       (and (= "--remove" flag) branch (nil? more))
+                       (if-let [{:keys [path]} (first (filter (fn [e] (= branch (:branch e))) found))]
+                         (let [removed (git main "worktree" "remove" path)]
+                           (when-not (zero? (:exit removed))
+                             (println (str/trim (:err removed)))
+                             (System/exit 1))
+                           (println (str "removed worktree " path))
+                           (if (zero? (:exit (git main "branch" "-d" branch)))
+                             (println (str "deleted branch " branch))
+                             (println (str "kept branch " branch ", which has commits git sees as unmerged (a squash merge reads this way). To delete it: git branch -D " branch))))
+                         (do (println (str "no worktree on branch " branch " under " root))
+                             (System/exit 1)))
+
+                       :else (do (println usage) (System/exit 1))))}
 
   plugin-install {:doc "Install this kit as a plugin for Claude Code and Codex (user scope), or update it"
                   :depends [-plugin]
