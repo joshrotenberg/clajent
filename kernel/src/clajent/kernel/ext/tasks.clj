@@ -10,6 +10,8 @@
    Built only on the kernel's public API: sessions, events, the registry."
   (:require
    [clajent.protocol.tasks :as tm]
+   ;; loading the extension registers the :task/* event schemas
+   [clajent.protocol.schema.tasks]
    [clajent.kernel.events :as events]
    [clajent.kernel.registry :refer [register!]]
    [clajent.kernel.sessions :as sessions]

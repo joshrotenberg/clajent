@@ -1,15 +1,21 @@
 (ns cj.project.check
   "Run the pre-push checks for clajent and return a pass/fail report. Changes nothing.
 
-  Steps, in order, from the repository root, the cj suites from cj/. The
-  generic ones come from clajent.checks; :stale-refs and :plugin from
-  project.checks.
+  Steps, in order, from the repository root, the cj suites from cj/ and the
+  kernel subprojects' suites from their own directories. The generic ones
+  come from clajent.checks; :stale-refs and :plugin from project.checks.
 
   - :bb-test        bb test, the library suite
   - :jvm-test       clojure -Srepro -M:test, the library suite (skipped with
                     --skip-jvm)
   - :cj-bb-test     bb test in cj/, the cj suite
   - :cj-jvm-test    clojure -Srepro -M:test in cj/ (skipped with --skip-jvm)
+  - :protocol-bb-test
+                    bb test in protocol/, the protocol suite
+  - :kernel-bb-test bb test in kernel/, the kernel suite
+  - :client-bb-test bb test in client/, the client suite
+  - :tui-bb-test    bb test in tui/, the TUI suite
+  - :mcp-bb-test    bb test in mcp/, the MCP server suite
   - :recall-index-pod
                     present only when no pod-sqlite binary is used: skipped,
                     or failed when CLAJENT_POD_SQLITE names no executable or
@@ -45,7 +51,8 @@
 
   The clajent.recall-index tests need a pod-sqlite binary. The check uses
   CLAJENT_POD_SQLITE when it is set and not blank, otherwise pod-sqlite on
-  PATH, and passes the path to every suite; :pod names the binary used.
+  PATH, and passes the path to every suite, the kernel subprojects' suites
+  included; :pod names the binary used.
   Without one, the suites skip those tests and :skipped lists
   :recall-index-pod, or, with --require-pod, a failed :recall-index-pod step
   says where it looked. A CLAJENT_POD_SQLITE that names no executable always
@@ -101,6 +108,11 @@
               [:jvm-test (jvm root)]
               [:cj-bb-test #(suite cj ["bb" "test"])]
               [:cj-jvm-test (jvm cj)]
+              [:protocol-bb-test #(suite (str root "/protocol") ["bb" "test"])]
+              [:kernel-bb-test #(suite (str root "/kernel") ["bb" "test"])]
+              [:client-bb-test #(suite (str root "/client") ["bb" "test"])]
+              [:tui-bb-test #(suite (str root "/tui") ["bb" "test"])]
+              [:mcp-bb-test #(suite (str root "/mcp") ["bb" "test"])]
               (when-not pod
                 [:recall-index-pod (constantly (if fail? {:ok? false :reason reason} (checks/skipped reason)))])
               [:links #(checks/broken-links root)]

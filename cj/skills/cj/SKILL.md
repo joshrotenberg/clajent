@@ -109,8 +109,10 @@ requests. Give each piece of work its own git worktree:
   the remote's default branch. `cj worktree rm NAME` removes one.
 - `cj run prepare-issue N` opens the draft pull request before implementation
   starts: a worktree and branch with an empty kickoff commit, pushed, with the
-  issue's plan as the body. `cj run work-issue N --worktree PATH` then works the
-  issue there, and `work-issues --plan` runs prepared issues on their branches.
+  issue's plan as the body. `cj run work-issue N --worktree PATH` (or
+  `--branch BRANCH --existing`) then works the issue there, with the pull
+  request's body and comments in its prompt as the plan, and
+  `work-issues --plan` runs prepared issues on their branches.
 - `cj run ship --issues 17,18` takes those worktrees on: it commits, merges
   main, runs the check recipe, pushes, finds or opens the pull request, waits
   for GitHub to report the pushed head, runs `review-pr` and `address-review`,

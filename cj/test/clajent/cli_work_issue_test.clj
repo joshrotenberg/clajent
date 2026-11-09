@@ -81,6 +81,112 @@
         (is (not (str/includes? text "START")))
         (is (< (clojure.core/count text) 300))))))
 
+(deftest work-issue-prompt-plan
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (let [prompt (ns-resolve 'cj.recipes.work-issue 'prompt)
+        section (ns-resolve 'cj.recipes.work-issue 'plan-section)
+        comment (fn [login at body] {"author" {"login" login} "createdAt" at "body" body})
+        issue {"number" 7 "title" "Fix it" "body" "Do the thing."
+               "comments" [(comment "ann" "2026-01-01T00:00:00Z" "Only the CLI part.")]}
+        pr {"number" 12 "url" "https://github.com/o/r/pull/12" "body" "## Summary\n\nChange the CLI.\n"
+            "comments" [(comment "bob" "2026-01-03T00:00:00Z" "Answer: keep the flag.")]}]
+    (testing "no pull request leaves the prompt as it was"
+      (is (= (prompt issue false) (prompt issue false nil))))
+    (testing "the plan and its comments follow the issue and its comments, in that order"
+      (let [p (prompt issue false pr)
+            parts ["Do the thing." "--- ann at 2026-01-01T00:00:00Z\nOnly the CLI part."
+                   "Plan (the body of pull request #12" "## Summary\n\nChange the CLI."
+                   "Pull request comments (oldest first; later comments can change or narrow the plan"
+                   "--- bob at 2026-01-03T00:00:00Z\nAnswer: keep the flag."]
+            at (mapv #(str/index-of p %) parts)]
+        (is (every? some? at) (pr-str (zipmap parts at)))
+        (is (and (every? some? at) (apply < at)))
+        (is (str/starts-with? p (prompt issue false)))
+        (is (str/ends-with? p "Answer: keep the flag."))
+        (is (= {:truncated? false :comments {:count 1 :truncated? false}} (dissoc (section pr) :text)))))
+    (testing "a body over the limit keeps its start and says so"
+      (let [{:keys [text truncated? comments]}
+            (section (assoc pr "body" (str "START" (apply str (repeat 500 "y")) "END") "comments" []) 100)]
+        (is (true? truncated?))
+        (is (= {:count 0 :truncated? false} comments))
+        (is (str/includes? text "START"))
+        (is (not (str/includes? text "END")))
+        (is (str/ends-with? text "\n[rest of the plan omitted]"))
+        (is (< (count text) 300))))
+    (testing "pull request comments over the limit keep the newest"
+      (let [cs (mapv #(comment "u" (format "2026-01-%02dT00:00:00Z" %) (str "body-" % (apply str (repeat 40 "x"))))
+                     (range 1 11))
+            {:keys [text truncated? comments]} (section (assoc pr "comments" cs) 250)]
+        (is (false? truncated?))
+        (is (= {:count 10 :truncated? true} comments))
+        (is (= ["8" "9" "10"] (mapv second (re-seq #"body-(\d+)" text))))
+        (is (str/includes? text "[7 older comments omitted]"))))
+    (testing "a blank body with comments says the body is empty"
+      (let [{:keys [text]} (section (assoc pr "body" nil))]
+        (is (str/includes? text "#12, written for this issue before work started; check it against the code):\n\n[The pull request has no body.]\n\nPull request comments"))
+        (is (str/ends-with? text "Answer: keep the flag."))))
+    (testing "no pull request, or one with a blank body and no comments, adds nothing"
+      (doseq [p [nil (assoc pr "body" "  \n" "comments" []) {"number" 12}]]
+        (is (nil? (section p)) (pr-str p))
+        (is (= (prompt issue false) (prompt issue false p)))))))
+
+(deftest work-issue-finds-the-branch-pr
+  (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
+  (with-directory
+    (fn [dir]
+      (let [repo (issues-repo! dir)
+            _ (clajent.git/git repo "-c" "user.email=t@example.invalid" "-c" "user.name=T" "-c" "commit.gpgSign=false"
+                               "-c" "core.hooksPath=/dev/null" "commit" "-q" "--allow-empty" "-m" "second")
+            head (clajent.git/resolve-commit repo "HEAD")
+            parent (clajent.git/resolve-commit repo "HEAD~1")
+            elsewhere (apply str (repeat 40 "e"))
+            branch-pr (ns-resolve 'cj.recipes.work-issue 'branch-pr)
+            calls (atom [])
+            lookup (fn lookup
+                     ([rows] (lookup rows nil))
+                     ([rows repo-name]
+                      (reset! calls [])
+                      (with-redefs [clajent.gh/pr-list (fn [opts] (swap! calls conj [:list opts]) rows)
+                                    clajent.gh/pr-view (fn [n opts]
+                                                         (swap! calls conj [:view n opts])
+                                                         {"number" n "url" (str "u/" n) "body" "Plan." "comments" []})]
+                        (branch-pr repo "main" repo-name))))
+            row (fn row ([n sha] (row n sha "main"))
+                  ([n sha branch] {"number" n "url" (str "u/" n) "headRefName" branch "headRefOid" sha}))
+            view (fn [n] {:pr {"number" n "url" (str "u/" n) "body" "Plan." "comments" []}})]
+        (testing "a pull request whose head is HEAD is read with its body and comments"
+          (is (= (view 12) (lookup [(row 12 head)])))
+          (let [[[_ list-opts] [_ n view-opts]] @calls]
+            (is (= {:cwd repo :head "main" :state "open"} (dissoc list-opts :fields)))
+            (is (some #{"headRefOid"} (:fields list-opts)))
+            (is (= 12 n))
+            (is (= repo (:cwd view-opts)))
+            (is (every? (set (:fields view-opts)) ["number" "url" "body" "comments"]))
+            (is (not (contains? view-opts :repo)))))
+        (testing "a head that is an ancestor of HEAD counts"
+          (is (= (view 12) (lookup [(row 12 parent)]))))
+        (testing "a head that is not on the local branch, such as a fork's, is not used and the result says so"
+          (doseq [sha [elsewhere "--output=x" nil]]
+            (let [{:keys [pr warning]} (lookup [(row 12 sha)])]
+              (is (nil? pr))
+              (is (str/includes? warning "#12"))
+              (is (str/includes? warning "not on the local branch"))))
+          (is (not-any? #(= :view (first %)) @calls))
+          (is (str/includes? (:warning (lookup [(row 12 elsewhere) (row 13 elsewhere)])) "#12, #13")))
+        (testing "more than one pull request on the branch's commits gives no plan and names them"
+          (let [{:keys [pr warning]} (lookup [(row 12 head) (row 13 parent) (row 14 elsewhere)])]
+            (is (nil? pr))
+            (is (= "main has more than one open pull request on its commits (#12, #13); no plan was added" warning))))
+        (testing "a row on another branch name is left out"
+          (is (nil? (lookup [(row 12 head "other")])))
+          (is (= (view 13) (lookup [(row 12 head "other") (row 13 head)]))))
+        (testing "no open pull request gives nil and no warning"
+          (is (nil? (lookup [])))
+          (is (= 1 (count @calls))))
+        (testing ":repo is passed to both reads"
+          (lookup [(row 12 head)] "o/r")
+          (is (= ["o/r" "o/r"] (map #(:repo (peek %)) @calls))))))))
+
 (deftest turn-prompts-name-the-check-recipe-only-when-the-project-has-one
   (load-file (str (skills/source-root) "/recipes/address-review.clj"))
   (load-file (str (skills/source-root) "/recipes/work-issue.clj"))
@@ -194,9 +300,11 @@
                       "-c" "commit.gpgSign=false" "-c" "core.hooksPath=/dev/null" %&)
             main (ns-resolve 'cj.recipes.work-issue '-main)
             turns (atom [])
+            pr-lists (atom [])
             run (fn [opts]
                   (with-redefs [config/user-file (constantly (io/file dir "no-user" "cj.edn"))
                                 clajent.gh/issue-view fake-issue-view
+                                clajent.gh/pr-list (fn [opts] (swap! pr-lists conj (select-keys opts [:cwd :head])) [])
                                 clajent.core/run!
                                 (fn [request & _]
                                   (let [cwd (:cwd request)]
@@ -220,7 +328,8 @@
             (is (not (.exists (io/file cwd "local.txt"))) "uncommitted changes are not carried over")
             (is (= [(str repo " has uncommitted changes; the new worktree starts from HEAD without them")]
                    (:warnings result)) "and the result says so")
-            (is (= [{:path "a.txt" :added 1 :deleted 1}] (:diff-stat result)))))
+            (is (= [{:path "a.txt" :added 1 :deleted 1}] (:diff-stat result)))
+            (is (empty? @pr-lists) "a new branch has no pull request to read")))
         (testing "an existing branch is refused without --existing"
           (reset! turns [])
           (is (= :already-exists (:kind (error-data #(run {})))))
@@ -232,6 +341,9 @@
           (let [kickoff (clajent.git/resolve-commit repo "refs/heads/issue-7-prepared")
                 result (run {:worktree "../repo.worktrees/issue-7-prepared"})]
             (is (= (wt "issue-7-prepared") (:cwd (peek @turns)) (:worktree result)))
+            (is (= [{:cwd (wt "issue-7-prepared") :head "issue-7-prepared"}] @pr-lists)
+                "the branch's open pull request is looked for")
+            (is (not (contains? (:context result) :plan)))
             (is (= {:branch "issue-7-prepared" :base kickoff} (select-keys result [:branch :base])))
             (is (not (contains? result :warnings)))
             (is (= kickoff (clajent.git/resolve-commit (wt "issue-7-prepared") "HEAD")))
@@ -246,8 +358,10 @@
           (is (false? (:claimed? (worktree/find repo {:path (wt "issue-7-prepared")})))))
         (testing "--branch NAME --existing creates a worktree for a branch that has none"
           (clajent.git/git repo "branch" "issue-7-loose")
+          (reset! pr-lists [])
           (let [result (run {:branch "issue-7-loose" :existing true})]
             (is (= (wt "issue-7-loose") (:worktree result)))
+            (is (= [{:cwd (wt "issue-7-loose") :head "issue-7-loose"}] @pr-lists))
             (is (= "issue-7-loose" (str/trim (clajent.git/git (wt "issue-7-loose") "branch" "--show-current")))))
           (is (= :not-found (:kind (error-data #(run {:branch "issue-7-missing" :existing true}))))))
         (testing "a worktree a live process claimed stops the recipe before any turn, naming the owner"
@@ -269,7 +383,9 @@
           (write! repo "dirty.txt" "x")
           (is (= :dirty-worktree (:kind (error-data #(run {:here true :branch "here-7"})))))
           (io/delete-file (io/file repo "dirty.txt"))
+          (reset! pr-lists [])
           (let [result (run {:here true :branch "here-7"})]
+            (is (empty? @pr-lists) "--here makes a new branch")
             (is (= repo (:worktree result) (:cwd (peek @turns))))
             (is (= "work-issue 7" (:what (:claim (peek @turns)))))
             (is (= "here-7" (str/trim (clajent.git/git repo "branch" "--show-current"))))
