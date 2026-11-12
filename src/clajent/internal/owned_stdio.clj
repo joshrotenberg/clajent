@@ -155,6 +155,7 @@
                     :consumer (atom {:owner nil :pollers 0})
                     :writes (ArrayBlockingQueue. write-capacity) :messages (ArrayBlockingQueue. message-capacity)}
         {:keys [writes messages]} connection
+        stop-id (str "owned-" (:connection-id @state))
         out (process/daemon!
              "clajent-stdio-stdout"
              (fn []
@@ -210,6 +211,12 @@
                                   (deliver written {:status :written :attempted? true})))))
                           (recur))))
                     (catch Throwable t (fail! connection t :stdin))))) ]
+    ;; The JVM shutdown hook stops what is registered here. The stop closes the
+    ;; connection (stdin, then SIGTERM, then SIGKILL via the supervisor, which
+    ;; also releases the context dir and Codex home) and waits for that to finish.
+    (process/register-stop! stop-id
+                            (fn [] (close! connection (error connection :cancelled :host-shutdown))
+                              (deref (:done connection) (+ process/interrupt-grace-max-ms 5000) nil)))
     (process/daemon!
      "clajent-stdio-supervisor"
      (fn []
@@ -235,5 +242,6 @@
                     :exit-code (when-not (.isAlive child) (.exitValue child))
                     :termination facts :diagnostics @diagnostics)
              (when home-outcome (swap! state assoc :codex-home home-outcome))
+             (process/unregister-stop! stop-id)
              (deliver (:done connection) (dissoc @state :pending-writes)))))))
     connection))

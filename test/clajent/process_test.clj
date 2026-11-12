@@ -2,6 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
+            [clojure.string :as str]
             [clojure.java.io :as io]
             [clajent.core :as core]
             [clajent.claude :as claude]
@@ -211,6 +212,61 @@
           (is (= :forced (:termination facts))))
         (is (empty? @@(requiring-resolve 'clajent.internal.process/live-stops)))
         (finally (core/cancel! handle) (deref handle 5000 nil))))))
+
+(defn- sleeper-script!
+  "An executable that records its pid in dir/pid, then execs sleep 30."
+  [dir]
+  (let [script (io/file dir "sleeper")]
+    (spit script (str "#!/bin/sh\necho $$ > '" dir "/pid.tmp'\nmv '" dir "/pid.tmp' '" dir "/pid'\nexec sleep 30\n"))
+    (.setExecutable script true)
+    (.getCanonicalPath script)))
+
+(defn- await-file [file]
+  (loop [n 0]
+    (cond (.exists (io/file file)) (Long/parseLong (str/trim (slurp file)))
+          (> n 500) nil
+          :else (do (Thread/sleep 20) (recur (inc n))))))
+
+(deftest host-exit-stops-an-owned-session-child
+  (with-directory
+   (fn [dir]
+    (let [form (pr-str `(do (require 'clajent.session)
+                            ((resolve 'clajent.session/open!)
+                             {:provider :claude :cwd ~dir :binary ~(sleeper-script! dir)} 5000)
+                            (loop [n# 0]
+                              (when (and (not (.exists (java.io.File. ~dir "pid"))) (< n# 500))
+                                (Thread/sleep 20) (recur (inc n#))))
+                            (System/exit 0)))
+          p (.start (doto (ProcessBuilder. ^java.util.List ["bb" "-cp" (.getCanonicalPath (io/file "src")) "-e" form])
+                      (.redirectErrorStream true)))
+          out (future (slurp (.getInputStream p)))
+          exit (.waitFor p)
+          pid (await-file (io/file dir "pid"))]
+      (is (= 0 exit) @out)
+      (is (pos-int? pid) "the child started")
+      (is (loop [n 0]
+            (cond (not (pid-alive? pid)) true
+                  (> n 250) false
+                  :else (do (Thread/sleep 20) (recur (inc n)))))
+          "the child is gone after the host exited")
+      (some-> (ProcessHandle/of (or pid 0)) (.orElse nil) (.destroyForcibly))))))
+
+(deftest a-closed-owned-connection-leaves-live-stops
+  (with-directory
+   (fn [dir]
+    (let [live @(requiring-resolve 'clajent.internal.process/live-stops)
+          open! (requiring-resolve 'clajent.internal.owned-stdio/open!)
+          close! (requiring-resolve 'clajent.internal.owned-stdio/close!)
+          before (count @live)
+          connection (open! {:binary (sleeper-script! dir) :cwd dir}
+                            {:transport :test :receive! identity :message? (constantly false)
+                             :on-close! (fn [_] nil)})]
+      (try
+        (is (= (inc before) (count @live)) "registered while open")
+        (finally
+          (close! connection)
+          (deref (:done connection) 5000 nil)))
+      (is (= before (count @live)) "removed once closed")))))
 
 (deftest process-visibility-for-natural-exit-and-launch-failure
   (doseq [provider [:claude :codex]]
