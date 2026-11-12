@@ -297,7 +297,8 @@
 ;; Provider health
 
 (defn- health-of [g provider]
-  (first (filter #(= provider (:provider %)) (:providers (e/status g)))))
+  (some-> (first (filter #(= provider (:provider %)) (:providers (e/status g))))
+          (dissoc :running :queued)))
 
 (deftest a-usage-limit-marks-the-provider-until-it-resets
   (let [g (eng)
@@ -520,3 +521,100 @@
   (let [g (eng {:idle {:provider :claude :idle-timeout-ms 500}})
         {:keys [run]} (spawn g "sleep 30" :timeout-ms 10000 :profile "idle")]
     (idle-timed-out! g run)))
+
+;; Run limits
+
+(defn- limited [limits] (e/engine {:max-running limits :execution-options {:binary fake}}))
+
+(defn- refusal [f]
+  (try (f) nil (catch clojure.lang.ExceptionInfo ex ex)))
+
+(deftest a-spawn-over-the-total-limit-is-refused-with-the-holders
+  (let [g (limited {:total 2})
+        a (spawn g "sleep 5")
+        b (spawn g "sleep 5")
+        ex (refusal #(spawn g "hi"))]
+    (try
+      (is (:clajent.mcp/invalid (ex-data ex)))
+      (is (re-find #"run limit reached: 2 running of 2" (ex-message ex)))
+      (is (= (sort [(:run a) (:run b)]) (:runs (ex-data ex))))
+      (is (every? #(re-find (re-pattern %) (ex-message ex)) [(:run a) (:run b)]))
+      (testing "a place frees when a run is interrupted"
+        (e/interrupt g (:run a))
+        (is (= "running" (:state (spawn g "sleep 5")))))
+      (finally (e/close! g)))))
+
+(deftest a-spawn-over-a-provider-limit-is-refused
+  (let [g (limited {:per-provider {:claude 1}})
+        a (spawn g "sleep 5")
+        ex (refusal #(spawn g "hi"))]
+    (try
+      (is (re-find #"claude run limit reached: 1 running of 1" (ex-message ex)))
+      (is (= [(:run a)] (:runs (ex-data ex))))
+      (testing "another provider is not limited"
+        (is (= "running" (:state (spawn g "sleep 5" :provider "codex")))))
+      (finally (e/close! g)))))
+
+(deftest a-follow-up-counts-against-the-limit
+  (let [g (limited {:total 1})
+        {:keys [run session]} (spawn g "hi")]
+    (try
+      (e/wait g [run] {:timeout-ms 10000})
+      (let [f (e/follow-up g session {:prompt "sleep 5"})]
+        (is (= "running" (:state f)))
+        (is (thrown-with-msg? Exception #"busy" (e/follow-up g session {:prompt "again"})))
+        (is (re-find #"run limit reached" (ex-message (refusal #(spawn g "x"))))))
+      (finally (e/close! g)))))
+
+(deftest a-provider-choice-prefers-a-free-place
+  (let [g (e/engine {:max-running {:per-provider {:claude 1 :codex 1}}
+                     :profiles {:any {:providers [:claude :codex] :cwd cwd}}
+                     :execution-options {:binary fake}})]
+    (try
+      (let [a (e/spawn g {:profile "any" :prompt "sleep 5"})
+            b (e/spawn g {:profile "any" :prompt "sleep 5"})]
+        (is (= #{"claude" "codex"} (set [(:provider a) (:provider b)])))
+        (is (re-find #"run limit reached" (ex-message (refusal #(e/spawn g {:profile "any" :prompt "x"}))))))
+      (finally (e/close! g)))))
+
+(deftest a-queued-spawn-starts-when-a-run-finishes
+  (let [g (limited {:total 1})
+        a (spawn g "sleep 1")
+        q (spawn g "queued hello" :queue true)]
+    (try
+      (is (= "queued" (:state q)))
+      (is (string? (:run q)))
+      (is (= "queued" (:state (e/inspect g (:run q)))))
+      (is (= {:running 1 :queued 1} (select-keys (first (:providers (e/status g))) [:running :queued])))
+      (let [{:keys [condition-met runs]} (e/wait g [(:run q)] {:timeout-ms 15000})
+            snap (first runs)]
+        (is condition-met)
+        (is (= (:run q) (:run snap)))
+        (is (= "echo: queued hello" (get-in snap [:result :text]))))
+      (is (= "succeeded" (:outcome (e/inspect g (:run a)))))
+      (is (= 0 (:queued (first (:providers (e/status g))))))
+      (finally (e/close! g)))))
+
+(deftest a-queued-run-can-be-interrupted
+  (let [g (limited {:total 1})
+        a (spawn g "sleep 5")
+        q (spawn g "never" :queue true)]
+    (try
+      (is (= "queued" (:state q)))
+      (let [snap (e/interrupt g (:run q))]
+        (is (= "finished" (:state snap)))
+        (is (= "cancelled" (:outcome snap))))
+      (is (= "cancelled" (:outcome (e/inspect g (:run q)))))
+      (is (:condition-met (e/wait g [(:run q)] {:timeout-ms 1000})))
+      (testing "it never starts"
+        (e/interrupt g (:run a))
+        (Thread/sleep 500)
+        (is (= "cancelled" (:outcome (e/inspect g (:run q))))))
+      (is (= 0 (:queued (first (:providers (e/status g))))))
+      (finally (e/close! g)))))
+
+(deftest queue-is-a-boolean-and-not-with-affinity
+  (let [g (limited {:total 1})]
+    (is (thrown-with-msg? Exception #"queue must be a boolean" (spawn g "x" :queue "yes")))
+    (is (thrown-with-msg? Exception #"affinity cannot be queued" (spawn g "x" :queue true :affinity "a")))
+    (is (thrown-with-msg? Exception #"max-running" (e/engine {:max-running {:total 0}})))))

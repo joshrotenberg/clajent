@@ -369,3 +369,50 @@
               "a second connection, opened on the upgraded file, reads it")
           (finally (store/close! s) (store/close! s2)))))
     (println "skipping an-sqlite-store-from-an-earlier-release-is-upgraded: needs Babashka with pod-sqlite on the PATH")))
+
+(defn- shared-limit
+  "Two engines on store s, limited to two runs between them, cannot exceed it."
+  [s]
+  (let [a (eng s :max-running {:total 2})
+        b (eng s :max-running {:total 2})
+        results (mapv #(deref % 20000 :timeout)
+                      (doall (for [g [a b a b a b]]
+                               (future (try {:engine g :run (:run (spawn g "sleep 3"))}
+                                            (catch clojure.lang.ExceptionInfo ex ex))))))
+        started (filter :run results)
+        refused (filter #(instance? clojure.lang.ExceptionInfo %) results)]
+    (try
+      (is (not-any? #{:timeout} results))
+      (is (= 2 (count started)))
+      (is (= 4 (count refused)))
+      (is (every? #(= (sort (map :run started)) (:runs (ex-data %))) refused))
+      (is (= 2 (:running (first (filter #(= "claude" (:provider %)) (:providers (e/status b)))))))
+      (testing "a queued spawn starts when a run of the other engine ends"
+        (let [[x y] started
+              waiting (if (= a (:engine x)) b a)
+              q (spawn waiting "queued" :queue true)]
+          (is (= "queued" (:state q)))
+          (e/interrupt (:engine x) (:run x))
+          (is (:condition-met (e/wait waiting [(:run q)] {:timeout-ms 15000})))
+          (e/interrupt (:engine y) (:run y))))
+      (finally (e/close! a) (e/close! b)))))
+
+(deftest engines-share-run-limits-in-a-memory-store
+  (shared-limit (store/memory)))
+
+(deftest engines-share-run-limits-in-an-sqlite-store
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})]
+      (try (shared-limit s) (finally (store/close! s))))
+    (println "skipping engines-share-run-limits-in-an-sqlite-store: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest slots-count-and-ignore-dead-owners
+  (let [s (store/memory)
+        alive (constantly true)
+        owner {:pid 1}]
+    (is (nil? (store/claim-slot! s "run-1" :claude owner {:total 1} alive)))
+    (is (= {:scope :total :limit 1 :count 1 :ids ["run-1"]}
+           (store/claim-slot! s "run-2" :claude owner {:total 1} alive)))
+    (is (nil? (store/claim-slot! s "run-2" :claude owner {:total 1} (constantly false))))
+    (store/release-slot! s "run-1")
+    (is (= [{:id "run-2" :provider :claude}] (store/live-runs s alive)))))

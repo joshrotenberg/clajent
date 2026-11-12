@@ -16,6 +16,9 @@
 (def max-retained-runs 256)
 (def interrupt-settle-ms 10000)
 (def default-max-context-tokens 120000)
+(def queue-poll-ms
+  "How often queued spawns look for a slot another engine freed."
+  200)
 (def default-health
   "How long a provider stays marked after a usage limit with no reset time,
   and after a capacity error (rate limited or overloaded)."
@@ -80,10 +83,33 @@
   - :health  how long a provider is marked after a run on it fails with a
              usage limit that names no reset time, and after a capacity
              error: {:usage-limit-ms :capacity-ms}, default 30 and 2
-             minutes. See spawn."
+             minutes. See spawn.
+  - :max-running  how many runs may be live at once,
+                  {:total n :per-provider {:claude n :codex n}}, either part
+                  optional and nil meaning no limit. With a store, live runs
+                  are the store's running rows whose owner is alive, those of
+                  every engine sharing it, counted in the store in the same
+                  step that takes a place for the new run, so engines cannot
+                  both take the last one; without, this engine's running
+                  runs. A fresh spawn over a limit is refused (invalid),
+                  naming the limit, the count and the runs holding the places,
+                  or, with :queue true, queued. A follow-up to an idle
+                  session counts like a spawn. Among a profile's providers one
+                  with a free place is preferred. See spawn and status."
   ([] (engine {}))
-  ([{:keys [profiles providers roots default-cwd execution-options choose-provider affinity store owner health]}]
-   (let [roots (some->> roots (mapv canonical))]
+  ([{:keys [profiles providers roots default-cwd execution-options choose-provider affinity store owner health max-running]}]
+   (let [roots (some->> roots (mapv canonical))
+         limits (when max-running
+                  (let [{:keys [total per-provider]} max-running]
+                    (when-not (and (map? max-running)
+                                   (every? #{:total :per-provider} (keys max-running))
+                                   (or (nil? total) (pos-int? total))
+                                   (or (nil? per-provider)
+                                       (and (map? per-provider)
+                                            (every? (fn [[k v]] (and (#{:claude :codex} k) (pos-int? v))) per-provider))))
+                      (invalid ":max-running must be {:total n :per-provider {:claude n :codex n}}, each n a positive integer"
+                               {:max-running max-running}))
+                    (not-empty (cond-> {} total (assoc :total total) (seq per-provider) (assoc :per-provider per-provider)))))]
      (when (and default-cwd roots)
        (try (canonical-dir roots default-cwd)
             (catch clojure.lang.ExceptionInfo e
@@ -97,6 +123,9 @@
             :store store
             :health (merge default-health health)
             :health-marks {}
+            :max-running limits
+            :slots {}
+            :queue []
             :owner (assoc (or owner (current-owner)) :instance (str (random-uuid)))
             :providers (set (or providers [:claude :codex]))
             :roots roots
@@ -299,10 +328,17 @@
               lost
               (:snapshot (store/run (:store @eng) id))))))
 
+(defn- queued-snapshot [{:keys [id queued final done]}]
+  (if (realized? done)
+    final
+    {:run id :state "queued" :provider (some-> (:provider queued) name)
+     :queued-at (:queued-at queued) :reason (:reason queued)}))
+
 (defn- run-snapshot [eng run]
-  (if (:stored run)
-    (stored-snapshot eng (store/run (:store @eng) (:id run)))
-    (run-snapshot* eng run (realized-result (:done run)))))
+  (cond
+    (:stored run) (stored-snapshot eng (store/run (:store @eng) (:id run)))
+    (:queued run) (queued-snapshot run)
+    :else (run-snapshot* eng run (realized-result (:done run)))))
 
 (defn- run-of
   "Run rid: this engine's, or with a store another engine's, as {:id rid
@@ -451,6 +487,8 @@
                (and (:error settled) (= :commit (:error-step settled))) (assoc :not-committed (str "git refused the commit: " (:error settled))))))
     result))
 
+(declare pump!)
+
 (defn- finish!
   "Settle a worktree run (commit what it changed), record run's result
   (provider health, and the store's copy of the run), then deliver done, so
@@ -470,18 +508,21 @@
       (catch Throwable e
         (binding [*out* *err*]
           (println (str "clajent.mcp.engine: run " (:id run) " could not be recorded: " (ex-message e)))))
-      (finally (deliver done result)))))
+      (finally (deliver done result)))
+    (try (pump! eng) (catch Throwable _))))
 
 (defn- admit!
   "Start one clajent turn for session sid, reserved by `reserve!`, and
   register it. The process starts outside the swap; a failure to start
   releases the reservation. A turn registered after close! began is
   cancelled at once, since close! did not see it. run-meta is what the run
-  records beside its session: {:affinity :recipe}, either or both nil."
-  [eng sid prompt timeout-ms resumed {:keys [affinity recipe]}]
+  records beside its session: {:affinity :recipe}, either or both nil, and
+  :rid, the run id when already allocated (a place under the run limit is
+  held under it)."
+  [eng sid prompt timeout-ms resumed {:keys [affinity recipe rid]}]
   (let [s (:store @eng)
         config (:config (session-of eng sid))
-        rid (try (next-id! eng "run") (catch Throwable e (release! eng sid) (throw e)))
+        rid (or rid (try (next-id! eng "run") (catch Throwable e (release! eng sid) (throw e))))
         handle (try (agent/start! (request config prompt timeout-ms (:native-session-id resumed))
                                   (:execution-options @eng))
                     ;; validation errors throw here, before anything starts
@@ -506,6 +547,7 @@
     (future (finish! eng run done (deref handle)))
     (let [st (swap! eng #(-> %
                              (assoc-in [:runs rid] run)
+                             (update :slots dissoc rid)
                              (update-in [:sessions sid :runs] conj rid)
                              (update-in [:sessions sid] dissoc :reserved?)))]
       (when (:closed? st) (agent/cancel! handle)))
@@ -531,14 +573,56 @@
   (invalid (health-reason provider mark)
            {:provider (name provider) :health mark ::unavailable true}))
 
+(defn- local-live
+  "The runs holding a place in engine state st: running ones and those
+  between claim and start."
+  [st]
+  (concat (for [[id r] (:runs st) :when (and (:handle r) (not (realized? (:done r))))]
+            {:id id :provider (:provider (:config (get-in st [:sessions (:session-id r)])))})
+          (for [[id p] (:slots st)] {:id id :provider p})))
+
+(defn- live-runs
+  "Every run holding a place: [{:id :provider}], the store's with a store."
+  [eng]
+  (if-let [s (:store @eng)] (store/live-runs s alive?) (vec (local-live @eng))))
+
+(defn- refuse! [provider {:keys [scope limit count ids]}]
+  (invalid (str (if (= :total scope) "run limit" (str (name scope) " run limit")) " reached: "
+                count " running of " limit " allowed (" (str/join ", " ids) ")")
+           {:provider (name provider) :limit limit :count count :runs ids ::over-limit true}))
+
+(defn- take-slot!
+  "Take a place under :max-running for run rid on provider, or refuse. Does
+  nothing without limits."
+  [eng provider rid]
+  (when-let [limits (:max-running @eng)]
+    (let [over (if-let [s (:store @eng)]
+                 (store/claim-slot! s rid provider (:owner @eng) limits alive?)
+                 (let [r (atom nil)]
+                   (swap! eng (fn [st]
+                                (if-let [o (store/over-limit limits (local-live st) provider)]
+                                  (do (reset! r o) st)
+                                  (do (reset! r nil) (assoc-in st [:slots rid] provider)))))
+                   @r))]
+      (when over (refuse! provider over)))))
+
+(defn- drop-slot! [eng rid]
+  (when rid
+    (swap! eng update :slots dissoc rid)
+    (some-> (:store @eng) (store/release-slot! rid))))
+
+(declare unclaim!)
+
 (defn- claim!
   "Pick the provider for a fresh conversation and count it, in one swap:
   {:provider p :selection {...}} (:selection only when several were
   possible). explicit is the assignment's own provider. Providers at their
   usage limit are skipped, and capacity-marked ones used only when nothing
   else is left; an explicit or only provider at its usage limit is an
-  error."
-  [eng profile-name explicit]
+  error. With :max-running, providers with a free place are preferred, and
+  a place is taken under run id rid, atomically in the store, or the claim
+  is refused."
+  [eng profile-name explicit & [rid]]
   (let [st @eng
         marks (active-marks eng)
         profile (profiles/lookup (:profiles st) profile-name)
@@ -547,11 +631,15 @@
                      (or (seq (filterv (:providers st) listed))
                          (invalid (str "profile " (name profile-name) " names no allowed provider")
                                   {:profile profile-name :candidates listed})))
+        limits (:max-running st)
+        live (when (and limits candidates) (live-runs eng))
+        roomy (fn [ps] (or (when live (seq (filter #(nil? (store/over-limit limits live %)) ps))) ps))
         pool (when candidates
-               (let [usable (remove #(blocked marks %) candidates)]
-                 (or (seq (remove marks usable))
-                     (seq usable)
-                     (unavailable! (first candidates) (blocked marks (first candidates))))))
+               (let [usable (remove #(blocked marks %) candidates)
+                     pool (or (seq (remove marks usable))
+                              (seq usable)
+                              (unavailable! (first candidates) (blocked marks (first candidates))))]
+                 (roomy pool)))
         skipped (into {} (for [p candidates :when (not (some #{p} pool))]
                            [(name p) (health-reason p (get marks p))]))
         chooser (:choose-provider st)
@@ -568,13 +656,18 @@
                  (let [p (or single chosen-outside (when pool (fewest pool (:provider-counts st))))]
                    (reset! picked p)
                    (cond-> st p (update-in [:provider-counts p] (fnil inc 0))))))
+    (try (take-slot! eng @picked rid)
+         (catch Throwable e (unclaim! eng @picked) (throw e)))
     (cond-> {:provider @picked}
       candidates (assoc :selection (cond-> {:candidates (mapv name candidates)
                                             :reason (if chosen-outside "choose-provider" "fewest admitted runs")}
                                      (seq skipped) (assoc :skipped skipped))))))
 
-(defn- unclaim! [eng provider]
-  (when provider (swap! eng update-in [:provider-counts provider] (fnil dec 1))))
+(defn- unclaim!
+  "Undo claim!: uncount provider and drop the place under run id rid."
+  [eng provider & [rid]]
+  (when provider (swap! eng update-in [:provider-counts provider] (fnil dec 1)))
+  (drop-slot! eng rid))
 
 (defn- recipe-meta
   "Run metadata, {:recipe recipe} or {}, for the :recipe of a spawn or
@@ -604,11 +697,13 @@
   (when (and (false? (:worktree assignment)) (:worktree (profiles/lookup (:profiles @eng) profile)))
     (invalid (str "profile " (name profile) " runs in a worktree; an assignment cannot turn that off")
              {:profile profile}))
-  (let [{chosen :provider selection :selection} (claim! eng profile provider)
+  (let [rid (or (:rid run-meta) (when (:max-running @eng) (next-id! eng "run")))
+        run-meta (cond-> run-meta rid (assoc :rid rid))
+        {chosen :provider selection :selection} (claim! eng profile provider rid)
         resolved (try (validate-assignment
                        eng
                        (resolve-assignment eng assignment chosen))
-                      (catch Exception e (unclaim! eng chosen) (throw e)))
+                      (catch Exception e (unclaim! eng chosen rid) (throw e)))
         config (dissoc resolved :prompt :timeout-ms)
         made (atom nil)
         [sid config] (try (let [sid (next-id! eng "session")
@@ -621,10 +716,10 @@
                                            (assoc config :cwd (:path wt) :worktree wt))
                                          (dissoc config :worktree))]
                             [sid config])
-                          (catch Exception e (unclaim! eng chosen) (throw e)))
+                          (catch Exception e (unclaim! eng chosen rid) (throw e)))
         stored? (atom false)
         undo! (fn [e]
-                (unclaim! eng chosen)
+                (unclaim! eng chosen rid)
                 (swap! eng update :sessions dissoc sid)
                 (when (and @stored? (:store @eng))
                   (try (store/delete-session! (:store @eng) sid) (catch Exception _)))
@@ -765,6 +860,77 @@
           (do (lane-bump! eng key (:session lane)) snap)))
       (fresh! action reason))))
 
+(defn- finish-queued!
+  "Finish the queued run rid without starting it: outcome and error say why.
+  Returns its snapshot."
+  [eng rid outcome error]
+  (let [stub (get-in @eng [:runs rid])
+        final {:run rid :state "finished" :outcome outcome
+               :provider (some-> (:provider (:queued stub)) name)
+               :queued-at (:queued-at (:queued stub))
+               :result {:error error}}]
+    (swap! eng (fn [st] (-> st
+                            (assoc-in [:runs rid :final] final)
+                            (update :queue (fn [q] (filterv #(not= rid %) q))))))
+    (deliver (:done stub) final)
+    final))
+
+(defn- pump!
+  "Start queued spawns that now have a place, oldest first. One at a time
+  (under a lock), so an interrupt of a queued run cannot meet a start."
+  [eng]
+  (when (seq (:queue @eng))
+    (locking eng
+      (loop [tried #{}]
+        (when-not (:closed? @eng)
+          (when-let [rid (first (remove tried (:queue @eng)))]
+            (let [{:keys [queued]} (get-in @eng [:runs rid])
+                  outcome (try (spawn-fresh eng (:assignment queued) (assoc (:run-meta queued) :rid rid))
+                               :started
+                               (catch Exception e
+                                 (if (::over-limit (ex-data e))
+                                   :waiting
+                                   (do (finish-queued! eng rid "failed" {:kind :failed :message (ex-message e)})
+                                       :failed))))]
+              (when (= :started outcome)
+                (swap! eng update :queue (fn [q] (filterv #(not= rid %) q))))
+              (recur (cond-> tried (= :waiting outcome) (conj rid))))))))))
+
+(defn- start-pump!
+  "Keep one thread polling the queue while it is not empty, for places other
+  engines free."
+  [eng]
+  (let [start? (atom false)]
+    (swap! eng (fn [st] (if (:pumping? st)
+                          (do (reset! start? false) st)
+                          (do (reset! start? true) (assoc st :pumping? true)))))
+    (when @start?
+      (future
+        (loop []
+          (Thread/sleep (long queue-poll-ms))
+          (try (pump! eng) (catch Throwable _))
+          (when (:pumping? (swap! eng (fn [st] (if (and (seq (:queue st)) (not (:closed? st))) st (dissoc st :pumping?)))))
+            (recur)))))))
+
+(defn- spawn-queued
+  "spawn with :queue true: start it, or when a run limit refuses it, wait in
+  the engine for a place."
+  [eng assignment run-meta]
+  (let [rid (next-id! eng "run")]
+    (try (spawn-fresh eng assignment (assoc run-meta :rid rid))
+         (catch clojure.lang.ExceptionInfo e
+           (when-not (::over-limit (ex-data e)) (throw e))
+           (let [stub {:id rid :done (promise)
+                       :queued {:provider (keyword (:provider (ex-data e))) :queued-at (str (java.time.Instant/now))
+                                :reason (ex-message e) :assignment assignment :run-meta run-meta}}]
+             (swap! eng (fn [st]
+                          (when (:closed? st) (invalid "engine is closed"))
+                          (-> st
+                              (assoc-in [:runs rid] (assoc stub :seq (:counter st)))
+                              (update :queue conj rid))))
+             (start-pump! eng)
+             (run-snapshot eng (get-in @eng [:runs rid])))))))
+
 (defn spawn
   "Validate and admit one assignment in a fresh conversation. With
   :profile, that profile's fields are defaults under the explicit ones. A
@@ -821,13 +987,31 @@
   :recipe, {:name :target}, names the recipe that made the assignment (see
   clajent.mcp.recipe/start!). It is recorded on the run and its snapshot
   only, not the session, so it does not change how the conversation is
-  configured or which lane it joins."
+  configured or which lane it joins.
+
+  Run limits (the engine's :max-running): a spawn over a limit is refused
+  (invalid), the message and data naming the limit, the count and the ids of
+  the runs holding the places. With :queue true (a boolean, not with
+  :affinity) it is accepted instead: it returns a snapshot with :state
+  \"queued\" and a run id, waits in this engine, and starts, oldest first, when
+  a place frees: it is looked for when one of this engine's runs finishes and
+  every queue-poll-ms for places other engines freed. A queued run can be
+  waited on, inspected and interrupted (interrupt takes it out of the queue,
+  finished with outcome cancelled); a queued spawn that then fails to start
+  finishes failed. Queued runs are this engine's: other engines sharing the
+  store do not see them. A follow-up on a busy session is rejected, never
+  queued; one on an idle session counts against the limits like a spawn."
   [eng assignment]
-  (let [run-meta (recipe-meta (:recipe assignment))
-        assignment (dissoc assignment :recipe)]
-    (if (contains? assignment :affinity)
-      (spawn-affine eng assignment run-meta)
-      (spawn-fresh eng assignment run-meta))))
+  (let [queue? (:queue assignment)
+        _ (when-not (or (nil? queue?) (boolean? queue?)) (invalid "queue must be a boolean"))
+        run-meta (recipe-meta (:recipe assignment))
+        assignment (dissoc assignment :recipe :queue)]
+    (cond
+      (contains? assignment :affinity)
+      (do (when queue? (invalid "an assignment with affinity cannot be queued"))
+          (spawn-affine eng assignment run-meta))
+      queue? (spawn-queued eng assignment run-meta)
+      :else (spawn-fresh eng assignment run-meta))))
 
 (defn lanes
   "The engine's affinity lanes, the store's with a store: [{:affinity
@@ -845,15 +1029,23 @@
   "What needs attention: {:providers [...] :lanes (lanes eng)}. Each
   allowed provider is {:provider :state}, :state \"ok\", or \"usage-limit\"
   or \"capacity\" while a mark from a failed run is in force, with :until,
-  :since, :run, :reason and, when the provider named it, :limit-type."
+  :since, :run, :reason and, when the provider named it, :limit-type. Each
+  also has :running, the live runs on it (the store's, so every engine's,
+  with a store) and :queued, the spawns this engine has queued for it."
   [eng]
-  (let [marks (active-marks eng)]
-    {:providers (vec (for [p (sort (:providers @eng))]
-                       (if-let [m (get marks p)]
-                         (cond-> {:provider (name p) :state (name (:kind m)) :until (:until m)
-                                  :since (:since m) :run (:run m) :reason (health-reason p m)}
-                           (:limit-type m) (assoc :limit-type (:limit-type m)))
-                         {:provider (name p) :state "ok"})))
+  (let [marks (active-marks eng)
+        running (frequencies (map :provider (live-runs eng)))
+        st @eng
+        queued (frequencies (keep #(:provider (:queued (get-in st [:runs %]))) (:queue st)))]
+    {:providers (vec (for [p (sort (:providers @eng))
+                           :let [counts {:running (get running p 0) :queued (get queued p 0)}]]
+                       (merge
+                        (if-let [m (get marks p)]
+                          (cond-> {:provider (name p) :state (name (:kind m)) :until (:until m)
+                                   :since (:since m) :run (:run m) :reason (health-reason p m)}
+                            (:limit-type m) (assoc :limit-type (:limit-type m)))
+                          {:provider (name p) :state "ok"})
+                        counts)))
      :lanes (lanes eng)}))
 
 (defn- import-saved!
@@ -891,7 +1083,13 @@
     (let [resumed (or (resume-source eng sid)
                       (do (release! eng sid)
                           (invalid "no native session id observed for this session yet")))
-          snap (admit! eng sid prompt timeout-ms resumed run-meta)]
+          rid (when (:max-running @eng)
+                (try (let [rid (next-id! eng "run")]
+                       (take-slot! eng (:provider (:config s)) rid)
+                       rid)
+                     (catch Throwable e (release! eng sid) (throw e))))
+          snap (try (admit! eng sid prompt timeout-ms resumed (cond-> run-meta rid (assoc :rid rid)))
+                    (catch Throwable e (drop-slot! eng rid) (throw e)))]
       ;; counted once it has started, so a rejected follow-up does not skew balancing
       (swap! eng update-in [:provider-counts (:provider (:config s))] (fnil inc 0))
       snap)))
@@ -925,21 +1123,28 @@
                (invalid "until must be any or all"))
         pause (if (some :stored runs) 250 50)
         deadline (+ (System/currentTimeMillis) timeout-ms)]
-    (loop []
-      (let [done (boolean (pick #(finished? eng %) runs))]
+    (loop [runs runs]
+      ;; a queued run is replaced in the engine by the run it becomes
+      (let [runs (mapv (fn [r] (if (:queued r) (or (get-in @eng [:runs (:id r)]) r) r)) runs)
+            done (boolean (pick #(finished? eng %) runs))]
         (if (or done
                 (>= (System/currentTimeMillis) deadline)
                 (and cancelled? (cancelled?)))
           {:condition-met done :runs (mapv #(run-snapshot eng %) runs)}
-          (do (Thread/sleep pause) (recur)))))))
+          (do (Thread/sleep pause) (recur runs)))))))
 
 (defn interrupt
   "Request cancellation of run rid and wait for bounded settlement. A run
   that already finished returns its original terminal snapshot. A run
   another engine is running cannot be interrupted here."
   [eng rid]
-  (let [{:keys [handle done] :as run} (run-of eng rid)]
+  (let [queued (locking eng
+                 (let [run (get-in @eng [:runs rid])]
+                   (when (and (:queued run) (not (realized? (:done run))) (some #{rid} (:queue @eng)))
+                     (finish-queued! eng rid "cancelled" {:kind :cancelled :message "interrupted while queued"}))))
+        {:keys [handle done] :as run} (run-of eng rid)]
     (cond
+      queued (assoc queued :settlement "confirmed")
       (finished? eng run) (run-snapshot eng run)
       (:stored run) (invalid (str "run " rid " is running in another server (pid "
                                   (get-in (run-snapshot eng run) [:owner :pid]) ")")
@@ -954,7 +1159,9 @@
   The store, if any, stays open: it belongs to the caller."
   [eng]
   (swap! eng assoc :closed? true)
-  (let [live (remove (comp realized? :done) (vals (:runs @eng)))
+  (doseq [rid (:queue @eng)]
+    (finish-queued! eng rid "cancelled" {:kind :cancelled :message "the engine closed while it was queued"}))
+  (let [live (remove (comp realized? :done) (filter :handle (vals (:runs @eng))))
         _ (run! (comp agent/cancel! :handle) live)
         deadline (+ (System/currentTimeMillis) interrupt-settle-ms)]
     {:cancelled (count live)

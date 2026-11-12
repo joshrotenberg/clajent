@@ -97,7 +97,15 @@
     :description (str "Start one assignment in a fresh conversation with claude or codex. Returns after "
                       "admission with a run reference; use wait or inspect for the result. Fields left "
                       "out come from the named profile.")
-    :input-schema {:type :object :properties (assignment-properties (:profiles @eng)) :required [:prompt]}
+    :input-schema {:type :object
+                    :properties (assoc (assignment-properties (:profiles @eng))
+                                       :queue {:type :boolean
+                                               :description (str "When the server limits how many runs are live and "
+                                                                 "the limit is reached, queue the spawn instead of "
+                                                                 "refusing it: it returns state queued and starts "
+                                                                 "when a place frees. Wait on or interrupt it like "
+                                                                 "any run. Not with affinity.")})
+                    :required [:prompt]}
     :handler (fn [args _] (guarded #(do (refresh!) (engine/spawn eng (spawn-assignment args)))))}
    {:name "follow_up"
     :description (str "Start another assignment in an idle conversation, by live session reference or a "
@@ -136,7 +144,7 @@
     :description (str "Provider health and affinity lanes. A provider is marked after a run on it hits "
                       "its usage limit (until the limit resets) or is rate limited or overloaded (for a "
                       "short while); spawn picks around marked providers and refuses one at its usage "
-                      "limit when it is the only choice.")
+                      "limit when it is the only choice. Each provider also shows how many runs are live and queued.")
     :input-schema {:type :object :properties {}}
     :handler (fn [_ _] (guarded #(engine/status eng)))}]))
 
