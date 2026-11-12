@@ -201,3 +201,63 @@
       (is (= 0 exit) err)
       (is (str/includes? err ", committed "))
       (is (= "feat: a" (str/trim (sh path "git" "log" "-1" "--format=%s")))))))
+
+(deftest a-saved-sessions-worktree-must-be-a-worktree-of-its-repository
+  (let [dir (repo)
+        other (repo)
+        g (eng {:roots [dir]})
+        snap (done g (e/spawn g {:provider "claude" :cwd dir :prompt "write a.txt" :worktree {:branch "exp/s"}}))
+        saved (:saved-session snap)]
+    (spit (io/file other "loose.txt") "x")
+    (testing "a path that is another repository is refused, and nothing is committed there"
+      (let [bad (assoc-in saved [:config :worktree :path] other)]
+        (is (thrown-with-msg? Exception #"is not a worktree of"
+                              (e/follow-up g bad {:prompt "write b.txt"})))
+        (is (= "first" (str/trim (sh other "git" "log" "-1" "--format=%s"))))
+        (is (str/includes? (sh other "git" "status" "--porcelain") "loose.txt"))))
+    (testing "the main checkout, and a branch that is not the one checked out, are refused"
+      (is (thrown-with-msg? Exception #"is not a worktree of"
+                            (e/follow-up g (assoc-in saved [:config :worktree :path] dir) {:prompt "x"})))
+      (is (thrown-with-msg? Exception #"is not a worktree of"
+                            (e/follow-up g (assoc-in saved [:config :worktree :branch] "main") {:prompt "x"}))))
+    (testing "the descriptor a worktree run saved is accepted"
+      (let [again (done g (e/follow-up g saved {:prompt "write c.txt"}))]
+        (is (= "succeeded" (:outcome again)))
+        (is (= 2 (count (get-in again [:worktree :commits]))))))))
+
+(deftest a-spawn-that-fails-after-its-worktree-is-made-leaves-nothing
+  (let [dir (repo)
+        s (store/memory)
+        g (eng {:store s})
+        path (str dir ".worktrees/exp-d")
+        bad {:provider "claude" :prompt "write a.txt" :cwd dir :worktree {:branch "exp/d"}}]
+    (is (thrown-with-msg? Exception #"Unknown or unsupported option keys"
+                          (e/spawn g (assoc bad :native-options {:bogus-option 1}))))
+    (is (str/blank? (sh dir "git" "branch" "--list" "exp/d")))
+    (is (not (.exists (io/file path))))
+    (is (nil? (store/session s "session-1")) "no session row")
+    (is (= "succeeded" (:outcome (done g (e/spawn g bad)))) "the same spawn without the bad option")))
+
+(defn- refuse-commits! [dir]
+  (let [hook (io/file dir ".git" "hooks" "pre-commit")]
+    (.mkdirs (.getParentFile hook))
+    (spit hook "#!/bin/sh\necho 'hook says no' >&2\nexit 1\n")
+    (.setExecutable hook true)
+    (sh dir "git" "config" "core.hooksPath" (str (.getParentFile hook)))))
+
+(deftest a-commit-git-refuses-is-reported-as-not-committed
+  (let [dir (repo)
+        g (eng)]
+    (refuse-commits! dir)
+    (let [snap (done g (e/spawn g {:provider "claude" :cwd dir :prompt "write a.txt" :worktree {:branch "exp/f"}}))
+          {:keys [commit not-committed error]} (:worktree snap)]
+      (is (= "succeeded" (:outcome snap)))
+      (is (nil? commit))
+      (is (some? error))
+      (is (str/includes? not-committed "hook says no") not-committed))
+    (testing "implement exits 1"
+      (let [dir (repo)
+            _ (refuse-commits! dir)
+            {:keys [exit err]} (run-cli dir "write a.txt")]
+        (is (= 1 exit))
+        (is (str/includes? err "hook says no") err)))))

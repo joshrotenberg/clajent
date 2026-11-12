@@ -299,7 +299,8 @@
                           (when dirty ", uncommitted changes remain")
                           (when error (str ", " error))))))
         (println (or (get-in done [:result :text]) (pr-str (get-in done [:result :error]))))
-        (when (or (not= "succeeded" (:outcome done)) (get-in done [:worktree :not-committed]))
+        (when (or (not= "succeeded" (:outcome done)) (get-in done [:worktree :not-committed])
+            (get-in done [:worktree :error]))
           (System/exit 1))
         done)
       (catch clojure.lang.ExceptionInfo e

@@ -8,8 +8,16 @@
 (defn- invalid [message data]
   (throw (ex-info message (assoc data :clajent.mcp/invalid true))))
 
+(def ^:dynamic *git-timeout-ms*
+  "A deadline for each run-git, in ms; nil is none."
+  nil)
+
+(def settle-timeout-ms
+  "The deadline for each git command that settles a run."
+  60000)
+
 (defn run-git
-  "git args in dir: {:exit :out :err}."
+  "git args in dir: {:exit :out :err}. Past *git-timeout-ms* git is killed and the exit is -1, with the timeout in :err."
   [dir & args]
   (let [pb (doto (ProcessBuilder. ^java.util.List (into ["git"] args))
              (.directory (io/file dir))
@@ -17,7 +25,10 @@
         p (.start pb)
         out (future (slurp (.getInputStream p)))
         err (future (slurp (.getErrorStream p)))]
-    {:exit (.waitFor p) :out @out :err @err}))
+    (if (or (nil? *git-timeout-ms*) (.waitFor p ^long *git-timeout-ms* java.util.concurrent.TimeUnit/MILLISECONDS))
+      {:exit (.waitFor p) :out @out :err @err}
+      (do (.destroyForcibly p)
+          {:exit -1 :out "" :err (str "timed out after " (quot *git-timeout-ms* 1000) "s")}))))
 
 (defn- git
   "git args in dir, its output; a failure throws with git's message."
@@ -39,6 +50,29 @@
   [dir branch]
   (let [main (io/file (main-checkout dir))]
     (.getPath (io/file (.getParentFile main) (str (.getName main) ".worktrees") (str/replace branch "/" "-")))))
+
+(defn remove!
+  "Remove the worktree wt, {:repo :path :branch}, and its branch; what is
+  already gone is skipped."
+  [{:keys [repo path branch]}]
+  (run-git repo "worktree" "remove" "--force" path)
+  (run-git repo "branch" "-D" branch)
+  nil)
+
+(defn worktree-of?
+  "Whether path is a linked worktree of the repository repo, not its main
+  checkout, with branch checked out."
+  [repo path branch]
+  (let [{:keys [exit out]} (run-git repo "worktree" "list" "--porcelain")
+        canon #(.getCanonicalPath (io/file %))
+        entries (when (zero? exit) (rest (str/split out #"\n\n+")))]
+    (boolean
+     (some (fn [entry]
+             (let [lines (str/split-lines entry)
+                   wt (some #(second (re-matches #"worktree (.+)" %)) lines)]
+               (and wt (= (canon wt) (canon path))
+                    (some #(= % (str "branch refs/heads/" branch)) lines))))
+           entries))))
 
 (defn create!
   "Add a worktree for a new branch from base (default HEAD) of the
@@ -74,15 +108,16 @@
   "After a run in worktree wt: when commit? and it has changes, commit them
   all with message. Returns {:path :branch :base :commit (this run's, or nil)
   :commits (the branch's since its base, newest first) :dirty}, with :error
-  when git failed."
+  when git failed or ran past its deadline (a refused commit)."
   [{:keys [path branch base base-sha]} commit? message]
   (let [info {:path path :branch branch :base base}]
-    (try
-      (let [commit (when (and commit? (dirty? path))
-                     (git path "add" "-A")
-                     (git path "commit" "--quiet" "-m" message)
-                     (str/trim (git path "rev-parse" "HEAD")))]
-        (assoc info :commit commit :commits (commits path base-sha) :dirty (dirty? path)))
-      (catch Exception e
-        (assoc info :error (ex-message e)
-               :dirty (try (dirty? path) (catch Exception _ true)))))))
+    (binding [*git-timeout-ms* settle-timeout-ms]
+      (try
+        (let [commit (when (and commit? (dirty? path))
+                       (git path "add" "-A")
+                       (git path "commit" "--quiet" "-m" message)
+                       (str/trim (git path "rev-parse" "HEAD")))]
+          (assoc info :commit commit :commits (commits path base-sha) :dirty (dirty? path)))
+        (catch Exception e
+          (assoc info :error (ex-message e)
+                 :dirty (try (dirty? path) (catch Exception _ true))))))))

@@ -13,6 +13,7 @@
 (defprotocol Store
   (next-id! [s kind] "The next number for kind (\"run\", \"session\"), never given out before by this store.")
   (put-session! [s session] "Record a new session, {:id :config}.")
+  (delete-session! [s sid] "Forget session sid, which has no runs; nothing when unknown.")
   (session [s sid] "Session sid: {:id :config :native-id :native-run :last-run :context-tokens :holder}, or nil. :native-id is the newest native session id observed, on :native-run; :last-run is the newest finished run and :context-tokens its context size, nil when it reported none; :holder is {:owner :run} while an engine holds the session.")
   (claim-session! [s sid owner stale?] "Hold session sid for owner. nil when held; otherwise the current holder, which another engine keeps. A holder for which (stale? holder) is true is replaced.")
   (release-session! [s sid owner] "Drop owner's hold on sid, if it has one.")
@@ -41,6 +42,7 @@
       (next-id! [_ kind] (get-in (swap! st update-in [:ids kind] (fnil inc 0)) [:ids kind]))
       (put-session! [_ {:keys [id config]}]
         (swap! st assoc-in [:sessions id] {:id id :config config}))
+      (delete-session! [_ sid] (swap! st update :sessions dissoc sid) nil)
       (session [_ sid] (get-in @st [:sessions sid]))
       (claim-session! [_ sid owner stale?]
         (let [result (atom nil)]
@@ -135,6 +137,8 @@
                     (:n (first (q "select n from ids where kind = ?" [kind])))))))
     (put-session! [_ {:keys [id config]}]
       (locking lock (x! "insert into sessions (id, config) values (?, ?)" [id (edn-text config)])))
+    (delete-session! [_ sid]
+      (locking lock (x! "delete from sessions where id = ?" [sid]) nil))
     (session [_ sid] (locking lock (session-row sid)))
     (claim-session! [_ sid owner stale?]
       (locking lock

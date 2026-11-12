@@ -136,6 +136,12 @@
   (store/put-session! s {:id "session-1" :config config})
   (testing "a session keeps its config"
     (is (= {:id "session-1" :config config} (into {} (remove (comp nil? val)) (store/session s "session-1")))))
+  (testing "a deleted session is gone, and deleting an unknown one is harmless"
+    (store/put-session! s {:id "session-tmp" :config config})
+    (store/delete-session! s "session-tmp")
+    (store/delete-session! s "session-tmp")
+    (is (nil? (store/session s "session-tmp")))
+    (is (some? (store/session s "session-1"))))
   (testing "a claim holds the session until released"
     (is (nil? (store/claim-session! s "session-1" owner-a (constantly false))))
     (is (= owner-a (:owner (store/claim-session! s "session-1" owner-b (constantly false)))))
