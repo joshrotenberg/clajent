@@ -1,11 +1,11 @@
 (ns clajent.mcp.plugin
-  "Install a kit as a user-scope plugin for Claude Code and for Codex: one
-  plugin directory with a marketplace for each host, the kit's MCP server and
-  its skills.
+  "Install a toolkit as a user-scope plugin for Claude Code and for Codex: one
+  plugin directory with a marketplace for each host, the toolkit's MCP server
+  and its skills.
 
-  A kit is a bb.edn whose mcp task serves its tools over stdio. The plugin
+  A toolkit is a bb.edn whose mcp task serves its tools over stdio. The plugin
   only points at it: its MCP server runs `bb --config <kit> mcp`, so
-  changing the kit needs a new session, not a reinstall. The plugin
+  changing the toolkit needs a new session, not a reinstall. The plugin
   directory is written where the caller says; host state changes only
   through the hosts' own commands (`claude plugin ...`, `codex plugin ...`),
   never by writing their files."
@@ -46,7 +46,7 @@
      (into {} (for [[path text] (or skills (skill-files opts))] [(str name "/skills/" path) text]))
      {".agents/plugins/marketplace.json"
       (json-text {"name" marketplace
-                  "interface" {"displayName" (str name " (local kit)")}
+                  "interface" {"displayName" (str name " (local toolkit)")}
                   "plugins" [{"name" name
                               "source" {"source" "local" "path" (str "./" name)}
                               "policy" {"installation" "AVAILABLE" "authentication" "ON_INSTALL"}
@@ -55,13 +55,13 @@
       (json-text {"name" name "version" version "description" description "author" author
                   "skills" "./skills/" "mcpServers" "./.mcp.json"
                   "interface" {"displayName" name
-                               "shortDescription" "Subagents, recipes and session recall from a local kit"
+                               "shortDescription" "Subagents, recipes and session recall from a local toolkit"
                                "longDescription" description
                                "developerName" (get author "name")
                                "category" "Developer Tools"}})
       ".claude-plugin/marketplace.json"
       (json-text {"name" marketplace
-                  "description" (str "The " name " plugin, from a local kit")
+                  "description" (str "The " name " plugin, from a local toolkit")
                   "owner" author
                   "plugins" [{"name" name "description" description "source" (str "./" name) "version" version
                               "author" author}]})
@@ -80,11 +80,14 @@
       (json-text {"kit" kit})})))
 
 (defn- content-hash
-  "The first 12 hex digits of the SHA-256 of files, in path order."
-  [files]
+  "The first 12 hex digits of the SHA-256 of files, in path order, then of
+  digest when there is one."
+  [files digest]
   (let [md (java.security.MessageDigest/getInstance "SHA-256")]
     (doseq [[path text] (sort-by key files)]
       (.update md (.getBytes (str path "\u0000" text "\u0000") "UTF-8")))
+    (when digest
+      (.update md (.getBytes (str "config-digest\u0000" digest "\u0000") "UTF-8")))
     (subs (apply str (map #(format "%02x" (bit-and % 0xff)) (.digest md))) 0 12)))
 
 (defn plugin-files
@@ -94,7 +97,10 @@
   for each host, its MCP server and its skills. Options: :kit (absolute path
   of the kit's bb.edn, required), :name, :marketplace, :version,
   :description, :author, :bb, :env (extra environment for the server),
-  :skills ({path under skills/: text}; default `skill-files`).
+  :skills ({path under skills/: text}; default `skill-files`),
+  :config-digest (a string, such as a hash of configuration the files do not
+  show: it is part of what the computed version hashes, so a change to it
+  changes the version).
 
   Without :version, the version is 0.0.1+ and a hash of the files, so it
   changes whenever they do: Claude Code caches a plugin by version, and
@@ -106,7 +112,7 @@
     (if version
       (files-at opts)
       (let [opts (cond-> opts (not (:skills opts)) (assoc :skills (skill-files opts)))]
-        (files-at (assoc opts :version (str base-version "+" (content-hash (files-at (assoc opts :version base-version))))))))))
+        (files-at (assoc opts :version (str base-version "+" (content-hash (files-at (assoc opts :version base-version)) (:config-digest opts)))))))))
 
 (defn plugin-version
   "The version in files, as `plugin-files` writes them."

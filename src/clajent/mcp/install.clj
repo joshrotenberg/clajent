@@ -1,9 +1,11 @@
-(ns clajent.mcp.kit
-  "Install a kit's files over an existing copy without losing edits to it: a
+(ns clajent.mcp.install
+  "Install a toolkit's files over an existing copy without losing edits to it: a
   three-way merge of the release, the last release installed, and the
   installed file. The last release is kept under .kit-install/ in the
-  installed directory. Files are text; files the kit does not ship are not
-  looked at."
+  installed directory. (That directory name and its format date from when
+  this was only for the kit, and stay as they are so existing installs keep
+  working.) Files are text; files the toolkit does not ship are not looked
+  at."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -12,7 +14,7 @@
            (java.nio.file CopyOption Files StandardCopyOption)))
 
 (def default-paths
-  "What a kit ships, relative to its directory."
+  "What a toolkit ships, relative to its directory."
   ["bb.edn" "agents.edn" "skills"])
 
 (def ^:private state-dir ".kit-install")
@@ -33,10 +35,10 @@
   (when (.isFile f) (slurp f)))
 
 (defn- write-text!
-  "Replace f in one step, so a running kit never reads half a file."
+  "Replace f in one step, so a running program never reads half a file."
   [^File f text]
   (io/make-parents f)
-  (let [tmp (io/file (str (.getPath f) ".kit-tmp"))]
+  (let [tmp (io/file (str (.getPath f) ".install-tmp"))]
     (spit tmp text)
     (Files/move (.toPath ^File tmp) (.toPath f)
                 (into-array CopyOption [StandardCopyOption/REPLACE_EXISTING StandardCopyOption/ATOMIC_MOVE]))))
@@ -44,7 +46,7 @@
 (defn- merge-three
   "git merge-file of the three texts: {:text :clean?}."
   [installed base release]
-  (let [dir (.toFile (Files/createTempDirectory "kit-merge" (make-array java.nio.file.attribute.FileAttribute 0)))]
+  (let [dir (.toFile (Files/createTempDirectory "install-merge" (make-array java.nio.file.attribute.FileAttribute 0)))]
     (try
       (spit (io/file dir "installed") installed)
       (spit (io/file dir "base") base)
@@ -153,13 +155,13 @@
   conflict with :reason and :merge, its .merge file; see `report`."
   [{:keys [from to paths] :or {paths default-paths}}]
   (when (= (.getCanonicalPath (io/file from)) (.getCanonicalPath (io/file to)))
-    (throw (ex-info "cannot update a kit from itself: run this from the release, such as a clajent checkout's kit/"
+    (throw (ex-info "cannot update an install from itself: run this from the release, such as a clajent checkout's kit/"
                     {:from from :to to})))
   (let [base-dir (io/file to state-dir "base")
         pending-dir (io/file to state-dir "pending")
         release (tree from paths)]
     (when (empty? release)
-      (throw (ex-info (str "no kit files in " from) {:from from :paths paths})))
+      (throw (ex-info (str "no toolkit files in " from) {:from from :paths paths})))
     (settle-resolved! to base-dir pending-dir)
     (let [last-release (tree base-dir paths)
           decisions (mapv (fn [path]
@@ -196,11 +198,11 @@
     (str/join
      "\n"
      (if ok?
-       (cons (if (seq changes) (str "kit updated in " to) (str "kit in " to " is current"))
+       (cons (if (seq changes) (str "install updated in " to) (str "install in " to " is current"))
              (for [{:keys [path action]} changes]
                (str "  " path ": " (action-text action))))
        (concat
-        [(str "kit in " to " not updated, nothing was changed: " (count conflicts) " to resolve")]
+        [(str "install in " to " not updated, nothing was changed: " (count conflicts) " to resolve")]
         (for [{:keys [path reason merge]} conflicts]
           (str "  " path ": " (reason-text reason) "; see " merge))
         ["Fix each .merge file and move it over the file, or delete it to keep the file as it is, then run this again."])))))
