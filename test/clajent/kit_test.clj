@@ -148,8 +148,13 @@
             merged (:implement (#'clajent.mcp/profile-map layers))]
         (is (= 2 (count layers)) "no project agents.edn, so the user's file and the temp layer")
         (is (= [tmp] (get-in merged [:claude :native-options :settings "sandbox" "filesystem" "allowWrite"])))
+        (is (= (str tmp "/kit-clj-cache") (get-in merged [:claude :native-options :settings "env" "CLJ_CACHE"]))
+            "the Clojure CLI's cache is under the temp directory")
         (is (false? (get-in merged [:claude :native-options :settings "sandbox" "allowUnsandboxedCommands"]))
             "the rest of the user's sandbox settings stay")
+        (is (= [(str "shell_environment_policy.set={CLJ_CACHE=\"" tmp "/kit-clj-cache\"}")]
+               (get-in merged [:codex :native-options :config-overrides]))
+            "Codex's commands get the same cache variable")
         (is (nil? (get-in merged [:codex :native-options :settings])) "Codex's sandbox is its own")))
     (testing "Codex: workspace-write, never asking, no user config"
       (is (= "workspace-write" (:sandbox codex)))

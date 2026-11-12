@@ -109,7 +109,8 @@ Codex the sandbox is `workspace-write`.
 Claude's sandbox may also write the temp directory the JVM and Babashka
 use. On macOS that is the per-user directory under `/private/var/folders`,
 not the `$TMPDIR` the sandbox sets. The kit adds it when it starts, as a
-layer between your `agents.edn` and the project's.
+layer between your `agents.edn` and the project's. It also points the Clojure
+CLI's cache there (`CLJ_CACHE`), so checks such as `bb test` run.
 
 Checks cannot listen on ports, so tests that start a server fail. To allow
 it for a project, add this to that project's `agents.edn` (or to yours, for
