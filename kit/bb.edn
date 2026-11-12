@@ -60,6 +60,7 @@
           :task (delegate/part {:execution-options {:frame-limit-bytes (* 64 1024 1024)}
                                 :profiles -profiles
                                 :roots [-project]
+                                :default-cwd -project
                                 :store -store
                                 :choose-provider -choose-provider})}
 

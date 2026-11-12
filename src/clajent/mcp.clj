@@ -18,7 +18,7 @@
             [clojure.string :as str]
             [clajent.mcp.engine :as engine]
             [clajent.mcp.recipe :as recipe]
-            [clajent.mcp.util :refer [guarded json-out kebab-keys]]
+            [clajent.mcp.util :refer [guarded json-out kebab-keys-one-level]]
             [clajent.mcp.profiles :as profiles]
             [presa.protocol :as protocol]
             [presa.server :as server]
@@ -48,7 +48,7 @@
 (defn- assignment-properties [profiles]
   {:provider {:type :string :enum [:claude :codex]}
    :prompt {:type :string :description "A self-contained assignment."}
-   :cwd {:type :string :description "Absolute, existing working directory."}
+   :cwd {:type :string :description "Absolute, existing working directory; defaults to the project when the server sets one."}
    :model {:type :string}
    :effort {:type :string}
    :timeout_ms {:type :integer :description "Deadline for the assignment itself."}
@@ -72,12 +72,17 @@
                    :description "A JSON Schema for the final answer; the result's data holds it."}})
 
 (defn- spawn-assignment
-  "spawn's arguments as an assignment. output_schema is passed as given:
-  its property names are the caller's, not ours to rename."
+  "Convert clajent's keys, leaving schemas and native option values as given."
   [args]
-  (let [schema (get args "output_schema")]
-    (cond-> (kebab-keys (dissoc args "output_schema"))
-      schema (assoc :output-schema schema))))
+  (let [a (kebab-keys-one-level args)]
+    (cond-> a
+      (map? (:native-options a)) (update :native-options kebab-keys-one-level)
+      (map? (:worktree a)) (update :worktree kebab-keys-one-level))))
+
+(defn- saved-session [session]
+  (let [s (kebab-keys-one-level session)]
+    (cond-> s
+      (map? (:config s)) (update :config spawn-assignment))))
 
 (def ^:private run-ref {:type :string :description "A run reference returned by spawn or follow_up."})
 
@@ -102,8 +107,8 @@
                                 :timeout_ms {:type :integer}}
                    :required [:session :prompt]}
     :handler (fn [{:strs [session] :as args} _]
-               (guarded #(engine/follow-up eng (if (map? session) (kebab-keys session) session)
-                                           (kebab-keys (dissoc args "session")))))}
+               (guarded #(engine/follow-up eng (if (map? session) (saved-session session) session)
+                                           (kebab-keys-one-level (dissoc args "session")))))}
    {:name "inspect"
     :description "A snapshot of one run. Reading it does not consume or change anything."
     :input-schema {:type :object :properties {:run run-ref} :required [:run]}
@@ -204,6 +209,7 @@
                profile name reaches it in a new part.
   - :providers  allowed providers (default [:claude :codex])
   - :roots  directories an assignment's cwd must be under
+  - :default-cwd  working directory when neither spawn nor its profile sets one
   - :execution-options  passed to clajent.core/start!
   - :choose-provider  picks the provider when a profile names several (see
                       clajent.mcp.engine/engine)

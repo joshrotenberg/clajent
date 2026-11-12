@@ -45,6 +45,7 @@
   - :profiles  a map of named partial assignments (see clajent.mcp.profiles)
   - :providers  the providers assignments may use (default #{:claude :codex})
   - :roots  directories an assignment's cwd must be under (default: any)
+  - :default-cwd  working directory when neither spawn nor its profile sets one
   - :execution-options  passed to clajent.core/start!, e.g. {:binary ...}
   - :choose-provider  (fn [profile-name candidates counts] provider), picking
                       the provider for a fresh conversation when a profile
@@ -71,7 +72,7 @@
              error: {:usage-limit-ms :capacity-ms}, default 30 and 2
              minutes. See spawn."
   ([] (engine {}))
-  ([{:keys [profiles providers roots execution-options choose-provider affinity store owner health]}]
+  ([{:keys [profiles providers roots default-cwd execution-options choose-provider affinity store owner health]}]
    (atom {:profiles (or profiles {})
           :store store
           :health (merge default-health health)
@@ -79,6 +80,7 @@
           :owner (assoc (or owner (current-owner)) :instance (str (random-uuid)))
           :providers (set (or providers [:claude :codex]))
           :roots (some->> roots (mapv canonical))
+          :default-cwd default-cwd
           :execution-options (or execution-options {})
           :choose-provider choose-provider
           :affinity (merge {:max-context-tokens default-max-context-tokens} affinity)
@@ -555,6 +557,12 @@
     (invalid "recipe must be {:name :target}, :name a nonblank string and :target, when given, one" {:recipe recipe})
     :else {:recipe (into {} (remove (comp nil? val)) recipe)}))
 
+(defn- resolve-assignment [eng assignment provider]
+  (let [a (profiles/resolve-assignment (:profiles @eng) (:profile assignment)
+                                      (dissoc assignment :profile) provider)]
+    (cond-> a
+      (and (nil? (:cwd a)) (:default-cwd @eng)) (assoc :cwd (:default-cwd @eng)))))
+
 (defn- spawn-fresh
   "Validate and admit one assignment in a fresh conversation; see spawn.
   Returns the snapshot of its run. run-meta: see admit!."
@@ -565,7 +573,7 @@
   (let [{chosen :provider selection :selection} (claim! eng profile provider)
         resolved (try (validate-assignment
                        eng
-                       (profiles/resolve-assignment (:profiles @eng) profile (dissoc assignment :profile) chosen))
+                       (resolve-assignment eng assignment chosen))
                       (catch Exception e (unclaim! eng chosen) (throw e)))
         config (dissoc resolved :prompt :timeout-ms)
         [sid config] (try (let [sid (next-id! eng "session")
@@ -641,9 +649,7 @@
     (= (:config s)
        (dissoc (validate-assignment
                 eng
-                (profiles/resolve-assignment (:profiles @eng) (:profile assignment)
-                                             (dissoc assignment :profile)
-                                             (:provider (:config s))))
+                (resolve-assignment eng assignment (:provider (:config s))))
                :prompt :timeout-ms))
     (catch Exception _ false)))
 

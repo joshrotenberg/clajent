@@ -3,6 +3,11 @@
   (:require [clojure.string :as str]
             [presa.server :as server]))
 
+(defn kebab-keys-one-level
+  "The map's keys as kebab-case keywords, with values left as given."
+  [m]
+  (into {} (map (fn [[k v]] [(keyword (str/replace (name k) "_" "-")) v])) m))
+
 (defn kebab-keys
   "Keys, recursively, as kebab-case keywords."
   [v]
