@@ -398,7 +398,10 @@ or are orphaned before they are listed can escape.
 One JVM shutdown hook, installed on the first `start!`, runs the same sequence for
 every handle still running when the host exits (normal exit, SIGINT, SIGTERM).
 Handles leave the hook's set when they finish. Such stops report status
-`:cancelled` with process `:stop-reason :host-shutdown`. Owned sessions are
+`:cancelled` with process `:stop-reason :host-shutdown`. After stopping a
+turn's child, the hook also waits, for up to 3 seconds per handle, for the turn's
+cleanup (per-invocation artifact files, a generated Codex home and the Codex auth
+restore), so these are done before the host exits. Owned sessions are
 covered too: each open connection is closed (stdin closed, then its child
 terminated and killed, as `session/close!` does) and its generated context
 directory and Codex home are released. SIGKILL of the host, or

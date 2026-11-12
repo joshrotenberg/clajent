@@ -247,15 +247,18 @@
   "Start a host process on runtime that opens an owned child with open-form,
   waits for dir/pid and exits. Returns the host's exit code and the child's pid
   once the child is gone, or fails the test when the host does not exit in time."
-  [runtime dir open-form]
-  (let [form (pr-str `(do (require 'clajent.session 'clajent.internal.owned-stdio)
+  ([runtime dir open-form] (exits-host! runtime dir open-form nil))
+  ([runtime dir open-form env]
+  (let [form (pr-str `(do (require 'clajent.session 'clajent.core 'clajent.internal.owned-stdio)
                           ~open-form
                           (loop [n# 0]
                             (when (and (not (.exists (java.io.File. ~dir "pid"))) (< n# 500))
                               (Thread/sleep 20) (recur (inc n#))))
                           (System/exit 0)))
-        p (.start (doto (ProcessBuilder. ^java.util.List (host-command runtime form))
-                    (.redirectErrorStream true)))
+        p (.start (let [builder (doto (ProcessBuilder. ^java.util.List (host-command runtime form))
+                                  (.redirectErrorStream true))]
+                    (doseq [[k v] env] (.put (.environment builder) k v))
+                    builder))
         out (future (slurp (.getInputStream p)))
         pid (atom nil)]
     (try
@@ -272,7 +275,7 @@
       (finally
         (.destroyForcibly p)
         (when-let [pid (or @pid (when (.exists (io/file dir "pid")) (await-file (io/file dir "pid"))))]
-          (some-> (ProcessHandle/of pid) (.orElse nil) (.destroyForcibly)))))))
+          (some-> (ProcessHandle/of pid) (.orElse nil) (.destroyForcibly))))))))
 
 (def ^:private raw-open
   '(fn [opts] ((resolve 'clajent.internal.owned-stdio/open!) opts
@@ -424,6 +427,104 @@
                          (> n 250) false
                          :else (do (Thread/sleep 20) (recur (inc n)))))
                  (str runtime ": the Codex home is gone after the host exited"))
+             (delete! home))))))))
+
+(deftest host-exit-removes-a-turns-artifact-directory
+  (doseq [runtime (host-runtimes)]
+    (with-directory
+     (fn [dir]
+       (let [script (io/file dir "schema-sleeper")]
+         ;; Records the --output-schema path, then the pid (what the host waits for).
+         (spit script (str "#!/bin/sh\nprev=\n"
+                           "for a in \"$@\"; do\n"
+                           "  if [ \"$prev\" = \"--output-schema\" ]; then echo \"$a\" > '" dir "/schema'; fi\n"
+                           "  prev=$a\ndone\n"
+                           "echo $$ > '" dir "/pid.tmp'\nmv '" dir "/pid.tmp' '" dir "/pid'\n"
+                           "exec sleep 60\n"))
+         (.setExecutable script true)
+         (exits-host! runtime dir
+                      `((resolve 'clajent.core/start!)
+                        {:provider :codex :cwd ~dir :prompt "hi" :output-schema {"type" "string"}}
+                        {:binary ~(.getCanonicalPath script)}))
+         (let [schema-file (io/file dir "schema")
+               schema (when (.exists schema-file) (str/trim (slurp schema-file)))]
+           (is (seq schema) (str runtime ": the child saw an output schema file"))
+           (when (seq schema)
+             (is (loop [n 0]
+                   (cond (not (.exists (io/file schema))) true
+                         (> n 250) false
+                         :else (do (Thread/sleep 20) (recur (inc n)))))
+                 (str runtime ": the artifact file is gone after the host exited"))
+             (is (not (.exists (.getParentFile (io/file schema))))
+                 (str runtime ": the artifact directory is gone after the host exited"))
+             (delete! (.getParentFile (io/file schema))))))))))
+
+(defn- wait-gone? [pred]
+  (loop [n 0]
+    (cond (pred) true
+          (> n 250) false
+          :else (do (Thread/sleep 20) (recur (inc n))))))
+
+(deftest host-exit-cleans-up-a-turn-whose-descendant-holds-stdout
+  (doseq [runtime (host-runtimes)]
+    (with-directory
+     (fn [dir]
+       (let [script (io/file dir "holder")]
+         ;; Records the --output-schema path, starts a descendant that holds stdout and
+         ;; stderr, writes the pid, and exits, so the turn is draining when the host exits.
+         (spit script (str "#!/bin/sh\nprev=\n"
+                           "for a in \"$@\"; do\n"
+                           "  if [ \"$prev\" = \"--output-schema\" ]; then echo \"$a\" > '" dir "/schema'; fi\n"
+                           "  prev=$a\ndone\n"
+                           "sleep 60 &\necho $! > '" dir "/sleeper.pid'\n"
+                           "echo $$ > '" dir "/pid.tmp'\nmv '" dir "/pid.tmp' '" dir "/pid'\n"
+                           "exit 0\n"))
+         (.setExecutable script true)
+         (try
+           (exits-host! runtime dir
+                        `(do ((resolve 'clajent.core/start!)
+                              {:provider :codex :cwd ~dir :prompt "hi" :output-schema {"type" "string"}}
+                              {:binary ~(.getCanonicalPath script)})
+                             ;; Let the child exit, so the host stops a turn that is draining.
+                             (loop [n# 0]
+                               (when (and (not (.exists (java.io.File. ~dir "pid"))) (< n# 500))
+                                 (Thread/sleep 20) (recur (inc n#))))
+                             (Thread/sleep 300)))
+           (let [schema-file (io/file dir "schema")
+                 schema (when (.exists schema-file) (str/trim (slurp schema-file)))]
+             (is (seq schema) (str runtime ": the child saw an output schema file"))
+             (when (seq schema)
+               (is (wait-gone? #(not (.exists (.getParentFile (io/file schema)))))
+                   (str runtime ": the artifact directory is gone after the host exited"))
+               (delete! (.getParentFile (io/file schema)))))
+           (finally
+             (when-let [pid (some-> (io/file dir "sleeper.pid") (as-> f (when (.exists f) (str/trim (slurp f)))))]
+               (some-> (ProcessHandle/of (Long/parseLong pid)) (.orElse nil) .destroyForcibly)))))))))
+
+(deftest host-exit-removes-a-hermetic-codex-turns-home
+  (doseq [runtime (host-runtimes)]
+    (with-directory
+     (fn [dir]
+       (let [script (io/file dir "homed")
+             source (io/file dir "codex-source")]
+         (.mkdir source)
+         (spit script (str "#!/bin/sh\necho \"$CODEX_HOME\" > '" dir "/home'\n"
+                           "echo $$ > '" dir "/pid.tmp'\nmv '" dir "/pid.tmp' '" dir "/pid'\n"
+                           "exec sleep 60\n"))
+         (.setExecutable script true)
+         ;; The host reads its Codex source and user files from dir, never the user's.
+         (exits-host! runtime dir
+                      `((resolve 'clajent.core/start!)
+                        {:provider :codex :cwd ~dir :prompt "hi" :context {:mode :hermetic}}
+                        {:binary ~(.getCanonicalPath script)})
+                      {"CODEX_HOME" (.getCanonicalPath source) "HOME" dir})
+         (let [home-file (io/file dir "home")
+               home (when (.exists home-file) (str/trim (slurp home-file)))]
+           (is (seq home) (str runtime ": the child saw a generated CODEX_HOME"))
+           (is (not= (.getCanonicalPath source) home))
+           (when (seq home)
+             (is (wait-gone? #(not (.exists (io/file home))))
+                 (str runtime ": the generated Codex home is gone after the host exited"))
              (delete! home))))))))
 
 (deftest process-visibility-for-natural-exit-and-launch-failure
@@ -1140,6 +1241,143 @@
   (with-fixture [cwd {}]
     (let [result (run-holding-stdout cwd error-line 0)]
       (is (= :failed (:status result)) (pr-str result)))))
+
+(deftest cancel-after-the-child-exited-does-not-relabel-a-completed-turn
+  (with-fixture [cwd {}]
+    ;; Finalization is gated, so the handle is certainly unfinished after the child exits.
+    (let [binary (fake-claude-holding-stdout! cwd success-line 0)
+          reached (promise)
+          gate (promise)
+          project evidence/project]
+      (with-redefs [evidence/project (fn [& args]
+                                       (deliver reached true)
+                                       (deref gate 15000 nil)
+                                       (apply project args))]
+        (let [handle (core/start! (request :claude cwd) {:binary binary})]
+          (try
+            (is (true? (deref reached 10000 nil)) "finalization was reached")
+            (let [pid (get-in (core/snapshot handle) [:process :pid])]
+              (is (not (pid-alive? pid)) "the child exited"))
+            (is (not (realized? handle)) "the handle is still pending")
+            (is (false? (core/cancel! handle)) "cancel! does not claim an exited child")
+            (deliver gate true)
+            (let [result (deref handle 15000 ::hung)]
+              (is (not= ::hung result))
+              (is (= :completed (:status result)) (pr-str result))
+              (is (nil? (:error result))))
+            (finally
+              (deliver gate true)
+              (kill-sleeper! cwd)
+              (deref handle 15000 nil))))))))
+
+(deftest host-shutdown-after-the-result-keeps-a-completed-turn
+  (with-fixture [cwd {}]
+    ;; The sleeper holds stdout open, so the stdout task is still running while the
+    ;; drain waits; the host stop runs in that window.
+    (let [binary (fake-claude-holding-stdout! cwd success-line 0)
+          prepare @#'process/artifacts!
+          made (atom nil)]
+      ;; Kept in force for the whole turn: the worker prepares artifacts on its own thread.
+      (with-redefs [process/artifacts! (fn [plan]
+                                         (reset! made (prepare (assoc plan :artifacts
+                                                                      [{:id :probe :placeholder "{probe}"
+                                                                        :content "x"}])))
+                                         @made)]
+        (let [handle (core/start! (request :claude cwd) {:binary binary})]
+          (try
+            (let [limit (+ (System/currentTimeMillis) 10000)]
+              (loop []
+                (when (and (< (System/currentTimeMillis) limit)
+                           (not= :draining (get-in (core/snapshot handle) [:process :phase])))
+                  (Thread/sleep 5)
+                  (recur))))
+            (is (= :draining (get-in (core/snapshot handle) [:process :phase])) "the drain began")
+            (is (not (realized? handle)) "the stdout task has not finished the turn")
+            (is (not= ::hung (deref (future (process/stop-live!)) 15000 ::hung)))
+            (let [result (deref handle 15000 ::hung)]
+              (is (not= ::hung result))
+              (is (= :completed (:status result)) (pr-str result))
+              (is (= "ok" (:text result)))
+              (is (nil? (:error result))))
+            (is (some? (:dir @made)) "an artifact directory was made")
+            (when (:dir @made)
+              (is (not (.exists (.toFile ^java.nio.file.Path (:dir @made)))) "cleanup ran"))
+            (finally
+              (kill-sleeper! cwd)
+              (core/cancel! handle)
+              (deref handle 15000 nil))))))))
+
+(defn- fake-claude-closing-stdin!
+  "A fake claude in cwd that closes stdin, prints a Not logged in error result and
+  exits 1."
+  [cwd]
+  (let [file (io/file cwd "fake-claude-closing-stdin")]
+    (spit file (str "#!/bin/sh\nexec 0<&-\n"
+                    "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,"
+                    "\"result\":\"Not logged in\",\"session_id\":\"s1\"}'\nexit 1\n"))
+    (.setExecutable file true)
+    (.getPath file)))
+
+(deftest a-stdin-failure-reports-the-providers-own-terminal-error
+  (with-fixture [cwd {}]
+    (let [binary (fake-claude-closing-stdin! cwd)
+          result (deref (future (core/run! (assoc (request :claude cwd)
+                                                  :prompt (apply str (repeat 300000 "x")))
+                                          {:binary binary}))
+                        15000 ::hung)]
+      (is (not= ::hung result))
+      (is (= :failed (:status result)) (pr-str result))
+      (is (= :provider (get-in result [:error :kind])) (pr-str (:error result)))
+      (is (= "Not logged in" (get-in result [:error :message])))
+      (is (= 1 (get-in result [:error :provider-exit-code]))))))
+
+(deftest a-stdin-failure-stops-a-child-that-outlives-its-provider-error
+  (with-fixture [cwd {}]
+    (let [file (io/file cwd "fake-claude-lingering")
+          _ (do (spit file (str "#!/bin/sh\necho $$ > '" cwd "/pid'\nexec 0<&-\n"
+                                "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,"
+                                "\"result\":\"Not logged in\",\"session_id\":\"s1\"}'\nsleep 60\n"))
+                (.setExecutable file true))
+          ;; no :timeout-ms, so only stopping the child can end the turn
+          result (deref (future (core/run! (assoc (request :claude cwd)
+                                                  :prompt (apply str (repeat 300000 "x")))
+                                          {:binary (.getPath file) :interrupt-grace-ms 100}))
+                        15000 ::hung)
+          pid (await-file (io/file cwd "pid"))]
+      (try
+        (is (not= ::hung result))
+        (is (= :failed (:status result)) (pr-str result))
+        (is (= :provider (get-in result [:error :kind])) (pr-str (:error result)))
+        (is (= "Not logged in" (get-in result [:error :message])))
+        (is (false? (pid-alive? pid)) "the child is gone")
+        (finally
+          (some-> pid ProcessHandle/of (.orElse nil) .destroyForcibly))))))
+
+(deftest a-shutdown-during-preparation-stops-the-turn-and-waits-for-cleanup
+  (with-fixture [cwd {}]
+    (let [entered (promise)
+          gate (promise)
+          prepare @#'process/artifacts!]
+      (with-redefs [process/artifacts! (fn [plan]
+                                         (deliver entered true)
+                                         (deref gate 15000 nil)
+                                         (prepare plan))]
+        (let [handle (core/start! (assoc (request :codex cwd) :output-schema {"type" "string"})
+                                  {:binary fixture-binary})]
+          (try
+            (is (true? (deref entered 10000 nil)) "preparation started")
+            (let [stopping (future (process/stop-live!))]
+              (Thread/sleep 100)
+              (is (not (realized? stopping)) "the stop waits for cleanup")
+              (deliver gate true)
+              (is (not= ::hung (deref stopping 15000 ::hung))))
+            (let [result (deref handle 15000 ::hung)]
+              (is (= :cancelled (:status result)) (pr-str result))
+              (is (nil? (get-in result [:native :process :pid])) "no child was launched"))
+            (finally
+              (deliver gate true)
+              (core/cancel! handle)
+              (deref handle 15000 nil))))))))
 
 (deftest native-facades-use-same-evidence
   (with-fixture [cwd {}]
