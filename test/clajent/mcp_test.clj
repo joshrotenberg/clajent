@@ -4,6 +4,7 @@
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp :as mcp]
             [clajent.mcp.recipe]
+            [clajent.mcp.util :as u]
             [presa.client :as client]
             [presa.server]))
 
@@ -13,6 +14,60 @@
 (defn- call [c tool args]
   (let [r (client/call-tool c tool args)]
     (if (get r "isError") {:error (client/text r)} (get r "structuredContent"))))
+
+(deftest one-level-key-conversion
+  (let [nested {"MY_VAR" "1" "settings" {"allowUnsandboxedCommands" false}}]
+    (is (= {:native-options nested :output-schema [nested] :timeout-ms 10}
+           (u/kebab-keys-one-level {"native_options" nested "output_schema" [nested] :timeout_ms 10})))))
+
+(deftest saved-session-preserves-caller-owned-maps
+  (let [[srv p] (mcp/server {:execution-options {:binary fake}})
+        c (client/connect (client/in-process srv))
+        schema {"type" "object" "required" ["checks_passed"]
+                "properties" {"checks_passed" {"type" "boolean"}}
+                "additionalProperties" false}
+        options {"settings" {"sandbox" {"allowUnsandboxedCommands" false}
+                             "env" {"MY_VAR" "1"}}}
+        config #(get-in @(:engine p) [:sessions (get % "session") :config])
+        wait-run #(first (get (call c "wait" {"runs" [(get % "run")] "timeout_ms" 10000}) "runs"))]
+    (try
+      (let [done (wait-run (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "hi"
+                                              "output_schema" schema "native_options" options}))
+            original (config done)
+            again (wait-run (call c "follow_up" {"session" (get done "saved_session") "prompt" "more"}))]
+        (is (= "succeeded" (get done "outcome")))
+        (is (= "succeeded" (get again "outcome")))
+        (is (= schema (:output-schema original)))
+        (is (= (u/kebab-keys-one-level options) (:native-options original)))
+        (is (= original (config again))))
+      (finally (client/close c) ((:close! p))))))
+
+(deftest default-working-directory
+  (doseq [default-cwd [nil cwd]]
+    (let [[srv p] (mcp/server {:default-cwd default-cwd :execution-options {:binary fake}})
+          c (client/connect (client/in-process srv))]
+      (try
+        (let [spawned (call c "spawn" {"provider" "claude" "prompt" "hi"})]
+          (if default-cwd
+            (let [done (first (get (call c "wait" {"runs" [(get spawned "run")]}) "runs"))]
+              (is (= "succeeded" (get done "outcome")))
+              (is (= (.getCanonicalPath (io/file cwd)) (get-in done ["saved_session" "cwd"]))))
+            (is (re-find #"cwd must be an absolute path" (:error spawned)))))
+        (finally (client/close c) ((:close! p))))))
+  (testing "explicit and profile directories take precedence over the default"
+    (let [[srv p] (mcp/server {:default-cwd "/no/such/default"
+                               :profiles {:quick {:provider :claude :cwd cwd}
+                                          :sectioned {:providers [:claude] :claude {:cwd cwd}}}
+                               :execution-options {:binary fake}})
+          c (client/connect (client/in-process srv))]
+      (try
+        (doseq [args [{"provider" "claude" "cwd" cwd}
+                     {"profile" "quick"} {"profile" "sectioned"}]]
+          (let [spawned (call c "spawn" (assoc args "prompt" "hi"))
+                done (first (get (call c "wait" {"runs" [(get spawned "run")]}) "runs"))]
+            (is (= "succeeded" (get done "outcome")))
+            (is (= (.getCanonicalPath (io/file cwd)) (get-in done ["saved_session" "cwd"])))))
+        (finally (client/close c) ((:close! p)))))))
 
 (deftest six-tools-over-mcp
   (let [[srv p] (mcp/server {:execution-options {:binary fake}})
