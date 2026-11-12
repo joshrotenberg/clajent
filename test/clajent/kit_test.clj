@@ -59,6 +59,15 @@
                                         "Do not commit, push or switch branches"
                                         "Do not change anything")))))))))
 
+(deftest each-review-target-is-named-on-the-run
+  (let [r (:agent/recipe (get recipes 'review))
+        target #(second (#'recipe/resolve-call* r % "/p"))]
+    (is (= :default (target {})))
+    (doseq [t (remove #{:default} (keys (:targets r)))]
+      (is (= t (target {t "x"})) (name t)))
+    (testing "a follow-up names the target its arguments choose"
+      (is (= :pr (target {:pr "7" :session "session-1"}))))))
+
 (deftest review-targets
   (let [r (:agent/recipe (get recipes 'review))
         call #(second (recipe/resolve-call r % "/p"))]

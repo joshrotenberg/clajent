@@ -275,12 +275,13 @@
   the finished snapshot; exits 1 when the arguments are wrong or the run
   did not succeed, so a task's exit code reflects the run. --help or -h
   prints the recipe's usage and starts nothing."
-  [eng recipe argv & [{:keys [name project] :or {name "recipe"}}]]
+  [eng recipe argv & [{:keys [name project] :or {name "recipe"} :as opts}]]
   (if (help? argv)
     (println (usage name recipe))
     (try
       (let [project (or project (System/getProperty "user.dir"))
-            snap (start! eng recipe (parse-args recipe argv) project {:name name})
+            ;; the run records only a name the caller gave, not the placeholder
+            snap (start! eng recipe (parse-args recipe argv) project (select-keys opts [:name]))
             done (loop []
                    (let [{:keys [condition-met runs]} (engine/wait eng [(:run snap)] {:timeout-ms 30000})]
                      (if condition-met
