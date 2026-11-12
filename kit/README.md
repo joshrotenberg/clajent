@@ -94,12 +94,30 @@ uncommitted changes, and a branch it sees as unmerged is kept, as a
 squash-merged one is; the task prints the command to delete it.
 
 Commands run in each provider's OS sandbox: they can write only in the
-worktree and the temp directory, and have no network beyond loopback ports,
-which Claude's sandbox lets tests bind. A check that downloads
-dependencies fails; the prompt asks the subagent to say so rather than work
-around it. On Claude the Edit and Write tools are limited to the worktree,
-and `git commit`, `push`, `checkout` and `switch` are refused; on Codex the
-sandbox is `workspace-write`.
+worktree and the temp directory, and have no outbound network. A check that
+downloads dependencies fails; the prompt asks the subagent to say so rather
+than work around it. On Claude the Edit and Write tools are limited to the
+worktree, and `git commit`, `push`, `checkout` and `switch` are refused; on
+Codex the sandbox is `workspace-write`.
+
+Claude's sandbox may also write the temp directory the JVM and Babashka
+use. On macOS that is the per-user directory under `/private/var/folders`,
+not the `$TMPDIR` the sandbox sets. The kit adds it when it starts, as a
+layer between your `agents.edn` and the project's.
+
+Checks cannot listen on ports, so tests that start a server fail. To allow
+it for a project, add this to that project's `agents.edn` (or to yours, for
+every project):
+
+```clojure
+{:implement {:claude {:native-options {:settings {"sandbox" {"network" {"allowLocalBinding" true}}}}}}}
+```
+
+On macOS this setting also lets commands listen on any interface, where
+other machines can reach them, and connect to every service on localhost,
+such as a database or a debugger; one that needs no authentication can then
+act for the command outside the sandbox. Claude Code has no setting that
+limits it to loopback.
 
 ### Affinity lanes
 

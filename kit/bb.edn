@@ -43,15 +43,22 @@
                             (when (and -host (= profile :review))
                               (first (remove (fn [p] (= p -host)) candidates))))}
 
-  -agent {:doc "The delegation engine, with user profiles and then the project's, over the shared store"
-          :depends [-project -store -choose-provider]
-          :requires ([clajent.mcp :as delegate] [babashka.fs :as fs])
+  -profiles {:doc "The profile layers, merged in order: the user's agents.edn, the JVM's temp directory for implement's Claude sandbox (on macOS the per-user one, not the $TMPDIR the sandbox sets), then the project's agents.edn"
+             :depends [-project]
+             :requires ([babashka.fs :as fs])
+             :task (let [tmp (str (fs/canonicalize (System/getProperty "java.io.tmpdir")))]
+                     (filterv (fn [p] (or (map? p) (fs/regular-file? p)))
+                              [(str (fs/path (fs/parent (System/getProperty "babashka.config")) "agents.edn"))
+                               {:implement {:claude {:native-options {:settings {"sandbox" {"filesystem" {"allowWrite" [tmp]}}}}}}}
+                               (str (fs/path -project "agents.edn"))]))}
+
+  -agent {:doc "The delegation engine, with the profile layers, over the shared store"
+          :depends [-project -profiles -store -choose-provider]
+          :requires ([clajent.mcp :as delegate])
           ;; a line of provider output may be large: Codex web search returns
           ;; fetched pages as single events, past clajent's 1 MiB default
           :task (delegate/part {:execution-options {:frame-limit-bytes (* 64 1024 1024)}
-                                :profiles (filterv fs/regular-file?
-                                                   [(str (fs/path (fs/parent (System/getProperty "babashka.config")) "agents.edn"))
-                                                    (str (fs/path -project "agents.edn"))])
+                                :profiles -profiles
                                 :roots [-project]
                                 :store -store
                                 :choose-provider -choose-provider})}
@@ -211,7 +218,7 @@
                             :args {:task {:desc "the change to make" :require true}
                                    :paths {:desc "files or directories to start from"}
                                    :check {:desc "the command that checks the change, such as bb test"}}
-                            :prompt "Make this change: {{task}}{{#paths}}\n\nStart from {{paths}}.{{/paths}}\n\nYou are in a new git worktree on a branch of your own. Change files only here. Keep the change to what the task asks; follow the project's existing style, and add or update tests for what you change. Run one command at a time. {{#check}}Check the change with `{{check}}` and fix what it reports.{{/check}}{{^check}}Find how the project runs its tests or checks (its README, bb.edn, Makefile, package.json or similar), run them, and fix what they report.{{/check}} Commands run in a sandbox that can write only in this directory and the temp directory and has no network beyond loopback, so a check that downloads dependencies fails; when one does, say so rather than working around it. Do not commit, push or switch branches: your changes are committed for you when you finish, unless you report that the checks did not pass.\n\nFinish with summary: what you changed and why, each command you ran to check it and its result, and anything left undone; checks_passed: true only when every check ran here and passed, false when any failed or could not run; and commit_message: a conventional-commit message (type: subject under 72 characters, then a blank line and a short body when it helps), with no Co-Authored-By or other trailers."}
+                            :prompt "Make this change: {{task}}{{#paths}}\n\nStart from {{paths}}.{{/paths}}\n\nYou are in a new git worktree on a branch of your own. Change files only here. Keep the change to what the task asks; follow the project's existing style, and add or update tests for what you change. Run one command at a time. {{#check}}Check the change with `{{check}}` and fix what it reports.{{/check}}{{^check}}Find how the project runs its tests or checks (its README, bb.edn, Makefile, package.json or similar), run them, and fix what they report.{{/check}} Commands run in a sandbox that can write only in this directory and the temp directory and usually has no network, so a check that downloads dependencies or starts a server may fail; when one does, say so rather than working around it. Do not commit, push or switch branches: your changes are committed for you when you finish, unless you report that the checks did not pass.\n\nFinish with summary: what you changed and why, each command you ran to check it and its result, and anything left undone; checks_passed: true only when every check ran here and passed, false when any failed or could not run; and commit_message: a conventional-commit message (type: subject under 72 characters, then a blank line and a short body when it helps), with no Co-Authored-By or other trailers."}
              :depends [-run-recipe]
              :task (-run-recipe)}
 
