@@ -17,10 +17,20 @@
    ["aws" #"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b" 0 ["akia" "asia"]]
    ["slack" #"\bxox[abposr]-[A-Za-z0-9-]{10,}" 0 ["xox"]]
    ["google" #"\bAIza[0-9A-Za-z_-]{35}" 0 ["aiza"]]
+   ["stripe" #"\b(?:sk_live_|rk_live_|sk_test_)[A-Za-z0-9]{16,}" 0 ["sk_live_" "rk_live_" "sk_test_"]]
+   ["gitlab" #"\bglpat-[A-Za-z0-9_-]{16,}" 0 ["glpat-"]]
+   ["npm" #"\bnpm_[A-Za-z0-9]{16,}" 0 ["npm_"]]
    ["jwt" #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}" 0 ["eyj"]]
    ["bearer" #"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})" 1 ["bearer"]]
+   ["url" #"(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@\"'`]+:)([^\s/@\"'`]+)(?=@)" 1 ["://"]]
+   ["basic" #"(?i)(\bauthorization:\s*basic\s+)([A-Za-z0-9+/]+={0,2})" 1 ["authorization:"]]
+   ["curl" #"((?<!\S)(?:-u|--user)\s+[\"'`]?[^\s:\"'`]+:)([^\s\"'`]+)" 1 ["-u" "--user"]]
    ;; the name may be quoted, and the quotes escaped, as in JSON tool arguments
-   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*(?:\\?[\"'])?)([^\s\"'`,;\\]{6,})" 1
+   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*)(\\?[\"'`])((?s:.*?))(?=\2)" 2
+    ["secret" "token" "passw" "key"]]
+   ;; Separators inside one token belong to the value; trailing punctuation
+   ;; and a sentence after whitespace do not.
+   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*)([^\s\"'`,;\\](?:[^\s\"'`,;\\]|[,;](?=[^\s\"'`,;\\])){5,})" 1
     ["secret" "token" "passw" "key"]]])
 
 (defn redact
@@ -39,7 +49,7 @@
                                    ;; max_tokens: 4000 names a token but is not one, and a value an
                                    ;; earlier rule replaced keeps its more specific kind
                                    (if (and (= kind "assignment")
-                                            (or (re-matches #"\d+" value) (str/starts-with? value "[redacted:")))
+                                            (or (re-matches #"\d+" value) (re-matches #"\[redacted:[a-z_]+\]" value)))
                                      whole
                                      (str (apply str (take keep (rest m))) "[redacted:" kind "]")))))))
               s rules))))

@@ -5,10 +5,45 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [clajent.internal.redact :refer [redact]]
             [clajent.mcp.recall :as mcp-recall]
             [clajent.recall :as recall]
             [presa.client :as client]
             [presa.server :as server]))
+
+(deftest redaction
+  (testing "complete credential values (#350)"
+    (doseq [[before after]
+            [["PASSWORD=\"my secret pass phrase\"" "PASSWORD=\"[redacted:assignment]\""]
+             ["DB_PASSWORD=abc,defghijklmnop" "DB_PASSWORD=[redacted:assignment]"]
+             ["postgres://admin:Sup3rS3cretPw@db.example.com/x"
+              "postgres://admin:[redacted:url]@db.example.com/x"]
+             ["curl -u admin:hunter2secret" "curl -u admin:[redacted:curl]"]
+             ["Authorization: Basic YWRtaW46aHVudGVyMnNlY3JldA=="
+              "Authorization: Basic [redacted:basic]"]
+             ["API_TOKEN=abcdef;ghijklmnopqrstuv" "API_TOKEN=[redacted:assignment]"]
+             ["{\"password\": \"hunter2 is my pw\"}" "{\"password\": \"[redacted:assignment]\"}"]
+             ["PASSWORD='my secret; pass, phrase' next" "PASSWORD='[redacted:assignment]' next"]
+             ["PASSWORD=`my secret; pass, phrase` next" "PASSWORD=`[redacted:assignment]` next"]
+             ["{\\\"password\\\": \\\"hunter2 is my pw\\\"}"
+              "{\\\"password\\\": \\\"[redacted:assignment]\\\"}"]
+             ["PASSWORD=abcdef, then continue the sentence." "PASSWORD=[redacted:assignment], then continue the sentence."]
+             ["PASSWORD=abcdef; then continue the sentence." "PASSWORD=[redacted:assignment]; then continue the sentence."]
+             ["curl --user admin:hunter2secret https://example.com"
+              "curl --user admin:[redacted:curl] https://example.com"]
+             ["sk_live_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
+             ["rk_live_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
+             ["sk_test_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
+             ["glpat-abcdefghijklmnopqrst" "[redacted:gitlab]"]
+             ["PASSWORD=\"sk_live_abcdefghijklmnopqrstuvwx and more\"" "PASSWORD=\"[redacted:assignment]\""]
+             ["API_TOKEN=sk-ant-abcdefghijklmnopqrstuvwxyz0123" "API_TOKEN=[redacted:anthropic]"]
+             ["npm_abcdefghijklmnopqrstuvwxyz0123456789" "[redacted:npm]"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent")))
+  (testing "prose, short unquoted words, and ordinary URLs stay unchanged"
+    (doseq [s ["https://example.com/path?q=value" "Please change your password soon."
+               "PASSWORD=short" "max_tokens: 4000"]]
+      (is (= s (redact s))))))
 
 (defn- on-path? [cmd]
   (some #(.canExecute (io/file % cmd)) (str/split (or (System/getenv "PATH") "") #":")))
@@ -226,7 +261,7 @@
         db (str (io/file dir "recall.db"))
         idx (recall/open {:db db :roots roots})]
     (recall/refresh! idx)
-    ((requiring-resolve 'pod.joshrotenberg.sqlite/execute!) (:conn idx) "pragma user_version = 0" [])
+    ((requiring-resolve 'pod.joshrotenberg.sqlite/execute!) (:conn idx) "pragma user_version = 3" [])
     (recall/close! idx)
     (let [idx (recall/open {:db db :roots roots})]
       (try

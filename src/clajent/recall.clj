@@ -176,8 +176,9 @@
   each session's origin and whether it is automated. 3: a Claude first prompt
   with turnOrigin sdk is automated; messages typed during a turn
   (queued_command attachments) are user items; Claude Code's bookkeeping
-  records are not counted as omitted."
-  3)
+  records are not counted as omitted. 4: redact complete quoted assignments,
+  URL passwords, Basic and curl credentials, and more provider tokens (#350)."
+  4)
 
 (defn open
   "An index at db (a path), created when missing. Options: :pod (the
