@@ -72,7 +72,14 @@
             version (pl/plugin-version files)]
         (is (= version (get (json/read-str (files "kit/.codex-plugin/plugin.json")) "version")))
         (is (= version (get-in (json/read-str (files ".claude-plugin/marketplace.json")) ["plugins" 0 "version"])))))
-    (is (= "2.0.0" (v {:version "2.0.0"})) "a version given is used as is")))
+    (is (= "2.0.0" (v {:version "2.0.0"})) "a version given is used as is")
+    (testing "a config digest is part of what the version follows"
+      (is (= (v {:skills skills :config-digest "abc"}) (v {:skills skills :config-digest "abc"}))
+          "the same files and digest, the same version")
+      (is (not= (v {:skills skills :config-digest "abc"}) (v {:skills skills :config-digest "abd"}))
+          "another digest, another version")
+      (is (not= (v {:skills skills}) (v {:skills skills :config-digest "abc"})))
+      (is (= (v {:skills skills}) (v {:skills skills :config-digest nil})) "no digest is as before"))))
 
 (def ^:private fake-host
   "A stand-in for `claude` and `codex` that logs each call and keeps the

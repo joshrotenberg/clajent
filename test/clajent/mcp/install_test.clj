@@ -1,9 +1,9 @@
-(ns clajent.mcp.kit-test
+(ns clajent.mcp.install-test
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clajent.internal.worktree :as worktree]
-            [clajent.mcp.kit :as kit]))
+            [clajent.mcp.install :as install]))
 
 (defn- tmp []
   (.getCanonicalPath (.toFile (java.nio.file.Files/createTempDirectory "kit" (make-array java.nio.file.attribute.FileAttribute 0)))))
@@ -32,14 +32,14 @@
     (put from "bb.edn" original)
     (put from "agents.edn" original)
     (put from "skills/kit/SKILL.md" "one\ntwo\nthree\n")
-    (is (:ok? (kit/update! {:from from :to to})))
+    (is (:ok? (install/update! {:from from :to to})))
     [from to]))
 
 (defn- action [result path]
   (:action (first (filter #(= path (:path %)) (:files result)))))
 
 (defn- update-kit [from to]
-  (kit/update! {:from from :to to}))
+  (install/update! {:from from :to to}))
 
 (deftest a-first-install-adds-everything
   (let [from (tmp) to (tmp)]
@@ -56,7 +56,7 @@
     (testing "running it again changes nothing"
       (let [r (update-kit from to)]
         (is (every? #(= :current (:action %)) (:files r)))
-        (is (str/includes? (kit/report r) "is current"))))))
+        (is (str/includes? (install/report r) "is current"))))))
 
 (deftest unedited-files-take-the-release
   (let [[from to] (setup)
@@ -82,7 +82,7 @@
         (is (= :merged (action r "bb.edn")))
         (is (= (edn-lines {:a 10 :f 60}) (text to "bb.edn")))
         (is (= (edn-lines {:f 60}) (text to ".kit-install/base/bb.edn")) "the base is the release, not the merge")
-        (is (str/includes? (kit/report r) "bb.edn: merged with your changes"))))
+        (is (str/includes? (install/report r) "bb.edn: merged with your changes"))))
     (testing "a later release merges against the last one"
       (put from "bb.edn" (edn-lines {:e 50 :f 60}))
       (is (= :merged (action (update-kit from to) "bb.edn")))
@@ -144,8 +144,8 @@
     (is (str/includes? merge-text "<<<<<<< installed"))
     (is (str/includes? merge-text ":c 30"))
     (is (str/includes? merge-text ":c 300"))
-    (is (str/includes? (kit/report r) "nothing was changed"))
-    (is (str/includes? (kit/report r) "bb.edn: your changes and the release change the same lines"))
+    (is (str/includes? (install/report r) "nothing was changed"))
+    (is (str/includes? (install/report r) "bb.edn: your changes and the release change the same lines"))
     (testing "a .merge file being worked on is not rewritten"
       (put to "bb.edn.merge" "half done")
       (is (false? (:ok? (update-kit from to))))
@@ -230,5 +230,5 @@
 (deftest refusals
   (let [from (tmp)]
     (put from "bb.edn" original)
-    (is (thrown-with-msg? Exception #"from itself" (kit/update! {:from from :to from})))
-    (is (thrown-with-msg? Exception #"no kit files" (kit/update! {:from (tmp) :to (tmp)})))))
+    (is (thrown-with-msg? Exception #"from itself" (install/update! {:from from :to from})))
+    (is (thrown-with-msg? Exception #"no toolkit files" (install/update! {:from (tmp) :to (tmp)})))))
