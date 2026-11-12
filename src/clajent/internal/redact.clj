@@ -22,11 +22,23 @@
    ["npm" #"\bnpm_[A-Za-z0-9]{16,}" 0 ["npm_"]]
    ["jwt" #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}" 0 ["eyj"]]
    ["bearer" #"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})" 1 ["bearer"]]
-   ["url" #"(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@\"'`]+:)([^\s/@\"'`]+)(?=@)" 1 ["://"]]
-   ["basic" #"(?i)(\bauthorization:\s*basic\s+)([A-Za-z0-9+/]+={0,2})" 1 ["authorization:"]]
-   ["curl" #"((?<!\S)(?:-u|--user)\s+[\"'`]?[^\s:\"'`]+:)([^\s\"'`]+)" 1 ["-u" "--user"]]
-   ;; the name may be quoted, and the quotes escaped, as in JSON tool arguments
-   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*)(\\?[\"'`])((?s:.*?))(?=\2)" 2
+   ;; userinfo cannot contain / ? or #, and the authority ends at the first of
+   ;; them; the user may be empty, the password may contain @ (up to the last
+   ;; @ before the host)
+   ["url" #"(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@\"'`?#]*:)([^\s/?#\"'`]+)(?=@[^@\s/?#\"'`]*(?:[/?#\s\"'`]|\z))" 1 ["://"]]
+   ;; the credential looks like padded base64, at least 8 characters, so
+   ;; "Authorization: Basic authentication is used" is prose
+   ["basic" #"(?i)(\bauthorization(?:\\?[\"'])?\s*:\s*(?:\\?[\"'])?basic\s+)((?:[A-Za-z0-9+/]{4}){2,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)(?![A-Za-z0-9+/=])" 1 ["authorization"]]
+   ;; only in a curl command (on the same line, not across a pipe or ;)
+   ["curl" #"(?i)((?<![\w-])curl\b[^\n|;&]{0,500}?(?<!\S)(?:-u\s*|--user[=\s]\s*)[\"'`]?[^\s:\"'`]+:)([^\s\"'`]+)" 1 ["-u" "--user"]]
+   ;; Quoted values: a sequence of (escaped character | any character but the
+   ;; closing quote), on one line and at most 2000 characters, so an unclosed
+   ;; quote redacts to the end of the line and costs no more than that. The name
+   ;; may be quoted, and the quotes escaped, as in JSON tool arguments.
+   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*)([\"'`])((?:\\.?|(?!\2)[^\\\n\r]){1,2000})" 2
+    ["secret" "token" "passw" "key"]]
+   ;; an escaped quote (JSON in JSON) closes at \" not preceded by a backslash
+   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*)(\\[\"'`])((?:[^\\\n\r]|\\{2,}[\"'`]|(?!\2)\\){1,2000})" 2
     ["secret" "token" "passw" "key"]]
    ;; Separators inside one token belong to the value; trailing punctuation
    ;; and a sentence after whitespace do not.

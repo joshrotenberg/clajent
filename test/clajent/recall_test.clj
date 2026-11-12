@@ -40,10 +40,37 @@
              ["npm_abcdefghijklmnopqrstuvwxyz0123456789" "[redacted:npm]"]]]
       (is (= after (redact before)) before)
       (is (= after (redact after)) "redaction is idempotent")))
+  (testing "review follow-ups (#350)"
+    (doseq [[before after]
+            [["password: \"pa\\\"ss word\" next" "password: \"[redacted:assignment]\" next"]
+             ["\\\"password\\\": \\\"a\\\\\\\"b\\\" next" "\\\"password\\\": \\\"[redacted:assignment]\\\" next"]
+             ["password: \"abc def with no closing quote" "password: \"[redacted:assignment]"]
+             ["password: \"abc def\nnext line" "password: \"[redacted:assignment]\nnext line"]
+             ["curl -s https://x.io -u admin:hunter2secret" "curl -s https://x.io -u admin:[redacted:curl]"]
+             ["curl --user=admin:hunter2secret https://x.io" "curl --user=admin:[redacted:curl] https://x.io"]
+             ["curl -uadmin:hunter2secret https://x.io" "curl -uadmin:[redacted:curl] https://x.io"]
+             ["redis://:hunter2secret@cache.local:6379" "redis://:[redacted:url]@cache.local:6379"]
+             ["postgres://u:p@ss@h/db" "postgres://u:[redacted:url]@h/db"]
+             ["Authorization: Basic YWRtaW46aHVudGVyMg==" "Authorization: Basic [redacted:basic]"]
+             ["{\"Authorization\": \"Basic YWRtaW46aHVudGVyMg==\"}" "{\"Authorization\": \"Basic [redacted:basic]\"}"]
+             ["curl -H 'Authorization: Basic YWRtaW46aHVudGVyMg==' x" "curl -H 'Authorization: Basic [redacted:basic]' x"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent")))
+  (testing "a quote that never closes costs little"
+    (let [s (apply str (repeat 131072 "token: \""))
+          start (System/nanoTime)
+          out (redact s)
+          ms (/ (- (System/nanoTime) start) 1e6)]
+      (is (not (str/includes? out "token: \"token")))
+      (is (< ms 3000) (str ms " ms"))))
   (testing "prose, short unquoted words, and ordinary URLs stay unchanged"
     (doseq [s ["https://example.com/path?q=value" "Please change your password soon."
-               "PASSWORD=short" "max_tokens: 4000"]]
-      (is (= s (redact s))))))
+               "PASSWORD=short" "max_tokens: 4000"
+               "docker run -u 1000:1000 img" "docker run --user root:root img"
+               "http://example.com:8080?e=a@b.c" "http://example.com:8080/x@y.z"
+               "Authorization: Basic authentication is used"
+               "password: \"\"" "token: \"12345\"" "password=\"\""]]
+      (is (= s (redact s)) s))))
 
 (defn- on-path? [cmd]
   (some #(.canExecute (io/file % cmd)) (str/split (or (System/getenv "PATH") "") #":")))
@@ -267,6 +294,21 @@
       (try
         (is (= 3 (:indexed (recall/refresh! idx))) "every file is read again")
         (is (= 0 (:indexed (recall/refresh! idx))))
+        (finally (recall/close! idx))))))
+
+(deftest-recall a-derivation-change-drops-rows-of-deleted-files
+  (let [{:keys [dir roots claude-file]} (fixture)
+        db (str (io/file dir "recall.db"))
+        idx (recall/open {:db db :roots roots})]
+    (recall/refresh! idx)
+    (is (seq (recall/search idx "flaky" {})))
+    ((requiring-resolve 'pod.joshrotenberg.sqlite/execute!) (:conn idx) "pragma user_version = 3" [])
+    (recall/close! idx)
+    (io/delete-file claude-file)
+    (let [idx (recall/open {:db db :roots roots})]
+      (try
+        (is (= {:indexed 2 :removed 1} (select-keys (recall/refresh! idx) [:indexed :removed])))
+        (is (empty? (recall/search idx "flaky" {})) "the deleted file's rows are gone")
         (finally (recall/close! idx))))))
 
 (deftest-recall the-index-is-owner-only
