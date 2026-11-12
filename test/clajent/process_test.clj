@@ -214,12 +214,18 @@
         (finally (core/cancel! handle) (deref handle 5000 nil))))))
 
 (defn- sleeper-script!
-  "An executable that records its pid in dir/pid, then execs sleep 30."
-  [dir]
-  (let [script (io/file dir "sleeper")]
-    (spit script (str "#!/bin/sh\necho $$ > '" dir "/pid.tmp'\nmv '" dir "/pid.tmp' '" dir "/pid'\nexec sleep 30\n"))
-    (.setExecutable script true)
-    (.getCanonicalPath script)))
+  "An executable that records its pid in dir/pid, then execs sleep 60. With
+  :ignore-term? it first ignores SIGTERM, so only SIGKILL stops it."
+  ([dir] (sleeper-script! dir nil))
+  ([dir {:keys [ignore-term?]}]
+   (let [script (io/file dir (if ignore-term? "stubborn" "sleeper"))
+         record (str "echo $$ > '" dir "/pid.tmp'\nmv '" dir "/pid.tmp' '" dir "/pid'\n")]
+     (spit script (str "#!/bin/sh\n"
+                       (if ignore-term?
+                         (str "trap '' TERM\n" record "while true; do sleep 1; done\n")
+                         (str record "exec sleep 60\n"))))
+     (.setExecutable script true)
+     (.getCanonicalPath script))))
 
 (defn- await-file [file]
   (loop [n 0]
@@ -227,29 +233,82 @@
           (> n 500) nil
           :else (do (Thread/sleep 20) (recur (inc n))))))
 
+(def ^:private host-exit-limit-s 20)
+
+(defn- host-command [runtime form]
+  (case runtime
+    :bb ["bb" "-cp" (.getCanonicalPath (io/file "src")) "-e" form]
+    :jvm ["java" "-cp" (System/getProperty "java.class.path") "clojure.main" "-e" form]))
+
+(defn- host-runtimes []
+  (cond-> [:bb] (nil? (System/getProperty "babashka.version")) (conj :jvm)))
+
+(defn- exits-host!
+  "Start a host process on runtime that opens an owned child with open-form,
+  waits for dir/pid and exits. Returns the host's exit code and the child's pid
+  once the child is gone, or fails the test when the host does not exit in time."
+  [runtime dir open-form]
+  (let [form (pr-str `(do (require 'clajent.session 'clajent.internal.owned-stdio)
+                          ~open-form
+                          (loop [n# 0]
+                            (when (and (not (.exists (java.io.File. ~dir "pid"))) (< n# 500))
+                              (Thread/sleep 20) (recur (inc n#))))
+                          (System/exit 0)))
+        p (.start (doto (ProcessBuilder. ^java.util.List (host-command runtime form))
+                    (.redirectErrorStream true)))
+        out (future (slurp (.getInputStream p)))
+        pid (atom nil)]
+    (try
+      (if-not (.waitFor p host-exit-limit-s java.util.concurrent.TimeUnit/SECONDS)
+        (is false (str runtime " host did not exit within " host-exit-limit-s " s"))
+        (do (reset! pid (await-file (io/file dir "pid")))
+            (is (= 0 (.exitValue p)) (str runtime " " (deref out 1000 "")))
+            (is (pos-int? @pid) (str runtime ": the child started"))
+            (is (loop [n 0]
+                  (cond (not (pid-alive? (or @pid 0))) true
+                        (> n 250) false
+                        :else (do (Thread/sleep 20) (recur (inc n)))))
+                (str runtime ": the child is gone after the host exited"))))
+      (finally
+        (.destroyForcibly p)
+        (when-let [pid (or @pid (when (.exists (io/file dir "pid")) (await-file (io/file dir "pid"))))]
+          (some-> (ProcessHandle/of pid) (.orElse nil) (.destroyForcibly)))))))
+
+(def ^:private raw-open
+  '(fn [opts] ((resolve 'clajent.internal.owned-stdio/open!) opts
+               {:transport :test :receive! identity :message? (constantly false)
+                :on-close! (fn [_] nil)})))
+
 (deftest host-exit-stops-an-owned-session-child
-  (with-directory
-   (fn [dir]
-    (let [form (pr-str `(do (require 'clajent.session)
-                            ((resolve 'clajent.session/open!)
-                             {:provider :claude :cwd ~dir :binary ~(sleeper-script! dir)} 5000)
-                            (loop [n# 0]
-                              (when (and (not (.exists (java.io.File. ~dir "pid"))) (< n# 500))
-                                (Thread/sleep 20) (recur (inc n#))))
-                            (System/exit 0)))
-          p (.start (doto (ProcessBuilder. ^java.util.List ["bb" "-cp" (.getCanonicalPath (io/file "src")) "-e" form])
-                      (.redirectErrorStream true)))
-          out (future (slurp (.getInputStream p)))
-          exit (.waitFor p)
-          pid (await-file (io/file dir "pid"))]
-      (is (= 0 exit) @out)
-      (is (pos-int? pid) "the child started")
-      (is (loop [n 0]
-            (cond (not (pid-alive? pid)) true
-                  (> n 250) false
-                  :else (do (Thread/sleep 20) (recur (inc n)))))
-          "the child is gone after the host exited")
-      (some-> (ProcessHandle/of (or pid 0)) (.orElse nil) (.destroyForcibly))))))
+  (doseq [runtime (host-runtimes)]
+    (with-directory
+     (fn [dir]
+       (exits-host! runtime dir
+                    `((resolve 'clajent.session/open!)
+                      {:provider :claude :cwd ~dir :binary ~(sleeper-script! dir)} 5000))))))
+
+(deftest host-exit-kills-a-child-that-ignores-sigterm
+  (doseq [runtime (host-runtimes)]
+    (with-directory
+     (fn [dir]
+       (exits-host! runtime dir
+                    `(~raw-open {:binary ~(sleeper-script! dir {:ignore-term? true}) :cwd ~dir}))))))
+
+(deftest host-exit-removes-the-generated-context-directory
+  (doseq [runtime (host-runtimes)]
+    (with-directory
+     (fn [dir]
+       (let [context (io/file dir "context")]
+         (.mkdir context)
+         (spit (io/file context "prompt.md") "context")
+         (exits-host! runtime dir
+                      `(~raw-open {:binary ~(sleeper-script! dir) :cwd ~dir
+                                   :context-dir ~(.getCanonicalPath context)}))
+         (is (loop [n 0]
+               (cond (not (.exists context)) true
+                     (> n 250) false
+                     :else (do (Thread/sleep 20) (recur (inc n)))))
+             (str runtime ": the context directory is gone after the host exited")))))))
 
 (deftest a-closed-owned-connection-leaves-live-stops
   (with-directory

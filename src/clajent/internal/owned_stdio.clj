@@ -215,33 +215,44 @@
     ;; connection (stdin, then SIGTERM, then SIGKILL via the supervisor, which
     ;; also releases the context dir and Codex home) and waits for that to finish.
     (process/register-stop! stop-id
-                            (fn [] (close! connection (error connection :cancelled :host-shutdown))
-                              (deref (:done connection) (+ process/interrupt-grace-max-ms 5000) nil)))
+                            (fn []
+                              ;; Wait even when closing throws: the JVM must not exit
+                              ;; before the child is terminated and the directories released.
+                              (try (close! connection (error connection :cancelled :host-shutdown))
+                                   (finally
+                                     (deref (:done connection) (+ process/interrupt-grace-max-ms 5000) nil)))))
     (process/daemon!
      "clajent-stdio-supervisor"
      (fn []
-       (loop [] (when-not (:closed? @state) (Thread/sleep 10) (recur)))
-       (let [diagnostics (atom [])
-             ;; Closing a session is host termination, not a native interrupt: no SIGINT.
-             facts (try (process/terminate! child
-                                           (fn [item] (swap! diagnostics #(vec (take-last 16 (conj % item)))))
-                                           {:interrupt-grace-ms 0})
-                        (catch Throwable _
-                          (swap! diagnostics conj (error connection :transport :cleanup))
-                          (try (.destroyForcibly child) (.waitFor child 1000 TimeUnit/MILLISECONDS)
-                               (catch Throwable _))
-                          {:termination (if (.isAlive child) :still-alive :forced)}))]
-         (doseq [task [out err writer]] (deref task 100 nil))
-         (let [home-outcome (if (.isAlive child)
-                              ;; A child that outlived termination may still write in its home.
-                              (do (process/daemon! "clajent-stdio-release" #(do (.waitFor child) (release!)))
-                                  (when home {:status :pending :path home}))
-                              (release!))]
-           (locking lock
-             (swap! state assoc :phase :closed :alive? (.isAlive child)
-                    :exit-code (when-not (.isAlive child) (.exitValue child))
-                    :termination facts :diagnostics @diagnostics)
-             (when home-outcome (swap! state assoc :codex-home home-outcome))
-             (process/unregister-stop! stop-id)
-             (deliver (:done connection) (dissoc @state :pending-writes)))))))
+       (let [failure (volatile! nil)]
+         (try
+           (loop [] (when-not (:closed? @state) (Thread/sleep 10) (recur)))
+           (let [diagnostics (atom [])
+                 ;; Closing a session is host termination, not a native interrupt: no SIGINT.
+                 facts (try (process/terminate! child
+                                               (fn [item] (swap! diagnostics #(vec (take-last 16 (conj % item)))))
+                                               {:interrupt-grace-ms 0})
+                            (catch Throwable _
+                              (swap! diagnostics conj (error connection :transport :cleanup))
+                              (try (.destroyForcibly child) (.waitFor child 1000 TimeUnit/MILLISECONDS)
+                                   (catch Throwable _))
+                              {:termination (if (.isAlive child) :still-alive :forced)}))]
+             (doseq [task [out err writer]] (deref task 100 nil))
+             (let [home-outcome (if (.isAlive child)
+                                  ;; A child that outlived termination may still write in its home.
+                                  (do (process/daemon! "clajent-stdio-release" #(do (.waitFor child) (release!)))
+                                      (when home {:status :pending :path home}))
+                                  (release!))]
+               (locking lock
+                 (swap! state assoc :phase :closed :alive? (.isAlive child)
+                        :exit-code (when-not (.isAlive child) (.exitValue child))
+                        :termination facts :diagnostics @diagnostics)
+                 (when home-outcome (swap! state assoc :codex-home home-outcome)))))
+           (catch Throwable t (vreset! failure t))
+           (finally
+             ;; Whatever happened above, leave nothing registered and resolve :done.
+             (try (process/unregister-stop! stop-id) (catch Throwable _))
+             (deliver (:done connection)
+                      (cond-> (dissoc @state :pending-writes)
+                        @failure (assoc :error (error connection :transport :cleanup)))))))))
     connection))
