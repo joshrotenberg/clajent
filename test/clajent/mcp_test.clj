@@ -346,3 +346,22 @@
                @snap)]
     (is (= {:name "review-pr"} (:recipe (run {:name "review-pr" :project cwd}))))
     (is (not (contains? (run {:project cwd}) :recipe)) "no name given: no placeholder recorded")))
+
+(deftest config-overrides-add-across-layers
+  (let [merged (fn [& layers] (#'mcp/profile-map (vec layers)))
+        overrides #(get-in % [:p :native-options :config-overrides])]
+    (testing "a later :config-overrides vector is appended, in order"
+      (is (= ["a=1" "b=2" "c=3"]
+             (overrides (merged {:p {:provider :codex :native-options {:config-overrides ["a=1" "b=2"]}}}
+                                {:p {:native-options {:config-overrides ["c=3"]}}})))))
+    (testing "in a provider section too, over three layers"
+      (is (= ["a=1" "b=2" "c=3"]
+             (get-in (merged {:p {:providers [:claude :codex] :claude {} :codex {:native-options {:config-overrides ["a=1"]}}}}
+                             {:p {:codex {:native-options {:config-overrides ["b=2"]}}}}
+                             {:p {:codex {:native-options {:config-overrides ["c=3"]}}}})
+                     [:p :codex :native-options :config-overrides]))))
+    (testing "other vectors still replace"
+      (is (= ["Read(./**)"]
+             (get-in (merged {:p {:provider :claude :native-options {:allowed-tools ["Bash" "Edit"]}}}
+                             {:p {:native-options {:allowed-tools ["Read(./**)"]}}})
+                     [:p :native-options :allowed-tools]))))))

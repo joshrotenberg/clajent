@@ -150,13 +150,27 @@
 
 ;; Parts and servers
 
-(defn- deep-merge [a b] (if (and (map? a) (map? b)) (merge-with deep-merge a b) b))
+(defn- deep-merge
+  "Merges b over a, nested maps included; any other value in b replaces a's,
+  except a :config-overrides vector, which is appended to a's: Codex applies
+  config overrides in order, the last winning, so layers add to each other."
+  [a b]
+  (if (and (map? a) (map? b))
+    (reduce-kv (fn [acc k v]
+                 (assoc acc k (cond (not (contains? acc k)) v
+                                    (and (= k :config-overrides) (vector? (acc k)) (vector? v)) (into (acc k) v)
+                                    :else (deep-merge (acc k) v))))
+               a b)
+    b))
 
 (defn- profile-map
   "Profiles from a map, the path of an EDN file holding one (which must
   exist), or a vector of those, merged in order: a later profile of the same
   name is merged over an earlier one, nested maps such as :native-options
-  included. Each merged profile is validated again, so layers that combine
+  included. Other values, vectors such as :allowed-tools among them, are
+  replaced, except a :config-overrides vector (Codex's raw config entries),
+  which is appended to the earlier layer's, so a layer adds to the overrides
+  before it instead of dropping them. Each merged profile is validated again, so layers that combine
   into an invalid profile (a flat user profile under a sectioned project one)
   are an error naming it."
   [profiles]

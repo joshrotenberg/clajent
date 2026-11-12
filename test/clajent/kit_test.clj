@@ -142,7 +142,7 @@
             tmp (.getCanonicalPath (java.io.File. (System/getProperty "java.io.tmpdir")))
             layers (try (System/setProperty "babashka.config" (.getCanonicalPath (java.io.File. "kit/bb.edn")))
                         (binding [*ns* *ns*]
-                          (eval '(ns clajent.kit-test.profiles (:require [babashka.fs :as fs])))
+                          (eval '(ns clajent.kit-test.profiles (:require [babashka.fs :as fs] [clajent.codex :as codex])))
                           (eval (list 'let ['-project project] form)))
                         (finally (if prior (System/setProperty "babashka.config" prior) (System/clearProperty "babashka.config"))))
             merged (:implement (#'clajent.mcp/profile-map layers))]

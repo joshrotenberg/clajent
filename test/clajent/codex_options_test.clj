@@ -1,6 +1,7 @@
 (ns clajent.codex-options-test
   "Native Codex option behavior using pure plans; no provider is invoked."
-  (:require [clajent.core :as core]
+  (:require [clajent.codex]
+            [clajent.core :as core]
             [clajent.internal.request :as request]
             [clojure.data.json :as json]
             [clojure.edn :as edn]
@@ -685,3 +686,7 @@
   (is (= :unsupported-configuration (error-kind #(plan {:config-overrides ["fork_from=other"]}))))
   (let [req (assoc base :cwd "/not-present/fork-dir" :provider-options {:fork-from session-id})]
     (is (= req (request/validate-data req)))))
+
+(deftest toml-string-escapes-quote-backslash-and-control-characters
+  (is (= "\"a\\\"b\\\\c\\u0001d\\ne\\u007f\"" (clajent.codex/toml-string "a\"b\\c\u0001d\ne\u007f")))
+  (is (= "\"/tmp/x\"" (clajent.codex/toml-string "/tmp/x"))))
