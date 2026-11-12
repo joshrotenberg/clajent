@@ -618,3 +618,121 @@
     (is (thrown-with-msg? Exception #"queue must be a boolean" (spawn g "x" :queue "yes")))
     (is (thrown-with-msg? Exception #"affinity cannot be queued" (spawn g "x" :queue true :affinity "a")))
     (is (thrown-with-msg? Exception #"max-running" (e/engine {:max-running {:total 0}})))))
+
+;; Review follow-ups to the run limits
+
+(defn- await-true [f] (loop [n 100] (cond (f) true (zero? n) false :else (do (Thread/sleep 100) (recur (dec n))))))
+
+(deftest a-slot-is-kept-while-an-unregistered-run-may-still-run
+  (let [s (store/memory)
+        g (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})]
+    (try
+      (let [ex (with-redefs [e/interrupt-settle-ms 200
+                             store/put-run! (fn [_ _] (throw (ex-info "store down" {})))
+                             clajent.core/cancel! (fn [_] nil)]
+                 (refusal #(spawn g "sleep 2")))]
+        (is (:clajent.mcp.engine/still-running (ex-data ex)))
+        (testing "its place is held while it runs"
+          (is (= 1 (count (store/live-runs s (constantly true)))))
+          (is (re-find #"run limit reached" (ex-message (refusal #(spawn g "x"))))))
+        (testing "and freed when it ends"
+          (is (await-true #(empty? (store/live-runs s (constantly true)))))
+          (is (empty? (:slots @g)))
+          (is (= "running" (:state (spawn g "sleep 1"))))))
+      (finally (e/close! g)))))
+
+(deftest a-failing-finish-run-is-retried-then-released
+  (let [s (store/memory)
+        g (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})
+        calls (atom 0)
+        err (java.io.StringWriter.)]
+    (try
+      (with-redefs [e/finish-backoff-ms 1
+                    store/finish-run! (fn [_ _ _] (swap! calls inc) (throw (ex-info "store down" {})))]
+        (binding [*err* err]
+          (let [{:keys [run]} (spawn g "hi")
+                snap (first (:runs (e/wait g [run] {:timeout-ms 10000})))]
+            (is (= "finished" (:state snap)))
+            (is (= "succeeded" (:outcome snap)))
+            (is (= e/finish-retries @calls))
+            (is (re-find #"could not be recorded: store down" (str err)))
+            (is (empty? (:slots @g)))
+            (is (zero? (:running (first (:providers (e/status g)))))))))
+      (finally (e/close! g)))))
+
+(deftest a-finish-run-that-works-on-a-retry-is-recorded
+  (let [s (store/memory)
+        g (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})
+        n (atom 0)
+        real store/finish-run!]
+    (try
+      (with-redefs [e/finish-backoff-ms 1
+                    store/finish-run! (fn [& args] (if (< (swap! n inc) 2) (throw (ex-info "blip" {})) (apply real args)))]
+        (let [{:keys [run]} (spawn g "again")]
+          (e/wait g [run] {:timeout-ms 10000})
+          (is (= "finished" (:state (store/run s run))))
+          (is (= 2 @n))
+          (is (= "running" (:state (spawn g "sleep 1"))))))
+      (finally (e/close! g)))))
+
+(deftest a-wait-on-a-cancelled-queued-run-returns-its-snapshot
+  (let [g (limited {:total 1})
+        a (spawn g "sleep 5")
+        q (spawn g "never" :queue true)
+        waiter (future (e/wait g [(:run q)] {:timeout-ms 10000}))]
+    (try
+      (Thread/sleep 100)
+      (e/interrupt g (:run q))
+      (let [{:keys [condition-met runs]} @waiter]
+        (is condition-met)
+        (is (= "cancelled" (:outcome (first runs)))))
+      (finally (e/close! g)))))
+
+(deftest close-cancels-queued-runs-and-the-runs-they-became
+  (let [g (limited {:total 1})
+        a (spawn g "sleep 1")
+        q (spawn g "after" :queue true)
+        q2 (spawn g "behind" :queue true)]
+    (is (= "queued" (:state q2)))
+    (e/wait g [(:run a)] {:timeout-ms 10000})
+    (let [report (e/close! g)]
+      (is (every? #(= "finished" (:state (e/inspect g (:run %)))) [q q2]))
+      (is (empty? (:unsettled report)))
+      (testing "a queued run is cancelled, or a started one is cancelled by its own handle"
+        (is (every? #(#{"cancelled" "succeeded"} (:outcome (e/inspect g (:run %)))) [q q2]))))))
+
+(deftest queued-spawns-start-oldest-first
+  (let [g (e/engine {:max-running {:total 2 :per-provider {:claude 1}}
+                     :execution-options {:binary fake}})
+        a (spawn g "sleep 2")
+        q1 (spawn g "first" :queue true)
+        q2 (spawn g "second" :queue true)
+        c (spawn g "codex" :queue true :provider "codex")]
+    (try
+      (is (= ["queued" "queued"] (map :state [q1 q2])))
+      (testing "a younger spawn for a provider with room may start"
+        (is (= "running" (:state (e/inspect g (:run c))))))
+      (testing "a new queued spawn joins behind the queue"
+        (let [q3 (spawn g "third" :queue true)]
+          (is (= "queued" (:state q3)))
+          (let [started (atom [])]
+            (doseq [q [q1 q2 q3]]
+              (let [snap (first (:runs (e/wait g [(:run q)] {:timeout-ms 20000})))]
+                (swap! started conj (:started-at snap))))
+            (is (= @started (sort @started)))
+            (is (= 3 (count (remove nil? @started)))))))
+      (finally (e/close! g)))))
+
+(deftest a-new-queued-spawn-does-not-take-freed-capacity-first
+  (let [g (limited {:total 1})
+        a (spawn g "sleep 1")
+        q1 (spawn g "older" :queue true)]
+    (try
+      (e/wait g [(:run a)] {:timeout-ms 10000})
+      (let [q2 (spawn g "newer" :queue true)
+            s1 (first (:runs (e/wait g [(:run q1)] {:timeout-ms 20000})))
+            s2 (first (:runs (e/wait g [(:run q2)] {:timeout-ms 20000})))]
+        (is (= "succeeded" (:outcome s1)))
+        (is (= "succeeded" (:outcome s2)))
+        (is (not (neg? (compare (:started-at s2) (:started-at s1)))) "the newer starts after the older"))
+      (finally (e/close! g)))))

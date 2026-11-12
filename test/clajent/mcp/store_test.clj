@@ -416,3 +416,46 @@
     (is (nil? (store/claim-slot! s "run-2" :claude owner {:total 1} (constantly false))))
     (store/release-slot! s "run-1")
     (is (= [{:id "run-2" :provider :claude}] (store/live-runs s alive)))))
+
+(deftest independent-sqlite-connections-never-exceed_a_total_limit
+  (if sqlite?
+    (let [db (temp-db)
+          s1 (store/sqlite {:db db})
+          s2 (store/sqlite {:db db})
+          limit 2
+          g1 (eng s1 :max-running {:total limit})
+          g2 (eng s2 :max-running {:total limit})
+          live #(count (store/live-runs s1 (fn [o] (not= o dead-owner))))
+          peak (atom 0)
+          watching (atom true)
+          watcher (future (while @watching (swap! peak max (live)) (Thread/sleep 5)))
+          admitted (atom [])
+          attempt (fn [g] (try (let [snap (spawn g "hi")] (swap! admitted conj snap) snap)
+                               (catch clojure.lang.ExceptionInfo _ nil)))]
+      (try
+        (testing "racing claims and slot-to-run transfer, then finishing"
+          (doseq [_ (range 3)]
+            (let [fs (doall (for [n (range 8)] (future (attempt (if (even? n) g1 g2)))))
+                  snaps (keep deref fs)]
+              (is (<= (count snaps) limit))
+              (doseq [snap snaps] (e/wait (if (store/run s1 (:run snap)) g1 g2) [(:run snap)] {:timeout-ms 20000}))
+              (is (= 0 (live))))))
+        (testing "lost-owner cleanup under the limit"
+          (store/claim-slot! s1 "run-dead" :claude dead-owner {:total limit} (constantly true))
+          (let [fs (doall (for [n (range 6)] (future (attempt (if (even? n) g1 g2)))))
+                snaps (keep deref fs)]
+            (is (<= (count snaps) limit))
+            (doseq [snap snaps] (e/wait g1 [(:run snap)] {:timeout-ms 20000}))))
+        (testing "slots of a dead owner are cleaned up while another engine races"
+          (dotimes [n 4] (store/claim-slot! s1 (str "ghost-" n) :claude dead-owner {} (constantly true)))
+          (let [cleaner (future (store/mark-lost! s2 (fn [o] (not= o dead-owner)) (fn [r] {:run (:id r)})))
+                fs (doall (for [_ (range 6)] (future (attempt g1))))]
+            @cleaner
+            (doseq [snap (keep deref fs)] (e/wait g1 [(:run snap)] {:timeout-ms 20000}))
+            (is (empty? (store/live-runs s1 (fn [o] (not= o dead-owner)))))))
+        (is (<= @peak limit) "the live count never exceeded the limit")
+        (finally
+          (reset! watching false) @watcher
+          (e/close! g1) (e/close! g2)
+          (store/close! s1) (store/close! s2))))
+    (println "skipping independent-sqlite-connections: needs Babashka with pod-sqlite on the PATH")))
