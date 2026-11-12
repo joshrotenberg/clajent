@@ -104,9 +104,12 @@
         gone (eng s :owner dead-owner)
         here (eng s)
         x (done gone (spawn gone "first"))
-        slow (e/follow-up gone (:session x) {:prompt "sleep 2"})]
+        slow (e/follow-up gone (:session x) {:prompt "sleep 2" :recipe {:name "explain"}})]
+    (testing "while it runs, the other engine sees its recipe"
+      (is (= {:name "explain"} (:recipe (e/inspect here (:run slow))))))
     (testing "its run reads as lost"
       (let [snap (done here slow)]
+        (is (= {:name "explain"} (:recipe snap)))
         (is (= "finished" (:state snap)))
         (is (= "lost" (:outcome snap)))
         (is (= :lost (get-in snap [:result :error :kind])))))
@@ -148,10 +151,10 @@
   (testing "a run holds its session until it finishes"
     (is (nil? (store/claim-session! s "session-1" owner-a (constantly false))))
     (store/put-run! s {:id "run-1" :session "session-1" :provider :claude :owner owner-a
-                       :started-at "t" :affinity {:key "k" :action "started"}})
+                       :started-at "t" :affinity {:key "k" :action "started"} :recipe {:name "review" :target "pr"}})
     (is (= {:owner owner-a :run "run-1"} (:holder (store/session s "session-1"))))
     (is (= {:id "run-1" :session "session-1" :provider :claude :owner owner-a :state "running"
-            :started-at "t" :affinity {:key "k" :action "started"}}
+            :started-at "t" :affinity {:key "k" :action "started"} :recipe {:name "review" :target "pr"}}
            (store/run s "run-1")))
     (is (true? (store/finish-run! s "run-1" {:snapshot {:run "run-1" :outcome "succeeded"}
                                               :native-id "n1" :context-tokens 500})))
@@ -222,3 +225,28 @@
                                (.toPath (io/file db)) (make-array java.nio.file.LinkOption 0))))))
         (finally (store/close! s))))
     (println "skipping the-sqlite-store-keeps-the-contract: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest an-sqlite-store-from-an-earlier-release-is-upgraded
+  (if sqlite?
+    (let [db (temp-db)
+          f #(@(requiring-resolve 'clajent.internal.sqlite/f) "pod-sqlite" %)
+          conn ((f :open) db)]
+      ;; the runs table as releases before the recipe column made it
+      ((f :execute-batch!) conn "create table runs (
+         id text primary key, session text not null, provider text, owner text, state text not null,
+         started_at text, finished_at text, snapshot text, affinity text);
+       insert into runs (id, session, provider, state, started_at, finished_at, snapshot)
+         values ('run-1', 'session-1', 'claude', 'finished', 't', '2100-01-01T00:00:00Z', '{:run \"run-1\"}')")
+      ((f :close!) conn)
+      (let [s (store/sqlite {:db db})
+            s2 (store/sqlite {:db db})]
+        (try
+          (is (= {:run "run-1"} (:snapshot (store/run s "run-1"))) "earlier runs stay")
+          (is (not (contains? (store/run s "run-1") :recipe)))
+          (store/put-session! s {:id "session-2" :config config})
+          (store/put-run! s {:id "run-2" :session "session-2" :provider :claude :owner owner-a
+                             :started-at "t" :recipe {:name "review" :target "default"}})
+          (is (= {:name "review" :target "default"} (:recipe (store/run s2 "run-2")))
+              "a second connection, opened on the upgraded file, reads it")
+          (finally (store/close! s) (store/close! s2)))))
+    (println "skipping an-sqlite-store-from-an-earlier-release-is-upgraded: needs Babashka with pod-sqlite on the PATH")))

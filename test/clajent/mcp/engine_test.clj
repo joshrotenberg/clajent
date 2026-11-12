@@ -377,3 +377,37 @@
     (is (= [:fresh "rolled" "claude is at its usage limit until 2100-01-01T00:00:00Z"]
            (#'e/lane-decision g lane {:provider "claude" :cwd cwd :prompt "x"} 120000)))
     (is (= (:session a) (:session lane)))))
+
+(deftest a-run-records-its-recipe
+  (let [g (eng)
+        r {:name "review" :target "pr"}
+        running (spawn g "sleep 1" :recipe r)
+        finished (done g running)]
+    (testing "on the snapshot, running and finished"
+      (is (= r (:recipe running)))
+      (is (= r (:recipe finished)))
+      (is (= r (:recipe (e/inspect g (:run running))))))
+    (testing "not on the session's configuration"
+      (is (not (contains? (:config (:saved-session finished)) :recipe)))
+      (is (not (contains? (get-in @g [:sessions (:session finished) :config]) :recipe))))
+    (testing "a follow-up records its own recipe, or none"
+      (let [again (done g (e/follow-up g (:session finished) {:prompt "x" :recipe {:name "explain"}}))
+            raw (done g (e/follow-up g (:session finished) {:prompt "y"}))]
+        (is (= {:name "explain"} (:recipe again)))
+        (is (not (contains? raw :recipe)))
+        (is (= r (:recipe (e/inspect g (:run running)))) "earlier runs keep theirs")))
+    (testing "a spawn without one records none"
+      (is (not (contains? (done g (spawn g "z")) :recipe))))
+    (testing "invalid values are refused before anything starts"
+      (doseq [bad ["review" {} {:name ""} {:name "r" :target ""} {:name "r" :target :pr} {:name "r" :extra 1}]]
+        (is (thrown-with-msg? Exception #"recipe must be" (spawn g "x" :recipe bad)) (pr-str bad)))
+      (is (thrown-with-msg? Exception #"recipe must be"
+                            (e/follow-up g (:session finished) {:prompt "x" :recipe {:name 1}}))))))
+
+(deftest a-lane-follows-when-only-the-recipe-differs
+  (let [g (eng)
+        a (done g (spawn g "context 100" :affinity "lane" :recipe {:name "explain"}))
+        b (done g (spawn g "context 100" :affinity "lane" :recipe {:name "design"}))]
+    (is (= "followed" (get-in b [:affinity :action])))
+    (is (= (:session a) (:session b)))
+    (is (= [{:name "explain"} {:name "design"}] [(:recipe a) (:recipe b)]))))

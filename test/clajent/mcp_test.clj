@@ -115,10 +115,12 @@
         (let [done (call c "review_pr" {"repo" "o/r" "pr" "7" "prompt" "focus on tests" "wait" true})]
           (is (= "succeeded" (get done "outcome")))
           (is (= "echo: review o/r#7\n\nfocus on tests" (get-in done ["result" "text"])))
+          (is (= {"name" "review-pr"} (get done "recipe")) "the recipe's own name, not its tool name; no targets")
           (testing "session continues it with a follow-up"
             (let [again (call c "review_pr" {"repo" "o/r" "pr" "7" "session" (get done "session") "wait" true})]
               (is (= (get done "session") (get again "session")))
-              (is (re-find #"resumed" (get-in again ["result" "text"])))))))
+              (is (re-find #"resumed" (get-in again ["result" "text"])))
+              (is (= {"name" "review-pr"} (get again "recipe")))))))
       (testing "without wait it returns at admission"
         (let [snap (call c "review_pr" {"repo" "o/r" "pr" "8"})]
           (is (string? (get snap "run")))
@@ -278,3 +280,14 @@
           at #(str/index-of u (str "--" % " "))]
       (is (< (at "pr") (at "repo") (at "commit") (at "path") (at "provider") (at "model") (at "effort")
              (at "prompt") (at "cwd") (at "session") (at "affinity"))))))
+
+(deftest a-command-line-run-records-the-name-it-was-given
+  (let [g ((requiring-resolve 'clajent.mcp.engine/engine)
+           {:profiles {:quick {:provider :claude}} :execution-options {:binary fake}})
+        run #(let [snap (atom nil)]
+               (binding [*err* (java.io.StringWriter.)]
+                 (with-out-str
+                   (reset! snap (apply clajent.mcp.recipe/run! g review-pr ["--repo" "o/r" "--pr" "7"] %&))))
+               @snap)]
+    (is (= {:name "review-pr"} (:recipe (run {:name "review-pr" :project cwd}))))
+    (is (not (contains? (run {:project cwd}) :recipe)) "no name given: no placeholder recorded")))

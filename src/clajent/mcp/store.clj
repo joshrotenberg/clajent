@@ -16,9 +16,9 @@
   (session [s sid] "Session sid: {:id :config :native-id :native-run :last-run :context-tokens :holder}, or nil. :native-id is the newest native session id observed, on :native-run; :last-run is the newest finished run and :context-tokens its context size, nil when it reported none; :holder is {:owner :run} while an engine holds the session.")
   (claim-session! [s sid owner stale?] "Hold session sid for owner. nil when held; otherwise the current holder, which another engine keeps. A holder for which (stale? holder) is true is replaced.")
   (release-session! [s sid owner] "Drop owner's hold on sid, if it has one.")
-  (put-run! [s run] "Record a started run, {:id :session :provider :owner :started-at :affinity}; it becomes the run holding its session.")
+  (put-run! [s run] "Record a started run, {:id :session :provider :owner :started-at :affinity :recipe}; it becomes the run holding its session.")
   (finish-run! [s rid finish] "Record run rid finished, if it was running: finish is {:snapshot :native-id :context-tokens}. Updates its session and drops the session's hold by rid. Returns whether the run was running.")
-  (run [s rid] "Run rid: {:id :session :provider :owner :state :started-at :snapshot :affinity}, :state \"running\" or \"finished\", or nil.")
+  (run [s rid] "Run rid: {:id :session :provider :owner :state :started-at :snapshot :affinity :recipe}, :state \"running\" or \"finished\", or nil.")
   (lane [s k] "The lane at key k, [affinity profile cwd]: {:session :turns}, or nil.")
   (put-lane! [s k lane] "Set the lane at key k.")
   (bump-lane! [s k sid] "Count one more run in the lane at k, if session sid is still its session.")
@@ -104,12 +104,21 @@
      last_run text, context_tokens integer, holder_owner text, holder_run text);
    create table if not exists runs (
      id text primary key, session text not null, provider text, owner text, state text not null,
-     started_at text, finished_at text, snapshot text, affinity text);
+     started_at text, finished_at text, snapshot text, affinity text, recipe text);
    create index if not exists runs_session on runs (session);
    create table if not exists lanes (
      affinity text not null, profile text not null, cwd text not null, session text not null,
      turns integer not null, primary key (affinity, profile, cwd));
    create table if not exists providers (provider text primary key, mark text not null, since text not null)")
+
+(defn- upgrade!
+  "Bring a store made by an earlier release up to the schema: runs gained a
+  recipe column. Checked inside the write transaction, so two processes
+  opening one old file add it once."
+  [q x! in-tx]
+  (let [has? #(some (fn [c] (= "recipe" (:name c))) (q "pragma table_info(runs)"))]
+    (when-not (has?)
+      (in-tx #(when-not (has?) (x! "alter table runs add column recipe text"))))))
 
 (defn- edn-text [v] (when (some? v) (pr-str v)))
 (defn- read-text [s] (when s (edn/read-string s)))
@@ -140,10 +149,10 @@
       (locking lock
         (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_owner = ?"
             [sid (edn-text owner)])))
-    (put-run! [_ {:keys [id session provider owner started-at affinity]}]
+    (put-run! [_ {:keys [id session provider owner started-at affinity recipe]}]
       (locking lock
-        (in-tx #(do (x! "insert into runs (id, session, provider, owner, state, started_at, affinity) values (?, ?, ?, ?, 'running', ?, ?)"
-                        [id session (some-> provider name) (edn-text owner) started-at (edn-text affinity)])
+        (in-tx #(do (x! "insert into runs (id, session, provider, owner, state, started_at, affinity, recipe) values (?, ?, ?, ?, 'running', ?, ?, ?)"
+                        [id session (some-> provider name) (edn-text owner) started-at (edn-text affinity) (edn-text recipe)])
                     (x! "update sessions set holder_run = ? where id = ? and holder_owner = ?"
                         [id session (edn-text owner)])))))
     (finish-run! [_ rid {:keys [snapshot native-id context-tokens]}]
@@ -164,7 +173,8 @@
           (cond-> {:id (:id r) :session (:session r) :provider (some-> (:provider r) keyword)
                    :owner (read-text (:owner r)) :state (:state r) :started-at (:started_at r)}
             (:snapshot r) (assoc :snapshot (read-text (:snapshot r)))
-            (:affinity r) (assoc :affinity (read-text (:affinity r)))))))
+            (:affinity r) (assoc :affinity (read-text (:affinity r)))
+            (:recipe r) (assoc :recipe (read-text (:recipe r)))))))
     (lane [_ k]
       (locking lock
         (when-let [r (first (q "select session, turns from lanes where affinity = ? and profile = ? and cwd = ?" (lane-cols k)))]
@@ -234,6 +244,7 @@
                                                              (:holder_run r) (assoc :run (:holder_run r)))))))]
     (q "pragma busy_timeout = 10000")
     ((f :execute-batch!) conn schema)
+    (upgrade! q x! in-tx)
     (sqlite/restrict-files! db)
     (let [s (sqlite-store conn f q x! in-tx lock session-row)]
       (when retain-days

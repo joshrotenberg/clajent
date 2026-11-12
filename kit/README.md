@@ -155,6 +155,14 @@ recall index). Runs that finished more than 30 days ago are removed when a
 kit server starts; sessions and lanes stay. When it cannot be opened (no
 pod, say), the kit says so on stderr and keeps runs in memory, as before.
 
+A run started by a recipe, from a terminal or as a tool, records it in its
+snapshot as `:recipe {:name "review" :target "pr"}`. `:target` is the
+target the arguments chose (`"default"` when none was given), not its value,
+and is left out for a recipe without targets. A follow-up records the
+recipe it came through; `agent_spawn` and `agent_follow_up` record none.
+Runs from before this release have none. A store made by an earlier release
+gains the column when a kit server opens it.
+
 ## Other tasks
 
 | Task | Does |

@@ -112,12 +112,9 @@
           (invalid (str (name w) " goes with " (name other))))
         (when t [k t])))))
 
-(defn resolve-call
-  "[:spawn assignment] or [:follow-up session follow-up] for recipe with
-  args (a map of keyword to string). Required recipe arguments must be
-  present; unknown arguments are an error. project is the default cwd. A
-  follow-up continues its session's provider, model and directory, so
-  session with provider, model, effort, cwd or affinity is an error."
+(defn- resolve-call*
+  "[call target]: the call resolve-call returns, and the name of the target
+  chosen (a keyword, :default included), or nil."
   [recipe args project]
   (let [known (merge (common-args recipe) (:args recipe))]
     (when-let [unknown (seq (remove known (keys args)))]
@@ -127,32 +124,47 @@
                                   :when (and require (str/blank? (str (get args k))))]
                               (name k)))]
       (invalid (str "missing required arguments: " (str/join ", " missing))))
-    (let [[_ target] (choose-target recipe args)
+    (let [[target-key target] (choose-target recipe args)
           profile (or (:profile target) (:profile recipe))
           prompt (str/join "\n\n" (remove str/blank? [(some-> (:prompt target) (render args))
                                                         (some-> (:prompt recipe) (render args))
                                                         (:prompt args)]))]
-      (if-let [session (:session args)]
-        (if-let [conflicts (seq (filter #(contains? args %) [:provider :model :effort :cwd :affinity :branch :base]))]
-          (invalid (str "session continues its own conversation; "
-                        (str/join ", " (map name conflicts)) " cannot change it (start a fresh run instead)")
-                   {:conflicts (vec conflicts)})
-          [:follow-up session {:prompt prompt}])
-        [:spawn (cond-> {:prompt prompt :cwd (or (:cwd args) project)}
-                  profile (assoc :profile (name profile))
-                  (:provider args) (assoc :provider (:provider args))
-                  (:model args) (assoc :model (:model args))
-                  (:effort args) (assoc :effort (:effort args))
-                  (:affinity args) (assoc :affinity (:affinity args))
-                  (:worktree recipe) (assoc :worktree (select-keys args [:branch :base])))]))))
+      (vector
+       (if-let [session (:session args)]
+         (if-let [conflicts (seq (filter #(contains? args %) [:provider :model :effort :cwd :affinity :branch :base]))]
+           (invalid (str "session continues its own conversation; "
+                         (str/join ", " (map name conflicts)) " cannot change it (start a fresh run instead)")
+                    {:conflicts (vec conflicts)})
+           [:follow-up session {:prompt prompt}])
+         [:spawn (cond-> {:prompt prompt :cwd (or (:cwd args) project)}
+                   profile (assoc :profile (name profile))
+                   (:provider args) (assoc :provider (:provider args))
+                   (:model args) (assoc :model (:model args))
+                   (:effort args) (assoc :effort (:effort args))
+                   (:affinity args) (assoc :affinity (:affinity args))
+                   (:worktree recipe) (assoc :worktree (select-keys args [:branch :base])))])
+       target-key))))
+
+(defn resolve-call
+  "[:spawn assignment] or [:follow-up session follow-up] for recipe with
+  args (a map of keyword to string). Required recipe arguments must be
+  present; unknown arguments are an error. project is the default cwd. A
+  follow-up continues its session's provider, model and directory, so
+  session with provider, model, effort, cwd or affinity is an error."
+  [recipe args project]
+  (first (resolve-call* recipe args project)))
 
 (defn start!
-  "Start recipe with args on engine eng; the run's snapshot."
-  [eng recipe args project]
-  (let [[op & more] (resolve-call recipe args project)]
+  "Start recipe with args on engine eng; the run's snapshot. With :name, the
+  run records :recipe {:name name :target t}, t the target chosen
+  (\"default\" when none was given and the recipe has a default), left out
+  when the recipe has no targets or none applies."
+  [eng recipe args project & [{:keys [name]}]]
+  (let [[[op & more] target] (resolve-call* recipe args project)
+        r (when name (cond-> {:name (str name)} target (assoc :target (clojure.core/name target))))]
     (case op
-      :spawn (engine/spawn eng (first more))
-      :follow-up (engine/follow-up eng (first more) (second more)))))
+      :spawn (engine/spawn eng (cond-> (first more) r (assoc :recipe r)))
+      :follow-up (engine/follow-up eng (first more) (cond-> (second more) r (assoc :recipe r))))))
 
 ;; MCP tools
 
@@ -200,7 +212,7 @@
           :handler (fn [args {:keys [cancelled?]}]
                      (guarded
                       #(let [{:keys [wait wait_ms]} args
-                             snap (start! eng recipe (dissoc args :wait :wait_ms) project)]
+                             snap (start! eng recipe (dissoc args :wait :wait_ms) project {:name n})]
                          (if wait
                            (first (:runs (engine/wait eng [(:run snap)] {:timeout-ms (or wait_ms 600000)
                                                                          :cancelled? cancelled?})))
@@ -263,12 +275,13 @@
   the finished snapshot; exits 1 when the arguments are wrong or the run
   did not succeed, so a task's exit code reflects the run. --help or -h
   prints the recipe's usage and starts nothing."
-  [eng recipe argv & [{:keys [name project] :or {name "recipe"}}]]
+  [eng recipe argv & [{:keys [name project] :or {name "recipe"} :as opts}]]
   (if (help? argv)
     (println (usage name recipe))
     (try
       (let [project (or project (System/getProperty "user.dir"))
-            snap (start! eng recipe (parse-args recipe argv) project)
+            ;; the run records only a name the caller gave, not the placeholder
+            snap (start! eng recipe (parse-args recipe argv) project (select-keys opts [:name]))
             done (loop []
                    (let [{:keys [condition-met runs]} (engine/wait eng [(:run snap)] {:timeout-ms 30000})]
                      (if condition-met
