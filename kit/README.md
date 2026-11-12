@@ -71,8 +71,8 @@ with underscores. Every recipe also takes:
 
 `review`, `design`, `explain` and `research` are read-only. On Claude they can
 read only the working directory. On Codex the read-only sandbox blocks writes
-but can read any file you can, so pass `--provider claude` when that matters. `implement` changes files, in a worktree of
-its own (below).
+but can read any file you can, so pass `--provider claude` when that matters.
+`implement` changes files, in a worktree of its own (below).
 
 ### implement
 

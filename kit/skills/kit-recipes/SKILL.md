@@ -66,8 +66,8 @@ at the top, and model, effort and native options go only in the sections:
 
 - **Allow only what it needs.** For Claude, `:permission-mode "dontAsk"`
   refuses anything not in `:allowed-tools`. Give read tools a path, as in
-  `Read(./**)`: a bare `Read`, `Grep` or `Glob` reads anywhere. Deny write flags on read commands:
-  `git diff`, `git log` and `git show` write a file with `--output`; `gh api`
+  `Read(./**)`: a bare `Read`, `Grep` or `Glob` reads anywhere. Deny write
+  flags on read commands: `git diff`, `git log` and `git show` write a file with `--output`; `gh api`
   writes with `-X` or `-f`. For Codex, use `:sandbox "read-only"` and
   `:approval-policy "never"`. A recipe that writes, as `implement` does, runs
   in a worktree with Claude's sandbox on (`allowUnsandboxedCommands false`),

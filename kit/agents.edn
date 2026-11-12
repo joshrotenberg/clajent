@@ -1,9 +1,10 @@
 ;; User-level profiles; a project's agents.edn is merged over these.
 ;;
 ;; One profile per recipe in bb.edn, named after it, plus :review-pr for
-;; review's pr target. Every one but :implement is read-only (on Claude their read tools are limited to
-;; the working directory: Read, Grep and Glob with ./**, while Codex's read-only
-;; sandbox blocks writes but can read any file the user can), and every one
+;; review's pr target. Every one but :implement is read-only (on Claude their
+;; read tools are limited to the working directory: Read, Grep and Glob with
+;; ./**, while Codex's read-only sandbox blocks writes but can read any file the
+;; user can), and every one
 ;; loads none of the machine's settings: Claude with :setting-sources [], Codex
 ;; with :ignore-user-config. A user hook that rewrites commands (rtk's does)
 ;; would stop them matching the allow rules, and a recipe should see tools'
