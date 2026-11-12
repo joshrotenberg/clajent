@@ -1,6 +1,7 @@
 (ns clajent.codex
   "Codex exec/JSONL runner with typed exec-family options; app-server is separate."
-  (:require [clajent.internal.native :as native]))
+  (:require [clajent.internal.codex-options :as codex-options]
+            [clajent.internal.native :as native]))
 
 (defn exec!
   "Native options: :prompt :cwd :model :resume :output-schema :sandbox
@@ -41,3 +42,9 @@
   Returns native :terminal/:last-message/:thread-id plus exit metadata and lifecycle."
   ([options] (exec! options {}))
   ([options execution-options] (native/run! :codex options execution-options)))
+
+(defn toml-string
+  "s as a TOML basic string literal, quoted and escaped, for building a
+  :config-overrides entry such as (str \"key=\" (toml-string value))."
+  [s]
+  (codex-options/config-string s))

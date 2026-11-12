@@ -150,13 +150,58 @@
 
 ;; Parts and servers
 
-(defn- deep-merge [a b] (if (and (map? a) (map? b)) (merge-with deep-merge a b) b))
+(defn- override-path
+  "The dotted key of a Codex config override entry (the text before its first
+  '=', trimmed) as segments, or nil when the entry has no '='."
+  [entry]
+  (when (string? entry)
+    (when-let [i (str/index-of entry "=")]
+      (str/split (str/trim (subs entry 0 i)) #"\."))))
+
+(defn- overlaps?
+  "True when one path is the other or an ancestor of it."
+  [a b]
+  (let [n (min (count a) (count b))]
+    (= (take n a) (take n b))))
+
+(defn- merge-overrides
+  "Later override entries appended to the earlier ones, minus each earlier
+  entry whose key equals, contains or sits under a later entry's key: Codex
+  rejects overlapping keys, and the later layer is meant to win."
+  [earlier later]
+  (let [later-paths (keep override-path later)]
+    (into (filterv (fn [entry]
+                     (let [p (override-path entry)]
+                       (not (and p (some #(overlaps? p %) later-paths)))))
+                   earlier)
+          later)))
+
+(defn- deep-merge
+  "Merges b over a, nested maps included; any other value in b replaces a's,
+  except a :config-overrides vector directly under :native-options, which is
+  merged by merge-overrides. parent is the key holding a and b."
+  ([a b] (deep-merge a b nil))
+  ([a b parent]
+   (if (and (map? a) (map? b))
+     (reduce-kv (fn [acc k v]
+                  (assoc acc k (cond (not (contains? acc k)) v
+                                     (and (= parent :native-options) (= k :config-overrides)
+                                          (vector? (acc k)) (vector? v))
+                                     (merge-overrides (acc k) v)
+                                     :else (deep-merge (acc k) v k))))
+                a b)
+     b)))
 
 (defn- profile-map
   "Profiles from a map, the path of an EDN file holding one (which must
   exist), or a vector of those, merged in order: a later profile of the same
   name is merged over an earlier one, nested maps such as :native-options
-  included. Each merged profile is validated again, so layers that combine
+  included. Other values, vectors such as :allowed-tools among them, are
+  replaced, except a :native-options :config-overrides vector (Codex's raw
+  config entries), which is appended to the earlier layer's, so a layer adds
+  to the overrides before it instead of dropping them; a later override
+  replaces an earlier one for the same or an overlapping key (a.b and a.b.c).
+  Each merged profile is validated again, so layers that combine
   into an invalid profile (a flat user profile under a sectioned project one)
   are an error naming it."
   [profiles]

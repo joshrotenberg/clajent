@@ -45,11 +45,13 @@
 
   -profiles {:doc "The profile layers, merged in order: the user's agents.edn, the JVM's temp directory for implement's Claude sandbox (on macOS the per-user one, not the $TMPDIR the sandbox sets), then the project's agents.edn"
              :depends [-project]
-             :requires ([babashka.fs :as fs])
+             :requires ([babashka.fs :as fs] [clajent.codex :as codex])
              :task (let [tmp (str (fs/canonicalize (System/getProperty "java.io.tmpdir")))]
                      (filterv (fn [p] (or (map? p) (fs/regular-file? p)))
                               [(str (fs/path (fs/parent (System/getProperty "babashka.config")) "agents.edn"))
-                               {:implement {:claude {:native-options {:settings {"sandbox" {"filesystem" {"allowWrite" [tmp]}}}}}}}
+                               {:implement {:claude {:native-options {:settings {"sandbox" {"filesystem" {"allowWrite" [tmp]}}
+                                                                                 "env" {"CLJ_CACHE" (str tmp "/kit-clj-cache")}}}}
+                                              :codex {:native-options {:config-overrides [(str "shell_environment_policy.set={CLJ_CACHE=" (codex/toml-string (str tmp "/kit-clj-cache")) "}")]}}}}
                                (str (fs/path -project "agents.edn"))]))}
 
   -agent {:doc "The delegation engine, with the profile layers, over the shared store"

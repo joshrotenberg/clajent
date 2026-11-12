@@ -2,6 +2,7 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [clajent.core :as core]
             [clajent.mcp :as mcp]
             [clajent.mcp.recipe]
             [clajent.mcp.util :as u]
@@ -346,3 +347,42 @@
                @snap)]
     (is (= {:name "review-pr"} (:recipe (run {:name "review-pr" :project cwd}))))
     (is (not (contains? (run {:project cwd}) :recipe)) "no name given: no placeholder recorded")))
+
+(deftest config-overrides-add-across-layers
+  (let [merged (fn [& layers] (#'mcp/profile-map (vec layers)))
+        overrides #(get-in % [:p :native-options :config-overrides])]
+    (testing "a later :config-overrides vector is appended, in order"
+      (is (= ["a=1" "b=2" "c=3"]
+             (overrides (merged {:p {:provider :codex :native-options {:config-overrides ["a=1" "b=2"]}}}
+                                {:p {:native-options {:config-overrides ["c=3"]}}})))))
+    (testing "in a provider section too, over three layers"
+      (is (= ["a=1" "b=2" "c=3"]
+             (get-in (merged {:p {:providers [:claude :codex] :claude {} :codex {:native-options {:config-overrides ["a=1"]}}}}
+                             {:p {:codex {:native-options {:config-overrides ["b=2"]}}}}
+                             {:p {:codex {:native-options {:config-overrides ["c=3"]}}}})
+                     [:p :codex :native-options :config-overrides]))))
+    (testing "other vectors still replace"
+      (is (= ["Read(./**)"]
+             (get-in (merged {:p {:provider :claude :native-options {:allowed-tools ["Bash" "Edit"]}}}
+                             {:p {:native-options {:allowed-tools ["Read(./**)"]}}})
+                     [:p :native-options :allowed-tools]))))
+    (testing "a later override replaces an earlier one for the same or an overlapping key"
+      (let [planned (fn [& layers]
+                      (let [opts (:native-options (:p (apply merged layers)))]
+                        (is (map? (core/plan {:provider :codex :cwd cwd :prompt "p" :provider-options opts})))
+                        (:config-overrides opts)))
+            layer (fn [& entries] {:p {:provider :codex :native-options {:config-overrides (vec entries)}}})]
+        (is (= ["foo=2"] (planned (layer "foo=1") (layer "foo=2"))))
+        (is (= ["a.b.c=2"] (planned (layer "a.b=1") (layer "a.b.c=2"))))
+        (is (= ["a.b=1"] (planned (layer "a.b.c=2") (layer "a.b=1"))))
+        (is (= ["x=1" "z=3" "foo = 2" "y=4"]
+               (planned (layer "x=1" "foo=1" "z=3") (layer "foo = 2" "y=4"))))))
+    (testing "a :config-overrides elsewhere than :native-options is replaced, not appended"
+      (is (= {"default" {:config-overrides ["c=3"]}}
+             (get-in (merged {:p {:provider :claude :output-schema {"default" {:config-overrides ["a=1"]}}}}
+                             {:p {:output-schema {"default" {:config-overrides ["c=3"]}}}})
+                     [:p :output-schema])))
+      (is (= {"default" {"config-overrides" ["c=3"] :config-overrides ["c=3"]}}
+             (get-in (merged {:p {:provider :claude :output-schema {"default" {"config-overrides" ["a=1"] :config-overrides ["a=1"]}}}}
+                             {:p {:output-schema {"default" {"config-overrides" ["c=3"] :config-overrides ["c=3"]}}}})
+                     [:p :output-schema]))))))

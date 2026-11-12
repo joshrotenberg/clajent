@@ -109,7 +109,12 @@ Codex the sandbox is `workspace-write`.
 Claude's sandbox may also write the temp directory the JVM and Babashka
 use. On macOS that is the per-user directory under `/private/var/folders`,
 not the `$TMPDIR` the sandbox sets. The kit adds it when it starts, as a
-layer between your `agents.edn` and the project's.
+layer between your `agents.edn` and the project's. It also points the Clojure
+CLI's cache there (`CLJ_CACHE`), so checks such as `bb test` run. On a fresh
+machine Babashka or the Clojure CLI may also need to write its own files under
+the home directory on first use (tools and configuration, for example
+`~/.deps.clj` or `~/.clojure`), which the sandbox does not allow; run `bb`
+once in the project outside the sandbox first.
 
 Checks cannot listen on ports, so tests that start a server fail. To allow
 it for a project, add this to that project's `agents.edn` (or to yours, for
@@ -296,7 +301,12 @@ changelog {:doc "Have a subagent draft release notes since a tag"
 - **The profile** holds the provider, model, effort, timeout and native
   options (see clajent's [CLAUDE-OPTIONS.md](../docs/CLAUDE-OPTIONS.md) and
   [CODEX-OPTIONS.md](../docs/CODEX-OPTIONS.md)). A project's `agents.edn` is
-  merged over yours, profile by profile.
+  merged over yours, profile by profile, and layers merge key by key: a
+  value in a later layer replaces the earlier one (a vector such as
+  `:allowed-tools` is replaced whole), except a Codex `:config-overrides`
+  vector, which is appended to the earlier layers' so a layer adds to them
+  instead of dropping them; a later override replaces an earlier one for the
+  same or an overlapping key (`a.b` and `a.b.c`).
 - **To run on either provider,** give the profile `:providers [:claude :codex]`
   and a `:claude` and a `:codex` section, each with that provider's model,
   effort and native options; shared fields such as `:timeout-ms` stay at the

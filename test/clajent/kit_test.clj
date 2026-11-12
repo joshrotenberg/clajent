@@ -142,14 +142,19 @@
             tmp (.getCanonicalPath (java.io.File. (System/getProperty "java.io.tmpdir")))
             layers (try (System/setProperty "babashka.config" (.getCanonicalPath (java.io.File. "kit/bb.edn")))
                         (binding [*ns* *ns*]
-                          (eval '(ns clajent.kit-test.profiles (:require [babashka.fs :as fs])))
+                          (eval '(ns clajent.kit-test.profiles (:require [babashka.fs :as fs] [clajent.codex :as codex])))
                           (eval (list 'let ['-project project] form)))
                         (finally (if prior (System/setProperty "babashka.config" prior) (System/clearProperty "babashka.config"))))
             merged (:implement (#'clajent.mcp/profile-map layers))]
         (is (= 2 (count layers)) "no project agents.edn, so the user's file and the temp layer")
         (is (= [tmp] (get-in merged [:claude :native-options :settings "sandbox" "filesystem" "allowWrite"])))
+        (is (= (str tmp "/kit-clj-cache") (get-in merged [:claude :native-options :settings "env" "CLJ_CACHE"]))
+            "the Clojure CLI's cache is under the temp directory")
         (is (false? (get-in merged [:claude :native-options :settings "sandbox" "allowUnsandboxedCommands"]))
             "the rest of the user's sandbox settings stay")
+        (is (= [(str "shell_environment_policy.set={CLJ_CACHE=\"" tmp "/kit-clj-cache\"}")]
+               (get-in merged [:codex :native-options :config-overrides]))
+            "Codex's commands get the same cache variable")
         (is (nil? (get-in merged [:codex :native-options :settings])) "Codex's sandbox is its own")))
     (testing "Codex: workspace-write, never asking, no user config"
       (is (= "workspace-write" (:sandbox codex)))

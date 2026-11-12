@@ -170,7 +170,7 @@
 (defn- value-args [flag value]
   (if (str/starts-with? value "-") [(str flag "=" value)] [flag value]))
 
-(defn- config-string [value]
+(defn config-string [value]
   ;; For string values only: TOML basic strings share these JSON escapes, but
   ;; do not accept escaped slashes or UTF-16 surrogate escapes. DEL must escape.
   (str/replace (json/write-str value :escape-slash false :escape-unicode false)
