@@ -5,6 +5,11 @@
   OpenAI one."
   (:require [clojure.string :as str]))
 
+(def ^:private assign-name
+  "The start of an assignment: a name with a secret word, its optional (possibly
+  escaped) quote, the separator."
+  "(?i)(\\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\\\*[\"'])?\\s*[=:]\\s*)")
+
 (def ^:private rules
   ;; [kind pattern groups-kept anchors]: groups-kept leading groups stay in the
   ;; text. A rule runs only when one of its anchors occurs in the lowercased
@@ -23,27 +28,95 @@
    ["jwt" #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}" 0 ["eyj"]]
    ["bearer" #"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})" 1 ["bearer"]]
    ;; userinfo cannot contain / ? or #, and the authority ends at the first of
-   ;; them; the user may be empty, the password may contain @ (up to the last
-   ;; @ before the host)
-   ["url" #"(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@\"'`?#]*:)([^\s/?#\"'`]+)(?=@[^@\s/?#\"'`]*(?:[/?#\s\"'`]|\z))" 1 ["://"]]
-   ;; the credential looks like padded base64, at least 8 characters, so
-   ;; "Authorization: Basic authentication is used" is prose
-   ["basic" #"(?i)(\bauthorization(?:\\?[\"'])?\s*:\s*(?:\\?[\"'])?basic\s+)((?:[A-Za-z0-9+/]{4}){2,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)(?![A-Za-z0-9+/=])" 1 ["authorization"]]
-   ;; only in a curl command (on the same line, not across a pipe or ;)
-   ["curl" #"(?i)((?<![\w-])curl\b[^\n|;&]{0,500}?(?<!\S)(?:-u\s*|--user[=\s]\s*)[\"'`]?[^\s:\"'`]+:)([^\s\"'`]+)" 1 ["-u" "--user"]]
-   ;; Quoted values: a sequence of (escaped character | any character but the
-   ;; closing quote), on one line and at most 2000 characters, so an unclosed
-   ;; quote redacts to the end of the line and costs no more than that. The name
-   ;; may be quoted, and the quotes escaped, as in JSON tool arguments.
-   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*)([\"'`])((?:\\.?|(?!\2)[^\\\n\r]){1,2000})" 2
+   ;; them; the user may be empty, the password may contain @ (an @ followed by
+   ;; another @ in the same run). The scheme starts only where the previous
+   ;; character is not a scheme character, and the quantifiers are possessive,
+   ;; so no part of a long input is scanned twice.
+   ["url" #"(?i)((?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*+://[^\s/:@\"'`?#]*+:)((?:[^\s/?#\"'`@]++|@(?=[^@\s/?#\"'`]*+@))++)(?=@[^@\s/?#\"'`]*+(?:[/?#\s\"'`]|\z))" 1 ["://"]]
+   ;; the credential is base64 that decodes to user:password, so "Authorization:
+   ;; Basic authentication is used" is prose (checked in redact)
+   ["basic" #"(?i)(\bauthorization(?:\\?[\"'])?\s*:\s*(?:\\?[\"'])?basic\s+)([A-Za-z0-9+/]++={0,2})(?![A-Za-z0-9+/=])" 1 ["authorization"]]
+   ;; a curl command (at command position) to the end of the line; its -u/--user
+   ;; credentials are redacted by redact-curl-args
+   ["curl" #"(?im)((?:^|[|;&`]|\$\()[ \t]*+(?:sudo[ \t]++)?(?:[A-Za-z_][A-Za-z0-9_]*+=[^\s;|&`]*+[ \t]++)*+curl(?=\s|\z))([^\n]*+)" 1 ["curl"]]
+   ;; Quoted values: (escaped character | any character but the closing quote),
+   ;; on one line, up to the closing quote or the end of the line, so an unclosed
+   ;; quote redacts to the end of the line. The name may be quoted, and the
+   ;; quotes escaped, as in JSON tool arguments.
+   ["assignment" (re-pattern (str assign-name "([\"'`])((?:\\\\.?+|(?!\\2)[^\\\\\\n\\r])++)")) 2
     ["secret" "token" "passw" "key"]]
-   ;; an escaped quote (JSON in JSON) closes at \" not preceded by a backslash
-   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*)(\\[\"'`])((?:[^\\\n\r]|\\{2,}[\"'`]|(?!\2)\\){1,2000})" 2
+   ;; JSON in JSON, at any depth: the delimiters are backslashes and a quote,
+   ;; and the value closes at the same delimiter not preceded by a backslash
+   ["assignment" (re-pattern (str assign-name "(\\\\+)([\"'`])((?:(?!(?<!\\\\)\\2\\3)[^\\n\\r])++)")) 3
     ["secret" "token" "passw" "key"]]
    ;; Separators inside one token belong to the value; trailing punctuation
    ;; and a sentence after whitespace do not.
-   ["assignment" #"(?i)(\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\?[\"'])?\s*[=:]\s*)([^\s\"'`,;\\](?:[^\s\"'`,;\\]|[,;](?=[^\s\"'`,;\\])){5,})" 1
+   ["assignment" (re-pattern (str assign-name "([^\\s\"'`,;\\\\](?:[^\\s\"'`,;\\\\]|[,;](?=[^\\s\"'`,;\\\\])){5,})")) 1
     ["secret" "token" "passw" "key"]]])
+
+(defn- basic-credential?
+  "Whether s is base64 that decodes to text containing a colon (user:password)."
+  [s]
+  (try (boolean (some #(= 58 %) (.decode (java.util.Base64/getDecoder) ^String s)))
+       (catch IllegalArgumentException _ false)))
+
+(defn- shell-word-end
+  "The index after the shell word starting at i: quotes and backslashes respected,
+  an unclosed quote running to the end."
+  [^String s i]
+  (let [n (count s)]
+    (loop [i i q nil]
+      (if (>= i n)
+        n
+        (let [c (.charAt s i)]
+          (cond
+            (and (nil? q) (Character/isWhitespace c)) i
+            (= c \\) (if (= q \') (recur (inc i) q) (recur (+ i 2) q))
+            (and (nil? q) (or (= c \') (= c \"))) (recur (inc i) c)
+            (= c q) (recur (inc i) nil)
+            :else (recur (inc i) q)))))))
+
+(defn- redact-credential
+  "A -u argument with the text after its first colon replaced; the quote that
+  holds the colon is kept closed. Without a colon or a password, unchanged."
+  [^String w]
+  (let [n (count w)
+        [c q] (loop [i 0 q nil]
+                (when (< i n)
+                  (let [ch (.charAt w i)]
+                    (cond
+                      (= ch \:) [i q]
+                      (and (= ch \\) (not= q \')) (recur (+ i 2) q)
+                      (and (nil? q) (or (= ch \') (= ch \"))) (recur (inc i) ch)
+                      (= ch q) (recur (inc i) nil)
+                      :else (recur (inc i) q)))))]
+    (if (and c (seq (subs w (inc c))) (not= (subs w (inc c)) (str q)))
+      (str (subs w 0 (inc c)) "[redacted:curl]" q)
+      w)))
+
+(defn- redact-curl-args
+  "The arguments of a curl command with every -u/--user credential redacted: -u
+  and --user as the next word, --user=, a clustered short flag (-su), and the
+  credential attached (-uadmin:pw). A word that ends in a period closes the
+  command, so prose after \"curl is a CLI.\" is not an argument."
+  [^String s]
+  (let [n (count s)
+        sb (StringBuilder.)]
+    (loop [i 0 pending? false]
+      (when (< i n)
+        (if (Character/isWhitespace (.charAt s i))
+          (do (.append sb (.charAt s i)) (recur (inc i) pending?))
+          (let [e (shell-word-end s i)
+                w (subs s i e)
+                [_ head attached] (or (re-matches #"(?s)(--user=)(.*)" w)
+                                      (re-matches #"(?s)(-[A-Za-z0-9]*?u)(.+)" w))]
+            (cond
+              pending? (do (.append sb (redact-credential w)) (recur e false))
+              head (do (.append sb (str head (redact-credential attached))) (recur e false))
+              (re-matches #"--user|-[A-Za-z0-9]*?u" w) (do (.append sb w) (recur e true))
+              (re-matches #"[^'\"]*[A-Za-z0-9][.!?]" w) (.append sb (subs s i))
+              :else (do (.append sb w) (recur e false)))))))
+    (str sb)))
 
 (defn redact
   "s with every secret replaced by [redacted:<kind>]; nil stays nil."
@@ -60,8 +133,15 @@
                                        value (nth m (inc keep) whole)]
                                    ;; max_tokens: 4000 names a token but is not one, and a value an
                                    ;; earlier rule replaced keeps its more specific kind
-                                   (if (and (= kind "assignment")
-                                            (or (re-matches #"\d+" value) (re-matches #"\[redacted:[a-z_]+\]" value)))
+                                   (cond
+                                     (and (= kind "assignment")
+                                          (or (re-matches #"\d+" value) (re-matches #"\[redacted:[a-z_]+\]" value)))
                                      whole
+
+                                     (and (= kind "basic") (not (basic-credential? value))) whole
+
+                                     (= kind "curl") (str (second m) (redact-curl-args value))
+
+                                     :else
                                      (str (apply str (take keep (rest m))) "[redacted:" kind "]")))))))
               s rules))))

@@ -56,6 +56,51 @@
              ["curl -H 'Authorization: Basic YWRtaW46aHVudGVyMg==' x" "curl -H 'Authorization: Basic [redacted:basic]' x"]]]
       (is (= after (redact before)) before)
       (is (= after (redact after)) "redaction is idempotent")))
+  (testing "third review (#350)"
+    (doseq [[before after]
+            [["Authorization: Basic dTpw" "Authorization: Basic [redacted:basic]"]
+             ["PASSWORD=\"x\" SECRET_TAIL" "PASSWORD=\"[redacted:assignment]\" SECRET_TAIL"]
+             ["{\"a\": \"{\\\"password\\\":\\\"hunter2 is my pw\\\"}\"}"
+              "{\"a\": \"{\\\"password\\\":\\\"[redacted:assignment]\\\"}\"}"]
+             ["\"{\\\"b\\\": \\\"{\\\\\\\"password\\\\\\\": \\\\\\\"hunter2 is my pw\\\\\\\"}\\\"}\""
+              "\"{\\\"b\\\": \\\"{\\\\\\\"password\\\\\\\": \\\\\\\"[redacted:assignment]\\\\\\\"}\\\"}\""]
+             ["curl -u 'admin:my secret password' https://x.io"
+              "curl -u 'admin:[redacted:curl]' https://x.io"]
+             ["curl -u \"admin:pw\" https://x.io" "curl -u \"admin:[redacted:curl]\" https://x.io"]
+             ["curl -u admin:'my secret password' https://x.io" "curl -u admin:[redacted:curl] https://x.io"]
+             ["curl -u :hunter2secret https://x.io" "curl -u :[redacted:curl] https://x.io"]
+             ["curl -su admin:pw https://x.io" "curl -su admin:[redacted:curl] https://x.io"]
+             ["curl -Lu admin:pw https://x.io" "curl -Lu admin:[redacted:curl] https://x.io"]
+             ["curl --user=admin:pw https://x.io" "curl --user=admin:[redacted:curl] https://x.io"]
+             ["curl -uadmin:pw https://x.io" "curl -uadmin:[redacted:curl] https://x.io"]
+             ["curl -u a:one https://x.io -u b:two" "curl -u a:[redacted:curl] https://x.io -u b:[redacted:curl]"]
+             ["curl 'https://x.io/?a=1&b=2' -u admin:pw" "curl 'https://x.io/?a=1&b=2' -u admin:[redacted:curl]"]
+             ["x=1 && sudo FOO=bar curl https://x.io -u admin:pw" "x=1 && sudo FOO=bar curl https://x.io -u admin:[redacted:curl]"]
+             ["echo $(curl -u admin:pw https://x.io)" "echo $(curl -u admin:[redacted:curl] https://x.io)"]
+             ["curl -d 'a b' -H 'X: y' --compressed --retry 3 --max-time 5 https://x.io -u admin:pw"
+              "curl -d 'a b' -H 'X: y' --compressed --retry 3 --max-time 5 https://x.io -u admin:[redacted:curl]"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent"))
+    (let [secret (apply str (repeat 2001 "s"))]
+      (is (= "PASSWORD=\"[redacted:assignment]\" SECRET_TAIL"
+             (redact (str "PASSWORD=\"" secret "\" SECRET_TAIL")))
+          "a long quoted secret is redacted whole")
+      (is (= "PASSWORD=\"[redacted:assignment]" (redact (str "PASSWORD=\"" secret "SECRET_TAIL")))))
+    (doseq [s ["Authorization: Basic username and password"
+               "Basic standard headers are supported"
+               "curl is a CLI. docker run -u 1000:1000 img"
+               "echo curl; docker run -u 1000:1000 img"
+               "docker run -u 1000:1000 img"]]
+      (is (= s (redact s)) s)))
+  (testing "linear time"
+    (doseq [[label s] [["scheme-like prefix" (str (apply str (repeat 32768 "a-")) "://example.com")]
+                       ["many @ in a password" (str "http://u:" (apply str (repeat 32768 "a@")) "x")]
+                       ["many curl starts" (apply str (repeat 16384 ";a=b"))]]]
+      (let [start (System/nanoTime)
+            out (redact s)
+            ms (/ (- (System/nanoTime) start) 1e6)]
+        (is (string? out))
+        (is (< ms 2000) (str label ": " ms " ms")))))
   (testing "a quote that never closes costs little"
     (let [s (apply str (repeat 131072 "token: \""))
           start (System/nanoTime)
