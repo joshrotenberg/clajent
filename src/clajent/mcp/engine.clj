@@ -224,7 +224,7 @@
 
 (defn- run-snapshot*
   "The snapshot of run, finished with result when result is not nil."
-  [eng {:keys [id session-id handle started-at resumed affinity]} result]
+  [eng {:keys [id session-id handle started-at resumed affinity recipe]} result]
   (let [progress (when-not result (agent/snapshot handle))
         s (session-of eng session-id)]
     (cond-> {:run id
@@ -232,6 +232,7 @@
              :provider (name (:provider (:config s)))
              :started-at started-at
              :state (if result "finished" "running")}
+      recipe (assoc :recipe recipe)
       resumed (assoc :resumed resumed)
       affinity (assoc :affinity affinity)
       (and (not resumed) (:selection s)) (assoc :selection (:selection s))
@@ -246,21 +247,23 @@
                                                                                               [:stop-reason :stop-outcome :exit-code]))))
       result (assoc :saved-session (saved-session eng session-id)))))
 
-(defn- lost-snapshot [{:keys [id session provider started-at affinity owner]}]
+(defn- lost-snapshot [{:keys [id session provider started-at affinity recipe owner]}]
   (cond-> {:run id :session session :provider (some-> provider name) :started-at started-at
            :state "finished" :outcome "lost"
            :result {:error {:kind :lost
                             :message (str "the process running it (pid " (:pid owner) ") exited before it finished")}}}
+    recipe (assoc :recipe recipe)
     affinity (assoc :affinity affinity)))
 
 (defn- stored-snapshot
   "The snapshot of a run another engine started, from its store record. A
   running record whose engine's process exited is recorded as lost."
-  [eng {:keys [id session provider started-at affinity owner state snapshot] :as r}]
+  [eng {:keys [id session provider started-at affinity recipe owner state snapshot] :as r}]
   (cond
     (= "finished" state) snapshot
     (alive? owner) (cond-> {:run id :session session :provider (some-> provider name)
                             :started-at started-at :state "running" :owner {:pid (:pid owner)}}
+                     recipe (assoc :recipe recipe)
                      affinity (assoc :affinity affinity))
     :else (let [lost (lost-snapshot r)]
             (if (store/finish-run! (:store @eng) id {:snapshot lost})
@@ -442,8 +445,9 @@
   "Start one clajent turn for session sid, reserved by `reserve!`, and
   register it. The process starts outside the swap; a failure to start
   releases the reservation. A turn registered after close! began is
-  cancelled at once, since close! did not see it."
-  [eng sid prompt timeout-ms resumed affinity]
+  cancelled at once, since close! did not see it. run-meta is what the run
+  records beside its session: {:affinity :recipe}, either or both nil."
+  [eng sid prompt timeout-ms resumed {:keys [affinity recipe]}]
   (let [s (:store @eng)
         config (:config (session-of eng sid))
         rid (try (next-id! eng "run") (catch Throwable e (release! eng sid) (throw e)))
@@ -455,10 +459,11 @@
         run (cond-> {:id rid :seq (:counter @eng) :session-id sid :handle handle :done done
                      :started-at (str (java.time.Instant/now))}
               resumed (assoc :resumed resumed)
-              affinity (assoc :affinity affinity))]
+              affinity (assoc :affinity affinity)
+              recipe (assoc :recipe recipe))]
     (when s
       (try (store/put-run! s {:id rid :session sid :provider (:provider config) :owner (:owner @eng)
-                              :started-at (:started-at run) :affinity affinity})
+                              :started-at (:started-at run) :affinity affinity :recipe recipe})
            (catch Throwable e
              (agent/cancel! handle)
              (release! eng sid)
@@ -536,10 +541,24 @@
 (defn- unclaim! [eng provider]
   (when provider (swap! eng update-in [:provider-counts provider] (fnil dec 1))))
 
+(defn- recipe-meta
+  "Run metadata, {:recipe recipe} or {}, for the :recipe of a spawn or
+  follow-up: nil, or {:name :target}, :name a nonblank string and :target,
+  when present, one."
+  [recipe]
+  (cond
+    (nil? recipe) {}
+    (not (and (map? recipe)
+              (string? (:name recipe)) (not (str/blank? (:name recipe)))
+              (or (nil? (:target recipe)) (and (string? (:target recipe)) (not (str/blank? (:target recipe)))))
+              (empty? (dissoc recipe :name :target))))
+    (invalid "recipe must be {:name :target}, :name a nonblank string and :target, when given, one" {:recipe recipe})
+    :else {:recipe (into {} (remove (comp nil? val)) recipe)}))
+
 (defn- spawn-fresh
   "Validate and admit one assignment in a fresh conversation; see spawn.
-  Returns the snapshot of its run."
-  [eng {:keys [profile provider] :as assignment} affinity]
+  Returns the snapshot of its run. run-meta: see admit!."
+  [eng {:keys [profile provider] :as assignment} run-meta]
   (when (and (false? (:worktree assignment)) (:worktree (profiles/lookup (:profiles @eng) profile)))
     (invalid (str "profile " (name profile) " runs in a worktree; an assignment cannot turn that off")
              {:profile profile}))
@@ -565,7 +584,7 @@
              selection (assoc :selection selection)))
     (try
       (reserve! eng sid)
-      (admit! eng sid (:prompt resolved) (:timeout-ms resolved) nil affinity)
+      (admit! eng sid (:prompt resolved) (:timeout-ms resolved) nil run-meta)
       (catch Exception e
         (unclaim! eng chosen)
         (swap! eng update :sessions dissoc sid)
@@ -654,8 +673,9 @@
 (declare follow-up*)
 
 (defn- spawn-affine
-  "spawn with :affinity: continue the lane's conversation, or start one."
-  [eng {:keys [affinity affinity-max-context-tokens] :as assignment}]
+  "spawn with :affinity: continue the lane's conversation, or start one.
+  run-meta: see admit!; its :affinity is set here."
+  [eng {:keys [affinity affinity-max-context-tokens] :as assignment} run-meta]
   (when-not (and (string? affinity) (not (str/blank? affinity)))
     (invalid "affinity must be a nonblank string"))
   (when (some? affinity-max-context-tokens)
@@ -675,14 +695,14 @@
                  (let [info (cond-> {:key affinity :action action}
                               reason (assoc :reason reason)
                               (and lane (= action "rolled")) (assoc :previous-session (:session lane)))
-                       snap (spawn-fresh eng assignment info)]
+                       snap (spawn-fresh eng assignment (assoc run-meta :affinity info))]
                    (when (not= action "parallel")
                      (lane-put! eng key {:session (:session snap) :turns 1}))
                    snap))
         [decision action reason] (lane-decision eng lane assignment max-tokens)]
     (if (= decision :follow)
       (let [snap (try (follow-up* eng (:session lane) (select-keys assignment [:prompt :timeout-ms])
-                                  {:key affinity :action "followed"})
+                                  (assoc run-meta :affinity {:key affinity :action "followed"}))
                       (catch clojure.lang.ExceptionInfo e
                         (if (::busy (ex-data e)) ::busy (throw e))))]
         (if (= ::busy snap)
@@ -738,11 +758,18 @@
   profile sets it, nor combine it with :affinity.
 
   :output-schema, a JSON Schema map, asks for a structured final answer, in
-  the result's :data."
+  the result's :data.
+
+  :recipe, {:name :target}, names the recipe that made the assignment (see
+  clajent.mcp.recipe/start!). It is recorded on the run and its snapshot
+  only, not the session, so it does not change how the conversation is
+  configured or which lane it joins."
   [eng assignment]
-  (if (contains? assignment :affinity)
-    (spawn-affine eng assignment)
-    (spawn-fresh eng assignment nil)))
+  (let [run-meta (recipe-meta (:recipe assignment))
+        assignment (dissoc assignment :recipe)]
+    (if (contains? assignment :affinity)
+      (spawn-affine eng assignment run-meta)
+      (spawn-fresh eng assignment run-meta))))
 
 (defn lanes
   "The engine's affinity lanes, the store's with a store: [{:affinity
@@ -783,7 +810,9 @@
            {:id sid :config config :runs [] :imported native-session-id})
     sid))
 
-(defn- follow-up* [eng session {:keys [prompt timeout-ms]} affinity]
+(defn- follow-up*
+  "follow-up; run-meta: see admit!."
+  [eng session {:keys [prompt timeout-ms]} run-meta]
   (when-not (and (string? prompt) (not (str/blank? prompt)))
     (invalid "prompt must be a nonblank string"))
   (let [sid (if (map? session)
@@ -799,7 +828,7 @@
     (let [resumed (or (resume-source eng sid)
                       (do (release! eng sid)
                           (invalid "no native session id observed for this session yet")))
-          snap (admit! eng sid prompt timeout-ms resumed affinity)]
+          snap (admit! eng sid prompt timeout-ms resumed run-meta)]
       ;; counted once it has started, so a rejected follow-up does not skew balancing
       (swap! eng update-in [:provider-counts (:provider (:config s))] (fnil inc 0))
       snap)))
@@ -808,9 +837,11 @@
   "Start another assignment in an idle conversation: a live session id, or a
   saved-session map. Reuses the session's resolved configuration; a busy
   session is rejected, not queued. With a store, a session id this engine
-  does not hold is loaded from the store."
+  does not hold is loaded from the store. opts: :prompt, :timeout-ms, and
+  :recipe as in spawn, for this run only: a follow-up made without one
+  records none, whatever earlier runs recorded."
   [eng session opts]
-  (follow-up* eng session opts nil))
+  (follow-up* eng session opts (recipe-meta (:recipe opts))))
 
 (defn inspect
   "A non-consuming snapshot of run rid."
