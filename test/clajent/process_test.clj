@@ -154,6 +154,38 @@
 (defn- pid-alive? [pid]
   (boolean (some-> (.orElse (ProcessHandle/of pid) nil) (.isAlive))))
 
+(deftest cancellation-stops-a-child-that-ignores-termination-with-stdin-unread
+  (doseq [provider [:claude :codex]]
+    (with-directory
+      (fn [cwd]
+        (let [script (io/file cwd "unread.py")
+              _ (spit script (str "import os, pathlib, signal, time\n"
+                                  "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+                                  "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                                  "pathlib.Path('pid').write_text(str(os.getpid()))\n"
+                                  "pathlib.Path('ready').touch()\n"
+                                  "while True: time.sleep(1)\n"))
+              binary (python/script! (io/file cwd "unread") script)
+              grace-ms 100
+              handle (core/start! (assoc (request provider cwd)
+                                         :prompt (apply str (repeat 300000 "x")))
+                                  {:binary binary :interrupt-grace-ms grace-ms})]
+          (try
+            (wait-ready! cwd)
+            ;; Let the prompt writer fill the pipe and block before cancellation.
+            (Thread/sleep 100)
+            (is (true? (core/cancel! handle)))
+            (let [result (deref handle (+ grace-ms 3500) ::stuck)]
+              (is (= :cancelled (:status result)) (pr-str result))
+              (is (= :forced (get-in result [:native :process :termination])))
+              (is (false? (fixture-alive? cwd))))
+            (finally
+              (when (.exists (io/file cwd "pid"))
+                (some-> (ProcessHandle/of (Long/parseLong (slurp (io/file cwd "pid"))))
+                        (.orElse nil) (.destroyForcibly)))
+              (core/cancel! handle)
+              (deref handle 5000 nil))))))))
+
 (deftest interrupt-within-the-grace-stops-without-terminate
   (doseq [provider [:claude :codex]]
     (with-fixture [cwd {"mode" "interrupt-handled"}]
