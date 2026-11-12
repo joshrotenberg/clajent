@@ -3,7 +3,8 @@
             [clojure.java.io :as io]
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp.engine :as e]
-            [clajent.mcp.profiles :as profiles]))
+            [clajent.mcp.profiles :as profiles]
+            [clajent.mcp.store :as store]))
 
 (def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
 (def cwd (System/getProperty "user.dir"))
@@ -459,3 +460,44 @@
                                    {:timeout-ms 15000})))]
     (is (= "succeeded" (:outcome snap)))
     (is (= (str dir ".worktrees/") (subs (get-in snap [:worktree :path]) 0 (inc (count (str dir ".worktrees"))))))))
+
+
+(deftest rejected-saved-follow-up-leaves-no-session
+  (doseq [[config opts closed? blocked?]
+          [[{:ephemeral true} {:prompt "again"} false false]
+           [{} {:prompt "again" :timeout-ms -1} false false]
+           [{} {:prompt "again"} true false]
+           [{} {:prompt "again"} false true]]]
+    (let [s (store/memory)
+          g (e/engine {:store s :execution-options {:binary fake}})
+          saved {:provider "claude" :native-session-id "saved" :cwd cwd :config config}]
+      (when closed? (e/close! g))
+      (when blocked?
+        (store/mark-provider! s :claude {:kind :usage-limit :since "2026-01-01T00:00:00Z"
+                                       :until "2100-01-01T00:00:00Z"}))
+      (is (thrown? Exception (e/follow-up g saved opts)))
+      (is (nil? (store/session s "session-1")))
+      (is (empty? (:sessions @g))))))
+
+(deftest alive-fails-safe
+  (let [pid (.pid (java.lang.ProcessHandle/current))
+        started (#'e/start-instant (java.lang.ProcessHandle/current))
+        alive? #'e/alive?]
+    (testing "a pid that does not exist is gone"
+      (is (false? (alive? {:pid 999999999 :started "1970-01-01T00:00:00Z"}))))
+    (testing "a live process with the owner's start instant is alive"
+      (is (true? (alive? {:pid pid :started started})))
+      (is (true? (alive? {:pid pid}))))
+    (testing "a live process that started at another instant is a reused pid, so gone"
+      (is (false? (alive? {:pid pid :started "1970-01-01T00:00:00Z"}))))
+    (testing "a live process whose start instant cannot be read is treated as alive"
+      (with-redefs-fn {#'e/start-instant (constantly nil)}
+        #(is (true? (alive? {:pid pid :started "1970-01-01T00:00:00Z"})))))))
+
+(deftest a-failing-mark-lost-does-not-fail-the-engine
+  (let [s (reify store/Store
+            (mark-lost! [_ _ _] (throw (ex-info "store down" {}))))
+        err (java.io.StringWriter.)
+        g (binding [*err* err] (e/engine {:store s :execution-options {:binary fake}}))]
+    (is (some? g))
+    (is (re-find #"store down" (str err)))))

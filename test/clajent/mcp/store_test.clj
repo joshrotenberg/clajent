@@ -126,6 +126,7 @@
 
 ;; The store contract
 
+(def long-ago "2000-01-01T00:00:00Z")
 (def owner-a {:pid 1 :instance "a"})
 (def owner-b {:pid 2 :instance "b"})
 (def config {:provider :claude :cwd "/tmp" :model "haiku" :native-options {:allowed-tools ["Read"]}})
@@ -135,7 +136,9 @@
     (is (= [1 2 1] [(store/next-id! s "run") (store/next-id! s "run") (store/next-id! s "session")])))
   (store/put-session! s {:id "session-1" :config config})
   (testing "a session keeps its config"
-    (is (= {:id "session-1" :config config} (into {} (remove (comp nil? val)) (store/session s "session-1")))))
+    (is (= {:id "session-1" :config config}
+           (into {} (remove (comp nil? val)) (dissoc (store/session s "session-1") :created-at))))
+    (is (string? (:created-at (store/session s "session-1")))))
   (testing "a deleted session is gone, and deleting an unknown one is harmless"
     (store/put-session! s {:id "session-tmp" :config config})
     (store/delete-session! s "session-tmp")
@@ -204,6 +207,82 @@
     (is (= "running" (:state (store/run s "run-3"))))
     (is (= "n1" (:native-id (store/session s "session-1"))))
     (store/finish-run! s "run-3" {:snapshot {:run "run-3"}}))
+  (testing "retention removes orphan rows but preserves referenced sessions"
+    (store/put-session! s {:id "orphan" :config config :created-at long-ago})
+    (store/put-session! s {:id "held" :config config :created-at long-ago})
+    (store/claim-session! s "held" owner-a (constantly false))
+    (store/put-session! s {:id "fresh" :config config})
+    (store/put-session! s {:id "lane-only" :config config :created-at long-ago})
+    (store/put-session! s {:id "run-only" :config config :created-at long-ago})
+    (store/put-run! s {:id "live-run" :session "run-only" :owner owner-a :started-at "t"})
+    (store/put-lane! s ["keep" nil nil] {:session "lane-only" :turns 1})
+    (store/put-lane! s ["missing" nil nil] {:session "missing" :turns 1})
+    (store/forget-runs! s "2000-01-01T00:00:00Z")
+    (is (nil? (store/session s "orphan")) "old, unheld, no runs or lane: removed")
+    (is (some? (store/session s "held")) "held by an engine: kept")
+    (is (some? (store/session s "fresh")) "created within the grace period: kept")
+    (is (some? (store/session s "lane-only")))
+    (is (some? (store/session s "run-only")))
+    (is (nil? (store/lane s ["missing" nil nil])))
+    (is (nil? (store/lane s ["k" nil nil]))))
+  (testing "startup marks unread dead owners lost, for later retention"
+    (store/put-session! s {:id "lost-session" :config config :created-at long-ago})
+    (store/claim-session! s "lost-session" dead-owner (constantly false))
+    (store/put-run! s {:id "lost-run" :session "lost-session" :provider :claude
+                       :owner dead-owner :started-at "t" :recipe {:name "review"}
+                       :affinity {:key "lost"}})
+    (with-redefs-fn {#'e/alive? #(not= dead-owner %)}
+      #(eng s))
+    (let [r (store/run s "lost-run")]
+      (is (= "finished" (:state r)))
+      (is (= {:run "lost-run" :session "lost-session" :provider "claude" :started-at "t"
+              :state "finished" :outcome "lost" :recipe {:name "review"} :affinity {:key "lost"}
+              :result {:error {:kind :lost
+                               :message "the process running it (pid 999999999) exited before it finished"}}}
+             (:snapshot r))))
+    (is (nil? (:holder (store/session s "lost-session"))))
+    (testing "an owner whose process exists but whose start instant is unreadable is not lost"
+      (let [me {:pid (.pid (java.lang.ProcessHandle/current)) :started "1970-01-01T00:00:00Z"}]
+        (store/put-session! s {:id "unread-session" :config config :created-at long-ago})
+        (store/put-run! s {:id "unread-run" :session "unread-session" :provider :claude :owner me :started-at "t"})
+        (with-redefs-fn {#'e/start-instant (constantly nil)} #(eng s))
+        (is (= "running" (:state (store/run s "unread-run"))))
+        (testing "while a readable, different start instant means the pid was reused"
+          (eng s)
+          (is (= "finished" (:state (store/run s "unread-run"))))
+          (is (= "lost" (:outcome (:snapshot (store/run s "unread-run"))))))))
+    (is (= "running" (:state (store/run s "live-run"))))
+    (store/mark-lost! s (constantly false) (constantly {:outcome "lost"}))
+    (is (= "review" (get-in (store/run s "lost-run") [:snapshot :recipe :name]))
+        "finished snapshots are not overwritten")
+    (store/forget-runs! s (str (.plusSeconds (java.time.Instant/now) 5)))
+    (is (nil? (store/run s "lost-run")))
+    (is (nil? (store/session s "lost-session"))))
+  (testing "a lost run does not overwrite a newer run's session metadata"
+    (store/put-session! s {:id "taken-over" :config config :created-at long-ago})
+    (store/claim-session! s "taken-over" dead-owner (constantly false))
+    (store/put-run! s {:id "old-run" :session "taken-over" :owner dead-owner :started-at "t"})
+    (store/claim-session! s "taken-over" owner-b (fn [h] (= dead-owner (:owner h))))
+    (store/put-run! s {:id "new-run" :session "taken-over" :owner owner-b :started-at "t"})
+    (store/finish-run! s "new-run" {:snapshot {:run "new-run"} :native-id "n2" :context-tokens 700})
+    (with-redefs-fn {#'e/alive? #(not= dead-owner %)}
+      #(eng s))
+    (is (= "finished" (:state (store/run s "old-run"))))
+    (is (= "lost" (:outcome (:snapshot (store/run s "old-run")))))
+    (is (= ["new-run" 700 "n2"]
+           ((juxt :last-run :context-tokens :native-id) (store/session s "taken-over")))))
+  (testing "a hold by a dead owner with no run is released, then retention removes the session"
+    (store/put-session! s {:id "dead-hold" :config config :created-at long-ago})
+    (store/claim-session! s "dead-hold" dead-owner (constantly false))
+    (store/put-session! s {:id "live-hold" :config config :created-at long-ago})
+    (store/claim-session! s "live-hold" owner-a (constantly false))
+    (with-redefs-fn {#'e/alive? #(not= dead-owner %)}
+      #(eng s))
+    (is (nil? (:holder (store/session s "dead-hold"))))
+    (is (= owner-a (get-in (store/session s "live-hold") [:holder :owner])) "a live owner's hold stays")
+    (store/forget-runs! s "2000-01-01T00:00:00Z")
+    (is (nil? (store/session s "dead-hold")))
+    (is (some? (store/session s "live-hold"))))
   (testing "unknown things"
     (is (nil? (store/run s "run-99")))
     (is (nil? (store/session s "session-99")))
@@ -218,12 +297,15 @@
           s (store/sqlite {:db db})]
       (try
         (contract s)
-        (testing "a second connection sees the same store, and retention runs when it opens"
+        (testing "a second connection sees the same store; retention that does not cover a run keeps it"
+          (store/put-session! s {:id "session-reopen" :config config})
+          (store/put-run! s {:id "run-reopen" :session "session-reopen" :owner owner-a :started-at "t"})
+          (store/finish-run! s "run-reopen" {:snapshot {:run "run-reopen"}})
           (let [s2 (store/sqlite {:db db :retain-days 1})]
             (try
               (is (= 3 (store/next-id! s2 "run")))
               (is (= {:session "session-1" :turns 2} (store/lane s2 ["k" "explain" "/tmp"])))
-              (is (= "finished" (:state (store/run s2 "run-3"))))
+              (is (= "finished" (:state (store/run s2 "run-reopen"))))
               (finally (store/close! s2)))))
         (testing "only its owner may read it"
           (is (= "rw-------" (java.nio.file.attribute.PosixFilePermissions/toString
@@ -231,6 +313,32 @@
                                (.toPath (io/file db)) (make-array java.nio.file.LinkOption 0))))))
         (finally (store/close! s))))
     (println "skipping the-sqlite-store-keeps-the-contract: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest an-sqlite-store-reopened-with-retention-forgets-old-runs
+  (if sqlite?
+    (let [db (temp-db)
+          s (store/sqlite {:db db})]
+      (store/put-session! s {:id "session-1" :config config :created-at long-ago})
+      (store/put-run! s {:id "run-1" :session "session-1" :owner owner-a :started-at "t"})
+      (store/finish-run! s "run-1" {:snapshot {:run "run-1"}})
+      (store/put-session! s {:id "old-orphan" :config config :created-at long-ago})
+      (store/put-session! s {:id "old-held" :config config :created-at long-ago})
+      (store/claim-session! s "old-held" owner-a (constantly false))
+      (store/put-session! s {:id "new-orphan" :config config})
+      (store/close! s)
+      (let [f #(@(requiring-resolve 'clajent.internal.sqlite/f) "pod-sqlite" %)
+            conn ((f :open) db)]
+        ((f :execute!) conn "update runs set finished_at = ?" [long-ago])
+        ((f :close!) conn))
+      (let [s2 (store/sqlite {:db db :retain-days 1})]
+        (try
+          (is (nil? (store/run s2 "run-1")) "an old finished run is removed")
+          (is (nil? (store/session s2 "session-1")) "and its session, now without runs, which is old")
+          (is (nil? (store/session s2 "old-orphan")))
+          (is (some? (store/session s2 "old-held")))
+          (is (some? (store/session s2 "new-orphan")))
+          (finally (store/close! s2)))))
+    (println "skipping an-sqlite-store-reopened-with-retention-forgets-old-runs: needs Babashka with pod-sqlite on the PATH")))
 
 (deftest an-sqlite-store-from-an-earlier-release-is-upgraded
   (if sqlite?
@@ -241,6 +349,10 @@
       ((f :execute-batch!) conn "create table runs (
          id text primary key, session text not null, provider text, owner text, state text not null,
          started_at text, finished_at text, snapshot text, affinity text);
+       create table sessions (
+         id text primary key, config text not null, native_id text, native_run text,
+         last_run text, context_tokens integer, holder_owner text, holder_run text);
+       insert into sessions (id, config) values ('session-1', '{:provider :claude}');
        insert into runs (id, session, provider, state, started_at, finished_at, snapshot)
          values ('run-1', 'session-1', 'claude', 'finished', 't', '2100-01-01T00:00:00Z', '{:run \"run-1\"}')")
       ((f :close!) conn)
@@ -249,6 +361,7 @@
         (try
           (is (= {:run "run-1"} (:snapshot (store/run s "run-1"))) "earlier runs stay")
           (is (not (contains? (store/run s "run-1") :recipe)))
+          (is (nil? (:created-at (store/session s "session-1"))) "earlier sessions have no creation time")
           (store/put-session! s {:id "session-2" :config config})
           (store/put-run! s {:id "run-2" :session "session-2" :provider :claude :owner owner-a
                              :started-at "t" :recipe {:name "review" :target "default"}})

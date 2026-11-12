@@ -34,12 +34,18 @@
     {:pid (.pid h) :started (start-instant h)}))
 
 (defn- alive?
-  "Whether owner's process is still running: its pid, started when it says."
+  "Whether owner's process may still be running. It fails safe: false only
+  when the owner is certainly gone, because its pid does not exist or no
+  longer runs, or the process now at that pid started at a different instant
+  than the owner's :started. A process that exists but whose start instant
+  cannot be read (another user's, say) counts as alive."
   [{:keys [pid started]}]
   (let [^java.lang.ProcessHandle h (when (int? pid) (.orElse (java.lang.ProcessHandle/of (long pid)) nil))]
-    (boolean (and h (.isAlive h) (or (nil? started) (= started (start-instant h)))))))
+    (boolean (and h (.isAlive h)
+                  (or (nil? started)
+                      (let [now (start-instant h)] (or (nil? now) (= started now))))))))
 
-(declare ^:private canonical-dir)
+(declare ^:private canonical-dir lost-snapshot)
 
 (defn engine
   "A new engine. Options:
@@ -67,7 +73,8 @@
             to the store before it reads as finished; inspect, wait and
             follow-up reach runs and sessions of other engines, and lanes
             are shared. A run whose engine's process exited reads as
-            finished with outcome lost. Default: none, everything in memory.
+            finished with outcome lost. Startup marks these runs finished in
+            the store so later retention can forget them. Default: none, everything in memory.
   - :owner  who this engine is in the store, {:pid :started} (the process
             id and its start time, as a string). Default: this process.
   - :health  how long a provider is marked after a run on it fails with a
@@ -81,6 +88,11 @@
        (try (canonical-dir roots default-cwd)
             (catch clojure.lang.ExceptionInfo e
               (invalid (str "default-cwd is not usable: " (ex-message e)) {:default-cwd default-cwd :roots roots}))))
+     (when store
+       (try (store/mark-lost! store alive? lost-snapshot)
+            (catch Throwable e
+              (binding [*out* *err*]
+                (println (str "clajent.mcp.engine: could not mark lost runs: " (ex-message e)))))))
      (atom {:profiles (or profiles {})
             :store store
             :health (merge default-health health)
@@ -843,11 +855,16 @@
      :lanes (lanes eng)}))
 
 (defn- import-saved!
-  "A new engine session from a saved descriptor."
-  [eng {:keys [provider native-session-id cwd config]}]
+  "Validate a saved descriptor and its follow-up before recording a session."
+  [eng {:keys [provider native-session-id cwd config]} prompt timeout-ms]
   (when-not (and (string? native-session-id) (not (str/blank? native-session-id)))
     (invalid "a saved session needs native-session-id"))
   (let [config (validate-config eng (assoc (or config {}) :provider provider :cwd cwd))
+        _ (when (:ephemeral config) (invalid "session is ephemeral and cannot be resumed"))
+        _ (when (:closed? @eng) (invalid "engine is closed"))
+        _ (when-let [m (blocked (active-marks eng) (:provider config))]
+            (unavailable! (:provider config) m))
+        _ (agent/plan (request config prompt timeout-ms native-session-id) (:execution-options @eng))
         sid (next-id! eng "session")]
     (some-> (:store @eng) (store/put-session! {:id sid :config config}))
     (swap! eng assoc-in [:sessions sid]
@@ -860,7 +877,7 @@
   (when-not (and (string? prompt) (not (str/blank? prompt)))
     (invalid "prompt must be a nonblank string"))
   (let [sid (if (map? session)
-              (import-saved! eng session)
+              (import-saved! eng session prompt timeout-ms)
               (or (:id (session-of eng session))
                   (load-stored! eng session)
                   (invalid (str "unknown session " session))))

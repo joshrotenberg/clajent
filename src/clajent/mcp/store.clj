@@ -10,15 +10,28 @@
   (:require [clojure.edn :as edn]
             [clajent.internal.sqlite :as sqlite]))
 
+(def session-grace
+  "How long a new session is kept by retention though it has no run yet."
+  (java.time.Duration/ofHours 1))
+
+(defn- young?
+  "Whether a session created at created-at (nil: before it was recorded) is
+  within session-grace of now."
+  [created-at]
+  (boolean (and created-at
+                (.isAfter (java.time.Instant/parse created-at)
+                          (.minus (java.time.Instant/now) session-grace)))))
+
 (defprotocol Store
   (next-id! [s kind] "The next number for kind (\"run\", \"session\"), never given out before by this store.")
-  (put-session! [s session] "Record a new session, {:id :config}.")
+  (put-session! [s session] "Record a new session, {:id :config}, and :created-at, an ISO-8601 instant, default now.")
   (delete-session! [s sid] "Forget session sid, which has no runs; nothing when unknown.")
-  (session [s sid] "Session sid: {:id :config :native-id :native-run :last-run :context-tokens :holder}, or nil. :native-id is the newest native session id observed, on :native-run; :last-run is the newest finished run and :context-tokens its context size, nil when it reported none; :holder is {:owner :run} while an engine holds the session.")
+  (session [s sid] "Session sid: {:id :config :created-at :native-id :native-run :last-run :context-tokens :holder}, or nil. :native-id is the newest native session id observed, on :native-run; :last-run is the newest finished run and :context-tokens its context size, nil when it reported none; :holder is {:owner :run} while an engine holds the session.")
   (claim-session! [s sid owner stale?] "Hold session sid for owner. nil when held; otherwise the current holder, which another engine keeps. A holder for which (stale? holder) is true is replaced.")
   (release-session! [s sid owner] "Drop owner's hold on sid, if it has one.")
   (put-run! [s run] "Record a started run, {:id :session :provider :owner :started-at :affinity :recipe}; it becomes the run holding its session.")
   (finish-run! [s rid finish] "Record run rid finished, if it was running: finish is {:snapshot :native-id :context-tokens}. Updates its session and drops the session's hold by rid. Returns whether the run was running.")
+  (mark-lost! [s alive? snapshot-fn] "Finish running rows whose owner fails (alive? owner), using (snapshot-fn run) as their snapshot. Called by the engine on startup; callbacks keep process checks and snapshot shape outside the store. Lost rows finish now and become eligible for later retention. A lost run never changes its session's :last-run, :context-tokens or native id, which a newer run may have set; it only drops a hold by that run. Also releases every hold whose owner fails alive?, such as one left by an engine that exited before recording a run.")
   (run [s rid] "Run rid: {:id :session :provider :owner :state :started-at :snapshot :affinity :recipe}, :state \"running\" or \"finished\", or nil.")
   (lane [s k] "The lane at key k, [affinity profile cwd]: {:session :turns}, or nil.")
   (put-lane! [s k lane] "Set the lane at key k.")
@@ -27,7 +40,7 @@
   (mark-provider! [s provider mark] "Mark provider (a keyword) unhealthy: mark is {:kind :until :since ...}, :until and :since ISO-8601 instants. Replaces an earlier mark.")
   (clear-provider! [s provider since] "Drop provider's mark if it is still the one marked at since.")
   (provider-marks [s] "Every provider's mark, {provider mark}, expired ones included.")
-  (forget-runs! [s before] "Forget finished runs that finished before before, an ISO-8601 instant; sessions and lanes stay. Returns how many.")
+  (forget-runs! [s before] "Forget finished runs that finished before before, an ISO-8601 instant; also remove sessions with no runs or lane that no engine holds and that are older than session-grace (a session is recorded before its first run), and lanes whose session is missing. Returns the number of runs forgotten.")
   (close! [s] "Release what the store holds open."))
 
 ;; Memory
@@ -40,8 +53,8 @@
   (let [st (atom {:ids {} :sessions {} :runs {} :lanes {} :providers {}})]
     (reify Store
       (next-id! [_ kind] (get-in (swap! st update-in [:ids kind] (fnil inc 0)) [:ids kind]))
-      (put-session! [_ {:keys [id config]}]
-        (swap! st assoc-in [:sessions id] {:id id :config config}))
+      (put-session! [_ {:keys [id config created-at]}]
+        (swap! st assoc-in [:sessions id] {:id id :config config :created-at (or created-at (str (java.time.Instant/now)))}))
       (delete-session! [_ sid] (swap! st update :sessions dissoc sid) nil)
       (session [_ sid] (get-in @st [:sessions sid]))
       (claim-session! [_ sid owner stale?]
@@ -75,6 +88,20 @@
                               native-id (update-in [:sessions sid] assoc :native-id native-id :native-run rid)
                               (= rid (:run (held-by m sid))) (update-in [:sessions sid] dissoc :holder)))))))
           @was))
+      (mark-lost! [_ alive? snapshot-fn]
+        (doseq [[id r] (:runs @st)
+                :when (and (= "running" (:state r)) (not (alive? (:owner r))))
+                :let [snapshot (snapshot-fn r)]]
+          (swap! st (fn [m]
+                      (if (not= "running" (get-in m [:runs id :state]))
+                        m
+                        (cond-> (update-in m [:runs id] assoc :state "finished" :snapshot snapshot
+                                           :finished-at (str (java.time.Instant/now)))
+                          (= id (:run (held-by m (:session r)))) (update-in [:sessions (:session r)] dissoc :holder))))))
+        (doseq [[sid s] (:sessions @st)
+                :let [h (:holder s)]
+                :when (and h (not (alive? (:owner h))))]
+          (swap! st (fn [m] (cond-> m (= h (held-by m sid)) (update-in [:sessions sid] dissoc :holder))))))
       (run [_ rid] (get-in @st [:runs rid]))
       (lane [_ k] (get-in @st [:lanes k]))
       (put-lane! [_ k l] (swap! st assoc-in [:lanes k] l))
@@ -92,7 +119,12 @@
               gone (atom 0)]
           (swap! st (fn [m] (let [ids (keep (fn [[id r]] (when (old? r) id)) (:runs m))]
                               (reset! gone (count ids))
-                              (update m :runs #(apply dissoc % ids)))))
+                              (let [m (update m :runs #(apply dissoc % ids))
+                                    referenced (into (set (map :session (vals (:runs m))))
+                                                     (map :session (vals (:lanes m))))
+                                    keep? (fn [[id s]] (or (contains? referenced id) (:holder s) (young? (:created-at s))))
+                                    m (update m :sessions #(into {} (filter keep?) %))]
+                                (update m :lanes #(into {} (filter (fn [[_ l]] (contains? (:sessions m) (:session l)))) %))))))
           @gone))
       (close! [_] nil))))
 
@@ -102,7 +134,7 @@
   "pragma journal_mode = wal;
    create table if not exists ids (kind text primary key, n integer not null);
    create table if not exists sessions (
-     id text primary key, config text not null, native_id text, native_run text,
+     id text primary key, config text not null, created_at text, native_id text, native_run text,
      last_run text, context_tokens integer, holder_owner text, holder_run text);
    create table if not exists runs (
      id text primary key, session text not null, provider text, owner text, state text not null,
@@ -115,12 +147,13 @@
 
 (defn- upgrade!
   "Bring a store made by an earlier release up to the schema: runs gained a
-  recipe column. Checked inside the write transaction, so two processes
-  opening one old file add it once."
+  recipe column and sessions a created_at one. Checked inside the write
+  transaction, so two processes opening one old file add each once."
   [q x! in-tx]
-  (let [has? #(some (fn [c] (= "recipe" (:name c))) (q "pragma table_info(runs)"))]
-    (when-not (has?)
-      (in-tx #(when-not (has?) (x! "alter table runs add column recipe text"))))))
+  (doseq [[table column] [["runs" "recipe"] ["sessions" "created_at"]]]
+    (let [has? #(some (fn [c] (= column (:name c))) (q (str "pragma table_info(" table ")")))]
+      (when-not (has?)
+        (in-tx #(when-not (has?) (x! (str "alter table " table " add column " column " text"))))))))
 
 (defn- edn-text [v] (when (some? v) (pr-str v)))
 (defn- read-text [s] (when s (edn/read-string s)))
@@ -135,8 +168,10 @@
       (locking lock
         (in-tx #(do (x! "insert into ids (kind, n) values (?, 1) on conflict (kind) do update set n = n + 1" [kind])
                     (:n (first (q "select n from ids where kind = ?" [kind])))))))
-    (put-session! [_ {:keys [id config]}]
-      (locking lock (x! "insert into sessions (id, config) values (?, ?)" [id (edn-text config)])))
+    (put-session! [_ {:keys [id config created-at]}]
+      (locking lock
+        (x! "insert into sessions (id, config, created_at) values (?, ?, ?)"
+            [id (edn-text config) (or created-at (str (java.time.Instant/now)))])))
     (delete-session! [_ sid]
       (locking lock (x! "delete from sessions where id = ?" [sid]) nil))
     (session [_ sid] (locking lock (session-row sid)))
@@ -171,6 +206,21 @@
                        (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_run = ?" [sid rid])
                        true)
                    false)))))
+    (mark-lost! [s alive? snapshot-fn]
+      (locking lock
+        (in-tx
+         (fn []
+           (doseq [{:keys [id]} (q "select id from runs where state = 'running'")
+                   :let [r (run s id)]
+                   :when (and (= "running" (:state r)) (not (alive? (:owner r))))]
+             (x! "update runs set state = 'finished', finished_at = ?, snapshot = ? where id = ? and state = 'running'"
+                 [(str (java.time.Instant/now)) (edn-text (snapshot-fn r)) id])
+             (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_run = ?"
+                 [(:session r) id]))
+           (doseq [{:keys [id holder_owner]} (q "select id, holder_owner from sessions where holder_owner is not null")
+                   :when (not (alive? (read-text holder_owner)))]
+             (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_owner = ?"
+                 [id holder_owner]))))))
     (run [_ rid]
       (locking lock
         (when-let [r (first (q "select * from runs where id = ?" [rid]))]
@@ -209,12 +259,20 @@
                    [(keyword (:provider r)) (read-text (:mark r))]))))
     (forget-runs! [_ before]
       (locking lock
-        (let [cutoff (java.time.Instant/parse before)
-              ids (keep (fn [{:keys [id finished_at]}]
-                          (when (.isBefore (java.time.Instant/parse finished_at) cutoff) id))
-                        (q "select id, finished_at from runs where state = 'finished'"))]
-          (in-tx #(doseq [id ids] (x! "delete from runs where id = ?" [id])))
-          (count ids))))
+        (let [cutoff (java.time.Instant/parse before)]
+          ;; one write transaction: the runs and sessions it reads cannot change before it deletes
+          (in-tx (fn []
+                   (let [ids (keep (fn [{:keys [id finished_at]}]
+                                     (when (.isBefore (java.time.Instant/parse finished_at) cutoff) id))
+                                   (q "select id, finished_at from runs where state = 'finished'"))
+                         _ (doseq [id ids] (x! "delete from runs where id = ? and state = 'finished'" [id]))
+                         orphans (keep (fn [{:keys [id created_at]}] (when-not (young? created_at) id))
+                                       (q "select id, created_at from sessions where holder_owner is null
+                                           and not exists (select 1 from runs where runs.session = sessions.id)
+                                           and not exists (select 1 from lanes where lanes.session = sessions.id)"))]
+                     (doseq [id orphans] (x! "delete from sessions where id = ?" [id]))
+                     (x! "delete from lanes where not exists (select 1 from sessions where sessions.id = lanes.session)")
+                     (count ids)))))))
     (close! [_] (locking lock ((f :close!) conn)))))
 
 (defn sqlite
@@ -223,7 +281,9 @@
   \"pod-sqlite\" on the PATH, or a pod registry coordinate such as
   ['joshrotenberg/sqlite \"0.1.0\"]), :retain-days (when given, runs that
   finished more than that many days ago are forgotten when the store is
-  opened). Several processes may open one file.
+  opened, along with orphan sessions and lanes; see forget-runs!). Engines
+  mark dead owners lost on startup through mark-lost!, for later retention.
+  Several processes may open one file.
 
   Runs hold subagent output, so only the owner may read the store: its
   directories are created 0700 and its files set to 0600."
@@ -241,7 +301,7 @@
         lock (Object.)
         session-row (fn [sid]
                       (when-let [r (first (q "select * from sessions where id = ?" [sid]))]
-                        (cond-> {:id (:id r) :config (read-text (:config r))
+                        (cond-> {:id (:id r) :config (read-text (:config r)) :created-at (:created_at r)
                                  :native-id (:native_id r) :native-run (:native_run r)
                                  :last-run (:last_run r) :context-tokens (:context_tokens r)}
                           (:holder_owner r) (assoc :holder (cond-> {:owner (read-text (:holder_owner r))}

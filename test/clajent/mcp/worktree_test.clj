@@ -328,6 +328,7 @@
       (release-session! [_ sid owner] (store/release-session! m sid owner))
       (put-run! [_ _] (throw (ex-info "store down" {})))
       (finish-run! [_ rid finish] (store/finish-run! m rid finish))
+      (mark-lost! [_ alive? snapshot-fn] (store/mark-lost! m alive? snapshot-fn))
       (run [_ rid] (store/run m rid))
       (lane [_ k] (store/lane m k))
       (put-lane! [_ k l] (store/put-lane! m k l))
