@@ -161,6 +161,26 @@
           ms (/ (- (System/nanoTime) start) 1e6)]
       (is (not (str/includes? out "token: \"token")))
       (is (< ms 3000) (str ms " ms"))))
+  (testing "token-prefixed assignment names keep the assignment rule (#350)"
+    (doseq [[before after]
+            [["glpat-production_API_KEY =hunter2secret" "glpat-production_API_KEY =[redacted:assignment]"]
+             ["\"glpat-production_API_KEY\": \"hunter2secret\"" "\"glpat-production_API_KEY\": \"[redacted:assignment]\""]
+             ["{\\\"glpat-production_API_KEY\\\": \\\"hunter2secret\\\"}" "{\\\"glpat-production_API_KEY\\\": \\\"[redacted:assignment]\\\"}"]
+             ["sk_live_production_API_KEY =hunter2secret" "sk_live_production_API_KEY =[redacted:assignment]"]
+             ["npm_production_API_KEY =hunter2secret" "npm_production_API_KEY =[redacted:assignment]"]]]
+      (is (= after (redact before)) before)))
+  (testing "a JWT after a hyphen is redacted"
+    (is (= "-[redacted:jwt]" (redact "-eyJabcdefghijk.abcdefghijk.abcdefghijk"))))
+  (testing "linear-time scans"
+    (doseq [[label s]
+            [["comma run after an unquoted value" (str "PASSWORD=abcdef" (apply str (repeat 1048576 ",")) "x")]
+             ["stripe tokens" (apply str (repeat 65536 "sk_live_abcdefghijklmnop."))]
+             ["gitlab tokens" (apply str (repeat 65536 "glpat-abcdefghijklmnop."))]
+             ["npm tokens" (apply str (repeat 65536 "npm_abcdefghijklmnop."))]]]
+      (let [start (System/nanoTime)
+            _ (redact s)
+            ms (/ (- (System/nanoTime) start) 1e6)]
+        (is (< ms 2000) (str label ": " ms " ms")))))
   (testing "prose, short unquoted words, and ordinary URLs stay unchanged"
     (doseq [s ["https://example.com/path?q=value" "Please change your password soon."
                "PASSWORD=short" "max_tokens: 4000"
