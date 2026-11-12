@@ -1,10 +1,12 @@
 ;; User-level profiles; a project's agents.edn is merged over these.
 ;;
 ;; One profile per recipe in bb.edn, named after it, plus :review-pr for
-;; review's pr target. Every one but :implement is read-only (on Claude their
-;; read tools are limited to the working directory: Read, Grep and Glob with
-;; ./**, while Codex's read-only sandbox blocks writes but can read any file the
-;; user can), and every one
+;; review's pr target. Every one but :implement is read-only (on Claude, Read,
+;; Grep and Glob are limited to the working directory with ./**, and commands
+;; run in the sandbox, which cannot read the home directory
+;; (blockReadsOutsideWorkingDirectories); files under /tmp and the temp
+;; directories remain readable to commands. Codex's read-only sandbox blocks
+;; writes but can read any file the user can), and every one
 ;; loads none of the machine's settings: Claude with :setting-sources [], Codex
 ;; with :ignore-user-config. A user hook that rewrites commands (rtk's does)
 ;; would stop them matching the allow rules, and a recipe should see tools'
@@ -41,6 +43,9 @@
  :review {:providers [:claude :codex] :timeout-ms 900000
           :claude {:model "sonnet"
                    :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
+                                    ;; a git flag such as blame --contents reads a file named in its value, which no permission rule sees
+                                    :settings {"sandbox" {"enabled" true "autoAllowBashIfSandboxed" false "allowUnsandboxedCommands" false}
+                                               "permissions" {"blockReadsOutsideWorkingDirectories" true}}
                                     :allowed-tools ["Read(./**)" "Grep(./**)" "Glob(./**)" "Bash(git diff *)" "Bash(git log *)"
                                                     "Bash(git show *)" "Bash(git status *)" "Bash(git rev-parse *)"
                                                     "Bash(git blame *)"]
@@ -81,6 +86,8 @@
  :design {:providers [:claude :codex] :timeout-ms 900000
           :claude {:model "sonnet"
                    :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
+                                    :settings {"sandbox" {"enabled" true "autoAllowBashIfSandboxed" false "allowUnsandboxedCommands" false}
+                                               "permissions" {"blockReadsOutsideWorkingDirectories" true}}
                                     :allowed-tools ["Read(./**)" "Grep(./**)" "Glob(./**)" "Bash(git log *)" "Bash(git show *)"
                                                     "Bash(git blame *)"]
                                     :disallowed-tools ["Bash(git * --output*)" "Bash(git * --no-index*)"]}}
@@ -90,6 +97,8 @@
  :explain {:providers [:claude :codex] :timeout-ms 600000
            :claude {:model "sonnet"
                     :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
+                                     :settings {"sandbox" {"enabled" true "autoAllowBashIfSandboxed" false "allowUnsandboxedCommands" false}
+                                                "permissions" {"blockReadsOutsideWorkingDirectories" true}}
                                      :allowed-tools ["Read(./**)" "Grep(./**)" "Glob(./**)" "Bash(git log *)" "Bash(git show *)"
                                                      "Bash(git blame *)"]
                                      :disallowed-tools ["Bash(git * --output*)" "Bash(git * --no-index*)"]}}
@@ -102,4 +111,6 @@
  ;; Codex can confine reads.
  :research {:provider :claude :model "sonnet" :timeout-ms 1200000
             :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
+                             :settings {"sandbox" {"enabled" true "autoAllowBashIfSandboxed" false "allowUnsandboxedCommands" false}
+                                        "permissions" {"blockReadsOutsideWorkingDirectories" true}}
                              :allowed-tools ["WebSearch" "WebFetch" "Read(./**)" "Grep(./**)" "Glob(./**)"]}}}

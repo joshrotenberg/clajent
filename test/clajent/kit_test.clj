@@ -153,7 +153,13 @@
           :let [allowed (set (:allowed-tools options))]]
     (testing (name n)
       (is (empty? (filter allowed ["Read" "Grep" "Glob"])) "no tool reads anywhere")
-      (is (every? allowed ["Read(./**)" "Grep(./**)" "Glob(./**)"]))))
+      (is (every? allowed ["Read(./**)" "Grep(./**)" "Glob(./**)"]))
+      (is (= {"enabled" true "autoAllowBashIfSandboxed" false "allowUnsandboxedCommands" false}
+             (get-in options [:settings "sandbox"]))
+          "commands run in a sandbox with no way out")
+      (is (= {"blockReadsOutsideWorkingDirectories" true}
+             (get-in options [:settings "permissions"]))
+          "the sandbox cannot read outside the working directory")))
   (testing "git diff --no-index compares files outside the repository"
     (doseq [n [:review :design :explain]]
       (is (some #{"Bash(git * --no-index*)"} (:disallowed-tools (:native-options (:claude (get agents n))))) (name n))))

@@ -69,9 +69,12 @@ with underscores. Every recipe also takes:
 | `session` | continue an earlier run's conversation instead of starting one |
 | `affinity` | a lane name: keep using one conversation for related runs (below) |
 
-`review`, `design`, `explain` and `research` are read-only. On Claude they can
-read only the working directory. On Codex the read-only sandbox blocks writes
-but can read any file you can, so pass `--provider claude` when that matters.
+`review`, `design`, `explain` and `research` are read-only. On Claude their
+file tools read only the working directory, and the commands they run (git)
+are sandboxed so they cannot read your home directory; files under /tmp and
+the temp directories are still readable to those commands. On Codex the
+read-only sandbox blocks writes but can read any file you can, so pass
+`--provider claude` when that matters.
 `implement` changes files, in a worktree of its own (below).
 
 ### implement
@@ -241,7 +244,9 @@ a second run updates the installed plugin in place (`claude plugin update`,
 `codex plugin add`) and keeps it enabled or disabled as it was. It prints, for
 each host, whether the plugin was installed, updated or already current. Edits to
 `agents.edn` apply to the next run, because a running server re-reads it when
-it changes; new or changed recipes, and new profile names in `agent_spawn`'s
+it changes; a follow-up (`--session`) keeps the settings and provider its
+session started with, so a change to a profile applies to new sessions only;
+new or changed recipes, and new profile names in `agent_spawn`'s
 schema, need a new session (or reconnecting the `kit` server). `bb
 plugin-uninstall` removes all of it.
 
