@@ -251,6 +251,7 @@
         collected (atom (evidence/initial options))
         diagnostic (atom [])
         failure (atom nil)
+        closed-streams (atom #{})
         stderr (atom "")
         exit-code (atom nil)
         last-message (atom nil)
@@ -326,14 +327,20 @@
                       (swap! control assoc :stop :failed)
                       (swap! state assoc :status :stopping)
                       (swap! state update :process assoc :stop-reason :failed)))))
+        own-close? (fn [label ^Throwable t]
+                     (and (contains? @closed-streams label)
+                          (instance? java.io.IOException t)))
         stream! (fn [label f]
                   (daemon! (str "clajent-" (name label) "-" run-id)
                            (fn []
                              (try (f)
                                   (catch Throwable t
-                                    (fail! (merge (if (= :output-limit (:kind (ex-data t)))
-                                                    (ex-data t) {:kind :transport})
-                                                  {:stream label :message (message t)}))
+                                    ;; Only the IOException raised by our own close at drain
+                                    ;; timeout is expected; any other failure still counts.
+                                    (when-not (own-close? label t)
+                                      (fail! (merge (if (= :output-limit (:kind (ex-data t)))
+                                                      (ex-data t) {:kind :transport})
+                                                    {:stream label :message (message t)})))
                                     (throw t))))))
         deadline! (fn []
                     (when (and (:timeout-ms request)
@@ -465,6 +472,41 @@
                                     (recur)
                                     result)))]
                    (cond
+                     (and (= ::pending result) (:terminal @collected) (= 0 @exit-code))
+                     ;; A descendant holding the stream open outlived a finished turn:
+                     ;; close our end and report it, rather than fail the result.
+                     ;; Closed on its own thread: closing stdin flushes, which blocks while
+                     ;; a descendant holds stdin unread; the bounded wait below still runs.
+                     ;; Any IOException from this stream after the close is taken as caused
+                     ;; by it (see own-close?).
+                     (do (swap! closed-streams conj label)
+                         (daemon! (str "clajent-close-" (name label) "-" run-id)
+                                  (fn []
+                                    (try (case label
+                                           :stdout (.close (.getInputStream child))
+                                           :stderr (.close (.getErrorStream child))
+                                           :stdin (.close (.getOutputStream child)))
+                                         (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))))
+                         (diagnostic! {:kind :drain-timeout :stream label})
+                         ;; The reader must finish the events it already read before the
+                         ;; result is projected; otherwise the result may be incomplete.
+                         (let [closed-begun (elapsed)
+                               settled (loop []
+                                         (deadline!)
+                                         (let [r (deref task 25 ::pending)]
+                                           (if (and (= ::pending r)
+                                                    (not (:stop @control))
+                                                    (< (- (elapsed) closed-begun) 1500))
+                                             (recur)
+                                             r)))]
+                           (cond
+                             (= ::pending settled)
+                             (do (stop-child! child)
+                                 (fail! {:kind :transport
+                                         :message (str "Timed out draining " (name label))}))
+                             (and (:exception settled)
+                                  (not (own-close? label (:exception settled))))
+                             (fail! {:kind :transport :message (message (:exception settled))}))))
                      (= ::pending result)
                      (do (stop-child! child)
                          (fail! {:kind :transport :message (str "Timed out draining " (name label))}))

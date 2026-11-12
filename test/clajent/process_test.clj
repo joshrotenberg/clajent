@@ -866,6 +866,67 @@
                  (core/start! (assoc (request :claude cwd) :unknown true) {:binary fixture-binary})))
     (is (not (.exists (io/file cwd "seen.json"))))))
 
+(defn- fake-claude-holding-stdout!
+  "A fake claude in cwd that prints an init event and, when terminal is given, that
+  line; then starts `sleep 20 &` (inheriting stdout) and exits with exit-code."
+  ([cwd terminal] (fake-claude-holding-stdout! cwd terminal 0))
+  ([cwd terminal exit-code]
+   (let [file (io/file cwd "fake-claude")]
+     (spit file
+           (str "#!/bin/sh\ncat >/dev/null\n"
+                "echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}'\n"
+                (when terminal (str "echo '" terminal "'\n"))
+                "sleep 20 &\necho $! > sleeper.pid\nexit " exit-code "\n"))
+     (.setExecutable file true)
+     (.getPath file))))
+
+(def ^:private success-line
+  "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\",\"session_id\":\"s1\"}")
+
+(def ^:private error-line
+  "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"bad\",\"session_id\":\"s1\"}")
+
+(defn- kill-sleeper! [cwd]
+  (let [pid (io/file cwd "sleeper.pid")]
+    (when (.exists pid)
+      (some-> (ProcessHandle/of (Long/parseLong (.trim (slurp pid)))) (.orElse nil) .destroyForcibly))))
+
+(defn- run-holding-stdout [cwd terminal exit-code]
+  (try
+    (let [binary (fake-claude-holding-stdout! cwd terminal exit-code)
+          begun (System/nanoTime)
+          ;; bounded, so a hang fails the test and still reaches the cleanup below
+          result (deref (future (core/run! (request :claude cwd) {:binary binary})) 15000 ::hung)]
+      (is (not= ::hung result) "the turn finished")
+      (is (< (quot (- (System/nanoTime) begun) 1000000) 10000))
+      result)
+    (finally (kill-sleeper! cwd))))
+
+;; Java's process reaper may close the pipe when the child exits, so the reader
+;; can see EOF and no drain timeout happens; assert what holds in both schedules.
+(deftest open-stream-after-a-terminal-event-completes-the-turn
+  (with-fixture [cwd {}]
+    (let [result (run-holding-stdout cwd success-line 0)]
+      (is (= :completed (:status result)) (pr-str result))
+      (is (= "ok" (:text result)))
+      (is (nil? (:error result))))))
+
+(deftest open-stream-without-a-terminal-event-still-fails-the-turn
+  (with-fixture [cwd {}]
+    (let [result (run-holding-stdout cwd nil 0)]
+      (is (= :failed (:status result)) (pr-str result))
+      (is (some? (get-in result [:error :message]))))))
+
+(deftest open-stream-after-nonzero-exit-stays-failed
+  (with-fixture [cwd {}]
+    (let [result (run-holding-stdout cwd success-line 3)]
+      (is (= :failed (:status result)) (pr-str result)))))
+
+(deftest open-stream-after-an-error-result-stays-failed
+  (with-fixture [cwd {}]
+    (let [result (run-holding-stdout cwd error-line 0)]
+      (is (= :failed (:status result)) (pr-str result)))))
+
 (deftest native-facades-use-same-evidence
   (with-fixture [cwd {}]
     (let [events (atom [])

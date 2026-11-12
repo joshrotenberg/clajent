@@ -376,7 +376,12 @@ keep their primary status. Accepted stdout evidence stops changing after the
 failure. In-flight callbacks and descendant containment retain the limits above.
 
 Deadlines cover the invocation, including draining, with small termination/drain
-grace rather than hard real-time guarantees. Cancellation requests resolve once
+grace rather than hard real-time guarantees. After the child exits, each stream
+gets 1,500 ms to drain. A stream still open then (a descendant inherited it and
+outlived the child) fails the turn with `Timed out draining <stream>`, unless a
+terminal event was accepted and the exit code was zero: then the stream is
+closed, the result keeps its status, and `:native :diagnostics` gains
+`{:kind :drain-timeout :stream :stdout}`. Cancellation requests resolve once
 and stop the process and its visible descendants in three steps. First SIGINT,
 the signal the CLIs handle as an interrupt, goes to the child and the descendants
 visible then. Java has no SIGINT API, so this runs `kill -INT` on the pids; it is
