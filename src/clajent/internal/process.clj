@@ -475,12 +475,18 @@
                      (and (= ::pending result) (:terminal @collected) (= 0 @exit-code))
                      ;; A descendant holding the stream open outlived a finished turn:
                      ;; close our end and report it, rather than fail the result.
+                     ;; Closed on its own thread: closing stdin flushes, which blocks while
+                     ;; a descendant holds stdin unread; the bounded wait below still runs.
+                     ;; Any IOException from this stream after the close is taken as caused
+                     ;; by it (see own-close?).
                      (do (swap! closed-streams conj label)
-                         (try (case label
-                                :stdout (.close (.getInputStream child))
-                                :stderr (.close (.getErrorStream child))
-                                :stdin (.close (.getOutputStream child)))
-                              (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))
+                         (daemon! (str "clajent-close-" (name label) "-" run-id)
+                                  (fn []
+                                    (try (case label
+                                           :stdout (.close (.getInputStream child))
+                                           :stderr (.close (.getErrorStream child))
+                                           :stdin (.close (.getOutputStream child)))
+                                         (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))))
                          (diagnostic! {:kind :drain-timeout :stream label})
                          ;; The reader must finish the events it already read before the
                          ;; result is projected; otherwise the result may be incomplete.

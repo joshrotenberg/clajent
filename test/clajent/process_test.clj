@@ -895,7 +895,9 @@
   (try
     (let [binary (fake-claude-holding-stdout! cwd terminal exit-code)
           begun (System/nanoTime)
-          result (core/run! (request :claude cwd) {:binary binary})]
+          ;; bounded, so a hang fails the test and still reaches the cleanup below
+          result (deref (future (core/run! (request :claude cwd) {:binary binary})) 15000 ::hung)]
+      (is (not= ::hung result) "the turn finished")
       (is (< (quot (- (System/nanoTime) begun) 1000000) 10000))
       result)
     (finally (kill-sleeper! cwd))))
