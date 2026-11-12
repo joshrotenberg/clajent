@@ -4,7 +4,8 @@
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp.engine :as e]
             [clajent.mcp.recipe :as recipe]
-            [clajent.mcp.store :as store]))
+            [clajent.mcp.store :as store]
+            [clajent.internal.worktree]))
 
 (def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
 
@@ -261,3 +262,64 @@
             {:keys [exit err]} (run-cli dir "write a.txt")]
         (is (= 1 exit))
         (is (str/includes? err "hook says no") err)))))
+
+(defn- hook! [dir name body]
+  (let [hook (io/file dir ".git" "hooks" name)]
+    (.mkdirs (.getParentFile hook))
+    (spit hook (str "#!/bin/sh\n" body "\n"))
+    (.setExecutable hook true)
+    (sh dir "git" "config" "core.hooksPath" (str (.getParentFile hook)))))
+
+(defn- rm-rf [f] (run! #(.delete ^java.io.File %) (reverse (file-seq (io/file f)))))
+
+(deftest a-stale-registration-over-another-repository-is-refused
+  (let [dir (repo)
+        g (eng {:roots [dir]})
+        snap (done g (e/spawn g {:provider "claude" :cwd dir :prompt "write a.txt" :worktree {:branch "exp/r"}}))
+        saved (:saved-session snap)
+        path (get-in saved [:config :worktree :path])]
+    (rm-rf path)
+    (.mkdirs (io/file path))
+    (sh path "git" "init" "-q" "-b" "main")
+    (is (thrown-with-msg? Exception #"is not a worktree of"
+                          (e/follow-up g saved {:prompt "write b.txt"})))))
+
+(deftest settling-is-bounded-when-a-hook-keeps-a-pipe-open
+  (let [dir (repo)
+        wt (#'clajent.internal.worktree/create! {:cwd dir :branch "exp/p"})]
+    (hook! dir "pre-commit" "sleep 30 &\nexit 0")
+    (spit (io/file (:path wt) "a.txt") "x")
+    (let [t0 (System/currentTimeMillis)
+          settled (with-redefs [clajent.internal.worktree/settle-timeout-ms 2000]
+                    (clajent.internal.worktree/settle! wt true "m"))]
+      (is (< (- (System/currentTimeMillis) t0) 10000))
+      (is (some? (:commit settled))))))
+
+(deftest a-failing-hook-in-worktree-add-leaves-nothing
+  (let [dir (repo)
+        g (eng)
+        path (str dir ".worktrees/exp-h")]
+    (hook! dir "post-checkout" "exit 1")
+    (is (thrown? Exception (e/spawn g {:provider "claude" :cwd dir :prompt "x" :worktree {:branch "exp/h"}})))
+    (is (str/blank? (sh dir "git" "branch" "--list" "exp/h")))
+    (is (not (.exists (io/file path))))))
+
+(deftest not-committed-is-only-for-a-failed-commit
+  (let [dir (repo)
+        g (eng)
+        wt (#'clajent.internal.worktree/create! {:cwd dir :branch "exp/n"})]
+    (testing "an inspection failure is an :error, not a refused commit"
+      (rm-rf (io/file (:path wt) ".git"))
+      (let [settled (clajent.internal.worktree/settle! wt false "m")]
+        (is (some? (:error settled)))
+        (is (= :inspect (:error-step settled)))))
+    (testing "a failed run has no :not-committed about git"
+      (let [snap (done g (e/spawn g {:provider "claude" :cwd (repo) :prompt "write x.txt then fail" :worktree true}))]
+        (is (nil? (get-in snap [:worktree :error])))
+        (is (not (str/includes? (str (get-in snap [:worktree :not-committed])) "git refused")))))
+    (testing "a refused commit has :error-step :commit"
+      (let [d (repo)
+            w (#'clajent.internal.worktree/create! {:cwd d :branch "exp/c"})]
+        (refuse-commits! d)
+        (spit (io/file (:path w) "a.txt") "x")
+        (is (= :commit (:error-step (clajent.internal.worktree/settle! w true "m"))))))))

@@ -17,18 +17,33 @@
   60000)
 
 (defn run-git
-  "git args in dir: {:exit :out :err}. Past *git-timeout-ms* git is killed and the exit is -1, with the timeout in :err."
+  "git args in dir: {:exit :out :err}. Past *git-timeout-ms* git is killed and
+  the exit is -1, with the timeout in :err; reading its output is bounded by
+  the same deadline, so a descendant holding a pipe open cannot hang it (what
+  could not be read is \"\", noted in :err). Only git itself is killed, not
+  processes a hook started."
   [dir & args]
   (let [pb (doto (ProcessBuilder. ^java.util.List (into ["git"] args))
              (.directory (io/file dir))
              (.redirectInput (java.lang.ProcessBuilder$Redirect/from (io/file "/dev/null"))))
         p (.start pb)
         out (future (slurp (.getInputStream p)))
-        err (future (slurp (.getErrorStream p)))]
-    (if (or (nil? *git-timeout-ms*) (.waitFor p ^long *git-timeout-ms* java.util.concurrent.TimeUnit/MILLISECONDS))
-      {:exit (.waitFor p) :out @out :err @err}
-      (do (.destroyForcibly p)
-          {:exit -1 :out "" :err (str "timed out after " (quot *git-timeout-ms* 1000) "s")}))))
+        err (future (slurp (.getErrorStream p)))
+        deadline (when *git-timeout-ms* (+ (System/currentTimeMillis) *git-timeout-ms*))
+        left #(max 0 (- deadline (System/currentTimeMillis)))]
+    (cond
+      (nil? deadline) {:exit (.waitFor p) :out @out :err @err}
+      (.waitFor p ^long *git-timeout-ms* java.util.concurrent.TimeUnit/MILLISECONDS)
+      (let [exit (.waitFor p)
+            o (deref out (left) nil)
+            e (deref err (left) nil)]
+        (when-not (and o e)
+          (future-cancel out) (future-cancel err))
+        {:exit exit :out (or o "")
+         :err (str (or e "") (when-not (and o e) "\n(output still open after the deadline; not read)"))})
+      :else (do (.destroyForcibly p)
+                (future-cancel out) (future-cancel err)
+                {:exit -1 :out "" :err (str "timed out after " (quot *git-timeout-ms* 1000) "s")}))))
 
 (defn- git
   "git args in dir, its output; a failure throws with git's message."
@@ -53,26 +68,42 @@
 
 (defn remove!
   "Remove the worktree wt, {:repo :path :branch}, and its branch; what is
-  already gone is skipped."
+  already gone is skipped. Both are tried; throws, naming what is left
+  behind, when a git command failed and its target remains."
   [{:keys [repo path branch]}]
-  (run-git repo "worktree" "remove" "--force" path)
-  (run-git repo "branch" "-D" branch)
-  nil)
+  (let [w (run-git repo "worktree" "remove" "--force" path)
+        b (run-git repo "branch" "-D" branch)
+        left (cond-> []
+               (and (not (zero? (:exit w))) (.exists (io/file path)))
+               (conj (str "the worktree " path ": " (str/trim (:err w))))
+               (and (not (zero? (:exit b)))
+                    (zero? (:exit (run-git repo "show-ref" "--verify" "--quiet" (str "refs/heads/" branch)))))
+               (conj (str "the branch " branch ": " (str/trim (:err b)))))]
+    (when (seq left)
+      (throw (ex-info (str "left " (str/join " and " left)) {:repo repo :path path :branch branch})))
+    nil))
 
 (defn worktree-of?
   "Whether path is a linked worktree of the repository repo, not its main
-  checkout, with branch checked out."
+  checkout, with branch checked out, and whose directory is now of that
+  repository (a stale registration over another repository fails)."
   [repo path branch]
   (let [{:keys [exit out]} (run-git repo "worktree" "list" "--porcelain")
         canon #(.getCanonicalPath (io/file %))
+        common (fn [dir]
+                 (let [r (run-git dir "rev-parse" "--git-common-dir")]
+                   (when (zero? (:exit r))
+                     (.getCanonicalPath (.toFile (.resolve (.toPath (io/file dir)) (str/trim (:out r))))))))
         entries (when (zero? exit) (rest (str/split out #"\n\n+")))]
     (boolean
-     (some (fn [entry]
+     (and
+      (some? (common path)) (= (common path) (common repo))
+      (some (fn [entry]
              (let [lines (str/split-lines entry)
                    wt (some #(second (re-matches #"worktree (.+)" %)) lines)]
                (and wt (= (canon wt) (canon path))
                     (some #(= % (str "branch refs/heads/" branch)) lines))))
-           entries))))
+           entries)))))
 
 (defn create!
   "Add a worktree for a new branch from base (default HEAD) of the
@@ -92,7 +123,16 @@
         path (location cwd branch)]
     (when (.exists (io/file path))
       (invalid (str "worktree directory " path " already exists") {:path path}))
-    (git cwd "worktree" "add" "--quiet" "-b" branch path sha)
+    (try (git cwd "worktree" "add" "--quiet" "-b" branch path sha)
+         (catch Exception e
+           ;; a failing hook can leave the branch and directory behind
+           (when (.exists (io/file path))
+             (run-git cwd "worktree" "remove" "--force" path)
+             (when (.exists (io/file path))
+               (run-git cwd "worktree" "prune")
+               (try (run! #(.delete ^java.io.File %) (reverse (file-seq (io/file path)))) (catch Exception _))))
+           (run-git cwd "branch" "-D" branch)
+           (throw e)))
     {:repo cwd :path (.getCanonicalPath (io/file path)) :branch branch :base base :base-sha sha}))
 
 (defn- commits [path base-sha]
@@ -108,16 +148,21 @@
   "After a run in worktree wt: when commit? and it has changes, commit them
   all with message. Returns {:path :branch :base :commit (this run's, or nil)
   :commits (the branch's since its base, newest first) :dirty}, with :error
-  when git failed or ran past its deadline (a refused commit)."
+  when git failed or ran past its deadline (a refused commit), and
+  :error-step, :commit (git add or commit) or :inspect, for the step that
+  failed. On a timeout only git itself is killed, not processes a hook started."
   [{:keys [path branch base base-sha]} commit? message]
-  (let [info {:path path :branch branch :base base}]
+  (let [info {:path path :branch branch :base base}
+        step (volatile! :inspect)]
     (binding [*git-timeout-ms* settle-timeout-ms]
       (try
         (let [commit (when (and commit? (dirty? path))
+                       (vreset! step :commit)
                        (git path "add" "-A")
                        (git path "commit" "--quiet" "-m" message)
+                       (vreset! step :inspect)
                        (str/trim (git path "rev-parse" "HEAD")))]
           (assoc info :commit commit :commits (commits path base-sha) :dirty (dirty? path)))
         (catch Exception e
-          (assoc info :error (ex-message e)
+          (assoc info :error (ex-message e) :error-step @step
                  :dirty (try (dirty? path) (catch Exception _ true))))))))

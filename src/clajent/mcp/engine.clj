@@ -424,7 +424,7 @@
       (assoc result :worktree
              (cond-> settled
                failed? (assoc :not-committed "the run reported that its checks did not pass")
-               (:error settled) (assoc :not-committed (str "git refused the commit: " (:error settled))))))
+               (and (:error settled) (= :commit (:error-step settled))) (assoc :not-committed (str "git refused the commit: " (:error settled))))))
     result))
 
 (defn- finish!
@@ -473,6 +473,8 @@
                               :started-at (:started-at run) :affinity affinity :recipe recipe})
            (catch Throwable e
              (agent/cancel! handle)
+             ;; the caller may remove the worktree: let the process end first
+             (deref handle interrupt-settle-ms nil)
              (release! eng sid)
              (throw e))))
     (future (finish! eng run done (deref handle)))
@@ -593,8 +595,11 @@
                 (swap! eng update :sessions dissoc sid)
                 (when (and @stored? (:store @eng))
                   (try (store/delete-session! (:store @eng) sid) (catch Exception _)))
-                (when @made (try (worktree/remove! @made) (catch Exception _)))
-                (throw e))]
+                (throw (if-let [wt @made]
+                         (try (worktree/remove! wt) e
+                              (catch Exception r
+                                (ex-info (str (ex-message e) "; " (ex-message r)) (ex-data e) e)))
+                         e)))]
     (try
       (some-> (:store @eng) (store/put-session! {:id sid :config config}))
       (reset! stored? true)
