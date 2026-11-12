@@ -206,7 +206,11 @@
                change, before the next spawn, recipe call or read of the
                profiles resource; runs already started keep their
                configuration. spawn's profile enum is built here, so a new
-               profile name reaches it in a new part.
+               profile name reaches it in a new part. Maps that belong to
+               the caller or the provider (output schema, settings, env)
+               should use string keys: a saved session's JSON turns keyword
+               keys into snake_case and follow_up converts only the levels
+               clajent names.
   - :providers  allowed providers (default [:claude :codex])
   - :roots  directories an assignment's cwd must be under
   - :default-cwd  working directory when neither spawn nor its profile sets one

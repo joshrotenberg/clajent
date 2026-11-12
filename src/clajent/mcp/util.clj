@@ -8,13 +8,6 @@
   [m]
   (into {} (map (fn [[k v]] [(keyword (str/replace (name k) "_" "-")) v])) m))
 
-(defn kebab-keys
-  "Keys, recursively, as kebab-case keywords."
-  [v]
-  (cond (map? v) (into {} (map (fn [[k x]] [(keyword (str/replace (name k) "_" "-")) (kebab-keys x)])) v)
-        (sequential? v) (mapv kebab-keys v)
-        :else v))
-
 (defn json-out
   "Keyword keys as snake_case strings and keyword values as strings. String
   keys (provider JSON such as structured :data) are left alone."

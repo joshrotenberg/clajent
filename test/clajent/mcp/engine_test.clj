@@ -411,3 +411,51 @@
     (is (= "followed" (get-in b [:affinity :action])))
     (is (= (:session a) (:session b)))
     (is (= [{:name "explain"} {:name "design"}] [(:recipe a) (:recipe b)]))))
+
+(defn- temp-dir []
+  (.getCanonicalPath (.toFile (java.nio.file.Files/createTempDirectory "dc" (make-array java.nio.file.attribute.FileAttribute 0)))))
+
+(defn- sh [dir & args]
+  (let [p (.start (doto (ProcessBuilder. ^java.util.List (vec args)) (.directory (io/file dir)) (.redirectErrorStream true)))
+        out (slurp (.getInputStream p))]
+    (when-not (zero? (.waitFor p)) (throw (ex-info (str args " failed: " out) {})))
+    out))
+
+(defn- repo
+  "A new repository with one commit, as a canonical path."
+  []
+  (let [dir (io/file (temp-dir) "proj")]
+    (.mkdirs dir)
+    (sh dir "git" "init" "-q" "-b" "main")
+    (sh dir "git" "config" "user.name" "Test")
+    (sh dir "git" "config" "user.email" "test@example.com")
+    (spit (io/file dir "README") "hi\n")
+    (sh dir "git" "add" "-A")
+    (sh dir "git" "commit" "-qm" "first")
+    (.getCanonicalPath dir)))
+
+(deftest default-cwd-is-checked-against-the-roots
+  (let [root (temp-dir)
+        outside (temp-dir)]
+    (is (thrown-with-msg? Exception #"default-cwd.*outside the allowed roots"
+                          (e/engine {:roots [root] :default-cwd outside})))
+    (is (some? (e/engine {:roots [root] :default-cwd root :execution-options {:binary fake}})))))
+
+(deftest default-cwd-applies-only-without-a-cwd
+  (let [default (temp-dir)
+        g (e/engine {:default-cwd default
+                     :profiles {:here {:provider :claude :cwd cwd}}
+                     :execution-options {:binary fake}})
+        cwd-of #(get-in (first (:runs (e/wait g [(:run %)] {}))) [:saved-session :cwd])]
+    (testing "a profile's cwd is kept"
+      (is (= cwd (cwd-of (e/spawn g {:profile "here" :prompt "hi"})))))
+    (testing "a blank cwd is a missing one"
+      (is (= default (cwd-of (e/spawn g {:provider "claude" :cwd "  " :prompt "hi"})))))))
+
+(deftest default-cwd-is-the-repository-of-a-worktree
+  (let [dir (repo)
+        g (e/engine {:default-cwd dir :execution-options {:binary fake}})
+        snap (first (:runs (e/wait g [(:run (e/spawn g {:provider "claude" :prompt "write x.txt" :worktree true}))]
+                                   {:timeout-ms 15000})))]
+    (is (= "succeeded" (:outcome snap)))
+    (is (= (str dir ".worktrees/") (subs (get-in snap [:worktree :path]) 0 (inc (count (str dir ".worktrees"))))))))

@@ -2,7 +2,6 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [clajent.core :as core]
             [clajent.mcp :as mcp]
             [clajent.mcp.recipe]
             [clajent.mcp.util :as u]
@@ -27,25 +26,20 @@
         schema {"type" "object" "required" ["checks_passed"]
                 "properties" {"checks_passed" {"type" "boolean"}}
                 "additionalProperties" false}
-        options {"settings" {"sandbox" {"allowUnsandboxedCommands" false}}
-                 "env" {"MY_VAR" "1"}}
+        options {"settings" {"sandbox" {"allowUnsandboxedCommands" false}
+                             "env" {"MY_VAR" "1"}}}
         config #(get-in @(:engine p) [:sessions (get % "session") :config])
-        wait-run #(first (get (call c "wait" {"runs" [(get % "run")] "timeout_ms" 10000}) "runs"))
-        start! core/start!]
+        wait-run #(first (get (call c "wait" {"runs" [(get % "run")] "timeout_ms" 10000}) "runs"))]
     (try
-      ;; The print adapter has no env option; keep it in the engine's config
-      ;; and omit it only at the synthetic provider boundary.
-      (with-redefs [core/start! (fn [request execution-options]
-                                 (start! (update request :provider-options dissoc :env) execution-options))]
-        (let [done (wait-run (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "hi"
-                                                "output_schema" schema "native_options" options}))
-              original (config done)
-              again (wait-run (call c "follow_up" {"session" (get done "saved_session") "prompt" "more"}))]
-          (is (= "succeeded" (get done "outcome")))
-          (is (= "succeeded" (get again "outcome")))
-          (is (= schema (:output-schema original)))
-          (is (= (u/kebab-keys-one-level options) (:native-options original)))
-          (is (= original (config again)))))
+      (let [done (wait-run (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "hi"
+                                              "output_schema" schema "native_options" options}))
+            original (config done)
+            again (wait-run (call c "follow_up" {"session" (get done "saved_session") "prompt" "more"}))]
+        (is (= "succeeded" (get done "outcome")))
+        (is (= "succeeded" (get again "outcome")))
+        (is (= schema (:output-schema original)))
+        (is (= (u/kebab-keys-one-level options) (:native-options original)))
+        (is (= original (config again))))
       (finally (client/close c) ((:close! p))))))
 
 (deftest default-working-directory
