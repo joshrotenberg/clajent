@@ -304,8 +304,9 @@ changelog {:doc "Have a subagent draft release notes since a tag"
   merged over yours, profile by profile, and layers merge key by key: a
   value in a later layer replaces the earlier one (a vector such as
   `:allowed-tools` is replaced whole), except a Codex `:config-overrides`
-  vector, which is appended to the earlier layers' (Codex applies overrides in
-  order, the last winning), so a layer adds to them instead of dropping them.
+  vector, which is appended to the earlier layers' so a layer adds to them
+  instead of dropping them; a later override replaces an earlier one for the
+  same or an overlapping key (`a.b` and `a.b.c`).
 - **To run on either provider,** give the profile `:providers [:claude :codex]`
   and a `:claude` and a `:codex` section, each with that provider's model,
   effort and native options; shared fields such as `:timeout-ms` stay at the
