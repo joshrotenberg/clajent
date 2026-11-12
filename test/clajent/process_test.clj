@@ -1270,6 +1270,43 @@
               (kill-sleeper! cwd)
               (deref handle 15000 nil))))))))
 
+(deftest host-shutdown-after-the-result-keeps-a-completed-turn
+  (with-fixture [cwd {}]
+    ;; The sleeper holds stdout open, so the stdout task is still running while the
+    ;; drain waits; the host stop runs in that window.
+    (let [binary (fake-claude-holding-stdout! cwd success-line 0)
+          prepare @#'process/artifacts!
+          made (atom nil)]
+      ;; Kept in force for the whole turn: the worker prepares artifacts on its own thread.
+      (with-redefs [process/artifacts! (fn [plan]
+                                         (reset! made (prepare (assoc plan :artifacts
+                                                                      [{:id :probe :placeholder "{probe}"
+                                                                        :content "x"}])))
+                                         @made)]
+        (let [handle (core/start! (request :claude cwd) {:binary binary})]
+          (try
+            (let [limit (+ (System/currentTimeMillis) 10000)]
+              (loop []
+                (when (and (< (System/currentTimeMillis) limit)
+                           (not= :draining (get-in (core/snapshot handle) [:process :phase])))
+                  (Thread/sleep 5)
+                  (recur))))
+            (is (= :draining (get-in (core/snapshot handle) [:process :phase])) "the drain began")
+            (is (not (realized? handle)) "the stdout task has not finished the turn")
+            (is (not= ::hung (deref (future (process/stop-live!)) 15000 ::hung)))
+            (let [result (deref handle 15000 ::hung)]
+              (is (not= ::hung result))
+              (is (= :completed (:status result)) (pr-str result))
+              (is (= "ok" (:text result)))
+              (is (nil? (:error result))))
+            (is (some? (:dir @made)) "an artifact directory was made")
+            (when (:dir @made)
+              (is (not (.exists (.toFile ^java.nio.file.Path (:dir @made)))) "cleanup ran"))
+            (finally
+              (kill-sleeper! cwd)
+              (core/cancel! handle)
+              (deref handle 15000 nil))))))))
+
 (defn- fake-claude-closing-stdin!
   "A fake claude in cwd that closes stdin, prints a Not logged in error result and
   exits 1."

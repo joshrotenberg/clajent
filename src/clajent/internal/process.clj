@@ -560,6 +560,10 @@
                                              (recur)
                                              r)))]
                            (cond
+                             ;; The host's stop cut the wait short, not a stuck reader: the
+                             ;; accepted result stands, and cleanup still completes.
+                             (and (= ::pending settled) @shutting-down?)
+                             (stop-child! child)
                              (= ::pending settled)
                              (do (stop-child! child)
                                  (fail! {:kind :transport
