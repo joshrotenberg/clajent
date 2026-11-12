@@ -50,9 +50,12 @@
  ;; and the engine commits what it changed when the run succeeds. Commands run in each
  ;; provider's OS sandbox: writes only in the worktree and the temp directory, no network.
  ;; Claude: its sandbox, with no way to run a command outside it; Codex: workspace-write.
- ;; Claude's can also write macOS's per-user temp directory, where the JVM and Babashka
- ;; put temp files, and bind loopback ports for tests. checks_passed false leaves the
- ;; run uncommitted.
+ ;; Claude's can also write the temp directory the JVM and Babashka use (on macOS the
+ ;; per-user one under /private/var/folders, not $TMPDIR): the kit adds it to allowWrite
+ ;; when it starts, between these profiles and the project's. Tests cannot listen on
+ ;; ports unless a profile turns on allowLocalBinding (see kit/README.md: on macOS it
+ ;; also reaches every service on localhost). checks_passed false leaves the run
+ ;; uncommitted.
  :implement {:providers [:claude :codex] :timeout-ms 1800000 :worktree true
              :output-schema {"type" "object" "additionalProperties" false
                              "required" ["summary" "checks_passed" "commit_message"]
@@ -66,9 +69,7 @@
                                                           "Bash(git checkout *)" "Bash(git switch *)"]
                                        :settings {"sandbox" {"enabled" true
                                                              "autoAllowBashIfSandboxed" true
-                                                             "allowUnsandboxedCommands" false
-                                                             "filesystem" {"allowWrite" ["/private/var/folders"]}
-                                                             "network" {"allowLocalBinding" true}}}}}
+                                                             "allowUnsandboxedCommands" false}}}}
              :codex {:effort "medium"
                      :native-options {:sandbox "workspace-write" :approval-policy "never"
                                       :ignore-user-config true}}}

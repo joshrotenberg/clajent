@@ -1,8 +1,10 @@
 (ns clajent.kit-test
   "The kit in kit/: its recipes and profiles agree, and every prompt renders."
-  (:require [clojure.edn :as edn]
+  (:require [babashka.fs]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [clajent.mcp]
             [clajent.mcp.profiles :as profiles]
             [clajent.mcp.recipe :as recipe]))
 
@@ -110,10 +112,25 @@
       (is (= [] (:setting-sources claude)))
       (is (empty? (filter #{"Edit" "Write"} (:allowed-tools claude))) "Edit and Write only with a path rule")
       (is (some #{"Bash(git commit *)"} (:disallowed-tools claude)))
-      (is (= {"enabled" true "autoAllowBashIfSandboxed" true "allowUnsandboxedCommands" false
-              "filesystem" {"allowWrite" ["/private/var/folders"]}
-              "network" {"allowLocalBinding" true}}
-             (get-in claude [:settings "sandbox"]))))
+      (is (= {"enabled" true "autoAllowBashIfSandboxed" true "allowUnsandboxedCommands" false}
+             (get-in claude [:settings "sandbox"]))
+          "no extra writable paths (the kit adds the JVM's temp directory when it starts), no local binding"))
+    (testing "the kit layers the JVM's temp directory over the user's profile, under the project's"
+      (let [form (:task (get tasks '-profiles))
+            project (str (java.nio.file.Files/createTempDirectory "kit-project" (make-array java.nio.file.attribute.FileAttribute 0)))
+            prior (System/getProperty "babashka.config")
+            tmp (.getCanonicalPath (java.io.File. (System/getProperty "java.io.tmpdir")))
+            layers (try (System/setProperty "babashka.config" (.getCanonicalPath (java.io.File. "kit/bb.edn")))
+                        (binding [*ns* *ns*]
+                          (eval '(ns clajent.kit-test.profiles (:require [babashka.fs :as fs])))
+                          (eval (list 'let ['-project project] form)))
+                        (finally (if prior (System/setProperty "babashka.config" prior) (System/clearProperty "babashka.config"))))
+            merged (:implement (#'clajent.mcp/profile-map layers))]
+        (is (= 2 (count layers)) "no project agents.edn, so the user's file and the temp layer")
+        (is (= [tmp] (get-in merged [:claude :native-options :settings "sandbox" "filesystem" "allowWrite"])))
+        (is (false? (get-in merged [:claude :native-options :settings "sandbox" "allowUnsandboxedCommands"]))
+            "the rest of the user's sandbox settings stay")
+        (is (nil? (get-in merged [:codex :native-options :settings])) "Codex's sandbox is its own")))
     (testing "Codex: workspace-write, never asking, no user config"
       (is (= "workspace-write" (:sandbox codex)))
       (is (= "never" (:approval-policy codex)))

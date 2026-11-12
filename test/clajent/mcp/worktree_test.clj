@@ -162,3 +162,42 @@
         (is (nil? (get-in again [:worktree :not-committed])))
         (is (= ["feat: a and b"] (mapv :subject (get-in again [:worktree :commits]))))
         (is (false? (get-in again [:worktree :dirty])))))))
+
+(defn- run-cli
+  "Runs recipe/run! for a worktree recipe in a bb subprocess, as the kit's
+  tasks do, against the fake provider in dir: {:exit :out :err}. A
+  subprocess because run! exits nonzero when the work is not committed."
+  [dir task]
+  (let [form (pr-str
+              `(do (require 'clajent.mcp.engine 'clajent.mcp.recipe)
+                   (clajent.mcp.recipe/run!
+                    (clajent.mcp.engine/engine {:execution-options {:binary ~fake}
+                                                :profiles {:impl {:provider :claude :worktree true
+                                                                  :output-schema ~schema}}})
+                    {:profile :impl :worktree true :args {:task {:desc "what" :require true}} :prompt "{{task}}"}
+                    ["--task" ~task "--branch" "feat/cli"]
+                    {:name "implement" :project ~dir})
+                   (System/exit 0)))
+        p (.start (doto (ProcessBuilder. ^java.util.List ["bb" "-cp" (.getCanonicalPath (io/file "src")) "-e" form])
+                    (.directory (io/file dir))))
+        out (future (slurp (.getInputStream p)))
+        err (future (slurp (.getErrorStream p)))]
+    {:exit (.waitFor p) :out @out :err @err}))
+
+(deftest implement-exits-nonzero-when-its-work-is-not-committed
+  (testing "checks reported as failing: exit 1, the change left uncommitted"
+    (let [dir (repo)
+          {:keys [exit err]} (run-cli dir "write a.txt red checks message: feat: a")
+          path (str (.getParent (io/file dir)) "/proj.worktrees/feat-cli")]
+      (is (= 1 exit))
+      (is (str/includes? err "nothing committed: the run reported that its checks did not pass") err)
+      (is (str/includes? err "uncommitted changes remain"))
+      (is (.exists (io/file path "a.txt")))
+      (is (= "first" (str/trim (sh path "git" "log" "-1" "--format=%s"))) "no commit on the branch")))
+  (testing "a passing run: exit 0 and a commit"
+    (let [dir (repo)
+          {:keys [exit err]} (run-cli dir "write a.txt message: feat: a")
+          path (str (.getParent (io/file dir)) "/proj.worktrees/feat-cli")]
+      (is (= 0 exit) err)
+      (is (str/includes? err ", committed "))
+      (is (= "feat: a" (str/trim (sh path "git" "log" "-1" "--format=%s")))))))
