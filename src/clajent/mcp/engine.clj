@@ -598,7 +598,7 @@
                 (throw (if-let [wt @made]
                          (try (worktree/remove! wt) e
                               (catch Exception r
-                                (ex-info (str (ex-message e) "; " (ex-message r)) (ex-data e) e)))
+                                (ex-info (str (ex-message e) "; " (ex-message r)) (or (ex-data e) {}) e)))
                          e)))]
     (try
       (some-> (:store @eng) (store/put-session! {:id sid :config config}))
