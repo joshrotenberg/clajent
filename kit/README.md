@@ -314,8 +314,11 @@ What keeps a recipe working when no one is watching:
   read tools a path, as in `Read(./**)`: a bare `Read`, `Grep` or `Glob` reads
   anywhere.
   Commands that can write behind a read-only name need deny rules: `git diff`,
-  `git log` and `git show` write a file with `--output`, and `gh api` writes
-  with `-X` or `-f` (see the `:review-pr` profile). With Codex, use
+  `git log` and `git show` write a file with `--output`, and `gh api` can
+  write, which is why `:review-pr` does not allow it. A deny rule matches the
+  command text, so it cannot cover every spelling of a flag (a flag first,
+  clustered short flags such as `-iXPUT`); when a command can write, do not
+  allow it rather than trying to deny its write forms. With Codex, use
   `:sandbox "read-only"` and `:approval-policy "never"`.
 - **Load none of the machine's settings.** `:setting-sources []` for Claude,
   `:ignore-user-config true` for Codex. A user hook that rewrites commands

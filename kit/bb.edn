@@ -4,7 +4,7 @@
 ;; https://github.com/joshrotenberg/clajent.
 {:deps {io.github.joshrotenberg/presa {:mvn/version "0.1.2"}
         io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
-                                         :git/sha "0a674f36d1c31b5a87f49122ec80ab0780bf9b14"}}
+                                         :git/sha "510ee7cfc04e01f0d8e613e4729462e511a6899e"}}
  :tasks
  {-project {:doc "The session's project: KIT_PROJECT, else CLAUDE_PROJECT_DIR (either only when it names an existing directory), else the nearest directory up from the working directory with .git or bb.edn (Codex starts servers in the session's directory and names no project), else the working directory"
              :requires ([babashka.fs :as fs])
@@ -195,14 +195,14 @@
 
   review {:doc "Have a subagent review a change, a pull request, code or a plan"
           :agent/recipe {:profile :review
-                         :args {:pr {:desc "a pull request number, read at its head through gh"}
+                         :args {:pr {:desc "a pull request number, read through gh (its description and diff)"}
                                 :repo {:desc "owner/name of the pull request (default: this checkout's)"}
                                 :commit {:desc "one commit"}
                                 :range {:desc "a commit range, such as main..HEAD"}
                                 :path {:desc "a file or directory to review as it is now"}
                                 :subject {:desc "a plan, question or change, as text, to give a second opinion on"}}
                          :targets {:pr {:profile :review-pr :with [:repo]
-                                        :prompt "Review pull request #{{pr}}{{#repo}} in {{repo}}{{/repo}}. Read it with `gh pr view {{pr}}{{#repo}} -R {{repo}}{{/repo}}` and `gh pr diff {{pr}}{{#repo}} -R {{repo}}{{/repo}}`. The working directory need not be this repository or its head, so read a file at the head with `gh api 'repos/{{#repo}}{{repo}}{{/repo}}{{^repo}}{owner}/{repo}{{/repo}}/contents/PATH?ref=SHA' --jq '.content | @base64d'`, and list a directory with `--jq '.[].path'`, where SHA is `gh pr view {{pr}}{{#repo}} -R {{repo}}{{/repo}} --json headRefOid -q .headRefOid`. If you cannot read the pull request, make your first line `cannot read the pull request: ` and the reason, and stop."}
+                                        :prompt "Review pull request #{{pr}}{{#repo}} in {{repo}}{{/repo}}. Read it with `gh pr view {{pr}}{{#repo}} -R {{repo}}{{/repo}}` and `gh pr diff {{pr}}{{#repo}} -R {{repo}}{{/repo}}`. Review from the pull request's description and diff. The working directory need not be this repository or its head, so do not read local files as if they were the pull request's; when a finding depends on code outside the diff, say so. If you cannot read the pull request, make your first line `cannot read the pull request: ` and the reason, and stop."}
                                    :commit {:prompt "Review commit {{commit}}: see it with `git show {{commit}}`, and read the surrounding code where a change needs it."}
                                    :range {:prompt "Review the commits in {{range}}: list them with `git log --oneline {{range}}` and see the change with `git diff {{range}}`, and read the surrounding code where a change needs it."}
                                    :path {:prompt "Review the code at {{path}} as it is now, not a change to it: read it, and what it calls where that matters."}
