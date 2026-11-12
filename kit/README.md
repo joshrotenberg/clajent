@@ -30,7 +30,9 @@ and a profile. A target such as `--pr` or `--commit` picks what `review`
 looks at; give at most one.
 
 Every recipe runs on Claude or Codex, except `review --pr`, which runs on
-Claude: a Codex read-only sandbox has no network for `gh`. For each fresh run,
+Claude because a Codex read-only sandbox has no network for `gh`, and
+`research`, which runs on Claude because it fetches pages and Codex cannot
+confine reads. For each fresh run,
 `review` picks the provider that is not the one calling it (Claude Code or
 Codex), so a review is not anchored on the author's model; the others pick the
 one this kit server has started fewer runs on (ties at random), so usage
@@ -67,8 +69,9 @@ with underscores. Every recipe also takes:
 | `session` | continue an earlier run's conversation instead of starting one |
 | `affinity` | a lane name: keep using one conversation for related runs (below) |
 
-`review`, `design`, `explain` and `research` are read-only: their profiles
-allow reading and nothing else. `implement` changes files, in a worktree of
+`review`, `design`, `explain` and `research` are read-only. On Claude they can
+read only the working directory. On Codex the read-only sandbox blocks writes
+but can read any file you can, so pass `--provider claude` when that matters. `implement` changes files, in a worktree of
 its own (below).
 
 ### implement
@@ -292,7 +295,7 @@ changelog {:doc "Have a subagent draft release notes since a tag"
 - **To run on either provider,** give the profile `:providers [:claude :codex]`
   and a `:claude` and a `:codex` section, each with that provider's model,
   effort and native options; shared fields such as `:timeout-ms` stay at the
-  top (see `:research` in `agents.edn`). Model, effort and native options at
+  top (see `:explain` in `agents.edn`). Model, effort and native options at
   the top of such a profile are an error, so one provider's settings never
   reach the other. Check that each provider can do what the recipe asks: a
   Codex read-only sandbox reads files and runs local commands, but has no
@@ -302,7 +305,9 @@ What keeps a recipe working when no one is watching:
 
 - **Decide what it may do, and allow only that.** With Claude,
   `:permission-mode "dontAsk"` refuses anything not allowed instead of waiting
-  for an approval no one will give, and `:allowed-tools` lists what is.
+  for an approval no one will give, and `:allowed-tools` lists what is. Give
+  read tools a path, as in `Read(./**)`: a bare `Read`, `Grep` or `Glob` reads
+  anywhere.
   Commands that can write behind a read-only name need deny rules: `git diff`,
   `git log` and `git show` write a file with `--output`, and `gh api` writes
   with `-X` or `-f` (see the `:review-pr` profile). With Codex, use

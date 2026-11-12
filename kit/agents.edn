@@ -1,7 +1,9 @@
 ;; User-level profiles; a project's agents.edn is merged over these.
 ;;
 ;; One profile per recipe in bb.edn, named after it, plus :review-pr for
-;; review's pr target. Every one but :implement is read-only, and every one
+;; review's pr target. Every one but :implement is read-only (on Claude their read tools are limited to
+;; the working directory: Read, Grep and Glob with ./**, while Codex's read-only
+;; sandbox blocks writes but can read any file the user can), and every one
 ;; loads none of the machine's settings: Claude with :setting-sources [], Codex
 ;; with :ignore-user-config. A user hook that rewrites commands (rtk's does)
 ;; would stop them matching the allow rules, and a recipe should see tools'
@@ -38,11 +40,12 @@
  :review {:providers [:claude :codex] :timeout-ms 900000
           :claude {:model "sonnet"
                    :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
-                                    :allowed-tools ["Read" "Grep" "Glob" "Bash(git diff *)" "Bash(git log *)"
+                                    :allowed-tools ["Read(./**)" "Grep(./**)" "Glob(./**)" "Bash(git diff *)" "Bash(git log *)"
                                                     "Bash(git show *)" "Bash(git status *)" "Bash(git rev-parse *)"
                                                     "Bash(git blame *)"]
-                                    ;; git diff, log and show write a file with --output
-                                    :disallowed-tools ["Bash(git * --output*)"]}}
+                                    ;; git diff, log and show write a file with --output, and git diff --no-index
+                                    ;; compares files outside the repository
+                                    :disallowed-tools ["Bash(git * --output*)" "Bash(git * --no-index*)"]}}
           :codex {:effort "high"
                   :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
 
@@ -77,25 +80,25 @@
  :design {:providers [:claude :codex] :timeout-ms 900000
           :claude {:model "sonnet"
                    :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
-                                    :allowed-tools ["Read" "Grep" "Glob" "Bash(git log *)" "Bash(git show *)"
+                                    :allowed-tools ["Read(./**)" "Grep(./**)" "Glob(./**)" "Bash(git log *)" "Bash(git show *)"
                                                     "Bash(git blame *)"]
-                                    :disallowed-tools ["Bash(git * --output*)"]}}
+                                    :disallowed-tools ["Bash(git * --output*)" "Bash(git * --no-index*)"]}}
           :codex {:effort "high"
                   :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
 
  :explain {:providers [:claude :codex] :timeout-ms 600000
            :claude {:model "sonnet"
                     :native-options {:permission-mode "dontAsk" :max-turns 30 :setting-sources []
-                                     :allowed-tools ["Read" "Grep" "Glob" "Bash(git log *)" "Bash(git show *)"
+                                     :allowed-tools ["Read(./**)" "Grep(./**)" "Glob(./**)" "Bash(git log *)" "Bash(git show *)"
                                                      "Bash(git blame *)"]
-                                     :disallowed-tools ["Bash(git * --output*)"]}}
+                                     :disallowed-tools ["Bash(git * --output*)" "Bash(git * --no-index*)"]}}
            :codex {:effort "medium"
                    :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true}}}
 
- :research {:providers [:claude :codex] :timeout-ms 1200000
-            :claude {:model "sonnet"
-                     :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
-                                      :allowed-tools ["WebSearch" "WebFetch" "Read" "Grep" "Glob"]}}
-            :codex {:effort "medium"
-                    :native-options {:sandbox "read-only" :approval-policy "never" :ignore-user-config true
-                                     :web-search "live"}}}}
+ ;; research fetches live pages, which are model input. Codex's read-only sandbox
+ ;; cannot confine reads to the project, so a page could steer a run to read a
+ ;; local file and leak it in a later URL. Research runs on Claude only until
+ ;; Codex can confine reads.
+ :research {:provider :claude :model "sonnet" :timeout-ms 1200000
+            :native-options {:permission-mode "dontAsk" :max-turns 40 :setting-sources []
+                             :allowed-tools ["WebSearch" "WebFetch" "Read(./**)" "Grep(./**)" "Glob(./**)"]}}}

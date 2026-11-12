@@ -65,7 +65,8 @@ at the top, and model, effort and native options go only in the sections:
 ## What keeps a recipe working unattended
 
 - **Allow only what it needs.** For Claude, `:permission-mode "dontAsk"`
-  refuses anything not in `:allowed-tools`. Deny write flags on read commands:
+  refuses anything not in `:allowed-tools`. Give read tools a path, as in
+  `Read(./**)`: a bare `Read`, `Grep` or `Glob` reads anywhere. Deny write flags on read commands:
   `git diff`, `git log` and `git show` write a file with `--output`; `gh api`
   writes with `-X` or `-f`. For Codex, use `:sandbox "read-only"` and
   `:approval-policy "never"`. A recipe that writes, as `implement` does, runs
