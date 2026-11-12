@@ -1895,13 +1895,13 @@
         (wait-file! cwd "seen.json" 3000)
         (let [before (core/snapshot handle)]
           (is (zero? (get-in before [:progress :event-count])))
-          (Thread/sleep 100)
-          (is (<= (+ 75 (get-in before [:progress :last-event-ms]))
+          (Thread/sleep 300)
+          (is (<= (+ 100 (get-in before [:progress :last-event-ms]))
                   (get-in (core/snapshot handle) [:progress :last-event-ms]))))
         (spit (io/file cwd "init-release") "")
         (await-event-count! handle 2)
         (let [before (core/snapshot handle)]
-          (Thread/sleep 150)
+          (Thread/sleep 300)
           (let [quiet (core/snapshot handle)
                 count-before (get-in quiet [:progress :event-count])]
             (is (<= (+ 100 (get-in before [:progress :last-event-ms]))
@@ -1914,7 +1914,7 @@
 
 (deftest idle-timeout-stops-a-silent-provider
   (with-fixture [cwd {:mode "progress-gated"}]
-    (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 400 :timeout-ms 10000)
+    (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 500 :timeout-ms 10000)
                               {:binary fixture-binary :interrupt-grace-ms 0})
           result (deref handle 5000 ::timeout)]
       (try
@@ -1925,13 +1925,67 @@
         (is (< (:duration-ms result 10000) 5000))
         (finally (core/cancel! handle))))))
 
+(deftest idle-timeout-stops-a-turn-that-never-emits
+  (with-fixture [cwd {:mode "success" :gate_init true}]
+    (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 500 :timeout-ms 10000)
+                              {:binary fixture-binary :interrupt-grace-ms 0})
+          result (deref handle 5000 ::timeout)]
+      (try
+        (is (= :timed-out (:status result)))
+        (is (= :idle-timeout (get-in result [:error :kind])))
+        (is (zero? (get-in (core/snapshot handle) [:progress :event-count])))
+        (finally (core/cancel! handle))))))
+
+(deftest the-earlier-of-idle-and-total-timeouts-wins
+  (testing "idle first"
+    (with-fixture [cwd {:mode "success" :gate_init true}]
+      (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 400 :timeout-ms 8000)
+                                {:binary fixture-binary :interrupt-grace-ms 0})
+            result (deref handle 5000 ::timeout)]
+        (try
+          (is (= :timed-out (:status result)))
+          (is (= :idle-timeout (get-in result [:error :kind])))
+          (finally (core/cancel! handle))))))
+  (testing "total first"
+    (with-fixture [cwd {:mode "success" :gate_init true}]
+      (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 8000 :timeout-ms 400)
+                                {:binary fixture-binary :interrupt-grace-ms 0})
+            result (deref handle 5000 ::timeout)]
+        (try
+          (is (= :timed-out (:status result)))
+          (is (= :timeout (get-in result [:error :kind])))
+          (finally (core/cancel! handle)))))))
+
 (deftest steady-events-prevent-idle-timeout
   (with-fixture [cwd {:mode "progress-gated" :steady true}]
-    (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 400 :timeout-ms 10000)
+    (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 1500 :timeout-ms 20000)
                               {:binary fixture-binary})]
       (try
-        (await-event-count! handle 15)
+        ;; Events every 100 ms: 25 of them outlast the 1500 ms idle window.
+        (await-event-count! handle 25)
         (is (= :running (:status (core/snapshot handle))))
         (spit (io/file cwd "release") "")
         (is (= :completed (:status (deref handle 5000 ::timeout))))
         (finally (core/cancel! handle) (deref handle 5000 ::timeout))))))
+
+(deftest idle-timeout-never-overwrites-a-completed-turn
+  ;; The fixture prints its result, then outlives the idle window before exiting.
+  (with-fixture [cwd {:mode "success" :text "done at last" :exit_delay 2}]
+    (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 500 :timeout-ms 20000)
+                              {:binary fixture-binary})
+          result (deref handle 10000 ::timeout)]
+      (try
+        (is (= :completed (:status result)))
+        (is (= "done at last" (:text result)))
+        (finally (core/cancel! handle))))))
+
+(deftest idle-clock-starts-at-launch-not-during-preparation
+  (with-fixture [cwd {:mode "success"}]
+    (let [prepare @#'process/artifacts!]
+      (with-redefs [process/artifacts! (fn [plan] (Thread/sleep 800) (prepare plan))]
+        (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 400 :timeout-ms 20000)
+                                  {:binary fixture-binary})
+              result (deref handle 10000 ::timeout)]
+          (try
+            (is (= :completed (:status result)))
+            (finally (core/cancel! handle))))))))

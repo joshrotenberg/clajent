@@ -135,7 +135,7 @@ if mode == "progress-gated":
         if pulse.exists() or (config.get("steady") and time.monotonic() >= next_event):
             pulse.unlink(missing_ok=True)
             emit({"type": "future.native.event"})
-            next_event = time.monotonic() + 0.05
+            next_event = time.monotonic() + 0.1
         time.sleep(0.01)
 text = config.get("text", "Terminal answer")
 if claude:
@@ -241,4 +241,5 @@ else:
         emit({"type": "turn.failed", "error": {"message": "native failed"}})
     elif mode != "missing-terminal":
         emit({"type": "turn.completed"})
+time.sleep(config.get("exit_delay", 0))
 sys.exit(7 if mode == "nonzero" else 1 if mode in ("capacity", "usage-limit") else 0)

@@ -297,11 +297,16 @@ the turn starts (queued turns have no clock yet).
 
 The optional positive integer `:idle-timeout-ms` stops a print turn when no event
 has arrived for that many milliseconds, including the wait for its first event.
-It uses the same process cleanup as `:timeout-ms`, returning `:status :timed-out`
-with `:error :kind :idle-timeout` and its own message. Owned session turns have no
-invocation deadline path and do not support this timeout; an expiring
-`await-turn` still does not cancel them. Delegation engine assignments and
-profiles may set `:idle-timeout-ms`; running inspect/list snapshots pass
+The clock starts when the child is launched, not during artifact or Codex-home
+preparation, and it never overwrites a turn that already has its terminal event
+or whose child has exited. Only provider events on stdout count; stderr output
+does not reset it. It uses the same process cleanup as `:timeout-ms`, returning
+`:status :timed-out` with `:error :kind :idle-timeout` and its own message; when
+both timeouts are set, the earlier one wins with its own error kind. Owned session
+turns have no invocation deadline path: `:idle-timeout-ms` on one is rejected with
+an `:invalid-input` error, and an expiring `await-turn` still does not cancel them.
+Delegation engine assignments and profiles may set `:idle-timeout-ms` (the MCP
+spawn tool takes `idle_timeout_ms`); running inspect/list snapshots pass
 `:last-event-ms` through `:progress`.
 
 Callbacks run on one separate daemon observer thread per invocation, in admitted

@@ -503,16 +503,20 @@
     (is (some? g))
     (is (re-find #"store down" (str err)))))
 
-(deftest idle-timeout-and-progress-through-the-engine
-  (doseq [assignment [{:idle-timeout-ms 500}
-                      {:profile "idle"}]]
-    (let [g (eng {:idle {:provider :claude :idle-timeout-ms 500}})
-          {:keys [run]} (spawn g "sleep 30" :timeout-ms 10000
-                              :idle-timeout-ms (:idle-timeout-ms assignment)
-                              :profile (:profile assignment))]
-      (try
-        (is (nat-int? (get-in (e/inspect g run) [:progress :last-event-ms])))
-        (let [snap (first (:runs (e/wait g [run] {:timeout-ms 5000})))]
-          (is (= "timed_out" (:outcome snap)))
-          (is (= :idle-timeout (get-in snap [:result :error :kind]))))
-        (finally (e/interrupt g run))))))
+(defn- idle-timed-out! [g run]
+  (try
+    (is (nat-int? (get-in (e/inspect g run) [:progress :last-event-ms])))
+    (let [snap (first (:runs (e/wait g [run] {:timeout-ms 5000})))]
+      (is (= "timed_out" (:outcome snap)))
+      (is (= :idle-timeout (get-in snap [:result :error :kind]))))
+    (finally (e/interrupt g run))))
+
+(deftest assignment-idle-timeout-through-the-engine
+  (let [g (eng)
+        {:keys [run]} (spawn g "sleep 30" :timeout-ms 10000 :idle-timeout-ms 500)]
+    (idle-timed-out! g run)))
+
+(deftest profile-idle-timeout-through-the-engine
+  (let [g (eng {:idle {:provider :claude :idle-timeout-ms 500}})
+        {:keys [run]} (spawn g "sleep 30" :timeout-ms 10000 :profile "idle")]
+    (idle-timed-out! g run)))

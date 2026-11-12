@@ -18,6 +18,10 @@
                   {:kind :invalid-input :path path :reason reason})))
 (defn- validate-fields! [request fields]
   (when-not (plain-map? request) (invalid! [] :not-a-map))
+  ;; Owned session turns have no deadline path, so an idle timeout would be ignored.
+  (when (contains? request :idle-timeout-ms)
+    (throw (ex-info "Invalid managed text-turn request: :idle-timeout-ms is not supported on owned session turns"
+                    {:kind :invalid-input :path [:idle-timeout-ms] :reason :unsupported-option})))
   (when-not (every? (set (map first fields)) (keys request)) (invalid! [] :unsupported-option))
   (doseq [[key required? valid?] fields]
     (cond

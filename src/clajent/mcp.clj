@@ -52,6 +52,8 @@
    :model {:type :string}
    :effort {:type :string}
    :timeout_ms {:type :integer :description "Deadline for the assignment itself."}
+   :idle_timeout_ms {:type :integer
+                     :description "Stop the assignment when no provider event arrives for this many ms (stderr does not count)."}
    :ephemeral {:type :boolean :description "Do not persist the native session; it cannot be followed up."}
    :native_options {:type :object :description "Provider options as clajent names them (permission_mode, sandbox, ...)."}
    :profile (profile-property profiles)

@@ -402,20 +402,25 @@
                                                     {:stream label :message (message t)})))
                                     (throw t))))))
         deadline! (fn []
-                    (locking lock
-                      (let [reason (cond
-                                     (and (:timeout-ms request)
-                                          (>= (- (elapsed) @observer-wait-ms) (:timeout-ms request)))
-                                     :timeout
-                                     (and (:idle-timeout-ms request)
-                                          (not (:evidence-closed? @control))
-                                          (>= (quot (- (System/nanoTime) @last-event) 1000000)
-                                              (:idle-timeout-ms request)))
-                                     :idle-timeout)]
-                        (when (and reason (not (:stop @control)))
-                          (swap! control assoc :stop :timed-out :timeout-kind reason)
-                          (swap! state assoc :status :stopping)
-                          (swap! state update :process assoc :stop-reason :timed-out)))))]
+                    (when (or (:timeout-ms request) (:idle-timeout-ms request))
+                      (locking lock
+                        (let [reason (cond
+                                       (and (:timeout-ms request)
+                                            (>= (- (elapsed) @observer-wait-ms) (:timeout-ms request)))
+                                       :timeout
+                                       ;; Never overwrite a finished turn: only a launched, live
+                                       ;; child that has not produced a terminal event can be idle.
+                                       (and (:idle-timeout-ms request)
+                                            (not (:evidence-closed? @control))
+                                            (not (:terminal @collected))
+                                            (some-> ^Process @process (.isAlive))
+                                            (>= (quot (- (System/nanoTime) @last-event) 1000000)
+                                                (:idle-timeout-ms request)))
+                                       :idle-timeout)]
+                          (when (and reason (not (:stop @control)))
+                            (swap! control assoc :stop :timed-out :timeout-kind reason)
+                            (swap! state assoc :status :stopping)
+                            (swap! state update :process assoc :stop-reason :timed-out))))))]
     (when callback
       (daemon!
        (str "clajent-observer-" run-id)
@@ -468,6 +473,8 @@
                            (:env plan) (hermetic/environment! (:env plan) @codex-home))
                  child (.start builder)]
              (reset! process child)
+             ;; The idle clock starts at launch, not while artifacts are prepared.
+             (reset! last-event (System/nanoTime))
              (locking lock
                (swap! state assoc :status (if (:stop @control) :stopping :running))
                (swap! state update :process assoc :pid (.pid child) :phase :running :alive? true))

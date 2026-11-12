@@ -103,8 +103,15 @@
      (invalid! "cwd must be an absolute directory path" {:path [:cwd]}))
    (when (contains? request :model)
      (option-value! (:model request) [:model]))
-   (doseq [k [:timeout-ms :idle-timeout-ms] :when (contains? request k)]
-     (positive-integer! (get request k) [k]))
+   (when (contains? request :timeout-ms)
+     (positive-integer! (:timeout-ms request) [:timeout-ms]))
+   ;; Only provider events on stdout reset the idle clock; stderr output does not.
+   (when (contains? request :idle-timeout-ms)
+     (let [x (:idle-timeout-ms request)]
+       (when-not (and (integer? x) (pos? x) (<= x Long/MAX_VALUE))
+         (invalid! (str "Expected a positive integer within signed 64-bit range. "
+                        "Only provider events on stdout count toward idle time; stderr output does not")
+                   {:path [:idle-timeout-ms]}))))
    (when (contains? request :session)
      (let [session (:session request)]
        (plain-map! session [:session])
