@@ -69,9 +69,11 @@
          :limit event-log-limit :string-limit evidence/retained-string-limit}))))
 
 (defn cancel! [handle]
-  (let [{::keys [state control lock]} (handle-state! handle)]
+  (let [{::keys [state control lock process]} (handle-state! handle)]
     (locking lock
-      (if (or (:finished? @control) (:stop @control))
+      ;; A child that already exited is finishing normally; do not relabel it.
+      (if (or (:finished? @control) (:stop @control)
+              (some-> ^Process @process (.isAlive) not))
         false
         (do (swap! control assoc :stop :cancelled)
             (swap! state assoc :status :stopping)
@@ -175,11 +177,20 @@
 ;; never on require. Entries are removed when their handle finishes.
 (defonce ^:private live-stops (atom {}))
 
+(def ^:private stdin-failure-wait-ms
+  "Most a failed prompt write waits for the child's stdout to show its own error."
+  1000)
+
+(def ^:private cleanup-wait-ms
+  "Most a handle's stop waits, after the child is stopped, for its worker's cleanup."
+  3000)
+
 (defn ^{:private false} stop-live!
-  "Shutdown hook body: run each live handle's stop sequence concurrently and wait."
+  "Shutdown hook body: run each live handle's stop sequence concurrently and wait.
+  A turn's stop includes a bounded wait for its artifact and Codex home cleanup."
   []
   (let [running (mapv (fn [stop] (daemon! "clajent-shutdown-stop" stop)) (vals @live-stops))]
-    (doseq [done running] (deref done (+ interrupt-grace-max-ms 5000) nil))))
+    (doseq [done running] (deref done (+ interrupt-grace-max-ms 5000 cleanup-wait-ms) nil))))
 
 (defonce ^:private shutdown-hook
   (delay (.addShutdownHook (Runtime/getRuntime)
@@ -251,13 +262,14 @@
                      :progress {:event-count 0 :callback-error-count 0}})
         control (atom {:finished? false :stop nil})
         lock (Object.)
+        process (atom nil)
         ;; The last event-log-limit accepted events, so a turn can be read
         ;; without a callback. Appended under lock with evidence acceptance.
         event-log (atom {:entries clojure.lang.PersistentQueue/EMPTY
                          :cursor 0 :dropped 0 :truncated 0})
         turn (with-meta completion {::marker handle-marker ::state state
                                     ::control control ::lock lock ::begun begun
-                                    ::event-log event-log})
+                                    ::process process ::event-log event-log})
         collected (atom (evidence/initial options))
         diagnostic (atom [])
         failure (atom nil)
@@ -265,8 +277,9 @@
         stderr (atom "")
         exit-code (atom nil)
         last-message (atom nil)
-        process (atom nil)
         artifacts (atom nil)
+        cleanup-done (promise)
+        stdout-done (promise)
         codex-home (atom nil)
         callback (:on-event options)
         observer-wait-ms (atom 0)
@@ -310,7 +323,10 @@
                          (swap! control assoc :stop :cancelled)
                          (swap! state assoc :status :stopping)
                          (swap! state update :process assoc :stop-reason :host-shutdown)))
-                     (when-let [child @process] (stop-child! child)))
+                     (when-let [child @process] (stop-child! child))
+                     ;; The worker's finally removes the artifacts and Codex home; a daemon
+                     ;; thread would die with the JVM, so wait for it, bounded.
+                     (deref cleanup-done cleanup-wait-ms nil))
         emit! (fn [event]
                 (when callback
                   (locking lock
@@ -340,6 +356,18 @@
         own-close? (fn [label ^Throwable t]
                      (and (contains? @closed-streams label)
                           (instance? java.io.IOException t)))
+        provider-error-seen? #(let [t (:terminal @collected)]
+                                (or (true? (get t "is_error")) (= "turn.failed" (get t "type"))))
+        ;; A child that fails early may close stdin before reading the prompt. Keep
+        ;; reading its stdout (until EOF, or a bounded wait) so its own terminal
+        ;; error is reported rather than the pipe error.
+        stdin-failure-superseded? (fn []
+                                    (let [limit (+ (System/nanoTime) (* stdin-failure-wait-ms 1000000))]
+                                      (loop []
+                                        (cond (provider-error-seen?) true
+                                              (realized? stdout-done) (provider-error-seen?)
+                                              (> (System/nanoTime) limit) false
+                                              :else (do (Thread/sleep 5) (recur))))))
         stream! (fn [label f]
                   (daemon! (str "clajent-" (name label) "-" run-id)
                            (fn []
@@ -347,6 +375,9 @@
                                   (catch Throwable t
                                     ;; Only the IOException raised by our own close at drain
                                     ;; timeout is expected; any other failure still counts.
+                                    (when (and (= :stdin label) (not (own-close? label t))
+                                               (stdin-failure-superseded?))
+                                      (swap! closed-streams conj label))
                                     (when-not (own-close? label t)
                                       (fail! (merge (if (= :output-limit (:kind (ex-data t)))
                                                       (ex-data t) {:kind :transport})
@@ -416,7 +447,8 @@
              ;; Drains begin before stdin is written. Each is isolated from the supervisor.
              (let [out (stream!
                         :stdout
-                        #(with-open [input (io/input-stream (.getInputStream child))]
+                        #(try
+                           (with-open [input (io/input-stream (.getInputStream child))]
                            (let [read-frame! (jsonl/frame-reader input (or (:frame-limit-bytes options) jsonl/frame-limit-bytes))]
                              (loop []
                                (when-not @failure
@@ -449,7 +481,8 @@
                                        (fail! {:kind :protocol :stream :stdout :message (message t)
                                                :invalid-line (tail line 2048)})
                                        (throw t)))
-                                   (when-not @failure (recur))))))))
+                                   (when-not @failure (recur)))))))
+                           (finally (deliver stdout-done true))))
                    err (stream!
                         :stderr
                         #(with-open [reader (io/reader (.getErrorStream child) :encoding "UTF-8")]
@@ -520,7 +553,7 @@
                      (= ::pending result)
                      (do (stop-child! child)
                          (fail! {:kind :transport :message (str "Timed out draining " (name label))}))
-                     (:exception result)
+                     (and (:exception result) (not (own-close? label (:exception result))))
                      (fail! {:kind :transport :message (message (:exception result))}))))
                (when-let [path (get (:files @artifacts) "{clajent:last-message}")]
                  (reset! last-message (artifact/read-last-message! path))))))
@@ -548,7 +581,8 @@
                         (diagnostic! {:kind :codex-auth-restored
                                       :message "Codex replaced the linked auth.json; it was copied back to the Codex home"}))
                       (catch Throwable t
-                        (diagnostic! {:kind :cleanup-error :message (message t) :codex-home home}))))))))
+                        (diagnostic! {:kind :cleanup-error :message (message t) :codex-home home}))))))
+           (deliver cleanup-done true)))
        (locking lock
          (deadline!)
          (swap! control assoc :evidence-closed? true))

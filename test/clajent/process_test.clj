@@ -248,7 +248,7 @@
   waits for dir/pid and exits. Returns the host's exit code and the child's pid
   once the child is gone, or fails the test when the host does not exit in time."
   [runtime dir open-form]
-  (let [form (pr-str `(do (require 'clajent.session 'clajent.internal.owned-stdio)
+  (let [form (pr-str `(do (require 'clajent.session 'clajent.core 'clajent.internal.owned-stdio)
                           ~open-form
                           (loop [n# 0]
                             (when (and (not (.exists (java.io.File. ~dir "pid"))) (< n# 500))
@@ -425,6 +425,36 @@
                          :else (do (Thread/sleep 20) (recur (inc n)))))
                  (str runtime ": the Codex home is gone after the host exited"))
              (delete! home))))))))
+
+(deftest host-exit-removes-a-turns-artifact-directory
+  (doseq [runtime (host-runtimes)]
+    (with-directory
+     (fn [dir]
+       (let [script (io/file dir "schema-sleeper")]
+         ;; Records the --output-schema path, then the pid (what the host waits for).
+         (spit script (str "#!/bin/sh\nprev=\n"
+                           "for a in \"$@\"; do\n"
+                           "  if [ \"$prev\" = \"--output-schema\" ]; then echo \"$a\" > '" dir "/schema'; fi\n"
+                           "  prev=$a\ndone\n"
+                           "echo $$ > '" dir "/pid.tmp'\nmv '" dir "/pid.tmp' '" dir "/pid'\n"
+                           "exec sleep 60\n"))
+         (.setExecutable script true)
+         (exits-host! runtime dir
+                      `((resolve 'clajent.core/start!)
+                        {:provider :codex :cwd ~dir :prompt "hi" :output-schema {"type" "string"}}
+                        {:binary ~(.getCanonicalPath script)}))
+         (let [schema-file (io/file dir "schema")
+               schema (when (.exists schema-file) (str/trim (slurp schema-file)))]
+           (is (seq schema) (str runtime ": the child saw an output schema file"))
+           (when (seq schema)
+             (is (loop [n 0]
+                   (cond (not (.exists (io/file schema))) true
+                         (> n 250) false
+                         :else (do (Thread/sleep 20) (recur (inc n)))))
+                 (str runtime ": the artifact file is gone after the host exited"))
+             (is (not (.exists (.getParentFile (io/file schema))))
+                 (str runtime ": the artifact directory is gone after the host exited"))
+             (delete! (.getParentFile (io/file schema))))))))))
 
 (deftest process-visibility-for-natural-exit-and-launch-failure
   (doseq [provider [:claude :codex]]
@@ -1140,6 +1170,56 @@
   (with-fixture [cwd {}]
     (let [result (run-holding-stdout cwd error-line 0)]
       (is (= :failed (:status result)) (pr-str result)))))
+
+(deftest cancel-after-the-child-exited-does-not-relabel-a-completed-turn
+  (with-fixture [cwd {}]
+    ;; The fake exits at once but leaves a sleeper holding stdout, and the callback is
+    ;; slow, so the handle stays unfinished for a while after the child is gone.
+    (let [binary (fake-claude-holding-stdout! cwd success-line 0)
+          entered (promise)
+          handle (core/start! (request :claude cwd)
+                              {:binary binary
+                               :on-event (fn [_] (deliver entered true) (Thread/sleep 400))})]
+      (try
+        (is (true? (deref entered 5000 nil)) "the callback started")
+        (let [pid (get-in (core/snapshot handle) [:process :pid])]
+          (is (loop [n 0]
+                (cond (not (pid-alive? pid)) true
+                      (> n 400) false
+                      :else (do (Thread/sleep 5) (recur (inc n)))))
+              "the child exited"))
+        (is (false? (core/cancel! handle)) "cancel! does not claim an exited child")
+        (let [result (deref handle 15000 ::hung)]
+          (is (not= ::hung result))
+          (is (= :completed (:status result)) (pr-str result))
+          (is (nil? (:error result))))
+        (finally
+          (kill-sleeper! cwd)
+          (deref handle 15000 nil))))))
+
+(defn- fake-claude-closing-stdin!
+  "A fake claude in cwd that closes stdin, prints a Not logged in error result and
+  exits 1."
+  [cwd]
+  (let [file (io/file cwd "fake-claude-closing-stdin")]
+    (spit file (str "#!/bin/sh\nexec 0<&-\n"
+                    "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,"
+                    "\"result\":\"Not logged in\",\"session_id\":\"s1\"}'\nexit 1\n"))
+    (.setExecutable file true)
+    (.getPath file)))
+
+(deftest a-stdin-failure-reports-the-providers-own-terminal-error
+  (with-fixture [cwd {}]
+    (let [binary (fake-claude-closing-stdin! cwd)
+          result (deref (future (core/run! (assoc (request :claude cwd)
+                                                  :prompt (apply str (repeat 300000 "x")))
+                                          {:binary binary}))
+                        15000 ::hung)]
+      (is (not= ::hung result))
+      (is (= :failed (:status result)) (pr-str result))
+      (is (= :provider (get-in result [:error :kind])) (pr-str (:error result)))
+      (is (= "Not logged in" (get-in result [:error :message])))
+      (is (= 1 (get-in result [:error :provider-exit-code]))))))
 
 (deftest native-facades-use-same-evidence
   (with-fixture [cwd {}]
