@@ -1,7 +1,8 @@
 (ns clajent.internal.recall-projection
   "Projection of native Claude and Codex JSONL records into recall items and
   session metadata, shared by the bounded scan and the index."
-  (:require [clojure.data.json :as writer]
+  (:require [clajent.internal.redact :refer [redact]]
+            [clojure.data.json :as writer]
             [clojure.java.io :as io] [clojure.string :as str]))
 
 (defn end-boundary [^String value n]
@@ -83,14 +84,14 @@
   [item]
   (when (and (= :user (:type item)) (not (::injected? item)))
     (let [t (prompt-text (:text item))]
-      (when-not (str/blank? t) (cut t 200)))))
+      (when-not (str/blank? t) (cut (redact t) 200)))))
 (defn claude-title
   "The title a Claude record names for its session, as [kind text]: a
   custom-title (set by the person) or an ai-title (written by Claude Code)."
   [m]
   (let [[kind k] (case (get m "type") "custom-title" [:custom "customTitle"] "ai-title" [:ai "aiTitle"] nil)
         t (when k (get m k))]
-    (when (and (string? t) (not (str/blank? t))) [kind (cut (str/trim t) 200)])))
+    (when (and (string? t) (not (str/blank? t))) [kind (cut (redact (str/trim t)) 200)])))
 (defn project [provider m]
   (if (= provider :claude)
     (if (#{"user" "assistant"} (get m "type"))

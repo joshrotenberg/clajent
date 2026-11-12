@@ -176,8 +176,9 @@
   each session's origin and whether it is automated. 3: a Claude first prompt
   with turnOrigin sdk is automated; messages typed during a turn
   (queued_command attachments) are user items; Claude Code's bookkeeping
-  records are not counted as omitted."
-  3)
+  records are not counted as omitted. 4: redact complete quoted assignments,
+  URL passwords, Basic and curl credentials, and more provider tokens (#350)."
+  4)
 
 (defn open
   "An index at db (a path), created when missing. Options: :pod (the
@@ -223,7 +224,7 @@
                 :let [cap (indexed-kinds type)
                       text (if (= :user type) (p/prompt-text text) text)]
                 :when (and cap (not injected?) (string? text) (not (str/blank? text)))]
-            [(redact (p/cut text cap)) (:path source) index (name type)]))]))
+            [(p/cut (redact text) cap)(:path source) index (name type)]))]))
 
 (defn- forget! [idx path known]
   ;; By rowid range: `delete ... where path = ?` on the FTS5 table scans every
@@ -445,5 +446,5 @@
     {:session s
      :total (count items)
      :omitted omitted
-     :items (mapv (fn [it] (update it :text #(some-> % (p/cut max-chars) redact))) page)
+     :items (mapv (fn [it] (update it :text #(some-> % redact (p/cut max-chars)))) page)
      :next-offset (when (< (+ offset limit) (count items)) (+ offset limit))}))

@@ -5,10 +5,178 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [clajent.internal.redact :refer [redact]]
+            [clajent.internal.recall-projection :as p]
             [clajent.mcp.recall :as mcp-recall]
             [clajent.recall :as recall]
             [presa.client :as client]
             [presa.server :as server]))
+
+(deftest redaction
+  (testing "complete credential values (#350)"
+    (doseq [[before after]
+            [["PASSWORD=\"my secret pass phrase\"" "PASSWORD=\"[redacted:assignment]\""]
+             ["postgres://admin:Sup3rS3cretPw@db.example.com/x"
+              "postgres://admin:[redacted:url]@db.example.com/x"]
+             ["curl -u admin:hunter2secret" "curl -u admin:[redacted:curl]"]
+             ["Authorization: Basic YWRtaW46aHVudGVyMnNlY3JldA=="
+              "Authorization: Basic [redacted:basic]"]
+             ["{\"password\": \"hunter2 is my pw\"}" "{\"password\": \"[redacted:assignment]\"}"]
+             ["PASSWORD='my secret; pass, phrase' next" "PASSWORD='[redacted:assignment]' next"]
+             ["PASSWORD=`my secret; pass, phrase` next" "PASSWORD=`[redacted:assignment]` next"]
+             ["{\\\"password\\\": \\\"hunter2 is my pw\\\"}"
+              "{\\\"password\\\": \\\"[redacted:assignment]\\\"}"]
+             ["PASSWORD=abcdef, then continue the sentence." "PASSWORD=[redacted:assignment], then continue the sentence."]
+             ["PASSWORD=abcdef; then continue the sentence." "PASSWORD=[redacted:assignment]; then continue the sentence."]
+             ["curl --user admin:hunter2secret https://example.com"
+              "curl --user admin:[redacted:curl] https://example.com"]
+             ["PASSWORD=\"sk_live_abcdefghijklmnopqrstuvwx and more\"" "PASSWORD=\"[redacted:assignment]\""]
+             ["API_TOKEN=sk-ant-abcdefghijklmnopqrstuvwxyz0123" "API_TOKEN=[redacted:anthropic]"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent")))
+  (testing "review follow-ups (#350)"
+    (doseq [[before after]
+            [["password: \"pa\\\"ss word\" next" "password: \"[redacted:assignment]\" next"]
+             ["\\\"password\\\": \\\"a\\\\\\\"b\\\" next" "\\\"password\\\": \\\"[redacted:assignment]\\\" next"]
+             ["password: \"abc def with no closing quote" "password: \"[redacted:assignment]"]
+             ["password: \"abc def\nnext line" "password: \"[redacted:assignment]\nnext line"]
+             ["curl -s https://x.io -u admin:hunter2secret" "curl -s https://x.io -u admin:[redacted:curl]"]
+             ["curl --user=admin:hunter2secret https://x.io" "curl --user=admin:[redacted:curl] https://x.io"]
+             ["curl -uadmin:hunter2secret https://x.io" "curl -uadmin:[redacted:curl] https://x.io"]
+             ["redis://:hunter2secret@cache.local:6379" "redis://:[redacted:url]@cache.local:6379"]
+             ["postgres://u:p@ss@h/db" "postgres://u:[redacted:url]@h/db"]
+             ["Authorization: Basic YWRtaW46aHVudGVyMg==" "Authorization: Basic [redacted:basic]"]
+             ["{\"Authorization\": \"Basic YWRtaW46aHVudGVyMg==\"}" "{\"Authorization\": \"Basic [redacted:basic]\"}"]
+             ["curl -H 'Authorization: Basic YWRtaW46aHVudGVyMg==' x" "curl -H 'Authorization: Basic [redacted:basic]' x"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent")))
+  (testing "third review (#350)"
+    (doseq [[before after]
+            [["Authorization: Basic dTpw" "Authorization: Basic [redacted:basic]"]
+             ["PASSWORD=\"x\" SECRET_TAIL" "PASSWORD=\"[redacted:assignment]\" SECRET_TAIL"]
+             ["{\"a\": \"{\\\"password\\\":\\\"hunter2 is my pw\\\"}\"}"
+              "{\"a\": \"{\\\"password\\\":\\\"[redacted:assignment]\\\"}\"}"]
+             ["\"{\\\"b\\\": \\\"{\\\\\\\"password\\\\\\\": \\\\\\\"hunter2 is my pw\\\\\\\"}\\\"}\""
+              "\"{\\\"b\\\": \\\"{\\\\\\\"password\\\\\\\": \\\\\\\"[redacted:assignment]\\\\\\\"}\\\"}\""]
+             ["curl -u 'admin:my secret password' https://x.io"
+              "curl -u 'admin:[redacted:curl]' https://x.io"]
+             ["curl -u \"admin:pw\" https://x.io" "curl -u \"admin:[redacted:curl]\" https://x.io"]
+             ["curl -u admin:'my secret password' https://x.io" "curl -u admin:[redacted:curl] https://x.io"]
+             ["curl -u :hunter2secret https://x.io" "curl -u :[redacted:curl] https://x.io"]
+             ["curl -su admin:pw https://x.io" "curl -su admin:[redacted:curl] https://x.io"]
+             ["curl -Lu admin:pw https://x.io" "curl -Lu admin:[redacted:curl] https://x.io"]
+             ["curl --user=admin:pw https://x.io" "curl --user=admin:[redacted:curl] https://x.io"]
+             ["curl -uadmin:pw https://x.io" "curl -uadmin:[redacted:curl] https://x.io"]
+             ["curl -u a:one https://x.io -u b:two" "curl -u a:[redacted:curl] https://x.io -u b:[redacted:curl]"]
+             ["curl 'https://x.io/?a=1&b=2' -u admin:pw" "curl 'https://x.io/?a=1&b=2' -u admin:[redacted:curl]"]
+             ["x=1 && sudo FOO=bar curl https://x.io -u admin:pw" "x=1 && sudo FOO=bar curl https://x.io -u admin:[redacted:curl]"]
+             ["echo $(curl -u admin:pw https://x.io)" "echo $(curl -u admin:[redacted:curl] https://x.io)"]
+             ["curl -d 'a b' -H 'X: y' --compressed --retry 3 --max-time 5 https://x.io -u admin:pw"
+              "curl -d 'a b' -H 'X: y' --compressed --retry 3 --max-time 5 https://x.io -u admin:[redacted:curl]"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent"))
+    (let [secret (apply str (repeat 2001 "s"))]
+      (is (= "PASSWORD=\"[redacted:assignment]\" SECRET_TAIL"
+             (redact (str "PASSWORD=\"" secret "\" SECRET_TAIL")))
+          "a long quoted secret is redacted whole")
+      (is (= "PASSWORD=\"[redacted:assignment]" (redact (str "PASSWORD=\"" secret "SECRET_TAIL")))))
+    (doseq [s ["Authorization: Basic username and password"
+               "Basic standard headers are supported"
+               "curl is a CLI. docker run -u 1000:1000 img"
+               "echo curl; docker run -u 1000:1000 img"
+               "docker run -u 1000:1000 img"]]
+      (is (= s (redact s)) s)))
+  (testing "linear time"
+    (doseq [[label s] [["scheme-like prefix" (str (apply str (repeat 32768 "a-")) "://example.com")]
+                       ["many @ in a password" (str "http://u:" (apply str (repeat 32768 "a@")) "x")]
+                       ["many curl starts" (apply str (repeat 16384 ";a=b"))]]]
+      (let [start (System/nanoTime)
+            out (redact s)
+            ms (/ (- (System/nanoTime) start) 1e6)]
+        (is (string? out))
+        (is (< ms 2000) (str label ": " ms " ms")))))
+  (testing "fourth review (#350)"
+    (let [start (System/nanoTime)
+          out (redact (str (apply str (repeat 32768 "a-")) "SECRET=hunter2secret"))
+          ms (/ (- (System/nanoTime) start) 1e6)]
+      (is (str/ends-with? out "SECRET=[redacted:assignment]"))
+      (is (not (str/includes? out "hunter2secret")))
+      (is (< ms 2000) (str "long name: " ms " ms")))
+    (doseq [n [65536 1048576]]
+      (is (= "PASSWORD=[redacted:assignment]" (redact (str "PASSWORD=" (apply str (repeat n "a")))))
+          (str n " characters")))
+    (is (= "PASSWORD=[redacted:assignment], then" (redact "PASSWORD=abcdef, then")))
+    (doseq [[before after]
+            [["PASSWORD=\"123456\"" "PASSWORD=\"[redacted:assignment]\""]
+             ["PASSWORD='123456'" "PASSWORD='[redacted:assignment]'"]
+             ["PASSWORD=123456" "PASSWORD=123456"]
+             ["max_tokens: 4000" "max_tokens: 4000"]
+             ["{\"Authorization\":\"Basic dTpw\"}" "{\"Authorization\":\"Basic [redacted:basic]\"}"]
+             ["{\\\"Authorization\\\":\\\"Basic dTpw\\\"}" "{\\\"Authorization\\\":\\\"Basic [redacted:basic]\\\"}"]
+             ["{\\\\\\\"Authorization\\\\\\\":\\\\\\\"Basic dTpw\\\\\\\"}"
+              "{\\\\\\\"Authorization\\\\\\\":\\\\\\\"Basic [redacted:basic]\\\\\\\"}"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent")))
+  (testing "fifth review (#350)"
+    (doseq [[before after]
+            [["PASSWORD=abcdef;;SECRET=othersecret" "PASSWORD=[redacted:assignment];;SECRET=[redacted:assignment]"]
+             ["PASSWORD=abcdef,,SECRET=othersecret" "PASSWORD=[redacted:assignment],,SECRET=[redacted:assignment]"]
+             ["PASSWORD=abcdef;SECRET=othersecret" "PASSWORD=[redacted:assignment];SECRET=[redacted:assignment]"]
+             ["PASSWORD=12;SECRET=othersecret" "PASSWORD=12;SECRET=[redacted:assignment]"]
+             ["PASSWORD=abc;SECRET=othersecret" "PASSWORD=abc;SECRET=[redacted:assignment]"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent"))
+    (testing "titles are redacted before they are cut"
+      (let [prompt (str (apply str (repeat 150 "x")) " PASSWORD=" (apply str (repeat 100 "s")))]
+        (doseq [t [(p/title {:type :user :text prompt})
+                   (second (p/claude-title {"type" "custom-title" "customTitle" prompt}))
+                   (second (p/claude-title {"type" "ai-title" "aiTitle" prompt}))]]
+          (is (not (str/includes? t "ssss")))
+          (is (str/includes? t "[redacted:assignment]"))))))
+  (testing "a quote that never closes costs little"
+    (let [s (apply str (repeat 131072 "token: \""))
+          start (System/nanoTime)
+          out (redact s)
+          ms (/ (- (System/nanoTime) start) 1e6)]
+      (is (not (str/includes? out "token: \"token")))
+      (is (< ms 3000) (str ms " ms"))))
+  (testing "nothing origin/main redacted survives (#350)"
+    (doseq [[before secret]
+            [["https://u:password=abc@host/path?code=Sensitive7z" "Sensitive7z"]
+             ["Authorization: Basic dTpwAATOKEN=#Sensitive7z" "Sensitive7z"]
+             ["PASSWORD=abcdef;SECRET=othersecret" "othersecret"]
+             ["PASSWORD=abcdef,SECRET=othersecret" "othersecret"]
+             ["API_KEY=abcdefgh;tail" "abcdefgh"]
+             ["API_KEY=abcdefgh,tail" "abcdefgh"]
+             ["API_KEY = abcdefgh" "abcdefgh"]
+             ["API_KEY: abcdefgh" "abcdefgh"]
+             ["API_KEY=;PASSWORD=abcdefgh" "abcdefgh"]
+             ["glpat-production_API_KEY =hunter2secret" "hunter2secret"]
+             ["sk_live_production_API_KEY=hunter2secret" "hunter2secret"]
+             ["npm_production_API_KEY:hunter2secret" "hunter2secret"]
+             ["\"glpat-production_API_KEY\": \"hunter2secret\"" "hunter2secret"]
+             ["a=b;PASSWORD=hunter2secret;SECRET=othersecret" "hunter2secret"]
+             ["a=b;PASSWORD=hunter2secret;SECRET=othersecret" "othersecret"]
+             ["-eyJabcdefghijk.abcdefghijk.abcdefghijk" "eyJabcdefghijk"]
+             [(str "eyJabcdefghijk." (apply str (repeat 600 "b")) ".abcdefghijk") "abcdefghijk"]
+             [(str "eyJabcdefghijk.abcdefghijk." (apply str (repeat 5000 "c"))) "cccccccccc"]
+             [(str "PASSWORD=\"" (apply str (repeat 2001 "s")) "\"") "ssssssssss"]
+             [(str "PASSWORD=" (apply str (repeat 70000 "s"))) "ssssssssss"]
+             ["PASSWORD=firstsecret SECRET=secondsecret TOKEN=thirdsecret" "secondsecret"]
+             ["PASSWORD=firstsecret SECRET=secondsecret TOKEN=thirdsecret" "thirdsecret"]
+             ["export A_PASSWORD=hunter2secret B_TOKEN=othersecret" "othersecret"]]]
+      (let [out (redact before)]
+        (is (not (str/includes? out secret)) (subs before 0 (min 60 (count before))))))
+    ;; the secret part of the first (shorter) rows: the first assignment's value too
+    (is (not (str/includes? (redact "PASSWORD=firstsecret SECRET=secondsecret") "firstsecret"))))
+  (testing "prose, short unquoted words, and ordinary URLs stay unchanged"
+    (doseq [s ["https://example.com/path?q=value" "Please change your password soon."
+               "PASSWORD=short" "max_tokens: 4000"
+               "docker run -u 1000:1000 img" "docker run --user root:root img"
+               "http://example.com:8080?e=a@b.c" "http://example.com:8080/x@y.z"
+               "Authorization: Basic authentication is used"
+               "password: \"\"" "token: \"12345\"" "password=\"\""]]
+      (is (= s (redact s)) s))))
 
 (defn- on-path? [cmd]
   (some #(.canExecute (io/file % cmd)) (str/split (or (System/getenv "PATH") "") #":")))
@@ -146,6 +314,26 @@
         (is (empty? (get (call "sessions" {"since" "2030-01-01"}) "sessions"))))
       (finally (client/close c) ((:close! p))))))
 
+(deftest-recall redaction-happens-before-truncation
+  (let [dir (temp-dir)
+        file (io/file dir "claude/proj/t1.jsonl")
+        ;; a cut inside the password would otherwise remove the @ that marks it
+        text (fn [pad] (str (apply str (repeat pad "x")) " https://u:" (apply str (repeat 5000 "P")) "@host/db tail"))]
+    (write-jsonl! file (concat
+                        (for [[i pad] (map-indexed vector [100 1500 3900])]
+                          {"type" "user" "sessionId" "t1" "timestamp" (str "2026-11-03T10:00:0" i "Z")
+                           "message" {"role" "user" "content" (text pad)}})))
+    (let [idx (recall/open {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}]})]
+      (try
+        (recall/refresh! idx)
+        (doseq [max-chars [600 2000]
+                item (:items (recall/transcript idx "t1" {:max-chars max-chars}))]
+          (is (not (str/includes? (:text item) "PPP")) (str max-chars " chars")))
+        (is (seq (recall/search idx "host" {})) "the rows are indexed")
+        (is (empty? (recall/search idx "PPP" {:regex? true})) "the index holds no part of the password")
+        (finally (recall/close! idx))))))
+
 (deftest-recall what-is-not-indexed
   (let [dir (temp-dir)
         child-id "019b1e96-6935-7a02-a61e-325504b0b834"
@@ -226,12 +414,27 @@
         db (str (io/file dir "recall.db"))
         idx (recall/open {:db db :roots roots})]
     (recall/refresh! idx)
-    ((requiring-resolve 'pod.joshrotenberg.sqlite/execute!) (:conn idx) "pragma user_version = 0" [])
+    ((requiring-resolve 'pod.joshrotenberg.sqlite/execute!) (:conn idx) "pragma user_version = 3" [])
     (recall/close! idx)
     (let [idx (recall/open {:db db :roots roots})]
       (try
         (is (= 3 (:indexed (recall/refresh! idx))) "every file is read again")
         (is (= 0 (:indexed (recall/refresh! idx))))
+        (finally (recall/close! idx))))))
+
+(deftest-recall a-derivation-change-drops-rows-of-deleted-files
+  (let [{:keys [dir roots claude-file]} (fixture)
+        db (str (io/file dir "recall.db"))
+        idx (recall/open {:db db :roots roots})]
+    (recall/refresh! idx)
+    (is (seq (recall/search idx "flaky" {})))
+    ((requiring-resolve 'pod.joshrotenberg.sqlite/execute!) (:conn idx) "pragma user_version = 3" [])
+    (recall/close! idx)
+    (io/delete-file claude-file)
+    (let [idx (recall/open {:db db :roots roots})]
+      (try
+        (is (= {:indexed 2 :removed 1} (select-keys (recall/refresh! idx) [:indexed :removed])))
+        (is (empty? (recall/search idx "flaky" {})) "the deleted file's rows are gone")
         (finally (recall/close! idx))))))
 
 (deftest-recall the-index-is-owner-only
