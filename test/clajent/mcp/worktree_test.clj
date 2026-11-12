@@ -166,8 +166,8 @@
         (is (false? (get-in again [:worktree :dirty])))))))
 
 (defn- run-cli
-  "Runs recipe/run! for a worktree recipe in a bb subprocess, as the kit's
-  tasks do, against the fake provider in dir: {:exit :out :err}. A
+  "Runs recipe/run! for a worktree recipe in a bb subprocess, as a
+  bb task does, against the fake provider in dir: {:exit :out :err}. A
   subprocess because run! exits nonzero when the work is not committed."
   [dir task]
   (let [form (pr-str

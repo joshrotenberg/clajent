@@ -8,7 +8,6 @@
 | `src/clajent/internal/` | Implementation; not a supported API |
 | `deps.edn`, `bb.edn` | The library, its test alias and the opt-in live test aliases and tasks |
 | `test/` | Behavior tests, live harnesses, the check runner, and the Python CLI doubles in `test/fixtures/` |
-| `kit/` | The user-level toolkit: its `bb.edn`, `agents.edn` and README; `test/clajent/kit_test.clj` checks its recipes against its profiles |
 
 The `stack` branch holds cj, the kernel stack and the toolkit namespaces that
 used to live here; see [PARKED-APPS.md](PARKED-APPS.md).
@@ -29,8 +28,8 @@ clojure -Srepro -M:test    # the suite, JVM
 bb check                   # both suites and the repository checks
 ```
 
-`bb check` (`clajent.check-runner`) runs both suites, lints `src`, `test`,
-`bb.edn` and `kit/bb.edn` with clj-kondo, checks that relative links in tracked
+`bb check` (`clajent.check-runner`) runs both suites, lints `src`, `test`
+and `bb.edn` with clj-kondo, checks that relative links in tracked
 Markdown resolve, that tracked Markdown, Clojure, EDN and JSON
 files contain no em dash, and that commits in `origin/main..HEAD` have
 conventional-commit subjects and no attribution trailers. It prints an EDN

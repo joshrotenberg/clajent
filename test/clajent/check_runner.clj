@@ -63,7 +63,7 @@
   "The clj-kondo pod lint loads from the Babashka pod registry."
   "2026.08.04")
 
-(def lint-paths ["src" "test" "bb.edn" "kit/bb.edn"])
+(def lint-paths ["src" "test" "bb.edn"])
 
 (defn lint
   "clj-kondo over lint-paths, through its pod: passes with no errors and no
