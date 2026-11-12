@@ -72,9 +72,7 @@
   (let [r (:agent/recipe (get recipes 'review))
         call #(second (recipe/resolve-call r % "/p"))]
     (is (= "review-pr" (:profile (call {:pr "7"}))))
-    (is (str/includes? (:prompt (call {:pr "7"})) "repos/{owner}/{repo}/contents/"))
     (is (str/includes? (:prompt (call {:pr "7" :repo "o/r"})) "gh pr view 7 -R o/r"))
-    (is (str/includes? (:prompt (call {:pr "7" :repo "o/r"})) "repos/o/r/contents/"))
     (is (= "review" (:profile (call {:commit "abc"}))))
     (is (str/includes? (:prompt (call {})) "git diff BASE...HEAD"))
     (is (str/includes? (:prompt (call {:subject "the plan"})) "the plan"))))
@@ -89,6 +87,19 @@
                     (is (= [] (:setting-sources native-options))))
         :codex (do (is (= "read-only" (:sandbox native-options)))
                    (is (true? (:ignore-user-config native-options))))))))
+
+(deftest review-pr-cannot-write-through-gh-api
+  (let [{:keys [allowed-tools]} (:native-options (:review-pr agents))
+        prompt (get-in recipes ['review :agent/recipe :targets :pr :prompt])]
+    (testing "the profile allows no gh api"
+      (is (not-any? #(str/starts-with? % "Bash(gh api") allowed-tools))
+      (is (= ["Bash(gh pr view *)" "Bash(gh pr diff *)"] (vec allowed-tools))))
+    (testing "a browser gh opens (gh pr view --web, -w, -cw) runs `true`"
+      (is (= {"GH_BROWSER" "true" "BROWSER" "true"}
+             (get-in agents [:review-pr :native-options :settings "env"]))))
+    (testing "the prompt does not send the reviewer to gh api"
+      (is (string? prompt))
+      (is (not (str/includes? prompt "gh api"))))))
 
 (deftest every-recipe-resolves-on-each-of-its-providers
   (doseq [[n {r :agent/recipe}] recipes

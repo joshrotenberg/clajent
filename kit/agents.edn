@@ -24,20 +24,21 @@
 {:quick {:provider :claude :model "haiku" :timeout-ms 180000
           :native-options {:tools [] :permission-mode "dontAsk" :max-turns 2 :setting-sources []}}
 
- ;; review --pr: reads the pull request at its head through gh, not the checkout; the deny
- ;; rules keep gh api to reads. Claude only: a Codex read-only sandbox has no
- ;; network for gh. gh runs outside Claude's sandbox when one is on (for example
- ;; by an organization's managed settings): under macOS Seatbelt it fails TLS
- ;; verification or is cut off from api.github.com.
+ ;; review --pr: reads the pull request through gh, not the checkout. gh api is
+ ;; not allowed because it can write (with -X, -f, --input, and clustered short
+ ;; flags such as -iXPUT that no deny rule can list), so the review reads only
+ ;; the pull request's text and diff. Claude only: a Codex read-only sandbox has
+ ;; no network for gh. gh runs outside Claude's sandbox when one is on (for
+ ;; example by an organization's managed settings): under macOS Seatbelt it
+ ;; fails TLS verification or is cut off from api.github.com. gh pr view --web (or
+ ;; -w, clustered as -cw) opens a browser outside the sandbox through GH_BROWSER,
+ ;; gh's browser setting or BROWSER; GH_BROWSER and BROWSER are set to `true`, which
+ ;; does nothing, however the flag is spelled.
  :review-pr {:provider :claude :model "sonnet" :timeout-ms 600000
              :native-options {:permission-mode "dontAsk" :max-turns 20 :setting-sources []
-                              :settings {"sandbox" {"excludedCommands" ["gh *"]}}
-                              :allowed-tools ["Bash(gh pr view *)" "Bash(gh pr diff *)"
-                                              "Bash(gh api *repos/*/contents/*)"]
-                              :disallowed-tools ["Bash(gh api * -X*)" "Bash(gh api * --method*)"
-                                                 "Bash(gh api * -f*)" "Bash(gh api * -F*)"
-                                                 "Bash(gh api * --field*)" "Bash(gh api * --raw-field*)"
-                                                 "Bash(gh api * --input*)"]}}
+                              :settings {"sandbox" {"excludedCommands" ["gh *"]}
+                                         "env" {"GH_BROWSER" "true" "BROWSER" "true"}}
+                              :allowed-tools ["Bash(gh pr view *)" "Bash(gh pr diff *)"]}}
 
  ;; review's other targets, and review with none
  :review {:providers [:claude :codex] :timeout-ms 900000
