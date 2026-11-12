@@ -251,6 +251,7 @@
         collected (atom (evidence/initial options))
         diagnostic (atom [])
         failure (atom nil)
+        closed-streams (atom #{})
         stderr (atom "")
         exit-code (atom nil)
         last-message (atom nil)
@@ -331,9 +332,11 @@
                            (fn []
                              (try (f)
                                   (catch Throwable t
-                                    (fail! (merge (if (= :output-limit (:kind (ex-data t)))
-                                                    (ex-data t) {:kind :transport})
-                                                  {:stream label :message (message t)}))
+                                    ;; Closing a stream at drain timeout interrupts its reader.
+                                    (when-not (contains? @closed-streams label)
+                                      (fail! (merge (if (= :output-limit (:kind (ex-data t)))
+                                                      (ex-data t) {:kind :transport})
+                                                    {:stream label :message (message t)})))
                                     (throw t))))))
         deadline! (fn []
                     (when (and (:timeout-ms request)
@@ -465,6 +468,16 @@
                                     (recur)
                                     result)))]
                    (cond
+                     (and (= ::pending result) (:terminal @collected) (= 0 @exit-code))
+                     ;; A descendant holding the stream open outlived a finished turn:
+                     ;; close our end and report it, rather than fail the result.
+                     (do (swap! closed-streams conj label)
+                         (try (case label
+                                :stdout (.close (.getInputStream child))
+                                :stderr (.close (.getErrorStream child))
+                                :stdin (.close (.getOutputStream child)))
+                              (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))
+                         (diagnostic! {:kind :drain-timeout :stream label}))
                      (= ::pending result)
                      (do (stop-child! child)
                          (fail! {:kind :transport :message (str "Timed out draining " (name label))}))
