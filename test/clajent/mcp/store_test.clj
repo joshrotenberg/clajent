@@ -204,6 +204,42 @@
     (is (= "running" (:state (store/run s "run-3"))))
     (is (= "n1" (:native-id (store/session s "session-1"))))
     (store/finish-run! s "run-3" {:snapshot {:run "run-3"}}))
+  (testing "retention removes orphan rows but preserves referenced sessions"
+    (store/put-session! s {:id "orphan" :config config})
+    (store/put-session! s {:id "lane-only" :config config})
+    (store/put-session! s {:id "run-only" :config config})
+    (store/put-run! s {:id "live-run" :session "run-only" :owner owner-a :started-at "t"})
+    (store/put-lane! s ["keep" nil nil] {:session "lane-only" :turns 1})
+    (store/put-lane! s ["missing" nil nil] {:session "missing" :turns 1})
+    (store/forget-runs! s "2000-01-01T00:00:00Z")
+    (is (nil? (store/session s "orphan")))
+    (is (some? (store/session s "lane-only")))
+    (is (some? (store/session s "run-only")))
+    (is (nil? (store/lane s ["missing" nil nil])))
+    (is (nil? (store/lane s ["k" nil nil]))))
+  (testing "startup marks unread dead owners lost, for later retention"
+    (store/put-session! s {:id "lost-session" :config config})
+    (store/claim-session! s "lost-session" dead-owner (constantly false))
+    (store/put-run! s {:id "lost-run" :session "lost-session" :provider :claude
+                       :owner dead-owner :started-at "t" :recipe {:name "review"}
+                       :affinity {:key "lost"}})
+    (with-redefs-fn {#'e/alive? #(not= dead-owner %)}
+      #(eng s))
+    (let [r (store/run s "lost-run")]
+      (is (= "finished" (:state r)))
+      (is (= {:run "lost-run" :session "lost-session" :provider "claude" :started-at "t"
+              :state "finished" :outcome "lost" :recipe {:name "review"} :affinity {:key "lost"}
+              :result {:error {:kind :lost
+                               :message "the process running it (pid 999999999) exited before it finished"}}}
+             (:snapshot r))))
+    (is (nil? (:holder (store/session s "lost-session"))))
+    (is (= "running" (:state (store/run s "live-run"))))
+    (store/mark-lost! s (constantly false) (constantly {:outcome "lost"}))
+    (is (= "review" (get-in (store/run s "lost-run") [:snapshot :recipe :name]))
+        "finished snapshots are not overwritten")
+    (store/forget-runs! s (str (.plusSeconds (java.time.Instant/now) 5)))
+    (is (nil? (store/run s "lost-run")))
+    (is (nil? (store/session s "lost-session"))))
   (testing "unknown things"
     (is (nil? (store/run s "run-99")))
     (is (nil? (store/session s "session-99")))
@@ -223,7 +259,7 @@
             (try
               (is (= 3 (store/next-id! s2 "run")))
               (is (= {:session "session-1" :turns 2} (store/lane s2 ["k" "explain" "/tmp"])))
-              (is (= "finished" (:state (store/run s2 "run-3"))))
+              (is (nil? (store/run s2 "run-3")))
               (finally (store/close! s2)))))
         (testing "only its owner may read it"
           (is (= "rw-------" (java.nio.file.attribute.PosixFilePermissions/toString
