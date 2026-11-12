@@ -141,14 +141,19 @@
 (defn- validate-config
   "A session's stored config, checked as validate-assignment checks an
   assignment. A worktree session's directory is outside the roots, so its
-  repository is checked instead, and the worktree must still exist."
+  repository is checked instead, and the worktree must still exist and be a
+  worktree of that repository, on the branch named, not its main checkout."
   [eng config]
   (let [wt (:worktree config)
         checked (dissoc (validate-assignment eng (cond-> (assoc config :prompt "-")
                                                    (map? wt) (assoc :cwd (:repo wt) :worktree true)))
                         :prompt :timeout-ms)]
     (if (map? wt)
-      (assoc checked :cwd (canonical-dir nil (:path wt)) :worktree wt)
+      (let [dir (canonical-dir nil (:path wt))]
+        (when-not (worktree/worktree-of? (:repo wt) dir (:branch wt))
+          (invalid (str "worktree " dir " is not a worktree of " (:repo wt) " on branch " (:branch wt))
+                   {:path dir :repo (:repo wt) :branch (:branch wt)}))
+        (assoc checked :cwd dir :worktree wt))
       checked)))
 
 (defn- provider-options
@@ -423,11 +428,13 @@
   the session runs in a worktree."
   [config result]
   (if-let [wt (when (map? (:worktree config)) (:worktree config))]
-    (let [failed? (checks-failed? result)]
+    (let [failed? (checks-failed? result)
+          settled (worktree/settle! wt (and (= :completed (:status result)) (not failed?))
+                                    (commit-message result (:branch wt)))]
       (assoc result :worktree
-             (cond-> (worktree/settle! wt (and (= :completed (:status result)) (not failed?))
-                                       (commit-message result (:branch wt)))
-               failed? (assoc :not-committed "the run reported that its checks did not pass"))))
+             (cond-> settled
+               failed? (assoc :not-committed "the run reported that its checks did not pass")
+               (and (:error settled) (= :commit (:error-step settled))) (assoc :not-committed (str "git refused the commit: " (:error settled))))))
     result))
 
 (defn- finish!
@@ -476,8 +483,12 @@
                               :started-at (:started-at run) :affinity affinity :recipe recipe})
            (catch Throwable e
              (agent/cancel! handle)
-             (release! eng sid)
-             (throw e))))
+             ;; the caller may remove the worktree: let the process end first
+             (let [ended? (not= ::pending (deref handle interrupt-settle-ms ::pending))]
+               (release! eng sid)
+               (throw (if ended?
+                        e
+                        (ex-info (ex-message e) (assoc (or (ex-data e) {}) ::still-running true) e)))))))
     (future (finish! eng run done (deref handle)))
     (let [st (swap! eng #(-> %
                              (assoc-in [:runs rid] run)
@@ -585,27 +596,42 @@
                        (resolve-assignment eng assignment chosen))
                       (catch Exception e (unclaim! eng chosen) (throw e)))
         config (dissoc resolved :prompt :timeout-ms)
+        made (atom nil)
         [sid config] (try (let [sid (next-id! eng "session")
                                 w (:worktree config)
                                 config (if w
                                          (let [wt (worktree/create! {:cwd (:cwd config)
                                                                      :branch (or (:branch w) (str "agent/" sid))
                                                                      :base (:base w)})]
+                                           (reset! made wt)
                                            (assoc config :cwd (:path wt) :worktree wt))
                                          (dissoc config :worktree))]
-                            (some-> (:store @eng) (store/put-session! {:id sid :config config}))
                             [sid config])
-                          (catch Exception e (unclaim! eng chosen) (throw e)))]
-    (swap! eng assoc-in [:sessions sid]
-           (cond-> {:id sid :config config :runs []}
-             selection (assoc :selection selection)))
+                          (catch Exception e (unclaim! eng chosen) (throw e)))
+        stored? (atom false)
+        undo! (fn [e]
+                (unclaim! eng chosen)
+                (swap! eng update :sessions dissoc sid)
+                (when (and @stored? (:store @eng))
+                  (try (store/delete-session! (:store @eng) sid) (catch Exception _)))
+                (throw (if-let [wt @made]
+                         (if (::still-running (ex-data e))
+                           (ex-info (str (ex-message e) "; kept the worktree " (:path wt) " and branch "
+                                         (:branch wt) " because the turn had not stopped")
+                                    (ex-data e) e)
+                           (try (worktree/remove! wt) e
+                                (catch Exception r
+                                  (ex-info (str (ex-message e) "; " (ex-message r)) (or (ex-data e) {}) e))))
+                         e)))]
     (try
+      (some-> (:store @eng) (store/put-session! {:id sid :config config}))
+      (reset! stored? true)
+      (swap! eng assoc-in [:sessions sid]
+             (cond-> {:id sid :config config :runs []}
+               selection (assoc :selection selection)))
       (reserve! eng sid)
       (admit! eng sid (:prompt resolved) (:timeout-ms resolved) nil run-meta)
-      (catch Exception e
-        (unclaim! eng chosen)
-        (swap! eng update :sessions dissoc sid)
-        (throw e)))))
+      (catch Exception e (undo! e)))))
 
 (defn- lane-key
   "A lane is one affinity key, profile and working directory."
@@ -767,8 +793,11 @@
   structured result has checks_passed false, leaves them uncommitted. The
   snapshot's :worktree has :path, :branch, :base and, once finished, :commit
   (this run's, or nil), :commits (the branch's since its base), :dirty,
-  :not-committed when checks_passed held the commit back and, when git
-  failed, :error.
+  :not-committed when checks_passed held the commit back or git refused it
+  (a hook, signing, no identity, or past its 60s deadline) and, when git
+  failed, :error. A spawn that fails after its worktree is made removes the
+  worktree and its branch. A saved session's worktree must be a worktree of
+  its repository, on its branch.
   Worktrees are kept. An assignment cannot set :worktree false when its
   profile sets it, nor combine it with :affinity.
 
