@@ -5,6 +5,7 @@
             [clajent.mcp.engine :as e]
             [clajent.mcp.recipe :as recipe]
             [clajent.mcp.store :as store]
+            [clajent.core]
             [clajent.internal.worktree]))
 
 (def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
@@ -313,13 +314,36 @@
     (is (str/includes? (sh dir "git" "branch" "--list" "feature-x") "feature-x"))
     (is (str/blank? (sh dir "git" "branch" "--list" "feature/x")))))
 
+(defn- store-failing-put-run
+  "A memory store whose put-run! throws. A store, not with-redefs: on the JVM
+  a reify's protocol methods are called through its interface, not the var."
+  []
+  (let [m (store/memory)]
+    (reify store/Store
+      (next-id! [_ kind] (store/next-id! m kind))
+      (put-session! [_ x] (store/put-session! m x))
+      (delete-session! [_ sid] (store/delete-session! m sid))
+      (session [_ sid] (store/session m sid))
+      (claim-session! [_ sid owner stale?] (store/claim-session! m sid owner stale?))
+      (release-session! [_ sid owner] (store/release-session! m sid owner))
+      (put-run! [_ _] (throw (ex-info "store down" {})))
+      (finish-run! [_ rid finish] (store/finish-run! m rid finish))
+      (run [_ rid] (store/run m rid))
+      (lane [_ k] (store/lane m k))
+      (put-lane! [_ k l] (store/put-lane! m k l))
+      (bump-lane! [_ k sid] (store/bump-lane! m k sid))
+      (lanes [_] (store/lanes m))
+      (mark-provider! [_ p mark] (store/mark-provider! m p mark))
+      (clear-provider! [_ p since] (store/clear-provider! m p since))
+      (provider-marks [_] (store/provider-marks m))
+      (forget-runs! [_ before] (store/forget-runs! m before))
+      (close! [_] (store/close! m)))))
+
 (deftest a-turn-that-has-not-stopped-keeps-its-worktree
   (let [dir (repo)
-        s (store/memory)
-        g (eng {:store s})
+        g (eng {:store (store-failing-put-run)})
         path (str dir ".worktrees/exp-k")]
-    (with-redefs [store/put-run! (fn [& _] (throw (ex-info "store down" {})))
-                  clajent.core/cancel! (fn [_] nil)
+    (with-redefs [clajent.core/cancel! (fn [_] nil)
                   e/interrupt-settle-ms 200]
       (let [ex (try (e/spawn g {:provider "claude" :cwd dir :prompt "sleep 3" :worktree {:branch "exp/k"}})
                     nil
