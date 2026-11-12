@@ -101,6 +101,28 @@
             ms (/ (- (System/nanoTime) start) 1e6)]
         (is (string? out))
         (is (< ms 2000) (str label ": " ms " ms")))))
+  (testing "fourth review (#350)"
+    (let [start (System/nanoTime)
+          out (redact (str (apply str (repeat 32768 "a-")) "SECRET=hunter2secret"))
+          ms (/ (- (System/nanoTime) start) 1e6)]
+      (is (str/ends-with? out "SECRET=[redacted:assignment]"))
+      (is (not (str/includes? out "hunter2secret")))
+      (is (< ms 2000) (str "long name: " ms " ms")))
+    (doseq [n [65536 1048576]]
+      (is (= "PASSWORD=[redacted:assignment]" (redact (str "PASSWORD=" (apply str (repeat n "a")))))
+          (str n " characters")))
+    (is (= "PASSWORD=[redacted:assignment], then" (redact "PASSWORD=abcdef, then")))
+    (doseq [[before after]
+            [["PASSWORD=\"123456\"" "PASSWORD=\"[redacted:assignment]\""]
+             ["PASSWORD='123456'" "PASSWORD='[redacted:assignment]'"]
+             ["PASSWORD=123456" "PASSWORD=123456"]
+             ["max_tokens: 4000" "max_tokens: 4000"]
+             ["{\"Authorization\":\"Basic dTpw\"}" "{\"Authorization\":\"Basic [redacted:basic]\"}"]
+             ["{\\\"Authorization\\\":\\\"Basic dTpw\\\"}" "{\\\"Authorization\\\":\\\"Basic [redacted:basic]\\\"}"]
+             ["{\\\\\\\"Authorization\\\\\\\":\\\\\\\"Basic dTpw\\\\\\\"}"
+              "{\\\\\\\"Authorization\\\\\\\":\\\\\\\"Basic [redacted:basic]\\\\\\\"}"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent")))
   (testing "a quote that never closes costs little"
     (let [s (apply str (repeat 131072 "token: \""))
           start (System/nanoTime)
@@ -252,6 +274,26 @@
         (is (true? (get (call "search" {"query" "flak+y" "regex" true}) "complete")))
         (is (empty? (get (call "sessions" {"since" "2030-01-01"}) "sessions"))))
       (finally (client/close c) ((:close! p))))))
+
+(deftest-recall redaction-happens-before-truncation
+  (let [dir (temp-dir)
+        file (io/file dir "claude/proj/t1.jsonl")
+        ;; a cut inside the password would otherwise remove the @ that marks it
+        text (fn [pad] (str (apply str (repeat pad "x")) " https://u:" (apply str (repeat 5000 "P")) "@host/db tail"))]
+    (write-jsonl! file (concat
+                        (for [[i pad] (map-indexed vector [100 1500 3900])]
+                          {"type" "user" "sessionId" "t1" "timestamp" (str "2026-11-03T10:00:0" i "Z")
+                           "message" {"role" "user" "content" (text pad)}})))
+    (let [idx (recall/open {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}]})]
+      (try
+        (recall/refresh! idx)
+        (doseq [max-chars [600 2000]
+                item (:items (recall/transcript idx "t1" {:max-chars max-chars}))]
+          (is (not (str/includes? (:text item) "PPP")) (str max-chars " chars")))
+        (is (seq (recall/search idx "host" {})) "the rows are indexed")
+        (is (empty? (recall/search idx "PPP" {:regex? true})) "the index holds no part of the password")
+        (finally (recall/close! idx))))))
 
 (deftest-recall what-is-not-indexed
   (let [dir (temp-dir)

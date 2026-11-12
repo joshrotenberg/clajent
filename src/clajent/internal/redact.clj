@@ -8,7 +8,11 @@
 (def ^:private assign-name
   "The start of an assignment: a name with a secret word, its optional (possibly
   escaped) quote, the separator."
-  "(?i)(\\b[A-Z0-9_.-]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)[A-Z0-9_.-]*(?:\\\\*[\"'])?\\s*[=:]\\s*)")
+  (let [word "(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"]
+    ;; The name starts where the previous character is not a name character and
+    ;; runs possessively up to the first secret word, so a long name is scanned
+    ;; once, not from every boundary inside it.
+    (str "(?i)((?<![A-Z0-9_.-])(?:(?!" word ")[A-Z0-9_.-])*+" word "[A-Z0-9_.-]*+(?:\\\\*[\"'])?\\s*[=:]\\s*)")))
 
 (def ^:private rules
   ;; [kind pattern groups-kept anchors]: groups-kept leading groups stay in the
@@ -35,7 +39,7 @@
    ["url" #"(?i)((?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*+://[^\s/:@\"'`?#]*+:)((?:[^\s/?#\"'`@]++|@(?=[^@\s/?#\"'`]*+@))++)(?=@[^@\s/?#\"'`]*+(?:[/?#\s\"'`]|\z))" 1 ["://"]]
    ;; the credential is base64 that decodes to user:password, so "Authorization:
    ;; Basic authentication is used" is prose (checked in redact)
-   ["basic" #"(?i)(\bauthorization(?:\\?[\"'])?\s*:\s*(?:\\?[\"'])?basic\s+)([A-Za-z0-9+/]++={0,2})(?![A-Za-z0-9+/=])" 1 ["authorization"]]
+   ["basic" #"(?i)(\bauthorization(?:\\*[\"'])?\s*:\s*(?:\\*[\"'])?basic\s+)([A-Za-z0-9+/]++={0,2})(?![A-Za-z0-9+/=])" 1 ["authorization"]]
    ;; a curl command (at command position) to the end of the line; its -u/--user
    ;; credentials are redacted by redact-curl-args
    ["curl" #"(?im)((?:^|[|;&`]|\$\()[ \t]*+(?:sudo[ \t]++)?(?:[A-Za-z_][A-Za-z0-9_]*+=[^\s;|&`]*+[ \t]++)*+curl(?=\s|\z))([^\n]*+)" 1 ["curl"]]
@@ -49,10 +53,20 @@
    ;; and the value closes at the same delimiter not preceded by a backslash
    ["assignment" (re-pattern (str assign-name "(\\\\+)([\"'`])((?:(?!(?<!\\\\)\\2\\3)[^\\n\\r])++)")) 3
     ["secret" "token" "passw" "key"]]
-   ;; Separators inside one token belong to the value; trailing punctuation
-   ;; and a sentence after whitespace do not.
-   ["assignment" (re-pattern (str assign-name "([^\\s\"'`,;\\\\](?:[^\\s\"'`,;\\\\]|[,;](?=[^\\s\"'`,;\\\\])){5,})")) 1
-    ["secret" "token" "passw" "key"]]])
+   ;; The run of characters up to whitespace or a quote; redact trims it in code
+   ;; (trim-unquoted), so no group is repeated over a long value.
+   ["assignment" (re-pattern (str assign-name "([^\\s\"'`,;\\\\][^\\s\"'`\\\\]*+)")) 1
+    ["secret" "token" "passw" "key"] :unquoted]])
+
+(defn- trim-unquoted
+  "The part of run that is the value: separators (, ;) inside one token belong
+  to it; trailing punctuation, and anything after a doubled separator, do not."
+  [^String run]
+  (let [n (count run)
+        sep? (fn [i] (let [c (.charAt run i)] (or (= c \,) (= c \;))))]
+    (subs run 0 (or (first (filter #(and (sep? %) (or (= (inc %) n) (sep? (inc %))))
+                                   (range 1 n)))
+                    n))))
 
 (defn- basic-credential?
   "Whether s is base64 that decodes to text containing a colon (user:password)."
@@ -123,20 +137,30 @@
   [s]
   (when s
     (let [lower (str/lower-case s)]
-      (reduce (fn [text [kind re keep anchors]]
+      (reduce (fn [text [kind re keep anchors unquoted?]]
                 (if-not (some #(str/includes? lower %) anchors)
                   text
                   (str/replace text re
                                (fn [m]
                                  (let [m (if (string? m) [m] m)
                                        whole (first m)
-                                       value (nth m (inc keep) whole)]
-                                   ;; max_tokens: 4000 names a token but is not one, and a value an
-                                   ;; earlier rule replaced keeps its more specific kind
+                                       raw (nth m (inc keep) whole)
+                                       value (if unquoted? (trim-unquoted raw) raw)]
+                                   ;; max_tokens: 4000 names a token but is not one (a quoted
+                                   ;; number is exempt only below the 6 characters of an
+                                   ;; unquoted value), and a value an earlier rule replaced
+                                   ;; keeps its more specific kind
                                    (cond
-                                     (and (= kind "assignment")
-                                          (or (re-matches #"\d+" value) (re-matches #"\[redacted:[a-z_]+\]" value)))
+                                     (and unquoted? (< (count value) 6))
                                      whole
+
+                                     (and (= kind "assignment")
+                                          (or (and (or unquoted? (< (count value) 6)) (re-matches #"\d+" value))
+                                              (re-matches #"\[redacted:[a-z_]+\]" value)))
+                                     whole
+
+                                     unquoted?
+                                     (str (second m) "[redacted:" kind "]" (subs raw (count value)))
 
                                      (and (= kind "basic") (not (basic-credential? value))) whole
 
