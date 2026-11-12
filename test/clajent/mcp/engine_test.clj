@@ -478,3 +478,26 @@
       (is (thrown? Exception (e/follow-up g saved opts)))
       (is (nil? (store/session s "session-1")))
       (is (empty? (:sessions @g))))))
+
+(deftest alive-fails-safe
+  (let [pid (.pid (java.lang.ProcessHandle/current))
+        started (#'e/start-instant (java.lang.ProcessHandle/current))
+        alive? #'e/alive?]
+    (testing "a pid that does not exist is gone"
+      (is (false? (alive? {:pid 999999999 :started "1970-01-01T00:00:00Z"}))))
+    (testing "a live process with the owner's start instant is alive"
+      (is (true? (alive? {:pid pid :started started})))
+      (is (true? (alive? {:pid pid}))))
+    (testing "a live process that started at another instant is a reused pid, so gone"
+      (is (false? (alive? {:pid pid :started "1970-01-01T00:00:00Z"}))))
+    (testing "a live process whose start instant cannot be read is treated as alive"
+      (with-redefs-fn {#'e/start-instant (constantly nil)}
+        #(is (true? (alive? {:pid pid :started "1970-01-01T00:00:00Z"})))))))
+
+(deftest a-failing-mark-lost-does-not-fail-the-engine
+  (let [s (reify store/Store
+            (mark-lost! [_ _ _] (throw (ex-info "store down" {}))))
+        err (java.io.StringWriter.)
+        g (binding [*err* err] (e/engine {:store s :execution-options {:binary fake}}))]
+    (is (some? g))
+    (is (re-find #"store down" (str err)))))

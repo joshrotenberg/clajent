@@ -34,10 +34,16 @@
     {:pid (.pid h) :started (start-instant h)}))
 
 (defn- alive?
-  "Whether owner's process is still running: its pid, started when it says."
+  "Whether owner's process may still be running. It fails safe: false only
+  when the owner is certainly gone, because its pid does not exist or no
+  longer runs, or the process now at that pid started at a different instant
+  than the owner's :started. A process that exists but whose start instant
+  cannot be read (another user's, say) counts as alive."
   [{:keys [pid started]}]
   (let [^java.lang.ProcessHandle h (when (int? pid) (.orElse (java.lang.ProcessHandle/of (long pid)) nil))]
-    (boolean (and h (.isAlive h) (or (nil? started) (= started (start-instant h)))))))
+    (boolean (and h (.isAlive h)
+                  (or (nil? started)
+                      (let [now (start-instant h)] (or (nil? now) (= started now))))))))
 
 (declare ^:private canonical-dir lost-snapshot)
 
@@ -82,7 +88,11 @@
        (try (canonical-dir roots default-cwd)
             (catch clojure.lang.ExceptionInfo e
               (invalid (str "default-cwd is not usable: " (ex-message e)) {:default-cwd default-cwd :roots roots}))))
-     (when store (store/mark-lost! store alive? lost-snapshot))
+     (when store
+       (try (store/mark-lost! store alive? lost-snapshot)
+            (catch Throwable e
+              (binding [*out* *err*]
+                (println (str "clajent.mcp.engine: could not mark lost runs: " (ex-message e)))))))
      (atom {:profiles (or profiles {})
             :store store
             :health (merge default-health health)
