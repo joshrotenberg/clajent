@@ -186,6 +186,16 @@
                            (Thread. ^Runnable (fn [] (stop-live!)) "clajent-shutdown"))
          true))
 
+(defn register-stop!
+  "Register stop (a no-argument fn that returns once its child is stopped) under
+  id with the shutdown hook, installing the hook if needed."
+  [id stop]
+  (force shutdown-hook)
+  (swap! live-stops assoc id stop)
+  nil)
+
+(defn unregister-stop! [id] (swap! live-stops dissoc id) nil)
+
 (defn- artifacts! [plan]
   (when (seq (:artifacts plan))
     (let [dir (Files/createTempDirectory "clajent-" (make-array FileAttribute 0))]
