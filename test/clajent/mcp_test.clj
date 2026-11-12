@@ -149,7 +149,6 @@
           "a project profile is merged over the user's, nested maps included")
       (is (= {:provider :claude} (:quick merged)))
       ((:close! p)))
-    (is (thrown-with-msg? Exception #"No profiles file" (mcp/part {:profiles "/no/such/profiles.edn"})))
     (.delete user) (.delete project)))
 
 (def review-pr
@@ -271,6 +270,113 @@
         (write! (pr-str {:p {:provider :claude :model "haiku" :cwd cwd}}))
         (is (= "haiku" (model (spawned)))))
       (finally (client/close c) ((:close! agent)) (.delete f)))))
+
+(deftest a-removed-profile-layer-drops-out
+  (let [user (java.io.File/createTempFile "user" ".edn")
+        project (java.io.File/createTempFile "project" ".edn")]
+    (try
+      (spit user (pr-str {:review {:provider :claude :model "haiku"}}))
+      (spit project (pr-str {:review {:model "sonnet"} :quick {:provider :codex}}))
+      (let [p (mcp/part {:profiles [(.getPath user) (.getPath project)]})]
+        (try
+          (is (= "sonnet" (get-in @(:engine p) [:profiles :review :model])))
+          (is (.delete project))
+          ((:refresh-profiles! p))
+          (is (= {:review {:provider :claude :model "haiku"}} (:profiles @(:engine p))))
+          (finally ((:close! p)))))
+      (finally (.delete user) (.delete project)))))
+
+(deftest a-missing-profile-file-is-read-when-it-appears
+  (doseq [layered? [false true]]
+    (let [f (java.io.File/createTempFile "profiles" ".edn")]
+      (try
+        (is (.delete f))
+        (let [p (mcp/part {:profiles (if layered? [(.getPath f)] (.getPath f))})]
+          (try
+            (is (= {} (:profiles @(:engine p))))
+            (spit f (pr-str {:quick {:provider :claude}}))
+            (is (.setLastModified f 0) "existence changes even with the same modification time")
+            ((:refresh-profiles! p))
+            (is (= {:quick {:provider :claude}} (:profiles @(:engine p))))
+            (finally ((:close! p)))))
+        (finally (.delete f))))))
+
+(deftest a-spawn-succeeds-after-a-layer-is-removed
+  (let [user (java.io.File/createTempFile "user" ".edn")
+        project (java.io.File/createTempFile "project" ".edn")]
+    (try
+      (spit user (pr-str {:p {:provider :claude :model "haiku" :cwd cwd}}))
+      (spit project (pr-str {:p {:model "sonnet"}}))
+      (let [p (mcp/part {:profiles [(.getPath user) (.getPath project)] :execution-options {:binary fake}})
+            c (client/connect (client/in-process (presa.server/server {:name "t" :version "1"
+                                                                       :tools (:tools p)})))]
+        (try
+          (is (.delete project))
+          (let [{:strs [run]} (call c "spawn" {"profile" "p" "prompt" "hi"})
+                snap (first (get (call c "wait" {"runs" [run]}) "runs"))]
+            (is (= "succeeded" (get snap "outcome")))
+            (is (= "haiku" (get-in snap ["saved_session" "config" "model"]))))
+          (finally (client/close c) ((:close! p)))))
+      (finally (.delete user) (.delete project)))))
+
+(deftest a-second-refresh-does-not-re-read
+  (let [f (java.io.File/createTempFile "profiles" ".edn")]
+    (try
+      (spit f (pr-str {:q {:provider :claude}}))
+      (let [p (mcp/part {:profiles (.getPath f)})]
+        (try
+          (spit f (pr-str {:q {:provider :claude :model "opus"}}))
+          (.setLastModified f (+ (.lastModified f) 2000))
+          ((:refresh-profiles! p))
+          (let [after (:profiles @(:engine p))]
+            (is (= "opus" (get-in after [:q :model])))
+            ((:refresh-profiles! p))
+            (is (identical? after (:profiles @(:engine p)))))
+          (finally ((:close! p)))))
+      (finally (.delete f)))))
+
+(deftest a-same-mtime-different-length-replacement-is-picked-up
+  (let [f (java.io.File/createTempFile "profiles" ".edn")]
+    (try
+      (spit f (pr-str {:q {:provider :claude}}))
+      (.setLastModified f 1000000)
+      (let [p (mcp/part {:profiles (.getPath f)})]
+        (try
+          (spit f (pr-str {:q {:provider :claude :model "opus"}}))
+          (is (.setLastModified f 1000000))
+          ((:refresh-profiles! p))
+          (is (= "opus" (get-in @(:engine p) [:profiles :q :model])))
+          (finally ((:close! p)))))
+      (finally (.delete f)))))
+
+(deftest a-directory-as-a-profile-path-is-not-a-file
+  (let [d (.toFile (java.nio.file.Files/createTempDirectory "profiles" (make-array java.nio.file.attribute.FileAttribute 0)))
+        f (java.io.File/createTempFile "profiles" ".edn")]
+    (try
+      (is (thrown-with-msg? Exception #"not a file" (mcp/part {:profiles (.getPath d)})))
+      (is (thrown-with-msg? Exception #"not a file" (mcp/part {:profiles [(.getPath d)]})))
+      (testing "on reload, the engine keeps its profiles"
+        (is (.delete f))
+        (let [p (mcp/part {:profiles (.getPath f)})]
+          (try
+            (is (.mkdir f))
+            (is (thrown-with-msg? Exception #"could not be re-read: .*not a file" ((:refresh-profiles! p))))
+            (is (= {} (:profiles @(:engine p))))
+            (finally ((:close! p))))))
+      (finally (.delete f) (.delete d)))))
+
+(deftest a-missing-explicit-profile-path-warns-on-stderr
+  (let [f (java.io.File/createTempFile "profiles" ".edn")
+        _ (is (.delete f))
+        warn (fn [profiles]
+               (let [err (java.io.StringWriter.)]
+                 (binding [*err* err] ((:close! (mcp/part {:profiles profiles}))))
+                 (str err)))]
+    (doseq [profiles [(.getPath f) [(.getPath f)]]]
+      (let [out (warn profiles)]
+        (is (re-find (re-pattern (java.util.regex.Pattern/quote (.getPath f))) out))
+        (is (= 1 (count (str/split-lines out))))))
+    (is (= "" (warn {:q {:provider :claude}})))))
 
 (deftest a-profile-map-is-not-re-read
   (let [p (mcp/part {:profiles {:q {:provider :claude}} :execution-options {:binary fake}})]

@@ -193,10 +193,11 @@
      b)))
 
 (defn- profile-map
-  "Profiles from a map, the path of an EDN file holding one (which must
-  exist), or a vector of those, merged in order: a later profile of the same
-  name is merged over an earlier one, nested maps such as :native-options
-  included. Other values, vectors such as :allowed-tools among them, are
+  "Profiles from a map, the path of an EDN file holding one (missing files
+  are empty layers; a directory is an error), or a vector of those, merged
+  in order: a later profile of the same name is merged over an earlier one,
+  nested maps such as :native-options included. Other values, vectors such
+  as :allowed-tools among them, are
   replaced, except a :native-options :config-overrides vector (Codex's raw
   config entries), which is appended to the earlier layer's, so a layer adds
   to the overrides before it instead of dropping them; a later override
@@ -206,9 +207,9 @@
   are an error naming it."
   [profiles]
   (cond (map? profiles) (into {} (map (fn [[k v]] [(keyword k) (profiles/validate-profile k v)])) profiles)
-        (string? profiles) (if (.isFile (java.io.File. ^String profiles))
-                             (profiles/load-file* profiles)
-                             (throw (ex-info (str "No profiles file at " profiles) {:profiles profiles})))
+        (string? profiles) (if (.isDirectory (java.io.File. ^String profiles))
+                             (throw (ex-info (str "profiles path is not a file: " profiles) {:path profiles}))
+                             (profiles/load-file* profiles))
         (sequential? profiles) (into {} (map (fn [[k v]] [k (profiles/validate-profile k v)]))
                                      (reduce (fn [acc x] (merge-with deep-merge acc (profile-map x))) {} profiles))
         (nil? profiles) {}
@@ -221,12 +222,16 @@
 
 (defn- profile-reloader
   "A function that re-reads the profile files in profiles into engine eng
-  when any of their modification times changed since the last good read. A
-  read that fails throws ex-info naming the problem and leaves the engine's
-  profiles as they were, so the next call tries again."
+  when any file's existence, modification time or length changed since the
+  last good read. A replacement with the same modification time and the same
+  length is not noticed. A read that fails throws ex-info naming the problem
+  and leaves the engine's profiles as they were, so the next call tries
+  again."
   [eng profiles]
   (let [files (profile-files profiles)
-        stamp #(mapv (fn [f] (.lastModified (java.io.File. ^String f))) files)
+        stamp #(mapv (fn [path]
+                       (let [f (java.io.File. ^String path)]
+                         [(.exists f) (.lastModified f) (.length f)])) files)
         seen (atom (stamp))]
     (fn []
       (when (and (seq files) (not= (stamp) @seen))
@@ -247,9 +252,13 @@
 
   - :profiles  a map of named partial assignments, the path of an EDN file
                holding one, or a vector of those merged in order (user
-               profiles, then a project's). Files are re-read when they
-               change, before the next spawn, recipe call or read of the
-               profiles resource; runs already started keep their
+               profiles, then a project's). Missing files are empty layers,
+               including a single path, and are read when they appear; a
+               path missing at startup prints one warning line on stderr
+               (there is no per-path optional flag). A directory is an error.
+               Files are re-read when they disappear or change, before the
+               next spawn, recipe call or read of the profiles resource;
+               runs already started keep their
                configuration. spawn's profile enum is built here, so a new
                profile name reaches it in a new part. Maps that belong to
                the caller or the provider (output schema, settings, env)
@@ -268,6 +277,9 @@
             clajent.mcp.engine/engine); the caller opens and closes it"
   ([] (part {}))
   ([{:keys [profiles] :as opts}]
+   (doseq [path (profile-files profiles)
+           :when (not (.exists (java.io.File. ^String path)))]
+     (binding [*out* *err*] (println "clajent-mcp: warning: profiles file not found:" path)))
    (let [eng (engine/engine (assoc opts :profiles (profile-map profiles)))
          refresh! (profile-reloader eng profiles)]
      {:tools (tools eng refresh!)
