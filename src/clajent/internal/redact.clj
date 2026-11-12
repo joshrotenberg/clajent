@@ -32,18 +32,6 @@
    ["google" #"\bAIza[0-9A-Za-z_-]{35}" 0 ["aiza"]]
    ["jwt" #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}" 0 ["eyj"]]
    ["bearer" #"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})" 1 ["bearer"]]
-   ;; userinfo cannot contain / ? or #, and the authority ends at the first of
-   ;; them; the user may be empty, the password may contain @ (an @ followed by
-   ;; another @ in the same run). The scheme starts only where the previous
-   ;; character is not a scheme character, and the quantifiers are possessive,
-   ;; so no part of a long input is scanned twice.
-   ["url" #"(?i)((?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*+://[^\s/:@\"'`?#]*+:)((?:[^\s/?#\"'`@]++|@(?=[^@\s/?#\"'`]*+@))++)(?=@[^@\s/?#\"'`]*+(?:[/?#\s\"'`]|\z))" 1 ["://"]]
-   ;; the credential is base64 that decodes to user:password, so "Authorization:
-   ;; Basic authentication is used" is prose (checked in redact)
-   ["basic" #"(?i)(\bauthorization(?:\\*[\"'])?\s*:\s*(?:\\*[\"'])?basic\s+)([A-Za-z0-9+/]++={0,2})(?![A-Za-z0-9+/=])" 1 ["authorization"]]
-   ;; a curl command (at command position) to the end of the line; its -u/--user
-   ;; credentials are redacted by redact-curl-args
-   ["curl" #"(?im)((?:^|[|;&`]|\$\()[ \t]*+(?:sudo[ \t]++)?(?:[A-Za-z_][A-Za-z0-9_]*+=[^\s;|&`]*+[ \t]++)*+curl(?=\s|\z))([^\n]*+)" 1 ["curl"]]
    ;; Quoted values: (escaped character | any character but the closing quote),
    ;; on one line, up to the closing quote or the end of the line, so an unclosed
    ;; quote redacts to the end of the line. The name may be quoted, and the
@@ -57,7 +45,21 @@
    ;; The run of characters up to whitespace, a quote, , or ; (as before); redact
    ;; exempts a run of fewer than 6 characters.
    ["assignment" (re-pattern (str assign-name "([^\\s\"'`,;\\\\]++)")) 1
-    ["secret" "token" "passw" "key"] :unquoted]])
+    ["secret" "token" "passw" "key"] :unquoted]
+   ;; URL, Basic and curl run after the assignment rules, so a secret an
+   ;; assignment rule would hide is redacted first and these only add to it.
+   ;; userinfo cannot contain / ? or #, and the authority ends at the first of
+   ;; them; the user may be empty, the password may contain @ (an @ followed by
+   ;; another @ in the same run). The scheme starts only where the previous
+   ;; character is not a scheme character, and the quantifiers are possessive,
+   ;; so no part of a long input is scanned twice.
+   ["url" #"(?i)((?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*+://[^\s/:@\"'`?#]*+:)((?:[^\s/?#\"'`@]++|@(?=[^@\s/?#\"'`]*+@))++)(?=@[^@\s/?#\"'`]*+(?:[/?#\s\"'`]|\z))" 1 ["://"]]
+   ;; the credential is base64 that decodes to user:password, so "Authorization:
+   ;; Basic authentication is used" is prose (checked in redact)
+   ["basic" #"(?i)(\bauthorization(?:\\*[\"'])?\s*:\s*(?:\\*[\"'])?basic\s+)([A-Za-z0-9+/]++={0,2})(?![A-Za-z0-9+/=])" 1 ["authorization"]]
+   ;; a curl command (at command position) to the end of the line; its -u/--user
+   ;; credentials are redacted by redact-curl-args
+   ["curl" #"(?im)((?:^|[|;&`]|\$\()[ \t]*+(?:sudo[ \t]++)?(?:[A-Za-z_][A-Za-z0-9_]*+=[^\s;|&`]*+[ \t]++)*+curl(?=\s|\z))([^\n]*+)" 1 ["curl"]]])
 
 (defn- basic-credential?
   "Whether s is base64 that decodes to text containing a colon (user:password)."

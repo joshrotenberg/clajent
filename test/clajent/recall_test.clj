@@ -142,7 +142,9 @@
       (is (< ms 3000) (str ms " ms"))))
   (testing "nothing origin/main redacted survives (#350)"
     (doseq [[before secret]
-            [["PASSWORD=abcdef;SECRET=othersecret" "othersecret"]
+            [["https://u:password=abc@host/path?code=Sensitive7z" "Sensitive7z"]
+             ["Authorization: Basic dTpwAATOKEN=#Sensitive7z" "Sensitive7z"]
+             ["PASSWORD=abcdef;SECRET=othersecret" "othersecret"]
              ["PASSWORD=abcdef,SECRET=othersecret" "othersecret"]
              ["API_KEY=abcdefgh;tail" "abcdefgh"]
              ["API_KEY=abcdefgh,tail" "abcdefgh"]
