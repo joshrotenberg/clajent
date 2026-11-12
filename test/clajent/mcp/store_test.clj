@@ -212,8 +212,8 @@
     (store/put-session! s {:id "held" :config config :created-at long-ago})
     (store/claim-session! s "held" owner-a (constantly false))
     (store/put-session! s {:id "fresh" :config config})
-    (store/put-session! s {:id "lane-only" :config config})
-    (store/put-session! s {:id "run-only" :config config})
+    (store/put-session! s {:id "lane-only" :config config :created-at long-ago})
+    (store/put-session! s {:id "run-only" :config config :created-at long-ago})
     (store/put-run! s {:id "live-run" :session "run-only" :owner owner-a :started-at "t"})
     (store/put-lane! s ["keep" nil nil] {:session "lane-only" :turns 1})
     (store/put-lane! s ["missing" nil nil] {:session "missing" :turns 1})
@@ -258,6 +258,31 @@
     (store/forget-runs! s (str (.plusSeconds (java.time.Instant/now) 5)))
     (is (nil? (store/run s "lost-run")))
     (is (nil? (store/session s "lost-session"))))
+  (testing "a lost run does not overwrite a newer run's session metadata"
+    (store/put-session! s {:id "taken-over" :config config :created-at long-ago})
+    (store/claim-session! s "taken-over" dead-owner (constantly false))
+    (store/put-run! s {:id "old-run" :session "taken-over" :owner dead-owner :started-at "t"})
+    (store/claim-session! s "taken-over" owner-b (fn [h] (= dead-owner (:owner h))))
+    (store/put-run! s {:id "new-run" :session "taken-over" :owner owner-b :started-at "t"})
+    (store/finish-run! s "new-run" {:snapshot {:run "new-run"} :native-id "n2" :context-tokens 700})
+    (with-redefs-fn {#'e/alive? #(not= dead-owner %)}
+      #(eng s))
+    (is (= "finished" (:state (store/run s "old-run"))))
+    (is (= "lost" (:outcome (:snapshot (store/run s "old-run")))))
+    (is (= ["new-run" 700 "n2"]
+           ((juxt :last-run :context-tokens :native-id) (store/session s "taken-over")))))
+  (testing "a hold by a dead owner with no run is released, then retention removes the session"
+    (store/put-session! s {:id "dead-hold" :config config :created-at long-ago})
+    (store/claim-session! s "dead-hold" dead-owner (constantly false))
+    (store/put-session! s {:id "live-hold" :config config :created-at long-ago})
+    (store/claim-session! s "live-hold" owner-a (constantly false))
+    (with-redefs-fn {#'e/alive? #(not= dead-owner %)}
+      #(eng s))
+    (is (nil? (:holder (store/session s "dead-hold"))))
+    (is (= owner-a (get-in (store/session s "live-hold") [:holder :owner])) "a live owner's hold stays")
+    (store/forget-runs! s "2000-01-01T00:00:00Z")
+    (is (nil? (store/session s "dead-hold")))
+    (is (some? (store/session s "live-hold"))))
   (testing "unknown things"
     (is (nil? (store/run s "run-99")))
     (is (nil? (store/session s "session-99")))

@@ -31,7 +31,7 @@
   (release-session! [s sid owner] "Drop owner's hold on sid, if it has one.")
   (put-run! [s run] "Record a started run, {:id :session :provider :owner :started-at :affinity :recipe}; it becomes the run holding its session.")
   (finish-run! [s rid finish] "Record run rid finished, if it was running: finish is {:snapshot :native-id :context-tokens}. Updates its session and drops the session's hold by rid. Returns whether the run was running.")
-  (mark-lost! [s alive? snapshot-fn] "Finish running rows whose owner fails (alive? owner), using (snapshot-fn run) as their snapshot. Called by the engine on startup; callbacks keep process checks and snapshot shape outside the store. Lost rows finish now and become eligible for later retention.")
+  (mark-lost! [s alive? snapshot-fn] "Finish running rows whose owner fails (alive? owner), using (snapshot-fn run) as their snapshot. Called by the engine on startup; callbacks keep process checks and snapshot shape outside the store. Lost rows finish now and become eligible for later retention. A lost run never changes its session's :last-run, :context-tokens or native id, which a newer run may have set; it only drops a hold by that run. Also releases every hold whose owner fails alive?, such as one left by an engine that exited before recording a run.")
   (run [s rid] "Run rid: {:id :session :provider :owner :state :started-at :snapshot :affinity :recipe}, :state \"running\" or \"finished\", or nil.")
   (lane [s k] "The lane at key k, [affinity profile cwd]: {:session :turns}, or nil.")
   (put-lane! [s k lane] "Set the lane at key k.")
@@ -88,10 +88,20 @@
                               native-id (update-in [:sessions sid] assoc :native-id native-id :native-run rid)
                               (= rid (:run (held-by m sid))) (update-in [:sessions sid] dissoc :holder)))))))
           @was))
-      (mark-lost! [s alive? snapshot-fn]
+      (mark-lost! [_ alive? snapshot-fn]
         (doseq [[id r] (:runs @st)
-                :when (and (= "running" (:state r)) (not (alive? (:owner r))))]
-          (finish-run! s id {:snapshot (snapshot-fn r)})))
+                :when (and (= "running" (:state r)) (not (alive? (:owner r))))
+                :let [snapshot (snapshot-fn r)]]
+          (swap! st (fn [m]
+                      (if (not= "running" (get-in m [:runs id :state]))
+                        m
+                        (cond-> (update-in m [:runs id] assoc :state "finished" :snapshot snapshot
+                                           :finished-at (str (java.time.Instant/now)))
+                          (= id (:run (held-by m (:session r)))) (update-in [:sessions (:session r)] dissoc :holder))))))
+        (doseq [[sid s] (:sessions @st)
+                :let [h (:holder s)]
+                :when (and h (not (alive? (:owner h))))]
+          (swap! st (fn [m] (cond-> m (= h (held-by m sid)) (update-in [:sessions sid] dissoc :holder))))))
       (run [_ rid] (get-in @st [:runs rid]))
       (lane [_ k] (get-in @st [:lanes k]))
       (put-lane! [_ k l] (swap! st assoc-in [:lanes k] l))
@@ -198,10 +208,19 @@
                    false)))))
     (mark-lost! [s alive? snapshot-fn]
       (locking lock
-        (doseq [{:keys [id]} (q "select id from runs where state = 'running'")
-                :let [r (run s id)]
-                :when (and (= "running" (:state r)) (not (alive? (:owner r))))]
-          (finish-run! s id {:snapshot (snapshot-fn r)}))))
+        (in-tx
+         (fn []
+           (doseq [{:keys [id]} (q "select id from runs where state = 'running'")
+                   :let [r (run s id)]
+                   :when (and (= "running" (:state r)) (not (alive? (:owner r))))]
+             (x! "update runs set state = 'finished', finished_at = ?, snapshot = ? where id = ? and state = 'running'"
+                 [(str (java.time.Instant/now)) (edn-text (snapshot-fn r)) id])
+             (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_run = ?"
+                 [(:session r) id]))
+           (doseq [{:keys [id holder_owner]} (q "select id, holder_owner from sessions where holder_owner is not null")
+                   :when (not (alive? (read-text holder_owner)))]
+             (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_owner = ?"
+                 [id holder_owner]))))))
     (run [_ rid]
       (locking lock
         (when-let [r (first (q "select * from runs where id = ?" [rid]))]
