@@ -181,6 +181,11 @@
   "Most a failed prompt write waits for the child's stdout to show its own error."
   1000)
 
+(def ^:private stdin-failure-exit-ms
+  "Most a superseded stdin failure waits for the child to exit by itself before
+  it is stopped."
+  500)
+
 (def ^:private cleanup-wait-ms
   "Most a handle's stop waits, after the child is stopped, for its worker's cleanup."
   3000)
@@ -300,6 +305,9 @@
                             over? (update :dropped inc)
                             cut? (update :truncated inc))))))
         stopped? (atom false)
+        ;; Set by the host's stop, so draining ends at once instead of using up the
+        ;; time the shutdown hook gives cleanup.
+        shutting-down? (atom false)
         stop-done (promise)
         stop-child! (fn [^Process child]
                       (if (compare-and-set! stopped? false true)
@@ -316,6 +324,7 @@
                         ;; A concurrent caller (the shutdown hook) waits for the stop in progress.
                         (deref stop-done (+ interrupt-grace-max-ms 5000) nil)))
         host-stop! (fn []
+                     (reset! shutting-down? true)
                      (locking lock
                        ;; A child that already exited is finishing normally; do not relabel it.
                        (when-not (or (:finished? @control) (:stop @control)
@@ -377,7 +386,13 @@
                                     ;; timeout is expected; any other failure still counts.
                                     (when (and (= :stdin label) (not (own-close? label t))
                                                (stdin-failure-superseded?))
-                                      (swap! closed-streams conj label))
+                                      (swap! closed-streams conj label)
+                                      ;; The provider's error is reported, but a child that
+                                      ;; stays alive must still be stopped, or a turn with
+                                      ;; no timeout would wait for it forever.
+                                      (when-let [^Process child @process]
+                                        (when-not (.waitFor child stdin-failure-exit-ms TimeUnit/MILLISECONDS)
+                                          (stop-child! child))))
                                     (when-not (own-close? label t)
                                       (fail! (merge (if (= :output-limit (:kind (ex-data t)))
                                                       (ex-data t) {:kind :transport})
@@ -419,6 +434,10 @@
                                    (fn [facts] (-> facts (assoc :in-flight? false)
                                                    (update :completed-count inc))))))))))
              (recur))))))
+    ;; Registered before anything is prepared, so a shutdown during preparation
+    ;; stops the turn (no child is launched) and waits for its cleanup.
+    (force shutdown-hook)
+    (swap! live-stops assoc run-id host-stop!)
     (daemon!
      (str "clajent-" run-id)
      (fn []
@@ -426,7 +445,7 @@
          (reset! artifacts (artifacts! plan))
          (reset! codex-home (some-> (:codex-home plan) hermetic/codex-home!))
          (deadline!)
-         (when-not (:stop @control)
+         (when-not (or (:stop @control) @shutting-down?)
            (let [argv (mapv (fn [index arg]
                               (if (and (pos? index)
                                        (#{"--output-last-message" "--output-schema" "--append-system-prompt-file"}
@@ -439,8 +458,6 @@
                            (:env plan) (hermetic/environment! (:env plan) @codex-home))
                  child (.start builder)]
              (reset! process child)
-             (force shutdown-hook)
-             (swap! live-stops assoc run-id host-stop!)
              (locking lock
                (swap! state assoc :status (if (:stop @control) :stopping :running))
                (swap! state update :process assoc :pid (.pid child) :phase :running :alive? true))
@@ -510,7 +527,7 @@
                                 (deadline!)
                                 (let [result (deref task 25 ::pending)]
                                   (if (and (= ::pending result)
-                                           (not (:stop @control))
+                                           (not (:stop @control)) (not @shutting-down?)
                                            (< (- (elapsed) drain-begun) 1500))
                                     (recur)
                                     result)))]
@@ -538,7 +555,7 @@
                                          (deadline!)
                                          (let [r (deref task 25 ::pending)]
                                            (if (and (= ::pending r)
-                                                    (not (:stop @control))
+                                                    (not (:stop @control)) (not @shutting-down?)
                                                     (< (- (elapsed) closed-begun) 1500))
                                              (recur)
                                              r)))]
