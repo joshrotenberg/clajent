@@ -667,7 +667,7 @@
          data/turn-snapshot
          {:provider provider :transport transport :source :local-native-state :connection (connection-facts conn)
           :phase (:phase s) :result-realized? (realized? (:result op))
-          :text-preview (:text-preview s) :event-count (:event-count s)
+          :text-preview (:text-preview s) :event-count (:event-count s) :last-event-ms (:last-event-ms s)
           :identity {:observed (bounded-id (:id ref)
                                           {:kind (case provider :claude :session :codex :thread)
                                            :connection-id (:connection-id ref)

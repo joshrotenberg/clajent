@@ -9,7 +9,7 @@
             [clojure.string :as str]))
 
 (def ^:private common-keys
-  #{:provider :prompt :cwd :model :session :output-schema :timeout-ms
+  #{:provider :prompt :cwd :model :session :output-schema :timeout-ms :idle-timeout-ms
     :provider-options :metadata :context})
 (def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms :frame-limit-bytes})
 (def frame-limit-min 1024)
@@ -103,8 +103,8 @@
      (invalid! "cwd must be an absolute directory path" {:path [:cwd]}))
    (when (contains? request :model)
      (option-value! (:model request) [:model]))
-   (when (contains? request :timeout-ms)
-     (positive-integer! (:timeout-ms request) [:timeout-ms]))
+   (doseq [k [:timeout-ms :idle-timeout-ms] :when (contains? request k)]
+     (positive-integer! (get request k) [k]))
    (when (contains? request :session)
      (let [session (:session request)]
        (plain-map! session [:session])
@@ -235,7 +235,7 @@
   (when-not (contains? provider-keys provider)
     (unsupported! "Unsupported provider" {:provider provider}))
   (plain-map! native-options [:native-options])
-  (let [shared #{:prompt :cwd :model :resume :timeout-ms :metadata}
+  (let [shared #{:prompt :cwd :model :resume :timeout-ms :idle-timeout-ms :metadata}
         schema-key (case provider :claude :json-schema :codex :output-schema)
         allowed (conj (into shared (provider-keys provider)) schema-key)]
     (known-keys! native-options allowed [:native-options] true)

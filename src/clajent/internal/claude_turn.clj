@@ -14,7 +14,10 @@
 (defn- tail [s n] (subs s (max 0 (- (count s) n))))
 (defn snapshot [turn]
   (locking (get-in turn [:connection :lock])
-    (assoc @(:state turn) :permissions (permission/snapshot (:permissions turn)))))
+    (let [s @(:state turn)]
+      (assoc (dissoc s :last-event-ns :finished-ns)
+             :last-event-ms (quot (- (or (:finished-ns s) (System/nanoTime)) (:last-event-ns s)) 1000000)
+             :permissions (permission/snapshot (:permissions turn))))))
 (defn next-message! [turn timeout-ms]
   (.poll ^ArrayBlockingQueue (:messages turn) timeout-ms TimeUnit/MILLISECONDS))
 (def root-limit 256)
@@ -81,7 +84,7 @@
         (when-not known (fail! :missing-observed-session))
         (when-not (= known (get native "session_id")) (fail! :missing-terminal-session))
         (locking (:lock conn)
-          (swap! (:state turn) assoc :phase :settling)
+          (swap! (:state turn) assoc :phase :settling :last-event-ns (System/nanoTime))
           (permission/expire! (:permissions turn))
           (remember-terminal! conn native))
         (root! turn frame)
@@ -91,7 +94,7 @@
       (#{"assistant" "stream_event"} type)
       (let [updated (evidence/observe :claude collected native)]
         (when (:protocol-error updated) (fail! :invalid-root-evidence))
-        (swap! (:state turn) assoc :event-count (:event-count updated)
+        (swap! (:state turn) assoc :event-count (:event-count updated) :last-event-ns (System/nanoTime)
                :text-preview (tail (or (:partial-text updated) "") 240))
         (root! turn frame)
         updated)
@@ -159,7 +162,7 @@
             turn {:connection conn :owner owner :permissions (permission/tracker)
                   :session (promise) :result (promise)
                   :messages (ArrayBlockingQueue. 64) :root-messages (ArrayBlockingQueue. root-limit)
-                  :state (atom {:phase :starting :turn-index index :session-id nil
+                  :state (atom {:last-event-ns (System/nanoTime) :phase :starting :turn-index index :session-id nil
                                 :event-count 0 :text-preview "" :root-dropped-count 0})}
             admit! (fn []
                      (control/handover! (:controls conn))
@@ -187,7 +190,8 @@
                (permission/expire! (:permissions turn))
                (when (identical? (:permissions turn) @(:permission-owner conn))
                  (reset! (:permission-owner conn) nil))
-               (swap! (:state turn) assoc :phase (:status result) :error (:error result)
+               (swap! (:state turn) assoc :finished-ns (System/nanoTime)
+                      :phase (:status result) :error (:error result)
                       :event-count (or (get-in result [:native :event-count]) (:event-count @(:state turn))))
                (stdio/release-messages! conn owner))
              (deliver (:result turn) result))))

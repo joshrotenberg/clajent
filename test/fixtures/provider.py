@@ -72,6 +72,11 @@ sid = config.get("session", "synthetic-session" if claude else
 def emit(event):
     print(json.dumps(event), flush=True)
 
+if config.get("gate_init"):
+    deadline = time.monotonic() + 10
+    while not pathlib.Path("init-release").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
 if not config.get("omit_session_start", False):
     emit({"type": "system", "subtype": "init", "session_id": sid} if claude else
          {"type": "thread.started", "thread_id": sid})
@@ -120,6 +125,17 @@ if mode in ("gated", "malformed-gated", "broken-stdin-gated",
             "termination-handled", "termination-ignored",
             "interrupt-handled", "interrupt-spawns"):
     while not pathlib.Path("release").exists():
+        time.sleep(0.01)
+if mode == "progress-gated":
+    # A bounded silence/pulse gate for snapshot and idle-timeout tests.
+    deadline = time.monotonic() + 10
+    next_event = time.monotonic()
+    while not pathlib.Path("release").exists() and time.monotonic() < deadline:
+        pulse = pathlib.Path("pulse")
+        if pulse.exists() or (config.get("steady") and time.monotonic() >= next_event):
+            pulse.unlink(missing_ok=True)
+            emit({"type": "future.native.event"})
+            next_event = time.monotonic() + 0.05
         time.sleep(0.01)
 text = config.get("text", "Terminal answer")
 if claude:

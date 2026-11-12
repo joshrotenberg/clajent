@@ -88,6 +88,11 @@
                 (when-not (and (= :running (:phase view)) (not (str/blank? (:text-preview view))))
                   (when (> n 400) (throw (ex-info "Fixture partial missing" {})))
                   (Thread/sleep 5) (recur (inc n)))))
+            (let [before (session/turn-snapshot turn)]
+              (is (nat-int? (:last-event-ms before)))
+              (Thread/sleep 100)
+              (is (<= (+ 75 (:last-event-ms before))
+                      (:last-event-ms (session/turn-snapshot turn)))))
             (is (= :written (:status (deref (get-in (session/turn-signals turn) [:native :written]) 2000 ::stuck))))
             (is (= :pending (:status (session/await-turn turn 1))))
             (is (= :busy (:kind (opening/error #(session/start-turn! h {:prompt "overlap"})))))

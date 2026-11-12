@@ -1879,3 +1879,59 @@
           (is (= 0 (:interrupt-grace-ms facts)))
           (is (not (.isAlive child)))
           (is (not (.exists marker)) "the child never received SIGINT"))))))
+
+(defn- await-event-count! [handle n]
+  (let [deadline (+ (System/nanoTime) 3000000000)]
+    (loop []
+      (let [s (core/snapshot handle)]
+        (cond (>= (get-in s [:progress :event-count]) n) s
+              (> (System/nanoTime) deadline) (throw (ex-info "No provider event" {:snapshot s}))
+              :else (do (Thread/sleep 5) (recur)))))))
+
+(deftest snapshots-measure-silence-and-reset-on-an-event
+  (with-fixture [cwd {:mode "progress-gated" :gate_init true}]
+    (let [handle (core/start! (request :claude cwd) {:binary fixture-binary})]
+      (try
+        (wait-file! cwd "seen.json" 3000)
+        (let [before (core/snapshot handle)]
+          (is (zero? (get-in before [:progress :event-count])))
+          (Thread/sleep 100)
+          (is (<= (+ 75 (get-in before [:progress :last-event-ms]))
+                  (get-in (core/snapshot handle) [:progress :last-event-ms]))))
+        (spit (io/file cwd "init-release") "")
+        (await-event-count! handle 2)
+        (let [before (core/snapshot handle)]
+          (Thread/sleep 150)
+          (let [quiet (core/snapshot handle)
+                count-before (get-in quiet [:progress :event-count])]
+            (is (<= (+ 100 (get-in before [:progress :last-event-ms]))
+                    (get-in quiet [:progress :last-event-ms])))
+            (spit (io/file cwd "pulse") "")
+            (let [after (await-event-count! handle (inc count-before))]
+              (is (< (get-in after [:progress :last-event-ms])
+                     (get-in quiet [:progress :last-event-ms]))))))
+        (finally (core/cancel! handle) (deref handle 5000 ::timeout))))))
+
+(deftest idle-timeout-stops-a-silent-provider
+  (with-fixture [cwd {:mode "progress-gated"}]
+    (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 400 :timeout-ms 10000)
+                              {:binary fixture-binary :interrupt-grace-ms 0})
+          result (deref handle 5000 ::timeout)]
+      (try
+        (is (map? result))
+        (is (= :timed-out (:status result)))
+        (is (= :idle-timeout (get-in result [:error :kind])))
+        (is (pos? (get-in (core/snapshot handle) [:progress :event-count])))
+        (is (< (:duration-ms result 10000) 5000))
+        (finally (core/cancel! handle))))))
+
+(deftest steady-events-prevent-idle-timeout
+  (with-fixture [cwd {:mode "progress-gated" :steady true}]
+    (let [handle (core/start! (assoc (request :claude cwd) :idle-timeout-ms 400 :timeout-ms 10000)
+                              {:binary fixture-binary})]
+      (try
+        (await-event-count! handle 15)
+        (is (= :running (:status (core/snapshot handle))))
+        (spit (io/file cwd "release") "")
+        (is (= :completed (:status (deref handle 5000 ::timeout))))
+        (finally (core/cancel! handle) (deref handle 5000 ::timeout))))))

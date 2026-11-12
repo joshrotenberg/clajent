@@ -21,7 +21,10 @@
 
 (defn snapshot [turn]
   (locking (get-in turn [:connection :lock])
-    (assoc @(:state turn) :approvals (approval/snapshot (:approvals turn)))))
+    (let [s @(:state turn)]
+      (assoc (dissoc s :last-event-ns :finished-ns)
+             :last-event-ms (quot (- (or (:finished-ns s) (System/nanoTime)) (:last-event-ns s)) 1000000)
+             :approvals (approval/snapshot (:approvals turn))))))
 (defn next-message! [turn timeout-ms]
   (.poll ^ArrayBlockingQueue (:messages turn) timeout-ms TimeUnit/MILLISECONDS))
 
@@ -122,6 +125,8 @@
         (let [frame (or (first frames) (connection/next-message! conn 25 owner))]
           (if frame
             (let [observed (observe turn evidence frame turn-id)]
+              (when (> (:event-count observed) (:event-count evidence))
+                (swap! (:state turn) assoc :last-event-ns (System/nanoTime)))
               (swap! (:state turn) assoc :event-count (:event-count observed)
                      :text-preview (tail (:partial observed) 240))
               (recur observed (next frames)))
@@ -159,7 +164,7 @@
                   :written (:written request) :ack (:reply request)
                   :started (promise) :result (promise) :messages (ArrayBlockingQueue. 64)
                   :root-messages (ArrayBlockingQueue. root-limit)
-                  :state (atom {:phase :starting :turn-id nil :event-count 0 :text-preview ""
+                  :state (atom {:last-event-ns (System/nanoTime) :phase :starting :turn-id nil :event-count 0 :text-preview ""
                                 :root-dropped-count 0})}]
         (locking (:lock conn)
           (if (:closed? @(:state conn))
@@ -180,7 +185,8 @@
                (approval/expire! (:approvals turn))
                (when (identical? (:approvals turn) @(:approval-owner conn))
                  (reset! (:approval-owner conn) nil))
-               (swap! (:state turn) assoc :phase (:status result) :error (:error result))
+               (swap! (:state turn) assoc :finished-ns (System/nanoTime)
+                      :phase (:status result) :error (:error result))
                (connection/release-messages! conn owner))
              (deliver (:result turn) (assoc result :start-method method
                                            :start-params wire)))))

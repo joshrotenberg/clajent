@@ -5,7 +5,7 @@ Contracts for the common turn API (`clajent.core`), its results and events, and 
 ## Supported API and validation
 
 Common requests accept only `:provider`, `:prompt`, `:cwd`, `:model`, `:session`,
-`:output-schema`, `:timeout-ms`, `:provider-options`, `:metadata`, and `:context`
+`:output-schema`, `:timeout-ms`, `:idle-timeout-ms`, `:provider-options`, `:metadata`, and `:context`
 (how much ambient context from the machine the turn sees; see
 [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)). Optional
 keys must be omitted instead of set to nil. `:session` contains exactly
@@ -88,7 +88,7 @@ Native entry points use flat maps:
 
 Both accept `:prompt`, `:cwd`, optional `:model`, `:resume` (Codex requires the
 same hyphenated UUID string as common `:session`),
-`:timeout-ms`, `:metadata`, and their listed native controls. Claude's schema
+`:timeout-ms`, `:idle-timeout-ms`, `:metadata`, and their listed native controls. Claude's schema
 key is `:json-schema`; Codex's is `:output-schema`. The second map accepts the
 same host settings; native callbacks receive raw string-keyed JSON events.
 Claude additionally supports explicit `:continue-session true`. It conflicts
@@ -288,6 +288,21 @@ Handles use built-in promises in both runtimes. Their metadata and delivery are
 private implementation details: use only deref, timed deref, `realized?`,
 `snapshot`, `events`, and `cancel!`. Use `snapshot` for a bounded printable view; printing a
 realized promise directly can print its full result.
+
+Print-turn snapshots include `:progress :last-event-ms`: milliseconds since the
+last accepted event, or since the turn started if none has arrived. It grows
+while the provider is silent and resets on each event; final snapshots freeze it.
+Owned session turn snapshots expose `:last-event-ms` beside `:event-count` once
+the turn starts (queued turns have no clock yet).
+
+The optional positive integer `:idle-timeout-ms` stops a print turn when no event
+has arrived for that many milliseconds, including the wait for its first event.
+It uses the same process cleanup as `:timeout-ms`, returning `:status :timed-out`
+with `:error :kind :idle-timeout` and its own message. Owned session turns have no
+invocation deadline path and do not support this timeout; an expiring
+`await-turn` still does not cancel them. Delegation engine assignments and
+profiles may set `:idle-timeout-ms`; running inspect/list snapshots pass
+`:last-event-ms` through `:progress`.
 
 Callbacks run on one separate daemon observer thread per invocation, in admitted
 FIFO order. A fixed queue holds at most 64 events; overflow drops the new callback

@@ -106,9 +106,10 @@
                (assoc (base :codex) :provider-options {:approval-policy "on-failure"})
                (assoc (base :codex) :provider-options {:sandbox "unknown"})]]
     (is (= :unsupported-configuration (:kind (error-data #(request/plan bad))))))
-  (doseq [timeout [nil 0 -1 1.5 "100" 9223372036854775808N]]
+  (doseq [timeout [nil 0 -1 1.5 "100" 9223372036854775808N]
+          k [:timeout-ms :idle-timeout-ms]]
     (is (= :invalid-input
-           (:kind (error-data #(request/validate-data (assoc (base :codex) :timeout-ms timeout)))))))
+           (:kind (error-data #(request/validate-data (assoc (base :codex) k timeout)))))))
   (doseq [execution [nil {:typo true} {:binary nil} {:binary ""} {:on-event :keyword}
                      {:retain-events nil} {:retain-events 0} {:retain-events -1}
                      {:retain-events 1.5} {:retain-events "10"} {:retain-events 10001}
