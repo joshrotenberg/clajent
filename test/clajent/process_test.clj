@@ -327,6 +327,105 @@
           (deref (:done connection) 5000 nil)))
       (is (= before (count @live)) "removed once closed")))))
 
+(defn- registered-stop
+  "The stop fn that open! registered in live-stops while running open-fn, found
+  as the one entry that was not there before. Returns [connection stop-id stop]."
+  [live open-fn]
+  (let [before (set (keys @live))
+        connection (open-fn)
+        added (remove before (keys @live))]
+    [connection (first added) (get @live (first added))]))
+
+(def ^:private raw-callbacks
+  {:transport :test :receive! identity :message? (constantly false)})
+
+(deftest the-registered-stop-waits-for-cleanup-even-when-closing-throws
+  (with-directory
+   (fn [dir]
+     (let [live @(requiring-resolve 'clajent.internal.process/live-stops)
+           open! (requiring-resolve 'clajent.internal.owned-stdio/open!)
+           context (io/file dir "context")
+           _ (.mkdir context)
+           _ (spit (io/file context "prompt.md") "context")
+           [connection stop-id stop]
+           (registered-stop live
+                            #(open! {:binary (sleeper-script! dir) :cwd dir
+                                     :context-dir (.getCanonicalPath context)}
+                                    (assoc raw-callbacks
+                                           :on-close! (fn [_] (throw (ex-info "close failed" {}))))))
+           pid (await-file (io/file dir "pid"))]
+       (try
+         (is (fn? stop) "the connection registered a stop")
+         (is (pos-int? pid) "the child started")
+         (is (thrown? clojure.lang.ExceptionInfo (stop)) "the closing failure still propagates")
+         (is (false? (pid-alive? (or pid 0))) "the child is gone when the stop returns")
+         (is (not (.exists context)) "the context directory is gone when the stop returns")
+         (is (realized? (:done connection)) ":done is resolved when the stop returns")
+         (is (not (contains? @live stop-id)) "the stop is unregistered")
+         (finally
+           (when stop-id (swap! live dissoc stop-id))
+           (some-> pid ProcessHandle/of (.orElse nil) (.destroyForcibly))))))))
+
+(deftest a-supervisor-failure-still-unregisters-and-resolves-done
+  (with-directory
+   (fn [dir]
+     (let [live @(requiring-resolve 'clajent.internal.process/live-stops)
+           open! (requiring-resolve 'clajent.internal.owned-stdio/open!)
+           close! (requiring-resolve 'clajent.internal.owned-stdio/close!)
+           real-daemon! process/daemon!
+           context (io/file dir "context")]
+       (.mkdir context)
+       ;; The supervisor derefs the reader tasks after terminating the child; a
+       ;; task that cannot be dereferenced makes the supervisor throw there.
+       (with-redefs [process/daemon! (fn [name f]
+                                       (let [task (real-daemon! name f)]
+                                         (if (= "clajent-stdio-stdout" name) (Object.) task)))]
+         (let [[connection stop-id] (registered-stop
+                                     live
+                                     #(open! {:binary (sleeper-script! dir) :cwd dir
+                                              :context-dir (.getCanonicalPath context)}
+                                             (assoc raw-callbacks :on-close! (fn [_] nil))))
+               pid (await-file (io/file dir "pid"))]
+           (try
+             (is (contains? @live stop-id) "registered while open")
+             (close! connection)
+             (let [done (deref (:done connection) 5000 ::stuck)]
+               (is (map? done) (pr-str done))
+               (is (= :cleanup (get-in done [:error :reason])))
+               (is (= :transport (get-in done [:error :kind]))))
+             (is (not (contains? @live stop-id)) "the stop is unregistered after the failure")
+             (finally
+               (when stop-id (swap! live dissoc stop-id))
+               (some-> pid ProcessHandle/of (.orElse nil) (.destroyForcibly))))))))))
+
+(deftest host-exit-removes-the-generated-codex-home
+  (doseq [runtime (host-runtimes)]
+    (with-directory
+     (fn [dir]
+       (let [script (io/file dir "homed")
+             source (io/file dir "codex-source")]
+         (.mkdir source)
+         ;; Records CODEX_HOME, then the pid (the pid file is what the host waits for).
+         (spit script (str "#!/bin/sh\necho \"$CODEX_HOME\" > '" dir "/home'\n"
+                           "echo $$ > '" dir "/pid.tmp'\nmv '" dir "/pid.tmp' '" dir "/pid'\n"
+                           "exec sleep 60\n"))
+         (.setExecutable script true)
+         (exits-host! runtime dir
+                      `(~raw-open {:binary ~(.getCanonicalPath script) :cwd ~dir
+                                   :env ["PATH"]
+                                   :codex-home {:source ~(.getCanonicalPath source)
+                                                :links [] :agents-md "rules"}}))
+         (let [home-file (io/file dir "home")
+               home (when (.exists home-file) (str/trim (slurp home-file)))]
+           (is (seq home) (str runtime ": the child saw a generated CODEX_HOME"))
+           (when (seq home)
+             (is (loop [n 0]
+                   (cond (not (.exists (io/file home))) true
+                         (> n 250) false
+                         :else (do (Thread/sleep 20) (recur (inc n)))))
+                 (str runtime ": the Codex home is gone after the host exited"))
+             (delete! home))))))))
+
 (deftest process-visibility-for-natural-exit-and-launch-failure
   (doseq [provider [:claude :codex]]
     (with-fixture [cwd {}]
