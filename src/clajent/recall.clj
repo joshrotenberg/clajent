@@ -61,13 +61,14 @@
     {:provider provider :root (str root) :path (str f) :size (.length f) :mtime (.lastModified f)}))
 
 (defn- line-reader
-  "A reader of path's lines; .zst through `zstd -dc`."
-  ^java.io.BufferedReader [path]
+  "[reader process] for path's lines; .zst through `zstd -dc`, whose process
+  is returned so the caller can check its exit code once the stream ends."
+  [path]
   (if (str/ends-with? path ".zst")
     (let [proc (.start (doto (ProcessBuilder. ^java.util.List ["zstd" "-dcq" path])
                          (.redirectError java.lang.ProcessBuilder$Redirect/DISCARD)))]
-      (io/reader (.getInputStream proc) :encoding "UTF-8"))
-    (io/reader path :encoding "UTF-8")))
+      [(io/reader (.getInputStream proc) :encoding "UTF-8") proc])
+    [(io/reader path :encoding "UTF-8") nil]))
 
 (defn- codex-header
   "What a Codex session_meta record says beyond the projection (trovador's
@@ -102,9 +103,10 @@
   last ai-title, else its first prompt. A forked Codex child's copy of its
   parent's history is skipped and counted in :inherited. Unparsable lines
   and records the projection does not know are counted in :omitted, never
-  silently dropped."
+  silently dropped. Throws when a .zst file does not decompress to its end."
   [source]
-  (with-open [r (line-reader (:path source))]
+  (let [[r ^Process proc] (line-reader (:path source))]
+   (with-open [r r]
     (loop [ordinal 0 session (p/initial-session source) items (transient []) omitted 0 inherited 0 own-from 0]
       (if-let [line (.readLine r)]
         (if (str/blank? line)
@@ -147,10 +149,16 @@
                   (recur (inc ordinal) session items (+ omitted (- (count projected) (count known)))
                          inherited own-from)))))
             (recur (inc ordinal) session items (inc omitted) inherited own-from)))
-        {:session (-> session
-                      (assoc :title (or (::custom-title session) (::ai-title session) (:title session)))
-                      (dissoc ::custom-title ::ai-title ::prompted?))
-         :items (persistent! items) :omitted omitted :inherited inherited}))))
+        (do
+          (when proc
+            (let [code (.waitFor proc)]
+              (when-not (zero? code)
+                (throw (ex-info (str "zstd exited " code " reading " (:path source))
+                                {:kind "zstd-failed" :path (:path source) :exit code})))))
+          {:session (-> session
+                        (assoc :title (or (::custom-title session) (::ai-title session) (:title session)))
+                        (dissoc ::custom-title ::ai-title ::prompted?))
+           :items (persistent! items) :omitted omitted :inherited inherited}))))))
 
 ;; The index
 
@@ -162,7 +170,7 @@
      subagent integer not null, cwd text, title text, started_at text, last_event_at text,
      size integer not null, mtime integer not null, items integer not null, omitted integer not null,
      first_row integer, last_row integer, origin text, automated integer not null default 0,
-     turn_origin text);
+     turn_origin text, failed integer not null default 0, excluded integer not null default 0);
    create index if not exists files_session on files (session_id);
    create virtual table if not exists records using fts5(
      text, path unindexed, idx unindexed, kind unindexed,
@@ -189,7 +197,7 @@
   The index holds transcript text, so only its owner may read it: directories
   open creates are 0700, and the database and its -wal, -shm and -journal
   files are set to 0600, an existing index's too."
-  [{:keys [db pod roots] :or {pod "pod-sqlite"}}]
+  [{:keys [db pod roots index-subagents? index-automated? max-age-days] :or {pod "pod-sqlite" index-subagents? true index-automated? true}}]
   (sqlite/create-private! db)
   (let [conn ((sql pod :open) db)
         q (fn [s] ((sql pod :query) conn s []))]
@@ -199,11 +207,16 @@
         ((sql pod :execute-batch!) conn (str "alter table files add column origin text;"
                                             " alter table files add column automated integer not null default 0;")))
       (when-not (columns "turn_origin")
-        ((sql pod :execute-batch!) conn "alter table files add column turn_origin text;")))
+        ((sql pod :execute-batch!) conn "alter table files add column turn_origin text;"))
+      (when-not (columns "failed")
+        ((sql pod :execute-batch!) conn (str "alter table files add column failed integer not null default 0;"
+                                            " alter table files add column excluded integer not null default 0;"))))
     (sqlite/restrict-files! db)
     (when (< (or (:user_version (first (q "pragma user_version"))) 0) derivation)
       ((sql pod :execute-batch!) conn (str "update files set mtime = -1; pragma user_version = " derivation ";")))
-    {:conn conn :pod pod :roots (or roots (default-roots))}))
+    {:conn conn :pod pod :roots (or roots (default-roots))
+     :index-opts {:index-subagents? (boolean index-subagents?) :index-automated? (boolean index-automated?)
+                  :max-age-days max-age-days}}))
 
 (defn close! [{:keys [conn pod]}] ((sql pod :close!) conn))
 
@@ -214,17 +227,29 @@
   "Item types worth searching, with the characters of each that are indexed."
   {:user 4000 :assistant 4000 :tool-call 600 :tool-result 600})
 
+(defn- wanted?
+  "Whether a file with this subagent and automated flag (as in the files
+  table: 0 or 1, or booleans) and mtime is indexed under opts."
+  [{:keys [index-subagents? index-automated? max-age-days]} subagent automated mtime]
+  (let [on? #(or (true? %) (and (number? %) (pos? %)))]
+    (and (or index-subagents? (not (on? subagent)))
+         (or index-automated? (not (on? automated)))
+         (or (nil? max-age-days) (>= mtime (- (System/currentTimeMillis) (* max-age-days 86400000)))))))
+
 (defn- rows-of
-  "A file read and turned into index rows: [source read rows]. Pure, so
-  several run at once."
-  [source]
-  (let [{:keys [items] :as read} (read-session source)]
+  "A file read and turned into index rows: [source read rows excluded?]; no
+  rows when opts leave the file out. Pure, so several run at once."
+  [source opts]
+  (let [{:keys [items session] :as read} (read-session source)
+        automated (automated? (:provider source) (:origin session) (:turn-origin session))
+        excluded? (not (wanted? opts (boolean (:subagent? session)) automated (:mtime source)))]
     [source read
-     (vec (for [{:keys [type text index injected?]} items
+     (vec (for [{:keys [type text index injected?]} (if excluded? [] items)
                 :let [cap (indexed-kinds type)
                       text (if (= :user type) (p/prompt-text text) text)]
                 :when (and cap (not injected?) (string? text) (not (str/blank? text)))]
-            [(p/cut (redact text) cap)(:path source) index (name type)]))]))
+            [(p/cut (redact text) cap) (:path source) index (name type)]))
+     excluded?]))
 
 (defn- forget! [idx path known]
   ;; By rowid range: `delete ... where path = ?` on the FTS5 table scans every
@@ -233,7 +258,7 @@
     (when lo (x! idx "delete from records where rowid between ? and ?" [lo hi])))
   (x! idx "delete from files where path = ?" [path]))
 
-(defn- store! [{:keys [conn pod] :as idx} [source {:keys [session items omitted]} rows] ranges]
+(defn- store! [{:keys [conn pod] :as idx} [source {:keys [session items omitted]} rows excluded?] ranges]
   ((sql pod :begin!) conn)
   (try
     (forget! idx (:path source) ranges)
@@ -242,25 +267,76 @@
         ((sql pod :execute-many!) conn "insert into records (rowid, text, path, idx, kind) values (?, ?, ?, ?, ?)"
          (vec (map-indexed (fn [i row] (into [(+ lo i)] row)) rows))))
       (x! idx (str "insert into files (path, provider, session_id, parent, subagent, cwd, title, started_at,"
-                   " last_event_at, size, mtime, items, omitted, first_row, last_row, origin, automated, turn_origin)"
-                   " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+                   " last_event_at, size, mtime, items, omitted, first_row, last_row, origin, automated, turn_origin, excluded)"
+                   " values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
           [(:path source) (name (:provider source)) (:id session) (get-in session [:parent :id])
            (if (:subagent? session) 1 0) (:cwd session) (some-> (:title session) redact)
            (:started-at session) (:last-event-at session) (:size source) (:mtime source)
            (count items) omitted (when (seq rows) lo) (when (seq rows) (+ lo (count rows) -1))
            (:origin session) (if (automated? (:provider source) (:origin session) (:turn-origin session)) 1 0)
-           (:turn-origin session)]))
+           (:turn-origin session) (if excluded? 1 0)]))
     ((sql pod :commit!) conn)
     (catch Exception e ((sql pod :rollback!) conn) (throw e)))
   (count rows))
+
+(defn- record-failure!
+  "Remember a file that could not be read, by size and mtime, so refresh
+  leaves it alone until it changes."
+  [{:keys [conn pod] :as idx} source ranges]
+  ((sql pod :begin!) conn)
+  (try
+    (forget! idx (:path source) ranges)
+    (x! idx (str "insert into files (path, provider, subagent, size, mtime, items, omitted, failed)"
+                 " values (?, ?, 0, ?, ?, 0, 0, 1)")
+        [(:path source) (name (:provider source)) (:size source) (:mtime source)])
+    ((sql pod :commit!) conn)
+    (catch Exception e ((sql pod :rollback!) conn) (throw e))))
+
+(defn- apply-options!
+  "Bring the index in line with its options: the records of a file now left
+  out are removed, and a file now included that was left out is marked for
+  reading again."
+  [{:keys [index-opts] :as idx}]
+  (doseq [{:keys [path subagent automated mtime excluded first_row last_row]}
+          (q idx "select path, subagent, automated, mtime, excluded, first_row, last_row from files where failed = 0 and mtime >= 0")
+          :let [want? (wanted? index-opts subagent automated mtime)]
+          :when (not= want? (zero? excluded))]
+    (if want?
+      (x! idx "update files set mtime = -1 where path = ?" [path])
+      (let [{:keys [conn pod]} idx]
+        ((sql pod :begin!) conn)
+        (try
+          (when first_row (x! idx "delete from records where rowid between ? and ?" [first_row last_row]))
+          (x! idx "update files set excluded = 1, first_row = null, last_row = null where path = ?" [path])
+          ((sql pod :commit!) conn)
+          (catch Exception e ((sql pod :rollback!) conn) (throw e)))))))
+
+(defn- error-summary
+  "At most 3 kinds of failure, each {:kind :count :message :path} of its first."
+  [errors]
+  (->> errors
+       (group-by :kind)
+       (map (fn [[kind es]] (assoc (first es) :kind kind :count (count es))))
+       (take 3)
+       vec))
+
+(defn vacuum!
+  "Reclaim the space freed by removed records, after a change of options."
+  [idx]
+  (x! idx "vacuum")
+  :vacuumed)
 
 (defn refresh!
   "Index new and changed session files (by size and mtime) and forget
   deleted ones, for at most :budget-ms (default 20000), newest files first.
   Files are read :parallel at a time (default: the processors) and stored
-  one by one. Returns {:indexed :records :removed :pending :fresh?}."
+  one by one. A file that cannot be read is recorded as failed and skipped
+  until it changes. Returns {:indexed :records :removed :failed :errors
+  :pending :fresh?}; :errors lists up to 3 kinds of failure of this pass, and
+  :fresh? is false while there are pending or failed files."
   ([idx] (refresh! idx {}))
   ([idx {:keys [budget-ms parallel] :or {budget-ms 20000}}]
+   (apply-options! idx)
    (let [deadline (+ (System/currentTimeMillis) budget-ms)
          parallel (or parallel (.availableProcessors (Runtime/getRuntime)))
          rows (q idx "select path, size, mtime, first_row, last_row from files")
@@ -271,16 +347,30 @@
          gone (remove present (keys known))
          stale (->> files (remove #(= (known (:path %)) [(:size %) (:mtime %)])) (sort-by :mtime >))]
      (doseq [path gone] (forget! idx path ranges))
-     (loop [batches (partition-all parallel stale) indexed 0 records 0]
+     (loop [batches (partition-all parallel stale) indexed 0 records 0 errors []]
        (if (and (seq batches) (< (System/currentTimeMillis) deadline))
-         (let [read (->> (first batches)
-                         (mapv #(future (try (rows-of %) (catch Exception _ nil))))
-                         (keep deref))
-               n (reduce + (map #(try (store! idx % ranges) (catch Exception _ 0)) read))]
-           (recur (rest batches) (+ indexed (count (first batches))) (+ records n)))
+         (let [results (->> (first batches)
+                            (mapv #(future (try (rows-of % (:index-opts idx))
+                                                (catch Exception e {::error e ::source %}))))
+                            (mapv deref)
+                            (mapv (fn [r]
+                                    (if (::error r)
+                                      r
+                                      (try (assoc {} ::stored (store! idx r ranges))
+                                           (catch Exception e {::error e ::source (first r)}))))))
+               failures (keep (fn [r]
+                                (when-let [e (::error r)]
+                                  (let [source (::source r)]
+                                    (try (record-failure! idx source ranges) (catch Exception _ nil))
+                                    {:kind (or (:kind (ex-data e)) (.getSimpleName (class e)))
+                                     :message (ex-message e) :path (:path source)})))
+                              results)
+               stored (keep ::stored results)]
+           (recur (rest batches) (+ indexed (count stored)) (+ records (reduce + stored)) (into errors failures)))
          (let [pending (reduce + (map count batches))]
            {:indexed indexed :records records :removed (count gone)
-            :pending pending :fresh? (zero? pending)}))))))
+            :failed (count errors) :errors (error-summary errors)
+            :pending pending :fresh? (and (zero? pending) (empty? errors))}))))))
 
 ;; Reading
 
@@ -311,7 +401,7 @@
   false), :since and :until (on the last event; see time-bound)."
   [{:keys [provider cwd subagents? automated? active? since until]}]
   (reduce (fn [[w p] [clause & vs]] [(conj w clause) (into p vs)])
-          [["1=1"] []]
+          [["f.failed = 0"] []]
           (cond-> []
             provider (conj ["f.provider = ?" (name provider)])
             cwd (conj ["f.cwd like ?" (str cwd "%")])
@@ -416,12 +506,23 @@
   :exclude-session (an id), :limit (default 10), :fts? (query is raw FTS5
   syntax), and :regex? (query is a case-insensitive Java regex, scanned
   newest rows first for at most :budget-ms, default 10000; the result's
-  metadata has :complete? false when the scan stopped early)."
+  metadata has :complete? false when the scan stopped early). When :subagents?
+  or :automated? is asked for but not indexed (see `open`), the metadata has a
+  :note saying so."
   [idx query {:keys [exclude-session limit fts? regex? budget-ms] :or {limit 10 budget-ms 10000} :as opts}]
   (let [[where params] (cond-> (file-filters opts)
                          exclude-session (-> (update 0 conj "coalesce(f.session_id, '') <> ?")
-                                             (update 1 conj exclude-session)))]
-    (if regex?
+                                             (update 1 conj exclude-session)))
+        {:keys [index-subagents? index-automated?]} (:index-opts idx)
+        missing (cond-> []
+                  (and (:subagents? opts) (not index-subagents?)) (conj "subagent")
+                  (and (:automated? opts) (not index-automated?)) (conj "automated"))
+        note (when (seq missing)
+               (str (str/join " and " missing) " sessions are not indexed under the current options, "
+                    "so they cannot be searched (sessions and transcript still show them)"))
+        noted (fn [hits] (cond-> hits note (vary-meta assoc :note note)))]
+    (noted
+     (if regex?
       (regex-search idx query where params limit budget-ms)
       (with-meta
         (mapv (fn [r]
@@ -432,7 +533,7 @@
                           " from records r join files f on f.path = r.path"
                           " where records match ? and " (str/join " and " where) " order by rank limit ?")
                  (-> [(if fts? query (match-expression query))] (into params) (conj limit))))
-        {:complete? true}))))
+        {:complete? true})))))
 
 (defn transcript
   "Items of the session ref (see find-session) from :offset (default 0), at
