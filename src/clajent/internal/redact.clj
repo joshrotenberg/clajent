@@ -5,14 +5,18 @@
   OpenAI one."
   (:require [clojure.string :as str]))
 
-(def ^:private assign-name
-  "The start of an assignment: a name with a secret word, its optional (possibly
-  escaped) quote, the separator."
+(def ^:private assign-start
+  "The start of an assignment, case-insensitive (the pattern using it carries
+  (?i)): a name with a secret word, its optional (possibly escaped) quote, the
+  separator."
   (let [word "(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"]
     ;; The name starts where the previous character is not a name character and
     ;; runs possessively up to the first secret word, so a long name is scanned
     ;; once, not from every boundary inside it.
-    (str "(?i)((?<![A-Z0-9_.-])(?:(?!" word ")[A-Z0-9_.-])*+" word "[A-Z0-9_.-]*+(?:\\\\*[\"'])?\\s*[=:]\\s*)")))
+    (str "(?<![A-Z0-9_.-])(?:(?!" word ")[A-Z0-9_.-])*+" word "[A-Z0-9_.-]*+(?:\\\\*[\"'])?\\s*[=:]")))
+
+(def ^:private assign-name
+  (str "(?i)(" assign-start "\\s*)"))
 
 (def ^:private rules
   ;; [kind pattern groups-kept anchors]: groups-kept leading groups stay in the
@@ -26,10 +30,14 @@
    ["aws" #"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b" 0 ["akia" "asia"]]
    ["slack" #"\bxox[abposr]-[A-Za-z0-9-]{10,}" 0 ["xox"]]
    ["google" #"\bAIza[0-9A-Za-z_-]{35}" 0 ["aiza"]]
-   ["stripe" #"\b(?:sk_live_|rk_live_|sk_test_)[A-Za-z0-9]{16,}" 0 ["sk_live_" "rk_live_" "sk_test_"]]
-   ["gitlab" #"\bglpat-[A-Za-z0-9_-]{16,}" 0 ["glpat-"]]
-   ["npm" #"\bnpm_[A-Za-z0-9]{16,}" 0 ["npm_"]]
-   ["jwt" #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}" 0 ["eyj"]]
+   ;; a token is not followed by the rest of a name and = or :, or it is the start
+   ;; of an assignment name (glpat-production_API_KEY=...) for the assignment rule
+   ["stripe" #"\b(?:sk_live_|rk_live_|sk_test_)[A-Za-z0-9]{16,}+(?![A-Za-z0-9_.-]*+[=:])" 0 ["sk_live_" "rk_live_" "sk_test_"]]
+   ["gitlab" #"\bglpat-[A-Za-z0-9_-]{16,}+(?![A-Za-z0-9_.-]*+[=:])" 0 ["glpat-"]]
+   ["npm" #"\bnpm_[A-Za-z0-9]{16,}+(?![A-Za-z0-9_.-]*+[=:])" 0 ["npm_"]]
+   ;; a start only where the previous character is not a token character, and
+   ;; possessive, so a run of "eyJ-" is scanned once
+   ["jwt" #"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}+\.[A-Za-z0-9_-]{10,}+\.[A-Za-z0-9_-]{10,}+" 0 ["eyj"]]
    ["bearer" #"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})" 1 ["bearer"]]
    ;; userinfo cannot contain / ? or #, and the authority ends at the first of
    ;; them; the user may be empty, the password may contain @ (an @ followed by
@@ -55,7 +63,9 @@
     ["secret" "token" "passw" "key"]]
    ;; The run of characters up to whitespace or a quote; redact trims it in code
    ;; (trim-unquoted), so no group is repeated over a long value.
-   ["assignment" (re-pattern (str assign-name "([^\\s\"'`,;\\\\][^\\s\"'`\\\\]*+)")) 1
+   ;; The value ends before a , or ; run that starts another assignment, which the
+   ;; scan then finds.
+   ["assignment" (re-pattern (str assign-name "([^\\s\"'`,;\\\\](?:(?![,;]++" assign-start ")[^\\s\"'`\\\\])*+)")) 1
     ["secret" "token" "passw" "key"] :unquoted]])
 
 (defn- trim-unquoted

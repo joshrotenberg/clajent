@@ -6,6 +6,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clajent.internal.redact :refer [redact]]
+            [clajent.internal.recall-projection :as p]
             [clajent.mcp.recall :as mcp-recall]
             [clajent.recall :as recall]
             [presa.client :as client]
@@ -123,6 +124,36 @@
               "{\\\\\\\"Authorization\\\\\\\":\\\\\\\"Basic [redacted:basic]\\\\\\\"}"]]]
       (is (= after (redact before)) before)
       (is (= after (redact after)) "redaction is idempotent")))
+  (testing "fifth review (#350)"
+    (doseq [[before after]
+            [["PASSWORD=abcdef;;SECRET=othersecret" "PASSWORD=[redacted:assignment];;SECRET=[redacted:assignment]"]
+             ["PASSWORD=abcdef,,SECRET=othersecret" "PASSWORD=[redacted:assignment],,SECRET=[redacted:assignment]"]
+             ["PASSWORD=abcdef;SECRET=othersecret" "PASSWORD=[redacted:assignment];SECRET=[redacted:assignment]"]
+             ["PASSWORD=12;SECRET=othersecret" "PASSWORD=12;SECRET=[redacted:assignment]"]
+             ["PASSWORD=abc;SECRET=othersecret" "PASSWORD=abc;SECRET=[redacted:assignment]"]
+             ["glpat-production_API_KEY=hunter2secret" "glpat-production_API_KEY=[redacted:assignment]"]
+             ["sk_live_abcdefghijklmnopqrstuvwxAPI_KEY=hunter2secret" "sk_live_abcdefghijklmnopqrstuvwxAPI_KEY=[redacted:assignment]"]
+             ["rk_live_abcdefghijklmnopqrstuvwxAPI_KEY=hunter2secret" "rk_live_abcdefghijklmnopqrstuvwxAPI_KEY=[redacted:assignment]"]
+             ["sk_test_abcdefghijklmnopqrstuvwxAPI_KEY=hunter2secret" "sk_test_abcdefghijklmnopqrstuvwxAPI_KEY=[redacted:assignment]"]
+             ["npm_abcdefghijklmnopqrstuvwxAPI_KEY=hunter2secret" "npm_abcdefghijklmnopqrstuvwxAPI_KEY=[redacted:assignment]"]
+             ["glpat-abcdefghijklmnopqrst" "[redacted:gitlab]"]
+             ["sk_live_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
+             ["npm_abcdefghijklmnopqrstuvwxyz0123456789" "[redacted:npm]"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent"))
+    (let [s (apply str (repeat 16384 "eyJ-"))
+          start (System/nanoTime)
+          out (redact s)
+          ms (/ (- (System/nanoTime) start) 1e6)]
+      (is (= s out))
+      (is (< ms 2000) (str "repeated eyJ-: " ms " ms")))
+    (testing "titles are redacted before they are cut"
+      (let [prompt (str (apply str (repeat 150 "x")) " PASSWORD=" (apply str (repeat 100 "s")))]
+        (doseq [t [(p/title {:type :user :text prompt})
+                   (second (p/claude-title {"type" "custom-title" "customTitle" prompt}))
+                   (second (p/claude-title {"type" "ai-title" "aiTitle" prompt}))]]
+          (is (not (str/includes? t "ssss")))
+          (is (str/includes? t "[redacted:assignment]"))))))
   (testing "a quote that never closes costs little"
     (let [s (apply str (repeat 131072 "token: \""))
           start (System/nanoTime)
