@@ -40,11 +40,13 @@
   (meta handle))
 
 (defn snapshot [handle]
-  (let [{::keys [state control lock begun]} (handle-state! handle)]
+  (let [{::keys [state control lock begun last-event]} (handle-state! handle)]
     (locking lock
       (cond-> @state
         (not (:finished? @control))
-        (assoc :elapsed-ms (quot (- (System/nanoTime) begun) 1000000))))))
+        (assoc :elapsed-ms (quot (- (System/nanoTime) begun) 1000000))
+        (not (:finished? @control))
+        (assoc-in [:progress :last-event-ms] (quot (- (System/nanoTime) @last-event) 1000000))))))
 
 (def event-log-limit
   "Most events a turn's log keeps; older ones are dropped and counted."
@@ -261,10 +263,11 @@
         started-ms (System/currentTimeMillis)
         begun (System/nanoTime)
         elapsed #(quot (- (System/nanoTime) begun) 1000000)
+        last-event (atom begun)
         completion (promise)
         state (atom {:run-id run-id :provider provider :status :starting :session nil
                      :process {:pid nil :phase :not-started :alive? false}
-                     :progress {:event-count 0 :callback-error-count 0}})
+                     :progress {:event-count 0 :last-event-ms 0 :callback-error-count 0}})
         control (atom {:finished? false :stop nil})
         lock (Object.)
         process (atom nil)
@@ -274,7 +277,7 @@
                          :cursor 0 :dropped 0 :truncated 0})
         turn (with-meta completion {::marker handle-marker ::state state
                                     ::control control ::lock lock ::begun begun
-                                    ::process process ::event-log event-log})
+                                    ::process process ::event-log event-log ::last-event last-event})
         collected (atom (evidence/initial options))
         diagnostic (atom [])
         failure (atom nil)
@@ -399,13 +402,25 @@
                                                     {:stream label :message (message t)})))
                                     (throw t))))))
         deadline! (fn []
-                    (when (and (:timeout-ms request)
-                               (>= (- (elapsed) @observer-wait-ms) (:timeout-ms request)))
+                    (when (or (:timeout-ms request) (:idle-timeout-ms request))
                       (locking lock
-                        (when-not (:stop @control)
-                          (swap! control assoc :stop :timed-out)
-                          (swap! state assoc :status :stopping)
-                          (swap! state update :process assoc :stop-reason :timed-out)))))]
+                        (let [reason (cond
+                                       (and (:timeout-ms request)
+                                            (>= (- (elapsed) @observer-wait-ms) (:timeout-ms request)))
+                                       :timeout
+                                       ;; Never overwrite a finished turn: only a launched, live
+                                       ;; child that has not produced a terminal event can be idle.
+                                       (and (:idle-timeout-ms request)
+                                            (not (:evidence-closed? @control))
+                                            (not (:terminal @collected))
+                                            (some-> ^Process @process (.isAlive))
+                                            (>= (quot (- (System/nanoTime) @last-event) 1000000)
+                                                (:idle-timeout-ms request)))
+                                       :idle-timeout)]
+                          (when (and reason (not (:stop @control)))
+                            (swap! control assoc :stop :timed-out :timeout-kind reason)
+                            (swap! state assoc :status :stopping)
+                            (swap! state update :process assoc :stop-reason :timed-out))))))]
     (when callback
       (daemon!
        (str "clajent-observer-" run-id)
@@ -458,6 +473,8 @@
                            (:env plan) (hermetic/environment! (:env plan) @codex-home))
                  child (.start builder)]
              (reset! process child)
+             ;; The idle clock starts at launch, not while artifacts are prepared.
+             (reset! last-event (System/nanoTime))
              (locking lock
                (swap! state assoc :status (if (:stop @control) :stopping :running))
                (swap! state update :process assoc :pid (.pid child) :phase :running :alive? true))
@@ -482,6 +499,7 @@
                                                            (if-let [error (:protocol-error observed)]
                                                              (do (fail! (assoc error :stream :stdout)) false)
                                                              (do
+                                                               (reset! last-event (System/nanoTime))
                                                                (swap! state
                                                                       (fn [s]
                                                                         (-> s
@@ -645,7 +663,9 @@
            (let [stop (:stop @control)
                  error (case stop
                          :cancelled {:kind :cancelled :message "Invocation cancelled"}
-                         :timed-out {:kind :timeout :message "Invocation deadline exceeded"}
+                         :timed-out (if (= :idle-timeout (:timeout-kind @control))
+                                      {:kind :idle-timeout :message "Invocation idle timeout exceeded"}
+                                      {:kind :timeout :message "Invocation deadline exceeded"})
                          @failure)
                  result (cond-> (assoc projection :run-id run-id :provider provider :duration-ms (elapsed))
                           (:context plan) (assoc :context (:context plan))
@@ -654,6 +674,8 @@
                           callback (assoc-in [:native :observer] (:observer @state))
                           true (assoc-in [:native :process] (:process @state))
                           true (assoc-in [:native :diagnostics] @diagnostic))]
+             (swap! state assoc-in [:progress :last-event-ms]
+                    (quot (- (System/nanoTime) @last-event) 1000000))
              (swap! control assoc :finished? true)
              (swap! live-stops dissoc run-id)
              (swap! state assoc :status (:status result) :session (:session result)

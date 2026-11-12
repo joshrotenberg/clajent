@@ -139,8 +139,8 @@
                {:provider (:provider a)}))
     (when-not (and (string? (:prompt a)) (not (str/blank? (:prompt a))))
       (invalid "prompt must be a nonblank string"))
-    (when-let [t (:timeout-ms a)]
-      (when-not (pos-int? t) (invalid "timeout-ms must be a positive integer")))
+    (doseq [k [:timeout-ms :idle-timeout-ms] :let [t (get a k)] :when t]
+      (when-not (pos-int? t) (invalid (str (name k) " must be a positive integer"))))
     (let [w (:worktree a)]
       (when-not (or (nil? w) (boolean? w)
                     (and (map? w) (every? #{:branch :base} (keys w))
@@ -181,6 +181,7 @@
     (cond-> {:provider (:provider config) :cwd (:cwd config) :prompt prompt}
       (:model config) (assoc :model (:model config))
       timeout-ms (assoc :timeout-ms timeout-ms)
+      (:idle-timeout-ms config) (assoc :idle-timeout-ms (:idle-timeout-ms config))
       (:output-schema config) (assoc :output-schema (:output-schema config))
       native-session (assoc :session {:provider (:provider config) :id native-session})
       (seq po) (assoc :provider-options po))))
@@ -265,7 +266,8 @@
       (and (not resumed) (:selection s)) (assoc :selection (:selection s))
       (map? (:worktree (:config s))) (assoc :worktree (or (:worktree result)
                                                          (select-keys (:worktree (:config s)) [:path :branch :base])))
-      progress (assoc :progress (select-keys progress [:status :elapsed-ms :text :process]))
+      progress (assoc :progress (assoc (select-keys progress [:status :elapsed-ms :text :process])
+                                       :last-event-ms (get-in progress [:progress :last-event-ms])))
       result (assoc :outcome (outcomes (:status result))
                     :result (cond-> (select-keys result [:text :usage :context-size :cost-usd :duration-ms :error])
                               (contains? result :data) (assoc :data (:data result))

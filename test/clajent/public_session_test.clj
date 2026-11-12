@@ -88,6 +88,11 @@
                 (when-not (and (= :running (:phase view)) (not (str/blank? (:text-preview view))))
                   (when (> n 400) (throw (ex-info "Fixture partial missing" {})))
                   (Thread/sleep 5) (recur (inc n)))))
+            (let [before (session/turn-snapshot turn)]
+              (is (nat-int? (:last-event-ms before)))
+              (Thread/sleep 300)
+              (is (<= (+ 100 (:last-event-ms before))
+                      (:last-event-ms (session/turn-snapshot turn)))))
             (is (= :written (:status (deref (get-in (session/turn-signals turn) [:native :written]) 2000 ::stuck))))
             (is (= :pending (:status (session/await-turn turn 1))))
             (is (= :busy (:kind (opening/error #(session/start-turn! h {:prompt "overlap"})))))
@@ -103,6 +108,12 @@
                 (is (= (case provider :claude :failed :codex :interrupted) (:status root)))
                 (is (nil? (:answer root))))
               (is (= receipt (session/await-control control 1))))
+            ;; Owned turns have no deadline path, so an idle timeout is refused, not ignored.
+            (let [error (opening/error #(session/turn-plan h {:prompt "idle" :idle-timeout-ms 100}))]
+              (is (= :invalid-input (:kind error)))
+              (is (= [:idle-timeout-ms] (:path error)))
+              (is (= :invalid-input
+                     (:kind (opening/error #(session/start-turn! h {:prompt "idle" :idle-timeout-ms 100}))))))
             (let [request {:prompt "explicit reuse"}
                   _ (is (identical? request (:request (session/turn-plan h request))))
                   reuse (session/start-turn! h request) root (session/await-turn reuse 2000)]

@@ -8,7 +8,7 @@
 
 (def assignment-keys
   "Keys an assignment (and so a profile) may hold."
-  #{:provider :prompt :cwd :model :effort :timeout-ms :ephemeral :native-options :worktree :output-schema})
+  #{:provider :prompt :cwd :model :effort :timeout-ms :idle-timeout-ms :ephemeral :native-options :worktree :output-schema})
 
 (def provider-names #{:claude :codex})
 
@@ -20,7 +20,7 @@
 (def section-keys
   "Keys a provider section may hold: the provider-specific fields and the
   shared ones it may override."
-  #{:model :effort :native-options :timeout-ms :cwd :ephemeral})
+  #{:model :effort :native-options :timeout-ms :idle-timeout-ms :cwd :ephemeral})
 
 (def profile-keys (into (disj assignment-keys :prompt) (conj provider-names :providers)))
 

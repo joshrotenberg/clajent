@@ -190,6 +190,7 @@
           [:result-realized? true (scalar boolean?)]
           [:text-preview true (scalar #(and (string? %) (<= (count %) 240)))]
           [:event-count true (scalar counter?)]
+          [:last-event-ms false (scalar counter?)]
           [:identity true (shape [[:observed true observed] [:native-turn-id true native-turn-id]
                                  [:local-turn-index true (nullable (scalar counter?))]])]
           [:callbacks true (shape [[:kind true (enum :claude-permission :codex-command-approval)]
