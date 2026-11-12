@@ -144,3 +144,25 @@
       (is (= "workspace-write" (:sandbox codex)))
       (is (= "never" (:approval-policy codex)))
       (is (true? (:ignore-user-config codex))))))
+
+(deftest read-only-recipes-read-only-the-working-directory
+  (doseq [[n options] [[:review (:native-options (:claude (:review agents)))]
+                       [:design (:native-options (:claude (:design agents)))]
+                       [:explain (:native-options (:claude (:explain agents)))]
+                       [:research (:native-options (:research agents))]]
+          :let [allowed (set (:allowed-tools options))]]
+    (testing (name n)
+      (is (empty? (filter allowed ["Read" "Grep" "Glob"])) "no tool reads anywhere")
+      (is (every? allowed ["Read(./**)" "Grep(./**)" "Glob(./**)"]))
+      (is (= {"enabled" true "autoAllowBashIfSandboxed" false "allowUnsandboxedCommands" false}
+             (get-in options [:settings "sandbox"]))
+          "commands run in a sandbox with no way out")
+      (is (= {"blockReadsOutsideWorkingDirectories" true}
+             (get-in options [:settings "permissions"]))
+          "the sandbox cannot read outside the working directory")))
+  (testing "git diff --no-index compares files outside the repository"
+    (doseq [n [:review :design :explain]]
+      (is (some #{"Bash(git * --no-index*)"} (:disallowed-tools (:native-options (:claude (get agents n))))) (name n))))
+  (testing "research runs on Claude only"
+    (is (= :claude (:provider (:research agents))))
+    (is (not (contains? (:research agents) :providers)))))
