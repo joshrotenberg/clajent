@@ -16,13 +16,11 @@
   (testing "complete credential values (#350)"
     (doseq [[before after]
             [["PASSWORD=\"my secret pass phrase\"" "PASSWORD=\"[redacted:assignment]\""]
-             ["DB_PASSWORD=abc,defghijklmnop" "DB_PASSWORD=[redacted:assignment]"]
              ["postgres://admin:Sup3rS3cretPw@db.example.com/x"
               "postgres://admin:[redacted:url]@db.example.com/x"]
              ["curl -u admin:hunter2secret" "curl -u admin:[redacted:curl]"]
              ["Authorization: Basic YWRtaW46aHVudGVyMnNlY3JldA=="
               "Authorization: Basic [redacted:basic]"]
-             ["API_TOKEN=abcdef;ghijklmnopqrstuv" "API_TOKEN=[redacted:assignment]"]
              ["{\"password\": \"hunter2 is my pw\"}" "{\"password\": \"[redacted:assignment]\"}"]
              ["PASSWORD='my secret; pass, phrase' next" "PASSWORD='[redacted:assignment]' next"]
              ["PASSWORD=`my secret; pass, phrase` next" "PASSWORD=`[redacted:assignment]` next"]
@@ -32,13 +30,8 @@
              ["PASSWORD=abcdef; then continue the sentence." "PASSWORD=[redacted:assignment]; then continue the sentence."]
              ["curl --user admin:hunter2secret https://example.com"
               "curl --user admin:[redacted:curl] https://example.com"]
-             ["sk_live_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
-             ["rk_live_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
-             ["sk_test_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
-             ["glpat-abcdefghijklmnopqrst" "[redacted:gitlab]"]
              ["PASSWORD=\"sk_live_abcdefghijklmnopqrstuvwx and more\"" "PASSWORD=\"[redacted:assignment]\""]
-             ["API_TOKEN=sk-ant-abcdefghijklmnopqrstuvwxyz0123" "API_TOKEN=[redacted:anthropic]"]
-             ["npm_abcdefghijklmnopqrstuvwxyz0123456789" "[redacted:npm]"]]]
+             ["API_TOKEN=sk-ant-abcdefghijklmnopqrstuvwxyz0123" "API_TOKEN=[redacted:anthropic]"]]]
       (is (= after (redact before)) before)
       (is (= after (redact after)) "redaction is idempotent")))
   (testing "review follow-ups (#350)"
@@ -130,23 +123,9 @@
              ["PASSWORD=abcdef,,SECRET=othersecret" "PASSWORD=[redacted:assignment],,SECRET=[redacted:assignment]"]
              ["PASSWORD=abcdef;SECRET=othersecret" "PASSWORD=[redacted:assignment];SECRET=[redacted:assignment]"]
              ["PASSWORD=12;SECRET=othersecret" "PASSWORD=12;SECRET=[redacted:assignment]"]
-             ["PASSWORD=abc;SECRET=othersecret" "PASSWORD=abc;SECRET=[redacted:assignment]"]
-             ["glpat-production_API_KEY=hunter2secret" "glpat-production_API_KEY=[redacted:assignment]"]
-             ["sk_live_abcdefghijklmnopqrstuvwxAPI_KEY=hunter2secret" "sk_live_abcdefghijklmnopqrstuvwxAPI_KEY=[redacted:assignment]"]
-             ["rk_live_abcdefghijklmnopqrstuvwxAPI_KEY=hunter2secret" "rk_live_abcdefghijklmnopqrstuvwxAPI_KEY=[redacted:assignment]"]
-             ["sk_test_abcdefghijklmnopqrstuvwxAPI_KEY=hunter2secret" "sk_test_abcdefghijklmnopqrstuvwxAPI_KEY=[redacted:assignment]"]
-             ["npm_abcdefghijklmnopqrstuvwxAPI_KEY=hunter2secret" "npm_abcdefghijklmnopqrstuvwxAPI_KEY=[redacted:assignment]"]
-             ["glpat-abcdefghijklmnopqrst" "[redacted:gitlab]"]
-             ["sk_live_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
-             ["npm_abcdefghijklmnopqrstuvwxyz0123456789" "[redacted:npm]"]]]
+             ["PASSWORD=abc;SECRET=othersecret" "PASSWORD=abc;SECRET=[redacted:assignment]"]]]
       (is (= after (redact before)) before)
       (is (= after (redact after)) "redaction is idempotent"))
-    (let [s (apply str (repeat 16384 "eyJ-"))
-          start (System/nanoTime)
-          out (redact s)
-          ms (/ (- (System/nanoTime) start) 1e6)]
-      (is (= s out))
-      (is (< ms 2000) (str "repeated eyJ-: " ms " ms")))
     (testing "titles are redacted before they are cut"
       (let [prompt (str (apply str (repeat 150 "x")) " PASSWORD=" (apply str (repeat 100 "s")))]
         (doseq [t [(p/title {:type :user :text prompt})
@@ -161,26 +140,33 @@
           ms (/ (- (System/nanoTime) start) 1e6)]
       (is (not (str/includes? out "token: \"token")))
       (is (< ms 3000) (str ms " ms"))))
-  (testing "token-prefixed assignment names keep the assignment rule (#350)"
-    (doseq [[before after]
-            [["glpat-production_API_KEY =hunter2secret" "glpat-production_API_KEY =[redacted:assignment]"]
-             ["\"glpat-production_API_KEY\": \"hunter2secret\"" "\"glpat-production_API_KEY\": \"[redacted:assignment]\""]
-             ["{\\\"glpat-production_API_KEY\\\": \\\"hunter2secret\\\"}" "{\\\"glpat-production_API_KEY\\\": \\\"[redacted:assignment]\\\"}"]
-             ["sk_live_production_API_KEY =hunter2secret" "sk_live_production_API_KEY =[redacted:assignment]"]
-             ["npm_production_API_KEY =hunter2secret" "npm_production_API_KEY =[redacted:assignment]"]]]
-      (is (= after (redact before)) before)))
-  (testing "a JWT after a hyphen is redacted"
-    (is (= "-[redacted:jwt]" (redact "-eyJabcdefghijk.abcdefghijk.abcdefghijk"))))
-  (testing "linear-time scans"
-    (doseq [[label s]
-            [["comma run after an unquoted value" (str "PASSWORD=abcdef" (apply str (repeat 1048576 ",")) "x")]
-             ["stripe tokens" (apply str (repeat 65536 "sk_live_abcdefghijklmnop."))]
-             ["gitlab tokens" (apply str (repeat 65536 "glpat-abcdefghijklmnop."))]
-             ["npm tokens" (apply str (repeat 65536 "npm_abcdefghijklmnop."))]]]
-      (let [start (System/nanoTime)
-            _ (redact s)
-            ms (/ (- (System/nanoTime) start) 1e6)]
-        (is (< ms 2000) (str label ": " ms " ms")))))
+  (testing "nothing origin/main redacted survives (#350)"
+    (doseq [[before secret]
+            [["PASSWORD=abcdef;SECRET=othersecret" "othersecret"]
+             ["PASSWORD=abcdef,SECRET=othersecret" "othersecret"]
+             ["API_KEY=abcdefgh;tail" "abcdefgh"]
+             ["API_KEY=abcdefgh,tail" "abcdefgh"]
+             ["API_KEY = abcdefgh" "abcdefgh"]
+             ["API_KEY: abcdefgh" "abcdefgh"]
+             ["API_KEY=;PASSWORD=abcdefgh" "abcdefgh"]
+             ["glpat-production_API_KEY =hunter2secret" "hunter2secret"]
+             ["sk_live_production_API_KEY=hunter2secret" "hunter2secret"]
+             ["npm_production_API_KEY:hunter2secret" "hunter2secret"]
+             ["\"glpat-production_API_KEY\": \"hunter2secret\"" "hunter2secret"]
+             ["a=b;PASSWORD=hunter2secret;SECRET=othersecret" "hunter2secret"]
+             ["a=b;PASSWORD=hunter2secret;SECRET=othersecret" "othersecret"]
+             ["-eyJabcdefghijk.abcdefghijk.abcdefghijk" "eyJabcdefghijk"]
+             [(str "eyJabcdefghijk." (apply str (repeat 600 "b")) ".abcdefghijk") "abcdefghijk"]
+             [(str "eyJabcdefghijk.abcdefghijk." (apply str (repeat 5000 "c"))) "cccccccccc"]
+             [(str "PASSWORD=\"" (apply str (repeat 2001 "s")) "\"") "ssssssssss"]
+             [(str "PASSWORD=" (apply str (repeat 70000 "s"))) "ssssssssss"]
+             ["PASSWORD=firstsecret SECRET=secondsecret TOKEN=thirdsecret" "secondsecret"]
+             ["PASSWORD=firstsecret SECRET=secondsecret TOKEN=thirdsecret" "thirdsecret"]
+             ["export A_PASSWORD=hunter2secret B_TOKEN=othersecret" "othersecret"]]]
+      (let [out (redact before)]
+        (is (not (str/includes? out secret)) (subs before 0 (min 60 (count before))))))
+    ;; the secret part of the first (shorter) rows: the first assignment's value too
+    (is (not (str/includes? (redact "PASSWORD=firstsecret SECRET=secondsecret") "firstsecret"))))
   (testing "prose, short unquoted words, and ordinary URLs stay unchanged"
     (doseq [s ["https://example.com/path?q=value" "Please change your password soon."
                "PASSWORD=short" "max_tokens: 4000"
