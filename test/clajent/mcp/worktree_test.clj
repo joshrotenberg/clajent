@@ -304,6 +304,34 @@
     (is (str/blank? (sh dir "git" "branch" "--list" "exp/h")))
     (is (not (.exists (io/file path))))))
 
+(deftest a-directory-of-another-branchs-worktree-is-left-alone
+  (let [dir (repo)
+        g (eng)
+        wt (#'clajent.internal.worktree/create! {:cwd dir :branch "feature-x"})]
+    (is (thrown? Exception (e/spawn g {:provider "claude" :cwd dir :prompt "x" :worktree {:branch "feature/x"}})))
+    (is (.exists (io/file (:path wt))) "feature-x's worktree is untouched")
+    (is (str/includes? (sh dir "git" "branch" "--list" "feature-x") "feature-x"))
+    (is (str/blank? (sh dir "git" "branch" "--list" "feature/x")))))
+
+(deftest a-turn-that-has-not-stopped-keeps-its-worktree
+  (let [dir (repo)
+        s (store/memory)
+        g (eng {:store s})
+        path (str dir ".worktrees/exp-k")]
+    (with-redefs [store/put-run! (fn [& _] (throw (ex-info "store down" {})))
+                  clajent.core/cancel! (fn [_] nil)
+                  e/interrupt-settle-ms 200]
+      (let [ex (try (e/spawn g {:provider "claude" :cwd dir :prompt "sleep 3" :worktree {:branch "exp/k"}})
+                    nil
+                    (catch Exception ex ex))]
+        (is (some? ex))
+        (is (str/includes? (ex-message ex) "store down"))
+        (is (str/includes? (ex-message ex) (str "; kept the worktree " (.getCanonicalPath (io/file path))
+                                                " and branch exp/k because the turn had not stopped"))
+            (ex-message ex))
+        (is (.exists (io/file path)))
+        (is (str/includes? (sh dir "git" "branch" "--list" "exp/k") "exp/k"))))))
+
 (deftest not-committed-is-only-for-a-failed-commit
   (let [dir (repo)
         g (eng)

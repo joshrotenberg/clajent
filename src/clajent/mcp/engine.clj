@@ -474,9 +474,11 @@
            (catch Throwable e
              (agent/cancel! handle)
              ;; the caller may remove the worktree: let the process end first
-             (deref handle interrupt-settle-ms nil)
-             (release! eng sid)
-             (throw e))))
+             (let [ended? (not= ::pending (deref handle interrupt-settle-ms ::pending))]
+               (release! eng sid)
+               (throw (if ended?
+                        e
+                        (ex-info (ex-message e) (assoc (or (ex-data e) {}) ::still-running true) e)))))))
     (future (finish! eng run done (deref handle)))
     (let [st (swap! eng #(-> %
                              (assoc-in [:runs rid] run)
@@ -596,9 +598,13 @@
                 (when (and @stored? (:store @eng))
                   (try (store/delete-session! (:store @eng) sid) (catch Exception _)))
                 (throw (if-let [wt @made]
-                         (try (worktree/remove! wt) e
-                              (catch Exception r
-                                (ex-info (str (ex-message e) "; " (ex-message r)) (or (ex-data e) {}) e)))
+                         (if (::still-running (ex-data e))
+                           (ex-info (str (ex-message e) "; kept the worktree " (:path wt) " and branch "
+                                         (:branch wt) " because the turn had not stopped")
+                                    (ex-data e) e)
+                           (try (worktree/remove! wt) e
+                                (catch Exception r
+                                  (ex-info (str (ex-message e) "; " (ex-message r)) (or (ex-data e) {}) e))))
                          e)))]
     (try
       (some-> (:store @eng) (store/put-session! {:id sid :config config}))

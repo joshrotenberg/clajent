@@ -125,14 +125,16 @@
       (invalid (str "worktree directory " path " already exists") {:path path}))
     (try (git cwd "worktree" "add" "--quiet" "-b" branch path sha)
          (catch Exception e
-           ;; a failing hook can leave the branch and directory behind
-           (when (.exists (io/file path))
-             (run-git cwd "worktree" "remove" "--force" path)
-             (when (.exists (io/file path))
-               (run-git cwd "worktree" "prune")
-               (try (run! #(.delete ^java.io.File %) (reverse (file-seq (io/file path)))) (catch Exception _))))
-           (run-git cwd "branch" "-D" branch)
-           (throw e)))
+           ;; a failing hook can leave the branch and directory behind; clean
+           ;; up only what is ours, never a directory another run made
+           (throw (try (cond
+                         (worktree-of? cwd path branch)
+                         (remove! {:repo cwd :path path :branch branch})
+                         (zero? (:exit (run-git cwd "show-ref" "--verify" "--quiet" (str "refs/heads/" branch))))
+                         (git cwd "branch" "-D" branch))
+                       e
+                       (catch Exception r
+                         (ex-info (str (ex-message e) "; " (ex-message r)) (or (ex-data e) {}) e))))))
     {:repo cwd :path (.getCanonicalPath (io/file path)) :branch branch :base base :base-sha sha}))
 
 (defn- commits [path base-sha]
