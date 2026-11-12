@@ -149,7 +149,6 @@
           "a project profile is merged over the user's, nested maps included")
       (is (= {:provider :claude} (:quick merged)))
       ((:close! p)))
-    (is (thrown-with-msg? Exception #"No profiles file" (mcp/part {:profiles "/no/such/profiles.edn"})))
     (.delete user) (.delete project)))
 
 (def review-pr
@@ -271,6 +270,36 @@
         (write! (pr-str {:p {:provider :claude :model "haiku" :cwd cwd}}))
         (is (= "haiku" (model (spawned)))))
       (finally (client/close c) ((:close! agent)) (.delete f)))))
+
+(deftest a-removed-profile-layer-drops-out
+  (let [user (java.io.File/createTempFile "user" ".edn")
+        project (java.io.File/createTempFile "project" ".edn")]
+    (try
+      (spit user (pr-str {:review {:provider :claude :model "haiku"}}))
+      (spit project (pr-str {:review {:model "sonnet"} :quick {:provider :codex}}))
+      (let [p (mcp/part {:profiles [(.getPath user) (.getPath project)]})]
+        (try
+          (is (= "sonnet" (get-in @(:engine p) [:profiles :review :model])))
+          (is (.delete project))
+          ((:refresh-profiles! p))
+          (is (= {:review {:provider :claude :model "haiku"}} (:profiles @(:engine p))))
+          (finally ((:close! p)))))
+      (finally (.delete user) (.delete project)))))
+
+(deftest a-missing-profile-file-is-read-when-it-appears
+  (doseq [layered? [false true]]
+    (let [f (java.io.File/createTempFile "profiles" ".edn")]
+      (try
+        (is (.delete f))
+        (let [p (mcp/part {:profiles (if layered? [(.getPath f)] (.getPath f))})]
+          (try
+            (is (= {} (:profiles @(:engine p))))
+            (spit f (pr-str {:quick {:provider :claude}}))
+            (is (.setLastModified f 0) "existence changes even with the same modification time")
+            ((:refresh-profiles! p))
+            (is (= {:quick {:provider :claude}} (:profiles @(:engine p))))
+            (finally ((:close! p)))))
+        (finally (.delete f))))))
 
 (deftest a-profile-map-is-not-re-read
   (let [p (mcp/part {:profiles {:q {:provider :claude}} :execution-options {:binary fake}})]
