@@ -155,7 +155,7 @@
   conflict with :reason and :merge, its .merge file; see `report`."
   [{:keys [from to paths] :or {paths default-paths}}]
   (when (= (.getCanonicalPath (io/file from)) (.getCanonicalPath (io/file to)))
-    (throw (ex-info "cannot update an install from itself: run this from the release, such as a clajent checkout's kit/"
+    (throw (ex-info "cannot update an install from itself: run this from the release, such as a checkout of the toolkit"
                     {:from from :to to})))
   (let [base-dir (io/file to state-dir "base")
         pending-dir (io/file to state-dir "pending")

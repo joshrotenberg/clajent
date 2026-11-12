@@ -103,18 +103,11 @@ includes; on the JVM, add `org.babashka/cli`.
 | `clajent.mcp.recipe` | assignments as data (arguments, a prompt template with optional sections, a profile, and targets that pick what to look at), run from a bb task or offered as tools, optionally in a worktree |
 | `clajent.recall` | local Claude Code and Codex sessions: an SQLite FTS5 index (through [pod-sqlite](https://github.com/joshrotenberg/babashka-pod)), `refresh!`, `sessions`, `search`, `transcript`, redacted |
 | `clajent.mcp.recall` | the recall part: search, sessions, transcript |
-| `clajent.mcp.plugin` | install a kit as a Claude Code and Codex plugin, versioned by its contents so a reinstall updates it in place |
+| `clajent.mcp.plugin` | install a toolkit as a Claude Code and Codex plugin, versioned by its contents so a reinstall updates it in place |
 | `clajent.mcp.install` | install a toolkit's files over an existing copy with a three-way merge, keeping edits to it |
 
-## kit
-
-[kit/](kit/README.md) is a user-level agent toolkit built on these: one
-`bb.edn` at `~/.config/kit/bb.edn`, run from a terminal and installed as a
-plugin for Claude Code and Codex. It ships four read-only recipes
-(`review`, `design`, `explain`, `research`), an `implement` recipe that
-commits a change in its own git worktree,
-subagent delegation and session recall, and explains how to add recipes of
-your own.
+A user-level toolkit (mozzo) is built on `clajent.mcp` in a separate
+repository.
 
 ## Docs
 

@@ -236,7 +236,7 @@
 
 (deftest-recall the-index-is-owner-only
   (let [dir (temp-dir)
-        db (io/file dir "kit/recall.db")
+        db (io/file dir "app/recall.db")
         mode #(java.nio.file.attribute.PosixFilePermissions/toString
                (java.nio.file.Files/getPosixFilePermissions (.toPath ^java.io.File %) (make-array java.nio.file.LinkOption 0)))
         idx (recall/open {:db (str db) :roots []})]

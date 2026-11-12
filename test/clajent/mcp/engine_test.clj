@@ -495,7 +495,8 @@
         #(is (true? (alive? {:pid pid :started "1970-01-01T00:00:00Z"})))))))
 
 (deftest a-failing-mark-lost-does-not-fail-the-engine
-  (let [s (reify store/Store
+  (let [s #_{:clj-kondo/ignore [:missing-protocol-method]}
+          (reify store/Store
             (mark-lost! [_ _ _] (throw (ex-info "store down" {}))))
         err (java.io.StringWriter.)
         g (binding [*err* err] (e/engine {:store s :execution-options {:binary fake}}))]
