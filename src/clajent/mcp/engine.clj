@@ -586,22 +586,41 @@
   (when-let [h (lingering result)]
     (try @(.onExit h) (catch Throwable _))))
 
-(defn- await-handle
-  "The result of run's handle. With a store, looks for a cancellation request
-  on the run every cancel-poll-ms, and cancels the handle itself when there is
-  one: only the owner signals its processes."
-  [eng run]
-  (let [handle (:handle run)]
-    (if-let [s (:store @eng)]
-      (loop [asked? false]
-        (let [r (deref handle cancel-poll-ms ::pending)]
-          (if (not= ::pending r)
-            r
-            (let [asked (and (not asked?)
-                             (try (:cancellation (store/run s (:id run))) (catch Throwable _ nil)))]
-              (when asked (agent/cancel! handle))
-              (recur (boolean (or asked? asked)))))))
-      (deref handle))))
+(defn- poll-cancellations!
+  "One tick: one store read of the running runs, then cancel the handle of each
+  live run of this engine that has a cancellation request. Only the owner
+  signals its processes. Returns the run ids it cancelled."
+  [eng]
+  (let [s (:store @eng)
+        live (into {} (comp (filter :handle) (remove (comp realized? :done)) (map (juxt :id identity)))
+                   (vals (:runs @eng)))]
+    (when (seq live)
+      (let [asked (filter #(and (:cancellation %) (contains? live (:id %)))
+                          (store/runs s {:state "running"}))]
+        (doseq [r asked] (agent/cancel! (:handle (get live (:id r)))))
+        (mapv :id asked)))))
+
+(defn- start-poller!
+  "Start the engine's one cancellation poller, when it has a store and none is
+  running: a daemon thread that every cancel-poll-ms reads the cancellation
+  requests of its live runs, until close!. A slow or failing store read delays
+  only cancellation, never a run's completion."
+  [eng]
+  (when (:store @eng)
+    (let [t (doto (Thread.
+                   (fn []
+                     (try
+                       (loop []
+                         (Thread/sleep (long cancel-poll-ms))
+                         (when-not (:closed? @eng)
+                           (try (poll-cancellations! eng) (catch Throwable _ nil))
+                           (recur)))
+                       (catch InterruptedException _ nil)))
+                   "clajent-cancel-poller")
+              (.setDaemon true))
+          st (swap! eng #(if (or (:closed? %) (:poller %)) % (assoc % :poller t)))]
+      (when (identical? t (:poller st))
+        (.start t)))))
 
 (defn- finish!
   "Wait until the run's process has exited (a result can come while a stop
@@ -681,13 +700,14 @@
                (throw (if ended?
                         e
                         (ex-info (ex-message e) (assoc (or (ex-data e) {}) ::still-running true) e)))))))
-    (future (finish! eng run done (await-handle eng run)))
+    (future (finish! eng run done (deref handle)))
     (let [st (swap! eng #(-> %
                              (assoc-in [:runs rid] run)
                              (update :slots dissoc rid)
                              (update-in [:sessions sid :runs] conj rid)
                              (update-in [:sessions sid] dissoc :reserved?)))]
       (when (:closed? st) (agent/cancel! handle)))
+    (start-poller! eng)
     (prune! eng)
     (run-snapshot eng run)))
 
@@ -1466,9 +1486,11 @@
       queued (assoc queued :settlement "confirmed")
       (finished? eng run) (run-snapshot eng run)
       (:stored run) (interrupt-stored eng rid run)
-      :else (do (when-let [s (:store @eng)]
-                  (try (store/request-cancel! s rid (:owner @eng)) (catch Throwable _ nil)))
-                (agent/cancel! handle)
+      :else (do (agent/cancel! handle)
+                ;; after the cancel, and off this thread: a slow store write cannot delay it
+                (when-let [s (:store @eng)]
+                  (future (try (store/request-cancel! s rid (:owner @eng))
+                               (catch Throwable t (report! eng run "could not record its cancellation request" t)))))
                 (let [settled (not= ::pending (deref done interrupt-settle-ms ::pending))]
                   (assoc (run-snapshot eng run) :settlement (if settled "confirmed" "unconfirmed")))))))
 
@@ -1478,6 +1500,7 @@
   The store, if any, stays open: it belongs to the caller."
   [eng]
   (swap! eng assoc :closed? true)
+  (when-let [^Thread t (:poller @eng)] (.interrupt t))
   ;; under the pump's lock: an entry it started is a real run, settled below
   (locking eng
     (doseq [rid (:queue @eng)]
