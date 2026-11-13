@@ -379,6 +379,10 @@ for line in sys.stdin:
     elif method == "fixture/complete":
         emit({"id": frame["id"], "result": {}})
         finish_active(frame.get("params", {}).get("status"))
+    elif method == "fixture/emit":
+        emit({"id": frame["id"], "result": {}})
+        for out in frame.get("params", {}).get("frames", []):
+            emit(out)
     elif method == "fixture/release-controls":
         emit({"id": frame["id"], "result": {}})
         for response in delayed_controls:

@@ -36,6 +36,9 @@
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
     (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow)))))
 
+(defn- sweep! [turn]
+  (approval/sweep! (:connection turn) turn #(.offer ^ArrayBlockingQueue (:messages turn) %)))
+
 (defn- root!
   "Copy a frame already consumed as root evidence. A full root queue only counts
   the frame as dropped; it never fails the turn or changes its evidence."
@@ -73,6 +76,7 @@
           "turn/completed"
           (let [terminal (get p "turn") status (get terminal "status")]
             (when-not (#{"completed" "failed" "interrupted"} status) (fail! :invalid-terminal-status))
+            (sweep! turn)
             ;; Serialize observed settlement with the final control admission check.
             (locking (get-in turn [:connection :lock])
               (approval/expire! (:approvals turn))
@@ -107,7 +111,7 @@
                     (recur frames))))
         reply @(:reply request) turn-id (get-in reply [:result "turn" "id"])]
     (if (= :closed (:status reply))
-      (do (doseq [frame early] (side! turn frame))
+      (do (doseq [frame early] (side! turn (approval/late! conn frame)))
           {:status :closed :thread (:thread turn) :text "" :error (:error reply)})
     (do
     (when-not (= :ok (:status reply))
@@ -120,7 +124,7 @@
     (loop [evidence {:partial "" :event-count 0 :unrelated-count 0}
            frames (seq early)]
       (cond
-        (:terminal evidence) (do (doseq [frame frames] (side! turn frame)) (finish turn evidence))
+        (:terminal evidence) (do (doseq [frame frames] (side! turn (approval/late! conn frame))) (finish turn evidence))
         :else
         (let [frame (or (first frames) (connection/next-message! conn 25 owner))]
           (if frame
@@ -182,6 +186,7 @@
                                  {:status :failed :thread thread :error cause
                                   :text (:text-preview @(:state turn))})))]
              (deliver (:started turn) (select-keys result [:status :error]))
+             (sweep! turn)
              (locking (:lock conn)
                (approval/expire! (:approvals turn))
                (when (identical? (:approvals turn) @(:approval-owner conn))
@@ -319,7 +324,13 @@
   no consumption claim, automatic retry, exec or steer fallback."
   ([conn thread] (start-queued! conn thread {}))
   ([conn thread options]
-   (launch! conn thread "thread/queue/start" (queue/start-params (:id thread) options) :decline)))
+   (when-not (and (map? options) (not (record? options)))
+     (throw (ex-info "Start options must be a map" {:kind :invalid-input :path [:options] :reason :not-a-map})))
+   (let [policy (get options :server-request-policy :decline)]
+     (when-not (contains? #{:decline :manual} policy)
+       (throw (ex-info "Invalid start option" {:kind :invalid-input :path [:server-request-policy] :reason :invalid-value})))
+     (launch! conn thread "thread/queue/start"
+              (queue/start-params (:id thread) (dissoc options :server-request-policy)) policy))))
 
 (def respond-callback! approval/respond!)
 (def respond-command-approval! approval/respond!)

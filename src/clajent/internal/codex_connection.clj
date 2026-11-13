@@ -46,14 +46,16 @@
   (stdio/send! connection {"method" method "params" params} nil))
 
 (defn open! [options]
-  (let [router (rpc/router) approval-owner (atom nil)]
-    (assoc (stdio/open! options
-                        {:transport :codex-app-server
-                         :receive! #(rpc/receive! router %)
-                         :message? #(#{:request :notification :unmatched-response} (:type %))
-                         :on-close! #(do (rpc/close! router %)
-                                         (when-let [tracker @approval-owner] (approval/expire! tracker)))})
-           :approval-owner approval-owner :router router)))
+  (let [router (rpc/router) approval-owner (atom nil) self (promise)
+        connection (assoc (stdio/open! options
+                                       {:transport :codex-app-server
+                                        :receive! #(approval/connection-handle! @self (rpc/receive! router %))
+                                        :message? #(#{:request :notification :unmatched-response} (:type %))
+                                        :on-close! #(do (rpc/close! router %)
+                                                        (when-let [tracker @approval-owner] (approval/expire! tracker)))})
+                          :approval-owner approval-owner :declined (approval/declined-ledger) :router router)]
+    (deliver self connection)
+    connection))
 
 (defn initialize!
   "One bounded local handshake wait. Ready means initialized was flushed, not acked.

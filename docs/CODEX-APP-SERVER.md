@@ -202,6 +202,18 @@ It retains the request as a side observation, with the outgoing envelope at
 `[:native :frame :response]` in `session/next-observation!`. This is local response
 admission evidence, not a native acknowledgment. These requests do not remain
 pending and cannot stall the turn waiting for an unavailable callback response.
+
+The decline is enqueued without blocking and never fails the turn: a full or closed
+write queue is reported as `:response-error` on the same observed frame. Each request
+ID is declined at most once per connection (a bounded memory of recent IDs), whichever
+path gets there first. A turn declines only requests for its own thread, or with no
+`threadId`; another thread's request is set aside and declined by the connection-level
+handler when the turn settles. The same handler declines unsupported requests that
+arrive while no turn is consuming messages, including after `turn/completed`, and any
+request left unanswered at settlement under `:manual`. Unsupported requests are not
+tracked after the reply is queued and do not count against the typed cap below (manual
+ones have their own cap of 64). The default `-32601` JSON-RPC error is a local choice;
+how Codex handles it has not been verified live.
 Notifications receive no response. Foreign thread/turn approvals remain side
 observations and cannot be approved as part of this turn.
 
@@ -233,7 +245,7 @@ captured identities and report local flush only. Native execution, approval
 caching and terminal completion remain separate evidence. Responses never resolve
 client RPC waiters sharing the same ID.
 
-Bound distinct observed IDs to 64 including admitted replies. Exact duplicates
+Bound distinct typed approval IDs to 64 including admitted replies. Exact duplicates
 never reopen a request; changed method or params under the same ID fail and close.
 Reserve one response while encoding and recheck ownership at queue admission.
 Encoding/queue rejection allows correction only while the request remains active.
@@ -242,8 +254,8 @@ encoding reservations. Stale, foreign, duplicate-response and cross-connection
 targets cannot send. Snapshots expose counts and closure only.
 
 Fake app-server tests cover file-change accept/decline, unsupported-request default
-errors and observations, explicit raw result/error replies, identity, duplicates,
-capacity, EOF and encoding/queue/closure races. Every new wait is bounded. Approval
+errors and observations, explicit raw result/error replies, late and duplicate requests, failed declines,
+foreign threads, bursts of unsupported requests, identity, duplicates, capacity, EOF and encoding/queue/closure races. Every new wait is bounded. Approval
 and unsupported-request responses remain unverified live.
 
 ## Experimental owned queue submission

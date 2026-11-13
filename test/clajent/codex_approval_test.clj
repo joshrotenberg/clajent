@@ -157,3 +157,122 @@
       (is (empty? (replies cwd)))
       (connection/close! conn)
       (is (= :closed (:status (deref (:result op) 2000 ::stuck)))))))
+
+(defn- emit! [conn frames]
+  (is (= :ok (:status (deref (:reply (connection/request! conn "fixture/emit" {"frames" frames})) 2000 ::stuck)))))
+(defn- sync! [conn]
+  (is (= :ok (:status (deref (:reply (connection/request! conn "echo" {})) 2000 ::stuck)))))
+(defn- decline-reply [id method]
+  {"id" id "error" {"code" -32601 "message" (str "Unsupported Codex server request: " method)}})
+(defn- next-frame-with-id [op id]
+  (loop [n 0]
+    (when (> n 400) (throw (ex-info "Frame not observed" {:id id})))
+    (let [frame (turn/next-message! op 10)]
+      (if (= id (:id frame)) frame (recur (inc n))))))
+
+(deftest request-after-terminal-is-declined-once-without-an-active-turn
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled"}]}]
+    (let [op (start! conn cwd)]
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+      (emit! conn [{"id" "late" "method" "future/request" "params" {}}])
+      (sync! conn)
+      (is (= [(decline-reply "late" "future/request")] (replies cwd)))
+      ;; A duplicate of an answered request is not answered again.
+      (emit! conn [{"id" "late" "method" "future/request" "params" {}}])
+      (sync! conn)
+      (is (= 1 (count (replies cwd)))))))
+
+(deftest duplicate-unsupported-request-is-declined-once
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" (vec (repeat 2 {"id" "dup" "method" "future/request"}))}]}]
+    (let [op (start! conn cwd)]
+      (next-frame-with-id op "dup")
+      (sync! conn)
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+      (is (= [(decline-reply "dup" "future/request")] (replies cwd))))))
+
+(deftest failed-default-decline-is-reported-and-the-turn-continues
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "x" "method" "future/request"}]}]}]
+    (let [original stdio/send!]
+      (with-redefs [stdio/send! (fn [c native & args]
+                                  (if (contains? native "error")
+                                    (throw (ex-info "JSON-line write queue is full"
+                                                    {:kind :capacity :transport :codex-app-server :reason :write-overflow}))
+                                    (apply original c native args)))]
+        (let [op (start! conn cwd) frame (next-frame-with-id op "x")]
+          (is (= :write-overflow (get-in frame [:response-error :reason])))
+          (is (= 0 (get-in (turn/snapshot op) [:approvals :pending-count])))
+          (finish! conn)
+          (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+          (is (empty? (replies cwd))))))))
+
+(deftest foreign-thread-unsupported-request-is-not-declined-by-the-turn
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals"
+      [{"id" "foreign" "method" "future/request" "params" {"threadId" "019b1e96-6935-7a02-a61e-325504b0b833"}}]}]}]
+    (let [op (start! conn cwd) frame (next-frame-with-id op "foreign")]
+      (is (nil? (:response frame)))
+      (sync! conn)
+      (is (empty? (replies cwd)))
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+      ;; Settlement leaves it to the connection-level handler, exactly once.
+      (sync! conn)
+      (is (= [(decline-reply "foreign" "future/request")] (replies cwd))))))
+
+(deftest unsupported-burst-does-not-count-against-the-typed-cap
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals"
+      (mapv (fn [n] {"id" n "method" "future/request"}) (range 70))}]}]
+    (let [op (start! conn cwd) deadline (+ (System/nanoTime) 4000000000)
+          ;; The fixture also echoes each reply back as a side notification: keep draining.
+          drain (future (loop [] (when-not (realized? (:result op)) (turn/next-message! op 10) (recur))))]
+      (loop []
+        (when (< (count (replies cwd)) 70)
+          (when (> (System/nanoTime) deadline) (throw (ex-info "Burst not answered" {:replies (count (replies cwd))})))
+          (Thread/sleep 5) (recur)))
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+      (is (nil? (deref drain 2000 ::stuck)))
+      (is (= 70 (count (replies cwd))))
+      (is (every? #(= -32601 (get-in % ["error" "code"])) (replies cwd)))
+      (is (= 0 (get-in (turn/snapshot op) [:approvals :observed-count]))))))
+
+(deftest claim-is-a-single-compare-and-set
+  (let [t (approval/tracker) claim! @#'approval/claim!]
+    (swap! t assoc-in [:entries "a"] {:phase :pending :seq 0 :method "future/request" :params {}})
+    (let [wins (->> (range 8) (mapv (fn [_] (future (claim! t "a" :declining)))) (mapv deref) (filter true?))]
+      (is (= 1 (count wins)))
+      (is (= :declining (get-in @t [:entries "a" :phase])))
+      (is (not (claim! t "a" :encoding {:token 1}))))))
+
+(deftest unknown-approval-kinds-cannot-be-answered-by-typed-decision
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "other-kind" "method" "item/permissions/requestApproval"}]}]}]
+    (let [op (start! conn cwd)]
+      (next-frame-with-id op "other-kind")
+      (is (= :approval-not-pending (:reason (turns/cause #(turn/respond-command-approval! conn op "other-kind" "decline")))))
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))))
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "other-kind" "method" "item/permissions/requestApproval"}]}]}]
+    (let [op (turn/start! conn (turns/create! conn cwd) "manual" {:server-request-policy :manual})]
+      (is (= :started (:status (deref (:started op) 2000 ::stuck))))
+      (wait-approvals! op 1)
+      (is (= :decision (:reason (turns/cause #(turn/respond-command-approval! conn op "other-kind" "decline")))))
+      (is (empty? (replies cwd)))
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+      ;; Still unanswered at settlement: declined once by default.
+      (sync! conn)
+      (is (= [(decline-reply "other-kind" "item/permissions/requestApproval")] (replies cwd))))))
+
+(defn- file-change-rejects! [decision]
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "file" "method" "item/fileChange/requestApproval"}]}]}]
+    (let [op (start! conn cwd)]
+      (wait-approvals! op 1)
+      (is (= :decision (:reason (turns/cause #(turn/respond-command-approval! conn op "file" decision)))))
+      (is (= 1 (get-in (turn/snapshot op) [:approvals :pending-count])))
+      (is (empty? (replies cwd)))
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck)))))))
+
+(deftest file-change-rejects-accept-for-session (file-change-rejects! "acceptForSession"))
+(deftest file-change-rejects-cancel (file-change-rejects! "cancel"))
