@@ -238,7 +238,8 @@
       (is (= 0 (get-in (turn/snapshot op) [:approvals :observed-count]))))))
 
 (deftest ledger-claim-is-a-single-compare-and-set
-  (let [conn {:ledger (approval/ledger)} record! @#'approval/record! claim! @#'approval/claim!
+  (let [conn {:ledger (approval/ledger) :consumer (atom {:owner nil})}
+        record! @#'approval/record! claim! @#'approval/claim!
         frame {:type :request :id "a" :method "future/request" :params {}}]
     (is (true? (record! conn frame)))
     (is (false? (record! conn frame)))
@@ -247,15 +248,17 @@
       (is (= :claimed (get-in @(:ledger conn) [:entries "a" :state])))
       (is (not (claim! conn "a" :manual nil))))))
 
-(deftest ledger-forgets-only-old-sent-entries
-  (let [conn {:ledger (approval/ledger)} record! @#'approval/record! mark-sent! @#'approval/mark-sent!]
-    (doseq [n (range (+ approval/sent-memory 10))]
-      (record! conn {:type :request :id n :method "m" :params {}})
+(deftest ledger-keeps-every-answered-id-so-a-replay-is-never-answered-again
+  (let [conn {:ledger (approval/ledger) :consumer (atom {:owner nil})}
+        record! @#'approval/record! mark-sent! @#'approval/mark-sent!
+        claim! @#'approval/claim!]
+    (doseq [n (range 1100)]
+      (record! conn {:type :request :id n :method "m" :params {:big n}})
       (mark-sent! conn n))
-    (record! conn {:type :request :id "waiting" :method "m" :params {}})
-    (is (= (inc approval/sent-memory) (count (:entries @(:ledger conn)))))
-    (is (false? (record! conn {:type :request :id (+ approval/sent-memory 9) :method "m" :params {}})))
-    (is (= :received (get-in @(:ledger conn) [:entries "waiting" :state])))))
+    (is (= 1100 (count (:entries @(:ledger conn)))))
+    (is (= {:state :sent :seq 0 :method "m"} (get-in @(:ledger conn) [:entries 0])))
+    (is (false? (record! conn {:type :request :id 0 :method "m" :params {}})))
+    (is (not (claim! conn 0 :default nil)))))
 
 (deftest unknown-approval-kinds-cannot-be-answered-by-typed-decision
   (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "other-kind" "method" "item/permissions/requestApproval"}]}]}]
@@ -394,3 +397,74 @@
         (is (= (set (range 70)) (set (map #(get % "id") (replies cwd)))))
         (is (every? #(= -32601 (get-in % ["error" "code"])) (replies cwd)))
         (finally (deliver stop true) (deref drain 2000 nil))))))
+
+(deftest request-reusing-a-held-id-with-another-method-is-ignored
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "dup"}]}]}]
+    (let [op (start! conn cwd)]
+      (wait-approvals! op 1)
+      (emit! conn [{"id" "dup" "method" "future/request" "params" {}}])
+      (sync! conn)
+      (let [violation (loop [n 0]
+                        (when (> n 400) (throw (ex-info "Violation not observed" {})))
+                        (let [frame (turn/next-message! op 10)]
+                          (if (:protocol-violation frame) frame (recur (inc n)))))]
+        (is (= :request-id-reused (get-in violation [:protocol-violation :reason])))
+        (is (nil? (:response violation))))
+      (is (empty? (replies cwd)))
+      (is (= ["dup"] (mapv first (approval/pending (:approvals op)))))
+      (let [reply (turn/respond-command-approval! conn op "dup" "accept")]
+        (is (= :written (:status (deref (:result reply) 2000 ::stuck)))))
+      (wait-replies! cwd 1)
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+      (sync! conn)
+      (is (= [{"id" "dup" "result" {"decision" "accept"}}] (replies cwd))))))
+
+(deftest old-turn-sweep-after-lease-release-leaves-the-new-turns-request
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled"} {"mode" "controlled"}]}]
+    (let [ref (turns/create! conn cwd) original approval/sweep! calls (atom 0)
+          paused (promise) go (promise)]
+      (with-redefs [approval/sweep! (fn [c t report!]
+                                      (when (= 3 (swap! calls inc)) (deliver paused true) @go)
+                                      (original c t report!))]
+        (let [old (turn/start! conn ref "first" {:server-request-policy :manual})]
+          (is (= :started (:status (deref (:started old) 2000 ::stuck))))
+          (finish! conn)
+          (is (= true (deref paused 2000 ::stuck)))
+          (try
+            (let [new (turn/start! conn ref "second" {:server-request-policy :manual})]
+              (is (= :started (:status (deref (:started new) 2000 ::stuck))))
+              (emit! conn [{"id" "new" "method" "future/request" "params" {}}])
+              (wait-approvals! new 1)
+              (deliver go true)
+              (is (= :completed (:status (deref (:result old) 2000 ::stuck))))
+              (sync! conn)
+              (is (empty? (replies cwd)))
+              (is (= ["new"] (mapv first (approval/pending (:approvals new)))))
+              (let [reply (turn/respond-callback! conn new "new" {:result {}})]
+                (is (= :written (:status (deref (:result reply) 2000 ::stuck)))))
+              (finish! conn)
+              (is (= :completed (:status (deref (:result new) 2000 ::stuck)))))
+            (finally (deliver go true))))))))
+
+(deftest typed-approvals-left-pending-at-settlement-are-declined-and-do-not-accumulate
+  (peer/with-peer [conn cwd {"turn_cases" (conj (mapv (fn [n] {"mode" "controlled" "approvals" [{"id" (str "t" n)}]}) (range 3))
+                                                {"mode" "controlled" "approvals" [{"id" "u" "method" "future/request"}]})}]
+    (with-redefs [approval/received-cap 2]
+      (let [ref (turns/create! conn cwd)]
+        (dotimes [n 3]
+          (let [op (turn/start! conn ref "typed")]
+            (is (= :started (:status (deref (:started op) 2000 ::stuck))))
+            (wait-approvals! op 1)
+            (is (= :ok (:status (deref (:reply (connection/request! conn "fixture/complete" {"status" "interrupted"}))
+                                       2000 ::stuck))))
+            (is (= :interrupted (:status (deref (:result op) 2000 ::stuck))))
+            (wait-replies! cwd (inc n))))
+        (is (= (mapv (fn [n] {"id" (str "t" n) "result" {"decision" "decline"}}) (range 3)) (replies cwd)))
+        (let [op (turn/start! conn ref "manual" {:server-request-policy :manual})]
+          (is (= :started (:status (deref (:started op) 2000 ::stuck))))
+          (wait-approvals! op 1)
+          (is (= ["u"] (mapv first (approval/pending (:approvals op)))))
+          (is (= 3 (count (replies cwd))))
+          (finish! conn)
+          (is (= :completed (:status (deref (:result op) 2000 ::stuck)))))))))

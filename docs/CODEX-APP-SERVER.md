@@ -210,17 +210,25 @@ ledger, keyed by request ID, owns the answer state of every server request: `:re
 to `:claimed` and then sends; the loser is a no-op (an explicit reply that loses gets
 `:approval-not-pending`). A send that fails is reported as `:response-error` on the observed
 frame, moves the entry to `:send-failed`, and is retried by the next connection write, a light
-retry loop and the settlement sweep until it is sent or the connection closes. Only `:sent`
-entries are forgotten, oldest first past the last 1024 IDs, so duplicates are recognised and
-never answered twice; a request the ledger no longer holds as `:received` is not exposed to a
-later turn.
+retry loop and the settlement sweep until it is sent or the connection closes. The ledger keeps
+every ID the connection has answered (a `:sent` entry keeps only its ID and method), so a replayed
+ID is never answered twice; a request the ledger no longer holds as `:received` is not exposed to a
+later turn. A request whose ID the ledger already holds with a different method (including a typed
+approval's ID reused by another request) leaves the existing entry untouched: it is reported as a
+side observation with `:protocol-violation` and is neither answered nor claimed.
+
+Each `:received` entry is tagged, when the connection receives it, with the turn that owned the
+message lease at that moment (untagged when idle). A turn's settlement sweep only declines entries
+tagged with that turn or untagged ones, so a slow sweep of an old turn never touches a newer turn's
+request.
 
 A turn declines only requests for its own thread, or with no `threadId`. Another thread's
 request stays in the ledger and is declined at settlement; nothing is dropped at a cap. At
 settlement (terminal, interrupt or close) every request still `:received` that belongs to
-this turn or to no turn and is not a typed approval is declined with the `-32601` error,
-including requests that arrive after the terminal event and manual requests the caller did
-not answer. Typed approvals left unanswered still just expire. A manual reply still being
+this turn or to no turn is declined, including requests that arrive after the terminal event
+and manual requests the caller did not answer. Unsupported requests get the `-32601` error; typed
+approvals left pending get their typed decline (`{"result": {"decision": "decline"}}`), so they
+never accumulate. A manual reply still being
 encoded when the turn settles is declined instead of sent, so it is answered once either way. The same handler declines
 requests that arrive while no turn is consuming messages. Unsupported requests are not
 tracked by the turn after the reply is queued and do not count against the typed cap below
