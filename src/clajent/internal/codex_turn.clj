@@ -187,6 +187,7 @@
                   :root-messages (ArrayBlockingQueue. root-limit)
                   :state (atom {:last-event-ns (System/nanoTime) :phase :starting :turn-id nil :event-count 0 :text-preview ""
                                 :root-dropped-count 0 :side-dropped-count 0})}]
+        (approval/raise-limit! (:approvals turn) (count @requests))
         (locking (:lock conn)
           (if (:closed? @(:state conn))
             (approval/expire! (:approvals turn))

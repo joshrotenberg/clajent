@@ -58,15 +58,16 @@
       (is (true? (get-in (turn/snapshot op) [:permissions :closed?])))
       (is (= 0 (get-in (turn/snapshot op) [:permissions :pending-count]))))))
 
-(deftest absent-null-child-foreign-and-pre-admission-requests-remain-distinct
+(deftest absent-null-child-and-foreign-requests-remain-distinct-and-pre-admission-ones-are-owned
   (peer/with-peer [conn cwd {"managed" true "turn_cases" [{"mode" "controlled"
                   "permissions" [{"omit_input" true} {"input" nil} {"child" true} {"foreign" true}]}]} true]
     (peer/wait-startup-frames! conn 4)
     (let [op (controls/start! conn cwd)]
-      (wait-permissions! op 2)
+      ;; permission-1 was queued before admission; it is observed like a live request.
+      (wait-permissions! op 3)
       (doseq [id ["permission-1-0" "permission-1-1"]]
         (is (= :allow-input (:reason (peer/cause #(turn/respond-permission! conn op id {:behavior "allow"}))))))
-      (doseq [id ["permission-1" "permission-1-2" "permission-1-3"]]
+      (doseq [id ["permission-1-2" "permission-1-3"]]
         (is (= :permission-not-pending (:reason (peer/cause #(turn/respond-permission! conn op id {:behavior "deny" :message "no"}))))))
       (let [a (turn/respond-permission! conn op "permission-1-0" {:behavior "deny" :message "input absent"})
             b (turn/respond-permission! conn op "permission-1-1" {:behavior "allow" :updated-input {"explicit" true}})]

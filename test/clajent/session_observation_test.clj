@@ -110,16 +110,20 @@
           (controls/finish! provider conn cwd)
           (is (= :completed (:status (session/await-turn turn 2000)))))))))
 
+;; The side budget, plus the Claude init held from startup.
+(defn- side-queue-size [provider] (+ 64 (if (= provider :claude) 1 0)))
+
 (deftest native-side-overflow-stays-failed-and-retained-buffer-remains-bounded
   (doseq [provider [:claude :codex]]
     (fixtures/with-session [h conn cwd provider {"managed" true "turn_cases" [{"mode" "side-flood"}]} false]
-      (let [[turn native] (start-captured! provider h) result (session/await-turn turn 3000)]
+      (let [[turn native] (start-captured! provider h) result (session/await-turn turn 3000)
+            queue-size (side-queue-size provider)]
         (is (= :failed (:status result)))
         (is (= :capacity (get-in result [:error :kind])))
         (is (= :turn-message-overflow (get-in result [:error :reason])))
-        (is (= 64 (.size (:messages native))))
+        (is (= queue-size (.size (:messages native))))
         (is (= {:limit 64 :dropped-count 0 :overflow :fail} (:side-queue (session/turn-snapshot turn))))
-        (is (= 64 (count (collect! turn))))
+        (is (= queue-size (count (collect! turn))))
         (is (= :empty (:status (session/next-observation! turn 0))))
         (is (= result (session/await-turn turn 1)))
         (is (= :closed (:status (session/close! h))))))))
@@ -170,10 +174,11 @@
     (with-side-overflow :drop
       (fixtures/with-session [h conn cwd provider {"managed" true "turn_cases" [{"mode" "side-flood"}]} false]
         (let [[turn native] (start-captured! provider h) result (session/await-turn turn 3000)
-              side (:side-queue (session/turn-snapshot turn))]
+              side (:side-queue (session/turn-snapshot turn))
+              queue-size (side-queue-size provider)]
           (is (= :completed (:status result)))
-          (is (= 64 (.size (:messages native))))
-          (is (= 64 (count (collect! turn))))
+          (is (= queue-size (.size (:messages native))))
+          (is (= queue-size (count (collect! turn))))
           (is (= {:limit 64 :overflow :drop} (select-keys side [:limit :overflow])))
           (is (>= (:dropped-count side) 6))
           (is (false? (get-in (session/snapshot h) [:connection :closed?]))))))))
@@ -393,3 +398,68 @@
       (is (= :completed (:status result)))
       (is (= :ok (:status ack)))
       (is (= "turn-1" (get-in ack [:result "turn" "id"]))))))
+
+(deftest every-idle-result-is-remembered-so-a-replay-of-an-evicted-one-is-not-the-answer
+  (fixtures/with-session [h conn cwd :claude
+                          {"managed" true
+                           "turn_cases" [{"extra_events" [{"type" "result" "session_id" "synthetic-session"
+                                                           "subtype" "success" "is_error" false
+                                                           "uuid" "idle-result-0" "result" "IDLE RESULT"}]}]} false]
+    (duplex/write! conn {"type" "fixture/x" "action" "results" "count" 2})
+    ;; A is evicted from the held slot by B, but its UUID is still remembered.
+    (idle-snapshot! h #(>= (:idle-dropped %) 1))
+    (let [[turn _] (start-captured! :claude h) result (session/await-turn turn 3000)]
+      (is (= :completed (:status result)))
+      (is (= "Final managed answer" (:answer result))))))
+
+(deftest a-request-between-claim-and-admission-becomes-a-pending-callback
+  (fixtures/with-session [h conn cwd :claude {"managed" true "turn_cases" [{"mode" "controlled"}]} false]
+    (let [claim stdio/claim-messages!]
+      (with-redefs [stdio/claim-messages!
+                    (fn [c owner]
+                      (claim c owner)
+                      ;; The request lands after the claim and before the prompt is admitted.
+                      (stdio/send! c {"type" "fixture/x" "action" "requests" "count" 1} nil)
+                      (wait! :after-claim #(= 1 (.size ^java.util.concurrent.ArrayBlockingQueue (:messages c))))
+                      (wait! :settled #(empty? (stdio/pending-written c))))]
+        (let [[turn _] (start-captured! :claude h)]
+          (proc/wait-file! cwd "controlled-ready")
+          (wait! :pending #(= ["idle-request-0"] (mapv :request-id (:requests (session/pending-callbacks turn)))))
+          (is (= :written (:status (session/await-control
+                                     (session/respond-callback! turn "idle-request-0" {:behavior "allow"}) 2000))))
+          (spit (io/file cwd "finish-turn") "")
+          (is (= :completed (:status (session/await-turn turn 3000)))))))))
+
+(deftest a-turn-can-answer-more-idle-permissions-than-the-usual-limit
+  (fixtures/with-session [h conn cwd :claude {"managed" true "turn_cases" [{"mode" "controlled"}]} false]
+    (duplex/write! conn {"type" "fixture/x" "action" "requests" "count" 70})
+    (idle-snapshot! h #(= 70 (:idle-requests %)))
+    (let [[turn _] (start-captured! :claude h)]
+      (proc/wait-file! cwd "controlled-ready")
+      (wait! :pending #(= 70 (count (:requests (session/pending-callbacks turn)))))
+      (doseq [n (range 70)]
+        ;; The fixture echoes each answer as a side frame; drain so the side queue keeps up.
+        (collect! turn)
+        (is (= :written (:status (session/await-control
+                                   (session/respond-callback! turn (str "idle-request-" n) {:behavior "allow"}) 2000)))))
+      (spit (io/file cwd "finish-turn") "")
+      (let [result (session/await-turn turn 3000)]
+        (is (= [:completed nil] [(:status result) (:error result)]))))))
+
+(defn- claim-window-flood-result [n]
+  ;; A held init plus n frames queued between claim and admission, then the fixture's
+  ;; own four side frames: the turn queue holds 64 + the one held frame, so n = 61 fits.
+  (fixtures/with-session [h conn cwd :claude {"managed" true} false]
+    (let [claim stdio/claim-messages!]
+      (with-redefs [stdio/claim-messages!
+                    (fn [c owner]
+                      (claim c owner)
+                      (stdio/send! c {"type" "fixture/x" "action" "flood" "count" n} nil)
+                      (wait! :after-claim #(= n (.size ^java.util.concurrent.ArrayBlockingQueue (:messages c))))
+                      (wait! :settled #(empty? (stdio/pending-written c))))]
+        (let [[turn _] (start-captured! :claude h)]
+          (session/await-turn turn 3000))))))
+
+(deftest held-frames-count-toward-the-next-turns-queue-capacity
+  (is (= :completed (:status (claim-window-flood-result 61))))
+  (is (= :failed (:status (claim-window-flood-result 62)))))

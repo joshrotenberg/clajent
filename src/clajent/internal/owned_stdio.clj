@@ -110,8 +110,9 @@
   evidence a next turn must bind and de-duplicate with) keep the latest of each kind
   outside the ring buffer, so a flood never evicts them. Everything else goes to a
   bounded ring whose evictions are counted, never silent."
-  [{:keys [idle hold?] :as connection} frame]
+  [{:keys [idle hold? on-hold!] :as connection} frame]
   (let [kind (when hold? (hold? frame))
+        _ (when (and kind on-hold!) (on-hold! kind frame))
         request? (server-request? frame)
         overflow? (and request? (>= (count (:requests @idle)) idle-request-limit))]
     (if overflow?
@@ -205,7 +206,7 @@
   auth.json was copied back first), {:status :kept :path} when copying it back
   failed, or {:status :pending :path} when the child outlived termination."
   [{:keys [binary argv cwd env codex-home context-dir] :or {argv []}}
-   {:keys [transport receive! message? on-close! initial-phase hold?]
+   {:keys [transport receive! message? on-close! initial-phase hold? on-hold!]
     :or {initial-phase :open}}]
   (when-not (and (string? binary) (not (str/blank? binary)) (not (str/includes? binary "\u0000"))
                  (vector? argv) (every? #(and (string? %) (not (str/includes? % "\u0000"))) argv)
@@ -234,7 +235,7 @@
                      :alive? true :exit-code nil :stderr "" :next-write 0
                      :sent-count 0 :pending-writes {}})
         connection {:child child :transport transport :on-close! on-close! :lock lock :state state :done (promise)
-                    :consumer (atom {:owner nil :pollers 0}) :hold? hold?
+                    :consumer (atom {:owner nil :pollers 0}) :hold? hold? :on-hold! on-hold!
                     :side-overflow (atom :fail)
                     :idle (atom {:enabled? false :frames clojure.lang.PersistentQueue/EMPTY
                                  :requests clojure.lang.PersistentQueue/EMPTY

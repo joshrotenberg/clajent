@@ -6,6 +6,7 @@
             [clajent.internal.claude-options :as options]
             [clajent.internal.claude-control :as control]
             [clajent.internal.claude-permission :as permission]
+            [clajent.internal.claude-turn :as claude-turn]
             [clojure.string :as str]))
 
 (defn- nonblank? [x]
@@ -111,7 +112,8 @@
   not native handshake, provider readiness or permission delivery. No auto-response.
   :env, :codex-home and :context-dir are owned-stdio launch settings, not CLI options."
   [options]
-  (let [args (argv (dissoc options :env :codex-home :context-dir)) controls (control/router) permission-owner (atom nil)]
+  (let [args (argv (dissoc options :env :codex-home :context-dir)) controls (control/router) permission-owner (atom nil)
+        session-state (atom {:id nil :next-turn 0 :terminal-uuids []})]
     (assoc (stdio/open! (assoc (select-keys options [:binary :cwd :env :codex-home :context-dir]) :argv args)
                         {:transport :claude-duplex :initial-phase :ready
                          :receive! #(control/receive! controls (parse-frame %))
@@ -123,12 +125,17 @@
                                     (when (and (= :event (:type frame)) (nil? (get native "parent_tool_use_id")))
                                       (cond (= "result" (get native "type")) :result
                                             (and (= "system" (get native "type")) (= "init" (get native "subtype"))) :init))))
+                         ;; Every idle result is remembered for replay de-duplication,
+                         ;; though only the latest is held for binding.
+                         :on-hold! (fn [kind frame]
+                                     (when (= :result kind)
+                                       (claude-turn/remember-terminal! {:session-state session-state} (:native frame))))
                          :on-close! #(do (control/close! controls %)
                                          (when-let [tracker @permission-owner] (permission/expire! tracker)))})
            :permission-owner permission-owner
            :controls controls
            :requested-session-id (or (:session-id options) (:resume options))
-           :session-state (atom {:id nil :next-turn 0 :terminal-uuids []}))))
+           :session-state session-state)))
 
 (defn write!
   "Queue one explicit raw JSON object; result means local flush only. This internal
