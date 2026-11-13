@@ -157,15 +157,22 @@
           (when (.isAlive child)
             (signal! (fn [^ProcessHandle p] (.destroy p)) child)))
         (when-not exited-on-interrupt?
-          (signal! (fn [^Process p] (.destroy p)) process))
+          ;; Process.destroy closes streams and can block behind a prompt write.
+          ;; ProcessHandle only sends the signal, leaving escalation independent
+          ;; of any thread holding a stream.
+          (signal! (fn [^ProcessHandle p] (.destroy p)) (.toHandle process)))
         (let [exited? (wait-gone! process known termination-grace-ms)]
           (doseq [^ProcessHandle child known]
             (when (.isAlive child)
               (signal! (fn [^ProcessHandle p] (.destroyForcibly p)) child)))
           (when-not exited?
-            (signal! (fn [^Process p] (.destroyForcibly p)) process)
+            (signal! (fn [^ProcessHandle p] (.destroyForcibly p)) (.toHandle process))
             (when-not (.waitFor process forced-wait-ms TimeUnit/MILLISECONDS)
               (diagnostic! {:kind :cleanup-error :message "Process did not exit after forced termination"})))
+          ;; No stream is closed here: once the child is dead the readers see EOF
+          ;; and a writer blocked on stdin gets a broken pipe. A descendant that
+          ;; holds a pipe is handled by the drain-timeout path, which records its
+          ;; own closes.
           {:termination (cond exited-on-interrupt? :exited-after-interrupt
                               exited? :exited-after-terminate
                               (.isAlive process) :still-alive

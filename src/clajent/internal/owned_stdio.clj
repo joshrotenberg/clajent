@@ -234,7 +234,7 @@
                                                {:interrupt-grace-ms 0})
                             (catch Throwable _
                               (swap! diagnostics conj (error connection :transport :cleanup))
-                              (try (.destroyForcibly child) (.waitFor child 1000 TimeUnit/MILLISECONDS)
+                              (try (.destroyForcibly (.toHandle child)) (.waitFor child 1000 TimeUnit/MILLISECONDS)
                                    (catch Throwable _))
                               {:termination (if (.isAlive child) :still-alive :forced)}))]
              (doseq [task [out err writer]] (deref task 100 nil))
