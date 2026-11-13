@@ -4,6 +4,7 @@
             [clojure.data.json :as json]
             [clajent.internal.codex-queue :as queue]
             [clajent.internal.codex-turn :as turn]
+            [clajent.internal.codex-approval :as approval]
             [clajent.internal.codex-thread :as thread]
             [clajent.internal.codex-connection :as connection]
             [clajent.codex-connection-test :as peer]
@@ -196,3 +197,16 @@
           (is (empty? (calls cwd))))
         (connection/close! conn)
         (is (= :closed (:status (deref (:reply active) 1000 ::stuck))))))))
+
+(deftest queued-start-honours-the-server-request-policy
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "raw" "method" "future/request"}]}]}]
+    (let [ref (support/create! conn cwd) _ (add! conn ref "a")]
+      (is (= :invalid-input (:kind (support/cause #(turn/start-queued! conn ref {:server-request-policy :other})))))
+      (let [op (turn/start-queued! conn ref {:server-request-policy :manual})]
+        (is (= :started (:status (deref (:started op) 2000 ::stuck))))
+        (is (= {"threadId" uuid} (:start-params op)))
+        (is (= :manual (:server-request-policy op)))
+        (let [deadline (+ (System/nanoTime) 2000000000)]
+          (loop [] (when (and (empty? (approval/pending (:approvals op))) (< (System/nanoTime) deadline)) (Thread/sleep 5) (recur))))
+        (is (empty? (filter #(not (contains? % "method")) (peer/seen cwd))))
+        (connection/close! conn)))))

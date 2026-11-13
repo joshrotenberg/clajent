@@ -100,3 +100,65 @@
       (is (= :completed (:status (session/await-turn turn 2000))))
       (is (= {:provider :codex :transport :codex-app-server :kind :codex-command-approval :closed? true :requests []}
              (session/pending-callbacks turn))))))
+
+(deftest codex-file-change-approvals-use-the-shared-response-path
+  (fixtures/with-session [h conn cwd :codex
+                          {"turn_cases" [{"mode" "controlled" "complete_after_responses" 2
+                                          "approvals" [{"id" "file-accept" "method" "item/fileChange/requestApproval"}
+                                                       {"id" "file-decline" "method" "item/fileChange/requestApproval"}]}]} false]
+    (let [turn (session/start-turn! h {:prompt "file approvals"})
+          pending (await-pending! turn 2)]
+      (is (= ["item/fileChange/requestApproval" "item/fileChange/requestApproval"]
+             (mapv :method (:requests pending))))
+      (is (nil? ((data/checker data/pending-callbacks) pending)))
+      (is (= [:decision] (:path (fixtures/error #(session/respond-callback! turn "file-accept" "future")))))
+      (doseq [[id decision] [["file-accept" "accept"] ["file-decline" "decline"]]]
+        (is (= :written (:status (session/await-control (session/respond-callback! turn id decision) 2000)))))
+      (is (= :completed (:status (session/await-turn turn 2000))))
+      (is (= [{"id" "file-accept" "result" {"decision" "accept"}}
+              {"id" "file-decline" "result" {"decision" "decline"}}]
+             (replies :codex cwd))))))
+
+(defn- request-observation! [turn id]
+  (loop [tries 0]
+    (when (> tries 100) (throw (ex-info "Server request observation did not arrive" {})))
+    (let [observation (session/next-observation! turn 20)]
+      (if (= id (get-in observation [:native :frame :id])) observation
+          (recur (inc tries))))))
+
+(deftest codex-unsupported-server-requests-are-declined-and-reported
+  (doseq [method ["future/request" "item/permissions/requestApproval"
+                  "item/tool/requestUserInput" "mcpServer/elicitation/request"]]
+    (fixtures/with-session [h conn cwd :codex
+                            {"turn_cases" [{"mode" "controlled" "complete_after_responses" 1
+                                            "approvals" [{"id" "unsupported" "method" method}]}]} false]
+      (let [turn (session/start-turn! h {:prompt "unsupported request"})
+            observation (request-observation! turn "unsupported")
+            response {"id" "unsupported" "error" {"code" -32601
+                                                    "message" (str "Unsupported Codex server request: " method)}}]
+        (is (= method (get-in observation [:native :frame :method])))
+        (is (= response (get-in observation [:native :frame :response])))
+        (is (nil? ((data/checker data/side-observation) observation)))
+        (is (= :completed (:status (session/await-turn turn 2000))))
+        (is (= [response] (replies :codex cwd)))
+        (is (empty? (:requests (session/pending-callbacks turn))))))))
+
+(deftest codex-unsupported-server-requests-can-be-answered-explicitly
+  (doseq [raw [{:result {"literal" [false nil "λ"]}}
+               {:error {"code" -32601 "message" "caller decline"}}]]
+    (fixtures/with-session [h conn cwd :codex
+                            {"turn_cases" [{"mode" "controlled" "complete_after_responses" 1
+                                            "approvals" [{"id" 42 "method" "future/request" "omit_item" true}]}]} false]
+      (let [turn (session/start-turn! h {:prompt "raw request"
+                                         :provider-options {:server-request-policy :manual}})
+            pending (await-pending! turn 1)]
+        (is (= "future/request" (:method (first (:requests pending)))))
+        (is (nil? ((data/checker data/pending-callbacks) pending)))
+        (is (empty? (replies :codex cwd)))
+        (is (= [:decision] (:path (fixtures/error #(session/respond-callback! turn 42 {:result {} :error {}})))))
+        (is (= :written (:status (session/await-control (session/respond-callback! turn 42 raw) 2000))))
+        (is (= :completed (:status (session/await-turn turn 2000))))
+        (is (= [(assoc (if (contains? raw :result) {"result" (:result raw)} {"error" (:error raw)}) "id" 42)]
+               (replies :codex cwd)))
+        (is (not (contains? (get (first (filter #(= "turn/start" (get % "method")) (turns/seen cwd))) "params")
+                            "serverRequestPolicy")))))))

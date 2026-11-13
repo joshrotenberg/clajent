@@ -210,7 +210,7 @@
      (shape [[:request-id true id] [:tool-name true (nullable (scalar string?))]
              [:input true (scalar values/edn-data?)] [:native true (shape [[:request true native]])]])
      :codex-command-approval
-     (shape [[:request-id true id] [:method true (scalar string?)] [:item-id true (scalar string?)]
+     (shape [[:request-id true id] [:method true (scalar string?)] [:item-id true (nullable (scalar string?))]
              [:command true (scalar values/edn-data?)] [:native true (shape [[:params true native]])]])}))
 (def pending-callbacks
   (let [common [[:provider true (enum :claude :codex)] [:transport true (enum :claude-duplex :codex-app-server)]

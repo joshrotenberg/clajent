@@ -688,13 +688,13 @@
               {:request-id id :tool-name (when (string? tool) tool) :input (get request "input")
                :native {:request request}})
     :codex (let [params (:params entry)]
-             {:request-id id :method "item/commandExecution/requestApproval"
-              :item-id (get params "itemId") :command (get params "command")
+             {:request-id id :method (:method entry)
+              :item-id (when (string? (get params "itemId")) (get params "itemId")) :command (get params "command")
               :native {:params params}})))
 
 (defn pending-callbacks
   "Read the owned operation's still-pending native callbacks: Claude can_use_tool
-  permission requests or Codex command approval requests, in observation order.
+  permission requests or Codex server requests, in observation order.
   Each keeps its exact native request under :native. :closed? is true once the
   turn settled or closed and no request can still be answered. Read-only: no
   queue consumption, write, worker, grant or policy. A follow-up that has not
@@ -725,7 +725,8 @@
   exact provider-native decision; nothing is mapped or defaulted. Claude takes
   {:behavior \"allow\"}, {:behavior \"allow\" :updated-input map} or
   {:behavior \"deny\" :message text}; Codex takes \"accept\", \"acceptForSession\",
-  \"decline\" or \"cancel\". Returns an opaque control for control-signals and
+  \"decline\" or \"cancel\"; file changes take accept/decline, and manual unsupported
+  requests take {:result json-data} or {:error json-error}. Returns an opaque control for control-signals and
   await-control, whose receipt is local write evidence only. An unknown, answered
   or expired ID, an invalid decision or a turn no longer running throws
   :invalid-input. No retry, fallback or implicit waiting."
@@ -738,7 +739,7 @@
     (try
       (OwnedControl. turn (case provider
                            :claude (claude-turn/respond-permission! conn op request-id decision)
-                           :codex (codex-turn/respond-command-approval! conn op request-id decision))
+                           :codex (codex-turn/respond-callback! conn op request-id decision))
                      :callback-response)
       (catch clojure.lang.ExceptionInfo e
         (let [data (ex-data e)]

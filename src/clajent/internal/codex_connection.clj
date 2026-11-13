@@ -31,6 +31,7 @@
   it must be constant-time/nonblocking and may throw to reject without sending."
   ([connection method params] (request! connection method params nil))
   ([{:keys [lock router state] :as connection} method params admit!]
+   (approval/retry! connection)
    (let [entry (locking lock
                  (when (:closed? @state) (throw (ex-info "Connection closed" (:close-error @state))))
                  (rpc/register! router method))]
@@ -43,17 +44,20 @@
 
 (defn notify! [connection method params]
   (when-not (string? method) (throw (ex-info "RPC method must be a string" {:kind :invalid-input})))
+  (approval/retry! connection)
   (stdio/send! connection {"method" method "params" params} nil))
 
 (defn open! [options]
-  (let [router (rpc/router) approval-owner (atom nil)]
-    (assoc (stdio/open! options
-                        {:transport :codex-app-server
-                         :receive! #(rpc/receive! router %)
-                         :message? #(#{:request :notification :unmatched-response} (:type %))
-                         :on-close! #(do (rpc/close! router %)
-                                         (when-let [tracker @approval-owner] (approval/expire! tracker)))})
-           :approval-owner approval-owner :router router)))
+  (let [router (rpc/router) approval-owner (atom nil) self (promise)
+        connection (assoc (stdio/open! options
+                                       {:transport :codex-app-server
+                                        :receive! #(approval/connection-handle! @self (rpc/receive! router %))
+                                        :message? #(#{:request :notification :unmatched-response} (:type %))
+                                        :on-close! #(do (rpc/close! router %)
+                                                        (when-let [tracker @approval-owner] (approval/expire! tracker)))})
+                          :approval-owner approval-owner :ledger (approval/ledger) :router router)]
+    (deliver self connection)
+    connection))
 
 (defn initialize!
   "One bounded local handshake wait. Ready means initialized was flushed, not acked.

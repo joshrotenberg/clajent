@@ -83,4 +83,7 @@
       (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
       (is (= 0 (get-in (turn/snapshot op) [:approvals :pending-count])))
       (is (= :turn-not-active (:reason (support/cause #(turn/respond-command-approval! conn op "expires" "accept")))))
-      (is (= 1 (count (callbacks/replies cwd)))))))
+      ;; The approval still pending at settlement is declined with the typed decline.
+      (fixture/wait-file! cwd "approval-response-2")
+      (is (= [{"id" "chosen" "result" {"decision" "decline"}} {"id" "expires" "result" {"decision" "decline"}}]
+             (callbacks/replies cwd))))))

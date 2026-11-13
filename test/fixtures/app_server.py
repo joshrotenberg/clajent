@@ -64,7 +64,12 @@ for line in sys.stdin:
         pathlib.Path("approval-response-" + str(approval_response_count)).touch()
         if config.get("approval_eof", False):
             sys.exit(0)
-        emit({"method": "fixture/approval_received", "params": frame})
+        if not config.get("quiet_responses", False):
+            emit({"method": "fixture/approval_received", "params": frame})
+        if active is not None and active.get("responses_left") is not None:
+            active["responses_left"] -= 1
+            if active["responses_left"] == 0:
+                finish_active()
         continue
     method = frame["method"]
     if method == "initialize":
@@ -306,6 +311,7 @@ for line in sys.stdin:
             continue
         if case.get("mode") == "controlled":
             active = {"threadId": tid, "id": turn_id, "text": case.get("text", "Controlled fixture answer")}
+            active["responses_left"] = case.get("complete_after_responses")
             for n, request in enumerate(case.get("approvals", [])):
                 params = {"threadId": tid, "turnId": turn_id, "itemId": "command-item",
                           "startedAtMs": 1, "command": None, "approvalId": "callback-id",
@@ -374,6 +380,10 @@ for line in sys.stdin:
     elif method == "fixture/complete":
         emit({"id": frame["id"], "result": {}})
         finish_active(frame.get("params", {}).get("status"))
+    elif method == "fixture/emit":
+        emit({"id": frame["id"], "result": {}})
+        for out in frame.get("params", {}).get("frames", []):
+            emit(out)
     elif method == "fixture/release-controls":
         emit({"id": frame["id"], "result": {}})
         for response in delayed_controls:

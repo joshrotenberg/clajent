@@ -36,6 +36,12 @@
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
     (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow)))))
 
+(defn- sweep!
+  "Answer, at settlement, every request still unanswered for this turn or for no turn.
+  Reports go to the side queue best-effort: a full queue never loses the answer."
+  [turn]
+  (approval/sweep! (:connection turn) turn #(.offer ^ArrayBlockingQueue (:messages turn) %)))
+
 (defn- root!
   "Copy a frame already consumed as root evidence. A full root queue only counts
   the frame as dropped; it never fails the turn or changes its evidence."
@@ -44,8 +50,8 @@
     (swap! (:state turn) update :root-dropped-count inc)))
 
 (defn- observe [turn evidence frame turn-id]
-  (approval/observe! (:connection turn) turn frame)
-  (let [p (:params frame) method (:method frame)
+  (let [frame (approval/handle! (:connection turn) turn frame)
+        p (:params frame) method (:method frame)
         frame-id (if (#{"turn/completed" "turn/started"} method)
                    (get-in p ["turn" "id"]) (get p "turnId"))
         scoped? (and (= :notification (:type frame))
@@ -73,6 +79,7 @@
           "turn/completed"
           (let [terminal (get p "turn") status (get terminal "status")]
             (when-not (#{"completed" "failed" "interrupted"} status) (fail! :invalid-terminal-status))
+            (sweep! turn)
             ;; Serialize observed settlement with the final control admission check.
             (locking (get-in turn [:connection :lock])
               (approval/expire! (:approvals turn))
@@ -107,7 +114,7 @@
                     (recur frames))))
         reply @(:reply request) turn-id (get-in reply [:result "turn" "id"])]
     (if (= :closed (:status reply))
-      (do (doseq [frame early] (side! turn frame))
+      (do (doseq [frame early] (side! turn (approval/late! conn frame)))
           {:status :closed :thread (:thread turn) :text "" :error (:error reply)})
     (do
     (when-not (= :ok (:status reply))
@@ -120,7 +127,7 @@
     (loop [evidence {:partial "" :event-count 0 :unrelated-count 0}
            frames (seq early)]
       (cond
-        (:terminal evidence) (do (doseq [frame frames] (side! turn frame)) (finish turn evidence))
+        (:terminal evidence) (do (doseq [frame frames] (side! turn (approval/late! conn frame))) (finish turn evidence))
         :else
         (let [frame (or (first frames) (connection/next-message! conn 25 owner))]
           (if frame
@@ -141,7 +148,7 @@
   (experimental/validate-turn-state! @(:state conn) feature))
 
 (defn- launch!
-  [conn thread method wire]
+  [conn thread method wire server-request-policy]
   (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))
         feature (when (= method "turn/start") (experimental/turn-feature wire))]
     (thread-owner/validate-owned! conn-id thread)
@@ -160,6 +167,7 @@
                                               (queue/require-ready! conn thread))))
             turn {:thread thread :connection conn :owner owner
                   :start-method method :start-params wire
+                  :server-request-policy server-request-policy
                   :approvals (approval/tracker)
                   :written (:written request) :ack (:reply request)
                   :started (promise) :result (promise) :messages (ArrayBlockingQueue. 64)
@@ -181,6 +189,7 @@
                                  {:status :failed :thread thread :error cause
                                   :text (:text-preview @(:state turn))})))]
              (deliver (:started turn) (select-keys result [:status :error]))
+             (sweep! turn)
              (locking (:lock conn)
                (approval/expire! (:approvals turn))
                (when (identical? (:approvals turn) @(:approval-owner conn))
@@ -188,6 +197,9 @@
                (swap! (:state turn) assoc :finished-ns (System/nanoTime)
                       :phase (:status result) :error (:error result))
                (connection/release-messages! conn owner))
+             ;; A request received after the first sweep but before the connection took over
+             ;; (it declines new ones itself once the turn is closed) is answered here.
+             (sweep! turn)
              (deliver (:result turn) (assoc result :start-method method
                                            :start-params wire)))))
         turn)
@@ -265,6 +277,7 @@
                            :environments (or (nil? value) (environments? value))
                            :collaboration-mode (or (nil? value) (collaboration-mode? value))
                            :additional-context (or (nil? value) (additional-context? value))
+                           :server-request-policy (contains? #{:decline :manual} value)
                            :output-schema (data/json-data? value)
                            :sandbox-policy (or (nil? value) (policy/sandbox-policy? value))
                            :approval-policy (or (nil? value) (policy/approval-policy? value))
@@ -273,7 +286,8 @@
                                            {:kind :invalid-input :path [key] :reason :unsupported-option})))]
               (when-not valid?
                 (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
-              (assoc wire (case key
+              (if (= key :server-request-policy) wire
+                (assoc wire (case key
                             :responsesapi-client-metadata "responsesapiClientMetadata"
                             :collaboration-mode "collaborationMode"
                             :additional-context "additionalContext"
@@ -291,7 +305,7 @@
                             :service-tier-for-turn "serviceTierForTurn"
                             :approval-policy "approvalPolicy"
                             :approvals-reviewer "approvalsReviewer"
-                            (name key)) value)))
+                            (name key)) value))))
           {"threadId" thread-id "input" [{"type" "text" "text" prompt}]} options)]
      ;; Native Option fields conflict only when both selections are non-null.
      (when (and (some? (:permissions options)) (some? (:sandbox-policy options)))
@@ -305,10 +319,10 @@
   Start acknowledgment is separate from terminal result; timed deref is wait-only."
   ([conn thread prompt]
    ;; Saved legacy functions can run inside a three-arity Var wrapper.
-   (launch! conn thread "turn/start" (params (:id thread) prompt {})))
+   (launch! conn thread "turn/start" (params (:id thread) prompt {}) :decline))
   ([conn thread prompt options]
    ;; Validate before claiming the message lease or registering an RPC waiter.
-   (launch! conn thread "turn/start" (params (:id thread) prompt options))))
+   (launch! conn thread "turn/start" (params (:id thread) prompt options) (get options :server-request-policy :decline))))
 
 (defn start-queued!
   "Explicitly start queued work on the opted-in owned endpoint. Optional selection
@@ -316,8 +330,15 @@
   no consumption claim, automatic retry, exec or steer fallback."
   ([conn thread] (start-queued! conn thread {}))
   ([conn thread options]
-   (launch! conn thread "thread/queue/start" (queue/start-params (:id thread) options))))
+   (when-not (and (map? options) (not (record? options)))
+     (throw (ex-info "Start options must be a map" {:kind :invalid-input :path [:options] :reason :not-a-map})))
+   (let [policy (get options :server-request-policy :decline)]
+     (when-not (contains? #{:decline :manual} policy)
+       (throw (ex-info "Invalid start option" {:kind :invalid-input :path [:server-request-policy] :reason :invalid-value})))
+     (launch! conn thread "thread/queue/start"
+              (queue/start-params (:id thread) (dissoc options :server-request-policy)) policy))))
 
+(def respond-callback! approval/respond!)
 (def respond-command-approval! approval/respond!)
 
 (defn- validate-target! [conn turn turn-id]
