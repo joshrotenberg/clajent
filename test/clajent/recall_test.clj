@@ -248,7 +248,7 @@
   (let [{:keys [dir roots claude-file]} (fixture)
         idx (recall/open {:db (str (io/file dir "recall.db")) :roots roots})]
     (try
-      (is (= {:indexed 3 :removed 0 :pending 0 :fresh? true} (dissoc (recall/refresh! idx) :records)))
+      (is (= {:indexed 3 :removed 0 :failed 0 :store-failed 0 :failed-total 0 :errors [] :pending 0 :fresh? true} (dissoc (recall/refresh! idx) :records)))
       (testing "a second refresh has nothing to do"
         (is (= 0 (:indexed (recall/refresh! idx)))))
       (testing "sessions, newest first, with ids, working directories and titles"
@@ -571,3 +571,217 @@
     (is (= ["colo" "scheme"] (recall/regex-literals "colou?r scheme")))
     (is (= ["defg"] (recall/regex-literals "(abc)?defg")))
     (is (= [] (recall/regex-literals "E\\d{4}x{9}")))))
+
+(defn- zstd-compress!
+  "Replace f (a .jsonl.zst) with the compressed records."
+  [^java.io.File f records]
+  (let [plain (io/file (str f ".plain"))]
+    (spit plain (str (str/join "\n" (map json/write-str records)) "\n"))
+    (.waitFor (.start (ProcessBuilder. ^java.util.List ["zstd" "-qf" "-o" (str f) (str plain)])))
+    (.delete plain)))
+
+(defn- user-record [id text]
+  {"type" "user" "sessionId" id "timestamp" "2026-11-04T12:00:00Z"
+   "message" {"role" "user" "content" text}})
+
+(deftest-recall corrupt-files-are-reported-and-not-retried
+  (let [dir (temp-dir)
+        good (io/file dir "claude/proj/good.jsonl")
+        zst (io/file dir "codex/2026/11/02/broken.jsonl.zst")
+        roots [{:provider :claude :path (str (io/file dir "claude"))}
+               {:provider :codex :path (str (io/file dir "codex"))}]
+        idx (recall/open {:db (str (io/file dir "recall.db")) :roots roots})]
+    (write-jsonl! good [(user-record "good" "a readable session")])
+    (io/make-parents zst)
+    (spit zst "this is not zstd data")
+    (.setLastModified zst an-hour-ago)
+    (try
+      (let [r (recall/refresh! idx)]
+        (is (= {:indexed 1 :failed 1 :failed-total 1 :pending 0 :fresh? false}
+               (select-keys r [:indexed :failed :failed-total :pending :fresh?])))
+        (is (= ["zstd-failed"] (map :kind (:errors r))))
+        (testing "listed sessions leave the failed file out"
+          (is (= ["good"] (mapv :session_id (recall/sessions idx {}))))))
+      (testing "an unchanged failed file is not read again, and keeps the status not fresh"
+        (let [r2 (recall/refresh! idx)]
+          (is (= {:indexed 0 :failed 0 :failed-total 1 :fresh? false}
+                 (select-keys r2 [:indexed :failed :failed-total :fresh?])))))
+      (testing "a changed file is retried"
+        (zstd-compress! zst [(user-record "fixed" "now readable")])
+        (.setLastModified zst (- an-hour-ago 1000))
+        (let [r3 (recall/refresh! idx)]
+          (is (= {:indexed 1 :failed 0 :failed-total 0 :fresh? true}
+                 (select-keys r3 [:indexed :failed :failed-total :fresh?]))))
+        (is (= 2 (count (recall/sessions idx {})))))
+      (finally (recall/close! idx)))))
+
+(deftest-recall permission-denied-file-is-a-failed-file
+  (let [dir (temp-dir)
+        bad (io/file dir "claude/proj/bad.jsonl")
+        idx (recall/open {:db (str (io/file dir "recall.db"))
+                          :roots [{:provider :claude :path (str (io/file dir "claude"))}]})]
+    (write-jsonl! bad [(user-record "bad" "an unreadable session")])
+    (.setReadable bad false)
+    (try
+      (if (.canRead bad)
+        (println "skipping the permission test: files are readable here (running as root?)")
+        (let [r (recall/refresh! idx)]
+          (is (= {:failed 1 :failed-total 1 :fresh? false} (select-keys r [:failed :failed-total :fresh?])))
+          (is (= ["FileNotFoundException"] (map :kind (:errors r))))))
+      (finally (.setReadable bad true) (recall/close! idx)))))
+
+(deftest-recall a-store-error-is-not-a-read-failure
+  (let [dir (temp-dir)
+        f (io/file dir "claude/proj/s.jsonl")
+        idx (recall/open {:db (str (io/file dir "recall.db"))
+                          :roots [{:provider :claude :path (str (io/file dir "claude"))}]})
+        real @#'recall/store!
+        thrown (atom false)]
+    (write-jsonl! f [(user-record "s1" "first version of the session")])
+    (try
+      (recall/refresh! idx)
+      (spit f (str (json/write-str (user-record "s1" "second version of the session")) "\n"))
+      (.setLastModified f (- an-hour-ago 1000))
+      (with-redefs [recall/store! (fn [& args]
+                                    (if (compare-and-set! thrown false true)
+                                      (throw (ex-info "disk I/O error" {}))
+                                      (apply real args)))]
+        (let [r (recall/refresh! idx)]
+          (is (= {:indexed 0 :failed 0 :store-failed 1 :failed-total 0 :fresh? false}
+                 (select-keys r [:indexed :failed :store-failed :failed-total :fresh?])))
+          (is (= ["store-failed"] (map :kind (:errors r))))
+          (testing "the file's existing records are left alone"
+            (is (= 1 (count (recall/search idx "first" {})))))
+          (testing "the next refresh retries it"
+            (let [r2 (recall/refresh! idx)]
+              (is (= {:indexed 1 :failed 0 :store-failed 0 :fresh? true}
+                     (select-keys r2 [:indexed :failed :store-failed :fresh?])))
+              (is (= 1 (count (recall/search idx "second" {}))))
+              (is (= 0 (count (recall/search idx "first" {}))))))))
+      (finally (recall/close! idx)))))
+
+(deftest-recall zstd-failing-mid-file-is-a-failed-file
+  (let [{:keys [roots]} (fixture)
+        zst (first (filter #(str/ends-with? (:path %) ".zst") (recall/archive-files roots)))
+        f (io/file (:path zst))
+        whole (java.nio.file.Files/readAllBytes (.toPath f))]
+    (is (= 1 (count (:items (recall/read-session zst)))) "an intact file reads")
+    (with-open [o (java.io.FileOutputStream. f)]
+      (.write o whole 0 (- (count whole) 6)))
+    (is (thrown-with-msg? Exception #"zstd exited" (recall/read-session zst))
+        "a truncated stream is an error, not a short session")))
+
+(defn- options-fixture
+  "Four Claude sessions: interactive, subagent, automated, and an old one."
+  []
+  (let [dir (temp-dir)
+        write (fn [n records mtime]
+                (let [f (io/file dir (str "claude/proj/" n ".jsonl"))]
+                  (write-jsonl! f records)
+                  (.setLastModified f mtime)))
+        user (fn [id entry text extra] (merge {"type" "user" "sessionId" id "timestamp" "2026-11-04T12:00:00Z"
+                                               "entrypoint" entry "message" {"role" "user" "content" text}}
+                                              extra))]
+    (write "human" [(user "human" "cli" "interactive talk about widgets" {})] an-hour-ago)
+    (write "sub" [(user "sub" "cli" "subagent talk about widgets" {"isSidechain" true "agentId" "sub"})] an-hour-ago)
+    (write "auto" [(user "auto" "sdk-cli" "automated talk about widgets" {})] an-hour-ago)
+    (write "old" [(user "old" "cli" "ancient talk about widgets" {})] (- (System/currentTimeMillis) (* 40 86400000)))
+    {:dir dir :db (str (io/file dir "recall.db"))
+     :roots [{:provider :claude :path (str (io/file dir "claude"))}]}))
+
+(deftest-recall index-options
+  (let [{:keys [db roots]} (options-fixture)
+        open #(recall/open (merge {:db db :roots roots} %))
+        ids (fn [rows] (set (map :session_id rows)))
+        hit-ids (fn [hits] (set (map #(get-in % [:session :session_id]) hits)))
+        all {:subagents? true :automated? true}
+        with-idx (fn [opts f] (let [idx (open opts)] (try (f idx) (finally (recall/close! idx)))))]
+    (testing "everything is indexed by default"
+      (with-idx {} (fn [idx]
+                     (recall/refresh! idx)
+                     (is (= #{"human" "sub" "auto" "old"} (hit-ids (recall/search idx "widgets" (assoc all :since "3650d"))))))))
+    (testing "turning options on removes records on the next refresh; files stay listed and readable"
+      (with-idx {:index-subagents? false :index-automated? false :max-age-days 30}
+        (fn [idx]
+          (let [r (recall/refresh! idx)]
+            (is (= 0 (:failed r))))
+          (is (= #{"human"} (hit-ids (recall/search idx "widgets" (assoc all :since "3650d")))))
+          (is (= #{"human" "sub" "auto" "old"} (ids (recall/sessions idx (assoc all :since "3650d")))))
+          (is (= "subagent talk about widgets" (:text (first (:items (recall/transcript idx "sub" {}))))))
+          (is (= 1 (:total (recall/transcript idx "auto" {}))))
+          (is (= :vacuumed (recall/vacuum! idx)))
+          (is (= #{"human"} (hit-ids (recall/search idx "widgets" (assoc all :since "3650d")))))
+          (testing "search says what is not indexed"
+            (is (re-find #"subagent and automated sessions are not indexed"
+                         (:note (meta (recall/search idx "widgets" all)))))
+            (is (nil? (:note (meta (recall/search idx "widgets" {}))))))
+          (testing "each option alone"
+            nil))))
+    (testing "options one at a time"
+      (doseq [[opts expected]
+              [[{:index-subagents? false} #{"human" "auto" "old"}]
+               [{:index-automated? false} #{"human" "sub" "old"}]
+               [{:max-age-days 30} #{"human" "sub" "auto"}]]]
+        (with-idx opts (fn [idx]
+                         (recall/refresh! idx)
+                         (is (= expected (hit-ids (recall/search idx "widgets" (assoc all :since "3650d")))) (str opts))))))
+    (testing "widening the options indexes the files again"
+      (with-idx {} (fn [idx]
+                     (is (= 1 (:indexed (recall/refresh! idx))) "only the file left out by the last options is read")
+                     (is (= #{"human" "sub" "auto" "old"} (hit-ids (recall/search idx "widgets" (assoc all :since "3650d")))))
+                     (is (= 0 (:indexed (recall/refresh! idx)))))))))
+
+(deftest-recall index-options-through-the-tools
+  (let [{:keys [db roots]} (options-fixture)
+        p (mcp-recall/part {:db db :roots roots :index-subagents? false})
+        c (client/connect (client/in-process (server/server {:name "t" :version "1" :tools (:tools p)})))
+        call (fn [tool args] (get (client/call-tool c tool args) "structuredContent"))]
+    (try
+      (is (re-find #"subagent sessions are not indexed" (get (call "search" {"query" "widgets" "include_subagents" true}) "note")))
+      (is (nil? (get (call "search" {"query" "widgets"}) "note")))
+      (finally (client/close c) ((:close! p))))))
+
+(deftest-recall options-apply-to-invalidated-rows-and-exhausted-budgets
+  (let [{:keys [db roots]} (options-fixture)
+        hit-ids (fn [hits] (set (map #(get-in % [:session :session_id]) hits)))
+        all {:subagents? true :automated? true :since "3650d"}
+        idx (recall/open {:db db :roots roots})]
+    (recall/refresh! idx)
+    (recall/close! idx)
+    (let [idx (recall/open {:db db :roots roots :index-subagents? false :index-automated? false :max-age-days 30})]
+      (try
+        ;; a derivation change, as `open` does for an older index
+        ((resolve 'clajent.recall/x!) idx "update files set mtime = -1")
+        (let [r (recall/refresh! idx {:budget-ms 0})]
+          (is (= 4 (:pending r)) "the budget ran out before any rebuild")
+          (is (= #{"human"} (hit-ids (recall/search idx "widgets" all)))
+              "excluded sessions are not searchable while their rebuild is pending"))
+        (let [r (recall/refresh! idx)]
+          (is (= {:pending 0 :fresh? true} (select-keys r [:pending :fresh?])))
+          (is (= #{"human"} (hit-ids (recall/search idx "widgets" all)))))
+        (finally (recall/close! idx))))))
+
+(deftest-recall failures-are-visible-through-the-tools
+  (let [dir (temp-dir)
+        zst (io/file dir "codex/2026/11/02/broken.jsonl.zst")
+        _ (do (write-jsonl! (io/file dir "claude/proj/good.jsonl") [(user-record "good" "a readable session")])
+              (io/make-parents zst)
+              (spit zst "this is not zstd data")
+              (.setLastModified zst an-hour-ago))
+        p (mcp-recall/part {:db (str (io/file dir "recall.db"))
+                            :roots [{:provider :claude :path (str (io/file dir "claude"))}
+                                    {:provider :codex :path (str (io/file dir "codex"))}]})
+        c (client/connect (client/in-process (server/server {:name "t" :version "1" :tools (:tools p)})))
+        call (fn [tool args] (get (client/call-tool c tool args) "structuredContent"))]
+    (try
+      (testing "the pass that finds the failure reports it"
+        (let [index (get (call "search" {"query" "readable"}) "index")]
+          (is (= false (get index "fresh?" (get index "fresh"))))
+          (is (= 1 (get index "failed")))
+          (is (= 1 (get index "failed-total" (get index "failed_total"))))
+          (is (= ["zstd-failed"] (map #(get % "kind") (get index "errors"))))))
+      (testing "later calls still show the cached failure"
+        (let [index (get (call "sessions" {}) "index")]
+          (is (= false (get index "fresh?" (get index "fresh"))))
+          (is (= 1 (get index "failed-total" (get index "failed_total"))))))
+      (finally (client/close c) ((:close! p))))))

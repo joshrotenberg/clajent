@@ -28,7 +28,8 @@
 
 (defn part
   "The recall tools as a part. Options: :db (the index file, required), :pod
-  (see clajent.recall/open), :roots (archives; default
+  (see clajent.recall/open; also its :index-subagents?, :index-automated? and
+  :max-age-days), :roots (archives; default
   clajent.recall/default-roots), :refresh-ms (indexing time per call,
   default 3000)."
   [{:keys [refresh-ms] :or {refresh-ms 3000} :as opts}]
@@ -36,7 +37,7 @@
         ;; one connection: refreshes and reads take turns
         with-idx (fn [f] (locking idx (f)))
         refreshed (fn [f] (with-idx #(let [r (recall/refresh! idx {:budget-ms refresh-ms})]
-                                       (assoc (f) :index (select-keys r [:fresh? :pending])))))
+                                       (assoc (f) :index (select-keys r [:fresh? :pending :failed :store-failed :failed-total :errors])))))
         filters (fn [{:strs [provider cwd include_subagents include_automated include_active since until]}]
                   (cond-> {:subagents? (boolean include_subagents)
                            :automated? (boolean include_automated)
@@ -66,7 +67,8 @@
                                                                                        :regex? (boolean regex))
                                                                           exclude_session (assoc :exclude-session exclude_session)
                                                                           limit (assoc :limit limit)))]
-                                                {:hits hits :complete (:complete? (meta hits))})))))}
+                                                (cond-> {:hits hits :complete (:complete? (meta hits))}
+                                                  (:note (meta hits)) (assoc :note (:note (meta hits)))))))))}
       {:name "sessions"
        :description "Earlier sessions, newest first, with their working directory and title."
        :input-schema {:type :object
