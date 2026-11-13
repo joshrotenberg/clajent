@@ -117,7 +117,7 @@
   (claim-session! [s sid owner stale?] "Hold session sid for owner. nil when held; otherwise the current holder, which another engine keeps. A holder for which (stale? holder) is true is replaced.")
   (release-session! [s sid owner] "Drop owner's hold on sid, if it has one.")
   (put-starting! [s run ticket] "Record a run that a detached worker will start, {:id :session :provider :owner :started-at :affinity :recipe :cwd :project-cwd}, :owner the launching process, in state \"starting\" with its launch ticket {:token :expires-at :spec}, :spec the versioned EDN execution specification, atomically with the session reservation: the session must be held by :owner (see claim-session!), and the hold becomes the run's, marked :starting so that no engine, the launcher's own included, takes it over. Drops the slot with the run's id, if claim-slot! made one. The run counts as live until it is claimed or expires. Not exposed: the ticket.")
-  (claim-launch! [s rid token owner] "Atomically move starting run rid to running under owner, the worker's identity, only if token is its ticket's and the ticket has not expired; the session's hold becomes owner's. Returns the execution specification, or nil when the run is not starting (a duplicate claim, a finished run), the token differs or the ticket expired. A starting run is claimed once.")
+  (claim-launch! [s rid token owner] "Atomically move starting run rid to running under owner, the worker's identity, only if token is its ticket's and the ticket has not expired; the session's hold becomes owner's. Returns the execution specification, or nil when the run is not starting (a duplicate claim, a finished run), the token differs or the ticket expired. A starting run is claimed once. A run with a cancellation request already recorded is not claimed: it finishes cancelled in the same atomic step (nil returned), and no worker starts a provider for it.")
   (expire-launch! [s rid snapshot] "Finish starting run rid as failed with snapshot, only if its ticket has expired (so a late worker cannot claim it), dropping the session's hold. Returns whether it did.")
   (fail-launch! [s rid owner snapshot] "Finish starting run rid as failed with snapshot, only if it is starting and owner launched it: for a launch known to have failed. Drops the session's hold. Returns whether it did.")
   (reopen-spec [s] "What another process needs to open this store, {:store :sqlite :db :pod} with an absolute :db, or nil when the store cannot be reopened (memory). See reopen.")
@@ -153,6 +153,15 @@
 (defn- expired? [expires-at]
   (let [t (instant expires-at)]
     (or (nil? t) (not (.isAfter t (java.time.Instant/now))))))
+
+(defn- cancelled-launch-snapshot
+  "The terminal snapshot of a starting detached run cancelled before it was claimed."
+  [{:keys [id session provider started-at affinity recipe]}]
+  (cond-> {:run id :session session :provider (some-> provider name) :started-at started-at
+           :state "finished" :outcome "cancelled" :detached true
+           :result {:error {:kind :cancelled :message "cancelled before the detached worker started"}}}
+    recipe (assoc :recipe recipe)
+    affinity (assoc :affinity affinity)))
 
 (defn memory
   "A store in an atom, shared by the engines given it."
@@ -197,8 +206,19 @@
         (let [spec (atom nil)]
           (swap! st (fn [m]
                       (let [r (get-in m [:runs rid])]
-                        (if (and (= "starting" (:state r)) (= token (:token (:ticket r)))
-                                 (not (expired? (:expires-at (:ticket r)))))
+                        (cond
+                          (and (= "starting" (:state r)) (= token (:token (:ticket r)))
+                               (not (expired? (:expires-at (:ticket r))))
+                               (:cancellation r))
+                          (do (reset! spec nil)
+                              (cond-> (update-in m [:runs rid] #(-> % (assoc :state "finished"
+                                                                             :snapshot (cancelled-launch-snapshot r)
+                                                                             :finished-at (str (java.time.Instant/now)))
+                                                                    (dissoc :launch-expires-at)
+                                                                    (update :ticket dissoc :spec)))
+                                (= rid (:run (held-by m (:session r)))) (update-in [:sessions (:session r)] dissoc :holder)))
+                          (and (= "starting" (:state r)) (= token (:token (:ticket r)))
+                               (not (expired? (:expires-at (:ticket r)))))
                           (do (reset! spec (:spec (:ticket r)))
                               (cond-> (-> m
                                           (update-in [:runs rid] #(-> % (assoc :state "running" :owner owner)
@@ -206,7 +226,7 @@
                                                                       (update :ticket dissoc :spec))))
                                 (= rid (:run (held-by m (:session r))))
                                 (assoc-in [:sessions (:session r) :holder] {:owner owner :run rid})))
-                          (do (reset! spec nil) m)))))
+                          :else (do (reset! spec nil) m)))))
           @spec))
       (expire-launch! [_ rid snapshot]
         (let [was (atom false)]
@@ -464,13 +484,26 @@
     (claim-launch! [_ rid token owner]
       (locking lock
         (in-tx (fn []
-                 (let [r (first (q "select session, launch_token, launch_expires, launch_spec from runs where id = ? and state = 'starting'" [rid]))]
+                 (let [r (first (q "select session, provider, started_at, affinity, recipe, cancellation, launch_token, launch_expires, launch_spec
+                                    from runs where id = ? and state = 'starting'" [rid]))]
                    (when (and r (= token (:launch_token r)) (not (expired? (:launch_expires r))))
-                     (x! "update runs set state = 'running', owner = ?, launch_spec = null where id = ? and state = 'starting'"
-                         [(edn-text owner) rid])
-                     (x! "update sessions set holder_owner = ?, holder_run = ? where id = ? and holder_run = ?"
-                         [(edn-text owner) rid (:session r) rid])
-                     (read-text (:launch_spec r))))))))
+                     (if (:cancellation r)
+                       ;; cancelled before any worker claimed it: settled here, no provider starts
+                       (do (x! "update runs set state = 'finished', finished_at = ?, snapshot = ?, launch_spec = null where id = ? and state = 'starting'"
+                               [(str (java.time.Instant/now))
+                                (edn-text (cancelled-launch-snapshot {:id rid :session (:session r) :provider (:provider r)
+                                                                      :started-at (:started_at r)
+                                                                      :affinity (read-text (:affinity r))
+                                                                      :recipe (read-text (:recipe r))}))
+                                rid])
+                           (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_run = ?"
+                               [(:session r) rid])
+                           nil)
+                       (do (x! "update runs set state = 'running', owner = ?, launch_spec = null where id = ? and state = 'starting'"
+                               [(edn-text owner) rid])
+                           (x! "update sessions set holder_owner = ?, holder_run = ? where id = ? and holder_run = ?"
+                               [(edn-text owner) rid (:session r) rid])
+                           (read-text (:launch_spec r))))))))))
     (expire-launch! [_ rid snapshot]
       (locking lock (boolean (in-tx #(end-launch! rid snapshot (fn [r] (expired? (:launch_expires r))))))))
     (fail-launch! [_ rid owner snapshot]

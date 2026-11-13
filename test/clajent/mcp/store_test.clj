@@ -1145,8 +1145,15 @@
                               :started-at (str (java.time.Instant/now))}
                            {:token "t4" :expires-at soon :spec spec})
       (is (some? (store/request-cancel! s "run-4" owner)))
-      (store/claim-launch! s "run-4" "t4" worker)
-      (is (some? (:cancellation (store/run s "run-4")))))
+      (testing "and the claim then refuses, settling the run as cancelled and freeing the session"
+        (is (nil? (store/claim-launch! s "run-4" "t4" worker)))
+        (let [r (store/run s "run-4")]
+          (is (= "finished" (:state r)))
+          (is (some? (:cancellation r)))
+          (is (= "cancelled" (:outcome (:snapshot r))))
+          (is (= "run-4" (:run (:snapshot r)))))
+        (is (nil? (store/claim-launch! s "run-4" "t4" worker)))
+        (is (nil? (:holder (store/session s "session-1"))))))
     (testing "a reservation the launcher does not hold is refused"
       (store/put-session! s {:id "session-2" :config {:cwd cwd}})
       (is (thrown? Exception (store/put-starting! s {:id "run-5" :session "session-2" :provider :claude :owner owner
@@ -1339,3 +1346,92 @@
           (testing "nothing was recorded for a refused run"
             (is (empty? (store/runs s {}))))
           (finally (store/close! s)))))))
+
+;; Two independent connections racing for one ticket
+
+(defn- race
+  "Run each of fs on its own thread, released together; their results."
+  [fs]
+  (let [go (promise)
+        ps (mapv (fn [f] (future @go (f))) fs)]
+    (deliver go true)
+    (mapv #(deref % 30000 ::timeout) ps)))
+
+(defn- start-ticket! [s owner rid token expires]
+  (store/claim-session! s "session-1" owner (constantly false))
+  (store/put-starting! s {:id rid :session "session-1" :provider :claude :owner owner
+                          :started-at (str (java.time.Instant/now))}
+                       {:token token :expires-at expires :spec {:version 1 :prompt "p"}}))
+
+(deftest two-workers-claiming-one-ticket-have-exactly-one-winner
+  (if sqlite?
+    (let [db (temp-db)
+          a (store/sqlite {:db db})
+          b (store/sqlite {:db db})
+          owner {:pid 1 :started "x" :instance "launcher"}]
+      (try
+        (store/put-session! a {:id "session-1" :config {:cwd cwd}})
+        (dotimes [i 10]
+          (let [rid (str "run-" i)
+                soon (str (.plusSeconds (java.time.Instant/now) 60))]
+            (start-ticket! a owner rid "tok" soon)
+            (let [results (race [#(store/claim-launch! a rid "tok" {:pid 2 :instance "a"})
+                                 #(store/claim-launch! b rid "tok" {:pid 3 :instance "b"})])]
+              (is (= 1 (count (remove nil? results))) "exactly one claim wins")
+              (is (= "running" (:state (store/run a rid))))
+              (is (= (:instance (:owner (store/run a rid)))
+                     (if (first results) "a" "b"))))
+            (store/finish-run! a rid {:snapshot {:outcome "succeeded"}})))
+        (finally (store/close! a) (store/close! b))))
+    (println "skipping two-workers-claiming-one-ticket-have-exactly-one-winner: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest a-claim-racing-an-expiry-has-exactly-one-outcome
+  (if sqlite?
+    (let [db (temp-db)
+          a (store/sqlite {:db db})
+          b (store/sqlite {:db db})
+          owner {:pid 1 :started "x" :instance "launcher"}]
+      (try
+        (store/put-session! a {:id "session-1" :config {:cwd cwd}})
+        (dotimes [i 10]
+          (let [rid (str "run-" i)
+                expires (str (.plusMillis (java.time.Instant/now) 40))
+                starting? #(= "starting" (:state (store/run a rid)))]
+            (start-ticket! a owner rid "tok" expires)
+            (let [[spec expired]
+                  (race [#(loop [] (or (store/claim-launch! a rid "tok" {:pid 2 :instance "claimer"})
+                                       (when (starting?) (recur))))
+                         #(loop [] (or (store/expire-launch! b rid {:outcome "failed"})
+                                       (when (starting?) (recur))))])
+                  r (store/run a rid)]
+              (is (not= ::timeout spec))
+              (is (not= ::timeout expired))
+              (is (not (and spec expired)) "never both")
+              (is (or spec expired) "one of them")
+              (if spec
+                (is (= "running" (:state r)))
+                (do (is (= "finished" (:state r)))
+                    (is (= {:outcome "failed"} (:snapshot r)))))
+              (is (nil? (store/claim-launch! b rid "tok" {:pid 3 :instance "late"}))))
+            (when (= "running" (:state (store/run a rid)))
+              (store/finish-run! a rid {:snapshot {:outcome "succeeded"}}))))
+        (finally (store/close! a) (store/close! b))))
+    (println "skipping a-claim-racing-an-expiry-has-exactly-one-outcome: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest a-cancellation-recorded-before-the-claim-wins-in-the-worker
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})
+          refs (atom [])
+          a (detached-engine s #(swap! refs conj %))
+          events (str (java.io.File/createTempFile "events" ".log"))]
+      (try
+        (.delete (io/file events))
+        (let [snap (detached-run a (str "events " events))
+              ref (first @refs)]
+          (is (some? (store/request-cancel! s (:run snap) {:pid 1})))
+          (is (= :not-claimed (:status (worker/run! {:reopen (:store ref) :run (:run ref) :token (:token ref)}))))
+          (is (not (.exists (io/file events))) "no provider started")
+          (is (= "cancelled" (:outcome (e/inspect a (:run snap)))))
+          (is (nil? (:holder (store/session s (:session snap))))))
+        (finally (e/close! a) (store/close! s))))
+    (println "skipping a-cancellation-recorded-before-the-claim-wins-in-the-worker: needs Babashka with pod-sqlite on the PATH")))

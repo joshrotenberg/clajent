@@ -812,7 +812,9 @@
   a reconnect or a recipe edit cannot change it. The run is a stored
   reference in this engine, without a local handle. A launcher that throws
   settles the run failed; one that returns is never followed by a second
-  launch. Returns the run's snapshot (starting)."
+  launch, and nothing after it undoes the run: when the store cannot be read
+  for the snapshot, one built from local data is returned. Returns the run's
+  snapshot (starting)."
   [eng sid prompt timeout-ms resumed {:keys [affinity recipe rid]}]
   (let [s (:store @eng)
         {:keys [launcher launch-expiry-ms execution-options health owner]} @eng
@@ -835,16 +837,25 @@
                               {:token token :expires-at (str (.plusMillis now (long launch-expiry-ms))) :spec spec})
          (catch Throwable e (release! eng sid) (throw e)))
     (swap! eng update-in [:sessions sid] dissoc :reserved?)
-    (try (launcher {:store (store/reopen-spec s) :run rid :token token})
-         (catch Throwable e
-           (let [snap (cond-> {:run rid :session sid :provider (some-> (:provider config) name) :started-at (str now)
-                               :state "finished" :outcome "failed" :detached true
-                               :result {:error {:kind :launch-failed
-                                                :message (str "could not launch the detached worker: " (ex-message e))}}}
-                        recipe (assoc :recipe recipe)
-                        affinity (assoc :affinity affinity))]
-             (store/fail-launch! s rid owner snap))))
-    (run-snapshot eng {:id rid :stored true})))
+    (let [starting (cond-> {:run rid :session sid :provider (some-> (:provider config) name) :started-at (str now)
+                            :state "starting" :detached true}
+                     recipe (assoc :recipe recipe)
+                     affinity (assoc :affinity affinity))
+          ;; the snapshot to fall back on when the store cannot be read: once the launcher has
+          ;; returned, the run exists and nothing here may undo it
+          fallback (try (launcher {:store (store/reopen-spec s) :run rid :token token})
+                        starting
+                        (catch Throwable e
+                          (let [snap (cond-> {:run rid :session sid :provider (some-> (:provider config) name) :started-at (str now)
+                                              :state "finished" :outcome "failed" :detached true
+                                              :result {:error {:kind :launch-failed
+                                                               :message (str "could not launch the detached worker: " (ex-message e))}}}
+                                       recipe (assoc :recipe recipe)
+                                       affinity (assoc :affinity affinity))]
+                            (store/fail-launch! s rid owner snap)
+                            snap)))]
+      (try (run-snapshot eng {:id rid :stored true})
+           (catch Throwable _ fallback)))))
 
 (defn claim-detached!
   "Claim detached run rid's launch ticket for this engine's owner: the
@@ -875,12 +886,18 @@
                             (update :health merge health)
                             (assoc-in [:sessions session] (cond-> {:id session :config config :runs []}
                                                             selection (assoc :selection selection))))))
-    (try (admit! eng session prompt timeout-ms resumed
+    (try (when (:cancellation (store/run s run))
+           ;; asked to stop before the provider started: it never does
+           (throw (ex-info "cancelled before the provider started" {::cancelled-before-start true})))
+         (admit! eng session prompt timeout-ms resumed
                  {:rid run :affinity affinity :recipe recipe :detached true :claimed true :persisted persisted})
          (catch Throwable e
            (let [snap (cond-> {:run run :session session :provider (some-> (:provider config) name)
                                :started-at (str (java.time.Instant/now)) :state "finished" :outcome "failed" :detached true
-                               :result {:error {:kind :failed :message (ex-message e)}}}
+                               :result {:error (if (::cancelled-before-start (ex-data e))
+                                                 {:kind :cancelled :message (ex-message e)}
+                                                 {:kind :failed :message (ex-message e)})}}
+                        (::cancelled-before-start (ex-data e)) (assoc :outcome "cancelled")
                         recipe (assoc :recipe recipe)
                         affinity (assoc :affinity affinity))
                  failed (retrying #(store/finish-run! s run {:snapshot snap}))]
@@ -1395,7 +1412,7 @@
   It is run metadata like :recipe, not session configuration, and needs a
   store another process can open and a :launcher; close! leaves it alone.
   A detached run at a usage limit fails and marks its provider; it does not
-  wait.
+  wait, and it cannot be combined with :queue (invalid).
 
   Run limits (the engine's :max-running): a spawn over a limit is refused
   (invalid), the message and data naming the limit, the count and the ids of
@@ -1416,6 +1433,7 @@
   [eng assignment]
   (let [queue? (:queue assignment)
         _ (when-not (or (nil? queue?) (boolean? queue?)) (invalid "queue must be a boolean"))
+        _ (when (and queue? (:detached assignment)) (invalid "a detached assignment cannot be queued"))
         run-meta (merge (recipe-meta (:recipe assignment)) (detached-meta eng assignment))
         assignment (dissoc assignment :recipe :queue :detached)]
     (cond
@@ -1569,11 +1587,12 @@
   session or live progress, which inspect has. It reads the session only for
   its worktree branch, never validating anything, so a run whose directory or
   worktree is gone is still listed."
-  [eng {:keys [id session provider state started-at finished-at owner recipe cwd project-cwd snapshot cancellation]}]
+  [eng {:keys [id session provider state started-at finished-at owner recipe cwd project-cwd snapshot cancellation detached]}]
   (let [branch (:branch (:worktree (:config (or (session-of eng session) (stored-session eng session)))))]
     (cond-> {:run id :session session :state state}
       provider (assoc :provider (name provider))
       recipe (assoc :recipe recipe)
+      detached (assoc :detached true)
       cwd (assoc :cwd cwd)
       project-cwd (assoc :project-cwd project-cwd)
       started-at (assoc :started-at started-at)

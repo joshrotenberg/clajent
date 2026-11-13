@@ -1020,3 +1020,125 @@
             (is (= req (:cancellation (store/run s (:run x)))) "the first request stays on the row")
             (is (= "finished" (:state (store/run s (:run x))))))
           (finally (spit gate "go") (e/close! g)))))))
+
+;; Detached runs: review follow-ups
+
+(defn- detached-over
+  "An engine for detached runs over store s (which cannot be reopened, so the
+  store is presented with a reopen specification), launching with launcher."
+  [s launcher overrides]
+  (e/engine {:store (wrapping s (merge {:reopen-spec (fn [] {:store :elsewhere})} overrides))
+             :launcher launcher :execution-options {:binary fake}}))
+
+(defn- starts
+  "The number of provider starts recorded in events file f."
+  [f]
+  (if (.exists (io/file f))
+    (count (filter #(.startsWith ^String % "start ") (line-seq (io/reader f))))
+    0))
+
+(defn- temp-file []
+  (let [f (java.io.File/createTempFile "events" ".log")]
+    (.delete f)
+    (.deleteOnExit f)
+    (.getPath f)))
+
+(deftest nothing-undoes-a-launch-the-launcher-accepted
+  (let [s (store/memory)
+        launched (atom nil)
+        g (detached-over s (fn [ref] (reset! launched ref) nil)
+                         {:run (fn [rid] (if @launched (throw (ex-info "store down" {})) (store/run s rid)))})]
+    (try
+      (let [snap (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})]
+        (testing "the snapshot is built from local data"
+          (is (= "starting" (:state snap)))
+          (is (true? (:detached snap)))
+          (is (= (:run @launched) (:run snap))))
+        (testing "the session and the run are still there"
+          (is (some? (store/session s (:session snap))))
+          (is (= "starting" (:state (store/run s (:run snap)))))
+          (is (= (:run snap) (:run (:holder (store/session s (:session snap))))))))
+      (finally (e/close! g)))))
+
+(deftest a-detached-spawn-cannot-be-queued
+  (let [s (store/memory)
+        calls (atom 0)
+        g (detached-over s (fn [_] (swap! calls inc) nil) {})]
+    (try
+      (let [ex (refusal #(e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true :queue true}))]
+        (is (re-find #"cannot be queued" (ex-message ex))))
+      (is (zero? @calls))
+      (is (empty? (store/runs s {})))
+      (is (empty? (:queue @g)))
+      (finally (e/close! g)))))
+
+(deftest a-run-cancelled-before-its-claim-is-never-started
+  (let [s (store/memory)
+        events (temp-file)
+        refs (atom [])
+        g (detached-over s #(swap! refs conj %) {})
+        w (e/engine {:store s :execution-options {:binary fake}})]
+    (try
+      (let [snap (e/spawn g {:provider "claude" :cwd cwd :prompt (str "events " events) :detached true})
+            {:keys [run token]} (first @refs)]
+        (is (some? (store/request-cancel! s run {:pid 1})))
+        (is (nil? (e/claim-detached! w run token)))
+        (let [final (e/inspect g run)]
+          (is (= "finished" (:state final)))
+          (is (= "cancelled" (:outcome final))))
+        (is (nil? (:holder (store/session s (:session snap)))))
+        (is (zero? (starts events))))
+      (finally (e/close! g) (e/close! w)))))
+
+(deftest a-worker-checks-for-cancellation-right-after-claiming
+  (let [s (store/memory)
+        events (temp-file)
+        refs (atom [])
+        g (detached-over s #(swap! refs conj %) {})
+        ;; the request arrives just after the claim
+        w (e/engine {:store (wrapping s {:claim-launch! (fn [rid token owner]
+                                                          (let [spec (store/claim-launch! s rid token owner)]
+                                                            (store/request-cancel! s rid {:pid 1})
+                                                            spec))})
+                     :execution-options {:binary fake}})]
+    (try
+      (let [snap (e/spawn g {:provider "claude" :cwd cwd :prompt (str "events " events) :detached true})
+            {:keys [run token]} (first @refs)
+            spec (e/claim-detached! w run token)]
+        (is (some? spec))
+        (is (= :committed (e/run-detached! w spec)))
+        (is (zero? (starts events)) "the provider was never started")
+        (let [final (e/inspect g run)]
+          (is (= "finished" (:state final)))
+          (is (= "cancelled" (:outcome final))))
+        (is (nil? (:holder (store/session s (:session snap))))))
+      (finally (e/close! g) (e/close! w)))))
+
+(deftest a-terminal-write-that-keeps-failing-is-bounded-and-never-reruns-the-provider
+  (let [s (store/memory)
+        events (temp-file)
+        refs (atom [])
+        writes (atom 0)
+        g (detached-over s #(swap! refs conj %) {})
+        w (e/engine {:store (wrapping s {:finish-run! (fn [_ _] (swap! writes inc) (throw (ex-info "store down" {})))})
+                     :execution-options {:binary fake}})]
+    (try
+      (e/spawn g {:provider "claude" :cwd cwd :prompt (str "events " events) :detached true})
+      (let [{:keys [run token]} (first @refs)
+            spec (e/claim-detached! w run token)
+            status (binding [*err* (java.io.StringWriter.)] (e/run-detached! w spec))]
+        (is (= :not-committed status))
+        (is (= e/finish-retries @writes) "a bounded number of tries")
+        (is (= 1 (starts events)) "the provider ran once")
+        (is (not= "finished" (:state (store/run s run))) "nothing was committed"))
+      (finally (e/close! g) (e/close! w)))))
+
+(deftest runs-summaries-say-which-runs-are-detached
+  (let [s (store/memory)
+        refs (atom [])
+        g (detached-over s #(swap! refs conj %) {})]
+    (try
+      (let [snap (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})]
+        (is (true? (:detached (first (filter #(= (:run snap) (:run %)) (e/runs g {:all-projects true}))))))
+        (is (= 1 (count (e/runs g {:all-projects true})))))
+      (finally (e/close! g)))))

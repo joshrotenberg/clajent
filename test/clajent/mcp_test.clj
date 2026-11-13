@@ -563,3 +563,22 @@
           (is (re-find #"all_projects" (:error (call c "runs" {}))))
           (is (= [] (get (call c "runs" {"all_projects" true}) "runs")))
           (finally (client/close c) ((:close! p))))))))
+
+(deftest a-detached-command-line-run-that-failed-to-launch-exits-nonzero
+  (let [form (pr-str
+              `(do (require 'clajent.mcp.engine 'clajent.mcp.recipe)
+                   (with-redefs [clajent.mcp.engine/spawn
+                                 (fn [_# _#] {:run "run-9" :session "s9" :state "finished" :outcome "failed" :detached true
+                                              :result {:error {:kind :launch-failed :message "could not launch"}}})]
+                     (clajent.mcp.recipe/run! nil {:args {:task {:desc "what" :require true}} :prompt "{{task}}"}
+                                              ["--task" "x" "--detached"] {:project ~cwd}))
+                   (System/exit 0)))
+        p (.start (doto (ProcessBuilder. ^java.util.List ["bb" "-cp" (.getCanonicalPath (io/file "src")) "-e" form])
+                    (.directory (io/file cwd))))
+        out (future (slurp (.getInputStream p)))
+        err (future (slurp (.getErrorStream p)))]
+    (if (.waitFor p 60 java.util.concurrent.TimeUnit/SECONDS)
+      (do (is (= 1 (.exitValue p)))
+          (is (re-find #"launch-failed" (str (deref out 10000 ""))) "the failure is printed")
+          (is (re-find #"failed" (str (deref err 10000 "")))))
+      (do (.destroyForcibly p) (is false "the process did not exit")))))

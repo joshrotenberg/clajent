@@ -295,10 +295,16 @@
             args (parse-args recipe argv)
             snap (start! eng recipe args project (select-keys opts [:name]))]
         (if (true? (:detached args))
-          (do (binding [*out* *err*]
-                (println (str name ": detached " (:run snap) ", session " (:session snap))))
-              (println (:run snap))
-              snap)
+          (if (= "finished" (:state snap))
+            ;; admission already settled it: the launch failed
+            (do (binding [*out* *err*]
+                  (println (str name ": " (:outcome snap) ", session " (:session snap))))
+                (println (or (get-in snap [:result :text]) (pr-str (get-in snap [:result :error]))))
+                (System/exit 1))
+            (do (binding [*out* *err*]
+                  (println (str name ": detached " (:run snap) ", session " (:session snap))))
+                (println (:run snap))
+                snap))
           (let [done (loop []
                        (let [{:keys [condition-met runs]} (engine/wait eng [(:run snap)] {:timeout-ms 30000})]
                          (if condition-met
