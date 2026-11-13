@@ -248,29 +248,55 @@
             (is (< (:duration-ms result) 2000)))
           (finally (core/cancel! handle) (deref handle 5000 nil)))))))
 
+(defn- with-descendant-enumeration
+  "Run f unless the host denies the ProcessHandle enumeration these tests need.
+  Probe a direct child before starting a fixture that could leave descendants."
+  [test-name f]
+  (let [child (.start (ProcessBuilder. ^java.util.List
+                                       [(python/interpreter) "-c" "import time; time.sleep(1)"]))
+        reason (try
+                 (with-open [descendants (.descendants (.toHandle child))]
+                   (.toList descendants))
+                 nil
+                 (catch RuntimeException e
+                   ;; macOS workspace-write denies sysctl process enumeration.
+                   ;; Other errors must still fail the test.
+                   (if (= "Operation not permitted (sysctl failed)" (.getMessage e))
+                     (str "ProcessHandle.descendants(): " (.getMessage e))
+                     (throw e)))
+                 (finally
+                   (.destroyForcibly child)
+                   (.waitFor child)))]
+    (if reason
+      (println (str "skipping " test-name ": " reason))
+      (f))))
+
 (deftest grandchild-started-during-the-grace-is-stopped
-  (with-fixture [cwd {"mode" "interrupt-spawns"}]
-    (let [handle (core/start! (request :claude cwd) {:binary fixture-binary :interrupt-grace-ms 300})]
-      (try
-        (wait-ready! cwd)
-        (is (true? (core/cancel! handle)))
-        (let [result (deref handle 5000 ::stuck)
-              facts (get-in result [:native :process])
-              grandchild (Long/parseLong (slurp (io/file cwd "grandchild-pid")))]
-          (is (= :cancelled (:status result)) (pr-str result))
-          (is (= :forced (:termination facts)))
-          (is (<= 1 (:descendants-observed facts)))
-          (is (false? (fixture-alive? cwd)))
-          (is (loop [n 0]
-                (cond (not (pid-alive? grandchild)) true
-                      (> n 100) false
-                      :else (do (Thread/sleep 10) (recur (inc n)))))))
-        (finally
-          (core/cancel! handle)
-          (deref handle 5000 nil)
-          (when (.exists (io/file cwd "grandchild-pid"))
-            (some-> (ProcessHandle/of (Long/parseLong (slurp (io/file cwd "grandchild-pid"))))
-                    (.orElse nil) (.destroyForcibly))))))))
+  (with-descendant-enumeration
+    "grandchild-started-during-the-grace-is-stopped"
+    (fn []
+      (with-fixture [cwd {"mode" "interrupt-spawns"}]
+        (let [handle (core/start! (request :claude cwd) {:binary fixture-binary :interrupt-grace-ms 300})]
+          (try
+            (wait-ready! cwd)
+            (is (true? (core/cancel! handle)))
+            (let [result (deref handle 5000 ::stuck)
+                  facts (get-in result [:native :process])
+                  grandchild (Long/parseLong (slurp (io/file cwd "grandchild-pid")))]
+              (is (= :cancelled (:status result)) (pr-str result))
+              (is (= :forced (:termination facts)))
+              (is (<= 1 (:descendants-observed facts)))
+              (is (false? (fixture-alive? cwd)))
+              (is (loop [n 0]
+                    (cond (not (pid-alive? grandchild)) true
+                          (> n 100) false
+                          :else (do (Thread/sleep 10) (recur (inc n)))))))
+            (finally
+              (core/cancel! handle)
+              (deref handle 5000 nil)
+              (when (.exists (io/file cwd "grandchild-pid"))
+                (some-> (ProcessHandle/of (Long/parseLong (slurp (io/file cwd "grandchild-pid"))))
+                        (.orElse nil) (.destroyForcibly))))))))))
 
 (deftest shutdown-hook-stops-a-live-handle
   (with-fixture [cwd {"mode" "termination-ignored"}]
@@ -1422,26 +1448,29 @@
       (is (= 1 (get-in result [:error :provider-exit-code]))))))
 
 (deftest a-stdin-failure-stops-a-child-that-outlives-its-provider-error
-  (with-fixture [cwd {}]
-    (let [file (io/file cwd "fake-claude-lingering")
-          _ (do (spit file (str "#!/bin/sh\necho $$ > '" cwd "/pid'\nexec 0<&-\n"
-                                "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,"
-                                "\"result\":\"Not logged in\",\"session_id\":\"s1\"}'\nsleep 60\n"))
-                (.setExecutable file true))
-          ;; no :timeout-ms, so only stopping the child can end the turn
-          result (deref (future (core/run! (assoc (request :claude cwd)
-                                                  :prompt (apply str (repeat 300000 "x")))
-                                          {:binary (.getPath file) :interrupt-grace-ms 100}))
-                        15000 ::hung)
-          pid (await-file (io/file cwd "pid"))]
-      (try
-        (is (not= ::hung result))
-        (is (= :failed (:status result)) (pr-str result))
-        (is (= :provider (get-in result [:error :kind])) (pr-str (:error result)))
-        (is (= "Not logged in" (get-in result [:error :message])))
-        (is (false? (pid-alive? pid)) "the child is gone")
-        (finally
-          (some-> pid ProcessHandle/of (.orElse nil) .destroyForcibly))))))
+  (with-descendant-enumeration
+    "a-stdin-failure-stops-a-child-that-outlives-its-provider-error"
+    (fn []
+      (with-fixture [cwd {}]
+        (let [file (io/file cwd "fake-claude-lingering")
+              _ (do (spit file (str "#!/bin/sh\necho $$ > '" cwd "/pid'\nexec 0<&-\n"
+                                    "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,"
+                                    "\"result\":\"Not logged in\",\"session_id\":\"s1\"}'\nsleep 60\n"))
+                    (.setExecutable file true))
+              ;; no :timeout-ms, so only stopping the child can end the turn
+              result (deref (future (core/run! (assoc (request :claude cwd)
+                                                      :prompt (apply str (repeat 300000 "x")))
+                                              {:binary (.getPath file) :interrupt-grace-ms 100}))
+                            15000 ::hung)
+              pid (await-file (io/file cwd "pid"))]
+          (try
+            (is (not= ::hung result))
+            (is (= :failed (:status result)) (pr-str result))
+            (is (= :provider (get-in result [:error :kind])) (pr-str (:error result)))
+            (is (= "Not logged in" (get-in result [:error :message])))
+            (is (false? (pid-alive? pid)) "the child is gone")
+            (finally
+              (some-> pid ProcessHandle/of (.orElse nil) .destroyForcibly))))))))
 
 (deftest a-shutdown-during-preparation-stops-the-turn-and-waits-for-cleanup
   (with-fixture [cwd {}]
