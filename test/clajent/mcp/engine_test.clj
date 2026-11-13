@@ -644,6 +644,7 @@
       (finish-run! [_ rid finish] ((op :finish-run! #(store/finish-run! s %1 %2)) rid finish))
       (lose-run! [_ rid owner snapshot] ((op :lose-run! #(store/lose-run! s %1 %2 %3)) rid owner snapshot))
       (mark-lost! [_ alive? f] ((op :mark-lost! #(store/mark-lost! s %1 %2)) alive? f))
+      (request-cancel! [_ rid by] ((op :request-cancel! #(store/request-cancel! s %1 %2)) rid by))
       (run [_ rid] ((op :run #(store/run s %)) rid))
       (runs [_ opts] ((op :runs #(store/runs s %)) opts))
       (lane [_ k] ((op :lane #(store/lane s %)) k))
@@ -964,3 +965,53 @@
         (is (= "2030-01-01T00:00:05Z" (:finished-at row)))
         (is (= "succeeded" (:outcome row))))
       (finally (swap! g update :runs dissoc "run-x") (e/close! g)))))
+
+(deftest a-blocked-store-read-delays-only-cancellation
+  (let [gate (str (gate-dir) "/gate")
+        entered (promise)
+        release (promise)
+        s (wrapping (store/memory) {:runs (fn [_] (deliver entered true) @release [])})]
+    (with-redefs [e/cancel-poll-ms 20]
+      (let [g (e/engine {:store s :execution-options {:binary fake}})]
+        (try
+          (let [x (spawn g (str "gate " gate))]
+            (is (true? (deref entered 5000 false)) "the poller is reading")
+            (spit gate "go")
+            (is (= "succeeded" (:outcome (done g x))) "a run completes while the read blocks")
+            (is (= "finished" (:state (store/run s (:run x)))) "and is recorded")
+            (let [closing (future (e/close! g))]
+              (is (= {:cancelled 0 :unsettled []} (deref closing 5000 :blocked)) "close! settles")))
+          (finally (spit gate "go") (deliver release true) (e/close! g)))))))
+
+(deftest a-local-interrupt-cancels-before-recording-the-request
+  (let [entered (promise)
+        release (promise)
+        s (wrapping (store/memory) {:request-cancel! (fn [& _] (deliver entered true) @release nil)})
+        g (e/engine {:store s :execution-options {:binary fake}})]
+    (try
+      (let [x (spawn g "sleep 5")
+            snap (e/interrupt g (:run x))]
+        (is (= "confirmed" (:settlement snap)))
+        (is (= "cancelled" (:outcome snap)))
+        (is (true? (deref entered 5000 false)) "the write was attempted, and is still blocked"))
+      (finally (deliver release true) (e/close! g)))))
+
+(deftest a-request-stored-before-completion-keeps-the-result-and-the-request
+  (let [gate (str (gate-dir) "/gate")
+        s (store/memory)]
+    ;; the poller does not act before the run completes
+    (with-redefs [e/cancel-poll-ms 600000]
+      (let [g (e/engine {:store s :execution-options {:binary fake}})]
+        (try
+          (let [x (spawn g (str "gate " gate))
+                req (store/request-cancel! s (:run x) {:pid 1 :instance "other"})]
+            (is (= "running" (:state (store/run s (:run x)))))
+            (is (some? req))
+            (spit gate "go")
+            (let [snap (done g x)]
+              (is (= "succeeded" (:outcome snap)))
+              (is (= {:pid 1} (get-in snap [:cancellation :by])) "the snapshot shows who asked")
+              (is (= (:id req) (get-in snap [:cancellation :id]))))
+            (is (= req (:cancellation (store/run s (:run x)))) "the first request stays on the row")
+            (is (= "finished" (:state (store/run s (:run x))))))
+          (finally (spit gate "go") (e/close! g)))))))

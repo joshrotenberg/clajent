@@ -560,4 +560,25 @@ and returns records in the shape of `store/run`, which now has `:finished-at`,
 scalar columns beside the EDN; databases from earlier releases get the columns
 and a backfill from their session configurations (a worktree session's project
 is its recorded repository) and recipes when opened. A custom `Store` must
-implement `runs` and `lose-run!`.
+implement `runs`, `lose-run!` and `request-cancel!`.
+
+## Interrupting a run across servers
+
+`clajent.mcp.engine/interrupt` (the `interrupt` tool) cancels a run of another
+engine sharing the store. Cancellation stays cooperative and owner-executed:
+`store/request-cancel!` atomically records `{:id :at :by}` on the run row, only
+while the run is running, and keeps the first request when several are made. The
+run's own engine sees it within about 250 ms (`cancel-poll-ms`, checked by the
+run's completion future) and cancels the handle itself; no engine ever signals
+another engine's pid, which may own several runs. For its own run the engine
+cancels at once, as before. For another engine's run, `interrupt` waits in the
+store for `interrupt-settle-ms` and returns the snapshot with `:settlement`:
+`"confirmed"` when the run was seen finished, whatever its outcome (a request
+racing normal completion keeps the actual result, including success), or
+`"unconfirmed"` when it was recorded but settlement was not seen in time.
+
+Snapshots and `runs` rows carry `:cancellation {:id :at :by {:pid}}` once a
+request was made, read from the store's row so a completion race cannot hide it.
+Owners record `:control 1` in their owner map; interrupting a run whose owner
+lacks it (an older release) is refused. The SQLite store adds a `cancellation`
+column to databases from earlier releases when opened.

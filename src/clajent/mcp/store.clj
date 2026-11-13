@@ -122,7 +122,8 @@
   (finish-run! [s rid finish] "Record run rid finished, if it was running: finish is {:snapshot :native-id :context-tokens}. Updates its session and drops the session's hold by rid. Returns whether the run was running.")
   (lose-run! [s rid owner snapshot] "Finish run rid with snapshot as lost, only if it is running and owner is the owner recorded for it: the one guarded transition for a run whose process is gone, used by startup recovery, inspect, wait and listing. Drops the session's hold only when it is the hold of rid, and leaves the session's :last-run, :context-tokens and native id alone, which a newer run may have set. Returns whether the run was running.")
   (mark-lost! [s alive? snapshot-fn] "Finish running rows whose owner fails (alive? owner), using (snapshot-fn run) as their snapshot, each through lose-run!. Called by the engine on startup; callbacks keep process checks and snapshot shape outside the store. Lost rows finish now and become eligible for later retention. Also releases every hold whose owner fails alive?, such as one left by an engine that exited before recording a run.")
-  (run [s rid] "Run rid: {:id :session :provider :owner :state :started-at :finished-at :snapshot :affinity :recipe :cwd :project-cwd}, :state \"running\" or \"finished\", :finished-at once finished, or nil.")
+  (request-cancel! [s rid requester] "Record a request to cancel run rid, atomically and only while it is running: {:id :at :by}, a fresh request id, an ISO-8601 instant, and requester, the owner that asked. A request already recorded is kept, the first one's identity. Returns the recorded request, or nil when the run is finished or unknown. The owner of the run carries it out; see run.")
+  (run [s rid] "Run rid: {:id :session :provider :owner :state :started-at :finished-at :snapshot :affinity :recipe :cwd :project-cwd :cancellation}, :state \"running\" or \"finished\", :finished-at once finished, :cancellation the request (see request-cancel!) when one was made, or nil.")
   (runs [s opts] "Runs, in the shape of `run`, newest first (later :started-at first, compared as instants; ties by the higher run number, then id). opts, all optional: :state a state or a collection of them, :cwd a directory the run executed in or under, :project a directory its project is or is under (both by path components, so /a/b does not match /a/bc), :since an instant or ISO-8601 string, runs started at or after it, :recipe a recipe name, :limit a count. A run recorded without a cwd or project never matches those filters. Reads only: a running row is returned as recorded.")
   (lane [s k] "The lane at key k, [affinity profile cwd]: {:session :turns}, or nil.")
   (put-lane! [s k lane] "Set the lane at key k.")
@@ -213,6 +214,17 @@
                 :when (and h (not (alive? (:owner h))))]
           (swap! st (fn [m] (cond-> m (= h (held-by m sid)) (update-in [:sessions sid] dissoc :holder)))))
         (swap! st update :slots #(into {} (filter (fn [[_ sl]] (alive? (:owner sl)))) %)))
+      (request-cancel! [_ rid requester]
+        (let [made (atom nil)]
+          (swap! st (fn [m]
+                      (let [r (get-in m [:runs rid])]
+                        (if (= "running" (:state r))
+                          (let [c (or (:cancellation r)
+                                      {:id (str (random-uuid)) :at (str (java.time.Instant/now)) :by requester})]
+                            (reset! made c)
+                            (assoc-in m [:runs rid :cancellation] c))
+                          (do (reset! made nil) m)))))
+          @made))
       (run [_ rid] (get-in @st [:runs rid]))
       (runs [_ opts] (select-runs (vals (:runs @st)) opts))
       (lane [_ k] (get-in @st [:lanes k]))
@@ -251,7 +263,7 @@
    create table if not exists runs (
      id text primary key, session text not null, provider text, owner text, state text not null,
      started_at text, finished_at text, snapshot text, affinity text, recipe text,
-     cwd text, project_cwd text, recipe_name text);
+     cwd text, project_cwd text, recipe_name text, cancellation text);
    create index if not exists runs_session on runs (session);
    create table if not exists lanes (
      affinity text not null, profile text not null, cwd text not null, session text not null,
@@ -267,13 +279,13 @@
 
 (defn- upgrade!
   "Bring a store made by an earlier release up to the schema: runs gained a
-  recipe column, sessions a created_at one, and runs the scalar cwd,
+  recipe column, sessions a created_at one, runs a cancellation one, and runs the scalar cwd,
   project_cwd and recipe_name columns that listing filters on, filled in here
   for the runs already there from their session's configuration and their
   recipe. Checked inside the write transaction, so two processes opening one
   old file add each once."
   [q x! in-tx]
-  (doseq [[table column] [["runs" "recipe"] ["sessions" "created_at"]]]
+  (doseq [[table column] [["runs" "recipe"] ["sessions" "created_at"] ["runs" "cancellation"]]]
     (when-not (has-column? q table column)
       (in-tx #(when-not (has-column? q table column)
                 (x! (str "alter table " table " add column " column " text"))))))
@@ -303,7 +315,8 @@
     (:affinity r) (assoc :affinity (read-text (:affinity r)))
     (:recipe r) (assoc :recipe (read-text (:recipe r)))
     (:cwd r) (assoc :cwd (:cwd r))
-    (:project_cwd r) (assoc :project-cwd (:project_cwd r))))
+    (:project_cwd r) (assoc :project-cwd (:project_cwd r))
+    (:cancellation r) (assoc :cancellation (read-text (:cancellation r)))))
 
 (defn- dir-clause
   "[sql params] matching column to dir or what is under it, as `under?`."
@@ -400,6 +413,14 @@
            (doseq [{:keys [id owner]} (q "select id, owner from slots")
                    :when (not (alive? (read-text owner)))]
              (x! "delete from slots where id = ?" [id]))))))
+    (request-cancel! [_ rid requester]
+      (locking lock
+        (in-tx (fn []
+                 (x! "update runs set cancellation = ? where id = ? and state = 'running' and cancellation is null"
+                     [(edn-text {:id (str (random-uuid)) :at (str (java.time.Instant/now)) :by requester}) rid])
+                 (let [r (first (q "select state, cancellation from runs where id = ?" [rid]))]
+                   (when (and r (= "running" (:state r)))
+                     (read-text (:cancellation r))))))))
     (run [_ rid]
       (locking lock
         (when-let [r (first (q "select * from runs where id = ?" [rid]))]

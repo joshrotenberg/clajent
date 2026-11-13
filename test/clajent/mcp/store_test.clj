@@ -70,8 +70,12 @@
             slow (e/follow-up a (:session x) {:prompt "sleep 2"})]
         (is (thrown-with-msg? Exception #"busy in another server"
                               (e/follow-up b (:session x) {:prompt "again"})))
-        (testing "and cannot be interrupted there"
-          (is (thrown-with-msg? Exception #"running in another server" (e/interrupt b (:run slow)))))
+        (testing "and can be interrupted there"
+          (let [snap (e/interrupt b (:run slow))]
+            (is (= "confirmed" (:settlement snap)))
+            (is (= "finished" (:state snap)))
+            (is (= "cancelled" (:outcome snap)))
+            (is (= {:pid (:pid (:owner @b))} (get-in snap [:cancellation :by])))))
         (done a slow)
         (is (= "succeeded" (:outcome (done b (e/follow-up b (:session x) {:prompt "now"})))))))
     (testing "lanes are shared"
@@ -93,6 +97,146 @@
 
 (deftest engines-share-a-memory-store
   (shared-engines (store/memory)))
+
+(defn- cross-interrupt
+  "Interrupting runs of another engine sharing store s."
+  [s]
+  (let [a (eng s)
+        b (eng s)]
+    (try
+      (testing "a request racing completion keeps the actual result"
+        (let [x (spawn a "hello")]
+          (done a x)
+          (is (nil? (store/request-cancel! s (:run x) (:owner @b))))
+          (is (= "succeeded" (:outcome (e/interrupt b (:run x)))))
+          (is (nil? (:cancellation (store/run s (:run x)))))))
+      (testing "repeated requests keep the first requester"
+        (let [x (spawn a "sleep 2")
+              first-req (store/request-cancel! s (:run x) {:pid 1 :instance "first"})
+              again (store/request-cancel! s (:run x) {:pid 2 :instance "second"})]
+          (is (= {:pid 1 :instance "first"} (:by first-req)))
+          (is (= first-req again))
+          (is (= {:pid 1} (get-in (e/inspect b (:run x)) [:cancellation :by])))
+          (is (= first-req (:cancellation (store/run s (:run x)))))
+          (let [snap (done a x)]
+            (is (= "cancelled" (:outcome snap)))
+            (is (= {:pid 1} (get-in snap [:cancellation :by]))))
+          (is (= {:pid 1} (get-in (first (e/runs b {:all-projects true :limit 50})) [:cancellation :by]))
+              "the run summary has it too")))
+      (testing "unconfirmed when the owner does not settle in time"
+        (with-redefs [e/cancel-poll-ms 60000
+                      e/interrupt-settle-ms 200]
+          ;; a new engine: its poller starts under the slow poll
+          (let [slow (eng s)
+                x (spawn slow "sleep 2")
+                snap (e/interrupt b (:run x))]
+            (is (= "unconfirmed" (:settlement snap)))
+            (is (= "running" (:state snap)))
+            (is (:cancellation snap))
+            (done slow x)
+            (e/close! slow))))
+      (testing "an old owner, without the control version, is refused"
+        (let [old {:pid (:pid (:owner @a)) :started (:started (:owner @a))}
+              sid "session-old"]
+          (store/put-session! s {:id sid :config {:provider :claude :cwd cwd}})
+          (store/put-run! s {:id "run-old" :session sid :provider :claude :owner old
+                             :started-at (str (java.time.Instant/now))})
+          (is (thrown-with-msg? Exception #"does not take cancellation requests" (e/interrupt b "run-old")))
+          (is (nil? (:cancellation (store/run s "run-old"))))
+          (store/finish-run! s "run-old" {:snapshot {:run "run-old" :state "finished" :outcome "succeeded"}})))
+      (finally (e/close! a) (e/close! b)))))
+
+(deftest engines-interrupt-across-a-memory-store
+  (cross-interrupt (store/memory)))
+
+(deftest engines-interrupt-across-an-sqlite-store
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})]
+      (try (cross-interrupt s) (finally (store/close! s))))
+    (println "skipping engines-interrupt-across-an-sqlite-store: needs Babashka with pod-sqlite on the PATH")))
+
+(defn- gate-file []
+  (str (.toFile (java.nio.file.Files/createTempDirectory "gate" (make-array java.nio.file.attribute.FileAttribute 0))) "/gate"))
+
+(defn- independent-connections
+  "Cancellation across two connections to one file, sa and sb, each with its own engine."
+  [sa sb]
+  (let [owner-b {:pid 2 :instance "b" :control e/control-version}]
+    (testing "a request made on one connection is seen by the other engine's poller"
+      (with-redefs [e/cancel-poll-ms 50]
+        (let [a (eng sa)]
+          (try
+            (let [x (spawn a "sleep 20")]
+              (is (some? (store/request-cancel! sb (:run x) owner-b)))
+              (let [snap (done a x)]
+                (is (= "cancelled" (:outcome snap)))
+                (is (= {:pid 2} (get-in snap [:cancellation :by])))))
+            (finally (e/close! a))))))
+    (testing "requesters racing keep the first, and a completion that wins keeps the result"
+      (let [gate (gate-file)]
+        (with-redefs [e/cancel-poll-ms 600000]
+          (let [a (eng sa)]
+            (try
+              (let [x (spawn a (str "gate " gate))
+                    latch (java.util.concurrent.CountDownLatch. 1)
+                    ask (fn [st by] (future (.await latch) (store/request-cancel! st (:run x) by)))
+                    fs [(ask sa {:pid 11}) (ask sb {:pid 12}) (ask sa {:pid 13}) (ask sb {:pid 14})]]
+                (.countDown latch)
+                (let [made (mapv #(deref % 10000 ::timeout) fs)
+                      stored (:cancellation (store/run sb (:run x)))]
+                  (is (apply = made) "every requester is told the first request")
+                  (is (= (first made) stored))
+                  (spit gate "go")
+                  (let [snap (done a x)]
+                    (is (= "succeeded" (:outcome snap)))
+                    (is (= (:id stored) (get-in snap [:cancellation :id])))
+                    (is (= stored (:cancellation (store/run sa (:run x))))))))
+              (finally (spit gate "go") (e/close! a)))))))
+    (testing "a request racing finish-run! leaves a consistent row"
+      (store/put-session! sa {:id "session-race" :config {:provider :claude :cwd cwd}})
+      (dotimes [i 15]
+        (let [rid (str "run-race-" i)
+              _ (store/put-run! sa {:id rid :session "session-race" :provider :claude :owner (:owner @(eng sa))
+                                    :started-at (str (java.time.Instant/now))})
+              latch (java.util.concurrent.CountDownLatch. 1)
+              req (future (.await latch) (store/request-cancel! sb rid owner-b))
+              fin (future (.await latch)
+                          (store/finish-run! sa rid {:snapshot {:run rid :state "finished" :outcome "succeeded"}}))]
+          (.countDown latch)
+          (let [made (deref req 10000 ::timeout)]
+            (is (not= ::timeout (deref fin 10000 ::timeout)))
+            (let [row (store/run sa rid)]
+              (is (= "finished" (:state row)))
+              (is (= {:run rid :state "finished" :outcome "succeeded"} (:snapshot row)))
+              (is (= made (:cancellation row)) "the row has the request exactly when it was told so"))))))))
+
+(deftest independent-sqlite-connections-share-cancellation
+  (if sqlite?
+    (let [db (temp-db)
+          sa (store/sqlite {:db db})
+          sb (store/sqlite {:db db})]
+      (try (independent-connections sa sb)
+           (finally (store/close! sa) (store/close! sb))))
+    (println "skipping independent-sqlite-connections-share-cancellation: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest independent-sqlite-connections-share-cancellation-after-an-upgrade
+  (if sqlite?
+    (let [db (temp-db)
+          f #(@(requiring-resolve 'clajent.internal.sqlite/f) "pod-sqlite" %)
+          conn ((f :open) db)]
+      ;; the runs table as releases before the cancellation column made it
+      ((f :execute-batch!) conn "create table runs (
+         id text primary key, session text not null, provider text, owner text, state text not null,
+         started_at text, finished_at text, snapshot text, affinity text);
+       create table sessions (
+         id text primary key, config text not null, native_id text, native_run text,
+         last_run text, context_tokens integer, holder_owner text, holder_run text)")
+      ((f :close!) conn)
+      (let [sa (store/sqlite {:db db})
+            sb (store/sqlite {:db db})]
+        (try (independent-connections sa sb)
+             (finally (store/close! sa) (store/close! sb)))))
+    (println "skipping independent-sqlite-connections-share-cancellation-after-an-upgrade: needs Babashka with pod-sqlite on the PATH")))
 
 (deftest engines-share-an-sqlite-store
   (if sqlite?

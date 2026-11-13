@@ -15,6 +15,13 @@
 
 (def max-retained-runs 256)
 (def interrupt-settle-ms 10000)
+(def cancel-poll-ms
+  "How often an engine looks in the store for a cancellation request on a run it owns."
+  250)
+(def control-version
+  "What an owner records in the store (:control) to say it carries out cancellation
+  requests made by other engines; an owner without it is an older one."
+  1)
 (def default-max-context-tokens 120000)
 (def queue-poll-ms
   "How often queued spawns look for a slot another engine freed."
@@ -127,7 +134,7 @@
             :slots {}
             :unsettled {}
             :queue []
-            :owner (assoc (or owner (current-owner)) :instance (str (random-uuid)))
+            :owner (assoc (or owner (current-owner)) :instance (str (random-uuid)) :control control-version)
             :providers (set (or providers [:claude :codex]))
             :roots roots
             :default-cwd default-cwd
@@ -335,13 +342,24 @@
     {:run id :state "queued" :provider (some-> (:provider queued) name)
      :queued-at (:queued-at queued) :reason (:reason queued)}))
 
+(defn- render-cancellation
+  "A cancellation request (see store/request-cancel!) as reported: who asked is
+  only their pid."
+  [c]
+  (cond-> (select-keys c [:id :at])
+    (:pid (:by c)) (assoc :by {:pid (:pid (:by c))})))
+
 (defn- run-snapshot [eng run]
   (let [;; a queued run is read again: it may have started or been cancelled since run was read
-        run (if (:queued run) (get-in @eng [:runs (:id run)] run) run)]
-   (cond
-    (:stored run) (stored-snapshot eng (store/run (:store @eng) (:id run)))
-    (:queued run) (queued-snapshot run)
-    :else (run-snapshot* eng run (realized-result (:done run))))))
+        run (if (:queued run) (get-in @eng [:runs (:id run)] run) run)
+        snap (cond
+               (:stored run) (stored-snapshot eng (store/run (:store @eng) (:id run)))
+               (:queued run) (queued-snapshot run)
+               :else (run-snapshot* eng run (realized-result (:done run))))
+        ;; the store's row is authoritative: a completion race cannot hide who asked
+        asked (when (and snap (:store @eng) (not (:queued run)))
+                (try (:cancellation (store/run (:store @eng) (:id run))) (catch Throwable _ nil)))]
+    (cond-> snap asked (assoc :cancellation (render-cancellation asked)))))
 
 (defn- run-of
   "Run rid: this engine's, or with a store another engine's, as {:id rid
@@ -568,6 +586,42 @@
   (when-let [h (lingering result)]
     (try @(.onExit h) (catch Throwable _))))
 
+(defn- poll-cancellations!
+  "One tick: one store read of the running runs, then cancel the handle of each
+  live run of this engine that has a cancellation request. Only the owner
+  signals its processes. Returns the run ids it cancelled."
+  [eng]
+  (let [s (:store @eng)
+        live (into {} (comp (filter :handle) (remove (comp realized? :done)) (map (juxt :id identity)))
+                   (vals (:runs @eng)))]
+    (when (seq live)
+      (let [asked (filter #(and (:cancellation %) (contains? live (:id %)))
+                          (store/runs s {:state "running"}))]
+        (doseq [r asked] (agent/cancel! (:handle (get live (:id r)))))
+        (mapv :id asked)))))
+
+(defn- start-poller!
+  "Start the engine's one cancellation poller, when it has a store and none is
+  running: a daemon thread that every cancel-poll-ms reads the cancellation
+  requests of its live runs, until close!. A slow or failing store read delays
+  only cancellation, never a run's completion."
+  [eng]
+  (when (:store @eng)
+    (let [t (doto (Thread.
+                   (fn []
+                     (try
+                       (loop []
+                         (Thread/sleep (long cancel-poll-ms))
+                         (when-not (:closed? @eng)
+                           (try (poll-cancellations! eng) (catch Throwable _ nil))
+                           (recur)))
+                       (catch InterruptedException _ nil)))
+                   "clajent-cancel-poller")
+              (.setDaemon true))
+          st (swap! eng #(if (or (:closed? %) (:poller %)) % (assoc % :poller t)))]
+      (when (identical? t (:poller st))
+        (.start t)))))
+
 (defn- finish!
   "Wait until the run's process has exited (a result can come while a stop
   failed, and the run keeps its place until then), settle a worktree run
@@ -653,6 +707,7 @@
                              (update-in [:sessions sid :runs] conj rid)
                              (update-in [:sessions sid] dissoc :reserved?)))]
       (when (:closed? st) (agent/cancel! handle)))
+    (start-poller! eng)
     (prune! eng)
     (run-snapshot eng run)))
 
@@ -1327,7 +1382,7 @@
       branch (assoc :worktree {:branch branch})
       (= "finished" state) (cond-> finished-at (assoc :finished-at finished-at)
                              (:outcome snapshot) (assoc :outcome (:outcome snapshot)))
-      cancellation (assoc :cancellation cancellation))))
+      cancellation (assoc :cancellation (render-cancellation cancellation)))))
 
 (defn- local-records
   "This engine's retained runs as store records, for an engine without a
@@ -1396,10 +1451,31 @@
         (mapv #(run-summary eng %) (store/runs s select)))
       (mapv #(run-summary eng %) (store/select-runs (local-records eng) select)))))
 
+(defn- interrupt-stored [eng rid run]
+  (let [s (:store @eng)
+        owner (:owner (store/run s rid))]
+    (when-not (:control owner)
+      (invalid (str "run " rid " is running in another server (pid " (:pid owner)
+                    ") that does not take cancellation requests; it needs a newer clajent")
+               {:run rid}))
+    (store/request-cancel! s rid (:owner @eng))
+    (let [deadline (+ (System/currentTimeMillis) interrupt-settle-ms)
+          settled (loop []
+                    (or (finished? eng run)
+                        (when (< (System/currentTimeMillis) deadline)
+                          (Thread/sleep 50)
+                          (recur))))]
+      (assoc (run-snapshot eng run) :settlement (if settled "confirmed" "unconfirmed")))))
+
 (defn interrupt
   "Request cancellation of run rid and wait for bounded settlement. A run
-  that already finished returns its original terminal snapshot. A run
-  another engine is running cannot be interrupted here."
+  that already finished returns its original terminal snapshot. With a store
+  the request is recorded on the run, the first request being kept. This
+  engine's own run is cancelled at once; another engine's, which cancels it
+  itself within cancel-poll-ms, is waited on in the store. The :settlement is
+  \"confirmed\" when the run was seen finished, whatever its outcome, else
+  \"unconfirmed\". A run of an owner that cannot take cancellation requests
+  (an older release) is refused."
   [eng rid]
   (let [queued (locking eng
                  (let [run (get-in @eng [:runs rid])]
@@ -1409,10 +1485,12 @@
     (cond
       queued (assoc queued :settlement "confirmed")
       (finished? eng run) (run-snapshot eng run)
-      (:stored run) (invalid (str "run " rid " is running in another server (pid "
-                                  (get-in (run-snapshot eng run) [:owner :pid]) ")")
-                             {:run rid})
+      (:stored run) (interrupt-stored eng rid run)
       :else (do (agent/cancel! handle)
+                ;; after the cancel, and off this thread: a slow store write cannot delay it
+                (when-let [s (:store @eng)]
+                  (future (try (store/request-cancel! s rid (:owner @eng))
+                               (catch Throwable t (report! eng run "could not record its cancellation request" t)))))
                 (let [settled (not= ::pending (deref done interrupt-settle-ms ::pending))]
                   (assoc (run-snapshot eng run) :settlement (if settled "confirmed" "unconfirmed")))))))
 
@@ -1422,6 +1500,7 @@
   The store, if any, stays open: it belongs to the caller."
   [eng]
   (swap! eng assoc :closed? true)
+  (when-let [^Thread t (:poller @eng)] (.interrupt t))
   ;; under the pump's lock: an entry it started is a real run, settled below
   (locking eng
     (doseq [rid (:queue @eng)]
