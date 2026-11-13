@@ -335,6 +335,7 @@
       (mark-lost! [_ alive? snapshot-fn] (store/mark-lost! m alive? snapshot-fn))
       (run [_ rid] (store/run m rid))
       (runs [_ opts] (store/runs m opts))
+      (request-cancel! [_ rid by] (store/request-cancel! m rid by))
       (lane [_ k] (store/lane m k))
       (put-lane! [_ k l] (store/put-lane! m k l))
       (bump-lane! [_ k sid] (store/bump-lane! m k sid))

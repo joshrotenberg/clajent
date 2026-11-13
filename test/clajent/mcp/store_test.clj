@@ -105,8 +105,8 @@
         b (eng s)]
     (try
       (testing "a request racing completion keeps the actual result"
-        (let [x (spawn a "hello")
-              snap (done a x)]
+        (let [x (spawn a "hello")]
+          (done a x)
           (is (nil? (store/request-cancel! s (:run x) (:owner @b))))
           (is (= "succeeded" (:outcome (e/interrupt b (:run x)))))
           (is (nil? (:cancellation (store/run s (:run x)))))))
