@@ -511,3 +511,53 @@ The Codex app-server and Claude stream-json duplex connections behind
 `clajent.session` are documented in [CODEX-APP-SERVER.md](CODEX-APP-SERVER.md)
 and [CLAUDE-DUPLEX.md](CLAUDE-DUPLEX.md): framing, request routing, owned stdio,
 thread and turn parameters, interrupts, approvals, queues, and their limits.
+
+## Listing runs
+
+`clajent.mcp.engine/runs` and the `runs` MCP tool list delegated runs as compact
+summaries; `inspect` has a run's result text, saved session and live progress.
+A row is `{:run :session :state :provider :recipe :cwd :project-cwd :started-at
+:owner :worktree}`: `:cwd` is where the run executes (a worktree run's worktree),
+`:project-cwd` the project it belongs to (the repository for a worktree run, so a
+checkout's view includes its worktrees), `:owner` is `{:pid}`, and `:worktree` is
+`{:branch}`. A finished row also has `:finished-at` and `:outcome`. Over MCP the
+keys are snake_case and the result is `{:runs [...]}`.
+
+Options (tool parameters in snake_case):
+
+- `:state`: `starting`, `running` or `finished`; `active` means the first two.
+- `:since`: an ISO-8601 instant; runs started at or after it.
+- `:recipe`: a recipe name.
+- `:cwd`: runs executing in a directory or under it.
+- `:project`: runs of a project, a checkout and its worktrees.
+- `:all-projects` (`all_projects`): every project.
+- `:limit`: default 50, at most 500; more is refused.
+
+Directory filters match whole path components, so `/a/b` covers `/a/b/c` but not
+`/a/bc`. Rows are newest first by start time, compared as instants, with ties
+broken by the run number and then the id.
+
+Scope: `:project` defaults to the engine's `:default-cwd` (the MCP part's). With
+no default, one of `:project`, `:cwd` or `:all-projects` is required;
+`:all-projects` removes the default and cannot be combined with `:project`.
+
+With a store, rows are those of every engine sharing it. Running rows in scope
+whose owner's process is gone are recorded as lost (outcome `lost`) before the
+state filter and the limit apply, so a dead owner never reads as running and does
+not drop out of a finished query. The process checks run outside any store
+transaction; the transition is `store/lose-run!`, guarded on the run still
+running under the observed owner, which releases only that run's hold on its
+session and leaves the session's history (last run, native session id, context
+size) alone. Startup recovery, `inspect`, `wait` and listing all use it. Rows
+come from the store's records, not from re-validating the session, so a run whose
+directory or worktree has been removed is still listed. Without a store, the
+engine lists its own retained runs; queued spawns, which are not admitted, are
+not listed.
+
+`store/runs` takes `:state`, `:cwd`, `:project`, `:since`, `:recipe` and `:limit`
+and returns records in the shape of `store/run`, which now has `:finished-at`,
+`:cwd` and `:project-cwd`. The SQLite store keeps cwd, project and recipe name in
+scalar columns beside the EDN; databases from earlier releases get the columns
+and a backfill from their session configurations (a worktree session's project
+is its recorded repository) and recipes when opened. A custom `Store` must
+implement `runs` and `lose-run!`.

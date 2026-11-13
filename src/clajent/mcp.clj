@@ -89,7 +89,7 @@
 (def ^:private run-ref {:type :string :description "A run reference returned by spawn or follow_up."})
 
 (defn tools
-  "The six tools over engine eng. refresh! (default: nothing) runs before
+  "The seven tools over engine eng. refresh! (default: nothing) runs before
   each spawn, to bring the engine's profiles up to date."
   ([eng] (tools eng (constantly nil)))
   ([eng refresh!]
@@ -140,6 +140,23 @@
                       "snapshot. Cancellation does not roll back files or other effects.")
     :input-schema {:type :object :properties {:run run-ref} :required [:run]}
     :handler (fn [{:strs [run]} _] (guarded #(engine/interrupt eng run)))}
+   {:name "runs"
+    :description (str "List runs, newest first, as compact summaries (inspect has a run's result): run, session, "
+                      "state (starting, running or finished), provider, recipe, cwd, project_cwd, started_at, "
+                      "owner and worktree branch, and for a finished run finished_at and outcome. Includes runs "
+                      "of other servers sharing the store; a run whose server exited is shown as lost. Limited "
+                      "to the server's project unless all_projects is true; a server with no project needs "
+                      "all_projects, project or cwd. Returns at most limit runs (default 50, at most 500).")
+    :input-schema {:type :object
+                   :properties {:state {:type :string :enum [:starting :running :finished :active]
+                                        :description "active is starting and running."}
+                                :since {:type :string :description "ISO-8601 instant: runs started at or after it."}
+                                :recipe {:type :string :description "A recipe name."}
+                                :cwd {:type :string :description "Runs executing in this directory or under it."}
+                                :project {:type :string :description "Runs of this project: a checkout and its worktrees."}
+                                :all_projects {:type :boolean :description "List every project, not only this server's."}
+                                :limit {:type :integer :description "Default 50, at most 500."}}}
+    :handler (fn [args _] (guarded #(hash-map :runs (engine/runs eng (kebab-keys-one-level args)))))}
    {:name "status"
     :description (str "Provider health and affinity lanes. A provider is marked after a run on it hits "
                       "its usage limit (until the limit resets) or is rate limited or overloaded (for a "
@@ -153,7 +170,7 @@
        "wait (any or all) or inspect reads results; follow_up continues a finished run's "
        "conversation; spawn with affinity keeps related work in one conversation until it grows "
        "too large; spawn with worktree runs work that changes files in its own git worktree and commits it "
-       "when the run succeeds; interrupt cancels; status shows which providers are at a limit. "
+       "when the run succeeds; interrupt cancels; runs lists runs across servers; status shows which providers are at a limit. "
        "Write each prompt as a self-contained assignment: "
        "the subagent does not see this conversation. A succeeded outcome means the run "
        "finished, not that its work is correct; check it."))
