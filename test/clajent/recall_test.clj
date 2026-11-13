@@ -178,6 +178,413 @@
                "password: \"\"" "token: \"12345\"" "password=\"\""]]
       (is (= s (redact s)) s))))
 
+;; The implementation on origin/main before the tokenizing pass (#375), copied
+;; whole as the reference for the differential test below and used for nothing
+;; else.
+(def ^:private ref-assign-start
+  "The start of an assignment, case-insensitive (the pattern using it carries
+  (?i)): a name with a secret word, its optional (possibly escaped) quote, the
+  separator."
+  (let [word "(?:SECRET|TOKEN|PASSWORD|PASSWD|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY)"]
+    ;; The name starts where the previous character is not a name character and
+    ;; runs possessively up to the first secret word, so a long name is scanned
+    ;; once, not from every boundary inside it.
+    (str "(?<![A-Z0-9_.-])(?:(?!" word ")[A-Z0-9_.-])*+" word "[A-Z0-9_.-]*+(?:\\\\*[\"'])?\\s*[=:]")))
+
+(def ^:private ref-assign-name
+  (str "(?i)(" ref-assign-start "\\s*)"))
+
+(def ^:private ref-rules
+  ;; [kind pattern groups-kept anchors]: groups-kept leading groups stay in the
+  ;; text. A rule runs only when one of its anchors occurs in the lowercased
+  ;; text; every match contains an anchor, so the check changes no result and
+  ;; skips most regex scans (redaction was most of the indexing time).
+  [["private_key" #"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)" 0 ["private key-----"]]
+   ["anthropic" #"sk-ant-[A-Za-z0-9_-]{20,}" 0 ["sk-ant-"]]
+   ["openai" #"\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}" 0 ["sk-"]]
+   ["github" #"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})" 0 ["ghp_" "gho_" "ghu_" "ghs_" "ghr_" "github_pat_"]]
+   ["aws" #"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b" 0 ["akia" "asia"]]
+   ["slack" #"\bxox[abposr]-[A-Za-z0-9-]{10,}" 0 ["xox"]]
+   ["google" #"\bAIza[0-9A-Za-z_-]{35}" 0 ["aiza"]]
+   ["jwt" #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}" 0 ["eyj"]]
+   ["bearer" #"(?i)(\bbearer\s+)([A-Za-z0-9._~+/=-]{16,})" 1 ["bearer"]]
+   ;; Quoted values: (escaped character | any character but the closing quote),
+   ;; on one line, up to the closing quote or the end of the line, so an unclosed
+   ;; quote redacts to the end of the line. The name may be quoted, and the
+   ;; quotes escaped, as in JSON tool arguments.
+   ["assignment" (re-pattern (str ref-assign-name "([\"'`])((?:\\\\.?+|(?!\\2)[^\\\\\\n\\r])++)")) 2
+    ["secret" "token" "passw" "key"]]
+   ;; JSON in JSON, at any depth: the delimiters are backslashes and a quote,
+   ;; and the value closes at the same delimiter not preceded by a backslash
+   ["assignment" (re-pattern (str ref-assign-name "(\\\\+)([\"'`])((?:(?!(?<!\\\\)\\2\\3)[^\\n\\r])++)")) 3
+    ["secret" "token" "passw" "key"]]
+   ;; The run of characters up to whitespace, a quote, , or ; (as before); redact
+   ;; exempts a run of fewer than 6 characters.
+   ["assignment" (re-pattern (str ref-assign-name "([^\\s\"'`,;\\\\]++)")) 1
+    ["secret" "token" "passw" "key"] :unquoted]
+   ;; URL, Basic and curl run after the assignment rules, so a secret an
+   ;; assignment rule would hide is redacted first and these only add to it.
+   ;; userinfo cannot contain / ? or #, and the authority ends at the first of
+   ;; them; the user may be empty, the password may contain @ (an @ followed by
+   ;; another @ in the same run). The scheme starts only where the previous
+   ;; character is not a scheme character, and the quantifiers are possessive,
+   ;; so no part of a long input is scanned twice.
+   ["url" #"(?i)((?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*+://[^\s/:@\"'`?#]*+:)((?:[^\s/?#\"'`@]++|@(?=[^@\s/?#\"'`]*+@))++)(?=@[^@\s/?#\"'`]*+(?:[/?#\s\"'`]|\z))" 1 ["://"]]
+   ;; the credential is base64 that decodes to user:password, so "Authorization:
+   ;; Basic authentication is used" is prose (checked in redact)
+   ["basic" #"(?i)(\bauthorization(?:\\*[\"'])?\s*:\s*(?:\\*[\"'])?basic\s+)([A-Za-z0-9+/]++={0,2})(?![A-Za-z0-9+/=])" 1 ["authorization"]]
+   ;; a curl command (at command position) to the end of the line; its -u/--user
+   ;; credentials are redacted by ref-redact-curl-args
+   ["curl" #"(?im)((?:^|[|;&`]|\$\()[ \t]*+(?:sudo[ \t]++)?(?:[A-Za-z_][A-Za-z0-9_]*+=[^\s;|&`]*+[ \t]++)*+curl(?=\s|\z))([^\n]*+)" 1 ["curl"]]])
+
+(defn- ref-basic-credential?
+  "Whether s is base64 that decodes to text containing a colon (user:password)."
+  [s]
+  (try (boolean (some #(= 58 %) (.decode (java.util.Base64/getDecoder) ^String s)))
+       (catch IllegalArgumentException _ false)))
+
+(defn- ref-shell-word-end
+  "The index after the shell word starting at i: quotes and backslashes respected,
+  an unclosed quote running to the end."
+  [^String s i]
+  (let [n (count s)]
+    (loop [i i q nil]
+      (if (>= i n)
+        n
+        (let [c (.charAt s i)]
+          (cond
+            (and (nil? q) (Character/isWhitespace c)) i
+            (= c \\) (if (= q \') (recur (inc i) q) (recur (+ i 2) q))
+            (and (nil? q) (or (= c \') (= c \"))) (recur (inc i) c)
+            (= c q) (recur (inc i) nil)
+            :else (recur (inc i) q)))))))
+
+(defn- ref-redact-credential
+  "A -u argument with the text after its first colon replaced; the quote that
+  holds the colon is kept closed. Without a colon or a password, unchanged."
+  [^String w]
+  (let [n (count w)
+        [c q] (loop [i 0 q nil]
+                (when (< i n)
+                  (let [ch (.charAt w i)]
+                    (cond
+                      (= ch \:) [i q]
+                      (and (= ch \\) (not= q \')) (recur (+ i 2) q)
+                      (and (nil? q) (or (= ch \') (= ch \"))) (recur (inc i) ch)
+                      (= ch q) (recur (inc i) nil)
+                      :else (recur (inc i) q)))))]
+    (if (and c (seq (subs w (inc c))) (not= (subs w (inc c)) (str q)))
+      (str (subs w 0 (inc c)) "[redacted:curl]" q)
+      w)))
+
+(defn- ref-redact-curl-args
+  "The arguments of a curl command with every -u/--user credential redacted: -u
+  and --user as the next word, --user=, a clustered short flag (-su), and the
+  credential attached (-uadmin:pw). A word that ends in a period closes the
+  command, so prose after \"curl is a CLI.\" is not an argument."
+  [^String s]
+  (let [n (count s)
+        sb (StringBuilder.)]
+    (loop [i 0 pending? false]
+      (when (< i n)
+        (if (Character/isWhitespace (.charAt s i))
+          (do (.append sb (.charAt s i)) (recur (inc i) pending?))
+          (let [e (ref-shell-word-end s i)
+                w (subs s i e)
+                [_ head attached] (or (re-matches #"(?s)(--user=)(.*)" w)
+                                      (re-matches #"(?s)(-[A-Za-z0-9]*?u)(.+)" w))]
+            (cond
+              pending? (do (.append sb (ref-redact-credential w)) (recur e false))
+              head (do (.append sb (str head (ref-redact-credential attached))) (recur e false))
+              (re-matches #"--user|-[A-Za-z0-9]*?u" w) (do (.append sb w) (recur e true))
+              (re-matches #"[^'\"]*[A-Za-z0-9][.!?]" w) (.append sb (subs s i))
+              :else (do (.append sb w) (recur e false)))))))
+    (str sb)))
+
+(defn- ref-redact
+  "s with every secret replaced by [redacted:<kind>]; nil stays nil."
+  [s]
+  (when s
+    (let [lower (str/lower-case s)]
+      (reduce (fn [text [kind re keep anchors unquoted?]]
+                (if-not (some #(str/includes? lower %) anchors)
+                  text
+                  (str/replace text re
+                               (fn [m]
+                                 (let [m (if (string? m) [m] m)
+                                       whole (first m)
+                                       raw (nth m (inc keep) whole)
+                                       value raw]
+                                   ;; max_tokens: 4000 names a token but is not one (a quoted
+                                   ;; number is exempt only below the 6 characters of an
+                                   ;; unquoted value), and a value an earlier rule replaced
+                                   ;; keeps its more specific kind
+                                   (cond
+                                     (and unquoted? (< (count value) 6))
+                                     whole
+
+                                     (and (= kind "assignment")
+                                          (or (and (or unquoted? (< (count value) 6)) (re-matches #"\d+" value))
+                                              (re-matches #"\[redacted:[a-z_]+\]" value)))
+                                     whole
+
+                                     unquoted?
+                                     (str (second m) "[redacted:" kind "]")
+
+                                     (and (= kind "basic") (not (ref-basic-credential? value))) whole
+
+                                     (= kind "curl") (str (second m) (ref-redact-curl-args value))
+
+                                     :else
+                                     (str (apply str (take keep (rest m))) "[redacted:" kind "]")))))))
+              s ref-rules))))
+
+(deftest redaction-token-formats-and-joined-values
+  (testing "token prefixes, also where they start an assignment name (#375)"
+    (doseq [[before after]
+            [["glpat-abcdefghijklmnopqrst1 x" "[redacted:gitlab] x"]
+             ["sk_live_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
+             ["rk_live_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
+             ["sk_test_abcdefghijklmnopqrstuvwx" "[redacted:stripe]"]
+             ["npm_abcdefghijklmnopqrstuvwxyz0123456789" "[redacted:npm]"]
+             ["npm_abcdefghijklmnopqrstuvwxyz0123456789_API_KEY=hunter2secret"
+              "[redacted:npm]_API_KEY=[redacted:assignment]"]
+             ["glpat-abcdefghijklmnopqrst1_API_KEY = hunter2secret" "[redacted:gitlab] = [redacted:assignment]"]
+             ["\"glpat-abcdefghijklmnopqrst1_API_KEY\": \"hunter2secret\""
+              "\"[redacted:gitlab]\": \"[redacted:assignment]\""]
+             ["glpat-production_API_KEY =   hunter2secret" "glpat-production_API_KEY =   [redacted:assignment]"]
+             ["sk_live_production_API_KEY=hunter2secret" "sk_live_production_API_KEY=[redacted:assignment]"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent")))
+  (testing "unquoted values joined across , and ; (#375)"
+    (doseq [[before after]
+            [["DB_PASSWORD=abc,defghij" "DB_PASSWORD=[redacted:assignment]"]
+             ["DB_PASSWORD=abc;defghij;klm" "DB_PASSWORD=[redacted:assignment]"]
+             ["PASSWORD=abc;;SECRET=othersecret" "PASSWORD=abc;;SECRET=[redacted:assignment]"]
+             ["PASSWORD=abcdef;;SECRET=othersecret" "PASSWORD=[redacted:assignment];;SECRET=[redacted:assignment]"]
+             ["PASSWORD=abc,defghij,SECRET=othersecret" "PASSWORD=[redacted:assignment],SECRET=[redacted:assignment]"]
+             ["PASSWORD=abc;x=y;SECRET=othersecret" "PASSWORD=abc;x=y;SECRET=[redacted:assignment]"]
+             ["PASSWORD=abcdef, then more" "PASSWORD=[redacted:assignment], then more"]]]
+      (is (= after (redact before)) before)
+      (is (= after (redact after)) "redaction is idempotent")))
+  (testing "JWTs of any length (#375)"
+    (doseq [s [(str "eyJabcdefghijk." (apply str (repeat 5000 "b")) ".abcdefghijk")
+               (str "eyJabcdefghijk.abcdefghijk." (apply str (repeat 5000 "c")))
+               (str "eyJ" (apply str (repeat 5000 "a")) ".abcdefghijk.abcdefghijk")
+               "eyJ-eyJ-eyJabcdefghijk.abcdefghijk.abcdefghijk"]]
+      (is (= "[redacted:jwt]" (redact s)))
+      (is (= "x [redacted:jwt] y" (redact (str "x " s " y"))))))
+  (testing "curl spellings (#371)"
+    (doseq [[before after]
+            [["curl -u admin\\:pw https://x.io" "curl -u admin\\:[redacted:curl] https://x.io"]
+             ["curl \"-u\" admin:pw" "curl \"-u\" admin:[redacted:curl]"]
+             ["curl '-u' admin:pw x" "curl '-u' admin:[redacted:curl] x"]
+             ["curl -\"u\" admin:pw x" "curl -\"u\" admin:[redacted:curl] x"]
+             ["curl \\\n  -u admin:pw https://x.io" "curl \\\n  -u admin:[redacted:curl] https://x.io"]
+             ["curl -s \\\n -u admin:pw \\\n https://x.io" "curl -s \\\n -u admin:[redacted:curl] \\\n https://x.io"]
+             ["/usr/bin/curl -u admin:pw x" "/usr/bin/curl -u admin:[redacted:curl] x"]
+             ["env curl -u admin:pw x" "env curl -u admin:[redacted:curl] x"]
+             ["sudo -n curl -u admin:pw x" "sudo -n curl -u admin:[redacted:curl] x"]
+             ["sudo env FOO=bar /usr/local/bin/curl -u admin:pw x" "sudo env FOO=bar /usr/local/bin/curl -u admin:[redacted:curl] x"]
+             ["curl -o archive.zip. -u admin:pw" "curl -o archive.zip. -u admin:[redacted:curl]"]
+             ["curl https://x.io; docker run -u 1000:1000 img" "curl https://x.io; docker run -u 1000:1000 img"]
+             ["curl https://x.io | docker run -u 1000:1000 img" "curl https://x.io | docker run -u 1000:1000 img"]
+             ["curl https://x.io && docker run -u 1000:1000 img" "curl https://x.io && docker run -u 1000:1000 img"]
+             ["curl -u admin:pw;docker run -u 1000:1000 img" "curl -u admin:[redacted:curl];docker run -u 1000:1000 img"]
+             ["curl -u admin:pw|jq ." "curl -u admin:[redacted:curl]|jq ."]
+             ["curl -u admin:pw&& echo done" "curl -u admin:[redacted:curl]&& echo done"]
+             ["curl -u 'a;b:pw;x' https://x.io" "curl -u 'a;b:[redacted:curl]' https://x.io"]
+             ["curl is a CLI. docker run -u 1000:1000 img" "curl is a CLI. docker run -u 1000:1000 img"]
+             ["echo hi\ncurl -u admin:pw x\ndocker run -u 1000:1000 img" "echo hi\ncurl -u admin:[redacted:curl] x\ndocker run -u 1000:1000 img"]
+             ["curl x 2>&1 -u admin:pw" "curl x 2>&1 -u admin:[redacted:curl]"]
+             ["A_TOKEN=abcdef curl -u a:b x" "A_TOKEN=[redacted:assignment] curl -u a:[redacted:curl] x"]]]
+      (is (= after (redact before)) (pr-str before))
+      (is (= after (redact after)) "redaction is idempotent"))))
+
+;; The differential test: for a broad generated set of inputs, what the new
+;; redact hides includes every character the reference hides.
+
+(defn- kept-chars
+  "The set of indexes of orig that out (orig redacted) keeps, found by aligning
+  the text between markers with orig, each at its first place (or, with
+  from-end?, its last); nil when out does not align. A text that occurs in a
+  hidden stretch too aligns differently each way, so a character counts as
+  lost only if both alignments say so."
+  [^String orig ^String out from-end?]
+  (let [parts (cond-> (vec (str/split out #"\[redacted:[a-z_]+\]" -1)) from-end? reverse vec)
+        n (count orig)]
+    (loop [i 0 pos (if from-end? n 0) kept (transient #{})]
+      (if (= i (count parts))
+        (persistent! kept)
+        (let [^String part (nth parts i)
+              len (count part)
+              last? (= i (dec (count parts)))
+              at (if from-end?
+                   (cond (zero? i) (when (.endsWith orig part) (- n len))
+                         last? (when (.startsWith orig part) 0)
+                         :else (let [at (.lastIndexOf orig part (int (- pos len)))] (when (>= at 0) at)))
+                   (cond (zero? i) (when (.startsWith orig part) 0)
+                         last? (let [at (- n len)] (when (and (>= at pos) (.startsWith orig part (int at))) at))
+                         :else (let [at (.indexOf orig part (int pos))] (when (>= at 0) at))))]
+          (when (and at (if from-end? (<= (+ at len) pos) true))
+            (recur (inc i) (if from-end? at (+ at len)) (reduce conj! kept (range at (+ at len))))))))))
+
+(defn- gen-cases
+  "A deterministic list of strings of the shapes redact deals with."
+  []
+  (let [rnd (java.util.Random. 375)
+        pick (fn [xs] (nth xs (.nextInt rnd (count xs))))
+        chars (vec "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        word (fn [n] (apply str (repeatedly n #(pick chars))))
+        upper (vec "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        ;; a value that no kept text of the generated strings repeats
+        value #(pick ["hunter2secret" "my secret phrase" "abc,defghij" "Sup3rS3cretPw" "p@ss;word1"
+                      "a-b_c.d1234" "123456" "98765" "abcdef" "xyz" "s3cr3t!" "tok_9f8e7d6c5b4a"
+                      "with \"inner\" quotes" "semi;colon,comma"])
+        names ["PASSWORD" "password" "API_KEY" "api-key" "Secret" "DB_PASSWORD" "access_token" "x.token"
+               "private_key" "SECRET_TOKEN" "auth.passwd" "ACCESS-KEY" "apikey" "max_tokens"]
+        seps ["=" ":" " = " ": " " :" "=\t" ":=" "  =  " "=  " ":\n  "]
+        quotes [["" ""] ["\"" "\""] ["'" "'"] ["`" "`"] ["\\\"" "\\\""] ["\\\\\\\"" "\\\\\\\""]]
+        assignment (fn []
+                     (let [[nq1 nq2] (pick [["" ""] ["\"" "\""] ["'" "'"] ["\\\"" "\\\""]])
+                           [vq1 vq2] (pick quotes)
+                           v (value)
+                           v (if (and (seq vq1) (str/includes? v "\"") (= vq1 "\"")) "plain value here" v)]
+                       (str nq1 (pick names) nq2 (pick seps) vq1 v vq2)))
+        json-nest (fn [d]
+                    (loop [s (json/write-str {"user" "bob" (pick ["password" "token" "api_key" "note"]) (value)
+                                              "n" 3})
+                           i 0]
+                      (if (< i d) (recur (json/write-str {"payload" s "id" 1}) (inc i)) s)))
+        b64 #(.encodeToString (java.util.Base64/getEncoder) (.getBytes ^String %))
+        basic (fn []
+                (let [cred (b64 (pick ["user:pass1234" "u:p" "admin:hunter2secret" "justauser" "a:b:c"]))
+                      h (str "Authorization: Basic " cred)]
+                  (pick [h (str "{\"Authorization\": \"Basic " cred "\"}") (str "curl -H '" h "' x\n")
+                         (str "{\\\"Authorization\\\":\\\"Basic " cred "\\\"}") (str "authorization:basic " cred)
+                         "Authorization: Basic authentication is used" "Basic standard headers"])))
+        url (fn []
+              (str (pick ["http" "https" "postgres" "redis" "ftp" "git+ssh" "mongodb+srv"]) "://"
+                   (pick ["user:Passw0rd!x@" ":pw123456@" "u:p@ss@" "u:abc" "admin:" "a:b@c:d@" ""
+                          "user:password=abc@" "u:ok@"])
+                   (pick ["db.example.com" "host:5432" "h"])
+                   (pick ["" "/path" "/p?x=1&y=2" "?q=a@b" "#frag" "/x@y.z"])))
+        curl (fn []
+               (let [cred (pick ["admin:hunter2secret" "u:pw" ":pw1234" "a:b:c"])
+                     opt (pick [["-u" (pick [cred "admin:'my pass'"])] ["--user" cred] [(str "--user=" cred)] [(str "-u" cred)] ["-su" cred]
+                                ["-Lu" cred] [(str "-u '" cred "'")] [(str "-u \"" cred "\"")]])
+                     before (pick ["" "" "sudo " "FOO=bar " "sudo FOO=bar " "/usr/bin/curl_" "env "])
+                     before (if (= before "/usr/bin/curl_") "/usr/bin/" before)
+                     mid (pick ["" "-s " "-sS -L " "-H 'X: y' " "-d 'a b' --retry 3 "])
+                     url (pick ["https://x.io" "'https://x.io/?a=1&b=2'" "http://localhost:8080/a"])
+                     tail (pick ["" " | jq ." "; echo done" " && echo ok" "\ndocker run -u 1000:1000 img" " 2>&1"])
+                     cmd (str before "curl " mid (str/join " " opt) " " url tail)]
+                 ;; a command line of its own: old and new differ, by design, where
+                 ;; a ; | or & ends the command before a later -u
+                 (str (pick [cmd (str "echo $(" cmd ")") (str "x=1 && " cmd) (str "# run\n" cmd)
+                             (str "curl " mid url " " (str/join " " opt))])
+                      "\n")))
+        tokens (fn []
+                 (pick [(str "sk-ant-" (word (+ 20 (.nextInt rnd 20))))
+                        (str "sk-" (word (+ 15 (.nextInt rnd 30))))
+                        (str "sk-proj-" (word 30))
+                        (str "ghp_" (word 36)) (str "gho_" (word 31)) (str "github_pat_" (word 50))
+                        (str "AKIA" (apply str (repeatedly 16 #(pick upper))))
+                        (str "xoxb-" (word 14)) (str "AIza" (word 35))
+                        (str "glpat-" (word 20)) (str "sk_live_" (word 24)) (str "rk_live_" (word 24))
+                        (str "sk_test_" (word 24)) (str "npm_" (word 36))
+                        (str "eyJ" (word (+ 10 (.nextInt rnd 80))) "." (word (+ 10 (.nextInt rnd 200))) "." (word (+ 10 (.nextInt rnd 80))))
+                        (str "Bearer " (word (+ 16 (.nextInt rnd 20))))
+                        (str "bearer\t" (word 20) "/" (word 5))
+                        (str "-----BEGIN RSA PRIVATE KEY-----~" (word 60) "~-----END RSA PRIVATE KEY-----")
+                        (str "-----BEGIN PRIVATE KEY-----~" (word 60))
+                        (str "key=" "sk-ant-" (word 24)) (str "API_TOKEN=ghp_" (word 36))
+                        (str "npm_" (word 36) "_API_KEY=" (value)) (str "glpat-" (word 20) "-TOKEN: " (value))]))
+        prose #(pick ["Please change your password soon." "max_tokens: 4000" "token usage was high."
+                      "docker run -u 1000:1000 img" "curl is a CLI. docker run -u 1000:1000 img"
+                      "see https://example.com/path?q=value for the key" "the secret of success"
+                      "http://example.com:8080?e=a@b.c" "Authorization header" "echo curl; x -u a:b"
+                      "a=b;c=d" "x: y" "PASSWORD=short" "key: value" "sk-short" "passwords: 12"])
+        piece #(pick [(assignment) (assignment) (json-nest (.nextInt rnd 4)) (url) (basic) (curl) (curl)
+                      (tokens) (tokens) (prose)])
+        join #(pick [" " "\n" ", " "; " " and " "\t" "|" " && " "\n\n"])]
+    (vec (concat (repeatedly 4000 #(str/join (join) (repeatedly (inc (.nextInt rnd 3)) piece)))
+                 (for [n names s seps v ["hunter2secret" "abc,defghij" "123456"]] (str n s v))
+                 (for [n names s seps [q1 q2] quotes] (str q1 n q2 s q1 "hunter2secret and more" q2 " tail"))))))
+
+(deftest redaction-hides-what-the-previous-implementation-hid
+  (let [cases (gen-cases)
+        failures (atom [])
+        hid-any (atom 0)]
+    (doseq [^String s cases]
+      (let [old-out (ref-redact s)
+            new-out (redact s)
+            lost (fn [from-end?]
+                   (let [old-kept (kept-chars s old-out from-end?)
+                         new-kept (kept-chars s new-out from-end?)]
+                     (when (and old-kept new-kept) [old-kept (seq (remove old-kept new-kept))])))
+            [old-left lost-left] (lost false)
+            [_ lost-right] (lost true)]
+        (cond
+          (nil? old-left) (swap! failures conj [:unaligned s old-out new-out])
+          (and lost-left lost-right) (swap! failures conj [:less s old-out new-out])
+          :else (when (< (count old-left) (count s)) (swap! hid-any inc)))))
+    (is (> (count cases) 4000))
+    (is (> @hid-any 2000) "the generated inputs have secrets for the reference to hide")
+    (is (empty? @failures) (pr-str (take 5 @failures)))))
+
+(deftest redaction-is-linear
+  (let [mb 1048576
+        rep (fn [x n] (apply str (repeat n x)))
+        cases {"repeated sk-ant-" (str (rep "sk-ant-" (quot mb 7)) "x")
+               "repeated sk-" (rep "sk-" (quot mb 3))
+               "short sk- tokens" (rep "sk-aaaaaaaaaaaaaaaaaaa " (quot mb 23))
+               "repeated ghp_" (rep "ghp_" (quot mb 4))
+               "repeated AKIA" (rep "AKIA" (quot mb 4))
+               "repeated glpat-" (rep "glpat-" (quot mb 6))
+               "repeated npm_" (rep "npm_" (quot mb 4))
+               "repeated sk_live_" (rep "sk_live_" (quot mb 8))
+               "repeated xoxb-" (rep "xoxb-" (quot mb 5))
+               "repeated AIza" (rep "AIza" (quot mb 4))
+               "repeated private key headers" (rep "-----BEGIN A " (quot mb 13))
+               "unterminated private key" (str "-----BEGIN PRIVATE KEY-----" (rep "x" mb))
+               "unclosed quote after a name" (rep "token: \"" (quot mb 8))
+               "one long unclosed quote" (str "password: \"" (rep "a" mb))
+               "unclosed escaped quote" (str "password: \\\"" (rep "\\" mb))
+               "backslash run" (str "password:" (rep "\\" mb))
+               "nested escapes" (rep "password: \\\\\\\"a\\\\\\\\\\\"" (quot mb 24))
+               "separators after a value" (str "PASSWORD=abcdefgh" (rep "," mb))
+               "joined segments" (str "PASSWORD=" (rep "a," (quot mb 2)))
+               "joined semicolons" (str "PASSWORD=" (rep "abcdefg;" (quot mb 8)))
+               "assignment names" (rep "PASSWORD=" (quot mb 9))
+               "assignments after a name" (rep "SECRET=a;" (quot mb 9))
+               "one long name" (str (rep "a" mb) "SECRET=x")
+               "long name with dashes" (str (rep "a-" (quot mb 2)) "SECRET=hunter2secret")
+               "many names without values" (rep "token " (quot mb 6))
+               "repeated eyJ-" (str (rep "eyJ-" (quot mb 4)) "key")
+               "repeated eyJ segments" (rep "eyJabcdefghijk." (quot mb 15))
+               "long jwt payload" (str "eyJabcdefghijk." (rep "b" mb) ".abcdefghijk")
+               "repeated scheme characters" (str (rep "a+" (quot mb 2)) "://x")
+               "repeated scheme starts" (rep "a://" (quot mb 4))
+               "many @ in a password" (str "http://u:" (rep "a@" (quot mb 2)) "x")
+               "bearer words" (rep "bearer " (quot mb 7))
+               "bearer then spaces" (str "bearer" (rep " " mb))
+               "basic headers" (rep "authorization: basic " (quot mb 21))
+               "curl starts" (rep ";curl " (quot mb 12))
+               "curl with a million -s flags" (str "curl " (rep "-s " (quot mb 3)) "-u a:b")
+               "curl with many -u" (str "curl " (rep "-u x:y " (quot mb 14)))
+               "curl with quoted words" (str "curl " (rep "\"a b\" " (quot mb 12)))
+               "curl with an unclosed quote" (str "curl \"" (rep "a " (quot mb 4)))
+               "curl continuations" (str "curl " (rep "\\\n" (quot mb 4)) "-u a:b")
+               "nested command substitutions" (rep "$(curl " (quot mb 14))
+               "curl env words" (str (rep "a=b " (quot mb 4)) "curl")}]
+    (doseq [[label s] (sort-by key cases)]
+      (let [start (System/nanoTime)
+            out (redact s)
+            ms (/ (- (System/nanoTime) start) 1e6)]
+        (is (string? out))
+        (is (< ms 1500) (str label ": " ms " ms"))))))
+
 (defn- on-path? [cmd]
   (some #(.canExecute (io/file % cmd)) (str/split (or (System/getenv "PATH") "") #":")))
 
