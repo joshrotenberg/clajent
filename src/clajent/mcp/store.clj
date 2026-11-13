@@ -510,7 +510,18 @@
                           (:holder_owner r) (assoc :holder (cond-> {:owner (read-text (:holder_owner r))}
                                                              (:holder_run r) (assoc :run (:holder_run r)))))))]
     (q "pragma busy_timeout = 10000")
-    ((f :execute-batch!) conn schema)
+    ;; Switching to WAL and creating the schema can fail with "database is locked"
+    ;; without waiting for busy_timeout when another process opens the same file
+    ;; at the same moment; retry briefly.
+    (loop [attempt 1]
+      (let [r (try ((f :execute-batch!) conn schema) nil
+                   (catch Exception e
+                     (if (and (< attempt 20) (re-find #"(?i)database is locked|busy" (str (ex-message e))))
+                       ::retry
+                       (throw e))))]
+        (when (= ::retry r)
+          (Thread/sleep (* 25 attempt))
+          (recur (inc attempt)))))
     (upgrade! q x! in-tx)
     (sqlite/restrict-files! db)
     (let [s (sqlite-store conn f q x! in-tx in-read-tx lock session-row)]
