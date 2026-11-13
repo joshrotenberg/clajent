@@ -5,6 +5,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp.engine :as e]
+            [clajent.internal.sqlite]
             [clajent.mcp.store :as store]))
 
 (def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
@@ -370,6 +371,47 @@
           (finally (store/close! s) (store/close! s2)))))
     (println "skipping an-sqlite-store-from-an-earlier-release-is-upgraded: needs Babashka with pod-sqlite on the PATH")))
 
+(deftest two-connections-upgrade-one-earlier-database-together
+  (if sqlite?
+    (let [db (temp-db)
+          f #(@(requiring-resolve 'clajent.internal.sqlite/f) "pod-sqlite" %)
+          conn ((f :open) db)]
+      ((f :execute-batch!) conn "create table runs (
+         id text primary key, session text not null, provider text, owner text, state text not null,
+         started_at text, finished_at text, snapshot text, affinity text);
+       create table sessions (
+         id text primary key, config text not null, native_id text, native_run text,
+         last_run text, context_tokens integer, holder_owner text, holder_run text);
+       insert into sessions (id, config) values ('session-1', '{:provider :claude :cwd \"/p/app\"}');
+       insert into runs (id, session, provider, state, started_at, finished_at, snapshot)
+         values ('run-1', 'session-1', 'claude', 'finished', 't', '2100-01-01T00:00:00Z', '{:run \"run-1\"}')")
+      ((f :close!) conn)
+      (let [latch (java.util.concurrent.CountDownLatch. 1)
+            open (fn [] (future (.await latch) (store/sqlite {:db db})))
+            a (open)
+            b (open)]
+        (.countDown latch)
+        (let [sa (deref a 60000 ::timeout)
+              sb (deref b 60000 ::timeout)]
+          (try
+            (is (not= ::timeout sa))
+            (is (not= ::timeout sb))
+            (is (= {:id "run-1" :session "session-1" :provider :claude :owner nil :state "finished" :started-at "t"
+                    :finished-at "2100-01-01T00:00:00Z" :snapshot {:run "run-1"}
+                    :cwd "/p/app" :project-cwd "/p/app"}
+                   (store/run sa "run-1"))
+                "the backfill is there")
+            (is (= ["run-1"] (mapv :id (store/runs sb {:cwd "/p/app"}))))
+            (let [check ((f :open) db)
+                  cols (fn [table] (mapv :name ((f :query) check (str "pragma table_info(" table ")"))))]
+              (is (= 1 (count (filter #{"cwd"} (cols "runs")))))
+              (is (= 1 (count (filter #{"created_at"} (cols "sessions")))))
+              ((f :close!) check))
+            (finally
+              (when (not= ::timeout sa) (store/close! sa))
+              (when (not= ::timeout sb) (store/close! sb)))))))
+    (println "skipping two-connections-upgrade-one-earlier-database-together: needs Babashka with pod-sqlite on the PATH")))
+
 (defn- shared-limit
   "Two engines on store s, limited to two runs between them, cannot exceed it."
   [s]
@@ -562,3 +604,331 @@
       (try (testing "sqlite" (slot-transfers w r))
            (finally (store/close! w) (store/close! r))))
     (println "skipping live-counts-read-slots-and-running-rows-together (sqlite): needs Babashka with pod-sqlite on the PATH")))
+
+;; Listing runs
+
+(def ^:private plain {:provider :claude :cwd "/p/app"})
+(def ^:private in-worktree {:provider :claude :cwd "/p/app.worktrees/w"
+                            :worktree {:repo "/p/app" :path "/p/app.worktrees/w" :branch "agent/w"}})
+(def ^:private neighbour {:provider :claude :cwd "/p/application"})
+(def ^:private nested {:provider :claude :cwd "/p/app/sub"})
+
+(defn- add-run!
+  "Record a run of a session with config, started at t."
+  [s id sid config t & [recipe]]
+  (when-not (store/session s sid) (store/put-session! s {:id sid :config config}))
+  (store/put-run! s (merge (store/execution-dirs config)
+                           {:id id :session sid :provider :claude :owner owner-a :started-at t}
+                           (when recipe {:recipe recipe}))))
+
+(defn- ids [rs] (mapv :id rs))
+
+(defn- listing [s]
+  (add-run! s "run-2" "session-1" plain "2030-01-01T00:00:02Z" {:name "review" :target "7"})
+  (add-run! s "run-9" "session-2" in-worktree "2030-01-01T00:00:05Z" {:name "implement"})
+  (add-run! s "run-10" "session-3" neighbour "2030-01-01T00:00:05Z")
+  (add-run! s "run-11" "session-4" nested "2030-01-01T00:00:01.5Z")
+  (add-run! s "run-12" "session-5" plain "2030-01-01T00:00:01Z")
+  (store/finish-run! s "run-2" {:snapshot {:run "run-2" :outcome "succeeded"}})
+  (testing "newest first, ties by the number of the run id, not its text"
+    (is (= ["run-10" "run-9" "run-2" "run-11" "run-12"] (ids (store/runs s {})))))
+  (testing "start times order as instants, not text"
+    (add-run! s "run-13" "session-6" plain "2030-01-01T00:00:00.5Z")
+    (add-run! s "run-14" "session-6" plain "2030-01-01T00:00:00Z")
+    (is (= ["run-13" "run-14"] (take-last 2 (ids (store/runs s {}))))
+        "00.5Z is after 00Z though it sorts before it as text"))
+  (testing "state"
+    (is (= ["run-2"] (ids (store/runs s {:state "finished"}))))
+    (is (= ["run-10" "run-9" "run-11" "run-12" "run-13" "run-14"] (ids (store/runs s {:state "running"}))))
+    (is (= 6 (count (store/runs s {:state #{"starting" "running"}}))))
+    (is (= 7 (count (store/runs s {:state ["running" "finished"]})))))
+  (testing "a finished run has its finish time, a running one has none"
+    (let [done (first (store/runs s {:state "finished"}))]
+      (is (string? (:finished-at done)))
+      (is (= (:finished-at done) (:finished-at (store/run s "run-2"))))
+      (is (= {:run "run-2" :outcome "succeeded"} (:snapshot done))))
+    (is (not (contains? (store/run s "run-9") :finished-at))))
+  (testing "rows carry what they were recorded with"
+    (is (= {:id "run-9" :session "session-2" :provider :claude :owner owner-a :state "running"
+            :started-at "2030-01-01T00:00:05Z" :recipe {:name "implement"}
+            :cwd "/p/app.worktrees/w" :project-cwd "/p/app"}
+           (first (store/runs s {:recipe "implement"})))))
+  (testing "cwd is the execution directory, by path components"
+    (is (= ["run-9"] (ids (store/runs s {:cwd "/p/app.worktrees"}))))
+    (is (= #{"run-2" "run-11" "run-12" "run-13" "run-14"} (set (ids (store/runs s {:cwd "/p/app"}))))
+        "/p/app holds /p/app/sub but not /p/application or /p/app.worktrees")
+    (is (= ["run-11"] (ids (store/runs s {:cwd "/p/app/sub"}))))
+    (is (= ["run-11"] (ids (store/runs s {:cwd "/p/app/sub/"}))) "a trailing slash does not matter")
+    (is (= ["run-10"] (ids (store/runs s {:cwd "/p/application"}))))
+    (is (empty? (store/runs s {:cwd "/p/ap"})) "a prefix of a component is not a parent")
+    (is (= 7 (count (store/runs s {:cwd "/"}))) "the root holds everything"))
+  (testing "project covers a checkout's worktrees and subdirectories"
+    (is (= #{"run-2" "run-9" "run-11" "run-12" "run-13" "run-14"} (set (ids (store/runs s {:project "/p/app"})))))
+    (is (= ["run-10"] (ids (store/runs s {:project "/p/application"}))))
+    (is (empty? (store/runs s {:project "/p/app.worktrees"}))
+        "a worktree belongs to its repository, not to the directory beside it")
+    (is (= ["run-9"] (ids (store/runs s {:project "/p/app" :cwd "/p/app.worktrees/w"})))))
+  (testing "since is the start time, inclusive, compared as an instant"
+    (is (= ["run-10" "run-9"] (ids (store/runs s {:since "2030-01-01T00:00:05Z"}))))
+    (is (= ["run-10" "run-9" "run-2"] (ids (store/runs s {:since "2030-01-01T00:00:02Z"}))))
+    (is (= ["run-10" "run-9" "run-2"] (ids (store/runs s {:since (java.time.Instant/parse "2030-01-01T00:00:01.6Z")}))))
+    (is (empty? (store/runs s {:since "2031-01-01T00:00:00Z"}))))
+  (testing "recipe matches the name"
+    (is (= ["run-2"] (ids (store/runs s {:recipe "review"}))))
+    (is (empty? (store/runs s {:recipe "rev"}))))
+  (testing "limit keeps the newest"
+    (is (= ["run-10" "run-9"] (ids (store/runs s {:limit 2}))))
+    (is (= ["run-9"] (ids (store/runs s {:limit 1 :project "/p/app"})))))
+  (testing "filters combine"
+    (is (= ["run-11"] (ids (store/runs s {:state "running" :project "/p/app" :since "2030-01-01T00:00:01Z"
+                                          :cwd "/p/app" :limit 1}))))
+    (is (= ["run-11" "run-12"] (ids (store/runs s {:state "running" :project "/p/app" :since "2030-01-01T00:00:01Z"
+                                                   :cwd "/p/app"}))))
+    (is (empty? (store/runs s {:state "finished" :project "/p/application"}))))
+  (testing "an unreadable start time still lists, last, and never matches since"
+    (add-run! s "run-15" "session-6" plain "t")
+    (is (= "run-15" (last (ids (store/runs s {})))))
+    (is (not (some #{"run-15"} (ids (store/runs s {:since "2000-01-01T00:00:00Z"})))))))
+
+(deftest the-memory-store-lists-runs
+  (listing (store/memory)))
+
+(deftest the-sqlite-store-lists-runs
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})]
+      (try (listing s) (finally (store/close! s))))
+    (println "skipping the-sqlite-store-lists-runs: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest the-sqlite-store-lists-one-snapshot
+  (if sqlite?
+    (let [db (temp-db)
+          s (store/sqlite {:db db})
+          other (store/sqlite {:db db})
+          real-f @(requiring-resolve 'clajent.internal.sqlite/f)
+          fired (atom false)]
+      (try
+        (add-run! s "run-1" "session-1" plain "2030-01-01T00:00:01Z")
+        (add-run! s "run-2" "session-1" plain "2030-01-01T00:00:02Z")
+        (add-run! s "run-3" "session-1" plain "2030-01-01T00:00:03Z")
+        (store/finish-run! s "run-1" {:snapshot {:run "run-1"}})
+        (store/put-session! s {:id "session-2" :config config})
+        ;; between selecting the ids and reading the rows, another connection
+        ;; finishes one run and forgets another
+        (with-redefs [clajent.internal.sqlite/f (fn [pod fname]
+                                 (let [g (real-f pod fname)]
+                                   (if (= :query fname)
+                                     (fn [conn sql & more]
+                                       (let [r (apply g conn sql more)]
+                                         (when (and (re-find #"select id, started_at" sql) (not @fired))
+                                           (reset! fired true)
+                                           (store/finish-run! other "run-3" {:snapshot {:run "run-3"}})
+                                           (store/forget-runs! other "2100-01-01T00:00:00Z"))
+                                         r))
+                                     g)))]
+          (let [rows (store/runs s {:state "running"})]
+            (is @fired)
+            (is (= ["run-3" "run-2"] (mapv :id rows)) "the ids and rows come from one snapshot")
+            (is (every? #(= "running" (:state %)) rows))))
+        (is (= ["run-2"] (ids (store/runs s {:state "running"}))) "later reads see the changes")
+        (finally (store/close! s) (store/close! other))))
+    (println "skipping the-sqlite-store-lists-one-snapshot: needs Babashka with pod-sqlite on the PATH")))
+
+(defn- lose-contract [s]
+  (store/put-session! s {:id "session-1" :config config})
+  (store/put-session! s {:id "session-2" :config config})
+  (store/claim-session! s "session-1" owner-a (constantly false))
+  (store/put-run! s {:id "run-1" :session "session-1" :owner owner-a :started-at "2030-01-01T00:00:00Z"})
+  (store/finish-run! s "run-1" {:snapshot {:run "run-1"} :native-id "n1" :context-tokens 5})
+  (store/claim-session! s "session-1" owner-a (constantly false))
+  (store/put-run! s {:id "run-2" :session "session-1" :owner owner-a :started-at "2030-01-01T00:00:01Z"})
+  (store/claim-session! s "session-2" owner-b (constantly false))
+  (store/put-run! s {:id "run-3" :session "session-2" :owner owner-b :started-at "2030-01-01T00:00:02Z"})
+  (testing "a guard on the owner: another owner's claim changes nothing"
+    (is (false? (store/lose-run! s "run-2" owner-b {:run "run-2" :outcome "lost"})))
+    (is (= "running" (:state (store/run s "run-2")))))
+  (testing "a run that is running is finished as lost, and releases its own hold only"
+    (is (true? (store/lose-run! s "run-2" owner-a {:run "run-2" :outcome "lost"})))
+    (is (= {:run "run-2" :outcome "lost"} (:snapshot (store/run s "run-2"))))
+    (is (string? (:finished-at (store/run s "run-2"))))
+    (is (nil? (:holder (store/session s "session-1"))))
+    (is (= owner-b (:owner (:holder (store/session s "session-2")))) "another session's hold stays"))
+  (testing "session history is left as it was"
+    (is (= {:last-run "run-1" :native-id "n1" :native-run "run-1" :context-tokens 5}
+           (select-keys (store/session s "session-1") [:last-run :native-id :native-run :context-tokens]))))
+  (testing "a second loss, or the loss of a finished run, does nothing"
+    (is (false? (store/lose-run! s "run-2" owner-a {:run "run-2" :outcome "again"})))
+    (is (false? (store/lose-run! s "run-1" owner-a {:run "run-1" :outcome "lost"})))
+    (is (= {:run "run-1"} (:snapshot (store/run s "run-1"))))
+    (is (false? (store/lose-run! s "run-404" owner-a {}))))
+  (testing "a hold taken since by a newer run survives the loss of an older one"
+    (store/put-run! s {:id "run-4" :session "session-1" :owner owner-a :started-at "2030-01-01T00:00:03Z"})
+    (store/claim-session! s "session-1" owner-a (constantly true))
+    (store/put-run! s {:id "run-5" :session "session-1" :owner owner-a :started-at "2030-01-01T00:00:04Z"})
+    (is (true? (store/lose-run! s "run-4" owner-a {:run "run-4"})))
+    (is (= "run-5" (:run (:holder (store/session s "session-1"))))))
+  (testing "startup recovery goes through the same transition"
+    (store/mark-lost! s #(not= % owner-b) (fn [r] {:run (:id r) :outcome "lost"}))
+    (is (= {:run "run-3" :outcome "lost"} (:snapshot (store/run s "run-3"))))
+    (is (nil? (:holder (store/session s "session-2"))))
+    (is (= "running" (:state (store/run s "run-5"))))))
+
+(deftest the-memory-store-loses-runs-guarded
+  (lose-contract (store/memory)))
+
+(deftest the-sqlite-store-loses-runs-guarded
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})]
+      (try (lose-contract s) (finally (store/close! s))))
+    (println "skipping the-sqlite-store-loses-runs-guarded: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest an-sqlite-store-from-before-listing-is-upgraded-and-backfilled
+  (if sqlite?
+    (let [db (temp-db)
+          f #(@(requiring-resolve 'clajent.internal.sqlite/f) "pod-sqlite" %)
+          conn ((f :open) db)]
+      ;; runs as the release before the cwd, project_cwd and recipe_name columns made them
+      ((f :execute-batch!) conn
+       (str "create table sessions (
+               id text primary key, config text not null, created_at text, native_id text, native_run text,
+               last_run text, context_tokens integer, holder_owner text, holder_run text);
+             create table runs (
+               id text primary key, session text not null, provider text, owner text, state text not null,
+               started_at text, finished_at text, snapshot text, affinity text, recipe text);
+             insert into sessions (id, config) values ('session-1', '{:provider :claude :cwd \"/p/app\"}');
+             insert into sessions (id, config) values ('session-2', '{:provider :claude :cwd \"/p/app.worktrees/w\" :worktree {:repo \"/p/app\" :path \"/p/app.worktrees/w\" :branch \"agent/w\"}}');
+             insert into sessions (id, config) values ('session-3', 'not edn {');
+             insert into runs (id, session, state, started_at, recipe)
+               values ('run-1', 'session-1', 'running', '2030-01-01T00:00:01Z', '{:name \"review\" :target \"7\"}');
+             insert into runs (id, session, state, started_at, finished_at, snapshot)
+               values ('run-2', 'session-2', 'finished', '2030-01-01T00:00:02Z', '2030-01-01T00:00:03Z', '{:run \"run-2\"}');
+             insert into runs (id, session, state, started_at) values ('run-3', 'session-3', 'running', '2030-01-01T00:00:04Z');
+             insert into runs (id, session, state, started_at) values ('run-4', 'session-gone', 'running', '2030-01-01T00:00:05Z')"))
+      ((f :close!) conn)
+      (let [s (store/sqlite {:db db})
+            s2 (store/sqlite {:db db})]
+        (try
+          (is (= {:cwd "/p/app" :project-cwd "/p/app" :recipe {:name "review" :target "7"}}
+                 (select-keys (store/run s "run-1") [:cwd :project-cwd :recipe])))
+          (is (= ["run-1"] (ids (store/runs s {:recipe "review"}))))
+          (testing "a worktree session's project is its recorded repository"
+            (is (= {:cwd "/p/app.worktrees/w" :project-cwd "/p/app"}
+                   (select-keys (store/run s "run-2") [:cwd :project-cwd])))
+            (is (= ["run-2" "run-1"] (ids (store/runs s2 {:project "/p/app"}))))
+            (is (= ["run-2"] (ids (store/runs s2 {:cwd "/p/app.worktrees/w"})))))
+          (testing "a run whose session is unreadable or gone is still listed, without a directory"
+            (is (= ["run-4" "run-3" "run-2" "run-1"] (ids (store/runs s {}))))
+            (is (nil? (:cwd (store/run s "run-3"))))
+            (is (nil? (:cwd (store/run s "run-4")))))
+          (testing "finish times come from the column"
+            (is (= "2030-01-01T00:00:03Z" (:finished-at (store/run s "run-2")))))
+          (testing "the upgrade is done once, new runs record their own directories"
+            (store/put-session! s {:id "session-5" :config in-worktree})
+            (store/put-run! s (merge (store/execution-dirs in-worktree)
+                                     {:id "run-5" :session "session-5" :owner owner-a :started-at "2030-01-01T00:00:06Z"
+                                      :recipe {:name "implement"}}))
+            (is (= ["run-5"] (ids (store/runs s2 {:recipe "implement"}))))
+            (is (= ["run-5" "run-2" "run-1"] (ids (store/runs s2 {:project "/p/app"})))))
+          (finally (store/close! s) (store/close! s2)))))
+    (println "skipping an-sqlite-store-from-before-listing-is-upgraded-and-backfilled: needs Babashka with pod-sqlite on the PATH")))
+
+;; Listing runs through engines
+
+(defn- temp-dir []
+  (.getCanonicalPath (.toFile (java.nio.file.Files/createTempDirectory "runs" (make-array java.nio.file.attribute.FileAttribute 0)))))
+
+(defn- engine-listing [s]
+  (let [here (eng s :default-cwd cwd)
+        gone (eng s :owner dead-owner)
+        elsewhere (temp-dir)
+        mine (done here (spawn here "one" :recipe {:name "explain" :target "7"}))
+        other (done here (spawn here "two" :cwd elsewhere))
+        lost-a (spawn gone "sleep 3")
+        lost-b (spawn gone "sleep 3")]
+    (testing "a dead owner's run reads as finished, not running, in a finished query listed first"
+      (is (= "running" (:state (store/run s (:run lost-a)))) "the store still has it running")
+      (let [rows (e/runs here {:state "finished"})]
+        (is (= #{(:run mine) (:run lost-a) (:run lost-b)} (set (map :run rows))) "both lost runs, whatever was read first")
+        (is (= "lost" (:outcome (first (filter #(= (:run lost-a) (:run %)) rows)))))
+        (is (= "finished" (:state (store/run s (:run lost-a)))) "recorded in the store")))
+    (testing "and not under running, with the limit applied after"
+      (let [fresh (spawn gone "sleep 3")]
+        (is (= "running" (:state (store/run s (:run fresh)))))
+        (is (empty? (e/runs here {:state "running" :limit 1})))
+        (is (empty? (e/runs here {:state "active"})))
+        (is (= "lost" (:outcome (first (e/runs here {:state "finished" :limit 1})))) "the newest finished row is the lost one")
+        (is (= 1 (count (e/runs here {:state "finished" :limit 1}))))))
+    (testing "the row is a compact summary"
+      (let [row (first (filter #(= (:run mine) (:run %)) (e/runs here {:recipe "explain"})))]
+        (is (= {:run (:run mine) :session (:session mine) :state "finished" :provider "claude"
+                :recipe {:name "explain" :target "7"} :cwd cwd :project-cwd cwd
+                :started-at (:started-at mine) :outcome "succeeded"}
+               (dissoc row :finished-at :owner)))
+        (is (string? (:finished-at row)))
+        (is (integer? (get-in row [:owner :pid])))
+        (is (nil? (:result row)))))
+    (testing "the engine's project is the default, all-projects removes it"
+      (is (not (some #{(:run other)} (map :run (e/runs here {})))))
+      (is (some #{(:run other)} (map :run (e/runs here {:all-projects true}))))
+      (is (= [(:run other)] (map :run (e/runs here {:project elsewhere}))))
+      (is (= [(:run other)] (map :run (e/runs here {:cwd elsewhere :all-projects true})))))
+    (testing "without a project, a scope is required"
+      (let [bare (eng s)]
+        (is (thrown-with-msg? Exception #"all-projects" (e/runs bare {})))
+        (is (seq (e/runs bare {:all-projects true})))
+        (is (= [(:run other)] (map :run (e/runs bare {:cwd elsewhere}))))
+        (is (thrown-with-msg? Exception #"cannot both" (e/runs here {:all-projects true :project cwd})))))
+    (testing "a run whose directory is gone is still listed"
+      (doseq [f (reverse (file-seq (io/file elsewhere)))] (io/delete-file f true))
+      (is (not (.exists (io/file elsewhere))))
+      (let [row (first (e/runs here {:project elsewhere}))]
+        (is (= (:run other) (:run row)))
+        (is (= elsewhere (:cwd row)))))
+    (testing "since is the start time"
+      (is (= [(:run mine)] (map :run (e/runs here {:since (:started-at mine) :recipe "explain"}))))
+      (is (empty? (e/runs here {:since "2999-01-01T00:00:00Z"})))
+      (is (thrown-with-msg? Exception #"ISO-8601" (e/runs here {:since "yesterday"}))))
+    (testing "bad filters are refused"
+      (is (thrown-with-msg? Exception #"state must be" (e/runs here {:state "paused"})))
+      (is (thrown-with-msg? Exception #"limit must be" (e/runs here {:limit 501})))
+      (is (thrown-with-msg? Exception #"limit must be" (e/runs here {:limit 0}))))
+    (done gone lost-a) (done gone lost-b)))
+
+(deftest engines-list-runs-in-a-memory-store
+  (engine-listing (store/memory)))
+
+(deftest engines-list-runs-in-an-sqlite-store
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})]
+      (try (engine-listing s) (finally (store/close! s))))
+    (println "skipping engines-list-runs-in-an-sqlite-store: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest an-engine-without-a-store-lists-its-own-runs
+  (let [g (e/engine {:default-cwd cwd :execution-options {:binary fake}})
+        a (done g (spawn g "one" :recipe {:name "explain"}))
+        b (done g (spawn g "please fail"))
+        slow (spawn g "sleep 2")]
+    (is (= [(:run slow) (:run b) (:run a)] (mapv :run (e/runs g {}))))
+    (is (= ["running" "finished" "finished"] (mapv :state (e/runs g {}))))
+    (is (= ["succeeded"] (mapv :outcome (e/runs g {:recipe "explain"}))))
+    (is (= ["failed"] (mapv :outcome (e/runs g {:state "finished" :limit 1}))))
+    (is (every? :finished-at (e/runs g {:state "finished"})))
+    (is (= [(:run slow)] (mapv :run (e/runs g {:state "active"}))))
+    (is (= cwd (:project-cwd (first (e/runs g {})))))
+    (is (empty? (e/runs g {:project (temp-dir)})))
+    (is (thrown-with-msg? Exception #"all-projects" (e/runs (e/engine {}) {})))
+    (done g slow)))
+
+(deftest runs-default-to-fifty-and-stop-at-five-hundred
+  (let [s (store/memory)
+        me {:pid (.pid (java.lang.ProcessHandle/current))}
+        base (java.time.Instant/parse "2030-01-01T00:00:00Z")]
+    (store/put-session! s {:id "session-1" :config config})
+    (dotimes [i 520]
+      (store/put-run! s {:id (str "run-" (inc i)) :session "session-1" :owner me :provider :claude
+                         :started-at (str (.plusSeconds base i))}))
+    (let [g (e/engine {:store s})]
+      (is (= 50 (count (e/runs g {:all-projects true}))))
+      (is (= "run-520" (:run (first (e/runs g {:all-projects true})))))
+      (is (= 500 (count (e/runs g {:all-projects true :limit 500}))))
+      (is (= 7 (count (e/runs g {:all-projects true :limit 7}))))
+      (is (thrown-with-msg? Exception #"1 to 500" (e/runs g {:all-projects true :limit 501}))))))

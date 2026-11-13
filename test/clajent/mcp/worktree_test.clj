@@ -331,8 +331,10 @@
       (claim-slot! [_ id provider owner limits alive?] (store/claim-slot! m id provider owner limits alive?))
       (release-slot! [_ id] (store/release-slot! m id))
       (finish-run! [_ rid finish] (store/finish-run! m rid finish))
+      (lose-run! [_ rid owner snapshot] (store/lose-run! m rid owner snapshot))
       (mark-lost! [_ alive? snapshot-fn] (store/mark-lost! m alive? snapshot-fn))
       (run [_ rid] (store/run m rid))
+      (runs [_ opts] (store/runs m opts))
       (lane [_ k] (store/lane m k))
       (put-lane! [_ k l] (store/put-lane! m k l))
       (bump-lane! [_ k sid] (store/bump-lane! m k sid))
@@ -379,3 +381,30 @@
         (refuse-commits! d)
         (spit (io/file (:path w) "a.txt") "x")
         (is (= :commit (:error-step (clajent.internal.worktree/settle! w true "m"))))))))
+
+(deftest worktree-runs-list-under-their-project-and-survive-removal
+  (let [dir (repo)
+        g (eng {:store (store/memory) :default-cwd dir})
+        plain (done g (e/spawn g {:provider "claude" :cwd dir :prompt "hi"}))
+        wt (done g (e/spawn g {:provider "claude" :cwd dir :prompt "write x.txt" :worktree {:branch "feat/l"}}))
+        path (get-in wt [:worktree :path])]
+    (testing "a checkout's view includes its worktree runs"
+      (let [rows (e/runs g {})]
+        (is (= [(:run wt) (:run plain)] (mapv :run rows)))
+        (is (= [dir dir] (mapv :project-cwd rows)))
+        (is (= [path dir] (mapv :cwd rows)) "each executed where it ran")
+        (is (= {:branch "feat/l"} (:worktree (first rows))))
+        (is (nil? (:worktree (second rows))))))
+    (testing "cwd is the execution directory, so the checkout's own view excludes the worktree"
+      (is (= [(:run plain)] (mapv :run (e/runs g {:cwd dir}))))
+      (is (= [(:run wt)] (mapv :run (e/runs g {:cwd path})))))
+    (testing "the worktree's own directory is not the project"
+      (is (empty? (e/runs g {:project path}))))
+    (testing "a removed worktree is still listed"
+      (clajent.internal.worktree/remove! (assoc (:worktree wt) :repo dir))
+      (is (not (.exists (io/file path))))
+      (let [row (first (e/runs g {}))]
+        (is (= (:run wt) (:run row)))
+        (is (= path (:cwd row)))
+        (is (= {:branch "feat/l"} (:worktree row)))
+        (is (= "succeeded" (:outcome row)))))))

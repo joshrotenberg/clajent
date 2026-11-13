@@ -70,11 +70,11 @@
             (is (= (.getCanonicalPath (io/file cwd)) (get-in done ["saved_session" "cwd"])))))
         (finally (client/close c) ((:close! p)))))))
 
-(deftest six-tools-over-mcp
+(deftest seven-tools-over-mcp
   (let [[srv p] (mcp/server {:execution-options {:binary fake}})
         c (client/connect (client/in-process srv))]
     (try
-      (is (= #{"spawn" "follow_up" "inspect" "wait" "interrupt" "status"}
+      (is (= #{"spawn" "follow_up" "inspect" "wait" "interrupt" "runs" "status"}
              (set (map #(get % "name") (client/list-tools c)))))
       (let [{:strs [run session]} (call c "spawn" {"provider" "claude" "cwd" cwd "prompt" "hi"
                                                   "native_options" {"permission_mode" "dontAsk"}})
@@ -132,7 +132,7 @@
   (let [f (java.io.File/createTempFile "profiles" ".edn")]
     (spit f (pr-str {:quick {:provider :claude}}))
     (let [p (mcp/part {:profiles (.getPath f) :execution-options {:binary fake}})]
-      (is (= 6 (count (:tools p))))
+      (is (= 7 (count (:tools p))))
       ((:close! p)))
     (.delete f)))
 
@@ -492,3 +492,35 @@
              (get-in (merged {:p {:provider :claude :output-schema {"default" {"config-overrides" ["a=1"] :config-overrides ["a=1"]}}}}
                              {:p {:output-schema {"default" {"config-overrides" ["c=3"] :config-overrides ["c=3"]}}}})
                      [:p :output-schema]))))))
+
+(deftest runs-tool-defaults-and-limits
+  (let [other (.getCanonicalPath (.toFile (java.nio.file.Files/createTempDirectory "runs" (make-array java.nio.file.attribute.FileAttribute 0))))]
+    (testing "a server with a project lists its runs, all_projects lists every one"
+      (let [[srv p] (mcp/server {:default-cwd cwd :execution-options {:binary fake}})
+            c (client/connect (client/in-process srv))]
+        (try
+          (let [mine (get (call c "spawn" {"provider" "claude" "prompt" "hi"}) "run")
+                theirs (get (call c "spawn" {"provider" "claude" "cwd" other "prompt" "hi"}) "run")]
+            (call c "wait" {"runs" [mine theirs] "timeout_ms" 10000})
+            (is (= [mine] (mapv #(get % "run") (get (call c "runs" {}) "runs"))))
+            (is (= [theirs mine] (mapv #(get % "run") (get (call c "runs" {"all_projects" true}) "runs"))))
+            (is (= [theirs] (mapv #(get % "run") (get (call c "runs" {"project" other}) "runs"))))
+            (is (= [theirs] (mapv #(get % "run") (get (call c "runs" {"cwd" other "all_projects" true}) "runs"))))
+            (let [row (first (get (call c "runs" {"state" "finished"}) "runs"))]
+              (is (= {"run" mine "state" "finished" "provider" "claude" "outcome" "succeeded"
+                      "cwd" cwd "project_cwd" cwd}
+                     (select-keys row ["run" "state" "provider" "outcome" "cwd" "project_cwd"])))
+              (is (string? (get row "finished_at")))
+              (is (not (contains? row "result"))))
+            (is (empty? (get (call c "runs" {"state" "active"}) "runs")))
+            (is (= 1 (count (get (call c "runs" {"all_projects" true "limit" 1}) "runs"))))
+            (is (re-find #"limit must be" (:error (call c "runs" {"all_projects" true "limit" 501}))))
+            (is (re-find #"allowed values" (:error (call c "runs" {"state" "paused"})))))
+          (finally (client/close c) ((:close! p))))))
+    (testing "a server without a project requires all_projects"
+      (let [[srv p] (mcp/server {:execution-options {:binary fake}})
+            c (client/connect (client/in-process srv))]
+        (try
+          (is (re-find #"all_projects" (:error (call c "runs" {}))))
+          (is (= [] (get (call c "runs" {"all_projects" true}) "runs")))
+          (finally (client/close c) ((:close! p))))))))

@@ -325,7 +325,7 @@
                      recipe (assoc :recipe recipe)
                      affinity (assoc :affinity affinity))
     :else (let [lost (lost-snapshot r)]
-            (if (store/finish-run! (:store @eng) id {:snapshot lost})
+            (if (store/lose-run! (:store @eng) id owner lost)
               lost
               (:snapshot (store/run (:store @eng) id))))))
 
@@ -601,7 +601,10 @@
           ;; its running row still counts in the store: the ledger keeps trying
           (report! eng run "could not be recorded" finished)
           (ledger-add! eng [:finish (:id run)] {:kind :finish :rid (:id run) :finish payload})))
-      (finally (deliver done result)))
+      (finally
+        ;; in the run itself, which may not be registered yet, and before done is delivered
+        (when-let [ended (:ended run)] (reset! ended (str (java.time.Instant/now))))
+        (deliver done result)))
     (try (pump! eng) (catch Throwable _))))
 
 (defn- admit!
@@ -622,13 +625,14 @@
                     (catch Throwable e (release! eng sid) (throw e)))
         done (promise)
         run (cond-> {:id rid :seq (:counter @eng) :session-id sid :handle handle :done done
-                     :started-at (str (java.time.Instant/now))}
+                     :ended (atom nil) :started-at (str (java.time.Instant/now))}
               resumed (assoc :resumed resumed)
               affinity (assoc :affinity affinity)
               recipe (assoc :recipe recipe))]
     (when s
-      (try (store/put-run! s {:id rid :session sid :provider (:provider config) :owner (:owner @eng)
-                              :started-at (:started-at run) :affinity affinity :recipe recipe})
+      (try (store/put-run! s (merge (store/execution-dirs config)
+                                    {:id rid :session sid :provider (:provider config) :owner (:owner @eng)
+                                     :started-at (:started-at run) :affinity affinity :recipe recipe}))
            (catch Throwable e
              (agent/cancel! handle)
              ;; the caller may remove the worktree: let the process end first
@@ -1290,6 +1294,107 @@
                 (and cancelled? (cancelled?)))
           {:condition-met done :runs (mapv #(run-snapshot eng %) runs)}
           (do (Thread/sleep pause) (recur runs)))))))
+
+(def default-run-limit "How many runs `runs` returns when not told." 50)
+(def max-run-limit "The most runs `runs` returns." 500)
+
+(def ^:private run-states #{"starting" "running" "finished"})
+
+(defn- run-states-of
+  "The set of store states for runs' :state, a state name, \"active\" (starting
+  and running) or a collection of them; nil for any."
+  [state]
+  (when (some? state)
+    (let [names (map #(if (or (string? %) (keyword? %)) (name %) %) (if (coll? state) state [state]))]
+      (when-let [bad (first (remove #(or (run-states %) (= "active" %)) names))]
+        (invalid (str "state must be starting, running, finished or active, not " (pr-str bad)) {:state bad}))
+      (into #{} (mapcat #(if (= "active" %) ["starting" "running"] [%])) names))))
+
+(defn- run-summary
+  "The compact row for a run record (see store/run): no result text, saved
+  session or live progress, which inspect has. It reads the session only for
+  its worktree branch, never validating anything, so a run whose directory or
+  worktree is gone is still listed."
+  [eng {:keys [id session provider state started-at finished-at owner recipe cwd project-cwd snapshot cancellation]}]
+  (let [branch (:branch (:worktree (:config (or (session-of eng session) (stored-session eng session)))))]
+    (cond-> {:run id :session session :state state}
+      provider (assoc :provider (name provider))
+      recipe (assoc :recipe recipe)
+      cwd (assoc :cwd cwd)
+      project-cwd (assoc :project-cwd project-cwd)
+      started-at (assoc :started-at started-at)
+      (:pid owner) (assoc :owner {:pid (:pid owner)})
+      branch (assoc :worktree {:branch branch})
+      (= "finished" state) (cond-> finished-at (assoc :finished-at finished-at)
+                             (:outcome snapshot) (assoc :outcome (:outcome snapshot)))
+      cancellation (assoc :cancellation cancellation))))
+
+(defn- local-records
+  "This engine's retained runs as store records, for an engine without a
+  store. A queued spawn has not been admitted and is not listed."
+  [eng]
+  (let [st @eng]
+    (for [{:keys [id session-id done ended started-at recipe queued]} (vals (:runs st))
+          :when (not queued)
+          :let [config (:config (session-of eng session-id))
+                ;; one look at the run: done is delivered after ended is set
+                result (deref done 0 ::running)
+                finished? (not= ::running result)]]
+      (cond-> (merge (store/execution-dirs config)
+                     {:id id :session session-id :provider (:provider config) :owner (:owner st)
+                      :started-at started-at :state (if finished? "finished" "running")})
+        recipe (assoc :recipe recipe)
+        finished? (assoc :finished-at (some-> ended deref) :snapshot {:outcome (outcomes (:status result))})))))
+
+(defn runs
+  "Compact summaries of runs, newest first, instead of full results (inspect
+  has those): [{:run :session :state :provider :recipe :cwd :project-cwd
+  :started-at :owner :worktree}], and for a finished run :finished-at and
+  :outcome. With a store these are the runs of every engine sharing it, a
+  run whose owner's process is gone is first recorded as lost, so it does not
+  read as running; without one, this engine's retained runs. opts:
+
+  - :state  \"starting\", \"running\" or \"finished\", \"active\" for the first
+            two, or a collection of them; default any
+  - :since  an ISO-8601 instant: runs started at or after it
+  - :recipe  a recipe name
+  - :cwd  a directory: runs executing in it or under it (by path components)
+  - :project  a directory: runs of that project, a checkout and its worktrees
+  - :all-projects  true to list every project. Without it, :project defaults
+                   to the engine's :default-cwd; with neither that nor
+                   :project nor :cwd, it is required.
+  - :limit  how many, default 50, at most 500"
+  [eng {:keys [state since recipe cwd project all-projects limit]}]
+  (let [states (run-states-of state)
+        since (when (some? since)
+                (or (try (str (java.time.Instant/parse (str since))) (catch Exception _ nil))
+                    (invalid (str "since must be an ISO-8601 instant, not " (pr-str since)) {:since since})))
+        limit (cond (nil? limit) default-run-limit
+                    (and (pos-int? limit) (<= limit max-run-limit)) limit
+                    :else (invalid (str "limit must be an integer from 1 to " max-run-limit) {:limit limit}))
+        _ (when (and all-projects project) (invalid "all-projects and project cannot both be given"))
+        _ (when (and (some? recipe) (not (string? recipe))) (invalid "recipe must be a recipe name"))
+        project (cond all-projects nil
+                      project (canonical project)
+                      (:default-cwd @eng) (canonical (:default-cwd @eng)))
+        _ (when-not (or project cwd all-projects)
+            (invalid "runs needs a project: the engine has no default cwd, so give project or cwd, or all-projects (all_projects in the runs tool) to list every project"))
+        scope (cond-> {}
+                cwd (assoc :cwd (canonical cwd))
+                project (assoc :project project)
+                since (assoc :since since)
+                recipe (assoc :recipe recipe))
+        select (cond-> (assoc scope :limit limit) states (assoc :state states))]
+    (if-let [s (:store @eng)]
+      (let [;; reconcile the running rows in scope first, so the state filter and
+            ;; the limit see them as they are. Process checks happen here, outside
+            ;; any store transaction; the store's transition is guarded.
+            alive (memoize alive?)]
+        (doseq [{:keys [id owner] :as r} (store/runs s (assoc scope :state "running"))
+                :when (not (alive owner))]
+          (store/lose-run! s id owner (lost-snapshot r)))
+        (mapv #(run-summary eng %) (store/runs s select)))
+      (mapv #(run-summary eng %) (store/select-runs (local-records eng) select)))))
 
 (defn interrupt
   "Request cancellation of run rid and wait for bounded settlement. A run
