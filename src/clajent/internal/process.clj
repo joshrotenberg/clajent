@@ -169,17 +169,10 @@
             (signal! (fn [^ProcessHandle p] (.destroyForcibly p)) (.toHandle process))
             (when-not (.waitFor process forced-wait-ms TimeUnit/MILLISECONDS)
               (diagnostic! {:kind :cleanup-error :message "Process did not exit after forced termination"})))
-          ;; Closing stdin may flush or wait behind the writer. Isolate each
-          ;; stream so none of these closes can hold up stopping or cleanup.
-          (doseq [label [:stdout :stderr :stdin]]
-            (daemon! (str "clajent-close-" (name label) "-" (.pid process))
-                     (fn []
-                       (try (case label
-                              :stdout (.close (.getInputStream process))
-                              :stderr (.close (.getErrorStream process))
-                              :stdin (.close (.getOutputStream process)))
-                            (catch Throwable t
-                              (diagnostic! {:kind :cleanup-error :message (message t)}))))))
+          ;; No stream is closed here: once the child is dead the readers see EOF
+          ;; and a writer blocked on stdin gets a broken pipe. A descendant that
+          ;; holds a pipe is handled by the drain-timeout path, which records its
+          ;; own closes.
           {:termination (cond exited-on-interrupt? :exited-after-interrupt
                               exited? :exited-after-terminate
                               (.isAlive process) :still-alive

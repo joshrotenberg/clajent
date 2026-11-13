@@ -9,6 +9,7 @@
             [clajent.codex :as codex]
             [clajent.internal.artifact :as artifact]
             [clajent.internal.jsonl :as jsonl]
+            [clajent.internal.owned-stdio :as owned-stdio]
             [clajent.internal.evidence :as evidence]
             [clajent.internal.process :as process]
             [clajent.python-fixtures :as python]
@@ -154,6 +155,21 @@
 (defn- pid-alive? [pid]
   (boolean (some-> (.orElse (ProcessHandle/of pid) nil) (.isAlive))))
 
+(defn- writer-blocked?
+  "Poll until the turn's stdin writer thread is inside a native write, which
+  means the child's pipe is full. False when it never gets there."
+  [run-id]
+  (let [name (str "clajent-stdin-" run-id)
+        deadline (+ (System/nanoTime) 5000000000)]
+    (loop []
+      (let [blocked? (some (fn [[^Thread t stack]]
+                             (and (= name (.getName t))
+                                  (some #(= "writeBytes" (.getMethodName ^StackTraceElement %)) stack)))
+                           (Thread/getAllStackTraces))]
+        (cond blocked? true
+              (> (System/nanoTime) deadline) false
+              :else (do (Thread/sleep 5) (recur)))))))
+
 (deftest cancellation-stops-a-child-that-ignores-termination-with-stdin-unread
   (doseq [provider [:claude :codex]]
     (with-directory
@@ -172,11 +188,11 @@
                                   {:binary binary :interrupt-grace-ms grace-ms})]
           (try
             (wait-ready! cwd)
-            ;; Let the prompt writer fill the pipe and block before cancellation.
-            (Thread/sleep 100)
+            (is (writer-blocked? (:run-id (core/snapshot handle))) "the prompt writer is blocked")
             (is (true? (core/cancel! handle)))
             (let [result (deref handle (+ grace-ms 3500) ::stuck)]
               (is (= :cancelled (:status result)) (pr-str result))
+              (is (not= :transport (get-in result [:error :kind])) (pr-str (:error result)))
               (is (= :forced (get-in result [:native :process :termination])))
               (is (false? (fixture-alive? cwd))))
             (finally
@@ -185,6 +201,33 @@
                         (.orElse nil) (.destroyForcibly)))
               (core/cancel! handle)
               (deref handle 5000 nil))))))))
+
+(deftest interrupt-handler-result-survives-cancel
+  (with-directory
+    (fn [cwd]
+      (let [script (io/file cwd "sigint.py")
+            _ (spit script (str "import json, os, pathlib, signal, sys, time\n"
+                                "def interrupt(signum, frame):\n"
+                                "    sys.stdout.write(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
+                                "                                 'result': 'final after interrupt', 'session_id': 's1'}) + '\\n')\n"
+                                "    sys.stdout.flush()\n"
+                                "    sys.exit(0)\n"
+                                "signal.signal(signal.SIGINT, interrupt)\n"
+                                "sys.stdin.read()\n"
+                                "pathlib.Path('pid').write_text(str(os.getpid()))\n"
+                                "pathlib.Path('ready').touch()\n"
+                                "while True: time.sleep(0.05)\n"))
+            binary (python/script! (io/file cwd "sigint") script)
+            handle (core/start! (request :claude cwd) {:binary binary})]
+        (try
+          (wait-ready! cwd)
+          (is (true? (core/cancel! handle)))
+          (let [result (deref handle 5000 ::stuck)]
+            (is (= :cancelled (:status result)) (pr-str result))
+            (is (= "final after interrupt" (:text result)) (pr-str result))
+            (is (= :exited-after-interrupt (get-in result [:native :process :termination])))
+            (is (false? (fixture-alive? cwd))))
+          (finally (core/cancel! handle) (deref handle 5000 nil)))))))
 
 (deftest interrupt-within-the-grace-stops-without-terminate
   (doseq [provider [:claude :codex]]
@@ -313,6 +356,21 @@
   '(fn [opts] ((resolve 'clajent.internal.owned-stdio/open!) opts
                {:transport :test :receive! identity :message? (constantly false)
                 :on-close! (fn [_] nil)})))
+
+(deftest closing-an-owned-session-stops-a-child-that-ignores-sigterm
+  (with-directory
+    (fn [dir]
+      (let [connection (owned-stdio/open! {:binary (sleeper-script! dir {:ignore-term? true}) :cwd dir}
+                                          {:transport :test :receive! identity :message? (constantly false)
+                                           :on-close! (fn [_] nil)})]
+        (try
+          (is (pos-int? (await-file (io/file dir "pid"))))
+          (owned-stdio/close! connection)
+          (let [done (deref (:done connection) 5000 ::stuck)]
+            (is (not= ::stuck done) "close completes within a bound")
+            (is (false? (.isAlive ^Process (:child connection)))))
+          (finally
+            (.destroyForcibly (.toHandle ^Process (:child connection)))))))))
 
 (deftest host-exit-stops-an-owned-session-child
   (doseq [runtime (host-runtimes)]
