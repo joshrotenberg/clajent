@@ -125,6 +125,7 @@
             :health-marks {}
             :max-running limits
             :slots {}
+            :unsettled {}
             :queue []
             :owner (assoc (or owner (current-owner)) :instance (str (random-uuid)))
             :providers (set (or providers [:claude :codex]))
@@ -513,14 +514,44 @@
         (do (Thread/sleep (long (* finish-backoff-ms (bit-shift-left 1 (dec n))))) (recur (inc n)))
         e))))
 
-(def finish-background-ms
-  "How long a run's record keeps being tried in the background after
-  finish-retries failed; then the run is recorded as lost."
-  (* 3 60 1000))
+(def sweep-ms
+  "How often the engine retries its unsettled store work while it has any."
+  3000)
 
-(def finish-background-max-backoff-ms
-  "The longest pause between background tries."
-  15000)
+(defn- settle-ledger!
+  "Retry the engine's ledger of unsettled store work: slots to release and
+  finished runs whose row still says running. finish-run! only touches a row
+  that is still running, so a run another engine finished is left alone. An
+  entry leaves the ledger only when its write succeeds."
+  [eng]
+  (when-let [s (:store @eng)]
+    (doseq [[k {:keys [kind rid finish]}] (:unsettled @eng)]
+      (when (try (if (= :slot kind) (store/release-slot! s rid) (store/finish-run! s rid finish))
+                 true
+                 (catch Throwable _ false))
+        (swap! eng update :unsettled dissoc k)))))
+
+(defn- start-sweeper!
+  "Keep one thread settling the ledger every sweep-ms while it is not empty."
+  [eng]
+  (let [start? (atom false)]
+    (swap! eng (fn [st] (if (:sweeping? st)
+                          (do (reset! start? false) st)
+                          (do (reset! start? true) (assoc st :sweeping? true)))))
+    (when @start?
+      (future
+        (loop []
+          (Thread/sleep (long sweep-ms))
+          (try (settle-ledger! eng) (catch Throwable _))
+          (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
+            (recur)))))))
+
+(defn- ledger-add!
+  "Record store work that failed, to retry until it works: k is [:slot rid]
+  or [:finish rid]."
+  [eng k entry]
+  (swap! eng assoc-in [:unsettled k] entry)
+  (start-sweeper! eng))
 
 (defn- lingering
   "The handle of the process a terminal result says may still be alive (a
@@ -537,34 +568,14 @@
   (when-let [h (lingering result)]
     (try @(.onExit h) (catch Throwable _))))
 
-(defn- finish-in-background!
-  "Keep trying to record a finished run whose store write failed, with a
-  growing pause, for finish-background-ms; its running row counts in every
-  engine until it is written. If it never is, record the run as lost (a write
-  that only applies while the row still runs), which the store stops counting
-  once the engine's process exits."
-  [eng run payload]
-  (let [s (:store @eng)
-        rid (:id run)
-        deadline (+ (System/currentTimeMillis) finish-background-ms)]
-    (future
-      (loop [pause (* 4 finish-backoff-ms)]
-        (Thread/sleep (long pause))
-        (let [e (try (store/finish-run! s rid payload) nil (catch Throwable e e))]
-          (when e
-            (if (>= (System/currentTimeMillis) deadline)
-              (try (store/finish-run! s rid {:snapshot (lost-snapshot (store/run s rid))})
-                   (report! eng run "was recorded as lost" e)
-                   (catch Throwable l (report! eng run "could not be recorded, even as lost" l)))
-              (recur (min finish-background-max-backoff-ms (* 2 pause))))))))))
-
 (defn- finish!
   "Wait until the run's process has exited (a result can come while a stop
   failed, and the run keeps its place until then), settle a worktree run
   (commit what it changed), record run's result (provider health, and the
   store's copy of the run), then deliver done, so none of them is behind what
-  this engine reports. A store write that keeps failing is tried on in the
-  background (finish-in-background!)."
+  this engine reports. When the snapshot cannot be built, a minimal lost one,
+  made without reading the store, is recorded. A store write that keeps
+  failing goes to the engine's ledger, retried until it works."
   [eng run done result]
   (try (await-exit result) (catch Throwable _))
   (let [config (:config (session-of eng (:session-id run)))
@@ -578,14 +589,18 @@
                                      (assoc :saved-session (descriptor config (native-session-id result))))
                          :native-id (native-session-id result)
                          :context-tokens (get-in result [:context-size :tokens])}
-                        (catch Throwable e (report! eng run "could not be recorded" e) nil)))
+                        (catch Throwable e
+                          (report! eng run "could not build its snapshot" e)
+                          {:snapshot (lost-snapshot {:id (:id run) :session (:session-id run) :provider (:provider config)
+                                                     :started-at (:started-at run) :affinity (:affinity run)
+                                                     :recipe (:recipe run) :owner (:owner @eng)})})))
             finished (when payload
                        (retrying #(store/finish-run! (:store @eng) (:id run) payload)))]
         (when health (report! eng run "could not record its provider health" health))
         (when finished
-          ;; its running row still counts in the store: keep trying
+          ;; its running row still counts in the store: the ledger keeps trying
           (report! eng run "could not be recorded" finished)
-          (finish-in-background! eng run payload)))
+          (ledger-add! eng [:finish (:id run)] {:kind :finish :rid (:id run) :finish payload})))
       (finally (deliver done result)))
     (try (pump! eng) (catch Throwable _))))
 
@@ -622,7 +637,7 @@
                ;; its place is held until its process ends, whether or not the session can be released
                (when-not ended?
                  (future (try (await-exit (deref handle)) (catch Throwable _))
-                         (try (retrying #(drop-slot! eng rid)) (catch Throwable _))))
+                         (drop-slot! eng rid)))
                (try (release! eng sid) (catch Throwable r (.addSuppressed ^Throwable e r)))
                (throw (if ended?
                         e
@@ -681,6 +696,7 @@
   nothing without limits."
   [eng provider rid]
   (when-let [limits (:max-running @eng)]
+    (settle-ledger! eng)
     (let [over (if-let [s (:store @eng)]
                  (store/claim-slot! s rid provider (:owner @eng) limits alive?)
                  (let [r (atom nil)]
@@ -691,10 +707,17 @@
                    @r))]
       (when over (refuse! provider over)))))
 
-(defn- drop-slot! [eng rid]
+(defn- drop-slot!
+  "Release run rid's place. A store write that fails goes to the ledger, to be
+  retried, so this does not throw."
+  [eng rid]
   (when rid
     (swap! eng update :slots dissoc rid)
-    (some-> (:store @eng) (store/release-slot! rid))))
+    (when-let [s (:store @eng)]
+      (try (store/release-slot! s rid)
+           (catch Throwable e
+             (report! eng {:id rid} "could not release its place" e)
+             (ledger-add! eng [:slot rid] {:kind :slot :rid rid}))))))
 
 (declare unclaim!)
 

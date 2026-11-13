@@ -532,19 +532,20 @@
   (let [owner {:pid 1}
         alive (constantly true)
         stop (atom false)
-        inflight (atom false)
+        inflight (atom nil) ; the iteration whose put-run! is under way, else nil
         counts (atom {:gaps 0 :doubles 0})
         watcher (future (while (not @stop)
                           (let [before @inflight
                                 n (count (filter #(= "run-t" (:id %)) (store/live-runs reader alive)))]
-                            (when (and before @inflight (zero? n)) (swap! counts update :gaps inc))
+                            ;; a gap only if the same iteration was in flight before and after the read
+                            (when (and before (= before @inflight) (zero? n)) (swap! counts update :gaps inc))
                             (when (< 1 n) (swap! counts update :doubles inc)))))]
     (store/put-session! writer {:id "session-t" :config config})
-    (dotimes [_ 60]
+    (dotimes [i 60]
       (store/claim-slot! writer "run-t" :claude owner {} alive)
-      (reset! inflight true)
+      (reset! inflight i)
       (store/put-run! writer {:id "run-t" :session "session-t" :provider :claude :owner owner :started-at "t"})
-      (reset! inflight false)
+      (reset! inflight nil)
       (store/finish-run! writer "run-t" {:snapshot {:run "run-t"}})
       (store/forget-runs! writer "2100-01-01T00:00:00Z"))
     (reset! stop true)

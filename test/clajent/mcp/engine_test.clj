@@ -751,54 +751,92 @@
           (is (= "running" (:state (spawn g "sleep 1"))))))
       (finally (e/close! g)))))
 
-(deftest an-unrecorded-run-keeps-counting-and-is-recorded-in-the-background
+(deftest a-store-that-is-down-for-a-while-frees-the-slot-on-the-next-claim
   (let [s (store/memory)
-        broken (atom true)
-        calls (atom 0)
+        down? (atom true)
+        attempts (atom 0)
         a (e/engine {:store (wrapping s {:finish-run! (fn [& args]
-                                                        (swap! calls inc)
-                                                        (when @broken (throw (ex-info "store down" {})))
+                                                        (swap! attempts inc)
+                                                        (when @down? (throw (ex-info "store down" {})))
                                                         (apply store/finish-run! s args))})
                      :max-running {:total 1} :execution-options {:binary fake}})
         b (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})
         err (java.io.StringWriter.)]
     (try
       (with-redefs [e/finish-backoff-ms 1
-                    e/finish-background-max-backoff-ms 5
-                    e/finish-background-ms 60000]
+                    e/sweep-ms 200]
         (binding [*err* err]
           (let [{:keys [run]} (spawn a "hi")
                 snap (first (:runs (e/wait a [run] {:timeout-ms 10000})))]
             (is (= "succeeded" (:outcome snap)))
-            (is (<= e/finish-retries @calls))
+            (is (<= e/finish-retries @attempts))
             (is (re-find #"could not be recorded: store down" (str err)))
             (testing "its running row still counts in another engine"
               (is (= "running" (:state (store/run s run))))
               (is (re-find #"run limit reached" (ex-message (refusal #(spawn b "x"))))))
-            (testing "the engine keeps trying, and once it is written the place is free"
-              (reset! broken false)
-              (is (await-true #(= "finished" (:state (store/run s run)))))
-              (is (= "running" (:state (spawn b "sleep 1"))))))))
-      (finally (reset! broken false) (e/close! a) (e/close! b)))))
+            (testing "and in its own engine while the store is down"
+              (is (re-find #"run limit reached" (ex-message (refusal #(spawn a "x"))))))
+            (testing "once the store works, the next claim frees the slot"
+              (reset! down? false)
+              (is (= "running" (:state (spawn a "sleep 1"))))
+              (is (= "finished" (:state (store/run s run)))))))
+        (is (await-true #(empty? (:unsettled @a)))))
+      (finally (reset! down? false) (e/close! a) (e/close! b)))))
 
-(deftest a-run-that-can-never-be-recorded-is-recorded-as-lost
+(deftest the-sweep-records-an-unrecorded-run-without-a-claim
   (let [s (store/memory)
-        a (e/engine {:store (wrapping s {:finish-run! (fn [rid payload]
-                                                        (when-not (= "lost" (:outcome (:snapshot payload))) (down))
-                                                        (store/finish-run! s rid payload))})
-                     :max-running {:total 1} :execution-options {:binary fake}})
-        b (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})]
+        down? (atom true)
+        a (e/engine {:store (wrapping s {:finish-run! (fn [& args]
+                                                        (when @down? (throw (ex-info "store down" {})))
+                                                        (apply store/finish-run! s args))})
+                     :max-running {:total 1} :execution-options {:binary fake}})]
     (try
       (with-redefs [e/finish-backoff-ms 1
-                    e/finish-background-max-backoff-ms 5
-                    e/finish-background-ms 100]
+                    e/sweep-ms 100]
         (binding [*err* (java.io.StringWriter.)]
           (let [{:keys [run]} (spawn a "hi")]
             (e/wait a [run] {:timeout-ms 10000})
+            (is (= "running" (:state (store/run s run))))
+            (reset! down? false)
             (is (await-true #(= "finished" (:state (store/run s run)))))
-            (is (= "lost" (:outcome (:snapshot (store/run s run)))))
-            (is (= "running" (:state (spawn b "sleep 1")))))))
-      (finally (e/close! a) (e/close! b)))))
+            (is (await-true #(empty? (:unsettled @a)))))))
+      (finally (reset! down? false) (e/close! a)))))
+
+(deftest a-session-read-that-throws-during-completion-still-records-the-run
+  (let [s (store/memory)
+        thrown (atom false)
+        g (e/engine {:store (wrapping s {:session (fn [sid]
+                                                    (when (compare-and-set! thrown false true) (throw (ex-info "store down" {})))
+                                                    (store/session s sid))})
+                     :max-running {:total 1} :execution-options {:binary fake}})]
+    (try
+      (binding [*err* (java.io.StringWriter.)]
+        (let [{:keys [run]} (spawn g "hi")]
+          (e/wait g [run] {:timeout-ms 10000})
+          (is @thrown)
+          (testing "the row is finished with a minimal lost snapshot"
+            (is (= "finished" (:state (store/run s run))))
+            (is (= "lost" (:outcome (:snapshot (store/run s run))))))
+          (testing "and a later spawn is admitted"
+            (is (= "running" (:state (spawn g "sleep 1")))))))
+      (finally (e/close! g)))))
+
+(deftest a-release-that-fails-once-after-validation-fails-is-retried-on-the-next-claim
+  (let [s (store/memory)
+        fail? (atom true)
+        g (e/engine {:store (wrapping s {:release-slot! (fn [id]
+                                                          (when (compare-and-set! fail? true false) (throw (ex-info "store down" {})))
+                                                          (store/release-slot! s id))})
+                     :max-running {:total 1} :execution-options {:binary fake}})]
+    (try
+      (with-redefs [e/sweep-ms 60000]
+        (binding [*err* (java.io.StringWriter.)]
+          (let [ex (refusal #(spawn g "x" :cwd "/no/such/dir"))]
+            (is (re-find #"cwd" (ex-message ex)) "the caller sees the validation error"))
+          (is (= 1 (count (store/live-runs s (constantly true)))) "the slot is still held")
+          (is (= "running" (:state (spawn g "sleep 1"))))
+          (is (empty? (:unsettled @g)))))
+      (finally (e/close! g)))))
 
 (deftest a-wait-on-a-cancelled-queued-run-returns-its-snapshot
   (let [g (limited {:total 1})
