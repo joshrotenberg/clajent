@@ -602,8 +602,8 @@
           (report! eng run "could not be recorded" finished)
           (ledger-add! eng [:finish (:id run)] {:kind :finish :rid (:id run) :finish payload})))
       (finally
-        (swap! eng (fn [st] (cond-> st (get-in st [:runs (:id run)])
-                                    (assoc-in [:runs (:id run) :finished-at] (str (java.time.Instant/now))))))
+        ;; in the run itself, which may not be registered yet, and before done is delivered
+        (when-let [ended (:ended run)] (reset! ended (str (java.time.Instant/now))))
         (deliver done result)))
     (try (pump! eng) (catch Throwable _))))
 
@@ -625,7 +625,7 @@
                     (catch Throwable e (release! eng sid) (throw e)))
         done (promise)
         run (cond-> {:id rid :seq (:counter @eng) :session-id sid :handle handle :done done
-                     :started-at (str (java.time.Instant/now))}
+                     :ended (atom nil) :started-at (str (java.time.Instant/now))}
               resumed (assoc :resumed resumed)
               affinity (assoc :affinity affinity)
               recipe (assoc :recipe recipe))]
@@ -1334,15 +1334,17 @@
   store. A queued spawn has not been admitted and is not listed."
   [eng]
   (let [st @eng]
-    (for [{:keys [id session-id done started-at finished-at recipe queued]} (vals (:runs st))
+    (for [{:keys [id session-id done ended started-at recipe queued]} (vals (:runs st))
           :when (not queued)
           :let [config (:config (session-of eng session-id))
-                result (realized-result done)]]
+                ;; one look at the run: done is delivered after ended is set
+                result (deref done 0 ::running)
+                finished? (not= ::running result)]]
       (cond-> (merge (store/execution-dirs config)
                      {:id id :session session-id :provider (:provider config) :owner (:owner st)
-                      :started-at started-at :state (if (realized? done) "finished" "running")})
+                      :started-at started-at :state (if finished? "finished" "running")})
         recipe (assoc :recipe recipe)
-        (realized? done) (assoc :finished-at finished-at :snapshot {:outcome (outcomes (:status result))})))))
+        finished? (assoc :finished-at (some-> ended deref) :snapshot {:outcome (outcomes (:status result))})))))
 
 (defn runs
   "Compact summaries of runs, newest first, instead of full results (inspect

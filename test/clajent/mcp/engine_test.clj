@@ -928,3 +928,39 @@
         (is (not (.isBefore (nth at 1) (nth at 0))) "the flexible entry starts after the older one")
         (is (not (.isBefore (nth at 2) (nth at 1))) "the younger codex entry starts after the flexible one"))
       (finally (spit gate "go") (e/close! g)))))
+
+(deftest a-run-that-completes-before-it-is-registered-records-its-finish-time
+  (let [g (e/engine {:execution-options {:binary fake}})]
+    (try
+      (with-redefs [clajent.core/start! (fn [& _] (doto (promise) (deliver {:status :completed :text "ok"})))
+                    clajent.core/snapshot (constantly {})
+                    clajent.core/cancel! (constantly true)]
+        (dotimes [i 20]
+          (let [{:keys [run]} (spawn g (str "now " i))]
+            (e/wait g [run] {:timeout-ms 10000})
+            (let [row (first (filter #(= run (:run %)) (e/runs g {:all-projects true})))]
+              (is (= "finished" (:state row)))
+              (is (string? (:finished-at row)) "the finish time is not lost to the registration race")))))
+      (finally (e/close! g)))))
+
+(deftest a-local-listing-reads-each-run-once
+  (let [g (e/engine {:execution-options {:binary fake}})
+        done (promise)
+        ended (atom nil)
+        session-of @#'e/session-of]
+    (try
+      (swap! g assoc-in [:runs "run-x"] {:id "run-x" :session-id "session-x" :done done :ended ended
+                                         :started-at "2030-01-01T00:00:00Z"})
+      ;; the run completes while the listing is under way, as finish! does it:
+      ;; the finish time first, then the result
+      (let [row (with-redefs [e/session-of (fn [& args]
+                                             (when-not (realized? done)
+                                               (reset! ended "2030-01-01T00:00:05Z")
+                                               (deliver done {:status :completed}))
+                                             (apply session-of args))]
+                  (first (e/runs g {:all-projects true})))]
+        (is (= "run-x" (:run row)))
+        (is (= "finished" (:state row)))
+        (is (= "2030-01-01T00:00:05Z" (:finished-at row)))
+        (is (= "succeeded" (:outcome row))))
+      (finally (swap! g update :runs dissoc "run-x") (e/close! g)))))

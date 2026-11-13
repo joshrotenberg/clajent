@@ -370,6 +370,47 @@
           (finally (store/close! s) (store/close! s2)))))
     (println "skipping an-sqlite-store-from-an-earlier-release-is-upgraded: needs Babashka with pod-sqlite on the PATH")))
 
+(deftest two-connections-upgrade-one-earlier-database-together
+  (if sqlite?
+    (let [db (temp-db)
+          f #(@(requiring-resolve 'clajent.internal.sqlite/f) "pod-sqlite" %)
+          conn ((f :open) db)]
+      ((f :execute-batch!) conn "create table runs (
+         id text primary key, session text not null, provider text, owner text, state text not null,
+         started_at text, finished_at text, snapshot text, affinity text);
+       create table sessions (
+         id text primary key, config text not null, native_id text, native_run text,
+         last_run text, context_tokens integer, holder_owner text, holder_run text);
+       insert into sessions (id, config) values ('session-1', '{:provider :claude :cwd \"/p/app\"}');
+       insert into runs (id, session, provider, state, started_at, finished_at, snapshot)
+         values ('run-1', 'session-1', 'claude', 'finished', 't', '2100-01-01T00:00:00Z', '{:run \"run-1\"}')")
+      ((f :close!) conn)
+      (let [latch (java.util.concurrent.CountDownLatch. 1)
+            open (fn [] (future (.await latch) (store/sqlite {:db db})))
+            a (open)
+            b (open)]
+        (.countDown latch)
+        (let [sa (deref a 60000 ::timeout)
+              sb (deref b 60000 ::timeout)]
+          (try
+            (is (not= ::timeout sa))
+            (is (not= ::timeout sb))
+            (is (= {:id "run-1" :session "session-1" :provider :claude :owner nil :state "finished" :started-at "t"
+                    :finished-at "2100-01-01T00:00:00Z" :snapshot {:run "run-1"}
+                    :cwd "/p/app" :project-cwd "/p/app"}
+                   (store/run sa "run-1"))
+                "the backfill is there")
+            (is (= ["run-1"] (mapv :id (store/runs sb {:cwd "/p/app"}))))
+            (let [check ((f :open) db)
+                  cols (fn [table] (mapv :name ((f :query) check (str "pragma table_info(" table ")"))))]
+              (is (= 1 (count (filter #{"cwd"} (cols "runs")))))
+              (is (= 1 (count (filter #{"created_at"} (cols "sessions")))))
+              ((f :close!) check))
+            (finally
+              (when (not= ::timeout sa) (store/close! sa))
+              (when (not= ::timeout sb) (store/close! sb)))))))
+    (println "skipping two-connections-upgrade-one-earlier-database-together: needs Babashka with pod-sqlite on the PATH")))
+
 (defn- shared-limit
   "Two engines on store s, limited to two runs between them, cannot exceed it."
   [s]
@@ -656,6 +697,40 @@
     (let [s (store/sqlite {:db (temp-db)})]
       (try (listing s) (finally (store/close! s))))
     (println "skipping the-sqlite-store-lists-runs: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest the-sqlite-store-lists-one-snapshot
+  (if sqlite?
+    (let [db (temp-db)
+          s (store/sqlite {:db db})
+          other (store/sqlite {:db db})
+          real-f @(requiring-resolve 'clajent.internal.sqlite/f)
+          fired (atom false)]
+      (try
+        (add-run! s "run-1" "session-1" plain "2030-01-01T00:00:01Z")
+        (add-run! s "run-2" "session-1" plain "2030-01-01T00:00:02Z")
+        (add-run! s "run-3" "session-1" plain "2030-01-01T00:00:03Z")
+        (store/finish-run! s "run-1" {:snapshot {:run "run-1"}})
+        (store/put-session! s {:id "session-2" :config config})
+        ;; between selecting the ids and reading the rows, another connection
+        ;; finishes one run and forgets another
+        (with-redefs [clajent.internal.sqlite/f (fn [pod fname]
+                                 (let [g (real-f pod fname)]
+                                   (if (= :query fname)
+                                     (fn [conn sql & more]
+                                       (let [r (apply g conn sql more)]
+                                         (when (and (re-find #"select id, started_at" sql) (not @fired))
+                                           (reset! fired true)
+                                           (store/finish-run! other "run-3" {:snapshot {:run "run-3"}})
+                                           (store/forget-runs! other "2100-01-01T00:00:00Z"))
+                                         r))
+                                     g)))]
+          (let [rows (store/runs s {:state "running"})]
+            (is @fired)
+            (is (= ["run-3" "run-2"] (mapv :id rows)) "the ids and rows come from one snapshot")
+            (is (every? #(= "running" (:state %)) rows))))
+        (is (= ["run-2"] (ids (store/runs s {:state "running"}))) "later reads see the changes")
+        (finally (store/close! s) (store/close! other))))
+    (println "skipping the-sqlite-store-lists-one-snapshot: needs Babashka with pod-sqlite on the PATH")))
 
 (defn- lose-contract [s]
   (store/put-session! s {:id "session-1" :config config})

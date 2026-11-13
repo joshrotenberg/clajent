@@ -312,7 +312,7 @@
     [(str "(" column " = ? or substr(" column ", 1, ?) = ?)")
      [d (.codePointCount ^String prefix 0 (count prefix)) prefix]]))
 
-(defn- sqlite-store [conn f q x! in-tx lock session-row]
+(defn- sqlite-store [conn f q x! in-tx in-read-tx lock session-row]
   (let [;; running rows and slots in one statement, so a slot becoming a run is counted once
         live (fn [alive?]
                (for [r (q "select id, provider, owner from runs where state = 'running'
@@ -413,18 +413,22 @@
                         cwd (conj (dir-clause "cwd" cwd))
                         project (conj (dir-clause "project_cwd" project))
                         recipe (conj ["recipe_name = ?" [recipe]]))
-              where (when (seq clauses) (str " where " (str/join " and " (map first clauses))))
-              ;; order and limit on the start times alone, then read only the rows kept
-              light (for [r (q (str "select id, started_at from runs" where) (vec (mapcat second clauses)))
-                          :let [r {:id (:id r) :started-at (:started_at r)}]
-                          :when (since-ok? since r)]
-                      r)
-              ids (mapv :id (limited limit (sort newer light)))
-              rows (into {} (for [batch (partition-all 500 ids)
-                                  r (q (str "select * from runs where id in (" (str/join ", " (repeat (count batch) "?")) ")")
-                                       (vec batch))]
-                              [(:id r) r]))]
-          (mapv #(run-record (get rows %)) ids))))
+              where (when (seq clauses) (str " where " (str/join " and " (map first clauses))))]
+          ;; one read transaction, so the rows read are the ones selected even
+          ;; when another connection finishes or forgets runs in between
+          (in-read-tx
+           (fn []
+             ;; order and limit on the start times alone, then read only the rows kept
+             (let [light (for [r (q (str "select id, started_at from runs" where) (vec (mapcat second clauses)))
+                               :let [r {:id (:id r) :started-at (:started_at r)}]
+                               :when (since-ok? since r)]
+                           r)
+                   ids (mapv :id (limited limit (sort newer light)))
+                   rows (into {} (for [batch (partition-all 500 ids)
+                                       r (q (str "select * from runs where id in (" (str/join ", " (repeat (count batch) "?")) ")")
+                                            (vec batch))]
+                                   [(:id r) r]))]
+               (mapv #(run-record (get rows %)) ids)))))))
     (lane [_ k]
       (locking lock
         (when-let [r (first (q "select session, turns from lanes where affinity = ? and profile = ? and cwd = ?" (lane-cols k)))]
@@ -494,6 +498,9 @@
                 ((f :execute-batch!) conn "begin immediate")
                 (try (let [v (body)] ((f :commit!) conn) v)
                      (catch Throwable e ((f :rollback!) conn) (throw e))))
+        in-read-tx (fn [body]
+                     ((f :execute-batch!) conn "begin")
+                     (try (body) (finally ((f :commit!) conn))))
         lock (Object.)
         session-row (fn [sid]
                       (when-let [r (first (q "select * from sessions where id = ?" [sid]))]
@@ -506,7 +513,7 @@
     ((f :execute-batch!) conn schema)
     (upgrade! q x! in-tx)
     (sqlite/restrict-files! db)
-    (let [s (sqlite-store conn f q x! in-tx lock session-row)]
+    (let [s (sqlite-store conn f q x! in-tx in-read-tx lock session-row)]
       (when retain-days
         (when-not (pos-int? retain-days) (throw (ex-info ":retain-days must be a positive integer" {:retain-days retain-days})))
         (forget-runs! s (str (.minus (java.time.Instant/now) (java.time.Duration/ofDays retain-days)))))
