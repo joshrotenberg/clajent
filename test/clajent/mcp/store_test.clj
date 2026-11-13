@@ -5,6 +5,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp.engine :as e]
+            [clajent.internal.sqlite]
             [clajent.mcp.store :as store]))
 
 (def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
