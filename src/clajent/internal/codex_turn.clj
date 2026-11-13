@@ -44,8 +44,8 @@
     (swap! (:state turn) update :root-dropped-count inc)))
 
 (defn- observe [turn evidence frame turn-id]
-  (approval/observe! (:connection turn) turn frame)
-  (let [p (:params frame) method (:method frame)
+  (let [frame (approval/handle! (:connection turn) turn frame)
+        p (:params frame) method (:method frame)
         frame-id (if (#{"turn/completed" "turn/started"} method)
                    (get-in p ["turn" "id"]) (get p "turnId"))
         scoped? (and (= :notification (:type frame))
@@ -141,7 +141,7 @@
   (experimental/validate-turn-state! @(:state conn) feature))
 
 (defn- launch!
-  [conn thread method wire]
+  [conn thread method wire server-request-policy]
   (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))
         feature (when (= method "turn/start") (experimental/turn-feature wire))]
     (thread-owner/validate-owned! conn-id thread)
@@ -160,6 +160,7 @@
                                               (queue/require-ready! conn thread))))
             turn {:thread thread :connection conn :owner owner
                   :start-method method :start-params wire
+                  :server-request-policy server-request-policy
                   :approvals (approval/tracker)
                   :written (:written request) :ack (:reply request)
                   :started (promise) :result (promise) :messages (ArrayBlockingQueue. 64)
@@ -265,6 +266,7 @@
                            :environments (or (nil? value) (environments? value))
                            :collaboration-mode (or (nil? value) (collaboration-mode? value))
                            :additional-context (or (nil? value) (additional-context? value))
+                           :server-request-policy (contains? #{:decline :manual} value)
                            :output-schema (data/json-data? value)
                            :sandbox-policy (or (nil? value) (policy/sandbox-policy? value))
                            :approval-policy (or (nil? value) (policy/approval-policy? value))
@@ -273,7 +275,8 @@
                                            {:kind :invalid-input :path [key] :reason :unsupported-option})))]
               (when-not valid?
                 (throw (ex-info "Invalid turn/start option" {:kind :invalid-input :path [key] :reason :invalid-value})))
-              (assoc wire (case key
+              (if (= key :server-request-policy) wire
+                (assoc wire (case key
                             :responsesapi-client-metadata "responsesapiClientMetadata"
                             :collaboration-mode "collaborationMode"
                             :additional-context "additionalContext"
@@ -291,7 +294,7 @@
                             :service-tier-for-turn "serviceTierForTurn"
                             :approval-policy "approvalPolicy"
                             :approvals-reviewer "approvalsReviewer"
-                            (name key)) value)))
+                            (name key)) value))))
           {"threadId" thread-id "input" [{"type" "text" "text" prompt}]} options)]
      ;; Native Option fields conflict only when both selections are non-null.
      (when (and (some? (:permissions options)) (some? (:sandbox-policy options)))
@@ -305,10 +308,10 @@
   Start acknowledgment is separate from terminal result; timed deref is wait-only."
   ([conn thread prompt]
    ;; Saved legacy functions can run inside a three-arity Var wrapper.
-   (launch! conn thread "turn/start" (params (:id thread) prompt {})))
+   (launch! conn thread "turn/start" (params (:id thread) prompt {}) :decline))
   ([conn thread prompt options]
    ;; Validate before claiming the message lease or registering an RPC waiter.
-   (launch! conn thread "turn/start" (params (:id thread) prompt options))))
+   (launch! conn thread "turn/start" (params (:id thread) prompt options) (get options :server-request-policy :decline))))
 
 (defn start-queued!
   "Explicitly start queued work on the opted-in owned endpoint. Optional selection
@@ -316,8 +319,9 @@
   no consumption claim, automatic retry, exec or steer fallback."
   ([conn thread] (start-queued! conn thread {}))
   ([conn thread options]
-   (launch! conn thread "thread/queue/start" (queue/start-params (:id thread) options))))
+   (launch! conn thread "thread/queue/start" (queue/start-params (:id thread) options) :decline)))
 
+(def respond-callback! approval/respond!)
 (def respond-command-approval! approval/respond!)
 
 (defn- validate-target! [conn turn turn-id]

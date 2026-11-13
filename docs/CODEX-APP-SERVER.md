@@ -17,7 +17,7 @@ limited to 1 MiB. There are 64 queued writes plus at most one writer task. Separ
 written/reply promises distinguish local flush from RPC acknowledgment. Timed deref
 limits waiting only, without retry or abandonment. First close resolves pending
 waiters and performs shared normal/forced host cleanup, not native interruption.
-Server requests are exposed without automatic approval. See README.md for queue
+Managed server requests use the approval or decline-and-report paths below. See README.md for queue
 loss/failure, closure and snapshot details.
 
 The process/queue implementation lives in `internal.owned-stdio`, shared with
@@ -107,7 +107,7 @@ At most 64 early frames are buffered while awaiting the start reply. Once its
 nonblank opaque turn ID is observed, notifications must match both that ID and
 the thread UUID (case-insensitive UUID comparison). Other messages, including
 server requests, remain available through the turn's bounded 64-message side queue;
-there is no automatic approval response. Early-buffer/side-queue excess explicitly
+unsupported requests are declined and reported as described below. Early-buffer/side-queue excess explicitly
 fails and closes the connection. Callers should drain side messages during a turn.
 
 Streamed final-answer items are retained even when completion's items are empty.
@@ -174,51 +174,77 @@ Interrupt acknowledgment retains the captured target; the native response does n
 echo a turn ID. Neither text check proves tool termination or descendant containment.
 Synthetic events remain fixture evidence only.
 
-## Explicit command approval responses
+## Server request responses
 
 The public managed-session surface is `clajent.session/pending-callbacks` and
-`clajent.session/respond-callback!` (see UNIFIED-SESSIONS.md); they use the tracker and
-reply path below. `internal.codex-turn/respond-command-approval!` accepts the owned connection,
-managed running turn, exact observed server RPC request ID and one native decision
-string: `"accept"`, `"acceptForSession"`, `"decline"` or `"cancel"`. This subset
-excludes policy-amendment objects and other approval methods. There is no automatic
-policy, error response, retry or untyped result escape hatch.
+`clajent.session/respond-callback!` (see UNIFIED-SESSIONS.md). Command approvals
+(`item/commandExecution/requestApproval`) take `"accept"`, `"acceptForSession"`,
+`"decline"` or `"cancel"`. File-change approvals
+(`item/fileChange/requestApproval`) support the simple `"accept"` and `"decline"`
+decisions through the same path. Responses use the existing decision envelope:
+`{"id": request-id, "result": {"decision": decision}}`. No additional file-change
+fields or policy-amendment objects are mapped.
+
+Approvals must match the active thread and turn. Command requests validate
+`itemId` (string), `startedAtMs` (signed 64-bit integer), and optional `kind`
+(`command` or `writeStdin`). Preserve full raw params and the exact native method
+in pending callbacks. The historical pending/snapshot kind
+`:codex-command-approval` now includes file-change and manually handled requests;
+use each request's `:method` to distinguish them. `:item-id` can be nil for an
+unsupported request. RPC IDs are distinct from `itemId` and `approvalId`; strings
+and signed 64-bit numbers are retained without coercion.
+
+Permissions approval response fields are not documented in this repository, so
+permissions requests follow the unsupported-request path, along with user input,
+MCP elicitation and unknown methods. By default, a managed turn immediately sends
+`{"id": request-id, "error": {"code": -32601, "message": "Unsupported Codex server request: METHOD"}}`.
+It retains the request as a side observation, with the outgoing envelope at
+`[:native :frame :response]` in `session/next-observation!`. This is local response
+admission evidence, not a native acknowledgment. These requests do not remain
+pending and cannot stall the turn waiting for an unavailable callback response.
+Notifications receive no response. Foreign thread/turn approvals remain side
+observations and cannot be approved as part of this turn.
+
+A caller that understands an otherwise unsupported method can explicitly opt into
+manual handling before starting the turn:
 
 ```clojure
+(def turn
+  (session/start-turn! handle
+    {:prompt "Do the work"
+     :provider-options {:server-request-policy :manual}}))
+;; Read pending-callbacks, then answer the exact observed ID:
 (def reply
-  (codex-turn/respond-command-approval! conn turn request-id "decline"))
-@(:result reply) ; local write outcome, separate from the turn result
+  (session/respond-callback! turn request-id {:result {"nativeField" "native value"}}))
+(session/await-control reply 2000)
 ```
 
-Observe only `item/commandExecution/requestApproval` requests matching the active
-thread and turn. Validate selected required fields `itemId` (string) and
-`startedAtMs` (signed 64-bit integer); optional `kind` must be `command` or
-`writeStdin`. Preserve full raw params, including absent/null command and optional
-metadata. This is selected validation, not the entire generated request schema.
-The RPC request ID is distinct from `itemId` and optional `approvalId`. String and
-signed 64-bit numeric IDs are retained without coercion: `3` and `"3"` differ.
+`:server-request-policy` is local and never sent in turn/start params. Its default
+is `:decline`; only `:manual` opts into caller responsibility for unsupported
+requests. The caller must drain observations, reply or interrupt, and bound its
+waits. A raw reply has exactly one key: `:result` containing JSON-compatible data,
+or `:error` containing a JSON object with integer `"code"` and string `"message"`
+(and any native error data). The request ID is supplied separately; the caller
+cannot replace it. Typed approval requests still require their typed decisions.
 
-Reply exactly with `{"id": request-id, "result": {"decision": decision}}`. Host replies
-do not resolve client RPC waiters with the same ID. Written/result promises and
-captured thread/turn/request identities report local flush only; no acknowledgment
-or tool-execution result is invented. Native acceptForSession requests session
-approval caching, decline requests skipping the command, and cancel requests native
-turn interruption. Those effects are unverified; only scoped terminal evidence
-settles the managed turn. Local expiry does not revoke native approval caches.
+The internal `codex-turn/respond-callback!` uses the same tracker and response
+path; `respond-command-approval!` remains an alias. Written/result promises retain
+captured identities and report local flush only. Native execution, approval
+caching and terminal completion remain separate evidence. Responses never resolve
+client RPC waiters sharing the same ID.
 
 Bound distinct observed IDs to 64 including admitted replies. Exact duplicates
-never reopen a request; changed params under the same ID fail and close. Reserve
-one response while encoding, recheck ownership at queue admission, and count it as
-admitted only after successful queue insertion. Encoding/queue rejection permits
-an explicit corrected response only while the same request remains active.
+never reopen a request; changed method or params under the same ID fail and close.
+Reserve one response while encoding and recheck ownership at queue admission.
+Encoding/queue rejection allows correction only while the request remains active.
 Terminal settlement and connection closure expire outstanding requests, including
-encoding reservations. Stale, foreign, other-method, duplicate-response and
-cross-connection targets cannot send. Snapshots expose counts and closure only.
+encoding reservations. Stale, foreign, duplicate-response and cross-connection
+targets cannot send. Snapshots expose counts and closure only.
 
-The installed 0.162.0 command approval schemas and pinned Rust app-server response
-serializer guide this envelope. Fixture checks cover identity, native decision
-strings, directional RPC isolation, duplicates, capacity, EOF and encoding/queue/
-closure races on both runtimes. Approval responses are not verified live.
+Fake app-server tests cover file-change accept/decline, unsupported-request default
+errors and observations, explicit raw result/error replies, identity, duplicates,
+capacity, EOF and encoding/queue/closure races. Every new wait is bounded. Approval
+and unsupported-request responses remain unverified live.
 
 ## Experimental owned queue submission
 

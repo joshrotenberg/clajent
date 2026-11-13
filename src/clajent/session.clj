@@ -96,7 +96,8 @@
   "Reply once to a pending request ID with an exact provider-native decision.
   Claude: {:behavior \"allow\"}, {:behavior \"allow\" :updated-input m} or
   {:behavior \"deny\" :message s}. Codex: \"accept\", \"acceptForSession\",
-  \"decline\" or \"cancel\". Returns an opaque control for await-control; its
+  \"decline\" or \"cancel\"; file changes take accept/decline, and manual unsupported
+  requests take {:result json-data} or {:error json-error}. Returns an opaque control for await-control; its
   :written receipt is local flush, not acceptance or tool execution."
   [turn request-id decision] (managed/respond-callback! turn request-id decision))
 

@@ -65,6 +65,10 @@ for line in sys.stdin:
         if config.get("approval_eof", False):
             sys.exit(0)
         emit({"method": "fixture/approval_received", "params": frame})
+        if active is not None and active.get("responses_left") is not None:
+            active["responses_left"] -= 1
+            if active["responses_left"] == 0:
+                finish_active()
         continue
     method = frame["method"]
     if method == "initialize":
@@ -306,6 +310,7 @@ for line in sys.stdin:
             continue
         if case.get("mode") == "controlled":
             active = {"threadId": tid, "id": turn_id, "text": case.get("text", "Controlled fixture answer")}
+            active["responses_left"] = case.get("complete_after_responses")
             for n, request in enumerate(case.get("approvals", [])):
                 params = {"threadId": tid, "turnId": turn_id, "itemId": "command-item",
                           "startedAtMs": 1, "command": None, "approvalId": "callback-id",

@@ -53,14 +53,13 @@
         (is (true? (get-in (turn/snapshot op) [:approvals :closed?])))
         (is (= 0 (get-in (turn/snapshot op) [:approvals :pending-count])))))))
 
-(deftest foreign-thread-turn-and-other-methods-cannot-be-approved-by-this-api
+(deftest foreign-thread-and-turn-cannot-be-approved-by-this-api
   (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "owned"}
       {"id" "foreign-thread" "params" {"threadId" "019b1e96-6935-7a02-a61e-325504b0b833"}}
-      {"id" "foreign-turn" "params" {"turnId" "wrong-turn"}}
-      {"id" "other-kind" "method" "item/fileChange/requestApproval"}]}]}]
+      {"id" "foreign-turn" "params" {"turnId" "wrong-turn"}}]}]}]
     (let [op (start! conn cwd)]
       (wait-approvals! op 1)
-      (doseq [rid ["foreign-thread" "foreign-turn" "other-kind" "unknown"]]
+      (doseq [rid ["foreign-thread" "foreign-turn" "unknown"]]
         (is (= :approval-not-pending (:reason (turns/cause #(turn/respond-command-approval! conn op rid "decline"))))))
       (is (= :decision (:reason (turns/cause #(turn/respond-command-approval! conn op "owned" :decline)))))
       (is (= 1 (get-in (turn/snapshot op) [:approvals :pending-count])))
