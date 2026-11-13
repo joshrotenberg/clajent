@@ -6,6 +6,9 @@
             [clajent.session-result-test :as result-fixture]
             [clajent.session-turn-test :as turns]
             [clajent.session-control-test :as controls]
+            [clajent.session-test :as support]
+            [clajent.internal.claude-duplex :as duplex]
+            [clajent.internal.codex-connection :as connection]
             [clajent.internal.session :as session]
             [clajent.internal.session-data :as data]
             [clajent.internal.claude-turn :as claude]
@@ -113,6 +116,7 @@
         (is (= :capacity (get-in result [:error :kind])))
         (is (= :turn-message-overflow (get-in result [:error :reason])))
         (is (= 64 (.size (:messages native))))
+        (is (= {:limit 64 :dropped-count 0 :overflow :fail} (:side-queue (session/turn-snapshot turn))))
         (is (= 64 (count (collect! turn))))
         (is (= :empty (:status (session/next-observation! turn 0))))
         (is (= result (session/await-turn turn 1)))
@@ -154,3 +158,75 @@
           (is (= :observation-interrupted (:reason e)))
           (is interrupted?))
         (finally (Thread/interrupted))))))
+
+(defmacro with-side-overflow [policy & body]
+  `(with-redefs [support/opening (let [f# support/opening] (fn [& args#] (assoc (apply f# args#) :side-overflow ~policy)))]
+     ~@body))
+
+(deftest side-overflow-drop-survives-a-flood-and-counts-what-it-dropped
+  (doseq [provider [:claude :codex]]
+    (with-side-overflow :drop
+      (fixtures/with-session [h conn cwd provider {"managed" true "turn_cases" [{"mode" "side-flood"}]} false]
+        (let [[turn native] (start-captured! provider h) result (session/await-turn turn 3000)
+              side (:side-queue (session/turn-snapshot turn))]
+          (is (= :completed (:status result)))
+          (is (= 64 (.size (:messages native))))
+          (is (= 64 (count (collect! turn))))
+          (is (= {:limit 64 :overflow :drop} (select-keys side [:limit :overflow])))
+          (is (>= (:dropped-count side) 6))
+          (is (false? (get-in (session/snapshot h) [:connection :closed?]))))))))
+
+(deftest side-overflow-drop-still-fails-the-turn-for-a-server-request
+  (with-side-overflow :drop
+    (fixtures/with-session [h conn cwd :claude {"managed" true
+                                                "turn_cases" [{"mode" "controlled"
+                                                               "extra_events" (vec (repeat 70 {"type" "future_event"}))
+                                                               "permissions" [{"id" "needs-answer"}]}]} false]
+      (let [[turn _] (start-captured! :claude h) result (session/await-turn turn 3000)]
+        (is (= :failed (:status result)))
+        (is (= :turn-message-overflow (get-in result [:error :reason])))))))
+
+(deftest invalid-side-overflow-is-rejected-before-launch
+  (is (= {:kind :invalid-input :path [:side-overflow] :reason :invalid-value}
+         (turns/error #(session/open! (assoc (support/opening :claude "/") :side-overflow :block) 1000)))))
+
+(defn- idle-snapshot! [h pred]
+  (loop [n 0]
+    (let [s (session/snapshot h)]
+      (cond (pred s) s
+            (> n 600) (throw (ex-info "Idle frames did not arrive" {:snapshot s}))
+            :else (do (Thread/sleep 5) (recur (inc n)))))))
+
+(deftest idle-session-drains-frames-into-a-counted-buffer-instead-of-closing
+  (doseq [provider [:claude :codex]]
+    (fixtures/with-session [h conn cwd provider {"managed" true} false]
+      (case provider
+        :claude (duplex/write! conn {"type" "fixture/flood" "action" "flood"})
+        :codex (connection/request! conn "flood" {}))
+      (let [s (idle-snapshot! h #(>= (:idle-frames %) 100))]
+        (is (= 0 (:idle-dropped s)))
+        (is (= 0 (:idle-requests s)))
+        (is (false? (get-in s [:connection :closed?])))
+        (is (= :ready (get-in s [:connection :phase])))
+        (is (zero? (.size (:messages conn))))))))
+
+(deftest idle-buffer-is-bounded-and-leaves-the-next-turn-its-own-budget
+  (fixtures/with-session [h conn cwd :claude {"managed" true} false]
+    (dotimes [_ 3] (duplex/write! conn {"type" "fixture/flood" "action" "flood"}))
+    (let [s (idle-snapshot! h #(>= (:idle-dropped %) 44))]
+      (is (= 256 (:idle-frames s)))
+      (is (false? (get-in s [:connection :closed?]))))
+    (let [[turn native] (start-captured! :claude h) result (session/await-turn turn 3000)
+          after (session/snapshot h)]
+      (is (= :completed (:status result)))
+      (is (= 256 (:idle-frames after)))
+      (is (= 0 (:dropped-count (:side-queue (session/turn-snapshot turn)))))
+      (is (not-any? #(= "fixture/flood" (get-in % [:native "type"])) (collect! turn))))))
+
+(deftest idle-server-requests-are-reported-not-dropped-silently
+  (fixtures/with-session [h conn cwd :codex {"managed" true} false]
+    (connection/request! conn "approval" {})
+    (let [s (idle-snapshot! h #(= 1 (:idle-requests %)))]
+      (is (pos? (:idle-frames s)))
+      (is (= 0 (:idle-dropped s)))
+      (is (false? (get-in s [:connection :closed?]))))))

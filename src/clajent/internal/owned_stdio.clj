@@ -11,6 +11,9 @@
 
 (def write-capacity 64)
 (def message-capacity 64)
+(def idle-frame-limit 256)
+(def idle-request-limit 64)
+(def idle-held-limit 8)
 
 (defn- error [connection kind reason]
   {:kind kind :transport (:transport connection) :reason reason})
@@ -94,14 +97,65 @@
   (when (or (:owner consumer) (pos? (:pollers consumer)))
     (throw (ex-info "Connection message stream already in use" {:kind :busy :reason :message-consumer}))))
 
+(defn server-request?
+  "A frame a peer waits on an answer for: Codex JSON-RPC and Claude control requests."
+  [frame]
+  (contains? #{:request :control-request} (:type frame)))
+
+(defn- idle-add!
+  "Caller holds the lock. Keep a frame no turn owns: held frames (the opening
+  evidence a next turn must see) first, then server requests, then the rest, each
+  in a bounded buffer whose evictions are counted, never silent."
+  [{:keys [idle hold?]} frame]
+  (let [[k limit] (cond (and hold? (hold? frame)) [:held idle-held-limit]
+                        (server-request? frame) [:requests idle-request-limit]
+                        :else [:frames idle-frame-limit])]
+    (swap! idle (fn [s]
+                  (let [q (conj (get s k) frame) full? (> (count q) limit)]
+                    (cond-> (-> s (assoc k (if full? (pop q) q)) (update :received inc))
+                      (server-request? frame) (update :requests-received inc)
+                      full? (update :dropped inc)))))))
+
+(defn- idle? [{:keys [idle consumer]}]
+  (and (:enabled? @idle) (nil? (:owner @consumer)) (zero? (:pollers @consumer))))
+
+(defn- drain-queue!
+  "Caller holds the lock: move whatever the connection queue still holds to the idle buffer."
+  [{:keys [messages] :as connection}]
+  (loop [] (when-let [frame (.poll ^ArrayBlockingQueue messages)] (idle-add! connection frame) (recur))))
+
+(defn enable-idle-drain!
+  "Frames that arrive while no turn owns the connection go to a bounded idle
+  buffer instead of filling the connection queue and closing the session."
+  [{:keys [lock idle] :as connection}]
+  (locking lock
+    (swap! idle assoc :enabled? true)
+    (when (idle? connection) (drain-queue! connection))))
+
+(defn take-held!
+  "Held opening evidence (a Claude init or result) that arrived while idle, once."
+  [{:keys [lock idle]}]
+  (locking lock
+    (let [held (vec (:held @idle))]
+      (swap! idle assoc :held clojure.lang.PersistentQueue/EMPTY)
+      held)))
+
+(defn idle-snapshot [{:keys [lock idle]}]
+  (locking lock
+    (let [s @idle]
+      {:idle-frames (+ (count (:frames s)) (count (:requests s)))
+       :idle-dropped (:dropped s) :idle-requests (:requests-received s)})))
+
 (defn claim-messages! [{:keys [lock state consumer]} owner]
   (locking lock
     (validate-message-consumer! @state @consumer)
     (swap! consumer assoc :owner owner)))
 
-(defn release-messages! [{:keys [lock consumer]} owner]
+(defn release-messages! [{:keys [lock consumer] :as connection} owner]
   (locking lock
-    (when (identical? owner (:owner @consumer)) (swap! consumer assoc :owner nil))))
+    (when (identical? owner (:owner @consumer))
+      (swap! consumer assoc :owner nil)
+      (when (idle? connection) (drain-queue! connection)))))
 
 (defn next-message!
   ([connection timeout-ms] (next-message! connection timeout-ms nil))
@@ -123,7 +177,7 @@
   auth.json was copied back first), {:status :kept :path} when copying it back
   failed, or {:status :pending :path} when the child outlived termination."
   [{:keys [binary argv cwd env codex-home context-dir] :or {argv []}}
-   {:keys [transport receive! message? on-close! initial-phase]
+   {:keys [transport receive! message? on-close! initial-phase hold?]
     :or {initial-phase :open}}]
   (when-not (and (string? binary) (not (str/blank? binary)) (not (str/includes? binary "\u0000"))
                  (vector? argv) (every? #(and (string? %) (not (str/includes? % "\u0000"))) argv)
@@ -152,7 +206,12 @@
                      :alive? true :exit-code nil :stderr "" :next-write 0
                      :sent-count 0 :pending-writes {}})
         connection {:child child :transport transport :on-close! on-close! :lock lock :state state :done (promise)
-                    :consumer (atom {:owner nil :pollers 0})
+                    :consumer (atom {:owner nil :pollers 0}) :hold? hold?
+                    :side-overflow (atom :fail)
+                    :idle (atom {:enabled? false :frames clojure.lang.PersistentQueue/EMPTY
+                                 :requests clojure.lang.PersistentQueue/EMPTY
+                                 :held clojure.lang.PersistentQueue/EMPTY
+                                 :received 0 :requests-received 0 :dropped 0})
                     :writes (ArrayBlockingQueue. write-capacity) :messages (ArrayBlockingQueue. message-capacity)}
         {:keys [writes messages]} connection
         stop-id (str "owned-" (:connection-id @state))
@@ -169,8 +228,10 @@
                              (when (message? frame)
                                (locking lock
                                  (when-not (:closed? @state)
-                                   (when-not (.offer ^ArrayBlockingQueue messages frame)
-                                     (close! connection (error connection :capacity :message-overflow))))))
+                                   (if (idle? connection)
+                                     (idle-add! connection frame)
+                                     (when-not (.offer ^ArrayBlockingQueue messages frame)
+                                       (close! connection (error connection :capacity :message-overflow)))))))
                              (recur))
                            (close! connection (error connection :transport :eof)))))))
                  (catch Throwable t (fail! connection t :stdout)))))

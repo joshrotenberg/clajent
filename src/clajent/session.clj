@@ -42,6 +42,8 @@
 (defn start-turn!
   "Start exactly one native managed text turn, returning an opaque operation.
   Claude options container is unsupported; Codex uses its typed native authority.
+  With an opening :side-overflow :drop, side frames past the 64-entry side queue
+  are dropped and counted (turn-snapshot :side-queue) rather than failing the turn.
   With an opening :follow-up-limit, a turn requested while one runs is queued and
   starts when the turns ahead settle; a full queue throws :busy/:queue-full.
   No automatic retry/steer fallback, timeout termination or fabricated ID."

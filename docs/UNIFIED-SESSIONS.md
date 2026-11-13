@@ -24,7 +24,8 @@ the launch, so the plan's argv is the one launched (see
 [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)), and the opening facts
 report it under `:context`. Optional `:follow-up-limit` is an integer from 0 through
 1024 that bounds the local follow-up queue (see [Follow-up turns](#follow-up-turns));
-absence means 0, no queue. Explicit nil,
+absence means 0, no queue. Optional `:side-overflow` is `:fail` (the default) or `:drop`: what a
+turn does with a side frame that finds its 64-entry side queue full. Explicit nil,
 records, wrong provider types and unknown opening fields reject without coercion.
 Cwd is lexical host-path validation only: it is not resolved, normalized, checked for
 existence, created or read. Real launch still requires an existing directory.
@@ -156,6 +157,17 @@ an owned handle exists, known native input/launch refusal reports `:not-started`
 unexpected exception reports cleanup `:unavailable`, without claiming no process effects.
 Remote thread/init effects can remain after timeout/closure. Cleanup waits bound local
 waiting on settlement, not arbitrary scheduler/lock latency or total native execution.
+
+Frames that arrive while no turn owns the connection (between turns, and for Codex between
+`initialize`/`thread/start` and the first turn) are drained into a bounded idle buffer
+instead of filling the 64-slot connection queue, which would close the session with
+`:message-overflow`. `session/snapshot` reports `:idle-frames` (frames held now, at most
+256 plus up to 64 server requests), `:idle-dropped` (frames evicted from those buffers, oldest
+first) and `:idle-requests` (server requests seen while idle: nobody can answer one, so
+none is dropped silently; evicted ones also count in `:idle-dropped`). Idle frames are
+not moved into the next turn's side queue or pre-ack buffer, with one exception: a root
+Claude `init` or `result` seen while idle is still handed to the next turn, as before, so
+that it binds the session and de-duplicates results.
 
 `session/snapshot` returns current plain bounded managed state under the native
 connection lock. It does not poll/drain events, send protocol frames, create workers,
@@ -427,8 +439,16 @@ One poll consumes one queued entry at most; native ordering/capacity/closure beh
 preserved with no duplicate lease/worker/subscriber/callback/replay. Concurrent callers share
 consumption, not independent subscriptions. Historical old-turn queues remain drainable after
 close or during newer turn reuse, without taking its connection stream lease. Native queues
-hold64 entries; overflow fails the native turn with explicit capacity reason and stops its
-child, buffered data remains observable. No drop count/reliable delivery/full wire claim.
+hold64 entries. By default (`:side-overflow :fail` in the opening request) overflow fails the
+native turn with explicit capacity reason and stops its child; buffered data remains
+observable. A caller that does not poll should poll `next-observation!` while the turn runs,
+or open with `:side-overflow :drop`: a frame past the 64th is then dropped and counted in
+turn-snapshot `:side-queue {:limit 64 :dropped-count n :overflow :drop}` (the same counter
+shape as the root queue, with `:overflow` echoing the policy), and the turn is unchanged.
+A server request (a Codex approval request, a Claude control request such as a permission
+request) is never dropped: under `:drop` one that finds the queue full still fails the turn
+with `:turn-message-overflow`, as under `:fail`. The session has no decline path for it.
+No reliable delivery/full wire claim.
 
 Shared descriptor/checker/optional Malli schema validates the common shape and uses existing
 EDN-data predicates to reject runtime resources in raw frame containers. This does not validate
@@ -446,7 +466,7 @@ is copied there after the evidence update: Claude root assistant, stream_event a
 frames for the observed session; Codex scoped `item/agentMessage/delta`, agent-message
 `item/completed` and `turn/completed`. Every consumed frame reaches exactly one of the two
 queues, so a Claude root `tool_use` block is visible here and not on the side queue. Answer
-evidence, the preview and the side queue's 64-entry fail-on-overflow rule are unchanged.
+evidence, the preview and the side queue's 64-entry overflow rule are unchanged.
 
 ```clojure
 (let [observation (session/next-root-observation! turn 0)]

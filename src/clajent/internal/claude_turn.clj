@@ -24,9 +24,16 @@
 (defn next-root-message! [turn timeout-ms]
   (.poll ^ArrayBlockingQueue (:root-messages turn) timeout-ms TimeUnit/MILLISECONDS))
 
-(defn- side! [turn frame]
+(def side-limit 64)
+
+(defn- side!
+  "Queue a side frame. Under :side-overflow :drop a full queue counts the frame as
+  dropped, except a server request: that still fails the turn."
+  [turn frame]
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
-    (throw (ex-info "Claude turn side queue overflow" (issue :capacity :turn-message-overflow)))))
+    (if (and (= :drop (:side-overflow turn)) (not (stdio/server-request? frame)))
+      (swap! (:state turn) update :side-dropped-count inc)
+      (throw (ex-info "Claude turn side queue overflow" (issue :capacity :turn-message-overflow))))))
 
 (defn- root!
   "Copy a frame already consumed as root evidence. A full root queue only counts
@@ -160,17 +167,18 @@
                     (let [index (:next-turn @(:session-state conn))]
                       (swap! (:session-state conn) update :next-turn inc') index))
             turn {:connection conn :owner owner :permissions (permission/tracker)
+                  :side-overflow @(:side-overflow conn)
                   :session (promise) :result (promise)
-                  :messages (ArrayBlockingQueue. 64) :root-messages (ArrayBlockingQueue. root-limit)
+                  :messages (ArrayBlockingQueue. side-limit) :root-messages (ArrayBlockingQueue. root-limit)
                   :state (atom {:last-event-ns (System/nanoTime) :phase :starting :turn-index index :session-id nil
-                                :event-count 0 :text-preview "" :root-dropped-count 0})}
+                                :event-count 0 :text-preview "" :root-dropped-count 0 :side-dropped-count 0})}
             admit! (fn []
                      (control/handover! (:controls conn))
                      (when-not (identical? owner (:owner @(:consumer conn)))
                        (throw (ex-info "Turn no longer owns the connection" (issue :invalid-input :turn-not-active))))
                      (validate-write-state! @(:state conn))
                      (reset! (:permission-owner conn) (:permissions turn))
-                     (loop [frames []]
+                     (loop [frames (stdio/take-held! conn)]
                        (if-let [frame (stdio/next-message! conn 0 owner)]
                          (recur (conj frames frame)) (reset! preexisting frames))))
             written (stdio/send! conn {"type" "user" "message" {"role" "user" "content" prompt}

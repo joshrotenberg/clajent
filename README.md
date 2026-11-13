@@ -70,6 +70,7 @@ several turns, with native interrupts and explicit cleanup.
 (require '[clajent.session :as session])
 
 (let [opened (session/open! {:provider :claude :cwd "/absolute/existing/directory"
+                             :side-overflow :drop ; this example never polls next-observation!
                              :provider-options {:tools [] :permission-mode "dontAsk" :max-turns 3}}
                             5000)]
   (when (= :opened (:status opened))
@@ -78,6 +79,13 @@ several turns, with native interrupts and explicit cleanup.
         (session/await-turn (session/start-turn! handle {:prompt "Reply exactly FOUR."}) 90000)
         (finally (session/close! handle))))))
 ```
+
+A turn's side queue holds 64 frames (tool results, system and rate-limit events,
+subagent frames). By default a 65th fails the turn and closes the connection, so a
+caller that waits with `await-turn` should also poll `next-observation!`, or open with
+`:side-overflow :drop` to drop and count the excess instead (see `:side-queue` in
+`turn-snapshot`). Server requests such as approvals are never dropped. Frames that
+arrive between turns are kept in a bounded idle buffer, counted on `snapshot`.
 
 With `:follow-up-limit n` in the opening request, `start-turn!` on a busy session
 queues up to n follow-up turns that start in order as the turn ahead settles;

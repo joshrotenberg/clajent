@@ -1,6 +1,7 @@
 (ns clajent.internal.codex-turn
   "One managed text or queued turn per connection, with identity-gated completion evidence."
   (:require [clajent.internal.codex-connection :as connection]
+            [clajent.internal.owned-stdio :as stdio]
             [clajent.internal.codex-thread :as thread-owner]
             [clajent.internal.codex-id :as id]
             [clajent.internal.codex-policy :as policy]
@@ -32,9 +33,16 @@
 (defn next-root-message! [turn timeout-ms]
   (.poll ^ArrayBlockingQueue (:root-messages turn) timeout-ms TimeUnit/MILLISECONDS))
 
-(defn- side! [turn frame]
+(def side-limit 64)
+
+(defn- side!
+  "Queue a side frame. Under :side-overflow :drop a full queue counts the frame as
+  dropped, except a server request: that still fails the turn."
+  [turn frame]
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
-    (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow)))))
+    (if (and (= :drop (:side-overflow turn)) (not (stdio/server-request? frame)))
+      (swap! (:state turn) update :side-dropped-count inc)
+      (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow))))))
 
 (defn- sweep!
   "Answer, at settlement, every request still unanswered for this turn or for no turn.
@@ -170,10 +178,11 @@
                   :server-request-policy server-request-policy
                   :approvals (approval/tracker)
                   :written (:written request) :ack (:reply request)
-                  :started (promise) :result (promise) :messages (ArrayBlockingQueue. 64)
+                  :started (promise) :result (promise) :messages (ArrayBlockingQueue. side-limit)
+                  :side-overflow @(:side-overflow conn)
                   :root-messages (ArrayBlockingQueue. root-limit)
                   :state (atom {:last-event-ns (System/nanoTime) :phase :starting :turn-id nil :event-count 0 :text-preview ""
-                                :root-dropped-count 0})}]
+                                :root-dropped-count 0 :side-dropped-count 0})}]
         (locking (:lock conn)
           (if (:closed? @(:state conn))
             (approval/expire! (:approvals turn))
