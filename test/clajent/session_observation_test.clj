@@ -8,6 +8,7 @@
             [clajent.session-turn-test :as turns]
             [clajent.session-control-test :as controls]
             [clajent.session-test :as support]
+            [clajent.codex-connection-test :as cc]
             [clajent.internal.claude-duplex :as duplex]
             [clajent.internal.codex-connection :as connection]
             [clajent.internal.owned-stdio :as stdio]
@@ -23,11 +24,13 @@
                           codex/start! (if (= provider :codex) capture codex/start!)]
                (session/start-turn! h {:prompt "fixture observations"}))]
     [turn @captured]))
-(defn collect! [turn]
-  (loop [frames []]
-    (when (> (count frames) 128) (throw (ex-info "Fixture drain guard" {})))
+(defn collect!
+  ([turn] (collect! turn 128))
+  ([turn guard]
+   (loop [frames []]
+    (when (> (count frames) guard) (throw (ex-info "Fixture drain guard" {})))
     (let [r (session/next-observation! turn 0)]
-      (if (= :observed (:status r)) (recur (conj frames (get-in r [:native :frame]))) frames))))
+      (if (= :observed (:status r)) (recur (conj frames (get-in r [:native :frame]))) frames)))))
 
 (deftest one-selected-native-poll-keeps-frame-identity-FIFO-and-root-separate
   (doseq [provider [:claude :codex]]
@@ -296,11 +299,23 @@
     (let [before (:idle-frames (session/snapshot h))
           [turn _] (start-captured! :codex h)
           result (session/await-turn turn 3000)
-          frames (collect! turn)]
+          ;; 70 handed-over requests, then settlement reports (best-effort, side queue bound).
+          frames (collect! turn 256)
+          ids (mapv #(str "approval-" (inc %)) (range 70))
+          reports (filter #(contains? % :response) (drop 70 frames))
+          answers (fn [] (keep #(when-not (contains? % "method") (get % "id")) (cc/seen cwd)))]
       (is (= :completed (:status result)))
-      (is (= (mapv #(str "approval-" (inc %)) (range 70)) (mapv :id (take 70 frames))))
+      (is (= ids (mapv :id (take 70 frames))))
       (is (every? stdio/server-request? (take 70 frames)))
-      (is (= (- before 70) (:idle-frames (session/snapshot h))))
+      (is (every? #(= {"decision" "decline"} (get-in % [:response "result"])) reports))
+      (is (apply distinct? (map :id reports)))
+      ;; Typed approvals that arrived idle are answered once each, by the settlement sweep.
+      (wait! :answers #(<= 70 (count (answers))))
+      (Thread/sleep 100)
+      (is (= (sort ids) (sort (answers))))
+      ;; The echoes of those answers are the only frames added to the idle buffer.
+      (idle-snapshot! h #(<= (- before 70) (:idle-frames %)))
+      (is (<= (- before 70) (:idle-frames (session/snapshot h)) before))
       (is (false? (get-in (session/snapshot h) [:connection :closed?]))))))
 
 (deftest idle-init-and-latest-result-survive-a-flood-of-root-results
