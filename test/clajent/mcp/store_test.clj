@@ -70,8 +70,12 @@
             slow (e/follow-up a (:session x) {:prompt "sleep 2"})]
         (is (thrown-with-msg? Exception #"busy in another server"
                               (e/follow-up b (:session x) {:prompt "again"})))
-        (testing "and cannot be interrupted there"
-          (is (thrown-with-msg? Exception #"running in another server" (e/interrupt b (:run slow)))))
+        (testing "and can be interrupted there"
+          (let [snap (e/interrupt b (:run slow))]
+            (is (= "confirmed" (:settlement snap)))
+            (is (= "finished" (:state snap)))
+            (is (= "cancelled" (:outcome snap)))
+            (is (= {:pid (:pid (:owner @b))} (get-in snap [:cancellation :by])))))
         (done a slow)
         (is (= "succeeded" (:outcome (done b (e/follow-up b (:session x) {:prompt "now"})))))))
     (testing "lanes are shared"
@@ -93,6 +97,60 @@
 
 (deftest engines-share-a-memory-store
   (shared-engines (store/memory)))
+
+(defn- cross-interrupt
+  "Interrupting runs of another engine sharing store s."
+  [s]
+  (let [a (eng s)
+        b (eng s)]
+    (try
+      (testing "a request racing completion keeps the actual result"
+        (let [x (spawn a "hello")
+              snap (done a x)]
+          (is (nil? (store/request-cancel! s (:run x) (:owner @b))))
+          (is (= "succeeded" (:outcome (e/interrupt b (:run x)))))
+          (is (nil? (:cancellation (store/run s (:run x)))))))
+      (testing "repeated requests keep the first requester"
+        (let [x (spawn a "sleep 2")
+              first-req (store/request-cancel! s (:run x) {:pid 1 :instance "first"})
+              again (store/request-cancel! s (:run x) {:pid 2 :instance "second"})]
+          (is (= {:pid 1 :instance "first"} (:by first-req)))
+          (is (= first-req again))
+          (is (= {:pid 1} (get-in (e/inspect b (:run x)) [:cancellation :by])))
+          (is (= first-req (:cancellation (store/run s (:run x)))))
+          (let [snap (done a x)]
+            (is (= "cancelled" (:outcome snap)))
+            (is (= {:pid 1} (get-in snap [:cancellation :by]))))
+          (is (= {:pid 1} (get-in (first (e/runs b {:all-projects true :limit 50})) [:cancellation :by]))
+              "the run summary has it too")))
+      (testing "unconfirmed when the owner does not settle in time"
+        (with-redefs [e/cancel-poll-ms 60000
+                      e/interrupt-settle-ms 200]
+          (let [x (spawn a "sleep 2")
+                snap (e/interrupt b (:run x))]
+            (is (= "unconfirmed" (:settlement snap)))
+            (is (= "running" (:state snap)))
+            (is (:cancellation snap))
+            (done a x))))
+      (testing "an old owner, without the control version, is refused"
+        (let [old {:pid (:pid (:owner @a)) :started (:started (:owner @a))}
+              sid "session-old"]
+          (store/put-session! s {:id sid :config {:provider :claude :cwd cwd}})
+          (store/put-run! s {:id "run-old" :session sid :provider :claude :owner old
+                             :started-at (str (java.time.Instant/now))})
+          (is (thrown-with-msg? Exception #"does not take cancellation requests" (e/interrupt b "run-old")))
+          (is (nil? (:cancellation (store/run s "run-old"))))
+          (store/finish-run! s "run-old" {:snapshot {:run "run-old" :state "finished" :outcome "succeeded"}})))
+      (finally (e/close! a) (e/close! b)))))
+
+(deftest engines-interrupt-across-a-memory-store
+  (cross-interrupt (store/memory)))
+
+(deftest engines-interrupt-across-an-sqlite-store
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})]
+      (try (cross-interrupt s) (finally (store/close! s))))
+    (println "skipping engines-interrupt-across-an-sqlite-store: needs Babashka with pod-sqlite on the PATH")))
 
 (deftest engines-share-an-sqlite-store
   (if sqlite?
