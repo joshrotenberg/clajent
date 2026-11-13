@@ -114,6 +114,15 @@ includes; on the JVM, add `org.babashka/cli`.
 | `clajent.mcp.plugin` | install a toolkit as a Claude Code and Codex plugin, versioned by its contents so a reinstall updates it in place |
 | `clajent.mcp.install` | install a toolkit's files over an existing copy with a three-way merge, keeping edits to it |
 
+Detached runs: with a shared sqlite store and a `:launcher` (the reference one
+is `clajent.internal.detached/launcher`, for Linux and macOS), `spawn` and
+`follow_up` take `detached true` and recipes take `--detached` (a flag) or a
+boolean `detached` argument. The turn then runs in a worker process of its own.
+The run is `starting` until the worker claims it, then `running`; any server on
+the store can wait on, inspect or interrupt it. It survives the starting server's
+exit. It does not survive a machine reboot or a killed worker: that run reads as
+`lost` and is never replayed. See [API.md](docs/API.md#runs-that-outlive-their-server-detached).
+
 A user-level toolkit (mozzo) is built on `clajent.mcp` in a separate
 repository.
 

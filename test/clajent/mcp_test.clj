@@ -4,6 +4,7 @@
             [clojure.test :refer [deftest is testing]]
             [clajent.core :as core]
             [clajent.mcp :as mcp]
+            [clajent.mcp.engine]
             [clajent.mcp.recipe]
             [clajent.mcp.util :as u]
             [presa.client :as client]
@@ -442,6 +443,44 @@
           at #(str/index-of u (str "--" % " "))]
       (is (< (at "pr") (at "repo") (at "commit") (at "path") (at "provider") (at "model") (at "effort")
              (at "prompt") (at "cwd") (at "session") (at "affinity"))))))
+
+(deftest recipes-take-a-typed-detached-override
+  (let [recipe clajent.mcp.recipe/resolve-call]
+    (testing "--detached is a flag with no value; --detached=false is accepted"
+      (is (= {:repo "o/r" :pr "7" :detached true}
+             (clajent.mcp.recipe/parse-args review-pr ["--repo" "o/r" "--pr" "7" "--detached"])))
+      (is (= {:repo "o/r" :pr "7" :detached true}
+             (clajent.mcp.recipe/parse-args review-pr ["--detached" "--repo" "o/r" "--pr" "7"])))
+      (is (false? (:detached (clajent.mcp.recipe/parse-args review-pr ["--repo" "o/r" "--pr" "7" "--detached=false"])))))
+    (testing "it reaches the spawn and the follow-up, and is absent unless given"
+      (is (true? (:detached (second (recipe review-pr {:repo "o/r" :pr "7" :detached true} "/p")))))
+      (is (not (contains? (second (recipe review-pr {:repo "o/r" :pr "7"} "/p")) :detached)))
+      (is (= [:follow-up "s1" {:prompt "review o/r#7" :detached true}]
+             (recipe review-pr {:repo "o/r" :pr "7" :session "s1" :detached true} "/p"))))
+    (testing "the tool's argument is a boolean and the usage lists it"
+      (let [tool (first (clajent.mcp.recipe/tools nil {'review review-pr} "/p" {:guarded identity}))]
+        (is (= :boolean (get-in tool [:input-schema :properties :detached :type])))
+        (is (= :string (get-in tool [:input-schema :properties :model :type])))
+        (is (re-find #"detached" (:description tool))))
+      (is (re-find #"--detached" (clajent.mcp.recipe/usage "review-pr" review-pr)))))
+  (testing "a detached command-line run prints the run reference and does not wait"
+    (with-redefs [clajent.mcp.engine/spawn (fn [_ a] (is (true? (:detached a)))
+                                             {:run "run-9" :session "s9" :state "starting" :detached true})
+                  clajent.mcp.engine/wait (fn [& _] (throw (ex-info "must not wait" {})))]
+      (let [err (java.io.StringWriter.)
+            out (binding [*err* err]
+                  (with-out-str (is (= "run-9" (:run (clajent.mcp.recipe/run! nil review-pr ["--repo" "o/r" "--pr" "7" "--detached"]
+                                                                              {:project cwd}))))))]
+        (is (= "run-9\n" out))
+        (is (re-find #"detached run-9" (str err)))))))
+
+(deftest spawn-and-follow-up-take-detached
+  (let [p (mcp/part {:execution-options {:binary fake}})
+        props #(get-in (first (filter (fn [t] (= % (:name t))) (:tools p))) [:input-schema :properties :detached])]
+    (is (= :boolean (:type (props "spawn"))))
+    (is (= :boolean (:type (props "follow_up"))))
+    (is (re-find #"lost" (:description (props "spawn"))))
+    ((:close! p))))
 
 (deftest a-command-line-run-records-the-name-it-was-given
   (let [g ((requiring-resolve 'clajent.mcp.engine/engine)
