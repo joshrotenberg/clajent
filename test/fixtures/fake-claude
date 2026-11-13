@@ -9,7 +9,9 @@
 ;; the session it resumed. "write NAME" writes the file NAME in the working
 ;; directory, and with --json-schema the result carries structured_output
 ;; {"summary", "commit_message"}, the message from "message: TEXT" when the
-;; prompt has one.
+;; prompt has one. "events FILE" appends "start SID LABEL" to FILE when it
+;; starts and "end SID LABEL" when it is about to exit (LABEL from "label
+;; NAME"), and "gate FILE" waits, up to 60 seconds, until FILE exists.
 (require '[cheshire.core :as json] '[clojure.string :as str])
 (let [args (vec *command-line-args*)
       after (fn [flag] (some->> (.indexOf args flag) (#(when (>= % 0) (get args (inc %))))))
@@ -25,6 +27,17 @@
                              :cache_creation_input_tokens 0 :output_tokens 5}}}))
   (doseq [[_ f] (re-seq #"write (\S+)" prompt)]
     (spit f (str "written by " sid "\n")))
+  (let [log (second (re-find #"events (\S+)" prompt))
+        gate (second (re-find #"gate (\S+)" prompt))
+        label (or (second (re-find #"label (\S+)" prompt)) "-")
+        note! #(when log (spit log (str %1 " " sid " " label "\n") :append true))]
+    (note! "start")
+    (when gate
+      (loop [n 3000]
+        (when (and (pos? n) (not (.exists (java.io.File. ^String gate))))
+          (Thread/sleep 20)
+          (recur (dec n)))))
+    (note! "end"))
   (when-let [[_ n] (re-find #"sleep (\d+)" prompt)]
     (Thread/sleep (* 1000 (parse-long n))))
   (when-let [[_ n] (re-find #"usage limit (\d+)" prompt)]

@@ -369,3 +369,196 @@
               "a second connection, opened on the upgraded file, reads it")
           (finally (store/close! s) (store/close! s2)))))
     (println "skipping an-sqlite-store-from-an-earlier-release-is-upgraded: needs Babashka with pod-sqlite on the PATH")))
+
+(defn- shared-limit
+  "Two engines on store s, limited to two runs between them, cannot exceed it."
+  [s]
+  (let [a (eng s :max-running {:total 2})
+        b (eng s :max-running {:total 2})
+        results (mapv #(deref % 20000 :timeout)
+                      (doall (for [g [a b a b a b]]
+                               (future (try {:engine g :run (:run (spawn g "sleep 3"))}
+                                            (catch clojure.lang.ExceptionInfo ex ex))))))
+        started (filter :run results)
+        refused (filter #(instance? clojure.lang.ExceptionInfo %) results)]
+    (try
+      (is (not-any? #{:timeout} results))
+      (is (= 2 (count started)))
+      (is (= 4 (count refused)))
+      (is (every? #(= (sort (map :run started)) (:runs (ex-data %))) refused))
+      (is (= 2 (:running (first (filter #(= "claude" (:provider %)) (:providers (e/status b)))))))
+      (testing "a queued spawn starts when a run of the other engine ends"
+        (let [[x y] started
+              waiting (if (= a (:engine x)) b a)
+              q (spawn waiting "queued" :queue true)]
+          (is (= "queued" (:state q)))
+          (e/interrupt (:engine x) (:run x))
+          (is (:condition-met (e/wait waiting [(:run q)] {:timeout-ms 15000})))
+          (e/interrupt (:engine y) (:run y))))
+      (finally (e/close! a) (e/close! b)))))
+
+(deftest engines-share-run-limits-in-a-memory-store
+  (shared-limit (store/memory)))
+
+(deftest engines-share-run-limits-in-an-sqlite-store
+  (if sqlite?
+    (let [s (store/sqlite {:db (temp-db)})]
+      (try (shared-limit s) (finally (store/close! s))))
+    (println "skipping engines-share-run-limits-in-an-sqlite-store: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest slots-count-and-ignore-dead-owners
+  (let [s (store/memory)
+        alive (constantly true)
+        owner {:pid 1}]
+    (is (nil? (store/claim-slot! s "run-1" :claude owner {:total 1} alive)))
+    (is (= {:scope :total :limit 1 :count 1 :ids ["run-1"]}
+           (store/claim-slot! s "run-2" :claude owner {:total 1} alive)))
+    (is (nil? (store/claim-slot! s "run-2" :claude owner {:total 1} (constantly false))))
+    (store/release-slot! s "run-1")
+    (is (= [{:id "run-2" :provider :claude}] (store/live-runs s alive)))))
+
+(defn- max-concurrency
+  "The most provider processes that ran at once, from the start and end lines
+  the fake provider appends to log (see the events prompt)."
+  [log]
+  (->> (str/split-lines (slurp log))
+       (map #(first (str/split % #" ")))
+       (reductions (fn [n k] (if (= "start" k) (inc n) (dec n))) 0)
+       (reduce max 0)))
+
+(defn- log-lines [log kind]
+  (if (.exists (io/file log))
+    (filter #(str/starts-with? % (str kind " ")) (str/split-lines (slurp log)))
+    []))
+
+(defn- await-true [f]
+  (loop [n 300] (cond (f) true (zero? n) false :else (do (Thread/sleep 50) (recur (dec n))))))
+
+(defn- temp-file [dir name] (str dir "/" name))
+
+(deftest independent-sqlite-connections-never-exceed_a_total_limit
+  (if sqlite?
+    (let [dir (.toFile (java.nio.file.Files/createTempDirectory "race" (make-array java.nio.file.attribute.FileAttribute 0)))
+          db (str dir "/runs.db")
+          log (temp-file dir "events")
+          s1 (store/sqlite {:db db})
+          s2 (store/sqlite {:db db})
+          limit 2
+          g1 (eng s1 :max-running {:total limit})
+          g2 (eng s2 :max-running {:total limit})
+          live #(count (store/live-runs s1 (fn [o] (not= o dead-owner))))
+          attempt (fn [g] (try (spawn g "hi") (catch clojure.lang.ExceptionInfo _ nil)))
+          waiting (fn [snaps] (doseq [snap snaps] (e/wait g1 [(:run snap)] {:timeout-ms 20000})))]
+      (try
+        (testing "racing claims while the processes are held: exactly the limit is admitted"
+          (doseq [round (range 3)]
+            (let [gate (temp-file dir (str "gate-" round))
+                  fs (doall (for [n (range 8)]
+                              (future (try (spawn (if (even? n) g1 g2) (str "events " log " gate " gate))
+                                           (catch clojure.lang.ExceptionInfo ex ex)))))
+                  results (mapv #(deref % 20000 :timeout) fs)
+                  started (remove #(or (= :timeout %) (instance? clojure.lang.ExceptionInfo %)) results)]
+              (is (= limit (count started)))
+              (is (= limit (live)))
+              (is (await-true #(= (* limit (inc round)) (count (log-lines log "start")))))
+              (spit gate "go")
+              (doseq [snap started] (e/wait g1 [(:run snap)] {:timeout-ms 20000}))
+              (is (await-true #(= 0 (live)))))))
+        (testing "queued spawns start in order, each once, within the limit"
+          (let [gate (temp-file dir "gate-queue")
+                held (doall (for [n (range limit)] (spawn g2 (str "events " log " gate " gate " label held" n))))
+                queued (doall (for [n (range 4)] (spawn g1 (str "events " log " label q" n) :queue true)))]
+            (is (every? #(= "queued" (:state %)) queued))
+            (is (= 4 (:queued (first (:providers (e/status g1))))))
+            (spit gate "go")
+            (let [snaps (mapv #(first (:runs (e/wait g1 [(:run %)] {:timeout-ms 30000}))) queued)
+                  at (mapv #(java.time.Instant/parse (:started-at %)) snaps)]
+              (is (every? #(= "succeeded" (:outcome %)) snaps))
+              (is (= at (sort at)) "they started oldest first")
+              (doseq [n (range 4)]
+                (is (= 1 (count (filter #(str/ends-with? % (str " q" n)) (log-lines log "start")))) "each started once")))
+            (waiting held)))
+        (testing "lost-owner cleanup under the limit"
+          (store/claim-slot! s1 "run-dead" :claude dead-owner {:total limit} (constantly true))
+          (let [fs (doall (for [n (range 6)] (future (attempt (if (even? n) g1 g2)))))]
+            (waiting (keep deref fs))))
+        (testing "slots of a dead owner are cleaned up while another engine races"
+          (dotimes [n 4] (store/claim-slot! s1 (str "ghost-" n) :claude dead-owner {} (constantly true)))
+          (let [cleaner (future (store/mark-lost! s2 (fn [o] (not= o dead-owner)) (fn [r] {:run (:id r)})))
+                fs (doall (for [_ (range 6)] (future (attempt g1))))]
+            @cleaner
+            (waiting (keep deref fs))
+            (is (empty? (store/live-runs s1 (fn [o] (not= o dead-owner)))))))
+        (is (<= (max-concurrency log) limit) "the processes never ran more than the limit at once")
+        (finally
+          (e/close! g1) (e/close! g2)
+          (store/close! s1) (store/close! s2))))
+    (println "skipping independent-sqlite-connections: needs Babashka with pod-sqlite on the PATH")))
+
+(deftest independent-sqlite-connections-never-exceed-a-provider-limit
+  (if sqlite?
+    (let [dir (.toFile (java.nio.file.Files/createTempDirectory "race" (make-array java.nio.file.attribute.FileAttribute 0)))
+          db (str dir "/runs.db")
+          log (temp-file dir "events")
+          s1 (store/sqlite {:db db})
+          s2 (store/sqlite {:db db})
+          limits {:per-provider {:claude 2}}
+          g1 (eng s1 :max-running limits)
+          g2 (eng s2 :max-running limits)]
+      (try
+        (let [gate (temp-file dir "gate")
+              fs (doall (for [n (range 8)]
+                          (future (try (spawn (if (even? n) g1 g2) (str "events " log " gate " gate))
+                                       (catch clojure.lang.ExceptionInfo ex ex)))))
+              results (mapv #(deref % 20000 :timeout) fs)
+              started (remove #(or (= :timeout %) (instance? clojure.lang.ExceptionInfo %)) results)
+              refused (filter #(instance? clojure.lang.ExceptionInfo %) results)]
+          (is (= 2 (count started)))
+          (is (= 6 (count refused)))
+          (is (every? #(re-find #"claude run limit reached: 2 running of 2" (ex-message %)) refused))
+          (is (await-true #(= 2 (count (log-lines log "start")))))
+          (spit gate "go")
+          (doseq [snap started] (e/wait g1 [(:run snap)] {:timeout-ms 30000}))
+          (is (= 2 (max-concurrency log))))
+        (finally
+          (e/close! g1) (e/close! g2)
+          (store/close! s1) (store/close! s2))))
+    (println "skipping independent-sqlite-connections-provider-limit: needs Babashka with pod-sqlite on the PATH")))
+
+(defn- slot-transfers
+  "While a run's slot becomes its running row, a reader on another connection
+  to the same store never counts neither, and never both."
+  [writer reader]
+  (let [owner {:pid 1}
+        alive (constantly true)
+        stop (atom false)
+        inflight (atom nil) ; the iteration whose put-run! is under way, else nil
+        counts (atom {:gaps 0 :doubles 0})
+        watcher (future (while (not @stop)
+                          (let [before @inflight
+                                n (count (filter #(= "run-t" (:id %)) (store/live-runs reader alive)))]
+                            ;; a gap only if the same iteration was in flight before and after the read
+                            (when (and before (= before @inflight) (zero? n)) (swap! counts update :gaps inc))
+                            (when (< 1 n) (swap! counts update :doubles inc)))))]
+    (store/put-session! writer {:id "session-t" :config config})
+    (dotimes [i 60]
+      (store/claim-slot! writer "run-t" :claude owner {} alive)
+      (reset! inflight i)
+      (store/put-run! writer {:id "run-t" :session "session-t" :provider :claude :owner owner :started-at "t"})
+      (reset! inflight nil)
+      (store/finish-run! writer "run-t" {:snapshot {:run "run-t"}})
+      (store/forget-runs! writer "2100-01-01T00:00:00Z"))
+    (reset! stop true)
+    @watcher
+    (is (= {:gaps 0 :doubles 0} @counts))))
+
+(deftest live-counts-read-slots-and-running-rows-together
+  (testing "memory"
+    (let [s (store/memory)] (slot-transfers s s)))
+  (if sqlite?
+    (let [db (str (.toFile (java.nio.file.Files/createTempDirectory "live" (make-array java.nio.file.attribute.FileAttribute 0))) "/runs.db")
+          w (store/sqlite {:db db})
+          r (store/sqlite {:db db})]
+      (try (testing "sqlite" (slot-transfers w r))
+           (finally (store/close! w) (store/close! r))))
+    (println "skipping live-counts-read-slots-and-running-rows-together (sqlite): needs Babashka with pod-sqlite on the PATH")))

@@ -22,6 +22,18 @@
                 (.isAfter (java.time.Instant/parse created-at)
                           (.minus (java.time.Instant/now) session-grace)))))
 
+(defn over-limit
+  "Whether one more run on provider would pass limits, {:total n
+  :per-provider {provider n}}, given live, [{:id :provider}]: nil when it
+  would not, else {:scope :total or the provider, :limit n, :count c, :ids
+  [the run ids holding the places]}."
+  [{:keys [total per-provider]} live provider]
+  (let [full (fn [scope limit held]
+               (when (and limit (>= (count held) limit))
+                 {:scope scope :limit limit :count (count held) :ids (vec (sort (map :id held)))}))]
+    (or (full :total total live)
+        (full provider (get per-provider provider) (filter #(= provider (:provider %)) live)))))
+
 (defprotocol Store
   (next-id! [s kind] "The next number for kind (\"run\", \"session\"), never given out before by this store.")
   (put-session! [s session] "Record a new session, {:id :config}, and :created-at, an ISO-8601 instant, default now.")
@@ -29,7 +41,10 @@
   (session [s sid] "Session sid: {:id :config :created-at :native-id :native-run :last-run :context-tokens :holder}, or nil. :native-id is the newest native session id observed, on :native-run; :last-run is the newest finished run and :context-tokens its context size, nil when it reported none; :holder is {:owner :run} while an engine holds the session.")
   (claim-session! [s sid owner stale?] "Hold session sid for owner. nil when held; otherwise the current holder, which another engine keeps. A holder for which (stale? holder) is true is replaced.")
   (release-session! [s sid owner] "Drop owner's hold on sid, if it has one.")
-  (put-run! [s run] "Record a started run, {:id :session :provider :owner :started-at :affinity :recipe}; it becomes the run holding its session.")
+  (put-run! [s run] "Record a started run, {:id :session :provider :owner :started-at :affinity :recipe}; it becomes the run holding its session. Drops the slot with the run's id, if claim-slot! made one.")
+  (live-runs [s alive?] "The runs and slots holding a place under a run limit: [{:id :provider}], the running rows and the slots whose owner is alive (alive? owner).")
+  (claim-slot! [s id provider owner limits alive?] "Take a place for a run about to start, id, on provider, for owner, atomically with counting the live runs (see live-runs) against limits, {:total n :per-provider {provider n}}, either part optional. nil when taken; otherwise what is full, see over-limit, and nothing is taken. The slot lasts until put-run! records the run with the same id or release-slot! drops it.")
+  (release-slot! [s id] "Drop slot id, if it is still held.")
   (finish-run! [s rid finish] "Record run rid finished, if it was running: finish is {:snapshot :native-id :context-tokens}. Updates its session and drops the session's hold by rid. Returns whether the run was running.")
   (mark-lost! [s alive? snapshot-fn] "Finish running rows whose owner fails (alive? owner), using (snapshot-fn run) as their snapshot. Called by the engine on startup; callbacks keep process checks and snapshot shape outside the store. Lost rows finish now and become eligible for later retention. A lost run never changes its session's :last-run, :context-tokens or native id, which a newer run may have set; it only drops a hold by that run. Also releases every hold whose owner fails alive?, such as one left by an engine that exited before recording a run.")
   (run [s rid] "Run rid: {:id :session :provider :owner :state :started-at :snapshot :affinity :recipe}, :state \"running\" or \"finished\", or nil.")
@@ -50,7 +65,12 @@
 (defn memory
   "A store in an atom, shared by the engines given it."
   []
-  (let [st (atom {:ids {} :sessions {} :runs {} :lanes {} :providers {}})]
+  (let [st (atom {:ids {} :sessions {} :runs {} :lanes {} :providers {} :slots {}})
+        live (fn [m alive?]
+               (concat (for [[id r] (:runs m) :when (and (= "running" (:state r)) (alive? (:owner r)))]
+                         {:id id :provider (:provider r)})
+                       (for [[id sl] (:slots m) :when (alive? (:owner sl))]
+                         {:id id :provider (:provider sl)})))]
     (reify Store
       (next-id! [_ kind] (get-in (swap! st update-in [:ids kind] (fnil inc 0)) [:ids kind]))
       (put-session! [_ {:keys [id config created-at]}]
@@ -71,8 +91,17 @@
         (swap! st (fn [m] (cond-> m
                             (= owner (:owner (held-by m sid))) (update-in [:sessions sid] dissoc :holder)))))
       (put-run! [_ {:keys [id session owner] :as r}]
-        (swap! st (fn [m] (cond-> (assoc-in m [:runs id] (assoc r :state "running"))
+        (swap! st (fn [m] (cond-> (-> m (assoc-in [:runs id] (assoc r :state "running")) (update :slots dissoc id))
                             (= owner (:owner (held-by m session))) (assoc-in [:sessions session :holder :run] id)))))
+      (live-runs [_ alive?] (vec (live @st alive?)))
+      (claim-slot! [_ id provider owner limits alive?]
+        (let [refused (atom nil)]
+          (swap! st (fn [m]
+                      (if-let [over (over-limit limits (live m alive?) provider)]
+                        (do (reset! refused over) m)
+                        (do (reset! refused nil) (assoc-in m [:slots id] {:provider provider :owner owner})))))
+          @refused))
+      (release-slot! [_ id] (swap! st update :slots dissoc id) nil)
       (finish-run! [_ rid {:keys [snapshot native-id context-tokens]}]
         (let [was (atom false)]
           (swap! st (fn [m]
@@ -101,7 +130,8 @@
         (doseq [[sid s] (:sessions @st)
                 :let [h (:holder s)]
                 :when (and h (not (alive? (:owner h))))]
-          (swap! st (fn [m] (cond-> m (= h (held-by m sid)) (update-in [:sessions sid] dissoc :holder))))))
+          (swap! st (fn [m] (cond-> m (= h (held-by m sid)) (update-in [:sessions sid] dissoc :holder)))))
+        (swap! st update :slots #(into {} (filter (fn [[_ sl]] (alive? (:owner sl)))) %)))
       (run [_ rid] (get-in @st [:runs rid]))
       (lane [_ k] (get-in @st [:lanes k]))
       (put-lane! [_ k l] (swap! st assoc-in [:lanes k] l))
@@ -143,7 +173,8 @@
    create table if not exists lanes (
      affinity text not null, profile text not null, cwd text not null, session text not null,
      turns integer not null, primary key (affinity, profile, cwd));
-   create table if not exists providers (provider text primary key, mark text not null, since text not null)")
+   create table if not exists providers (provider text primary key, mark text not null, since text not null);
+   create table if not exists slots (id text primary key, provider text, owner text)")
 
 (defn- upgrade!
   "Bring a store made by an earlier release up to the schema: runs gained a
@@ -163,6 +194,12 @@
   [affinity (not-empty profile) (not-empty cwd)])
 
 (defn- sqlite-store [conn f q x! in-tx lock session-row]
+  (let [;; running rows and slots in one statement, so a slot becoming a run is counted once
+        live (fn [alive?]
+               (for [r (q "select id, provider, owner from runs where state = 'running'
+                           union all select id, provider, owner from slots")
+                     :when (alive? (read-text (:owner r)))]
+                 {:id (:id r) :provider (some-> (:provider r) keyword)}))]
   (reify Store
     (next-id! [_ kind]
       (locking lock
@@ -192,8 +229,18 @@
       (locking lock
         (in-tx #(do (x! "insert into runs (id, session, provider, owner, state, started_at, affinity, recipe) values (?, ?, ?, ?, 'running', ?, ?, ?)"
                         [id session (some-> provider name) (edn-text owner) started-at (edn-text affinity) (edn-text recipe)])
+                    (x! "delete from slots where id = ?" [id])
                     (x! "update sessions set holder_run = ? where id = ? and holder_owner = ?"
                         [id session (edn-text owner)])))))
+    (live-runs [_ alive?] (locking lock (vec (live alive?))))
+    (claim-slot! [_ id provider owner limits alive?]
+      (locking lock
+        (in-tx #(if-let [over (over-limit limits (live alive?) provider)]
+                  over
+                  (do (x! "insert or replace into slots (id, provider, owner) values (?, ?, ?)"
+                          [id (some-> provider name) (edn-text owner)])
+                      nil)))))
+    (release-slot! [_ id] (locking lock (x! "delete from slots where id = ?" [id]) nil))
     (finish-run! [_ rid {:keys [snapshot native-id context-tokens]}]
       (locking lock
         (in-tx (fn []
@@ -220,7 +267,10 @@
            (doseq [{:keys [id holder_owner]} (q "select id, holder_owner from sessions where holder_owner is not null")
                    :when (not (alive? (read-text holder_owner)))]
              (x! "update sessions set holder_owner = null, holder_run = null where id = ? and holder_owner = ?"
-                 [id holder_owner]))))))
+                 [id holder_owner]))
+           (doseq [{:keys [id owner]} (q "select id, owner from slots")
+                   :when (not (alive? (read-text owner)))]
+             (x! "delete from slots where id = ?" [id]))))))
     (run [_ rid]
       (locking lock
         (when-let [r (first (q "select * from runs where id = ?" [rid]))]
@@ -273,7 +323,7 @@
                      (doseq [id orphans] (x! "delete from sessions where id = ?" [id]))
                      (x! "delete from lanes where not exists (select 1 from sessions where sessions.id = lanes.session)")
                      (count ids)))))))
-    (close! [_] (locking lock ((f :close!) conn)))))
+    (close! [_] (locking lock ((f :close!) conn))))))
 
 (defn sqlite
   "A store in the SQLite file db, created when missing, through pod-sqlite.
