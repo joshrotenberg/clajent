@@ -298,8 +298,11 @@
   reading again."
   [{:keys [index-opts] :as idx}]
   (doseq [{:keys [path subagent automated mtime excluded first_row last_row]}
-          (q idx "select path, subagent, automated, mtime, excluded, first_row, last_row from files where failed = 0 and mtime >= 0")
-          :let [want? (wanted? index-opts subagent automated mtime)]
+          (q idx "select path, subagent, automated, mtime, excluded, first_row, last_row from files where failed = 0")
+          ;; a row invalidated by a derivation change (mtime -1) lost its mtime:
+          ;; ask the file, so the exclusion applies before its rebuild
+          :let [mtime (if (neg? mtime) (.lastModified (io/file path)) mtime)
+                want? (wanted? index-opts subagent automated mtime)]
           :when (not= want? (zero? excluded))]
     (if want?
       (x! idx "update files set mtime = -1 where path = ?" [path])
@@ -331,9 +334,13 @@
   deleted ones, for at most :budget-ms (default 20000), newest files first.
   Files are read :parallel at a time (default: the processors) and stored
   one by one. A file that cannot be read is recorded as failed and skipped
-  until it changes. Returns {:indexed :records :removed :failed :errors
-  :pending :fresh?}; :errors lists up to 3 kinds of failure of this pass, and
-  :fresh? is false while there are pending or failed files."
+  until it changes. A database error while storing a file is not a read
+  failure: the file is left as it was, stale, and retried by the next refresh.
+  Returns {:indexed :records :removed :failed :store-failed :failed-total
+  :errors :pending :fresh?}; :failed and :store-failed count this pass's read
+  and store failures, :failed-total the files now held as failed, :errors
+  lists up to 3 kinds of failure of this pass, and :fresh? is false while
+  there are pending files, errors, or files held as failed."
   ([idx] (refresh! idx {}))
   ([idx {:keys [budget-ms parallel] :or {budget-ms 20000}}]
    (apply-options! idx)
@@ -357,7 +364,7 @@
                                     (if (::error r)
                                       r
                                       (try (assoc {} ::stored (store! idx r ranges))
-                                           (catch Exception e {::error e ::source (first r)}))))))
+                                           (catch Exception e {::store-error e ::source (first r)}))))))
                failures (keep (fn [r]
                                 (when-let [e (::error r)]
                                   (let [source (::source r)]
@@ -365,12 +372,20 @@
                                     {:kind (or (:kind (ex-data e)) (.getSimpleName (class e)))
                                      :message (ex-message e) :path (:path source)})))
                               results)
+               store-failures (keep (fn [r]
+                                      (when-let [e (::store-error r)]
+                                        {:kind "store-failed" :message (ex-message e) :path (:path (::source r))}))
+                                    results)
                stored (keep ::stored results)]
-           (recur (rest batches) (+ indexed (count stored)) (+ records (reduce + stored)) (into errors failures)))
-         (let [pending (reduce + (map count batches))]
+           (recur (rest batches) (+ indexed (count stored)) (+ records (reduce + stored))
+                  (into errors (concat failures store-failures))))
+         (let [pending (reduce + (map count batches))
+               failed-total (:n (first (q idx "select count(*) as n from files where failed = 1")))]
            {:indexed indexed :records records :removed (count gone)
-            :failed (count errors) :errors (error-summary errors)
-            :pending pending :fresh? (and (zero? pending) (empty? errors))}))))))
+            :failed (count (remove #(= "store-failed" (:kind %)) errors))
+            :store-failed (count (filter #(= "store-failed" (:kind %)) errors))
+            :failed-total failed-total :errors (error-summary errors)
+            :pending pending :fresh? (and (zero? pending) (empty? errors) (zero? failed-total))}))))))
 
 ;; Reading
 

@@ -37,7 +37,7 @@
         ;; one connection: refreshes and reads take turns
         with-idx (fn [f] (locking idx (f)))
         refreshed (fn [f] (with-idx #(let [r (recall/refresh! idx {:budget-ms refresh-ms})]
-                                       (assoc (f) :index (select-keys r [:fresh? :pending])))))
+                                       (assoc (f) :index (select-keys r [:fresh? :pending :failed :store-failed :failed-total :errors])))))
         filters (fn [{:strs [provider cwd include_subagents include_automated include_active since until]}]
                   (cond-> {:subagents? (boolean include_subagents)
                            :automated? (boolean include_automated)
