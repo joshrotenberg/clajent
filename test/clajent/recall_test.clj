@@ -397,6 +397,9 @@
              ["curl is a CLI. docker run -u 1000:1000 img" "curl is a CLI. docker run -u 1000:1000 img"]
              ["echo hi\ncurl -u admin:pw x\ndocker run -u 1000:1000 img" "echo hi\ncurl -u admin:[redacted:curl] x\ndocker run -u 1000:1000 img"]
              ["curl x 2>&1 -u admin:pw" "curl x 2>&1 -u admin:[redacted:curl]"]
+             ["SECRET_TOKEN=\\\"p@ss;word1\\\"env curl --user u:pw http://x.io"
+              "SECRET_TOKEN=\\\"[redacted:assignment]\\\"env curl --user u:[redacted:curl] http://x.io"]
+             ["PASSWORD='a;b'env curl -u u:pw x" "PASSWORD='[redacted:assignment]'env curl -u u:[redacted:curl] x"]
              ["A_TOKEN=abcdef curl -u a:b x" "A_TOKEN=[redacted:assignment] curl -u a:[redacted:curl] x"]]]
       (is (= after (redact before)) (pr-str before))
       (is (= after (redact after)) "redaction is idempotent"))))
@@ -411,7 +414,8 @@
   hidden stretch too aligns differently each way, so a character counts as
   lost only if both alignments say so."
   [^String orig ^String out from-end?]
-  (let [parts (cond-> (vec (str/split out #"\[redacted:[a-z_]+\]" -1)) from-end? reverse vec)
+  (let [parts (vec (str/split out #"\[redacted:[a-z_]+\]" -1))
+        parts (if from-end? (vec (reverse parts)) parts)
         n (count orig)]
     (loop [i 0 pos (if from-end? n 0) kept (transient #{})]
       (if (= i (count parts))
@@ -507,7 +511,7 @@
                       "a=b;c=d" "x: y" "PASSWORD=short" "key: value" "sk-short" "passwords: 12"])
         piece #(pick [(assignment) (assignment) (json-nest (.nextInt rnd 4)) (url) (basic) (curl) (curl)
                       (tokens) (tokens) (prose)])
-        join #(pick [" " "\n" ", " "; " " and " "\t" "|" " && " "\n\n"])]
+        join #(pick [" " "\n" ", " "; " " and " "\t" "" "|" " && " "\n\n"])]
     (vec (concat (repeatedly 4000 #(str/join (join) (repeatedly (inc (.nextInt rnd 3)) piece)))
                  (for [n names s seps v ["hunter2secret" "abc,defghij" "123456"]] (str n s v))
                  (for [n names s seps [q1 q2] quotes] (str q1 n q2 s q1 "hunter2secret and more" q2 " tail"))))))

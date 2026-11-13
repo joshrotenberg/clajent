@@ -58,10 +58,11 @@
   (re-pattern
    (str
     ;; a curl command at command position: its optional wrappers (sudo, env),
-    ;; NAME=value words and path, up to the word curl
+    ;; NAME=value words (a value, up to 64 characters so a failed attempt is cheap,
+    ;; may hold a ;: it can be a quoted secret that an assignment hides) and path, up to the word curl
     "(?<curl>(?:(?m:^)|[|;&`]|\\$\\()[ \\t]*+"
     "(?:(?:sudo|env)(?:[ \\t]++-[^\\s;|&`]*+)*+[ \\t]++){0,3}+"
-    "(?:[A-Za-z_][A-Za-z0-9_]*+=[^\\s;|&`]*+[ \\t]++)*+"
+    "(?:[A-Za-z_][A-Za-z0-9_]*+=[^\\s|&`]{0,64}+[ \\t]++)*+"
     "(?:[^\\s;|&`'\"/]*+/)*+curl(?=\\s|\\z))"
     "|(?<![A-Za-z0-9])(?:"
     ;; a name with a secret word, its optional (possibly escaped) quote, the
@@ -270,16 +271,16 @@
 (defn- assignment!
   "Records the value of the assignment whose name and separator m matched, and
   returns where scanning goes on: after the value, or at the name that ends it."
-  [^String s ^Matcher m to ^ArrayList acc]
+  [^String s ^Matcher m ^ArrayList acc]
   (let [n (count s)
         ;; the match stops at the end of a sub-scan's region: its value may
         ;; follow the whitespace beyond
-        vs (loop [i (.end m)] (if (and (< i n) (Character/isWhitespace (.charAt s i))) (recur (inc i)) i))]
-    (let [vm (doto (.matcher ^Pattern value-re s)
+        vs (loop [i (.end m)] (if (and (< i n) (Character/isWhitespace (.charAt s i))) (recur (inc i)) i))
+        vm (doto (.matcher ^Pattern value-re s)
                (.useTransparentBounds true)
                (.useAnchoringBounds false)
-               (.region (int vs) (int (count s))))]
-      (if-not (.lookingAt vm)
+               (.region (int vs) (int n)))]
+    (if-not (.lookingAt vm)
         vs
         (let [group (cond (>= (.start vm "qbody") 0) "qbody"
                           (>= (.start vm "ebody") 0) "ebody"
@@ -296,7 +297,7 @@
                         (and value (or unquoted? (< n 6)) (re-matches #"\d+" value))
                         (and value (< n 40) (re-matches marker-re value)))
             (add! acc b0 b1 (or (exact-kind b0 b1) "assignment")))
-          (if unquoted? (resume-point s b0 b1) b1))))))
+          (if unquoted? (resume-point s b0 b1) b1)))))
 
 (defn- step!
   "Decides the token the matcher m found and returns where scanning goes on."
@@ -327,7 +328,7 @@
             (scan! s ce end acc :args)
             end)))
 
-      (found? "asg") (max (.end m) (assignment! s m to acc))
+      (found? "asg") (max (.end m) (assignment! s m acc))
 
       (found? "url")
       ;; scanning goes on inside it: the scheme and the password can hold a token
