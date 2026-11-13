@@ -215,6 +215,14 @@ for line in sys.stdin:
                 result[key] = case["result_metadata"][key]
         previous_result = result
         emit(result)
+        if case.get("post_result_flood"):
+            # Frames that arrive after the turn's result, once the test releases them.
+            pathlib.Path("post-result").touch()
+            while not pathlib.Path("post-result-release").exists():
+                time.sleep(0.01)
+            pathlib.Path("post-result-release").unlink()
+            for n in range(case["post_result_flood"]):
+                emit({"type": "fixture/flood", "n": n})
         continue
     action = frame.get("action", "echo")
     if action == "eof":
@@ -229,8 +237,21 @@ for line in sys.stdin:
         sys.stdout.flush()
         continue
     if action == "flood":
-        for n in range(100):
+        for n in range(frame.get("count", 100)):
             emit({"type": "fixture/flood", "n": n})
+        continue
+    if action == "results":
+        # Root results with no turn, as a peer replaying earlier work might send.
+        for n in range(frame.get("count", 1)):
+            previous_result = {"type": "result", "session_id": config.get("session", "synthetic-session"),
+                               "subtype": "success", "is_error": False, "uuid": "idle-result-" + str(n),
+                               "result": "IDLE RESULT"}
+            emit(previous_result)
+        continue
+    if action == "requests":
+        for n in range(frame.get("count", 1)):
+            emit({"type": "control_request", "request_id": "idle-request-" + str(n),
+                  "request": {"subtype": "can_use_tool", "tool_name": "FixtureTool", "input": {"n": n}}})
         continue
     if action == "pause":
         pathlib.Path("paused").touch()

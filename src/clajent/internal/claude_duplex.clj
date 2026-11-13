@@ -117,11 +117,12 @@
                          :receive! #(control/receive! controls (parse-frame %))
                          :message? #(not= :matched-control (:type %))
                          ;; A root init or result seen while idle still binds/dedupes the next turn.
+                         ;; The kind names the one latest frame kept of each.
                          :hold? (fn [frame]
                                   (let [native (:native frame)]
-                                    (and (= :event (:type frame)) (nil? (get native "parent_tool_use_id"))
-                                         (or (= "result" (get native "type"))
-                                             (and (= "system" (get native "type")) (= "init" (get native "subtype")))))))
+                                    (when (and (= :event (:type frame)) (nil? (get native "parent_tool_use_id")))
+                                      (cond (= "result" (get native "type")) :result
+                                            (and (= "system" (get native "type")) (= "init" (get native "subtype"))) :init))))
                          :on-close! #(do (control/close! controls %)
                                          (when-let [tracker @permission-owner] (permission/expire! tracker)))})
            :permission-owner permission-owner

@@ -12,8 +12,10 @@
 (def write-capacity 64)
 (def message-capacity 64)
 (def idle-frame-limit 256)
-(def idle-request-limit 64)
-(def idle-held-limit 8)
+(def idle-request-limit
+  "Hard cap on server requests held while idle. They are rare and each waits on
+  an answer, so none is evicted; one past the cap closes the session."
+  1024)
 
 (defn- error [connection kind reason]
   {:kind kind :transport (:transport connection) :reason reason})
@@ -103,18 +105,28 @@
   (contains? #{:request :control-request} (:type frame)))
 
 (defn- idle-add!
-  "Caller holds the lock. Keep a frame no turn owns: held frames (the opening
-  evidence a next turn must see) first, then server requests, then the rest, each
-  in a bounded buffer whose evictions are counted, never silent."
-  [{:keys [idle hold?]} frame]
-  (let [[k limit] (cond (and hold? (hold? frame)) [:held idle-held-limit]
-                        (server-request? frame) [:requests idle-request-limit]
-                        :else [:frames idle-frame-limit])]
-    (swap! idle (fn [s]
-                  (let [q (conj (get s k) frame) full? (> (count q) limit)]
-                    (cond-> (-> s (assoc k (if full? (pop q) q)) (update :received inc))
-                      (server-request? frame) (update :requests-received inc)
-                      full? (update :dropped inc)))))))
+  "Caller holds the lock. Keep a frame no turn owns. Server requests are all kept
+  (up to idle-request-limit; one more closes the session). Held frames (the opening
+  evidence a next turn must bind and de-duplicate with) keep the latest of each kind
+  outside the ring buffer, so a flood never evicts them. Everything else goes to a
+  bounded ring whose evictions are counted, never silent."
+  [{:keys [idle hold?] :as connection} frame]
+  (let [kind (when hold? (hold? frame))
+        request? (server-request? frame)
+        overflow? (and request? (>= (count (:requests @idle)) idle-request-limit))]
+    (if overflow?
+      (close! connection (error connection :capacity :idle-request-overflow))
+      (swap! idle
+             (fn [s]
+               (let [s (update s :received inc)]
+                 (cond
+                   request? (-> s (update :requests conj frame) (update :requests-received inc))
+                   kind (let [kept (filterv #(not= kind (first %)) (:held s))]
+                          (cond-> (assoc s :held (conj kept [kind frame]))
+                            (not= (count kept) (count (:held s))) (update :dropped inc)))
+                   :else (let [q (conj (:frames s) frame) full? (> (count q) idle-frame-limit)]
+                           (cond-> (assoc s :frames (if full? (pop q) q))
+                             full? (update :dropped inc))))))))))
 
 (defn- idle? [{:keys [idle consumer]}]
   (and (:enabled? @idle) (nil? (:owner @consumer)) (zero? (:pollers @consumer))))
@@ -133,17 +145,33 @@
     (when (idle? connection) (drain-queue! connection))))
 
 (defn take-held!
-  "Held opening evidence (a Claude init or result) that arrived while idle, once."
+  "Held opening evidence (the latest Claude init and result) that arrived while
+  idle, in arrival order, once."
   [{:keys [lock idle]}]
   (locking lock
-    (let [held (vec (:held @idle))]
-      (swap! idle assoc :held clojure.lang.PersistentQueue/EMPTY)
+    (let [held (mapv second (:held @idle))]
+      (swap! idle assoc :held [])
       held)))
+
+(defn take-requests!
+  "Server requests that arrived while idle, oldest first, once. The next turn
+  observes them ahead of ordinary frames so it can answer them."
+  [{:keys [lock idle]}]
+  (locking lock
+    (let [requests (vec (:requests @idle))]
+      (swap! idle assoc :requests clojure.lang.PersistentQueue/EMPTY)
+      requests)))
+
+(defn return-requests!
+  "Put requests taken by a turn that then failed to start back, ahead of newer ones."
+  [{:keys [lock idle]} requests]
+  (locking lock
+    (swap! idle update :requests #(into (into clojure.lang.PersistentQueue/EMPTY requests) %))))
 
 (defn idle-snapshot [{:keys [lock idle]}]
   (locking lock
     (let [s @idle]
-      {:idle-frames (+ (count (:frames s)) (count (:requests s)))
+      {:idle-frames (+ (count (:frames s)) (count (:requests s)) (count (:held s)))
        :idle-dropped (:dropped s) :idle-requests (:requests-received s)})))
 
 (defn claim-messages! [{:keys [lock state consumer]} owner]
@@ -210,7 +238,7 @@
                     :side-overflow (atom :fail)
                     :idle (atom {:enabled? false :frames clojure.lang.PersistentQueue/EMPTY
                                  :requests clojure.lang.PersistentQueue/EMPTY
-                                 :held clojure.lang.PersistentQueue/EMPTY
+                                 :held []
                                  :received 0 :requests-received 0 :dropped 0})
                     :writes (ArrayBlockingQueue. write-capacity) :messages (ArrayBlockingQueue. message-capacity)}
         {:keys [writes messages]} connection

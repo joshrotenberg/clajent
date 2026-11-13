@@ -24,7 +24,7 @@
     :invalid-thread-id :local-close :eof :launch :thread-projection :cleanup
     :thread-start-rejected :thread-start-wait :connection-closed :setup :turn-start :turn-result :turn-failed :missing-final-answer :interrupt :turn-control :interrupt-rejected :invalid-control-response :control-projection :turn-message-overflow :turn-pre-ack-overflow :side-observation :observation-interrupted
     :message-consumer :pending-writes :interrupt-pending :interrupt-uncertain :write-too-large
-    :queue-cancelled :session-closed})
+    :queue-cancelled :session-closed :idle-request-overflow})
 
 (defn- scalar [pred] {:schema [:fn pred] :problem #(when-not (pred %) {:path [] :reason :invalid-value})})
 (defn- enum [& values] (scalar (set values)))

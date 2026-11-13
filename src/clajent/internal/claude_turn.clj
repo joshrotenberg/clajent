@@ -122,30 +122,35 @@
      :native {:terminal terminal :partial-text (:partial-text collected)
               :event-count (:event-count collected) :side-count (:side-count collected)}}))
 
-(defn- run-turn [conn turn preexisting owner]
+(defn- run-turn [conn turn preexisting requests owner]
   ;; Frames queued at write admission are context/orphans, never this turn's result.
   (doseq [frame preexisting]
     (let [native (:native frame)]
       (when (and (= :event (:type frame)) (root? native))
         (when (init? native) (bind-init! conn turn native))
-        (when (= "result" (get native "type")) (remember-terminal! conn native)))
-      (side! turn frame)))
+        (when (= "result" (get native "type")) (remember-terminal! conn native)))))
   (when-let [session (session-ref conn)]
     (swap! (:state turn) assoc :session-id (:id session))
     (deliver (:session turn) session))
   (let [write @(:written turn)]
     ;; Even a close racing the local flush can leave authoritative queued evidence.
     (swap! (:state turn) assoc :phase (if (= :closed (:status write)) :closing :running))
-        (loop [collected {:partial-text "" :event-count 0 :side-count (count preexisting)}]
-          (if (:terminal collected)
-            (project conn turn collected)
-            (if-let [frame (stdio/next-message! conn 25 owner)]
-              (recur (observe conn turn collected frame))
-              (if (:closed? (stdio/snapshot conn))
-                {:status :closed :session (session-ref conn) :text (:partial-text collected)
-                 :error (:close-error @(:state conn))
-                 :native {:partial-text (:partial-text collected) :event-count (:event-count collected)}}
-                (recur collected)))))))
+    ;; Server requests that arrived while idle go first, through the normal path, so
+    ;; they can be answered like any other; the ordinary frames follow them.
+    (loop [collected (let [collected (reduce #(observe conn turn %1 %2)
+                                             {:partial-text "" :event-count 0 :side-count (count preexisting)}
+                                             requests)]
+                       (doseq [frame preexisting] (side! turn frame))
+                       collected)]
+      (if (:terminal collected)
+        (project conn turn collected)
+        (if-let [frame (stdio/next-message! conn 25 owner)]
+          (recur (observe conn turn collected frame))
+          (if (:closed? (stdio/snapshot conn))
+            {:status :closed :session (session-ref conn) :text (:partial-text collected)
+             :error (:close-error @(:state conn))
+             :native {:partial-text (:partial-text collected) :event-count (:event-count collected)}}
+            (recur collected)))))))
 
 (defn validate-write-state!
   "Pure existing raw-write handover guard; caller owns locking/lease admission."
@@ -159,7 +164,7 @@
   [conn prompt]
   (when-not (and (= :claude-duplex (:transport conn)) (:session-state conn) (nonblank? prompt))
     (throw (ex-info "Claude connection and nonblank literal prompt required" {:kind :invalid-input})))
-  (let [owner (Object.) preexisting (atom [])]
+  (let [owner (Object.) preexisting (atom []) requests (atom [])]
     (stdio/claim-messages! conn owner)
     (try
       (let [index (locking (:lock conn)
@@ -169,7 +174,7 @@
             turn {:connection conn :owner owner :permissions (permission/tracker)
                   :side-overflow @(:side-overflow conn)
                   :session (promise) :result (promise)
-                  :messages (ArrayBlockingQueue. side-limit) :root-messages (ArrayBlockingQueue. root-limit)
+                  :root-messages (ArrayBlockingQueue. root-limit)
                   :state (atom {:last-event-ns (System/nanoTime) :phase :starting :turn-index index :session-id nil
                                 :event-count 0 :text-preview "" :root-dropped-count 0 :side-dropped-count 0})}
             admit! (fn []
@@ -178,16 +183,19 @@
                        (throw (ex-info "Turn no longer owns the connection" (issue :invalid-input :turn-not-active))))
                      (validate-write-state! @(:state conn))
                      (reset! (:permission-owner conn) (:permissions turn))
+                     (reset! requests (stdio/take-requests! conn))
                      (loop [frames (stdio/take-held! conn)]
                        (if-let [frame (stdio/next-message! conn 0 owner)]
                          (recur (conj frames frame)) (reset! preexisting frames))))
             written (stdio/send! conn {"type" "user" "message" {"role" "user" "content" prompt}
                                        "parent_tool_use_id" nil} admit!)
-            turn (assoc turn :written written)]
+            ;; Every request handed over from idle fits, beside the usual side budget.
+            turn (assoc turn :written written
+                        :messages (ArrayBlockingQueue. (+ side-limit (count @requests))))]
         (process/daemon!
          (str "clajent-claude-turn-" index)
          (fn []
-           (let [result (assoc (try (run-turn conn turn @preexisting owner)
+           (let [result (assoc (try (run-turn conn turn @preexisting @requests owner)
                              (catch Throwable t
                                (let [cause (or (ex-data t) (issue :protocol :turn-projection))]
                                  (stdio/close! conn cause)
@@ -204,7 +212,10 @@
                (stdio/release-messages! conn owner))
              (deliver (:result turn) result))))
         turn)
-      (catch Throwable t (stdio/release-messages! conn owner) (throw t)))))
+      (catch Throwable t
+        (stdio/return-requests! conn @requests)
+        (stdio/release-messages! conn owner)
+        (throw t)))))
 
 (def interrupt! control/interrupt!)
 (def respond-permission! permission/respond!)

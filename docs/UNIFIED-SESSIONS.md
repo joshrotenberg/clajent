@@ -159,15 +159,20 @@ Remote thread/init effects can remain after timeout/closure. Cleanup waits bound
 waiting on settlement, not arbitrary scheduler/lock latency or total native execution.
 
 Frames that arrive while no turn owns the connection (between turns, and for Codex between
-`initialize`/`thread/start` and the first turn) are drained into a bounded idle buffer
-instead of filling the 64-slot connection queue, which would close the session with
-`:message-overflow`. `session/snapshot` reports `:idle-frames` (frames held now, at most
-256 plus up to 64 server requests), `:idle-dropped` (frames evicted from those buffers, oldest
-first) and `:idle-requests` (server requests seen while idle: nobody can answer one, so
-none is dropped silently; evicted ones also count in `:idle-dropped`). Idle frames are
-not moved into the next turn's side queue or pre-ack buffer, with one exception: a root
-Claude `init` or `result` seen while idle is still handed to the next turn, as before, so
-that it binds the session and de-duplicates results.
+`initialize`/`thread/start` and the first turn) are drained into an idle buffer instead of
+filling the 64-slot connection queue, which would close the session with `:message-overflow`.
+Ordinary frames go to a 256-entry ring that evicts the oldest first. A server request is
+never evicted: all are kept up to a hard cap of 1024, and one more closes the session with
+`:capacity`/`:idle-request-overflow`. A Claude root `init` and root `result` are held beside
+the ring, the latest of each, so a flood cannot evict what the next turn needs to bind the
+session and de-duplicate results (a superseded one counts as dropped). `session/snapshot`
+reports `:idle-frames` (every frame retained now: ring, requests and held), `:idle-dropped`
+(frames evicted from the ring or superseded among the held ones) and `:idle-requests`
+(server requests seen while idle). At the start of the next turn the held frames and the idle
+server requests are handed to it, requests first among the frames it observes, and a request
+that matches the turn is answered through its normal callback path (a Claude `can_use_tool`
+with `respond-callback!`); the turn's side queue is enlarged by the number handed over, so
+none fails it. The ring's frames are not moved into the turn.
 
 `session/snapshot` returns current plain bounded managed state under the native
 connection lock. It does not poll/drain events, send protocol frames, create workers,
