@@ -36,6 +36,7 @@
    [:thread-timeout-ms false initialize/timeout? [:fn initialize/timeout?]]
    [:provider-options false plain-map? [:fn plain-map?]]
    [:context false context? [:fn context?]]
+   [:side-overflow false #(contains? #{:fail :drop} %) [:enum :fail :drop]]
    [:follow-up-limit false data/follow-up-limit? [:fn data/follow-up-limit?]]
    [:initialization false #(shape? initialization-fields %) (shape-schema initialization-fields)]])
 (def envelope-schema

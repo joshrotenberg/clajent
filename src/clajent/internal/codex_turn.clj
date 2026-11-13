@@ -1,6 +1,7 @@
 (ns clajent.internal.codex-turn
   "One managed text or queued turn per connection, with identity-gated completion evidence."
   (:require [clajent.internal.codex-connection :as connection]
+            [clajent.internal.owned-stdio :as stdio]
             [clajent.internal.codex-thread :as thread-owner]
             [clajent.internal.codex-id :as id]
             [clajent.internal.codex-policy :as policy]
@@ -32,9 +33,16 @@
 (defn next-root-message! [turn timeout-ms]
   (.poll ^ArrayBlockingQueue (:root-messages turn) timeout-ms TimeUnit/MILLISECONDS))
 
-(defn- side! [turn frame]
+(def side-limit 64)
+
+(defn- side!
+  "Queue a side frame. Under :side-overflow :drop a full queue counts the frame as
+  dropped, except a server request: that still fails the turn."
+  [turn frame]
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
-    (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow)))))
+    (if (and (= :drop (:side-overflow turn)) (not (stdio/server-request? frame)))
+      (swap! (:state turn) update :side-dropped-count inc)
+      (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow))))))
 
 (defn- sweep!
   "Answer, at settlement, every request still unanswered for this turn or for no turn.
@@ -104,7 +112,7 @@
      :native {:terminal terminal :final-item final-item :partial-text (:partial evidence)
               :event-count (:event-count evidence) :unrelated-count (:unrelated-count evidence)}}))
 
-(defn- run-turn [conn turn request owner]
+(defn- run-turn [conn turn request requests owner]
   (let [early (loop [frames []]
                 (if (realized? (:reply request))
                   frames
@@ -114,7 +122,7 @@
                     (recur frames))))
         reply @(:reply request) turn-id (get-in reply [:result "turn" "id"])]
     (if (= :closed (:status reply))
-      (do (doseq [frame early] (side! turn (approval/late! conn frame)))
+      (do (doseq [frame (concat requests early)] (side! turn (approval/late! conn frame)))
           {:status :closed :thread (:thread turn) :text "" :error (:error reply)})
     (do
     (when-not (= :ok (:status reply))
@@ -125,7 +133,8 @@
     (swap! (:state turn) assoc :phase :running :turn-id turn-id)
     (deliver (:started turn) {:status :started :turn-id turn-id :native (:native reply)})
     (loop [evidence {:partial "" :event-count 0 :unrelated-count 0}
-           frames (seq early)]
+           ;; Server requests that arrived while idle come first, to be answered like any other.
+           frames (seq (concat requests early))]
       (cond
         (:terminal evidence) (do (doseq [frame frames] (side! turn (approval/late! conn frame))) (finish turn evidence))
         :else
@@ -149,7 +158,7 @@
 
 (defn- launch!
   [conn thread method wire server-request-policy]
-  (let [owner (Object.) conn-id (:connection-id (connection/snapshot conn))
+  (let [owner (Object.) requests (atom []) conn-id (:connection-id (connection/snapshot conn))
         feature (when (= method "turn/start") (experimental/turn-feature wire))]
     (thread-owner/validate-owned! conn-id thread)
     (locking (:lock conn) (require-experimental! conn feature))
@@ -164,16 +173,21 @@
                                                               (issue :invalid-input :turn-not-owned))))
                                             (require-experimental! conn feature)
                                             (when (= method "thread/queue/start")
-                                              (queue/require-ready! conn thread))))
+                                              (queue/require-ready! conn thread))
+                                            (reset! requests (stdio/take-requests! conn))))
             turn {:thread thread :connection conn :owner owner
                   :start-method method :start-params wire
                   :server-request-policy server-request-policy
                   :approvals (approval/tracker)
                   :written (:written request) :ack (:reply request)
-                  :started (promise) :result (promise) :messages (ArrayBlockingQueue. 64)
+                  :started (promise) :result (promise)
+                  ;; Every request handed over from idle fits, beside the usual side budget.
+                  :messages (ArrayBlockingQueue. (+ side-limit (count @requests)))
+                  :side-overflow @(:side-overflow conn)
                   :root-messages (ArrayBlockingQueue. root-limit)
                   :state (atom {:last-event-ns (System/nanoTime) :phase :starting :turn-id nil :event-count 0 :text-preview ""
-                                :root-dropped-count 0})}]
+                                :root-dropped-count 0 :side-dropped-count 0})}]
+        (approval/raise-limit! (:approvals turn) (count @requests))
         (locking (:lock conn)
           (if (:closed? @(:state conn))
             (approval/expire! (:approvals turn))
@@ -181,7 +195,7 @@
         (process/daemon!
          (str "clajent-turn-" (:id request))
          (fn []
-           (let [result (try (run-turn conn turn request owner)
+           (let [result (try (run-turn conn turn request @requests owner)
                              (catch Throwable t
                                (let [cause (or (ex-data t) (issue :protocol :turn-projection))]
                                  ;; Unknown active identity/evidence cannot be safely restarted.
@@ -203,7 +217,10 @@
              (deliver (:result turn) (assoc result :start-method method
                                            :start-params wire)))))
         turn)
-      (catch Throwable t (connection/release-messages! conn owner) (throw t)))))
+      (catch Throwable t
+        (stdio/return-requests! conn @requests)
+        (connection/release-messages! conn owner)
+        (throw t)))))
 
 
 (defn- additional-context? [x]

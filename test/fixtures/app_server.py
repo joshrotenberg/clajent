@@ -80,6 +80,8 @@ for line in sys.stdin:
             while True:
                 time.sleep(0.01)
         emit({"method": "future/interleaved", "params": {"kept": True}, "extra": 1})
+        for n in range(config.get("init_flood", 0)):
+            emit({"method": "fixture/flood", "params": n})
         emit({"id": frame["id"], "result": {"codexHome": "/synthetic/codex",
              "platformFamily": "unix", "platformOs": "fixture", "userAgent": "synthetic/1"}})
     elif method == "initialized":
@@ -97,6 +99,8 @@ for line in sys.stdin:
                   "turns": [], "status": {"type": "idle"}, "extra": {"kept": True}}
         # Unrelated notifications cannot supply an RPC request's identity.
         emit({"method": "thread/started", "params": {"thread": {"id": "019b1e96-6935-7a02-a61e-325504b0b833"}}})
+        for n in range(config.get("thread_flood", 0)):
+            emit({"method": "fixture/flood", "params": n})
         if case.get("mode") == "hang":
             while True:
                 time.sleep(0.01)
@@ -348,6 +352,14 @@ for line in sys.stdin:
         if terminal["status"] == "failed":
             terminal["error"] = {"message": "synthetic turn failure"}
         event("turn/completed", {"threadId": tid, "turn": terminal})
+        if case.get("post_terminal_flood"):
+            # Frames that arrive after the turn's terminal, once the test releases them.
+            pathlib.Path("post-terminal").touch()
+            while not pathlib.Path("post-terminal-release").exists():
+                time.sleep(0.01)
+            pathlib.Path("post-terminal-release").unlink()
+            for n in range(case["post_terminal_flood"]):
+                emit({"method": "fixture/flood", "params": n})
         if "auto_tail" in case:
             automatic_tail()
     elif method in ["turn/steer", "turn/interrupt"]:
@@ -419,8 +431,13 @@ for line in sys.stdin:
             emit({"method": "fixture/flood", "params": n})
         while True:
             time.sleep(0.01)
+    elif method == "burst":
+        for n in range(frame.get("params", {}).get("count", 1)):
+            emit({"method": "fixture/flood", "params": n})
+        emit({"id": frame["id"], "result": {}})
     elif method == "approval":
-        emit({"id": "approval-1", "method": "item/commandExecution/requestApproval", "params": {}})
+        for n in range(frame.get("params", {}).get("count", 1)):
+            emit({"id": "approval-" + str(n + 1), "method": "item/commandExecution/requestApproval", "params": {}})
         emit({"id": frame["id"], "result": "request exposed; no automatic answer"})
     elif method == "pending":
         pass

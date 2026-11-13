@@ -24,9 +24,16 @@
 (defn next-root-message! [turn timeout-ms]
   (.poll ^ArrayBlockingQueue (:root-messages turn) timeout-ms TimeUnit/MILLISECONDS))
 
-(defn- side! [turn frame]
+(def side-limit 64)
+
+(defn- side!
+  "Queue a side frame. Under :side-overflow :drop a full queue counts the frame as
+  dropped, except a server request: that still fails the turn."
+  [turn frame]
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
-    (throw (ex-info "Claude turn side queue overflow" (issue :capacity :turn-message-overflow)))))
+    (if (and (= :drop (:side-overflow turn)) (not (stdio/server-request? frame)))
+      (swap! (:state turn) update :side-dropped-count inc)
+      (throw (ex-info "Claude turn side queue overflow" (issue :capacity :turn-message-overflow))))))
 
 (defn- root!
   "Copy a frame already consumed as root evidence. A full root queue only counts
@@ -54,7 +61,7 @@
       (swap! (:state turn) assoc :session-id id))
     (deliver (:session turn) (session-ref conn))))
 
-(defn- remember-terminal! [conn native]
+(defn remember-terminal! [conn native]
   (when (nonblank? (get native "uuid"))
     (swap! (:session-state conn) update :terminal-uuids
            #(vec (take-last 64 (conj % (get native "uuid")))))))
@@ -115,30 +122,40 @@
      :native {:terminal terminal :partial-text (:partial-text collected)
               :event-count (:event-count collected) :side-count (:side-count collected)}}))
 
-(defn- run-turn [conn turn preexisting owner]
+(defn- run-turn [conn turn preexisting requests owner]
   ;; Frames queued at write admission are context/orphans, never this turn's result.
   (doseq [frame preexisting]
     (let [native (:native frame)]
       (when (and (= :event (:type frame)) (root? native))
         (when (init? native) (bind-init! conn turn native))
-        (when (= "result" (get native "type")) (remember-terminal! conn native)))
-      (side! turn frame)))
+        (when (= "result" (get native "type")) (remember-terminal! conn native)))))
   (when-let [session (session-ref conn)]
     (swap! (:state turn) assoc :session-id (:id session))
     (deliver (:session turn) session))
   (let [write @(:written turn)]
     ;; Even a close racing the local flush can leave authoritative queued evidence.
     (swap! (:state turn) assoc :phase (if (= :closed (:status write)) :closing :running))
-        (loop [collected {:partial-text "" :event-count 0 :side-count (count preexisting)}]
-          (if (:terminal collected)
-            (project conn turn collected)
-            (if-let [frame (stdio/next-message! conn 25 owner)]
-              (recur (observe conn turn collected frame))
-              (if (:closed? (stdio/snapshot conn))
-                {:status :closed :session (session-ref conn) :text (:partial-text collected)
-                 :error (:close-error @(:state conn))
-                 :native {:partial-text (:partial-text collected) :event-count (:event-count collected)}}
-                (recur collected)))))))
+    ;; Server requests that arrived while idle go first, through the normal path, so
+    ;; they can be answered like any other; the ordinary frames follow them.
+    ;; Server requests among the preexisting frames take the same observation as live ones.
+    (loop [collected (let [collected (reduce #(observe conn turn %1 %2)
+                                             {:partial-text "" :event-count 0
+                                              :side-count (count (remove stdio/server-request? preexisting))}
+                                             requests)]
+                       (reduce (fn [collected frame]
+                                 (if (stdio/server-request? frame)
+                                   (observe conn turn collected frame)
+                                   (do (side! turn frame) collected)))
+                               collected preexisting))]
+      (if (:terminal collected)
+        (project conn turn collected)
+        (if-let [frame (stdio/next-message! conn 25 owner)]
+          (recur (observe conn turn collected frame))
+          (if (:closed? (stdio/snapshot conn))
+            {:status :closed :session (session-ref conn) :text (:partial-text collected)
+             :error (:close-error @(:state conn))
+             :native {:partial-text (:partial-text collected) :event-count (:event-count collected)}}
+            (recur collected)))))))
 
 (defn validate-write-state!
   "Pure existing raw-write handover guard; caller owns locking/lease admission."
@@ -152,7 +169,7 @@
   [conn prompt]
   (when-not (and (= :claude-duplex (:transport conn)) (:session-state conn) (nonblank? prompt))
     (throw (ex-info "Claude connection and nonblank literal prompt required" {:kind :invalid-input})))
-  (let [owner (Object.) preexisting (atom [])]
+  (let [owner (Object.) preexisting (atom []) requests (atom []) held-count (atom 0)]
     (stdio/claim-messages! conn owner)
     (try
       (let [index (locking (:lock conn)
@@ -160,26 +177,34 @@
                     (let [index (:next-turn @(:session-state conn))]
                       (swap! (:session-state conn) update :next-turn inc') index))
             turn {:connection conn :owner owner :permissions (permission/tracker)
+                  :side-overflow @(:side-overflow conn)
                   :session (promise) :result (promise)
-                  :messages (ArrayBlockingQueue. 64) :root-messages (ArrayBlockingQueue. root-limit)
+                  :root-messages (ArrayBlockingQueue. root-limit)
                   :state (atom {:last-event-ns (System/nanoTime) :phase :starting :turn-index index :session-id nil
-                                :event-count 0 :text-preview "" :root-dropped-count 0})}
+                                :event-count 0 :text-preview "" :root-dropped-count 0 :side-dropped-count 0})}
             admit! (fn []
                      (control/handover! (:controls conn))
                      (when-not (identical? owner (:owner @(:consumer conn)))
                        (throw (ex-info "Turn no longer owns the connection" (issue :invalid-input :turn-not-active))))
                      (validate-write-state! @(:state conn))
                      (reset! (:permission-owner conn) (:permissions turn))
-                     (loop [frames []]
+                     (reset! requests (stdio/take-requests! conn))
+                     (loop [frames (let [held (stdio/take-held! conn)]
+                                     (reset! held-count (count held))
+                                     held)]
                        (if-let [frame (stdio/next-message! conn 0 owner)]
                          (recur (conj frames frame)) (reset! preexisting frames))))
             written (stdio/send! conn {"type" "user" "message" {"role" "user" "content" prompt}
                                        "parent_tool_use_id" nil} admit!)
-            turn (assoc turn :written written)]
+            ;; Every request and held frame handed over from idle fits, beside the usual
+            ;; side budget, and each request may be a pending permission.
+            turn (assoc turn :written written
+                        :messages (ArrayBlockingQueue. (+ side-limit (count @requests) @held-count)))
+            _ (permission/raise-limit! (:permissions turn) (count @requests))]
         (process/daemon!
          (str "clajent-claude-turn-" index)
          (fn []
-           (let [result (assoc (try (run-turn conn turn @preexisting owner)
+           (let [result (assoc (try (run-turn conn turn @preexisting @requests owner)
                              (catch Throwable t
                                (let [cause (or (ex-data t) (issue :protocol :turn-projection))]
                                  (stdio/close! conn cause)
@@ -196,7 +221,10 @@
                (stdio/release-messages! conn owner))
              (deliver (:result turn) result))))
         turn)
-      (catch Throwable t (stdio/release-messages! conn owner) (throw t)))))
+      (catch Throwable t
+        (stdio/return-requests! conn @requests)
+        (stdio/release-messages! conn owner)
+        (throw t)))))
 
 (def interrupt! control/interrupt!)
 (def respond-permission! permission/respond!)

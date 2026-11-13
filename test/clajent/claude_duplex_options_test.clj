@@ -154,10 +154,8 @@
                         (if (and (= "can_use_tool" (:subtype frame)) (= "permission-1-0" (:id frame)))
                           frame (recur (inc n))))))]
       (is (= "permission-1-0" (:id request)))
-      (is (= :permission-not-pending
-             (:reason (peer/cause #(turn/respond-permission! conn op "permission-1"
-                                                {:behavior "deny" :message "Unowned startup request"})))))
-      (is (= 1 (get-in (turn/snapshot op) [:permissions :pending-count])))
+      ;; The startup request was queued before admission and is owned like a live one.
+      (is (= 2 (get-in (turn/snapshot op) [:permissions :pending-count])))
       (is (empty? (filter #(= "control_response" (get % "type")) (turns/seen cwd))))
       (is (= :written (:status (deref (:result (turn/respond-permission! conn op (:id request)
                                                        {:behavior "deny" :message "Fixture denial"})) 2000 ::stuck))))
@@ -1219,8 +1217,9 @@
              (json/read-str (slurp (io/file cwd "argv.json")))))
       (peer/wait-startup-frames! conn 4)
       (let [op (controls/start! conn cwd)]
-        (permissions/wait-permissions! op 2)
-        (is (= 2 (get-in (turn/snapshot op) [:permissions :pending-count])))
+        ;; permission-1 was queued before admission and is owned like a live request.
+        (permissions/wait-permissions! op 3)
+        (is (= 3 (get-in (turn/snapshot op) [:permissions :pending-count])))
         (is (empty? (permissions/responses cwd)))
         (is (= ::waiting (deref (:result op) 30 ::waiting)))
         (let [allow (turn/respond-permission! conn op "permission-1-0" {:behavior "allow"})

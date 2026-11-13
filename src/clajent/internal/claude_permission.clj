@@ -7,7 +7,9 @@
 
 (defn- issue [kind reason] {:kind kind :transport :claude-duplex :reason reason})
 (defn- reject! [reason] (throw (ex-info "Invalid permission response" (issue :invalid-input reason))))
-(defn tracker [] (atom {:entries {} :seen #{} :closed? false :admitted-count 0}))
+(def request-limit 64)
+(defn tracker [] (atom {:entries {} :seen #{} :closed? false :admitted-count 0 :limit request-limit}))
+(defn raise-limit! [tracker n] (swap! tracker update :limit + n))
 (defn expire! [tracker] (swap! tracker assoc :entries {} :closed? true))
 (defn snapshot [tracker]
   (let [s @tracker phases (map :phase (vals (:entries s)))]
@@ -43,7 +45,7 @@
             (throw (ex-info "Permission ID reused with different request"
                             (issue :protocol :permission-id-reused))))
           (do
-            (when (>= (count (:seen @tracker)) 64)
+            (when (>= (count (:seen @tracker)) (:limit @tracker))
               (throw (ex-info "Permission request limit exceeded" (issue :capacity :permission-overflow))))
             (swap! tracker #(-> % (update :seen conj id)
                                 (assoc-in [:entries id] {:phase :pending :seq (count (:seen %)) :request (:request frame)})))))))))

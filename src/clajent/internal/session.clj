@@ -82,6 +82,8 @@
                    :codex (codex/open! (cond-> process
                                          launch (assoc :env (:env launch) :codex-home (:codex-home launch)))))]
         (reset! owner conn)
+        (reset! (:side-overflow conn) (get opening-request :side-overflow :fail))
+        (stdio/enable-idle-drain! conn)
         (let [owned-thread
               (when (= provider :codex)
                 (reset! stage :initialize)
@@ -177,10 +179,11 @@
         {:keys [limit queued]} @(.-turns ^OwnedSession handle)]
     (locking (:lock conn)
       (data/validate! data/snapshot
-                      {:provider provider :transport transport :connection (connection-facts conn)
-                       :identity {:requested-id (when (= provider :claude) (:requested-session-id conn))
-                                  :observed (observed-identity provider conn (.-thread ^OwnedSession handle))}
-                       :queue {:limit limit :queued (count queued)}}))))
+                      (merge {:provider provider :transport transport :connection (connection-facts conn)
+                              :identity {:requested-id (when (= provider :claude) (:requested-session-id conn))
+                                         :observed (observed-identity provider conn (.-thread ^OwnedSession handle))}
+                              :queue {:limit limit :queued (count queued)}}
+                             (stdio/idle-snapshot conn))))))
 
 (defn- turn-intent
   "Literal turn request mapped onto the owned context, without availability checks."
@@ -620,6 +623,9 @@
 (defn- root-limit [provider]
   (case provider :claude claude-turn/root-limit :codex codex-turn/root-limit))
 
+(defn- side-limit [provider]
+  (case provider :claude claude-turn/side-limit :codex codex-turn/side-limit))
+
 (defn- queued-snapshot
   "A follow-up without a native operation has local queue state only: :queued
   with its :queue-position, :starting while it leaves the queue, or its settled
@@ -643,6 +649,8 @@
                             :observed-count 0 :pending-count 0 :encoding-count 0 :admitted-count 0
                             :closed? (some? settled)}
                 :root-queue {:limit (root-limit provider) :dropped-count 0}
+                :side-queue {:limit (side-limit provider) :dropped-count 0
+                             :overflow @(:side-overflow conn)}
                 :error (when-let [cause (:error settled)] (error-summary cause transport :turn-start))}
          position (assoc :queue-position position))))))
 
@@ -677,6 +685,8 @@
           :callbacks (assoc (select-keys callbacks [:observed-count :pending-count :encoding-count :admitted-count :closed?])
                             :kind (case provider :claude :claude-permission :codex :codex-command-approval))
           :root-queue {:limit (root-limit provider) :dropped-count (:root-dropped-count s 0)}
+          :side-queue {:limit (side-limit provider) :dropped-count (:side-dropped-count s 0)
+                       :overflow (:side-overflow op)}
           :error (when-let [cause (:error s)] (error-summary cause transport :turn-result))}))))))
 
 (defn- callback-kind [provider]

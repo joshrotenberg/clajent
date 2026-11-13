@@ -7,7 +7,7 @@
 (def opening {:provider :claude :transport :claude-duplex :connection conn})
 (def snapshot {:provider :claude :transport :claude-duplex :connection conn
                :identity {:requested-id nil :observed {:status :unknown}}
-               :queue {:limit 0 :queued 0}})
+               :queue {:limit 0 :queued 0} :idle-frames 0 :idle-dropped 0 :idle-requests 0})
 (defrecord Facts [provider])
 (def cases
   [[data/opening opening true]
@@ -131,6 +131,7 @@
                  :identity (:identity result)
                  :callbacks {:kind :claude-permission :observed-count 0 :pending-count 0 :encoding-count 0 :admitted-count 0 :closed? false}
                  :root-queue {:limit 256 :dropped-count 0}
+                 :side-queue {:limit 64 :dropped-count 0 :overflow :fail}
                  :error nil})
 #_{:clj-kondo/ignore [:redefined-var]}
 (def cases
@@ -152,6 +153,9 @@
                 [data/turn-snapshot (assoc turn-state :result-realized? nil) false]
                 [data/turn-snapshot (map->Facts turn-state) false]
                 [data/turn-snapshot (dissoc turn-state :root-queue) false]
+                [data/turn-snapshot (assoc-in turn-state [:side-queue :overflow] :block) false]
+                [data/turn-snapshot (dissoc turn-state :side-queue) false]
+                [data/snapshot (dissoc snapshot :idle-frames) false]
                 [data/turn-snapshot (assoc-in turn-state [:root-queue :dropped-count] -1) false]])))
 
 (def permission {:request-id "p1" :tool-name "Read" :input {"file_path" "/λ"}

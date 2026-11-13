@@ -17,7 +17,11 @@
   requests in :unsupported-seen (separate cap). Answer state lives in the connection ledger."
   []
   (atom {:entries {} :seen #{} :unsupported-seen #{} :next-seq 0
-         :closed? false :admitted-count 0}))
+         :closed? false :admitted-count 0 :limit request-cap}))
+
+(defn raise-limit!
+  "Raise the typed-approval cap of tracker by n (requests handed over from idle)."
+  [tracker n] (swap! tracker update :limit + n))
 
 (defn ledger
   "Connection-level answer state of every server request, keyed by request id:
@@ -218,7 +222,7 @@
               false)
           (let [typed? (typed-method? (:method frame))
                 manual? (= :manual (:server-request-policy turn))]
-            (when (and typed? (>= (count (:seen @tracker)) request-cap))
+            (when (and typed? (>= (count (:seen @tracker)) (:limit @tracker request-cap)))
               (throw (ex-info "Approval request limit exceeded" (issue :capacity :approval-overflow))))
             (when (and (not typed?) manual? (>= (count (:unsupported-seen @tracker)) unsupported-cap))
               (throw (ex-info "Unsupported request limit exceeded" (issue :capacity :approval-overflow))))
