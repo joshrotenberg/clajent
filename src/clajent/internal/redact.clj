@@ -63,7 +63,7 @@
     "(?<curl>(?:(?m:^)|[|;&`]|\\$\\()[ \\t]*+"
     "(?:(?:sudo|env)(?:[ \\t]++-[^\\s;|&`]*+)*+[ \\t]++){0,3}+"
     "(?:[A-Za-z_][A-Za-z0-9_]*+=[^\\s|&`]{0,64}+[ \\t]++)*+"
-    "(?:[^\\s;|&`'\"/]*+/)*+curl(?=\\s|\\z))"
+    "(?:[^\\s;|&`'\"/(]*+/)*+curl(?=\\s|\\z))"
     "|(?<![A-Za-z0-9])(?:"
     ;; a name with a secret word, its optional (possibly escaped) quote, the
     ;; separator. The name is the whole run of name characters, so it is read
@@ -107,7 +107,7 @@
    (str "(?<q>[\"'`])(?<qbody>(?:\\\\.?+|(?!\\k<q>)[^\\\\\\n\\r])++)"
         "|(?<bs>\\\\+)(?<eq>[\"'`])(?<ebody>(?:(?!(?<!\\\\)\\k<bs>\\k<eq>)[^\\n\\r])++)"
         "|(?<ubody>[^\\s\"'`,;\\\\]++"
-        "(?:[,;](?=[^\\s\"'`,;\\\\])(?![A-Za-z0-9_.-]++[=:])[^\\s\"'`,;\\\\]++)*+)")))
+        "(?:(?:,|;(?![A-Za-z0-9_./-]++[ \\t]++\\S))(?=[^\\s\"'`,;\\\\])(?![A-Za-z0-9_.-]++[=:])[^\\s\"'`,;\\\\]++)*+)")))
 
 (def ^:private marker-re #"\[redacted:[a-z_]+\]")
 
@@ -263,9 +263,9 @@
         v (subs s b0 b1)
         cmd (max (.lastIndexOf v "|") (.lastIndexOf v "&") (.lastIndexOf v "$("))
         end (if (and (pos? n) (#{\= \:} (.charAt v (dec n)))) (dec n) n)
-        lo (max 0 (- end 512))
+        ;; the whole run, however long: the next token cannot start inside it
         name-start (loop [i end]
-                     (if (and (> i lo) (name-char? (.charAt v (dec i)))) (recur (dec i)) i))]
+                     (if (and (pos? i) (name-char? (.charAt v (dec i)))) (recur (dec i)) i))]
     (+ b0 (min (if (neg? cmd) n cmd) (if (= name-start n) n name-start)))))
 
 (defn- assignment!

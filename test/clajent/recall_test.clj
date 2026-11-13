@@ -404,6 +404,21 @@
       (is (= after (redact before)) (pr-str before))
       (is (= after (redact after)) "redaction is idempotent"))))
 
+(deftest joined-value-ends-at-a-command
+  (doseq [[before after]
+          [["TOKEN=abcdefgh;curl -u admin:pw https://x.io"
+            "TOKEN=[redacted:assignment];curl -u admin:[redacted:curl] https://x.io"]
+           ["PASSWORD=abcdefgh;/usr/bin/curl --user u:pw x"
+            "PASSWORD=[redacted:assignment];/usr/bin/curl --user u:[redacted:curl] x"]
+           ["PASSWORD=abc;defghij\ntail" "PASSWORD=[redacted:assignment]\ntail"]
+           ["PASSWORD=p@ss;word1" "PASSWORD=[redacted:assignment]"]]]
+    (is (= after (redact before)) (pr-str before))))
+
+(deftest long-value-does-not-hide-the-next-assignment
+  (let [long-name (str (apply str (repeat 600 "a")) "PASSWORD")
+        out (redact (str "K=" long-name ": hunter2secret"))]
+    (is (not (str/includes? out "hunter2secret")) out)))
+
 ;; The differential test: for a broad generated set of inputs, what the new
 ;; redact hides includes every character the reference hides.
 
@@ -436,7 +451,7 @@
 (defn- gen-cases
   "A deterministic list of strings of the shapes redact deals with."
   []
-  (let [rnd (java.util.Random. 375)
+  (let [rnd (java.util.Random. (long (or (some-> (System/getenv "REDACT_SEED") parse-long) 375)))
         pick (fn [xs] (nth xs (.nextInt rnd (count xs))))
         chars (vec "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
         word (fn [n] (apply str (repeatedly n #(pick chars))))
@@ -580,7 +595,10 @@
                "curl with quoted words" (str "curl " (rep "\"a b\" " (quot mb 12)))
                "curl with an unclosed quote" (str "curl \"" (rep "a " (quot mb 4)))
                "curl continuations" (str "curl " (rep "\\\n" (quot mb 4)) "-u a:b")
-               "nested command substitutions" (rep "$(curl " (quot mb 14))
+               "repeated $(" (str (rep "$(" (quot mb 2)) "curl x")
+               "repeated backticks" (str (rep "`" mb) "curl x")
+               "repeated pipes" (str (rep "| " (quot mb 2)) "curl x")
+               "nested command substitutions"(rep "$(curl " (quot mb 14))
                "curl env words" (str (rep "a=b " (quot mb 4)) "curl")}]
     (doseq [[label s] (sort-by key cases)]
       (let [start (System/nanoTime)
