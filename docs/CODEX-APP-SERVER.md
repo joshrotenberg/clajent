@@ -203,16 +203,28 @@ It retains the request as a side observation, with the outgoing envelope at
 admission evidence, not a native acknowledgment. These requests do not remain
 pending and cannot stall the turn waiting for an unavailable callback response.
 
-The decline is enqueued without blocking and never fails the turn: a full or closed
-write queue is reported as `:response-error` on the same observed frame. Each request
-ID is declined at most once per connection (a bounded memory of recent IDs), whichever
-path gets there first. A turn declines only requests for its own thread, or with no
-`threadId`; another thread's request is set aside and declined by the connection-level
-handler when the turn settles. The same handler declines unsupported requests that
-arrive while no turn is consuming messages, including after `turn/completed`, and any
-request left unanswered at settlement under `:manual`. Unsupported requests are not
-tracked after the reply is queued and do not count against the typed cap below (manual
-ones have their own cap of 64). The default `-32601` JSON-RPC error is a local choice;
+The decline is enqueued without blocking and never fails the turn. One connection-level
+ledger, keyed by request ID, owns the answer state of every server request: `:received`,
+`:claimed` (by a typed reply, a manual reply or the default decline), `:sent` or
+`:send-failed`. Every path that answers goes through one compare-and-set from `:received`
+to `:claimed` and then sends; the loser is a no-op (an explicit reply that loses gets
+`:approval-not-pending`). A send that fails is reported as `:response-error` on the observed
+frame, moves the entry to `:send-failed`, and is retried by the next connection write, a light
+retry loop and the settlement sweep until it is sent or the connection closes. Only `:sent`
+entries are forgotten, oldest first past the last 1024 IDs, so duplicates are recognised and
+never answered twice; a request the ledger no longer holds as `:received` is not exposed to a
+later turn.
+
+A turn declines only requests for its own thread, or with no `threadId`. Another thread's
+request stays in the ledger and is declined at settlement; nothing is dropped at a cap. At
+settlement (terminal, interrupt or close) every request still `:received` that belongs to
+this turn or to no turn and is not a typed approval is declined with the `-32601` error,
+including requests that arrive after the terminal event and manual requests the caller did
+not answer. Typed approvals left unanswered still just expire. A manual reply still being
+encoded when the turn settles is declined instead of sent, so it is answered once either way. The same handler declines
+requests that arrive while no turn is consuming messages. Unsupported requests are not
+tracked by the turn after the reply is queued and do not count against the typed cap below
+(manual ones have their own cap of 64). The default `-32601` JSON-RPC error is a local choice;
 how Codex handles it has not been verified live.
 Notifications receive no response. Foreign thread/turn approvals remain side
 observations and cannot be approved as part of this turn.
@@ -254,8 +266,8 @@ encoding reservations. Stale, foreign, duplicate-response and cross-connection
 targets cannot send. Snapshots expose counts and closure only.
 
 Fake app-server tests cover file-change accept/decline, unsupported-request default
-errors and observations, explicit raw result/error replies, late and duplicate requests, failed declines,
-foreign threads, bursts of unsupported requests, identity, duplicates, capacity, EOF and encoding/queue/closure races. Every new wait is bounded. Approval
+errors and observations, explicit raw result/error replies, late and duplicate requests, retried failed declines,
+foreign threads (more than 64), requests after the terminal event, encoding at settlement, bursts of unsupported requests, identity, duplicates, capacity, EOF and encoding/queue/closure races. Every new wait is bounded. Approval
 and unsupported-request responses remain unverified live.
 
 ## Experimental owned queue submission

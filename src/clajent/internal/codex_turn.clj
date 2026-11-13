@@ -36,7 +36,10 @@
   (when-not (.offer ^ArrayBlockingQueue (:messages turn) frame)
     (throw (ex-info "Turn side-message queue overflow" (issue :capacity :turn-message-overflow)))))
 
-(defn- sweep! [turn]
+(defn- sweep!
+  "Answer, at settlement, every request still unanswered for this turn or for no turn.
+  Reports go to the side queue best-effort: a full queue never loses the answer."
+  [turn]
   (approval/sweep! (:connection turn) turn #(.offer ^ArrayBlockingQueue (:messages turn) %)))
 
 (defn- root!
@@ -194,6 +197,9 @@
                (swap! (:state turn) assoc :finished-ns (System/nanoTime)
                       :phase (:status result) :error (:error result))
                (connection/release-messages! conn owner))
+             ;; A request received after the first sweep but before the connection took over
+             ;; (it declines new ones itself once the turn is closed) is answered here.
+             (sweep! turn)
              (deliver (:result turn) (assoc result :start-method method
                                            :start-params wire)))))
         turn)

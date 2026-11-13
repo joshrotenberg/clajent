@@ -10,20 +10,23 @@
 (defn- reject! [reason] (throw (ex-info "Invalid approval response" (issue :invalid-input reason))))
 (def request-cap 64)
 (def unsupported-cap 64)
-(def declined-memory 256)
-(def foreign-cap 64)
+(def sent-memory 1024)
+(def received-cap 1024)
 
 (defn tracker
-  "Typed approvals count in :seen (cap 64); manually handled unsupported requests in
-  :unsupported-seen (separate cap). Declined requests are not tracked once answered;
-  :foreign holds a bounded list of other-thread requests left for settlement."
+  "Turn-facing view: typed approvals count in :seen (cap 64); manually handled unsupported
+  requests in :unsupported-seen (separate cap). Answer state lives in the connection ledger."
   []
-  (atom {:entries {} :seen #{} :unsupported-seen #{} :foreign [] :next-seq 0
+  (atom {:entries {} :seen #{} :unsupported-seen #{} :next-seq 0
          :closed? false :admitted-count 0}))
-(defn declined-ledger
-  "Connection-level memory of requests already given a default decline; bounded."
+
+(defn ledger
+  "Connection-level answer state of every server request, keyed by request id:
+  :received, :claimed (by :typed, :manual, :default or :retry), :sent or :send-failed.
+  Only :sent entries are forgotten, oldest first past sent-memory."
   []
-  (atom {:ids #{} :order clojure.lang.PersistentQueue/EMPTY}))
+  (atom {:entries {} :next-seq 0 :sent-order clojure.lang.PersistentQueue/EMPTY
+         :failed #{} :retrying? false}))
 (defn expire! [tracker] (swap! tracker assoc :entries {} :closed? true))
 (defn snapshot [tracker]
   (let [s @tracker phases (map :phase (vals (:entries s)))]
@@ -48,65 +51,147 @@
 (defn typed-method? [method] (contains? #{command-method file-method} method))
 (defn- unsupported? [frame] (and (= :request (:type frame)) (not (typed-method? (:method frame)))))
 
-(defn- claim!
-  "Single compare-and-set of a request's phase from :pending. True only for the winner;
-  the loser sees false and must do nothing."
-  ([tracker rid to] (claim! tracker rid to nil))
-  ([tracker rid to extra]
-   (loop []
-     (let [s @tracker entry (get-in s [:entries rid])]
-       (when (= :pending (:phase entry))
-         (or (compare-and-set! tracker s (assoc-in s [:entries rid] (merge entry {:phase to} extra)))
-             (recur)))))))
-
-(defn- claim-declined!
-  "Atomically remember rid in the ledger; true only the first time (oldest forgotten past the bound)."
-  [ledger rid]
+(defn- claim-tracker!
+  "Single compare-and-set of a request's turn-view phase from :pending."
+  [tracker rid to extra]
   (loop []
-    (let [s @ledger]
-      (when-not (contains? (:ids s) rid)
-        (let [order (conj (:order s) rid)
-              evict? (> (count order) declined-memory)
-              next-s {:ids (cond-> (conj (:ids s) rid) evict? (disj (peek order)))
-                      :order (if evict? (pop order) order)}]
-          (or (compare-and-set! ledger s next-s) (recur)))))))
+    (let [s @tracker entry (get-in s [:entries rid])]
+      (when (= :pending (:phase entry))
+        (or (compare-and-set! tracker s (assoc-in s [:entries rid] (merge entry {:phase to} extra)))
+            (recur))))))
+
+;; ---- ledger ---------------------------------------------------------------
+
+(defn- transition!
+  "Single compare-and-set of one ledger entry: when (ok? entry) holds, replace it with
+  (f entry). True only for the winner; a loser (or a missing entry) does nothing."
+  [conn rid ok? f]
+  (let [ledger (:ledger conn)]
+    (loop []
+      (let [s @ledger entry (get-in s [:entries rid])]
+        (when (and entry (ok? entry))
+          (let [new (f entry)]
+            (or (compare-and-set! ledger s (-> s (assoc-in [:entries rid] new)
+                                               (update :failed (if (= :send-failed (:state new)) conj disj) rid)))
+                (recur))))))))
+
+(declare retry!)
+(defn- state? [state] #(= state (:state %)))
+(defn- closed? [conn] (:closed? @(:state conn)))
+
+(defn- record!
+  "Register a received request; true only the first time its id is seen."
+  [conn frame]
+  (let [ledger (:ledger conn) rid (:id frame)]
+    (loop []
+      (let [s @ledger]
+        (if (contains? (:entries s) rid)
+          false
+          (or (compare-and-set! ledger s
+                                (-> s (update :next-seq inc)
+                                    (assoc-in [:entries rid] {:state :received :seq (:next-seq s) :turn nil
+                                                              :method (:method frame) :params (:params frame)})))
+              (recur)))))))
+
+(defn- claim! [conn rid by token]
+  (transition! conn rid (state? :received) #(assoc % :state :claimed :by by :token token)))
+
+(defn- release! [conn rid token]
+  (transition! conn rid #(and (= :claimed (:state %)) (identical? token (:token %)))
+               #(assoc % :state :received :by nil :token nil)))
+
+(defn- mark-sent! [conn rid]
+  (swap! (:ledger conn)
+         (fn [s]
+           (let [order (conj (:sent-order s) rid)
+                 evict? (> (count order) sent-memory)]
+             (-> s (assoc-in [:entries rid :state] :sent)
+                 (update :failed disj rid)
+                 (update :entries #(if evict? (dissoc % (peek order)) %))
+                 (assoc :sent-order (if evict? (pop order) order)))))))
+
+(defn- ensure-retry!
+  "One light retry loop per connection while any answer is :send-failed."
+  [conn]
+  (let [ledger (:ledger conn)]
+    (when-not (or (closed? conn) (:retrying? (first (swap-vals! ledger assoc :retrying? true))))
+      (process/daemon!
+       "clajent-codex-answer-retry"
+       (fn []
+         (loop []
+           (Thread/sleep 25)
+           (retry! conn)
+           (when (:retrying? (swap! ledger (fn [s] (if (and (seq (:failed s)) (not (closed? conn)))
+                                                     s (assoc s :retrying? false)))))
+             (recur))))))))
+
+(defn- mark-failed! [conn rid native]
+  (transition! conn rid (state? :claimed) #(assoc % :state :send-failed :native native))
+  (ensure-retry! conn))
+
+(defn- send-claimed!
+  "Enqueue a claimed answer; on enqueue the entry becomes :sent. Throws on failure."
+  [conn rid native admit! commit!]
+  (stdio/send! conn native admit!
+               (fn [] (mark-sent! conn rid) (when commit! (commit!)))))
+
+(defn retry!
+  "Re-send every :send-failed answer once; never throws. Called by the next connection
+  write, the light retry loop and the settlement sweep, until sent or the connection closes."
+  [conn]
+  (let [ledger (:ledger conn)]
+    (when (and (seq (:failed @ledger)) (not (closed? conn)))
+      (doseq [rid (:failed @ledger)]
+        (let [native (get-in @ledger [:entries rid :native])]
+          (when (and native (transition! conn rid (state? :send-failed) #(assoc % :state :claimed :by :retry)))
+            (try (send-claimed! conn rid native nil nil)
+                 (catch Throwable _ (mark-failed! conn rid native)))))))))
+
+(defn- default-native [{:keys [id method]}]
+  {"id" id "error" {"code" -32601 "message" (str "Unsupported Codex server request: " method)}})
 
 (defn decline!
-  "Default decline that depends on no turn: one JSON-RPC -32601 error, enqueued without
-  blocking, at most once per request ID on the connection. Never throws; a failed enqueue
-  is reported on the returned frame as :response-error."
+  "The default answer, which depends on no turn: claim the request in the ledger and
+  enqueue one JSON-RPC -32601 decline.
+  A loser of the claim is a no-op. Never throws; a failed enqueue is reported on the
+  returned frame as :response-error and retried until sent or the connection closes."
   [conn frame]
-  (if-not (claim-declined! (:declined conn) (:id frame))
-    frame
-    (let [native {"id" (:id frame)
-                  "error" {"code" -32601
-                           "message" (str "Unsupported Codex server request: " (:method frame))}}]
-      (try (stdio/send! conn native nil)
+  (let [rid (:id frame) native (default-native frame)]
+    (if-not (claim! conn rid :default nil)
+      frame
+      (try (send-claimed! conn rid native nil nil)
            (assoc frame :response native)
            (catch Throwable t
+             (mark-failed! conn rid native)
              (assoc frame :response native
                     :response-error (select-keys (or (ex-data t) (issue :transport :decline-write))
                                                  [:kind :transport :reason])))))))
 
 (defn connection-handle!
-  "Connection-level handler: with no turn consuming messages (none claimed, or the
-  turn already settled) an unsupported request is declined at once."
+  "Connection-level handler: record every request in the ledger. With no turn consuming
+  messages (none claimed, or the turn already settled), or past the received cap, a new
+  unsupported request is declined at once; otherwise a turn or its settlement sweep answers it."
   [conn frame]
-  (if (and (unsupported? frame)
-           (locking (:lock conn)
-             (let [tracker @(:approval-owner conn)]
-               (or (nil? (:owner @(:consumer conn)))
-                   (and tracker (:closed? @tracker))))))
-    (decline! conn frame)
-    frame))
+  (if-not (= :request (:type frame))
+    frame
+    (let [now? (locking (:lock conn)
+                 (and (record! conn frame)
+                      (unsupported? frame)
+                      (or (> (count (filter (state? :received) (vals (:entries @(:ledger conn))))) received-cap)
+                          (let [tracker @(:approval-owner conn)]
+                            (or (nil? (:owner @(:consumer conn)))
+                                (and tracker (:closed? @tracker)))))))]
+      (retry! conn)
+      (if now? (decline! conn frame) frame))))
 
 (defn- in-scope? [turn p]
   (let [t (when (map? p) (get p "threadId"))]
     (or (nil? t) (id/same? (get-in turn [:thread :id]) t))))
 
 (defn observe!
-  "Track scoped approvals and all unsupported requests. Return true only for a new
-  request. RPC ID is distinct from item/approval ID; duplicates never reopen."
+  "Track scoped approvals and manually handled unsupported requests that the ledger still
+  holds as :received. Return true only for a new request. RPC ID is distinct from
+  item/approval ID; duplicates never reopen."
   [conn turn frame]
   (locking (:lock conn)
     (let [p (:params frame) rid (:id frame) tracker (:approvals turn)]
@@ -126,13 +211,14 @@
           (do (when-not (and (= (:params entry) p) (= (:method entry) (:method frame)))
                 (throw (ex-info "Approval ID reused with different request" (issue :protocol :approval-id-reused))))
               false)
-          (do
-            (let [typed? (typed-method? (:method frame))
-                  manual? (= :manual (:server-request-policy turn))]
-              (when (and typed? (>= (count (:seen @tracker)) request-cap))
-                (throw (ex-info "Approval request limit exceeded" (issue :capacity :approval-overflow))))
-              (when (and (not typed?) manual? (>= (count (:unsupported-seen @tracker)) unsupported-cap))
-                (throw (ex-info "Unsupported request limit exceeded" (issue :capacity :approval-overflow))))
+          (let [typed? (typed-method? (:method frame))
+                manual? (= :manual (:server-request-policy turn))]
+            (when (and typed? (>= (count (:seen @tracker)) request-cap))
+              (throw (ex-info "Approval request limit exceeded" (issue :capacity :approval-overflow))))
+            (when (and (not typed?) manual? (>= (count (:unsupported-seen @tracker)) unsupported-cap))
+              (throw (ex-info "Unsupported request limit exceeded" (issue :capacity :approval-overflow))))
+            ;; Only a request the ledger still holds unanswered is exposed to this turn.
+            (when (transition! conn rid (state? :received) #(assoc % :turn (:owner turn)))
               (swap! tracker (fn [s]
                                (-> s
                                    (cond-> typed? (update :seen conj rid)
@@ -174,7 +260,9 @@
 
 (defn respond!
   "Respond once to an exact observed request ID. :result is local write evidence,
-  not approval acceptance/tool execution. Terminal/close expiry prevents stale use."
+  not approval acceptance/tool execution. Terminal/close expiry prevents stale use.
+  The reply is claimed in the connection ledger first; a request the turn did not
+  answer by settlement is declined by default, including one still being encoded."
   [conn turn id decision]
   (when-not (and (map? turn) (identical? conn (:connection turn))
                  (= :codex-app-server (:transport conn))) (reject! :wrong-connection))
@@ -182,14 +270,20 @@
   (let [entry (locking (:lock conn) (pending! conn turn id))
         response (response entry decision)
         token (Object.) tracker (:approvals turn)
+        restore! #(locking (:lock conn)
+                    (when (and (active? conn turn) (identical? token (get-in @tracker [:entries id :token])))
+                      (swap! tracker assoc-in [:entries id] entry)))
         _ (when-not (locking (:lock conn)
                       (pending! conn turn id)
-                      (claim! tracker id :encoding {:token token}))
+                      (claim-tracker! tracker id :encoding {:token token}))
+            (reject! :approval-not-pending))
+        _ (when-not (claim! conn id (if (typed-method? (:method entry)) :typed :manual) token)
+            (restore!)
             (reject! :approval-not-pending))
         native (assoc response "id" id)]
     (try
-      (let [written (stdio/send!
-                     conn native
+      (let [written (send-claimed!
+                     conn id native
                      (fn []
                        (when-not (active? conn turn) (reject! :turn-not-active))
                        (let [current (get-in @tracker [:entries id])]
@@ -204,48 +298,48 @@
                          (fn [] (deliver result (merge target @written))))
         (assoc target :written written :result result))
       (catch Throwable t
-        ;; Encoding/admission failure sent nothing. Never resurrect an expired ID.
-        (locking (:lock conn)
-          (when (and (active? conn turn)
-                     (identical? token (get-in @tracker [:entries id :token])))
-            (swap! tracker assoc-in [:entries id] entry)))
+        ;; Nothing was sent. Never resurrect an expired ID in the turn; give the claim back,
+        ;; and when the turn can no longer take the reply, answer the request by default.
+        (restore!)
+        (release! conn id token)
+        (when-not (or (active? conn turn) (typed-method? (:method entry)))
+          (decline! conn {:type :request :id id :method (:method entry) :params (:params entry)}))
         (throw t)))))
 
 (defn handle!
   "Observe a request. An unsupported request of this turn's thread is declined unless
-  the turn opted into manual raw replies; the claim is a single compare-and-set, so an
-  explicit reply and the default decline cannot both win. A request for another thread
-  is kept for settlement. A failed decline is reported on the frame, never thrown."
+  the turn opted into manual raw replies; the ledger claim is a single compare-and-set,
+  so an explicit reply and the default decline cannot both win. A request for another
+  thread stays in the ledger for the settlement sweep. A failed decline is reported on
+  the frame, never thrown."
   [conn turn frame]
-  (let [tracker (:approvals turn)]
-    (if (and (unsupported? frame) (not (in-scope? turn (:params frame))))
-      (do (when (active? conn turn)
-            (swap! tracker update :foreign #(if (< (count %) foreign-cap) (conj % frame) %)))
-          frame)
-      (let [new? (observe! conn turn frame)]
-        (if (and new? (unsupported? frame) (not= :manual (:server-request-policy turn))
-                 (claim! tracker (:id frame) :declining))
-          (try (decline! conn frame)
-               (finally (swap! tracker update :entries dissoc (:id frame))))
-          frame)))))
+  (cond
+    (not= :request (:type frame)) frame
+    (and (unsupported? frame) (not (in-scope? turn (:params frame)))) frame
+    (and (unsupported? frame) (not= :manual (:server-request-policy turn)))
+    (if (active? conn turn) (decline! conn frame) frame)
+    :else (do (observe! conn turn frame) frame)))
 
 (defn late!
   "A frame handled after the turn can no longer take replies (leftovers at settlement,
-  a closed connection): decline an unsupported request at the connection level."
+  a closed connection): decline a request at the connection level."
   [conn frame]
   (if (unsupported? frame) (decline! conn frame) frame))
 
 (defn sweep!
-  "At settlement, answer what nobody can answer any more: other-thread requests kept
-  aside and unsupported requests still pending. Each reply is reported via report!."
+  "At settlement, default-decline every unsupported request the ledger still holds as
+  :received that belongs to this turn or to no turn (other-thread, late and unanswered
+  manual requests; typed approvals just expire),
+  oldest first, and retry failed answers. Each reply is reported via report!. A request
+  another path has claimed (a reply being encoded) is answered by that path."
   [conn turn report!]
-  (let [tracker (:approvals turn)
-        [old _] (swap-vals! tracker assoc :foreign [])
-        pending (->> (:entries old)
-                     (filter #(and (= :pending (:phase (val %))) (not (typed-method? (:method (val %))))))
-                     (sort-by #(:seq (val %))))]
-    (doseq [frame (:foreign old)] (report! (decline! conn frame)))
-    (doseq [[rid entry] pending]
-      (when (claim! tracker rid :declining)
-        (report! (decline! conn {:type :request :id rid :method (:method entry)
-                                 :params (:params entry)}))))))
+  (let [owner (:owner turn)
+        due (->> (:entries @(:ledger conn))
+                 (filter #(and (= :received (:state (val %)))
+                               (not (typed-method? (:method (val %))))
+                               (or (nil? (:turn (val %))) (identical? owner (:turn (val %))))))
+                 (sort-by #(:seq (val %))))]
+    (doseq [[rid entry] due]
+      (let [frame (decline! conn {:type :request :id rid :method (:method entry) :params (:params entry)})]
+        (when (contains? frame :response) (report! frame))))
+    (retry! conn)))

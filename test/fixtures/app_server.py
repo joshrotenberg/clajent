@@ -64,7 +64,8 @@ for line in sys.stdin:
         pathlib.Path("approval-response-" + str(approval_response_count)).touch()
         if config.get("approval_eof", False):
             sys.exit(0)
-        emit({"method": "fixture/approval_received", "params": frame})
+        if not config.get("quiet_responses", False):
+            emit({"method": "fixture/approval_received", "params": frame})
         if active is not None and active.get("responses_left") is not None:
             active["responses_left"] -= 1
             if active["responses_left"] == 0:

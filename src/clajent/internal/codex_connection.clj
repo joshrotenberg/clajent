@@ -31,6 +31,7 @@
   it must be constant-time/nonblocking and may throw to reject without sending."
   ([connection method params] (request! connection method params nil))
   ([{:keys [lock router state] :as connection} method params admit!]
+   (approval/retry! connection)
    (let [entry (locking lock
                  (when (:closed? @state) (throw (ex-info "Connection closed" (:close-error @state))))
                  (rpc/register! router method))]
@@ -43,6 +44,7 @@
 
 (defn notify! [connection method params]
   (when-not (string? method) (throw (ex-info "RPC method must be a string" {:kind :invalid-input})))
+  (approval/retry! connection)
   (stdio/send! connection {"method" method "params" params} nil))
 
 (defn open! [options]
@@ -53,7 +55,7 @@
                                         :message? #(#{:request :notification :unmatched-response} (:type %))
                                         :on-close! #(do (rpc/close! router %)
                                                         (when-let [tracker @approval-owner] (approval/expire! tracker)))})
-                          :approval-owner approval-owner :declined (approval/declined-ledger) :router router)]
+                          :approval-owner approval-owner :ledger (approval/ledger) :router router)]
     (deliver self connection)
     connection))
 

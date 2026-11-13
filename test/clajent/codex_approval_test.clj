@@ -237,13 +237,25 @@
       (is (every? #(= -32601 (get-in % ["error" "code"])) (replies cwd)))
       (is (= 0 (get-in (turn/snapshot op) [:approvals :observed-count]))))))
 
-(deftest claim-is-a-single-compare-and-set
-  (let [t (approval/tracker) claim! @#'approval/claim!]
-    (swap! t assoc-in [:entries "a"] {:phase :pending :seq 0 :method "future/request" :params {}})
-    (let [wins (->> (range 8) (mapv (fn [_] (future (claim! t "a" :declining)))) (mapv deref) (filter true?))]
+(deftest ledger-claim-is-a-single-compare-and-set
+  (let [conn {:ledger (approval/ledger)} record! @#'approval/record! claim! @#'approval/claim!
+        frame {:type :request :id "a" :method "future/request" :params {}}]
+    (is (true? (record! conn frame)))
+    (is (false? (record! conn frame)))
+    (let [wins (->> (range 8) (mapv (fn [n] (future (claim! conn "a" :default n)))) (mapv deref) (filter true?))]
       (is (= 1 (count wins)))
-      (is (= :declining (get-in @t [:entries "a" :phase])))
-      (is (not (claim! t "a" :encoding {:token 1}))))))
+      (is (= :claimed (get-in @(:ledger conn) [:entries "a" :state])))
+      (is (not (claim! conn "a" :manual nil))))))
+
+(deftest ledger-forgets-only-old-sent-entries
+  (let [conn {:ledger (approval/ledger)} record! @#'approval/record! mark-sent! @#'approval/mark-sent!]
+    (doseq [n (range (+ approval/sent-memory 10))]
+      (record! conn {:type :request :id n :method "m" :params {}})
+      (mark-sent! conn n))
+    (record! conn {:type :request :id "waiting" :method "m" :params {}})
+    (is (= (inc approval/sent-memory) (count (:entries @(:ledger conn)))))
+    (is (false? (record! conn {:type :request :id (+ approval/sent-memory 9) :method "m" :params {}})))
+    (is (= :received (get-in @(:ledger conn) [:entries "waiting" :state])))))
 
 (deftest unknown-approval-kinds-cannot-be-answered-by-typed-decision
   (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "other-kind" "method" "item/permissions/requestApproval"}]}]}]
@@ -276,3 +288,109 @@
 
 (deftest file-change-rejects-accept-for-session (file-change-rejects! "acceptForSession"))
 (deftest file-change-rejects-cancel (file-change-rejects! "cancel"))
+
+(defn- wait-replies! [cwd n]
+  (let [deadline (+ (System/nanoTime) 4000000000)]
+    (loop []
+      (when (< (count (replies cwd)) n)
+        (when (> (System/nanoTime) deadline) (throw (ex-info "Replies not seen" {:wanted n :seen (count (replies cwd))})))
+        (Thread/sleep 5) (recur)))))
+(defn- start-manual! [conn cwd]
+  (let [op (turn/start! conn (turns/create! conn cwd) "manual" {:server-request-policy :manual})]
+    (is (= :started (:status (deref (:started op) 2000 ::stuck))))
+    op))
+
+(deftest failed-default-decline-write-is-retried-and-answered-once
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "x" "method" "future/request"}]}]}]
+    (let [original stdio/send! failures (atom 0)]
+      (with-redefs [stdio/send! (fn [c native & args]
+                                  (if (and (contains? native "error") (< @failures 2))
+                                    (do (swap! failures inc)
+                                        (throw (ex-info "JSON-line write queue is full"
+                                                        {:kind :capacity :transport :codex-app-server :reason :write-overflow})))
+                                    (apply original c native args)))]
+        (let [op (start! conn cwd) frame (next-frame-with-id op "x")]
+          (is (= :write-overflow (get-in frame [:response-error :reason])))
+          (wait-replies! cwd 1)
+          (finish! conn)
+          (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+          (sync! conn)
+          (is (= 2 @failures))
+          (is (= [(decline-reply "x" "future/request")] (replies cwd))))))))
+
+(deftest idle-decline-is-not-reexposed-and-a-duplicate-after-a-manual-reply-is-not-declined
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled"}]}]
+    (let [ref (turns/create! conn cwd)]
+    (emit! conn [{"id" "idle" "method" "future/request" "params" {}}])
+    (wait-replies! cwd 1)
+    (is (= [(decline-reply "idle" "future/request")] (replies cwd)))
+    (let [op (turn/start! conn ref "manual" {:server-request-policy :manual})]
+      (is (= :started (:status (deref (:started op) 2000 ::stuck))))
+      (emit! conn [{"id" "marker" "method" "future/request" "params" {}}])
+      (wait-approvals! op 1)
+      ;; The stale frame precedes the marker in the queue: it was seen and not tracked.
+      (is (= ["marker"] (mapv first (approval/pending (:approvals op)))))
+      (is (= :approval-not-pending (:reason (turns/cause #(turn/respond-callback! conn op "idle" {:result {}})))))
+      (let [reply (turn/respond-callback! conn op "marker" {:result {}})]
+        (is (= :written (:status (deref (:result reply) 2000 ::stuck)))))
+      (wait-replies! cwd 2)
+      (emit! conn [{"id" "marker" "method" "future/request" "params" {}}])
+      (sync! conn)
+      (is (= :approval-not-pending (:reason (turns/cause #(turn/respond-callback! conn op "marker" {:result {}})))))
+      (finish! conn)
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+      (sync! conn)
+      (is (= [(decline-reply "idle" "future/request") {"id" "marker" "result" {}}] (replies cwd)))))))
+
+(deftest requests-queued-right-after-the-terminal-event-are-answered
+  (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled"}]}]
+    (let [op (start! conn cwd)]
+      (finish! conn)
+      (emit! conn (mapv (fn [n] {"id" (str "q" n) "method" "future/request" "params" {}}) (range 5)))
+      (is (= :completed (:status (deref (:result op) 2000 ::stuck))))
+      (wait-replies! cwd 5)
+      (sync! conn)
+      (is (= (mapv #(decline-reply (str "q" %) "future/request") (range 5))
+             (sort-by #(get % "id") (replies cwd)))))))
+
+(deftest manual-request-mid-encoding-at-completion-or-interrupt-is-answered-once
+  (doseq [status ["completed" "interrupted"]]
+    (peer/with-peer [conn cwd {"turn_cases" [{"mode" "controlled" "approvals" [{"id" "raw" "method" "future/request"}]}]}]
+      (let [op (start-manual! conn cwd) entered (promise) release (promise) original json/write-str]
+        (wait-approvals! op 1)
+        (with-redefs [json/write-str (fn [value & args]
+                                      (when (and (not (contains? value "method")) (contains? value "result"))
+                                        (deliver entered true) @release)
+                                      (apply original value args))]
+          (let [task (future (turns/cause #(turn/respond-callback! conn op "raw" {:result {}})))]
+            (try
+              (is (= true (deref entered 1000 ::stuck)))
+              (is (= :ok (:status (deref (:reply (connection/request! conn "fixture/complete" {"status" status}))
+                                         2000 ::stuck))))
+              (is (= (if (= status "completed") :completed :interrupted) (:status (deref (:result op) 2000 ::stuck))))
+              (deliver release true)
+              (is (= :turn-not-active (:reason (deref task 2000 ::stuck))))
+              (wait-replies! cwd 1)
+              (sync! conn)
+              (is (= [(decline-reply "raw" "future/request")] (replies cwd)))
+              (finally (deliver release true)))))))))
+
+(deftest more-than-sixty-four-foreign-thread-requests-are-all-answered
+  (peer/with-peer [conn cwd {"quiet_responses" true "turn_cases" [{"mode" "controlled" "approvals"
+      (mapv (fn [n] {"id" n "method" "future/request"
+                     "params" {"threadId" "019b1e96-6935-7a02-a61e-325504b0b833"}}) (range 70))}]}]
+    (let [op (start! conn cwd) stop (promise)
+          drain (future (loop []
+                          (when-not (realized? stop)
+                            (turn/next-message! op 5)
+                            (when (realized? (:result op)) (connection/next-message! conn 5 nil))
+                            (recur))))]
+      (try
+        (finish! conn)
+        (is (= :completed (:status (deref (:result op) 4000 ::stuck))))
+        (wait-replies! cwd 70)
+        (Thread/sleep 100)
+        (is (= 70 (count (replies cwd))))
+        (is (= (set (range 70)) (set (map #(get % "id") (replies cwd)))))
+        (is (every? #(= -32601 (get-in % ["error" "code"])) (replies cwd)))
+        (finally (deliver stop true) (deref drain 2000 nil))))))
