@@ -499,7 +499,7 @@
   "The pause before the second try of such a write; each next one doubles it."
   50)
 
-(defn- report! [eng run what e]
+(defn- report! [_eng run what e]
   (binding [*out* *err*]
     (println (str "clajent.mcp.engine: run " (:id run) " " what ": " (ex-message e)))))
 
@@ -513,31 +513,79 @@
         (do (Thread/sleep (long (* finish-backoff-ms (bit-shift-left 1 (dec n))))) (recur (inc n)))
         e))))
 
+(def finish-background-ms
+  "How long a run's record keeps being tried in the background after
+  finish-retries failed; then the run is recorded as lost."
+  (* 3 60 1000))
+
+(def finish-background-max-backoff-ms
+  "The longest pause between background tries."
+  15000)
+
+(defn- lingering
+  "The handle of the process a terminal result says may still be alive (a
+  stop that failed), or nil when it has exited or its pid is not known."
+  ^java.lang.ProcessHandle [result]
+  (let [{:keys [pid alive? phase]} (get-in result [:native :process])]
+    (when (and (int? pid) (or alive? (= :stop-failed phase)))
+      (let [h (.orElse (java.lang.ProcessHandle/of (long pid)) nil)]
+        (when (and h (.isAlive ^java.lang.ProcessHandle h)) h)))))
+
+(defn- await-exit
+  "Block until the process result says may still be alive has exited."
+  [result]
+  (when-let [h (lingering result)]
+    (try @(.onExit h) (catch Throwable _))))
+
+(defn- finish-in-background!
+  "Keep trying to record a finished run whose store write failed, with a
+  growing pause, for finish-background-ms; its running row counts in every
+  engine until it is written. If it never is, record the run as lost (a write
+  that only applies while the row still runs), which the store stops counting
+  once the engine's process exits."
+  [eng run payload]
+  (let [s (:store @eng)
+        rid (:id run)
+        deadline (+ (System/currentTimeMillis) finish-background-ms)]
+    (future
+      (loop [pause (* 4 finish-backoff-ms)]
+        (Thread/sleep (long pause))
+        (let [e (try (store/finish-run! s rid payload) nil (catch Throwable e e))]
+          (when e
+            (if (>= (System/currentTimeMillis) deadline)
+              (try (store/finish-run! s rid {:snapshot (lost-snapshot (store/run s rid))})
+                   (report! eng run "was recorded as lost" e)
+                   (catch Throwable l (report! eng run "could not be recorded, even as lost" l)))
+              (recur (min finish-background-max-backoff-ms (* 2 pause))))))))))
+
 (defn- finish!
-  "Settle a worktree run (commit what it changed), record run's result
-  (provider health, and the store's copy of the run), then deliver done, so
-  none of them is behind what this engine reports."
+  "Wait until the run's process has exited (a result can come while a stop
+  failed, and the run keeps its place until then), settle a worktree run
+  (commit what it changed), record run's result (provider health, and the
+  store's copy of the run), then deliver done, so none of them is behind what
+  this engine reports. A store write that keeps failing is tried on in the
+  background (finish-in-background!)."
   [eng run done result]
+  (try (await-exit result) (catch Throwable _))
   (let [config (:config (session-of eng (:session-id run)))
         result (try (settle-worktree config result) (catch Throwable _ result))]
     (try
       (let [health (retrying #(record-health! eng run (:provider config) result))
-            finished (when-let [s (:store @eng)]
-                       (try
-                         (let [snap (cond-> (run-snapshot* eng run result)
-                                      (and (native-session-id result) (not (:ephemeral config)))
-                                      (assoc :saved-session (descriptor config (native-session-id result))))
-                               payload {:snapshot snap
-                                        :native-id (native-session-id result)
-                                        :context-tokens (get-in result [:context-size :tokens])}]
-                           (retrying #(store/finish-run! s (:id run) payload)))
-                         (catch Throwable e e)))]
+            payload (when (:store @eng)
+                      (try
+                        {:snapshot (cond-> (run-snapshot* eng run result)
+                                     (and (native-session-id result) (not (:ephemeral config)))
+                                     (assoc :saved-session (descriptor config (native-session-id result))))
+                         :native-id (native-session-id result)
+                         :context-tokens (get-in result [:context-size :tokens])}
+                        (catch Throwable e (report! eng run "could not be recorded" e) nil)))
+            finished (when payload
+                       (retrying #(store/finish-run! (:store @eng) (:id run) payload)))]
         (when health (report! eng run "could not record its provider health" health))
         (when finished
-          ;; the store keeps no place for it: free ours and keep the run finished here
+          ;; its running row still counts in the store: keep trying
           (report! eng run "could not be recorded" finished)
-          (try (drop-slot! eng (:id run)) (catch Throwable _))
-          (swap! eng assoc-in [:runs (:id run) :unrecorded] true)))
+          (finish-in-background! eng run payload)))
       (finally (deliver done result)))
     (try (pump! eng) (catch Throwable _))))
 
@@ -569,11 +617,13 @@
            (catch Throwable e
              (agent/cancel! handle)
              ;; the caller may remove the worktree: let the process end first
-             (let [ended? (not= ::pending (deref handle interrupt-settle-ms ::pending))]
-               (release! eng sid)
-               ;; its place is held until it ends
+             (let [settled (deref handle interrupt-settle-ms ::pending)
+                   ended? (and (not= ::pending settled) (nil? (lingering settled)))]
+               ;; its place is held until its process ends, whether or not the session can be released
                (when-not ended?
-                 (future (deref handle) (try (drop-slot! eng rid) (catch Throwable _))))
+                 (future (try (await-exit (deref handle)) (catch Throwable _))
+                         (try (retrying #(drop-slot! eng rid)) (catch Throwable _))))
+               (try (release! eng sid) (catch Throwable r (.addSuppressed ^Throwable e r)))
                (throw (if ended?
                         e
                         (ex-info (ex-message e) (assoc (or (ex-data e) {}) ::still-running true) e)))))))
@@ -618,9 +668,7 @@
   "Every run holding a place: [{:id :provider}], the store's with a store."
   [eng]
   (if-let [s (:store @eng)]
-    ;; a run this engine saw finish but could not record there holds no place
-    (let [runs (:runs @eng)]
-      (vec (remove #(get-in runs [(:id %) :unrecorded]) (store/live-runs s alive?))))
+    (store/live-runs s alive?)
     (vec (local-live @eng))))
 
 (defn- refuse! [provider {:keys [scope limit count ids]}]
@@ -918,8 +966,9 @@
 (defn- pump!
   "Start queued spawns that now have a place, strictly oldest first: an
   entry that waits for a limit (the total, or its provider's) holds back
-  every younger entry that counts against the same limit (one whose provider
-  is not known holds against every limit), while younger entries for another
+  every younger entry that counts against the same limit; an entry that could
+  run on several providers holds every one of them, and one whose providers
+  are not known holds against every limit. While younger entries for another
   provider whose limits have room may start. One at a time (under a lock), so
   an interrupt or close! of a queued run cannot meet a start."
   [eng]
@@ -929,9 +978,9 @@
         (when-not (:closed? @eng)
           (when-let [rid (first (remove seen (:queue @eng)))]
             (let [{:keys [queued]} (get-in @eng [:runs rid])
-                  provider (:provider queued)
-                  held? (or (contains? held :total) (and provider (contains? held provider))
-                            (and (nil? provider) (seq held)))
+                  providers (:providers queued)
+                  held? (or (contains? held :total)
+                            (if (seq providers) (some held providers) (seq held)))
                   outcome (if held?
                             :held
                             (try (spawn-fresh eng (:assignment queued) (assoc (:run-meta queued) :rid rid))
@@ -943,10 +992,13 @@
                                          :failed)))))]
               (when (= :started outcome)
                 (swap! eng update :queue (fn [q] (filterv #(not= rid %) q))))
+              ;; an entry that waits holds back younger ones for every provider it could use
               (recur (conj seen rid)
-                     (cond-> held
-                       (and (vector? outcome) (some? (second outcome))) (conj (second outcome))
-                       (and (vector? outcome) (nil? (second outcome))) (conj :total))))))))))
+                     (cond
+                       (#{:started :failed} outcome) held
+                       (= :total (when (vector? outcome) (second outcome))) (conj held :total)
+                       (seq providers) (into held providers)
+                       :else (conj held :total))))))))))
 
 (defn- start-pump!
   "Keep one thread polling the queue while it is not empty, for places other
@@ -965,10 +1017,11 @@
             (recur)))))))
 
 (defn- queue!
-  "Add a queued stub for run rid to the end of the queue."
-  [eng rid provider reason assignment run-meta]
+  "Add a queued stub for run rid to the end of the queue. providers are the
+  ones it could run on (see queued-providers)."
+  [eng rid provider providers reason assignment run-meta]
   (let [stub {:id rid :done (promise)
-              :queued {:provider provider :queued-at (str (java.time.Instant/now))
+              :queued {:provider provider :providers providers :queued-at (str (java.time.Instant/now))
                        :reason reason :assignment assignment :run-meta run-meta}}]
     (swap! eng (fn [st]
                  (when (:closed? st) (invalid "engine is closed"))
@@ -977,14 +1030,16 @@
                      (update :queue conj rid))))
     (start-pump! eng)))
 
-(defn- queued-provider
-  "The provider an assignment will use when that is known without choosing:
-  its own, or its profile's only one; else nil."
+(defn- queued-providers
+  "The providers an assignment could run on when that is known without
+  choosing: its own, or its profile's (the allowed ones when it names
+  several); else the empty set."
   [eng {:keys [provider profile]}]
-  (or (some-> provider keyword)
-      (try (let [cs (profiles/candidates (profiles/lookup (:profiles @eng) profile))]
-             (when (= 1 (count cs)) (first cs)))
-           (catch Exception _ nil))))
+  (if provider
+    #{(keyword provider)}
+    (try (let [cs (profiles/candidates (profiles/lookup (:profiles @eng) profile))]
+           (set (if (= 1 (count cs)) cs (filter (:providers @eng) cs))))
+         (catch Exception _ #{}))))
 
 (defn- spawn-queued
   "spawn with :queue true: start it, or when a run limit refuses it, or older
@@ -994,12 +1049,14 @@
     ;; under the pump's lock: no start frees a place between the look at the queue and the join
     (locking eng
       (if (seq (:queue @eng))
-        (do (queue! eng rid (queued-provider eng assignment) "waiting behind queued runs" assignment run-meta)
-            (pump! eng))
+        (let [ps (queued-providers eng assignment)]
+          (queue! eng rid (when (= 1 (count ps)) (first ps)) ps "waiting behind queued runs" assignment run-meta)
+          (pump! eng))
         (try (spawn-fresh eng assignment (assoc run-meta :rid rid))
              (catch clojure.lang.ExceptionInfo e
                (when-not (::over-limit (ex-data e)) (throw e))
-               (queue! eng rid (keyword (:provider (ex-data e))) (ex-message e) assignment run-meta))))
+               (let [p (keyword (:provider (ex-data e)))]
+                 (queue! eng rid p (conj (queued-providers eng assignment) p) (ex-message e) assignment run-meta)))))
       (run-snapshot eng (get-in @eng [:runs rid])))))
 
 (defn spawn
@@ -1068,7 +1125,7 @@
   frees: it is looked for when one of this engine's runs finishes and every
   queue-poll-ms for places other engines freed. Queued spawns start strictly
   oldest first: one that waits for a limit holds back younger ones counting
-  against the same limit (the total, or the same provider's), though a
+  against the same limit (the total, or any provider it could use), though a
   younger one for a provider with room may start; a new :queue true spawn
   joins behind queued ones and never takes freed capacity ahead of them. A queued run can be
   waited on, inspected and interrupted (interrupt takes it out of the queue,

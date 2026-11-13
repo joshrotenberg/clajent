@@ -194,13 +194,12 @@
   [affinity (not-empty profile) (not-empty cwd)])
 
 (defn- sqlite-store [conn f q x! in-tx lock session-row]
-  (let [live (fn [alive?]
-               (concat (for [r (q "select id, provider, owner from runs where state = 'running'")
-                             :when (alive? (read-text (:owner r)))]
-                         {:id (:id r) :provider (some-> (:provider r) keyword)})
-                       (for [r (q "select id, provider, owner from slots")
-                             :when (alive? (read-text (:owner r)))]
-                         {:id (:id r) :provider (some-> (:provider r) keyword)})))]
+  (let [;; running rows and slots in one statement, so a slot becoming a run is counted once
+        live (fn [alive?]
+               (for [r (q "select id, provider, owner from runs where state = 'running'
+                           union all select id, provider, owner from slots")
+                     :when (alive? (read-text (:owner r)))]
+                 {:id (:id r) :provider (some-> (:provider r) keyword)}))]
   (reify Store
     (next-id! [_ kind]
       (locking lock

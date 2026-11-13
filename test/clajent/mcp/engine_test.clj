@@ -623,12 +623,44 @@
 
 (defn- await-true [f] (loop [n 100] (cond (f) true (zero? n) false :else (do (Thread/sleep 100) (recur (dec n))))))
 
+(defn- wrapping
+  "Store s with some operations replaced: overrides maps an operation's
+  keyword to a function of its arguments (not the store). Protocol methods
+  cannot be redefined with with-redefs on the JVM, so tests wrap the store."
+  [s overrides]
+  (let [op (fn [k real] (get overrides k real))]
+    (reify store/Store
+      (next-id! [_ kind] ((op :next-id! #(store/next-id! s %)) kind))
+      (put-session! [_ x] ((op :put-session! #(store/put-session! s %)) x))
+      (delete-session! [_ sid] ((op :delete-session! #(store/delete-session! s %)) sid))
+      (session [_ sid] ((op :session #(store/session s %)) sid))
+      (claim-session! [_ sid owner stale?] ((op :claim-session! #(store/claim-session! s %1 %2 %3)) sid owner stale?))
+      (release-session! [_ sid owner] ((op :release-session! #(store/release-session! s %1 %2)) sid owner))
+      (put-run! [_ r] ((op :put-run! #(store/put-run! s %)) r))
+      (live-runs [_ alive?] ((op :live-runs #(store/live-runs s %)) alive?))
+      (claim-slot! [_ id provider owner limits alive?]
+        ((op :claim-slot! #(store/claim-slot! s %1 %2 %3 %4 %5)) id provider owner limits alive?))
+      (release-slot! [_ id] ((op :release-slot! #(store/release-slot! s %)) id))
+      (finish-run! [_ rid finish] ((op :finish-run! #(store/finish-run! s %1 %2)) rid finish))
+      (mark-lost! [_ alive? f] ((op :mark-lost! #(store/mark-lost! s %1 %2)) alive? f))
+      (run [_ rid] ((op :run #(store/run s %)) rid))
+      (lane [_ k] ((op :lane #(store/lane s %)) k))
+      (put-lane! [_ k l] ((op :put-lane! #(store/put-lane! s %1 %2)) k l))
+      (bump-lane! [_ k sid] ((op :bump-lane! #(store/bump-lane! s %1 %2)) k sid))
+      (lanes [_] ((op :lanes #(store/lanes s))))
+      (mark-provider! [_ p m] ((op :mark-provider! #(store/mark-provider! s %1 %2)) p m))
+      (clear-provider! [_ p since] ((op :clear-provider! #(store/clear-provider! s %1 %2)) p since))
+      (provider-marks [_] ((op :provider-marks #(store/provider-marks s))))
+      (forget-runs! [_ before] ((op :forget-runs! #(store/forget-runs! s %)) before))
+      (close! [_] ((op :close! #(store/close! s)))))))
+
+(defn- down [& _] (throw (ex-info "store down" {})))
+
 (deftest a-slot-is-kept-while-an-unregistered-run-may-still-run
   (let [s (store/memory)
-        g (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})]
+        g (e/engine {:store (wrapping s {:put-run! down}) :max-running {:total 1} :execution-options {:binary fake}})]
     (try
       (let [ex (with-redefs [e/interrupt-settle-ms 200
-                             store/put-run! (fn [_ _] (throw (ex-info "store down" {})))
                              clajent.core/cancel! (fn [_] nil)]
                  (refusal #(spawn g "sleep 2")))]
         (is (:clajent.mcp.engine/still-running (ex-data ex)))
@@ -637,37 +669,81 @@
           (is (re-find #"run limit reached" (ex-message (refusal #(spawn g "x"))))))
         (testing "and freed when it ends"
           (is (await-true #(empty? (store/live-runs s (constantly true)))))
-          (is (empty? (:slots @g)))
-          (is (= "running" (:state (spawn g "sleep 1"))))))
+          (is (empty? (:slots @g)))))
       (finally (e/close! g)))))
 
-(deftest a-failing-finish-run-is-retried-then-released
+(deftest a-slot-is-kept-when-registration-and-releasing-the-session-both-fail
   (let [s (store/memory)
-        g (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})
-        calls (atom 0)
-        err (java.io.StringWriter.)]
+        g (e/engine {:store (wrapping s {:put-run! down :release-session! down})
+                     :max-running {:total 1} :execution-options {:binary fake}})]
     (try
-      (with-redefs [e/finish-backoff-ms 1
-                    store/finish-run! (fn [_ _ _] (swap! calls inc) (throw (ex-info "store down" {})))]
-        (binding [*err* err]
-          (let [{:keys [run]} (spawn g "hi")
-                snap (first (:runs (e/wait g [run] {:timeout-ms 10000})))]
-            (is (= "finished" (:state snap)))
-            (is (= "succeeded" (:outcome snap)))
-            (is (= e/finish-retries @calls))
-            (is (re-find #"could not be recorded: store down" (str err)))
-            (is (empty? (:slots @g)))
-            (is (zero? (:running (first (:providers (e/status g)))))))))
+      (let [ex (with-redefs [e/interrupt-settle-ms 200
+                             clajent.core/cancel! (fn [_] nil)]
+                 (refusal #(spawn g "sleep 2")))]
+        (is (:clajent.mcp.engine/still-running (ex-data ex)) "the error says the run may still be running")
+        (is (= "store down" (ex-message ex)))
+        (testing "its place is held while it runs"
+          (is (= 1 (count (store/live-runs s (constantly true)))))
+          (is (re-find #"run limit reached" (ex-message (refusal #(spawn g "x"))))))
+        (testing "and freed when it ends, though releasing the session failed"
+          (is (await-true #(empty? (store/live-runs s (constantly true)))))))
       (finally (e/close! g)))))
+
+(defn- lingering-process []
+  (.start (ProcessBuilder. ["sleep" "30"])))
+
+(defn- stub-turns
+  "A start! replacement: each call returns a handle already holding the next
+  of results."
+  [results]
+  (let [n (atom -1)]
+    (fn [& _] (doto (promise) (deliver (nth results (swap! n inc)))))))
+
+(defn- stopped-but-alive [^Process p]
+  {:status :completed :text "ok"
+   :native {:process {:pid (.pid p) :alive? true :phase :stop-failed}}})
+
+(deftest capacity-is-held-until-the-process-has-exited
+  (let [p (lingering-process)
+        g (e/engine {:store (store/memory) :max-running {:total 1} :execution-options {:binary fake}})]
+    (try
+      (with-redefs [clajent.core/start! (stub-turns [(stopped-but-alive p) {:status :completed :text "two"}])
+                    clajent.core/snapshot (constantly {})
+                    clajent.core/cancel! (constantly true)]
+        (let [{:keys [run]} (spawn g "one")]
+          (Thread/sleep 300)
+          (testing "a terminal result whose process is alive leaves the run running, holding its place"
+            (is (= "running" (:state (e/inspect g run))))
+            (is (re-find #"run limit reached" (ex-message (refusal #(spawn g "two"))))))
+          (.destroyForcibly p)
+          (testing "when the process exits the run finishes and the place frees"
+            (is (:condition-met (e/wait g [run] {:timeout-ms 10000})))
+            (is (= "running" (:state (spawn g "two")))))
+          (e/close! g)))
+      (finally (.destroyForcibly p)))))
+
+(deftest a-failed-registration-keeps-the-slot-until-a-stopping-process-exits
+  (let [p (lingering-process)
+        s (store/memory)
+        g (e/engine {:store (wrapping s {:put-run! down}) :max-running {:total 1} :execution-options {:binary fake}})]
+    (try
+      (with-redefs [clajent.core/start! (stub-turns [(stopped-but-alive p)])
+                    clajent.core/cancel! (constantly true)]
+        (let [ex (refusal #(spawn g "one"))]
+          (is (:clajent.mcp.engine/still-running (ex-data ex)))
+          (is (= 1 (count (store/live-runs s (constantly true)))))
+          (.destroyForcibly p)
+          (is (await-true #(empty? (store/live-runs s (constantly true)))))))
+      (finally (.destroyForcibly p) (e/close! g)))))
 
 (deftest a-finish-run-that-works-on-a-retry-is-recorded
   (let [s (store/memory)
-        g (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})
         n (atom 0)
-        real store/finish-run!]
+        g (e/engine {:store (wrapping s {:finish-run! (fn [& args]
+                                                        (if (< (swap! n inc) 2) (throw (ex-info "blip" {})) (apply store/finish-run! s args)))})
+                     :max-running {:total 1} :execution-options {:binary fake}})]
     (try
-      (with-redefs [e/finish-backoff-ms 1
-                    store/finish-run! (fn [& args] (if (< (swap! n inc) 2) (throw (ex-info "blip" {})) (apply real args)))]
+      (with-redefs [e/finish-backoff-ms 1]
         (let [{:keys [run]} (spawn g "again")]
           (e/wait g [run] {:timeout-ms 10000})
           (is (= "finished" (:state (store/run s run))))
@@ -675,9 +751,58 @@
           (is (= "running" (:state (spawn g "sleep 1"))))))
       (finally (e/close! g)))))
 
+(deftest an-unrecorded-run-keeps-counting-and-is-recorded-in-the-background
+  (let [s (store/memory)
+        broken (atom true)
+        calls (atom 0)
+        a (e/engine {:store (wrapping s {:finish-run! (fn [& args]
+                                                        (swap! calls inc)
+                                                        (when @broken (throw (ex-info "store down" {})))
+                                                        (apply store/finish-run! s args))})
+                     :max-running {:total 1} :execution-options {:binary fake}})
+        b (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})
+        err (java.io.StringWriter.)]
+    (try
+      (with-redefs [e/finish-backoff-ms 1
+                    e/finish-background-max-backoff-ms 5
+                    e/finish-background-ms 60000]
+        (binding [*err* err]
+          (let [{:keys [run]} (spawn a "hi")
+                snap (first (:runs (e/wait a [run] {:timeout-ms 10000})))]
+            (is (= "succeeded" (:outcome snap)))
+            (is (<= e/finish-retries @calls))
+            (is (re-find #"could not be recorded: store down" (str err)))
+            (testing "its running row still counts in another engine"
+              (is (= "running" (:state (store/run s run))))
+              (is (re-find #"run limit reached" (ex-message (refusal #(spawn b "x"))))))
+            (testing "the engine keeps trying, and once it is written the place is free"
+              (reset! broken false)
+              (is (await-true #(= "finished" (:state (store/run s run)))))
+              (is (= "running" (:state (spawn b "sleep 1"))))))))
+      (finally (reset! broken false) (e/close! a) (e/close! b)))))
+
+(deftest a-run-that-can-never-be-recorded-is-recorded-as-lost
+  (let [s (store/memory)
+        a (e/engine {:store (wrapping s {:finish-run! (fn [rid payload]
+                                                        (when-not (= "lost" (:outcome (:snapshot payload))) (down))
+                                                        (store/finish-run! s rid payload))})
+                     :max-running {:total 1} :execution-options {:binary fake}})
+        b (e/engine {:store s :max-running {:total 1} :execution-options {:binary fake}})]
+    (try
+      (with-redefs [e/finish-backoff-ms 1
+                    e/finish-background-max-backoff-ms 5
+                    e/finish-background-ms 100]
+        (binding [*err* (java.io.StringWriter.)]
+          (let [{:keys [run]} (spawn a "hi")]
+            (e/wait a [run] {:timeout-ms 10000})
+            (is (await-true #(= "finished" (:state (store/run s run)))))
+            (is (= "lost" (:outcome (:snapshot (store/run s run)))))
+            (is (= "running" (:state (spawn b "sleep 1")))))))
+      (finally (e/close! a) (e/close! b)))))
+
 (deftest a-wait-on-a-cancelled-queued-run-returns-its-snapshot
   (let [g (limited {:total 1})
-        a (spawn g "sleep 5")
+        _ (spawn g "sleep 5")
         q (spawn g "never" :queue true)
         waiter (future (e/wait g [(:run q)] {:timeout-ms 10000}))]
     (try
@@ -704,7 +829,7 @@
 (deftest queued-spawns-start-oldest-first
   (let [g (e/engine {:max-running {:total 2 :per-provider {:claude 1}}
                      :execution-options {:binary fake}})
-        a (spawn g "sleep 2")
+        _ (spawn g "sleep 2")
         q1 (spawn g "first" :queue true)
         q2 (spawn g "second" :queue true)
         c (spawn g "codex" :queue true :provider "codex")]
@@ -736,3 +861,30 @@
         (is (= "succeeded" (:outcome s2)))
         (is (not (neg? (compare (:started-at s2) (:started-at s1)))) "the newer starts after the older"))
       (finally (e/close! g)))))
+
+(defn- gate-dir []
+  (str (.toFile (java.nio.file.Files/createTempDirectory "engine" (make-array java.nio.file.attribute.FileAttribute 0)))))
+
+(deftest a-flexible-queued-entry-holds-back-younger-entries-for-every-provider-it-could-use
+  (let [dir (gate-dir)
+        gate (str dir "/gate")
+        g (e/engine {:max-running {:per-provider {:claude 1 :codex 1}}
+                     :profiles {:any {:providers [:claude :codex] :cwd cwd}}
+                     :execution-options {:binary fake}})
+        _ (spawn g (str "gate " gate))
+        older (spawn g "older" :queue true)
+        flexible (e/spawn g {:profile "any" :prompt "flexible" :queue true})
+        younger (spawn g "younger" :queue true :provider "codex")]
+    (try
+      (is (= "queued" (:state older)))
+      (is (= "queued" (:state flexible)))
+      (testing "the younger codex entry does not start ahead of the flexible one"
+        (is (= "queued" (:state younger)))
+        (is (= "queued" (:state (e/inspect g (:run younger))))))
+      (spit gate "go")
+      (let [snaps (mapv #(first (:runs (e/wait g [(:run %)] {:timeout-ms 30000}))) [older flexible younger])
+            at (mapv #(java.time.Instant/parse (:started-at %)) snaps)]
+        (is (every? :started-at snaps))
+        (is (not (.isBefore (nth at 1) (nth at 0))) "the flexible entry starts after the older one")
+        (is (not (.isBefore (nth at 2) (nth at 1))) "the younger codex entry starts after the flexible one"))
+      (finally (spit gate "go") (e/close! g)))))
