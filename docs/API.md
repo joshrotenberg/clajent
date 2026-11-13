@@ -582,3 +582,43 @@ request was made, read from the store's row so a completion race cannot hide it.
 Owners record `:control 1` in their owner map; interrupting a run whose owner
 lacks it (an older release) is refused. The SQLite store adds a `cancellation`
 column to databases from earlier releases when opened.
+
+## Runs that outlive their server (detached)
+
+`:detached true` on `clajent.mcp.engine/spawn` or `follow-up` runs the turn in a
+worker process of its own, so it survives the server that started it. It is run
+metadata like `:recipe`, not session configuration or affinity input. Ordinary
+runs still end with their server. A detached run needs a store another process
+can open (`store/reopen-spec`: SQLite with an absolute `:db` and `:pod`; the memory
+store returns nil) and the engine's `:launcher`, `(fn [spec-ref] ...)`, supplied
+by the embedding application. Without both, or with execution options or an
+assignment that are not plain data (callbacks), it is refused. The library does
+not embed a runtime command or discover a classpath: the launcher uses the
+application's pinned version, must start the worker detached from the caller's
+process group (a plain `ProcessBuilder` child cannot) with closed stdin and
+redirected output, and call `clajent.mcp.worker/-main` with
+`--store <EDN> --run <id> --token <token>`, or `clajent.mcp.worker/run!`.
+
+Launch sequence: the assignment is validated and resolved exactly as for an
+ordinary spawn (provider choice, rendered prompt, resume source, worktree and
+affinity rules) and frozen into a versioned EDN execution specification;
+`store/put-starting!` records the run in state `"starting"` with a ticket
+`{:token :expires-at :spec}` and the launching process's identity, atomically with
+the session reservation (the hold is marked `:starting`, so not even the launching
+engine's same-instance shortcut takes it); the launcher receives only references,
+`{:store reopen-spec :run id :token token}`, never the prompt. The worker opens
+its own store connection and `store/claim-launch!` moves the row to `"running"`
+under the worker's owner, only when the token matches and the ticket
+(`:launch-expiry-ms`, default 30 s) has not expired; a duplicate or late claim
+starts no provider. `store/expire-launch!` fails an unclaimed expired run, found
+by `inspect`, `wait`, `runs` or a late worker; `fail-launch!` settles a launcher
+that threw. The launching engine never relaunches and holds no handle for the run:
+`wait`, `inspect`, `runs` and `interrupt` reach it through the store, `"starting"`
+counts as unfinished, reconciliation never marks it lost before expiry, and
+`close!` leaves it and its worker alone. The worker then runs the turn through the
+ordinary path (cancellation polling, worktree settlement, health recording,
+terminal persistence) and exits only once its terminal result is committed,
+after bounded retries; a failed write is reported on stderr and exits nonzero,
+and the provider is never rerun to recover it. A detached run at a usage limit
+fails and records the provider mark; it does not wait. SQLite databases from earlier
+releases gain the ticket columns when opened.

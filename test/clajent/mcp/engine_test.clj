@@ -636,6 +636,11 @@
       (session [_ sid] ((op :session #(store/session s %)) sid))
       (claim-session! [_ sid owner stale?] ((op :claim-session! #(store/claim-session! s %1 %2 %3)) sid owner stale?))
       (release-session! [_ sid owner] ((op :release-session! #(store/release-session! s %1 %2)) sid owner))
+      (put-starting! [_ r t] ((op :put-starting! #(store/put-starting! s %1 %2)) r t))
+      (claim-launch! [_ rid token owner] ((op :claim-launch! #(store/claim-launch! s %1 %2 %3)) rid token owner))
+      (expire-launch! [_ rid snap] ((op :expire-launch! #(store/expire-launch! s %1 %2)) rid snap))
+      (fail-launch! [_ rid owner snap] ((op :fail-launch! #(store/fail-launch! s %1 %2 %3)) rid owner snap))
+      (reopen-spec [_] ((op :reopen-spec #(store/reopen-spec s))))
       (put-run! [_ r] ((op :put-run! #(store/put-run! s %)) r))
       (live-runs [_ alive?] ((op :live-runs #(store/live-runs s %)) alive?))
       (claim-slot! [_ id provider owner limits alive?]
