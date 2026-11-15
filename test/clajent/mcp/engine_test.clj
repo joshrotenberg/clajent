@@ -4,7 +4,8 @@
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp.engine :as e]
             [clajent.mcp.profiles :as profiles]
-            [clajent.mcp.store :as store]))
+            [clajent.mcp.store :as store]
+            [clajent.mcp.worker]))
 
 (def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
 (def cwd (System/getProperty "user.dir"))
@@ -92,7 +93,7 @@
 (deftest close-cancels-live-work
   (let [g (eng)
         {:keys [run]} (spawn g "sleep 30")]
-    (is (= {:cancelled 1 :unsettled []} (e/close! g)))
+    (is (= {:cancelled 1 :unsettled [] :ledger []} (e/close! g)))
     (is (= "cancelled" (:outcome (e/inspect g run))))
     (is (thrown-with-msg? Exception #"closed" (spawn g "x")))))
 
@@ -636,6 +637,11 @@
       (session [_ sid] ((op :session #(store/session s %)) sid))
       (claim-session! [_ sid owner stale?] ((op :claim-session! #(store/claim-session! s %1 %2 %3)) sid owner stale?))
       (release-session! [_ sid owner] ((op :release-session! #(store/release-session! s %1 %2)) sid owner))
+      (put-starting! [_ r t] ((op :put-starting! #(store/put-starting! s %1 %2)) r t))
+      (claim-launch! [_ rid token owner] ((op :claim-launch! #(store/claim-launch! s %1 %2 %3)) rid token owner))
+      (expire-launch! [_ rid snap] ((op :expire-launch! #(store/expire-launch! s %1 %2)) rid snap))
+      (fail-launch! [_ rid owner snap] ((op :fail-launch! #(store/fail-launch! s %1 %2 %3)) rid owner snap))
+      (reopen-spec [_] ((op :reopen-spec #(store/reopen-spec s))))
       (put-run! [_ r] ((op :put-run! #(store/put-run! s %)) r))
       (live-runs [_ alive?] ((op :live-runs #(store/live-runs s %)) alive?))
       (claim-slot! [_ id provider owner limits alive?]
@@ -721,7 +727,10 @@
           (.destroyForcibly p)
           (testing "when the process exits the run finishes and the place frees"
             (is (:condition-met (e/wait g [run] {:timeout-ms 10000})))
-            (is (= "running" (:state (spawn g "two")))))
+            ;; the stubbed second turn is already complete, so under load the
+            ;; run can be finished by the time spawn returns; not being refused
+            ;; is what shows the place freed
+            (is (contains? #{"running" "finished"} (:state (spawn g "two")))))
           (e/close! g)))
       (finally (.destroyForcibly p)))))
 
@@ -980,7 +989,7 @@
             (is (= "succeeded" (:outcome (done g x))) "a run completes while the read blocks")
             (is (= "finished" (:state (store/run s (:run x)))) "and is recorded")
             (let [closing (future (e/close! g))]
-              (is (= {:cancelled 0 :unsettled []} (deref closing 5000 :blocked)) "close! settles")))
+              (is (= {:cancelled 0 :unsettled [] :ledger []} (deref closing 5000 :blocked)) "close! settles")))
           (finally (spit gate "go") (deliver release true) (e/close! g)))))))
 
 (deftest a-local-interrupt-cancels-before-recording-the-request
@@ -1015,3 +1024,262 @@
             (is (= req (:cancellation (store/run s (:run x)))) "the first request stays on the row")
             (is (= "finished" (:state (store/run s (:run x))))))
           (finally (spit gate "go") (e/close! g)))))))
+
+;; Detached runs: review follow-ups
+
+(defn- detached-over
+  "An engine for detached runs over store s (which cannot be reopened, so the
+  store is presented with a reopen specification), launching with launcher."
+  [s launcher overrides]
+  (e/engine {:store (wrapping s (merge {:reopen-spec (fn [] {:store :elsewhere})} overrides))
+             :launcher launcher :execution-options {:binary fake}}))
+
+(defn- starts
+  "The number of provider starts recorded in events file f."
+  [f]
+  (if (.exists (io/file f))
+    (count (filter #(.startsWith ^String % "start ") (line-seq (io/reader f))))
+    0))
+
+(defn- temp-file []
+  (let [f (java.io.File/createTempFile "events" ".log")]
+    (.delete f)
+    (.deleteOnExit f)
+    (.getPath f)))
+
+(deftest nothing-undoes-a-launch-the-launcher-accepted
+  (let [s (store/memory)
+        launched (atom nil)
+        g (detached-over s (fn [ref] (reset! launched ref) nil)
+                         {:run (fn [rid] (if @launched (throw (ex-info "store down" {})) (store/run s rid)))})]
+    (try
+      (let [snap (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})]
+        (testing "the snapshot is built from local data"
+          (is (= "starting" (:state snap)))
+          (is (true? (:detached snap)))
+          (is (= (:run @launched) (:run snap))))
+        (testing "the session and the run are still there"
+          (is (some? (store/session s (:session snap))))
+          (is (= "starting" (:state (store/run s (:run snap)))))
+          (is (= (:run snap) (:run (:holder (store/session s (:session snap))))))))
+      (finally (e/close! g)))))
+
+(deftest a-detached-spawn-cannot-be-queued
+  (let [s (store/memory)
+        calls (atom 0)
+        g (detached-over s (fn [_] (swap! calls inc) nil) {})]
+    (try
+      (let [ex (refusal #(e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true :queue true}))]
+        (is (re-find #"cannot be queued" (ex-message ex))))
+      (is (zero? @calls))
+      (is (empty? (store/runs s {})))
+      (is (empty? (:queue @g)))
+      (finally (e/close! g)))))
+
+(deftest a-run-cancelled-before-its-claim-is-never-started
+  (let [s (store/memory)
+        events (temp-file)
+        refs (atom [])
+        g (detached-over s #(swap! refs conj %) {})
+        w (e/engine {:store s :execution-options {:binary fake}})]
+    (try
+      (let [snap (e/spawn g {:provider "claude" :cwd cwd :prompt (str "events " events) :detached true})
+            {:keys [run token]} (first @refs)]
+        (is (some? (store/request-cancel! s run {:pid 1})))
+        (is (nil? (e/claim-detached! w run token)))
+        (let [final (e/inspect g run)]
+          (is (= "finished" (:state final)))
+          (is (= "cancelled" (:outcome final))))
+        (is (nil? (:holder (store/session s (:session snap)))))
+        (is (zero? (starts events))))
+      (finally (e/close! g) (e/close! w)))))
+
+(deftest a-worker-checks-for-cancellation-right-after-claiming
+  (let [s (store/memory)
+        events (temp-file)
+        refs (atom [])
+        g (detached-over s #(swap! refs conj %) {})
+        ;; the request arrives just after the claim
+        w (e/engine {:store (wrapping s {:claim-launch! (fn [rid token owner]
+                                                          (let [spec (store/claim-launch! s rid token owner)]
+                                                            (store/request-cancel! s rid {:pid 1})
+                                                            spec))})
+                     :execution-options {:binary fake}})]
+    (try
+      (let [snap (e/spawn g {:provider "claude" :cwd cwd :prompt (str "events " events) :detached true})
+            {:keys [run token]} (first @refs)
+            spec (e/claim-detached! w run token)]
+        (is (some? spec))
+        (is (= :committed (e/run-detached! w spec)))
+        (is (zero? (starts events)) "the provider was never started")
+        (let [final (e/inspect g run)]
+          (is (= "finished" (:state final)))
+          (is (= "cancelled" (:outcome final))))
+        (is (nil? (:holder (store/session s (:session snap))))))
+      (finally (e/close! g) (e/close! w)))))
+
+(deftest a-terminal-write-that-keeps-failing-is-bounded-and-never-reruns-the-provider
+  (let [s (store/memory)
+        events (temp-file)
+        refs (atom [])
+        writes (atom 0)
+        g (detached-over s #(swap! refs conj %) {})
+        w (e/engine {:store (wrapping s {:finish-run! (fn [_ _] (swap! writes inc) (throw (ex-info "store down" {})))})
+                     :execution-options {:binary fake}})]
+    (try
+      (e/spawn g {:provider "claude" :cwd cwd :prompt (str "events " events) :detached true})
+      (let [{:keys [run token]} (first @refs)
+            spec (e/claim-detached! w run token)
+            status (binding [*err* (java.io.StringWriter.)] (e/run-detached! w spec))]
+        (is (= :not-committed status))
+        (is (= e/finish-retries @writes) "a bounded number of tries")
+        (is (= 1 (starts events)) "the provider ran once")
+        (is (not= "finished" (:state (store/run s run))) "nothing was committed"))
+      (finally (e/close! g) (e/close! w)))))
+
+(deftest runs-summaries-say-which-runs-are-detached
+  (let [s (store/memory)
+        refs (atom [])
+        g (detached-over s #(swap! refs conj %) {})]
+    (try
+      (let [snap (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})]
+        (is (true? (:detached (first (filter #(= (:run snap) (:run %)) (e/runs g {:all-projects true}))))))
+        (is (= 1 (count (e/runs g {:all-projects true})))))
+      (finally (e/close! g)))))
+
+(deftest a-lane-write-failure-cannot-undo-an-accepted-launch
+  (let [down (fn [& _] (throw (ex-info "store down" {})))
+        out (fn [f] (binding [*err* (java.io.StringWriter.)] (f)))]
+    (testing "a new lane: spawn still returns the run it started"
+      (let [g (e/engine {:store (wrapping (store/memory) {:put-lane! down}) :execution-options {:binary fake}})]
+        (try
+          (let [snap (out #(spawn g "context 100" :affinity "lane"))]
+            (is (some? (:run snap)))
+            (is (= "succeeded" (:outcome (first (:runs (e/wait g [(:run snap)] {})))))))
+          (finally (e/close! g)))))
+    (testing "an existing lane: the follow-up's run is still returned"
+      (let [g (e/engine {:store (wrapping (store/memory) {:bump-lane! (fn [& _] (throw (ex-info "store down" {})))})
+                         :execution-options {:binary fake}})]
+        (try
+          (let [a (spawn g "context 100" :affinity "lane")
+                _ (e/wait g [(:run a)] {})
+                b (out #(spawn g "context 100" :affinity "lane"))]
+            (is (= (:session a) (:session b)))
+            (is (= "followed" (get-in b [:affinity :action]))))
+          (finally (e/close! g)))))))
+
+(defn- finished-by-a-failing-store
+  "Spawn a detached run on g and run it on w, whose store fails finish-run!
+  while down? is true. Returns the run id."
+  [g w refs]
+  (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})
+  (let [{:keys [run token]} (first @refs)
+        spec (e/claim-detached! w run token)]
+    (binding [*err* (java.io.StringWriter.)] (e/run-detached! w spec))
+    run))
+
+(deftest close-stops-the-ledger-sweeper
+  (testing "a write still failing: the sweeper ends and close! reports the write"
+    (let [s (store/memory)
+          refs (atom [])
+          g (detached-over s #(swap! refs conj %) {})
+          w (e/engine {:store (wrapping s {:finish-run! (fn [_ _] (throw (ex-info "store down" {})))})
+                       :execution-options {:binary fake}})]
+      (try
+        (let [run (finished-by-a-failing-store g w refs)
+              sweeper (:sweeper @w)]
+          (is (some? sweeper) "a persistent write failure started the sweeper")
+          (is (.isAlive ^Thread sweeper))
+          (is (.isDaemon ^Thread sweeper) "it never keeps the process alive")
+          (let [report (e/close! w)]
+            (is (not (.isAlive ^Thread sweeper)) "close! returns after the sweeper ended")
+            (is (= [{:kind :finish :run run}] (:ledger report)))
+            (is (= "running" (:state (store/run s run))) "the row is left for an owner check")))
+        (finally (e/close! g) (e/close! w)))))
+  (testing "a store that recovered before close!: the last attempt writes it"
+    (let [s (store/memory)
+          refs (atom [])
+          down? (atom true)
+          g (detached-over s #(swap! refs conj %) {})
+          w (e/engine {:store (wrapping s {:finish-run! (fn [rid snap]
+                                                         (if @down?
+                                                           (throw (ex-info "store down" {}))
+                                                           (store/finish-run! s rid snap)))})
+                       :execution-options {:binary fake}})]
+      (try
+        (let [run (finished-by-a-failing-store g w refs)]
+          (reset! down? false)
+          (let [report (e/close! w)]
+            (is (empty? (:ledger report)))
+            (is (= "finished" (:state (store/run s run))))))
+        (finally (e/close! g) (e/close! w)))))
+  (testing "a blocked write: close! returns within its bounds and reports it"
+    (let [s (store/memory)
+          refs (atom [])
+          gate (promise)
+          blocking? (atom false)
+          g (detached-over s #(swap! refs conj %) {})
+          w (e/engine {:store (wrapping s {:finish-run! (fn [rid snap]
+                                                         (if @blocking?
+                                                           (do @gate (store/finish-run! s rid snap))
+                                                           (throw (ex-info "store down" {}))))})
+                       :execution-options {:binary fake}})]
+      (try
+        (with-redefs [e/interrupt-settle-ms 300]
+          (let [run (finished-by-a-failing-store g w refs)]
+            (reset! blocking? true)
+            (let [t0 (System/currentTimeMillis)
+                  report (e/close! w)]
+              (is (< (- (System/currentTimeMillis) t0) 5000) "close! did not wait for the blocked write")
+              (is (= [{:kind :finish :run run}] (:ledger report))))))
+        (finally (deliver gate :go) (e/close! g) (e/close! w))))))
+
+(deftest a-worker-returns-though-a-blocked-write-holds-its-store
+  (let [s (store/memory)
+        refs (atom [])
+        gate (promise)
+        blocking? (atom false)
+        g (detached-over s #(swap! refs conj %) {})
+        wrapped (wrapping s {:finish-run! (fn [rid snap]
+                                            (if @blocking?
+                                              (do @gate (store/finish-run! s rid snap))
+                                              (do (reset! blocking? true) (throw (ex-info "store down" {})))))
+                             ;; as SQLite's close! waits for the lock the blocked write holds
+                             :close! (fn [] @gate nil)})]
+    (try
+      (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})
+      (let [{:keys [run token]} (first @refs)]
+        (with-redefs [e/finish-retries 1
+                      e/interrupt-settle-ms 200
+                      clajent.mcp.worker/close-ms 200
+                      store/reopen (fn [_] wrapped)
+                      e/engine (let [real e/engine] (fn [opts] (real (assoc opts :execution-options {:binary fake}))))]
+          (binding [*err* (java.io.StringWriter.)]
+            (let [result (deref (future (clajent.mcp.worker/run! {:reopen {:store :elsewhere} :run run :token token}))
+                                10000 ::blocked)]
+              (is (not= ::blocked result) "the worker returned")
+              (is (= :not-committed (:status result)))))))
+      (finally (deliver gate :go) (e/close! g)))))
+
+(deftest a-worker-whose-write-lands-at-close-reports-committed
+  (let [s (store/memory)
+        refs (atom [])
+        down? (atom true)
+        g (detached-over s #(swap! refs conj %) {})
+        wrapped (wrapping s {:finish-run! (fn [rid snap]
+                                            (if @down?
+                                              ;; fails the run's one try, works for close!'s
+                                              (do (reset! down? false) (throw (ex-info "store down" {})))
+                                              (store/finish-run! s rid snap)))
+                             :close! (fn [] nil)})]
+    (try
+      (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})
+      (let [{:keys [run token]} (first @refs)]
+        (with-redefs [e/finish-retries 1
+                      store/reopen (fn [_] wrapped)
+                      e/engine (let [real e/engine] (fn [opts] (real (assoc opts :execution-options {:binary fake}))))]
+          (binding [*err* (java.io.StringWriter.)]
+            (let [{:keys [status]} (clajent.mcp.worker/run! {:reopen {:store :elsewhere} :run run :token token})]
+              (is (= "finished" (:state (store/run s run))) "close! wrote the result")
+              (is (= :committed status) "and the worker says so")))))
+      (finally (e/close! g)))))

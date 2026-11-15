@@ -53,7 +53,9 @@
    :prompt {:desc "text appended to the recipe's prompt"}
    :cwd {:desc "the working directory (default: the project)"}
    :session {:desc "continue this session (from an earlier run) with a follow-up instead of spawning"}
-   :affinity {:desc "a lane name: runs with the same affinity, profile and cwd continue one conversation while it stays small"}})
+   :affinity {:desc "a lane name: runs with the same affinity, profile and cwd continue one conversation while it stays small"}
+   :detached {:desc "run the turn in a worker process that outlives this server (needs a shared sqlite store and a launcher)"
+              :type :boolean}})
 
 (def worktree-args
   "Arguments a recipe with :worktree true takes besides the overrides."
@@ -135,13 +137,14 @@
            (invalid (str "session continues its own conversation; "
                          (str/join ", " (map name conflicts)) " cannot change it (start a fresh run instead)")
                     {:conflicts (vec conflicts)})
-           [:follow-up session {:prompt prompt}])
+           [:follow-up session (cond-> {:prompt prompt} (contains? args :detached) (assoc :detached (:detached args)))])
          [:spawn (cond-> {:prompt prompt :cwd (or (:cwd args) project)}
                    profile (assoc :profile (name profile))
                    (:provider args) (assoc :provider (:provider args))
                    (:model args) (assoc :model (:model args))
                    (:effort args) (assoc :effort (:effort args))
                    (:affinity args) (assoc :affinity (:affinity args))
+                   (contains? args :detached) (assoc :detached (:detached args))
                    (:worktree recipe) (assoc :worktree (select-keys args [:branch :base])))])
        target-key))))
 
@@ -180,8 +183,9 @@
        (str/join "; " (for [[n recipe] (sort-by (comp str key) recipes)]
                         (str (tool-name n) (when-let [d (:doc recipe)] (str " (" d ")")))))
        ". Each takes its own arguments plus provider, model, effort, cwd, prompt (appended to the "
-       "recipe's), session (continue an earlier run) and affinity (keep using one conversation for "
-       "related calls); pass wait to get the finished result."))
+       "recipe's), session (continue an earlier run), affinity (keep using one conversation for "
+       "related calls) and detached (run the turn in a process that outlives this server); pass wait "
+       "to get the finished result."))
 
 (defn- targets-note [recipe]
   (when (seq (target-names recipe))
@@ -201,11 +205,12 @@
                             (targets-note recipe)
                             " Starts a subagent run"
                             " (or continues one with session) and returns its snapshot; pass wait to"
-                            " get the finished result.")
+                            " get the finished result. With detached true the turn runs in a worker process"
+                            " that outlives this server (the snapshot is starting, then running).")
           :keywordize-args? true
           :input-schema {:type :object
-                         :properties (merge (into {} (for [[k {:keys [desc]}] (merge (common-args recipe) (:args recipe))]
-                                                       [k {:type :string :description desc}]))
+                         :properties (merge (into {} (for [[k {:keys [desc type]}] (merge (common-args recipe) (:args recipe))]
+                                                       [k {:type (or type :string) :description desc}]))
                                             {:wait {:type :boolean :description "Wait for the run to finish."}
                                              :wait_ms {:type :integer :description "How long to wait (default 600000)."}})
                          :required (vec (for [[k {:keys [require]}] (:args recipe) :when require] k))}
@@ -224,8 +229,11 @@
   "recipe's arguments, then the overrides it does not redefine, in order:
   [[k spec] ...], every value a string."
   [recipe]
-  (for [[k {:keys [desc require]}] (concat (:args recipe) (remove (comp (set (keys (:args recipe))) key) (common-args recipe)))]
-    [k (cond-> {:desc desc :coerce :string :ref "<value>"} require (assoc :require true))]))
+  (for [[k {:keys [desc require type]}] (concat (:args recipe) (remove (comp (set (keys (:args recipe))) key) (common-args recipe)))]
+    [k (cond-> (if (= :boolean type)
+                 {:desc desc :coerce :boolean}
+                 {:desc desc :coerce :string :ref "<value>"})
+         require (assoc :require true))]))
 
 (defn- arg-spec
   "A babashka.cli spec for recipe (see arg-entries)."
@@ -272,7 +280,10 @@
 (defn run!
   "Run recipe from a command line (argv) on engine eng: start it, wait,
   print the result's text to stdout and a status line to stderr. Returns
-  the finished snapshot; exits 1 when the arguments are wrong or the run
+  the finished snapshot. With --detached (a flag, no value) the run is
+  started in a worker process of its own: run! prints its reference to stdout
+  and returns its starting snapshot without waiting; inspect, wait or
+  interrupt it from any server on the same store; exits 1 when the arguments are wrong or the run
   did not succeed, so a task's exit code reflects the run. --help or -h
   prints the recipe's usage and starts nothing."
   [eng recipe argv & [{:keys [name project] :or {name "recipe"} :as opts}]]
@@ -281,29 +292,42 @@
     (try
       (let [project (or project (System/getProperty "user.dir"))
             ;; the run records only a name the caller gave, not the placeholder
-            snap (start! eng recipe (parse-args recipe argv) project (select-keys opts [:name]))
-            done (loop []
-                   (let [{:keys [condition-met runs]} (engine/wait eng [(:run snap)] {:timeout-ms 30000})]
-                     (if condition-met
-                       (first runs)
-                       (do (binding [*out* *err*] (println (str name ": still running " (:run snap))))
-                           (recur)))))]
-        (binding [*out* *err*]
-          (println (str name ": " (:outcome done) " in " (get-in done [:result :duration-ms]) " ms, session "
-                        (:session done)))
-          (when-let [{:keys [path branch commit commits dirty error not-committed]} (:worktree done)]
-            (println (str name ": worktree " path " on " branch
-                          (if commit (str ", committed " (subs commit 0 (min 12 (count commit)))) ", nothing committed")
-                          (when not-committed (str ": " not-committed))
-                          " (" (count commits) " commit" (when (not= 1 (count commits)) "s") " since its base)"
-                          (when dirty ", uncommitted changes remain")
-                          (when error (str ", " error))))))
-        (println (or (get-in done [:result :text]) (pr-str (get-in done [:result :error]))))
-        (when (or (not= "succeeded" (:outcome done))
-                  (get-in done [:worktree :not-committed])
-                  (get-in done [:worktree :error]))
-          (System/exit 1))
-        done)
+            args (parse-args recipe argv)
+            snap (start! eng recipe args project (select-keys opts [:name]))]
+        (if (true? (:detached args))
+          (if (#{"launch-failed" "launch-expired"} (some-> (get-in snap [:result :error :kind]) clojure.core/name))
+            ;; admission settled it as a launch that never ran; any other state,
+            ;; finished included, is a worker that took the run
+            (do (binding [*out* *err*]
+                  (println (str name ": " (:outcome snap) ", session " (:session snap))))
+                (println (or (get-in snap [:result :text]) (pr-str (get-in snap [:result :error]))))
+                (System/exit 1))
+            (do (binding [*out* *err*]
+                  (println (str name ": detached " (:run snap) ", session " (:session snap))))
+                (println (:run snap))
+                snap))
+          (let [done (loop []
+                       (let [{:keys [condition-met runs]} (engine/wait eng [(:run snap)] {:timeout-ms 30000})]
+                         (if condition-met
+                           (first runs)
+                           (do (binding [*out* *err*] (println (str name ": still running " (:run snap))))
+                               (recur)))))]
+            (binding [*out* *err*]
+              (println (str name ": " (:outcome done) " in " (get-in done [:result :duration-ms]) " ms, session "
+                            (:session done)))
+              (when-let [{:keys [path branch commit commits dirty error not-committed]} (:worktree done)]
+                (println (str name ": worktree " path " on " branch
+                              (if commit (str ", committed " (subs commit 0 (min 12 (count commit)))) ", nothing committed")
+                              (when not-committed (str ": " not-committed))
+                              " (" (count commits) " commit" (when (not= 1 (count commits)) "s") " since its base)"
+                              (when dirty ", uncommitted changes remain")
+                              (when error (str ", " error))))))
+            (println (or (get-in done [:result :text]) (pr-str (get-in done [:result :error]))))
+            (when (or (not= "succeeded" (:outcome done))
+                      (get-in done [:worktree :not-committed])
+                      (get-in done [:worktree :error]))
+              (System/exit 1))
+            done)))
       (catch clojure.lang.ExceptionInfo e
         (if (:clajent.mcp/invalid (ex-data e))
           (do (binding [*out* *err*] (println (ex-message e)) (println) (println (usage name recipe)))

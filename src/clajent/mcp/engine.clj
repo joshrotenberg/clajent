@@ -23,6 +23,13 @@
   requests made by other engines; an owner without it is an older one."
   1)
 (def default-max-context-tokens 120000)
+(def default-launch-expiry-ms
+  "How long a detached run's launch ticket is good for: a worker that has not
+  claimed it by then never will."
+  30000)
+(def spec-version
+  "The version of the execution specification a detached run is launched with."
+  1)
 (def queue-poll-ms
   "How often queued spawns look for a slot another engine freed."
   200)
@@ -56,6 +63,7 @@
                       (let [now (start-instant h)] (or (nil? now) (= started now))))))))
 
 (declare ^:private canonical-dir lost-snapshot)
+(declare expire-launch!)
 
 (defn engine
   "A new engine. Options:
@@ -102,9 +110,22 @@
                   naming the limit, the count and the runs holding the places,
                   or, with :queue true, queued. A follow-up to an idle
                   session counts like a spawn. Among a profile's providers one
-                  with a free place is preferred. See spawn and status."
+                  with a free place is preferred. See spawn and status.
+  - :launcher  (fn [spec-ref] ...), what starts a detached run's worker in a
+               process of its own: it receives {:store the store's reopen
+               specification, :run the run id, :token the launch ticket's},
+               references only, never the prompt, and must make the
+               worker call clajent.mcp.worker/run! with them. It throws when
+               it knows the launch failed (the run then finishes failed); a
+               return, however ambiguous, is never followed by a second
+               launch. Detaching needs it and a store that can be reopened
+               (see clajent.mcp.store/reopen-spec).
+  - :launch-expiry-ms  how long a launched worker has to claim its run
+                       (default 30000); after that the run fails and a late
+                       worker does nothing."
   ([] (engine {}))
-  ([{:keys [profiles providers roots default-cwd execution-options choose-provider affinity store owner health max-running]}]
+  ([{:keys [profiles providers roots default-cwd execution-options choose-provider affinity store owner health max-running
+            launcher launch-expiry-ms]}]
    (let [roots (some->> roots (mapv canonical))
          limits (when max-running
                   (let [{:keys [total per-provider]} max-running]
@@ -130,6 +151,8 @@
             :store store
             :health (merge default-health health)
             :health-marks {}
+            :launcher launcher
+            :launch-expiry-ms (or launch-expiry-ms default-launch-expiry-ms)
             :max-running limits
             :slots {}
             :unsettled {}
@@ -289,7 +312,7 @@
 
 (defn- run-snapshot*
   "The snapshot of run, finished with result when result is not nil."
-  [eng {:keys [id session-id handle started-at resumed affinity recipe]} result]
+  [eng {:keys [id session-id handle started-at resumed affinity recipe detached]} result]
   (let [progress (when-not result (agent/snapshot handle))
         s (session-of eng session-id)]
     (cond-> {:run id
@@ -298,6 +321,7 @@
              :started-at started-at
              :state (if result "finished" "running")}
       recipe (assoc :recipe recipe)
+      detached (assoc :detached true)
       resumed (assoc :resumed resumed)
       affinity (assoc :affinity affinity)
       (and (not resumed) (:selection s)) (assoc :selection (:selection s))
@@ -313,23 +337,57 @@
                                                                                               [:stop-reason :stop-outcome :exit-code]))))
       result (assoc :saved-session (saved-session eng session-id)))))
 
-(defn- lost-snapshot [{:keys [id session provider started-at affinity recipe owner]}]
+(defn- lost-snapshot [{:keys [id session provider started-at affinity recipe owner detached]}]
   (cond-> {:run id :session session :provider (some-> provider name) :started-at started-at
            :state "finished" :outcome "lost"
            :result {:error {:kind :lost
                             :message (str "the process running it (pid " (:pid owner) ") exited before it finished")}}}
     recipe (assoc :recipe recipe)
+    detached (assoc :detached true)
     affinity (assoc :affinity affinity)))
+
+(defn- expired-snapshot
+  "The terminal snapshot of a detached run whose worker never claimed it."
+  [{:keys [id session provider started-at affinity recipe]}]
+  (cond-> {:run id :session session :provider (some-> provider name) :started-at started-at
+           :state "finished" :outcome "failed" :detached true
+           :result {:error {:kind :launch-expired
+                            :message "the detached worker did not start before its launch expired"}}}
+    recipe (assoc :recipe recipe)
+    affinity (assoc :affinity affinity)))
+
+(defn- launch-expired? [{:keys [launch-expires-at]}]
+  (boolean (and launch-expires-at
+                (not (.isAfter (java.time.Instant/parse launch-expires-at) (java.time.Instant/now))))))
+
+(defn expire-launch!
+  "Finish detached run rid as failed when it is still starting and its launch
+  ticket has expired, so that a late worker cannot run it. Returns whether it
+  did. Used by reads of a stored run (inspect, wait, interrupt and runs) and by a worker that finds its ticket expired."
+  [store rid]
+  (when-let [r (store/run store rid)]
+    (when (and (= "starting" (:state r)) (launch-expired? r))
+      (store/expire-launch! store rid (expired-snapshot r)))))
 
 (defn- stored-snapshot
   "The snapshot of a run another engine started, from its store record. A
   running record whose engine's process exited is recorded as lost."
-  [eng {:keys [id session provider started-at affinity recipe owner state snapshot] :as r}]
+  [eng {:keys [id session provider started-at affinity recipe owner state snapshot detached] :as r}]
   (cond
     (= "finished" state) snapshot
+    (= "starting" state) (if (and (launch-expired? r) (expire-launch! (:store @eng) id))
+                           (expired-snapshot r)
+                           (let [now (store/run (:store @eng) id)]
+                             (if (= "starting" (:state now))
+                               (cond-> {:run id :session session :provider (some-> provider name)
+                                        :started-at started-at :state "starting" :detached true}
+                                 recipe (assoc :recipe recipe)
+                                 affinity (assoc :affinity affinity))
+                               (stored-snapshot eng now))))
     (alive? owner) (cond-> {:run id :session session :provider (some-> provider name)
                             :started-at started-at :state "running" :owner {:pid (:pid owner)}}
                      recipe (assoc :recipe recipe)
+                     detached (assoc :detached true)
                      affinity (assoc :affinity affinity))
     :else (let [lost (lost-snapshot r)]
             (if (store/lose-run! (:store @eng) id owner lost)
@@ -412,9 +470,12 @@
 (defn- stale-holder?
   "Whether a store hold on a session can be taken over by eng: it is eng's
   own (eng's memory, checked first, says the session is free) or its
-  process exited."
-  [eng {:keys [owner]}]
-  (or (= (:instance owner) (:instance (:owner @eng))) (not (alive? owner))))
+  process exited. A starting detached run's reservation is neither: its
+  worker has not claimed it yet, and it holds the session until it does or
+  its launch expires."
+  [eng {:keys [owner starting]}]
+  (and (not starting)
+       (or (= (:instance owner) (:instance (:owner @eng))) (not (alive? owner)))))
 
 (defn- reserve!
   "Reserve session sid for one admission, in one swap: the engine must be
@@ -549,20 +610,30 @@
                  (catch Throwable _ false))
         (swap! eng update :unsettled dissoc k)))))
 
+(defn- daemon!
+  "Start f on a daemon thread, which never keeps the process alive."
+  ^Thread [nm f]
+  (doto (Thread. ^Runnable f ^String nm) (.setDaemon true) (.start)))
+
 (defn- start-sweeper!
-  "Keep one thread settling the ledger every sweep-ms while it is not empty."
+  "Keep one daemon thread settling the ledger every sweep-ms while it is not
+  empty. It stops once the engine is closed, woken by :sweep-stop rather than
+  interrupted, so a write in progress is never cut off."
   [eng]
-  (let [start? (atom false)]
+  (let [start? (atom false)
+        stop (promise)]
     (swap! eng (fn [st] (if (:sweeping? st)
                           (do (reset! start? false) st)
-                          (do (reset! start? true) (assoc st :sweeping? true)))))
+                          (do (reset! start? true) (assoc st :sweeping? true :sweep-stop stop)))))
     (when @start?
-      (future
-        (loop []
-          (Thread/sleep (long sweep-ms))
-          (try (settle-ledger! eng) (catch Throwable _))
-          (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
-            (recur)))))))
+      (swap! eng assoc :sweeper
+             (daemon! "clajent-mcp-ledger-sweeper"
+                      (fn []
+                        (loop []
+                          (when (and (not (:closed? @eng)) (= ::tick (deref stop sweep-ms ::tick)) (not (:closed? @eng)))
+                            (try (settle-ledger! eng) (catch Throwable _))
+                            (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
+                              (recur))))))))))
 
 (defn- ledger-add!
   "Record store work that failed, to retry until it works: k is [:slot rid]
@@ -654,7 +725,13 @@
         (when finished
           ;; its running row still counts in the store: the ledger keeps trying
           (report! eng run "could not be recorded" finished)
-          (ledger-add! eng [:finish (:id run)] {:kind :finish :rid (:id run) :finish payload})))
+          (ledger-add! eng [:finish (:id run)] {:kind :finish :rid (:id run) :finish payload}))
+        ;; a detached worker exits successfully only once its terminal result is committed
+        (when-let [p (:persisted run)]
+          (deliver p (if (and payload (not finished)) :committed :not-committed))))
+      (catch Throwable e
+        (when-let [p (:persisted run)] (deliver p :not-committed))
+        (throw e))
       (finally
         ;; in the run itself, which may not be registered yet, and before done is delivered
         (when-let [ended (:ended run)] (reset! ended (str (java.time.Instant/now))))
@@ -668,8 +745,11 @@
   cancelled at once, since close! did not see it. run-meta is what the run
   records beside its session: {:affinity :recipe}, either or both nil, and
   :rid, the run id when already allocated (a place under the run limit is
-  held under it)."
-  [eng sid prompt timeout-ms resumed {:keys [affinity recipe rid]}]
+  held under it). A detached worker's run also has :detached, :claimed (the
+  store already has its running row, claimed under this engine's owner) and
+  :persisted, a promise that finish! delivers :committed once the terminal
+  result is in the store, else :not-committed."
+  [eng sid prompt timeout-ms resumed {:keys [affinity recipe rid detached persisted claimed]}]
   (let [s (:store @eng)
         config (:config (session-of eng sid))
         rid (or rid (try (next-id! eng "run") (catch Throwable e (release! eng sid) (throw e))))
@@ -682,8 +762,10 @@
                      :ended (atom nil) :started-at (str (java.time.Instant/now))}
               resumed (assoc :resumed resumed)
               affinity (assoc :affinity affinity)
-              recipe (assoc :recipe recipe))]
-    (when s
+              recipe (assoc :recipe recipe)
+              detached (assoc :detached true)
+              persisted (assoc :persisted persisted))]
+    (when (and s (not claimed))
       (try (store/put-run! s (merge (store/execution-dirs config)
                                     {:id rid :session sid :provider (:provider config) :owner (:owner @eng)
                                      :started-at (:started-at run) :affinity affinity :recipe recipe}))
@@ -710,6 +792,128 @@
     (start-poller! eng)
     (prune! eng)
     (run-snapshot eng run)))
+
+(defn- serializable?
+  "Whether x is plain data that survives being written as EDN and read back."
+  [x]
+  (cond (or (nil? x) (string? x) (number? x) (boolean? x) (keyword? x) (symbol? x)) true
+        (map? x) (every? (fn [[k v]] (and (serializable? k) (serializable? v))) x)
+        (or (vector? x) (set? x) (list? x) (seq? x)) (every? serializable? x)
+        :else false))
+
+(defn- check-detachable!
+  "Refuse a detached run that cannot be launched: no store that another
+  process can reopen, no launcher, or options that are not plain data."
+  [eng assignment]
+  (let [{:keys [store launcher execution-options closed?]} @eng]
+    (when closed? (invalid "engine is closed"))
+    (when-not (and store (store/reopen-spec store))
+      (invalid "a detached run needs a store another process can open, such as an sqlite store"))
+    (when-not (fn? launcher) (invalid "a detached run needs the engine's :launcher"))
+    (when-not (serializable? execution-options)
+      (invalid "a detached run needs execution-options that are plain data, without callbacks"))
+    (when-not (serializable? assignment)
+      (invalid "a detached run needs an assignment that is plain data, without callbacks"))))
+
+(defn- admit-detached!
+  "Record a starting ticket for session sid, reserved by `reserve!`, and
+  launch its worker; the counterpart of admit! for a detached run. The
+  assignment resolved so far is frozen into the execution specification, so
+  a reconnect or a recipe edit cannot change it. The run is a stored
+  reference in this engine, without a local handle. A launcher that throws
+  settles the run failed; one that returns is never followed by a second
+  launch, and nothing after it undoes the run: when the store cannot be read
+  for the snapshot, one built from local data is returned. Returns the run's
+  snapshot (starting)."
+  [eng sid prompt timeout-ms resumed {:keys [affinity recipe rid]}]
+  (let [s (:store @eng)
+        {:keys [launcher launch-expiry-ms execution-options health owner]} @eng
+        sess (session-of eng sid)
+        config (:config sess)
+        rid (or rid (try (next-id! eng "run") (catch Throwable e (release! eng sid) (throw e))))
+        token (str (random-uuid))
+        now (java.time.Instant/now)
+        spec (cond-> {:version spec-version :run rid :session sid :config config :prompt prompt
+                      :execution-options execution-options :health health}
+               timeout-ms (assoc :timeout-ms timeout-ms)
+               resumed (assoc :resumed resumed)
+               affinity (assoc :affinity affinity)
+               recipe (assoc :recipe recipe)
+               (:selection sess) (assoc :selection (:selection sess)))
+        row {:id rid :session sid :provider (:provider config) :owner owner :started-at (str now)
+             :affinity affinity :recipe recipe}]
+    (when-not (serializable? spec) (release! eng sid) (invalid "a detached run needs a resolved assignment that is plain data"))
+    (try (store/put-starting! s (merge (store/execution-dirs config) row)
+                              {:token token :expires-at (str (.plusMillis now (long launch-expiry-ms))) :spec spec})
+         (catch Throwable e (release! eng sid) (throw e)))
+    (swap! eng update-in [:sessions sid] dissoc :reserved?)
+    (let [starting (cond-> {:run rid :session sid :provider (some-> (:provider config) name) :started-at (str now)
+                            :state "starting" :detached true}
+                     recipe (assoc :recipe recipe)
+                     affinity (assoc :affinity affinity))
+          ;; the snapshot to fall back on when the store cannot be read: once the launcher has
+          ;; returned, the run exists and nothing here may undo it
+          fallback (try (launcher {:store (store/reopen-spec s) :run rid :token token})
+                        starting
+                        (catch Throwable e
+                          (let [snap (cond-> {:run rid :session sid :provider (some-> (:provider config) name) :started-at (str now)
+                                              :state "finished" :outcome "failed" :detached true
+                                              :result {:error {:kind :launch-failed
+                                                               :message (str "could not launch the detached worker: " (ex-message e))}}}
+                                       recipe (assoc :recipe recipe)
+                                       affinity (assoc :affinity affinity))]
+                            (store/fail-launch! s rid owner snap)
+                            snap)))]
+      (try (run-snapshot eng {:id rid :stored true})
+           (catch Throwable _ fallback)))))
+
+(defn claim-detached!
+  "Claim detached run rid's launch ticket for this engine's owner: the
+  execution specification, or nil when the ticket is not good (already
+  claimed, expired, a different token). A claim that fails because the ticket
+  expired also settles the run failed. Used by clajent.mcp.worker."
+  [eng rid token]
+  (let [s (:store @eng)]
+    (or (store/claim-launch! s rid token (:owner @eng))
+        (do (try (expire-launch! s rid) (catch Throwable _ nil)) nil))))
+
+(defn run-detached!
+  "Execute a claimed specification (see claim-detached!) in this engine, the
+  way an ordinary run executes: the same core handle, cancellation polling,
+  worktree settlement, health recording and terminal persistence. Blocks until
+  the turn has settled and returns :committed when its terminal result is in
+  the store, else :not-committed (reported on stderr; the provider is never
+  run again to recover a write). A turn that could not start is recorded
+  failed."
+  [eng {:keys [run session config prompt timeout-ms resumed affinity recipe selection
+               execution-options health version]}]
+  (when-not (= spec-version version)
+    (invalid (str "unknown detached specification version " (pr-str version)) {:version version}))
+  (let [persisted (promise)
+        s (:store @eng)]
+    (swap! eng (fn [st] (-> st
+                            (assoc :execution-options (or execution-options {}))
+                            (update :health merge health)
+                            (assoc-in [:sessions session] (cond-> {:id session :config config :runs []}
+                                                            selection (assoc :selection selection))))))
+    (try (when (:cancellation (store/run s run))
+           ;; asked to stop before the provider started: it never does
+           (throw (ex-info "cancelled before the provider started" {::cancelled-before-start true})))
+         (admit! eng session prompt timeout-ms resumed
+                 {:rid run :affinity affinity :recipe recipe :detached true :claimed true :persisted persisted})
+         (catch Throwable e
+           (let [snap (cond-> {:run run :session session :provider (some-> (:provider config) name)
+                               :started-at (str (java.time.Instant/now)) :state "finished" :outcome "failed" :detached true
+                               :result {:error (if (::cancelled-before-start (ex-data e))
+                                                 {:kind :cancelled :message (ex-message e)}
+                                                 {:kind :failed :message (ex-message e)})}}
+                        (::cancelled-before-start (ex-data e)) (assoc :outcome "cancelled")
+                        recipe (assoc :recipe recipe)
+                        affinity (assoc :affinity affinity))
+                 failed (retrying #(store/finish-run! s run {:snapshot snap}))]
+             (when failed (report! eng {:id run} "could not be recorded" failed))
+             (deliver persisted (if failed :not-committed :committed)))))
+    @persisted))
 
 (defn- fewest
   "The candidate with the fewest admitted runs in counts, ties at random."
@@ -907,7 +1111,7 @@
              (cond-> {:id sid :config config :runs []}
                selection (assoc :selection selection)))
       (reserve! eng sid)
-      (admit! eng sid (:prompt resolved) (:timeout-ms resolved) nil run-meta)
+      ((if (:detached run-meta) admit-detached! admit!) eng sid (:prompt resolved) (:timeout-ms resolved) nil run-meta)
       (catch Exception e (undo! e)))))
 
 (defn- lane-key
@@ -925,6 +1129,13 @@
   (if-let [s (:store @eng)]
     (store/bump-lane! s k sid)
     (swap! eng update-in [:lanes k :turns] (fnil inc 0))))
+
+(defn- lane-write!
+  "Run lane write f after a launch was accepted. A failure is reported, never
+  thrown: nothing undoes an accepted launch, and the caller must get its run."
+  [snap f]
+  (try (f)
+       (catch Exception e (report! nil {:id (:run snap)} "lane write failed" e))))
 
 (defn- last-context
   "The context size of session sid's newest finished run: its tokens,
@@ -1015,7 +1226,7 @@
                               (and lane (= action "rolled")) (assoc :previous-session (:session lane)))
                        snap (spawn-fresh eng assignment (assoc run-meta :affinity info))]
                    (when (not= action "parallel")
-                     (lane-put! eng key {:session (:session snap) :turns 1}))
+                     (lane-write! snap #(lane-put! eng key {:session (:session snap) :turns 1})))
                    snap))
         [decision action reason] (lane-decision eng lane assignment max-tokens)]
     (if (= decision :follow)
@@ -1025,7 +1236,7 @@
                         (if (::busy (ex-data e)) ::busy (throw e))))]
         (if (= ::busy snap)
           (fresh! "parallel" (str "lane session " (:session lane) " is busy"))
-          (do (lane-bump! eng key (:session lane)) snap)))
+          (do (lane-write! snap #(lane-bump! eng key (:session lane))) snap)))
       (fresh! action reason))))
 
 (defn- finish-queued!
@@ -1141,6 +1352,16 @@
                  (queue! eng rid p (conj (queued-providers eng assignment) p) (ex-message e) assignment run-meta)))))
       (run-snapshot eng (get-in @eng [:runs rid])))))
 
+(defn- detached-meta
+  "Run metadata, {:detached true} or {}, for the :detached of a spawn or
+  follow-up, after checking that the run can be launched."
+  [eng opts]
+  (let [d (:detached opts)]
+    (when-not (or (nil? d) (boolean? d)) (invalid "detached must be a boolean"))
+    (if d
+      (do (check-detachable! eng (dissoc opts :detached)) {:detached true})
+      {})))
+
 (defn spawn
   "Validate and admit one assignment in a fresh conversation. With
   :profile, that profile's fields are defaults under the explicit ones. A
@@ -1199,6 +1420,17 @@
   only, not the session, so it does not change how the conversation is
   configured or which lane it joins.
 
+  :detached true runs the turn in a worker process of its own that outlives
+  this engine and its server: the assignment is resolved and validated as for
+  any spawn, frozen, recorded in the store as a run in state \"starting\" with
+  a launch ticket, and handed to the engine's :launcher by reference. The
+  snapshot is \"starting\" until the worker claims the run (then \"running\"),
+  or the ticket expires (the engine's :launch-expiry-ms) and the run fails.
+  It is run metadata like :recipe, not session configuration, and needs a
+  store another process can open and a :launcher; close! leaves it alone.
+  A detached run at a usage limit fails and marks its provider; it does not
+  wait, and it cannot be combined with :queue (invalid).
+
   Run limits (the engine's :max-running): a spawn over a limit is refused
   (invalid), the message and data naming the limit, the count and the ids of
   the runs holding the places. With :queue true (a boolean, not with
@@ -1218,8 +1450,9 @@
   [eng assignment]
   (let [queue? (:queue assignment)
         _ (when-not (or (nil? queue?) (boolean? queue?)) (invalid "queue must be a boolean"))
-        run-meta (recipe-meta (:recipe assignment))
-        assignment (dissoc assignment :recipe :queue)]
+        _ (when (and queue? (:detached assignment)) (invalid "a detached assignment cannot be queued"))
+        run-meta (merge (recipe-meta (:recipe assignment)) (detached-meta eng assignment))
+        assignment (dissoc assignment :recipe :queue :detached)]
     (cond
       (contains? assignment :affinity)
       (do (when queue? (invalid "an assignment with affinity cannot be queued"))
@@ -1302,7 +1535,8 @@
                        (take-slot! eng (:provider (:config s)) rid)
                        rid)
                      (catch Throwable e (release! eng sid) (throw e))))
-          snap (try (admit! eng sid prompt timeout-ms resumed (cond-> run-meta rid (assoc :rid rid)))
+          snap (try ((if (:detached run-meta) admit-detached! admit!)
+                     eng sid prompt timeout-ms resumed (cond-> run-meta rid (assoc :rid rid)))
                     (catch Throwable e
                       ;; a turn that may still be running keeps its place until it ends
                       (when-not (::still-running (ex-data e)) (drop-slot! eng rid))
@@ -1317,9 +1551,9 @@
   session is rejected, not queued. With a store, a session id this engine
   does not hold is loaded from the store. opts: :prompt, :timeout-ms, and
   :recipe as in spawn, for this run only: a follow-up made without one
-  records none, whatever earlier runs recorded."
+  records none, whatever earlier runs recorded, and :detached as in spawn."
   [eng session opts]
-  (follow-up* eng session opts (recipe-meta (:recipe opts))))
+  (follow-up* eng session opts (merge (recipe-meta (:recipe opts)) (detached-meta eng opts))))
 
 (defn inspect
   "A non-consuming snapshot of run rid."
@@ -1370,11 +1604,12 @@
   session or live progress, which inspect has. It reads the session only for
   its worktree branch, never validating anything, so a run whose directory or
   worktree is gone is still listed."
-  [eng {:keys [id session provider state started-at finished-at owner recipe cwd project-cwd snapshot cancellation]}]
+  [eng {:keys [id session provider state started-at finished-at owner recipe cwd project-cwd snapshot cancellation detached]}]
   (let [branch (:branch (:worktree (:config (or (session-of eng session) (stored-session eng session)))))]
     (cond-> {:run id :session session :state state}
       provider (assoc :provider (name provider))
       recipe (assoc :recipe recipe)
+      detached (assoc :detached true)
       cwd (assoc :cwd cwd)
       project-cwd (assoc :project-cwd project-cwd)
       started-at (assoc :started-at started-at)
@@ -1448,6 +1683,9 @@
         (doseq [{:keys [id owner] :as r} (store/runs s (assoc scope :state "running"))
                 :when (not (alive owner))]
           (store/lose-run! s id owner (lost-snapshot r)))
+        ;; a starting run whose ticket expired is failed, so it does not read as starting
+        (doseq [{:keys [id]} (store/runs s (assoc scope :state "starting"))]
+          (expire-launch! s id))
         (mapv #(run-summary eng %) (store/runs s select)))
       (mapv #(run-summary eng %) (store/select-runs (local-records eng) select)))))
 
@@ -1496,8 +1734,13 @@
 
 (defn close!
   "Reject new work and settle every running turn: cancel them all, then wait
-  for them against one deadline of interrupt-settle-ms. Returns a report.
-  The store, if any, stays open: it belongs to the caller."
+  for them against one deadline of interrupt-settle-ms. Then stop retrying
+  unsettled store work, after one last attempt (each step bounded by
+  interrupt-settle-ms). Returns a report:
+  :cancelled (runs cancelled), :unsettled (runs that had not settled by the
+  deadline) and :ledger (store writes still failing, each {:kind :slot or
+  :finish, :run id}; those rows stay running until another engine finds
+  their owner gone). The store, if any, stays open: it belongs to the caller."
   [eng]
   (swap! eng assoc :closed? true)
   (when-let [^Thread t (:poller @eng)] (.interrupt t))
@@ -1507,8 +1750,21 @@
       (finish-queued! eng rid "cancelled" {:kind :cancelled :message "the engine closed while it was queued"})))
   (let [live (remove (comp realized? :done) (filter :handle (vals (:runs @eng))))
         _ (run! (comp agent/cancel! :handle) live)
-        deadline (+ (System/currentTimeMillis) interrupt-settle-ms)]
-    {:cancelled (count live)
-     :unsettled (->> live
-                     (remove #(not= ::pending (deref (:done %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
-                     (mapv :id))}))
+        deadline (+ (System/currentTimeMillis) interrupt-settle-ms)
+        unsettled (->> live
+                       (remove #(not= ::pending (deref (:done %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
+                       (mapv :id))]
+      ;; stop the sweeper, let a pass in progress finish, then try the ledger
+      ;; once more; each bounded, on daemon threads, so a blocked store write
+      ;; delays close! by at most interrupt-settle-ms twice and never holds the process
+      (when-let [p (:sweep-stop @eng)] (deliver p ::stop))
+      (when-let [^Thread t (:sweeper @eng)] (.join t (long interrupt-settle-ms)))
+      (when (seq (:unsettled @eng))
+        (.join (daemon! "clajent-mcp-ledger-close" #(try (settle-ledger! eng) (catch Throwable _)))
+               (long interrupt-settle-ms)))
+      {:cancelled (count live)
+       :unsettled unsettled
+       :ledger (->> (vals (:unsettled @eng))
+                    (mapv (fn [{:keys [kind rid]}] {:kind kind :run rid}))
+                    (sort-by :run)
+                    vec)}))

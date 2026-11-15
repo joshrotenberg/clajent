@@ -4,6 +4,7 @@
             [clojure.test :refer [deftest is testing]]
             [clajent.core :as core]
             [clajent.mcp :as mcp]
+            [clajent.mcp.engine]
             [clajent.mcp.recipe]
             [clajent.mcp.util :as u]
             [presa.client :as client]
@@ -443,6 +444,66 @@
       (is (< (at "pr") (at "repo") (at "commit") (at "path") (at "provider") (at "model") (at "effort")
              (at "prompt") (at "cwd") (at "session") (at "affinity"))))))
 
+(deftest recipes-take-a-typed-detached-override
+  (let [recipe clajent.mcp.recipe/resolve-call]
+    (testing "--detached is a flag with no value; --detached=false is accepted"
+      (is (= {:repo "o/r" :pr "7" :detached true}
+             (clajent.mcp.recipe/parse-args review-pr ["--repo" "o/r" "--pr" "7" "--detached"])))
+      (is (= {:repo "o/r" :pr "7" :detached true}
+             (clajent.mcp.recipe/parse-args review-pr ["--detached" "--repo" "o/r" "--pr" "7"])))
+      (is (false? (:detached (clajent.mcp.recipe/parse-args review-pr ["--repo" "o/r" "--pr" "7" "--detached=false"])))))
+    (testing "it reaches the spawn and the follow-up, and is absent unless given"
+      (is (true? (:detached (second (recipe review-pr {:repo "o/r" :pr "7" :detached true} "/p")))))
+      (is (not (contains? (second (recipe review-pr {:repo "o/r" :pr "7"} "/p")) :detached)))
+      (is (= [:follow-up "s1" {:prompt "review o/r#7" :detached true}]
+             (recipe review-pr {:repo "o/r" :pr "7" :session "s1" :detached true} "/p"))))
+    (testing "the tool's argument is a boolean and the usage lists it"
+      (let [tool (first (clajent.mcp.recipe/tools nil {'review review-pr} "/p" {:guarded identity}))]
+        (is (= :boolean (get-in tool [:input-schema :properties :detached :type])))
+        (is (= :string (get-in tool [:input-schema :properties :model :type])))
+        (is (re-find #"detached" (:description tool))))
+      (is (re-find #"--detached" (clajent.mcp.recipe/usage "review-pr" review-pr)))))
+  (testing "a detached command-line run prints the run reference and does not wait"
+    (with-redefs [clajent.mcp.engine/spawn (fn [_ a] (is (true? (:detached a)))
+                                             {:run "run-9" :session "s9" :state "starting" :detached true})
+                  clajent.mcp.engine/wait (fn [& _] (throw (ex-info "must not wait" {})))]
+      (let [err (java.io.StringWriter.)
+            out (binding [*err* err]
+                  (with-out-str (is (= "run-9" (:run (clajent.mcp.recipe/run! nil review-pr ["--repo" "o/r" "--pr" "7" "--detached"]
+                                                                              {:project cwd}))))))]
+        (is (= "run-9\n" out))
+        (is (re-find #"detached run-9" (str err))))))
+  (testing "a detached run a fast worker already finished successfully is not a failed launch"
+    ;; a failed launch calls System/exit 1, which would end this run, so reaching the
+    ;; assertions at all means it exited 0 (returned)
+    (with-redefs [clajent.mcp.engine/spawn (fn [_ _] {:run "run-8" :session "s8" :state "finished" :outcome "succeeded"
+                                                      :detached true :result {:text "done"}})
+                  clajent.mcp.engine/wait (fn [& _] (throw (ex-info "must not wait" {})))]
+      (binding [*err* (java.io.StringWriter.)]
+        (let [out (with-out-str (is (= "run-8" (:run (clajent.mcp.recipe/run! nil review-pr ["--repo" "o/r" "--pr" "7" "--detached"]
+                                                                              {:project cwd})))))]
+          (is (= "run-8\n" out))))))
+  (testing "nor is one a fast worker already finished with another outcome"
+    (doseq [[outcome error] [["failed" {:kind :provider :message "boom"}]
+                             ["timed-out" {:kind :timeout}]
+                             ["cancelled" {:kind :cancelled}]]]
+      (with-redefs [clajent.mcp.engine/spawn (fn [_ _] {:run "run-7" :session "s7" :state "finished" :outcome outcome
+                                                        :detached true :result {:error error}})
+                    clajent.mcp.engine/wait (fn [& _] (throw (ex-info "must not wait" {})))]
+        (binding [*err* (java.io.StringWriter.)]
+          (let [out (with-out-str (is (= "run-7" (:run (clajent.mcp.recipe/run! nil review-pr ["--repo" "o/r" "--pr" "7" "--detached"]
+                                                                                {:project cwd})))
+                                      outcome))]
+            (is (= "run-7\n" out) outcome)))))))
+
+(deftest spawn-and-follow-up-take-detached
+  (let [p (mcp/part {:execution-options {:binary fake}})
+        props #(get-in (first (filter (fn [t] (= % (:name t))) (:tools p))) [:input-schema :properties :detached])]
+    (is (= :boolean (:type (props "spawn"))))
+    (is (= :boolean (:type (props "follow_up"))))
+    (is (re-find #"lost" (:description (props "spawn"))))
+    ((:close! p))))
+
 (deftest a-command-line-run-records-the-name-it-was-given
   (let [g ((requiring-resolve 'clajent.mcp.engine/engine)
            {:profiles {:quick {:provider :claude}} :execution-options {:binary fake}})
@@ -524,3 +585,22 @@
           (is (re-find #"all_projects" (:error (call c "runs" {}))))
           (is (= [] (get (call c "runs" {"all_projects" true}) "runs")))
           (finally (client/close c) ((:close! p))))))))
+
+(deftest a-detached-command-line-run-that-failed-to-launch-exits-nonzero
+  (let [form (pr-str
+              `(do (require 'clajent.mcp.engine 'clajent.mcp.recipe)
+                   (with-redefs [clajent.mcp.engine/spawn
+                                 (fn [_# _#] {:run "run-9" :session "s9" :state "finished" :outcome "failed" :detached true
+                                              :result {:error {:kind :launch-failed :message "could not launch"}}})]
+                     (clajent.mcp.recipe/run! nil {:args {:task {:desc "what" :require true}} :prompt "{{task}}"}
+                                              ["--task" "x" "--detached"] {:project ~cwd}))
+                   (System/exit 0)))
+        p (.start (doto (ProcessBuilder. ^java.util.List ["bb" "-cp" (.getCanonicalPath (io/file "src")) "-e" form])
+                    (.directory (io/file cwd))))
+        out (future (slurp (.getInputStream p)))
+        err (future (slurp (.getErrorStream p)))]
+    (if (.waitFor p 60 java.util.concurrent.TimeUnit/SECONDS)
+      (do (is (= 1 (.exitValue p)))
+          (is (re-find #"launch-failed" (str (deref out 10000 ""))) "the failure is printed")
+          (is (re-find #"failed" (str (deref err 10000 "")))))
+      (do (.destroyForcibly p) (is false "the process did not exit")))))

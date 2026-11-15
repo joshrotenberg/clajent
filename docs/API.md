@@ -582,3 +582,83 @@ request was made, read from the store's row so a completion race cannot hide it.
 Owners record `:control 1` in their owner map; interrupting a run whose owner
 lacks it (an older release) is refused. The SQLite store adds a `cancellation`
 column to databases from earlier releases when opened.
+
+## Runs that outlive their server (detached)
+
+`:detached true` on `clajent.mcp.engine/spawn` or `follow-up` runs the turn in a
+worker process of its own, so it survives the server that started it. It is run
+metadata like `:recipe`, not session configuration or affinity input. Ordinary
+runs still end with their server. A detached run needs a store another process
+can open (`store/reopen-spec`: SQLite with an absolute `:db` and `:pod`; the memory
+store returns nil) and the engine's `:launcher`, `(fn [spec-ref] ...)`, supplied
+by the embedding application. Without both, or with execution options or an
+assignment that are not plain data (callbacks), it is refused. The library does
+not embed a runtime command or discover a classpath: the launcher uses the
+application's pinned version, must start the worker detached from the caller's
+process group (a plain `ProcessBuilder` child cannot) with closed stdin and
+redirected output, and call `clajent.mcp.worker/-main` with
+`--store <EDN> --run <id> --token <token>`, or `clajent.mcp.worker/run!`.
+`clajent.internal.detached/launcher` is a reference launcher for POSIX platforms
+(below).
+
+Launch sequence: the assignment is validated and resolved exactly as for an
+ordinary spawn (provider choice, rendered prompt, resume source, worktree and
+affinity rules) and frozen into a versioned EDN execution specification;
+`store/put-starting!` records the run in state `"starting"` with a ticket
+`{:token :expires-at :spec}` and the launching process's identity, atomically with
+the session reservation (the hold is marked `:starting`, so not even the launching
+engine's same-instance shortcut takes it); the launcher receives only references,
+`{:store reopen-spec :run id :token token}`, never the prompt. The worker opens
+its own store connection and `store/claim-launch!` moves the row to `"running"`
+under the worker's owner, only when the token matches and the ticket
+(`:launch-expiry-ms`, default 30 s) has not expired; a duplicate or late claim
+starts no provider. `store/expire-launch!` fails an unclaimed expired run, found
+by `inspect`, `wait`, `runs` or a late worker; `fail-launch!` settles a launcher
+that threw. The launching engine never relaunches and holds no handle for the run:
+`wait`, `inspect`, `runs` and `interrupt` reach it through the store, `"starting"`
+counts as unfinished, reconciliation never marks it lost before expiry, and
+`close!` leaves it and its worker alone. The worker then runs the turn through the
+ordinary path (cancellation polling, worktree settlement, health recording,
+terminal persistence) and exits only once its terminal result is committed,
+after bounded retries; a failed write is reported on stderr and exits nonzero,
+and the provider is never rerun to recover it. A detached run at a usage limit
+fails and records the provider mark; it does not wait. SQLite databases from earlier
+releases gain the ticket columns when opened.
+
+### Ownership, the reference launcher and what survives
+
+A detached run is owned by its worker: from the claim on, the run's owner is the
+worker process, not the server that started it. Until the claim the run is
+`"starting"` and the owner is the starting server; `runs` and snapshots show
+`:detached true`. Any server sharing the store can `wait` on, `inspect` or
+`interrupt` it; an interrupt is a cancellation request in the store (see above)
+that the worker's polling carries out, so the run ends `cancelled` however far
+away the interrupting server is. An interrupt of a `"starting"` run waits for the
+claim like any request.
+
+`(clajent.internal.detached/launcher {:command [...] :log-dir dir})` returns a
+`:launcher` for the engine. `:command` is the worker's command as a vector of
+strings, the application's pinned runtime (for example
+`["bb" "-cp" "src" "-m" "clajent.mcp.worker"]`); the launcher appends `--store
+<reopen spec as EDN> --run <id> --token <token>`. The arguments are a vector
+handed to the operating system, never a shell string. The worker gets its own
+session with `setsid` when the platform has one (Linux); on macOS, which has
+none, it is started through `/bin/sh` with job control (`set -m`) as a
+background job, which gives it a process group of its own and leaves it without
+a parent (the command reaches the shell as positional parameters). Its stdin is
+`/dev/null` and its stdout and stderr are appended to `<log-dir>/<run>.log`,
+created with mode 0600. The launcher returns once the process has started, it
+does not wait for the claim, and it throws when the process cannot be started or
+on a platform that is not POSIX (Windows).
+
+What survives: the starting server's exit, however it happens (`close!` leaves
+the run alone), and signals sent to that server's process group. What does not:
+a machine reboot, or a worker that is killed. Such a run reads as `lost` once its
+owner is gone, and is never replayed; the provider is not rerun to recover it. A
+run whose worker never claimed it within `:launch-expiry-ms` fails instead.
+
+In `clajent.mcp`, `spawn` and `follow_up` take a boolean `detached`, and `part`
+takes `:launcher` and passes it to the engine. Recipes (`clajent.mcp.recipe`)
+take a boolean `detached` override: the MCP argument `detached`, and on a command
+line the flag `--detached` with no value. A detached `recipe/run!` prints the
+run reference on stdout and returns the starting snapshot instead of waiting.

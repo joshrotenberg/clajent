@@ -14,6 +14,14 @@ merging, no resident kernel. Workflows, Git and GitHub helpers, a resident kerne
 frontends are built elsewhere (the `stack` branch holds what used to live
 here) and come back only when they are part of running the CLIs themselves.
 
+Subagent runs can be detached: a worker process of its own runs the turn, owned
+by that worker and reachable through the shared store (wait, inspect, interrupt
+from any server), so it outlives the server that started it. The library records
+the run and hands a launcher references only; the application supplies the
+launcher (a POSIX reference one is included). Detaching does not make a run
+durable against a machine reboot or a killed worker: such a run reads as lost and
+is never replayed, because rerunning a provider turn is not safe to do silently.
+
 New providers that expose a headless or session mode fit the same contract: a
 turn request in, a turn result out.
 

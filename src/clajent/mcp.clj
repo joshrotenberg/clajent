@@ -73,6 +73,14 @@
    :output_schema {:type :object
                    :description "A JSON Schema for the final answer; the result's data holds it."}})
 
+(def ^:private detached-property
+  {:type :boolean
+   :description (str "Run the turn in a worker process of its own that outlives this server: the run is "
+                     "starting until the worker claims it, then running, and any server sharing the store "
+                     "can wait on, inspect or interrupt it. Needs a server with a shared sqlite store and a "
+                     "launcher. If the worker is killed or the machine restarts the run reads as lost; it is "
+                     "never replayed.")})
+
 (defn- spawn-assignment
   "Convert clajent's keys, leaving schemas and native option values as given."
   [args]
@@ -99,6 +107,7 @@
                       "out come from the named profile.")
     :input-schema {:type :object
                     :properties (assoc (assignment-properties (:profiles @eng))
+                                       :detached detached-property
                                        :queue {:type :boolean
                                                :description (str "When the server limits how many runs are live and "
                                                                  "the limit is reached, queue the spawn instead of "
@@ -114,7 +123,8 @@
     :input-schema {:type :object
                    :properties {:session {:description "A session reference string, or a saved_session object."}
                                 :prompt {:type :string}
-                                :timeout_ms {:type :integer}}
+                                :timeout_ms {:type :integer}
+                                :detached detached-property}
                    :required [:session :prompt]}
     :handler (fn [{:strs [session] :as args} _]
                (guarded #(engine/follow-up eng (if (map? session) (saved-session session) session)
@@ -143,7 +153,7 @@
    {:name "runs"
     :description (str "List runs, newest first, as compact summaries (inspect has a run's result): run, session, "
                       "state (starting, running or finished), provider, recipe, cwd, project_cwd, started_at, "
-                      "owner and worktree branch, and for a finished run finished_at and outcome. Includes runs "
+                      "owner, whether it is detached, and worktree branch, and for a finished run finished_at and outcome. Includes runs "
                       "of other servers sharing the store; a run whose server exited is shown as lost. Limited "
                       "to the server's project unless all_projects is true; a server with no project needs "
                       "all_projects, project or cwd. Returns at most limit runs (default 50, at most 500).")
@@ -170,7 +180,7 @@
        "wait (any or all) or inspect reads results; follow_up continues a finished run's "
        "conversation; spawn with affinity keeps related work in one conversation until it grows "
        "too large; spawn with worktree runs work that changes files in its own git worktree and commits it "
-       "when the run succeeds; interrupt cancels; runs lists runs across servers; status shows which providers are at a limit. "
+       "when the run succeeds; detached true runs a turn in a process that outlives this server; interrupt cancels; runs lists runs across servers; status shows which providers are at a limit. "
        "Write each prompt as a self-contained assignment: "
        "the subagent does not see this conversation. A succeeded outcome means the run "
        "finished, not that its work is correct; check it."))
@@ -301,7 +311,11 @@
   - :affinity  limits for affinity lanes, {:max-context-tokens :max-runs} (see
                clajent.mcp.engine/engine)
   - :store  a clajent.mcp.store/Store shared with other servers (see
-            clajent.mcp.engine/engine); the caller opens and closes it"
+            clajent.mcp.engine/engine); the caller opens and closes it
+  - :launcher  what starts a detached run's worker (see
+               clajent.mcp.engine/engine, and clajent.internal.detached/launcher
+               for a reference one); with it and a sqlite :store, spawn and
+               follow_up take detached true"
   ([] (part {}))
   ([{:keys [profiles] :as opts}]
    (doseq [path (profile-files profiles)
