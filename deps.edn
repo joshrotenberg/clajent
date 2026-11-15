@@ -4,7 +4,7 @@
  :aliases {:test {:extra-paths ["test"]
                   ;; for the clajent.mcp tests; clajent itself does not depend on presa
                   :extra-deps {org.babashka/cli {:mvn/version "0.12.92"}
-                               io.github.joshrotenberg/presa {:mvn/version "0.1.2"}}
+                               io.github.joshrotenberg/presa {:mvn/version "0.1.8"}}
                   :main-opts ["-m" "clajent.test-runner"]}
            :live-common-controls {:extra-paths ["test"] :main-opts ["-m" "clajent.common-control-live-test-runner"]}
            :live-common {:extra-paths ["test"] :main-opts ["-m" "clajent.common-live-test-runner"]}
