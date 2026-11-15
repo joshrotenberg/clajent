@@ -16,6 +16,19 @@
             [clajent.mcp.engine :as engine]
             [clajent.mcp.store :as store]))
 
+(def close-ms
+  "How long run! waits for the store to close. A store write still blocked
+  after the engine closed can hold the store's lock; the worker exits anyway."
+  10000)
+
+(defn- close-store!
+  "Close store s on a daemon thread, waiting at most close-ms."
+  [s]
+  (.join (doto (Thread. ^Runnable #(try (store/close! s) (catch Throwable _)) "clajent-mcp-worker-close")
+           (.setDaemon true)
+           (.start))
+         (long close-ms)))
+
 (defn run!
   "Run detached run rid. reopen is the store's reopen specification (see
   clajent.mcp.store/reopen-spec), token the run's launch token. Returns
@@ -29,7 +42,8 @@
                     engine closed (reported on stderr); the provider is never
                     run again to recover it
 
-  The store and the engine are closed before it returns."
+  The engine is closed before it returns, and the store closed or, when a
+  write still holds it, left to the process's exit after close-ms."
   [{:keys [reopen run token]}]
   (let [s (store/reopen reopen)]
     (try
@@ -46,7 +60,7 @@
                           (= "finished" (:state (try (store/run s run) (catch Throwable _ nil)))))
                    :committed
                    status)})
-      (finally (store/close! s)))))
+      (finally (close-store! s)))))
 
 (defn- parse-args
   "{:reopen :run :token} from the command line: --store EDN, --run id, --token token."

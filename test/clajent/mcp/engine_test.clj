@@ -1234,6 +1234,33 @@
               (is (= [{:kind :finish :run run}] (:ledger report))))))
         (finally (deliver gate :go) (e/close! g) (e/close! w))))))
 
+(deftest a-worker-returns-though-a-blocked-write-holds-its-store
+  (let [s (store/memory)
+        refs (atom [])
+        gate (promise)
+        blocking? (atom false)
+        g (detached-over s #(swap! refs conj %) {})
+        wrapped (wrapping s {:finish-run! (fn [rid snap]
+                                            (if @blocking?
+                                              (do @gate (store/finish-run! s rid snap))
+                                              (do (reset! blocking? true) (throw (ex-info "store down" {})))))
+                             ;; as SQLite's close! waits for the lock the blocked write holds
+                             :close! (fn [] @gate nil)})]
+    (try
+      (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})
+      (let [{:keys [run token]} (first @refs)]
+        (with-redefs [e/finish-retries 1
+                      e/interrupt-settle-ms 200
+                      clajent.mcp.worker/close-ms 200
+                      store/reopen (fn [_] wrapped)
+                      e/engine (let [real e/engine] (fn [opts] (real (assoc opts :execution-options {:binary fake}))))]
+          (binding [*err* (java.io.StringWriter.)]
+            (let [result (deref (future (clajent.mcp.worker/run! {:reopen {:store :elsewhere} :run run :token token}))
+                                10000 ::blocked)]
+              (is (not= ::blocked result) "the worker returned")
+              (is (= :not-committed (:status result)))))))
+      (finally (deliver gate :go) (e/close! g)))))
+
 (deftest a-worker-whose-write-lands-at-close-reports-committed
   (let [s (store/memory)
         refs (atom [])
