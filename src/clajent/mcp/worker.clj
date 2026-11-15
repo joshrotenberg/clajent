@@ -25,19 +25,27 @@
   - :not-claimed  the ticket was already claimed, expired or not this token's:
                   no provider was started
   - :not-committed  the turn ran, but its terminal result could not be
-                    written, after bounded retries (reported on stderr); the
-                    provider is never run again to recover it
+                    written, after bounded retries and a last attempt when the
+                    engine closed (reported on stderr); the provider is never
+                    run again to recover it
 
   The store and the engine are closed before it returns."
   [{:keys [reopen run token]}]
   (let [s (store/reopen reopen)]
     (try
-      (let [eng (engine/engine {:store s})]
-        (try
-          (if-let [spec (engine/claim-detached! eng run token)]
-            {:run run :status (engine/run-detached! eng spec)}
-            {:run run :status :not-claimed})
-          (finally (engine/close! eng))))
+      (let [eng (engine/engine {:store s})
+            status (try (if-let [spec (engine/claim-detached! eng run token)]
+                          (engine/run-detached! eng spec)
+                          :not-claimed)
+                        (catch Throwable e (engine/close! eng) (throw e)))
+            {:keys [ledger]} (engine/close! eng)]
+        ;; close! tries unsettled writes once more: a result it wrote is committed
+        {:run run
+         :status (if (and (= :not-committed status)
+                          (not-any? #(= run (:run %)) ledger)
+                          (= "finished" (:state (try (store/run s run) (catch Throwable _ nil)))))
+                   :committed
+                   status)})
       (finally (store/close! s)))))
 
 (defn- parse-args

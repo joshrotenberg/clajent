@@ -610,9 +610,14 @@
                  (catch Throwable _ false))
         (swap! eng update :unsettled dissoc k)))))
 
+(defn- daemon!
+  "Start f on a daemon thread, which never keeps the process alive."
+  ^Thread [nm f]
+  (doto (Thread. ^Runnable f ^String nm) (.setDaemon true) (.start)))
+
 (defn- start-sweeper!
-  "Keep one thread settling the ledger every sweep-ms while it is not empty.
-  It stops once the engine is closed, woken by :sweep-stop rather than
+  "Keep one daemon thread settling the ledger every sweep-ms while it is not
+  empty. It stops once the engine is closed, woken by :sweep-stop rather than
   interrupted, so a write in progress is never cut off."
   [eng]
   (let [start? (atom false)
@@ -622,12 +627,13 @@
                           (do (reset! start? true) (assoc st :sweeping? true :sweep-stop stop)))))
     (when @start?
       (swap! eng assoc :sweeper
-             (future
-               (loop []
-                 (when (and (not (:closed? @eng)) (= ::tick (deref stop sweep-ms ::tick)) (not (:closed? @eng)))
-                   (try (settle-ledger! eng) (catch Throwable _))
-                   (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
-                     (recur)))))))))
+             (daemon! "clajent-mcp-ledger-sweeper"
+                      (fn []
+                        (loop []
+                          (when (and (not (:closed? @eng)) (= ::tick (deref stop sweep-ms ::tick)) (not (:closed? @eng)))
+                            (try (settle-ledger! eng) (catch Throwable _))
+                            (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
+                              (recur))))))))))
 
 (defn- ledger-add!
   "Record store work that failed, to retry until it works: k is [:slot rid]
@@ -1729,7 +1735,8 @@
 (defn close!
   "Reject new work and settle every running turn: cancel them all, then wait
   for them against one deadline of interrupt-settle-ms. Then stop retrying
-  unsettled store work, after one last attempt. Returns a report:
+  unsettled store work, after one last attempt (each step bounded by
+  interrupt-settle-ms). Returns a report:
   :cancelled (runs cancelled), :unsettled (runs that had not settled by the
   deadline) and :ledger (store writes still failing, each {:kind :slot or
   :finish, :run id}; those rows stay running until another engine finds
@@ -1743,17 +1750,21 @@
       (finish-queued! eng rid "cancelled" {:kind :cancelled :message "the engine closed while it was queued"})))
   (let [live (remove (comp realized? :done) (filter :handle (vals (:runs @eng))))
         _ (run! (comp agent/cancel! :handle) live)
-        deadline (+ (System/currentTimeMillis) interrupt-settle-ms)]
-    (let [unsettled (->> live
-                         (remove #(not= ::pending (deref (:done %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
-                         (mapv :id))]
-      ;; stop the sweeper, let a pass in progress finish, then try the ledger once more
+        deadline (+ (System/currentTimeMillis) interrupt-settle-ms)
+        unsettled (->> live
+                       (remove #(not= ::pending (deref (:done %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
+                       (mapv :id))]
+      ;; stop the sweeper, let a pass in progress finish, then try the ledger
+      ;; once more; each bounded, on daemon threads, so a blocked store write
+      ;; delays close! by at most interrupt-settle-ms twice and never holds the process
       (when-let [p (:sweep-stop @eng)] (deliver p ::stop))
-      (when-let [f (:sweeper @eng)] (deref f (+ sweep-ms interrupt-settle-ms) nil))
-      (try (settle-ledger! eng) (catch Throwable _))
+      (when-let [^Thread t (:sweeper @eng)] (.join t (long interrupt-settle-ms)))
+      (when (seq (:unsettled @eng))
+        (.join (daemon! "clajent-mcp-ledger-close" #(try (settle-ledger! eng) (catch Throwable _)))
+               (long interrupt-settle-ms)))
       {:cancelled (count live)
        :unsettled unsettled
        :ledger (->> (vals (:unsettled @eng))
                     (mapv (fn [{:keys [kind rid]}] {:kind kind :run rid}))
                     (sort-by :run)
-                    vec)})))
+                    vec)}))

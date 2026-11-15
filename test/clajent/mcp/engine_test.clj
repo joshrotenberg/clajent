@@ -4,7 +4,8 @@
             [clojure.test :refer [deftest is testing]]
             [clajent.mcp.engine :as e]
             [clajent.mcp.profiles :as profiles]
-            [clajent.mcp.store :as store]))
+            [clajent.mcp.store :as store]
+            [clajent.mcp.worker]))
 
 (def fake (.getCanonicalPath (io/file "test/fixtures/fake-claude")))
 (def cwd (System/getProperty "user.dir"))
@@ -1188,9 +1189,10 @@
         (let [run (finished-by-a-failing-store g w refs)
               sweeper (:sweeper @w)]
           (is (some? sweeper) "a persistent write failure started the sweeper")
-          (is (not (future-done? sweeper)))
+          (is (.isAlive ^Thread sweeper))
+          (is (.isDaemon ^Thread sweeper) "it never keeps the process alive")
           (let [report (e/close! w)]
-            (is (future-done? sweeper) "close! returns after the sweeper ended")
+            (is (not (.isAlive ^Thread sweeper)) "close! returns after the sweeper ended")
             (is (= [{:kind :finish :run run}] (:ledger report)))
             (is (= "running" (:state (store/run s run))) "the row is left for an owner check")))
         (finally (e/close! g) (e/close! w)))))
@@ -1210,4 +1212,47 @@
           (let [report (e/close! w)]
             (is (empty? (:ledger report)))
             (is (= "finished" (:state (store/run s run))))))
-        (finally (e/close! g) (e/close! w))))))
+        (finally (e/close! g) (e/close! w)))))
+  (testing "a blocked write: close! returns within its bounds and reports it"
+    (let [s (store/memory)
+          refs (atom [])
+          gate (promise)
+          blocking? (atom false)
+          g (detached-over s #(swap! refs conj %) {})
+          w (e/engine {:store (wrapping s {:finish-run! (fn [rid snap]
+                                                         (if @blocking?
+                                                           (do @gate (store/finish-run! s rid snap))
+                                                           (throw (ex-info "store down" {}))))})
+                       :execution-options {:binary fake}})]
+      (try
+        (with-redefs [e/interrupt-settle-ms 300]
+          (let [run (finished-by-a-failing-store g w refs)]
+            (reset! blocking? true)
+            (let [t0 (System/currentTimeMillis)
+                  report (e/close! w)]
+              (is (< (- (System/currentTimeMillis) t0) 5000) "close! did not wait for the blocked write")
+              (is (= [{:kind :finish :run run}] (:ledger report))))))
+        (finally (deliver gate :go) (e/close! g) (e/close! w))))))
+
+(deftest a-worker-whose-write-lands-at-close-reports-committed
+  (let [s (store/memory)
+        refs (atom [])
+        down? (atom true)
+        g (detached-over s #(swap! refs conj %) {})
+        wrapped (wrapping s {:finish-run! (fn [rid snap]
+                                            (if @down?
+                                              ;; fails the run's one try, works for close!'s
+                                              (do (reset! down? false) (throw (ex-info "store down" {})))
+                                              (store/finish-run! s rid snap)))
+                             :close! (fn [] nil)})]
+    (try
+      (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})
+      (let [{:keys [run token]} (first @refs)]
+        (with-redefs [e/finish-retries 1
+                      store/reopen (fn [_] wrapped)
+                      e/engine (let [real e/engine] (fn [opts] (real (assoc opts :execution-options {:binary fake}))))]
+          (binding [*err* (java.io.StringWriter.)]
+            (let [{:keys [status]} (clajent.mcp.worker/run! {:reopen {:store :elsewhere} :run run :token token})]
+              (is (= "finished" (:state (store/run s run))) "close! wrote the result")
+              (is (= :committed status) "and the worker says so")))))
+      (finally (e/close! g)))))
