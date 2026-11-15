@@ -726,7 +726,10 @@
           (.destroyForcibly p)
           (testing "when the process exits the run finishes and the place frees"
             (is (:condition-met (e/wait g [run] {:timeout-ms 10000})))
-            (is (= "running" (:state (spawn g "two")))))
+            ;; the stubbed second turn is already complete, so under load the
+            ;; run can be finished by the time spawn returns; not being refused
+            ;; is what shows the place freed
+            (is (contains? #{"running" "finished"} (:state (spawn g "two")))))
           (e/close! g)))
       (finally (.destroyForcibly p)))))
 
