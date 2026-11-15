@@ -472,7 +472,17 @@
                   (with-out-str (is (= "run-9" (:run (clajent.mcp.recipe/run! nil review-pr ["--repo" "o/r" "--pr" "7" "--detached"]
                                                                               {:project cwd}))))))]
         (is (= "run-9\n" out))
-        (is (re-find #"detached run-9" (str err)))))))
+        (is (re-find #"detached run-9" (str err))))))
+  (testing "a detached run a fast worker already finished successfully is not a failed launch"
+    ;; a failed launch calls System/exit 1, which would end this run, so reaching the
+    ;; assertions at all means it exited 0 (returned)
+    (with-redefs [clajent.mcp.engine/spawn (fn [_ _] {:run "run-8" :session "s8" :state "finished" :outcome "succeeded"
+                                                      :detached true :result {:text "done"}})
+                  clajent.mcp.engine/wait (fn [& _] (throw (ex-info "must not wait" {})))]
+      (binding [*err* (java.io.StringWriter.)]
+        (let [out (with-out-str (is (= "run-8" (:run (clajent.mcp.recipe/run! nil review-pr ["--repo" "o/r" "--pr" "7" "--detached"]
+                                                                              {:project cwd})))))]
+          (is (= "run-8\n" out)))))))
 
 (deftest spawn-and-follow-up-take-detached
   (let [p (mcp/part {:execution-options {:binary fake}})

@@ -1145,3 +1145,42 @@
         (is (true? (:detached (first (filter #(= (:run snap) (:run %)) (e/runs g {:all-projects true}))))))
         (is (= 1 (count (e/runs g {:all-projects true})))))
       (finally (e/close! g)))))
+
+(deftest a-lane-write-failure-cannot-undo-an-accepted-launch
+  (let [down (fn [& _] (throw (ex-info "store down" {})))
+        out (fn [f] (binding [*err* (java.io.StringWriter.)] (f)))]
+    (testing "a new lane: spawn still returns the run it started"
+      (let [g (e/engine {:store (wrapping (store/memory) {:put-lane! down}) :execution-options {:binary fake}})]
+        (try
+          (let [snap (out #(spawn g "context 100" :affinity "lane"))]
+            (is (some? (:run snap)))
+            (is (= "succeeded" (:outcome (first (:runs (e/wait g [(:run snap)] {})))))))
+          (finally (e/close! g)))))
+    (testing "an existing lane: the follow-up's run is still returned"
+      (let [g (e/engine {:store (wrapping (store/memory) {:bump-lane! (fn [& _] (throw (ex-info "store down" {})))})
+                         :execution-options {:binary fake}})]
+        (try
+          (let [a (spawn g "context 100" :affinity "lane")
+                _ (e/wait g [(:run a)] {})
+                b (out #(spawn g "context 100" :affinity "lane"))]
+            (is (= (:session a) (:session b)))
+            (is (= "followed" (get-in b [:affinity :action]))))
+          (finally (e/close! g)))))))
+
+(deftest close-stops-the-ledger-sweeper
+  (let [s (store/memory)
+        refs (atom [])
+        g (detached-over s #(swap! refs conj %) {})
+        w (e/engine {:store (wrapping s {:finish-run! (fn [_ _] (throw (ex-info "store down" {})))})
+                     :execution-options {:binary fake}})]
+    (try
+      (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})
+      (let [{:keys [run token]} (first @refs)
+            spec (e/claim-detached! w run token)]
+        (binding [*err* (java.io.StringWriter.)] (e/run-detached! w spec))
+        (let [sweeper (:sweeper @w)]
+          (is (some? sweeper) "a persistent write failure started the sweeper")
+          (is (not (future-done? sweeper)))
+          (e/close! w)
+          (is (await-true #(future-done? sweeper)) "the sweeper is done soon after close!")))
+      (finally (e/close! g) (e/close! w)))))

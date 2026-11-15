@@ -618,12 +618,18 @@
                           (do (reset! start? false) st)
                           (do (reset! start? true) (assoc st :sweeping? true)))))
     (when @start?
-      (future
-        (loop []
-          (Thread/sleep (long sweep-ms))
-          (try (settle-ledger! eng) (catch Throwable _))
-          (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
-            (recur)))))))
+      ;; stops once the engine is closed: close! cancels it, and it checks the flag itself
+      (let [f (future
+                (try
+                  (loop []
+                    (when-not (:closed? @eng)
+                      (Thread/sleep (long sweep-ms))
+                      (try (settle-ledger! eng) (catch Throwable _))
+                      (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
+                        (recur))))
+                  (catch InterruptedException _)))]
+        (swap! eng assoc :sweeper f)
+        (when (:closed? @eng) (future-cancel f))))))
 
 (defn- ledger-add!
   "Record store work that failed, to retry until it works: k is [:slot rid]
@@ -1120,6 +1126,13 @@
     (store/bump-lane! s k sid)
     (swap! eng update-in [:lanes k :turns] (fnil inc 0))))
 
+(defn- lane-write!
+  "Run lane write f after a launch was accepted. A failure is reported, never
+  thrown: nothing undoes an accepted launch, and the caller must get its run."
+  [snap f]
+  (try (f)
+       (catch Exception e (report! nil {:id (:run snap)} "lane write failed" e))))
+
 (defn- last-context
   "The context size of session sid's newest finished run: its tokens,
   ::unknown when the run reported none, or nil when no finished run is
@@ -1209,7 +1222,7 @@
                               (and lane (= action "rolled")) (assoc :previous-session (:session lane)))
                        snap (spawn-fresh eng assignment (assoc run-meta :affinity info))]
                    (when (not= action "parallel")
-                     (lane-put! eng key {:session (:session snap) :turns 1}))
+                     (lane-write! snap #(lane-put! eng key {:session (:session snap) :turns 1})))
                    snap))
         [decision action reason] (lane-decision eng lane assignment max-tokens)]
     (if (= decision :follow)
@@ -1219,7 +1232,7 @@
                         (if (::busy (ex-data e)) ::busy (throw e))))]
         (if (= ::busy snap)
           (fresh! "parallel" (str "lane session " (:session lane) " is busy"))
-          (do (lane-bump! eng key (:session lane)) snap)))
+          (do (lane-write! snap #(lane-bump! eng key (:session lane))) snap)))
       (fresh! action reason))))
 
 (defn- finish-queued!
@@ -1722,6 +1735,7 @@
   [eng]
   (swap! eng assoc :closed? true)
   (when-let [^Thread t (:poller @eng)] (.interrupt t))
+  (when-let [f (:sweeper @eng)] (future-cancel f))
   ;; under the pump's lock: an entry it started is a real run, settled below
   (locking eng
     (doseq [rid (:queue @eng)]

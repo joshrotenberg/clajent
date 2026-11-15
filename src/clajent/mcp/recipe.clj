@@ -295,8 +295,8 @@
             args (parse-args recipe argv)
             snap (start! eng recipe args project (select-keys opts [:name]))]
         (if (true? (:detached args))
-          (if (= "finished" (:state snap))
-            ;; admission already settled it: the launch failed
+          (if (and (= "finished" (:state snap)) (not= "succeeded" (:outcome snap)))
+            ;; admission already settled it without success: the launch failed
             (do (binding [*out* *err*]
                   (println (str name ": " (:outcome snap) ", session " (:session snap))))
                 (println (or (get-in snap [:result :text]) (pr-str (get-in snap [:result :error]))))
