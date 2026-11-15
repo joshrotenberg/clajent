@@ -295,8 +295,9 @@
             args (parse-args recipe argv)
             snap (start! eng recipe args project (select-keys opts [:name]))]
         (if (true? (:detached args))
-          (if (and (= "finished" (:state snap)) (not= "succeeded" (:outcome snap)))
-            ;; admission already settled it without success: the launch failed
+          (if (#{"launch-failed" "launch-expired"} (some-> (get-in snap [:result :error :kind]) clojure.core/name))
+            ;; admission settled it as a launch that never ran; any other state,
+            ;; finished included, is a worker that took the run
             (do (binding [*out* *err*]
                   (println (str name ": " (:outcome snap) ", session " (:session snap))))
                 (println (or (get-in snap [:result :text]) (pr-str (get-in snap [:result :error]))))

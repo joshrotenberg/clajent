@@ -92,7 +92,7 @@
 (deftest close-cancels-live-work
   (let [g (eng)
         {:keys [run]} (spawn g "sleep 30")]
-    (is (= {:cancelled 1 :unsettled []} (e/close! g)))
+    (is (= {:cancelled 1 :unsettled [] :ledger []} (e/close! g)))
     (is (= "cancelled" (:outcome (e/inspect g run))))
     (is (thrown-with-msg? Exception #"closed" (spawn g "x")))))
 
@@ -988,7 +988,7 @@
             (is (= "succeeded" (:outcome (done g x))) "a run completes while the read blocks")
             (is (= "finished" (:state (store/run s (:run x)))) "and is recorded")
             (let [closing (future (e/close! g))]
-              (is (= {:cancelled 0 :unsettled []} (deref closing 5000 :blocked)) "close! settles")))
+              (is (= {:cancelled 0 :unsettled [] :ledger []} (deref closing 5000 :blocked)) "close! settles")))
           (finally (spit gate "go") (deliver release true) (e/close! g)))))))
 
 (deftest a-local-interrupt-cancels-before-recording-the-request
@@ -1167,20 +1167,47 @@
             (is (= "followed" (get-in b [:affinity :action]))))
           (finally (e/close! g)))))))
 
+(defn- finished-by-a-failing-store
+  "Spawn a detached run on g and run it on w, whose store fails finish-run!
+  while down? is true. Returns the run id."
+  [g w refs]
+  (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})
+  (let [{:keys [run token]} (first @refs)
+        spec (e/claim-detached! w run token)]
+    (binding [*err* (java.io.StringWriter.)] (e/run-detached! w spec))
+    run))
+
 (deftest close-stops-the-ledger-sweeper
-  (let [s (store/memory)
-        refs (atom [])
-        g (detached-over s #(swap! refs conj %) {})
-        w (e/engine {:store (wrapping s {:finish-run! (fn [_ _] (throw (ex-info "store down" {})))})
-                     :execution-options {:binary fake}})]
-    (try
-      (e/spawn g {:provider "claude" :cwd cwd :prompt "x" :detached true})
-      (let [{:keys [run token]} (first @refs)
-            spec (e/claim-detached! w run token)]
-        (binding [*err* (java.io.StringWriter.)] (e/run-detached! w spec))
-        (let [sweeper (:sweeper @w)]
+  (testing "a write still failing: the sweeper ends and close! reports the write"
+    (let [s (store/memory)
+          refs (atom [])
+          g (detached-over s #(swap! refs conj %) {})
+          w (e/engine {:store (wrapping s {:finish-run! (fn [_ _] (throw (ex-info "store down" {})))})
+                       :execution-options {:binary fake}})]
+      (try
+        (let [run (finished-by-a-failing-store g w refs)
+              sweeper (:sweeper @w)]
           (is (some? sweeper) "a persistent write failure started the sweeper")
           (is (not (future-done? sweeper)))
-          (e/close! w)
-          (is (await-true #(future-done? sweeper)) "the sweeper is done soon after close!")))
-      (finally (e/close! g) (e/close! w)))))
+          (let [report (e/close! w)]
+            (is (future-done? sweeper) "close! returns after the sweeper ended")
+            (is (= [{:kind :finish :run run}] (:ledger report)))
+            (is (= "running" (:state (store/run s run))) "the row is left for an owner check")))
+        (finally (e/close! g) (e/close! w)))))
+  (testing "a store that recovered before close!: the last attempt writes it"
+    (let [s (store/memory)
+          refs (atom [])
+          down? (atom true)
+          g (detached-over s #(swap! refs conj %) {})
+          w (e/engine {:store (wrapping s {:finish-run! (fn [rid snap]
+                                                         (if @down?
+                                                           (throw (ex-info "store down" {}))
+                                                           (store/finish-run! s rid snap)))})
+                       :execution-options {:binary fake}})]
+      (try
+        (let [run (finished-by-a-failing-store g w refs)]
+          (reset! down? false)
+          (let [report (e/close! w)]
+            (is (empty? (:ledger report)))
+            (is (= "finished" (:state (store/run s run))))))
+        (finally (e/close! g) (e/close! w))))))

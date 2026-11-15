@@ -611,25 +611,23 @@
         (swap! eng update :unsettled dissoc k)))))
 
 (defn- start-sweeper!
-  "Keep one thread settling the ledger every sweep-ms while it is not empty."
+  "Keep one thread settling the ledger every sweep-ms while it is not empty.
+  It stops once the engine is closed, woken by :sweep-stop rather than
+  interrupted, so a write in progress is never cut off."
   [eng]
-  (let [start? (atom false)]
+  (let [start? (atom false)
+        stop (promise)]
     (swap! eng (fn [st] (if (:sweeping? st)
                           (do (reset! start? false) st)
-                          (do (reset! start? true) (assoc st :sweeping? true)))))
+                          (do (reset! start? true) (assoc st :sweeping? true :sweep-stop stop)))))
     (when @start?
-      ;; stops once the engine is closed: close! cancels it, and it checks the flag itself
-      (let [f (future
-                (try
-                  (loop []
-                    (when-not (:closed? @eng)
-                      (Thread/sleep (long sweep-ms))
-                      (try (settle-ledger! eng) (catch Throwable _))
-                      (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
-                        (recur))))
-                  (catch InterruptedException _)))]
-        (swap! eng assoc :sweeper f)
-        (when (:closed? @eng) (future-cancel f))))))
+      (swap! eng assoc :sweeper
+             (future
+               (loop []
+                 (when (and (not (:closed? @eng)) (= ::tick (deref stop sweep-ms ::tick)) (not (:closed? @eng)))
+                   (try (settle-ledger! eng) (catch Throwable _))
+                   (when (:sweeping? (swap! eng (fn [st] (if (seq (:unsettled st)) st (dissoc st :sweeping?)))))
+                     (recur)))))))))
 
 (defn- ledger-add!
   "Record store work that failed, to retry until it works: k is [:slot rid]
@@ -1730,12 +1728,15 @@
 
 (defn close!
   "Reject new work and settle every running turn: cancel them all, then wait
-  for them against one deadline of interrupt-settle-ms. Returns a report.
-  The store, if any, stays open: it belongs to the caller."
+  for them against one deadline of interrupt-settle-ms. Then stop retrying
+  unsettled store work, after one last attempt. Returns a report:
+  :cancelled (runs cancelled), :unsettled (runs that had not settled by the
+  deadline) and :ledger (store writes still failing, each {:kind :slot or
+  :finish, :run id}; those rows stay running until another engine finds
+  their owner gone). The store, if any, stays open: it belongs to the caller."
   [eng]
   (swap! eng assoc :closed? true)
   (when-let [^Thread t (:poller @eng)] (.interrupt t))
-  (when-let [f (:sweeper @eng)] (future-cancel f))
   ;; under the pump's lock: an entry it started is a real run, settled below
   (locking eng
     (doseq [rid (:queue @eng)]
@@ -1743,7 +1744,16 @@
   (let [live (remove (comp realized? :done) (filter :handle (vals (:runs @eng))))
         _ (run! (comp agent/cancel! :handle) live)
         deadline (+ (System/currentTimeMillis) interrupt-settle-ms)]
-    {:cancelled (count live)
-     :unsettled (->> live
-                     (remove #(not= ::pending (deref (:done %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
-                     (mapv :id))}))
+    (let [unsettled (->> live
+                         (remove #(not= ::pending (deref (:done %) (max 0 (- deadline (System/currentTimeMillis))) ::pending)))
+                         (mapv :id))]
+      ;; stop the sweeper, let a pass in progress finish, then try the ledger once more
+      (when-let [p (:sweep-stop @eng)] (deliver p ::stop))
+      (when-let [f (:sweeper @eng)] (deref f (+ sweep-ms interrupt-settle-ms) nil))
+      (try (settle-ledger! eng) (catch Throwable _))
+      {:cancelled (count live)
+       :unsettled unsettled
+       :ledger (->> (vals (:unsettled @eng))
+                    (mapv (fn [{:keys [kind rid]}] {:kind kind :run rid}))
+                    (sort-by :run)
+                    vec)})))

@@ -482,7 +482,19 @@
       (binding [*err* (java.io.StringWriter.)]
         (let [out (with-out-str (is (= "run-8" (:run (clajent.mcp.recipe/run! nil review-pr ["--repo" "o/r" "--pr" "7" "--detached"]
                                                                               {:project cwd})))))]
-          (is (= "run-8\n" out)))))))
+          (is (= "run-8\n" out))))))
+  (testing "nor is one a fast worker already finished with another outcome"
+    (doseq [[outcome error] [["failed" {:kind :provider :message "boom"}]
+                             ["timed-out" {:kind :timeout}]
+                             ["cancelled" {:kind :cancelled}]]]
+      (with-redefs [clajent.mcp.engine/spawn (fn [_ _] {:run "run-7" :session "s7" :state "finished" :outcome outcome
+                                                        :detached true :result {:error error}})
+                    clajent.mcp.engine/wait (fn [& _] (throw (ex-info "must not wait" {})))]
+        (binding [*err* (java.io.StringWriter.)]
+          (let [out (with-out-str (is (= "run-7" (:run (clajent.mcp.recipe/run! nil review-pr ["--repo" "o/r" "--pr" "7" "--detached"]
+                                                                                {:project cwd})))
+                                      outcome))]
+            (is (= "run-7\n" out) outcome)))))))
 
 (deftest spawn-and-follow-up-take-detached
   (let [p (mcp/part {:execution-options {:binary fake}})

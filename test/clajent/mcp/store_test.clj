@@ -1298,7 +1298,7 @@
         (let [snap (detached-run a "sleep 2")
               w (run-worker (first @refs))]
           (is (= "running" (:state (await-state b (:run snap) "running"))))
-          (is (= {:cancelled 0 :unsettled []} (e/close! a)))
+          (is (= {:cancelled 0 :unsettled [] :ledger []} (e/close! a)))
           (is (= "running" (:state (e/inspect b (:run snap)))))
           (let [final (first (:runs (e/wait b [(:run snap)] {:timeout-ms 20000})))]
             (is (= "succeeded" (:outcome final)))
