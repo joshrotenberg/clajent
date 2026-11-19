@@ -69,6 +69,72 @@
              (throw (ex-info "Fixture file did not appear" {:cwd cwd :file name :limit-ms limit-ms}))
              :else (do (Thread/sleep 5) (recur)))))))
 
+(deftest prepared-codex-turn-uses-exact-environment-and-owned-artifacts
+  (with-fixture [cwd {"record_context" true "session" "opaque-ID" "data" {"n" 42}}]
+    (let [req (assoc (request :codex cwd) :session {:provider :codex :id "opaque-ID"}
+                     :output-schema {"type" "object"})
+          argv ["--tag" "abc" "--tag" "" "exec" "resume" "opaque-ID" "--json"
+                "--output-last-message" "{clajent:last-message}"
+                "--output-schema" "{clajent:output-schema}" "-"]
+          env {"HOME" cwd "LC_ALL" "C" "SECRET_VALUE" "private-prepared-environment-value"}
+          launch {:env env :argv argv}
+          opts {:binary fixture-binary}
+          handle (core/start-prepared! req launch opts)
+          result (deref handle 5000 ::stuck)
+          seen (json/read-str (slurp (io/file cwd "seen.json")))
+          child-env (get (json/read-str (slurp (io/file cwd "context.json"))) "env")
+          child-args (get seen "argv")
+          final-file (nth child-args 9)
+          schema-file (nth child-args 11)]
+      (is (= :completed (:status result)) (pr-str result))
+      (is (= {"n" 42} (:data result)))
+      (is (= env (select-keys child-env (keys env))))
+      (is (nil? (get child-env "PATH")))
+      (is (= (:prompt req) (get seen "stdin")))
+      (is (= argv (assoc child-args 9 "{clajent:last-message}" 11 "{clajent:output-schema}")))
+      (is (every? #(.isAbsolute (io/file %)) [final-file schema-file]))
+      (is (not-any? #(.exists (io/file %)) [final-file schema-file]))
+      (is (not (str/includes? (pr-str [result (core/snapshot handle) (core/events handle)])
+                              (get env "SECRET_VALUE"))))
+      (spit (io/file cwd "fixture.json") (json/write-str {"session" "opaque-id"}))
+      (is (= :session-mismatch
+             (get-in @(core/start-prepared! req launch opts) [:native :session-error :reason]))))))
+
+(deftest prepared-codex-preserves-placeholder-text-in-an-unowned-operand
+  (with-fixture [cwd {}]
+    (let [marker "{clajent:last-message}"
+          argv ["exec" "--json" "--output-last-message" marker "--output-schema" marker "-"]
+          result @(core/start-prepared! (request :codex cwd) {:argv argv :env {}} {:binary fixture-binary})
+          seen (get (json/read-str (slurp (io/file cwd "seen.json"))) "argv")]
+      (is (= :completed (:status result)))
+      (is (.isAbsolute (io/file (nth seen 3))))
+      (is (= argv (assoc seen 3 marker))))))
+
+(deftest prepared-codex-looks-up-rollout-in-child-environment
+  (with-fixture [cwd {"mode" "usage-limit" "codex_home" "private-codex-home"}]
+    (let [req (request :codex cwd)
+          opts {:binary fixture-binary}
+          argv (:argv (core/plan req opts))
+          result @(core/start-prepared! req {:argv argv :env {"CODEX_HOME" "private-codex-home"}} opts)]
+      (is (= :usage-limit (get-in result [:error :kind])))
+      (is (= "usage_limit_exceeded" (get-in result [:native :turn-error "codex_error_info"])))
+      (is (nil? (get-in @(core/start-prepared! req {:argv argv :env {}} opts)
+                        [:native :turn-error]))))))
+
+(deftest prepared-claude-turn-is-cancellable
+  (with-fixture [cwd {"mode" "interrupt-handled"}]
+    (let [req (request :claude cwd)
+          opts {:binary fixture-binary}
+          handle (core/start-prepared! req {:argv (:argv (core/plan req opts)) :env {}}
+                                       opts)]
+      (try
+        (wait-ready! cwd)
+        (is (true? (core/cancel! handle)))
+        (is (= :cancelled (:status (deref handle 5000 ::stuck))))
+        (is (false? (get-in (core/snapshot handle) [:process :alive?])))
+        (is (false? (core/cancel! handle)))
+        (finally (core/cancel! handle))))))
+
 (deftest wait-file-waits-on-a-time-limit
   (with-directory
     (fn [cwd]

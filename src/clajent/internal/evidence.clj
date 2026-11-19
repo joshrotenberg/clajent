@@ -469,8 +469,8 @@
 
 (defn- continuation-session-error [provider evidence request]
   ;; A requested continuation is not evidence that the provider resumed it.
-  ;; Request validation owns UUID grammar; projection compares observed identity
-  ;; without replacing it or changing unrelated provider/transport failures.
+  ;; UUID selectors accept either hex case. A prepared adapter's opaque
+  ;; selector must match the identity the provider reported exactly.
   (when (and (= provider :codex) (:session request))
     (let [expected (get-in request [:session :id])
           observed (:session-id evidence)

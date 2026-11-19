@@ -242,26 +242,39 @@
       (Files/deleteIfExists path))
     (Files/deleteIfExists dir)))
 
+(defn- replace-environment! [^ProcessBuilder builder values]
+  (doto (.environment builder) (.clear) (.putAll values))
+  builder)
+
+(defn- rollout-home [plan child-env]
+  (cond
+    (:codex-home plan) (get-in plan [:codex-home :source])
+    (nil? child-env) (hermetic/codex-source-home (System/getenv))
+    :else
+    (when-let [home (or (some-> (not-empty (get child-env "CODEX_HOME")) io/file)
+                        (some-> (not-empty (get child-env "HOME")) (io/file ".codex")))]
+      (str (if (.isAbsolute ^java.io.File home) home (io/file (:cwd plan) home))))))
+
 (defn- codex-turn-error
   "For a Codex turn that failed (turn.failed, an error event, or a nonzero
   exit), the error its session rollout recorded (see
   clajent.internal.codex-rollout), read from the user's Codex home, which a
   hermetic turn's generated home links sessions/ to; else nil."
-  [provider plan evidence exit-code started-ms]
+  [provider plan child-env evidence exit-code started-ms]
   (when (and (= :codex provider)
              (:session-id evidence)
              (or (= "turn.failed" (get-in evidence [:terminal "type"]))
                  (:native-error evidence)
                  (and (integer? exit-code) (not (zero? exit-code)))))
-    (codex-rollout/turn-error (or (get-in plan [:codex-home :source]) (hermetic/codex-source-home (System/getenv)))
+    (codex-rollout/turn-error (rollout-home plan child-env)
                               (:session-id evidence) started-ms)))
 
 (defn- codex-context
   "For a Codex turn with a native session, the conversation's size its
   session rollout recorded (see clajent.internal.codex-rollout); else nil."
-  [provider plan evidence started-ms]
+  [provider plan child-env evidence started-ms]
   (when (and (= :codex provider) (:session-id evidence))
-    (codex-rollout/context (or (get-in plan [:codex-home :source]) (hermetic/codex-source-home (System/getenv)))
+    (codex-rollout/context (rollout-home plan child-env)
                            (:session-id evidence) started-ms)))
 
 (defn start! [request options plan]
@@ -468,16 +481,18 @@
          (reset! codex-home (some-> (:codex-home plan) hermetic/codex-home!))
          (deadline!)
          (when-not (or (:stop @control) @shutting-down?)
-           (let [argv (mapv (fn [index arg]
-                              (if (and (pos? index)
-                                       (#{"--output-last-message" "--output-schema" "--append-system-prompt-file"}
-                                        (nth (:argv plan) (dec index))))
-                                (str (get (:files @artifacts) arg arg))
-                                arg))
-                            (range) (:argv plan))
-                 builder (cond-> (doto (ProcessBuilder. ^java.util.List (into [(:executable plan)] argv))
-                                   (.directory (io/file (:cwd plan))))
-                           (:env plan) (hermetic/environment! (:env plan) @codex-home))
+           (let [template (:argv plan)
+                 ;; A caller may use placeholder text literally in another operand.
+                 paths (into {} (for [{:keys [id placeholder]} (:artifacts plan)]
+                                  [[(get request/artifact-flags id) placeholder]
+                                   (str (get (:files @artifacts) placeholder))]))
+                 argv (mapv (fn [i arg] (get paths [(get template (dec i)) arg] arg))
+                            (range) template)
+                 builder (doto (ProcessBuilder. ^java.util.List (into [(:executable plan)] argv))
+                           (.directory (io/file (:cwd plan))))
+                 _ (cond
+                     (:child-env options) (replace-environment! builder (:child-env options))
+                     (:env plan) (hermetic/environment! builder (:env plan) @codex-home))
                  child (.start builder)]
              (reset! process child)
              ;; The idle clock starts at launch, not while artifacts are prepared.
@@ -651,8 +666,8 @@
                           (evidence/project provider @collected
                                             {:request request :exit-code @exit-code
                                              :last-message @last-message :stderr @stderr
-                                             :turn-error (codex-turn-error provider plan @collected @exit-code started-ms)
-                                             :rollout-context (codex-context provider plan @collected started-ms)})
+                                             :turn-error (codex-turn-error provider plan (:child-env options) @collected @exit-code started-ms)
+                                             :rollout-context (codex-context provider plan (:child-env options) @collected started-ms)})
                           (catch Throwable t
                             {:status :failed :text (or (:partial-text @collected) "")
                              :session (when-let [id (:session-id @collected)] {:provider provider :id id})

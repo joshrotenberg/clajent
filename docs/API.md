@@ -30,6 +30,38 @@ with `--` is stdin data. Unknown, conflicting, cross-provider, or wrongly typed
 settings throw `ex-info` before launch. Plans include argv, cwd, stdin and named
 temporary artifact placeholders; they do not prove authentication or capability.
 
+A trusted CLI adapter that already computes a provider's complete ordered argv
+and child environment can call `core/plan-prepared` or `core/start-prepared!`.
+Both take the ordinary typed request, a launch map and optional execution
+options.
+
+```clojure
+(def launch {:argv ["exec" "--json" "--output-last-message" "{clajent:last-message}" "-"]
+             :env {"HOME" "/srv/agent" "PATH" "/usr/bin:/bin"}})
+(def turn (core/start-prepared! {:provider :codex :cwd "/srv/project" :prompt "Summarize the README"}
+                                launch {:binary "/opt/bin/codex"}))
+@turn
+```
+
+The adapter selects the native switches and enforces its policy. Clajent passes
+the vector directly to the executable, preserving repeated switches and empty arguments.
+Keep this host-only input separate from user-provided request arguments. The
+request still supplies stdin, timeout, expected session identity, typed provider
+settings validation, and decoding. Use `:binary` with an absolute path for
+predictable executable selection. `:env` completely replaces inherited
+variables (an empty map clears them). The plan lists environment variable names.
+
+For Codex supply exactly one `--output-last-message` followed by
+`{clajent:last-message}`. A Codex request with `:output-schema` also requires
+`--output-schema` followed by `{clajent:output-schema}`. Clajent creates the
+files at launch, substitutes the operand paths and removes them on completion.
+A prepared invocation cannot also request hermetic context, which constructs
+its own argv, artifacts and environment. The trusted adapter can supply an opaque
+Codex resume selector. Clajent checks the reported thread ID against the request,
+comparing opaque IDs case-sensitively. A different identity fails the turn.
+Ordinary `start!` takes UUID selectors. Prepared
+handles use the same `snapshot`, `events`, `cancel!` and deref operations.
+
 Native options use native **string** enum values. Claude exposes its expanded
 print-runner settings; Codex adds typed exec settings in verified checkpoints:
 
