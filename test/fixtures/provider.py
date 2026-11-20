@@ -49,6 +49,20 @@ if mode == "broken-stdin-gated":
 else:
     prompt = sys.stdin.read()
 pathlib.Path("seen.json").write_text(json.dumps({"argv": args, "cwd": os.getcwd(), "stdin": prompt}))
+if mode == "exit-leaving-child":
+    import subprocess
+    child = subprocess.Popen(["/bin/sleep", "30"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    pid_file = pathlib.Path("child-pid.tmp")
+    pid_file.write_text(str(child.pid))
+    pid_file.rename("child-pid")
+    deadline = time.monotonic() + 10
+    while not pathlib.Path("release").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if not pathlib.Path("release").exists():
+        child.kill()
+        child.wait()
+        sys.exit(1)
 if config.get("record_context"):
     # The environment, when set the CODEX_HOME the runner generated (each
     # entry's link target, a directory's entry names, or a file's text), and

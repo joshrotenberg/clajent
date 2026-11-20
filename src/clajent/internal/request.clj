@@ -11,7 +11,8 @@
 (def ^:private common-keys
   #{:provider :prompt :cwd :model :session :output-schema :timeout-ms :idle-timeout-ms
     :provider-options :metadata :context})
-(def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms :frame-limit-bytes})
+(def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms :frame-limit-bytes
+                                :track-descendants?})
 (def frame-limit-min 1024)
 (def frame-limit-max (* 256 1024 1024))
 (def retain-events-max 10000)
@@ -136,6 +137,9 @@
        (invalid! "metadata must contain ordinary EDN data" {:path [:metadata]})))
    (when (contains? execution-options :binary)
      (nonblank! (:binary execution-options) [:execution-options :binary]))
+   (when (and (contains? execution-options :track-descendants?)
+              (not (boolean? (:track-descendants? execution-options))))
+     (invalid! "track-descendants? must be a boolean" {:path [:execution-options :track-descendants?]}))
    (when (contains? execution-options :on-event)
      (when-not (fn? (:on-event execution-options))
        (invalid! "on-event must be a function" {:path [:execution-options :on-event]})))

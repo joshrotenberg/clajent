@@ -1,6 +1,7 @@
 (ns clajent.internal.process
   "Minimal per-invocation process ownership. No shell, registry, or global executor."
-  (:require [clajent.internal.evidence :as evidence]
+  (:require [clajent.internal.descendants :as descendants]
+            [clajent.internal.evidence :as evidence]
             [clajent.internal.request :as request]
             [clajent.internal.artifact :as artifact]
             [clajent.internal.codex-rollout :as codex-rollout]
@@ -125,6 +126,17 @@
           (do (Thread/sleep 10) (recur))
           (not (.isAlive process)))))))
 
+(defn- wait-after-interrupt! [^Process child grace-ms observe!]
+  (if-not observe!
+    (.waitFor child grace-ms TimeUnit/MILLISECONDS)
+    (let [deadline (+ (System/nanoTime) (* grace-ms 1000000))]
+      (loop []
+        (observe! child)
+        (let [remaining (- deadline (System/nanoTime))]
+          (if (pos? remaining)
+            (or (.waitFor child (min remaining 25000000) TimeUnit/NANOSECONDS) (recur))
+            (not (.isAlive child))))))))
+
 (defn ^{:private false} terminate!
   "Internal cleanup helper. Retain the one-argument call used by older loaded
   process workers when these shared helpers are refreshed in a persistent REPL.
@@ -136,19 +148,20 @@
   process-group ownership."
   ([process] (terminate! process (fn [_] nil)))
   ([process diagnostic!] (terminate! process diagnostic! {}))
-  ([^Process process diagnostic! {:keys [interrupt-grace-ms] :or {interrupt-grace-ms interrupt-grace-ms}}]
+  ([^Process process diagnostic! {:keys [interrupt-grace-ms observe!] :or {interrupt-grace-ms interrupt-grace-ms}}]
     (if-not (.isAlive process)
       {:termination :already-exited}
       (let [signal! (fn [f target]
                       (try (f target)
                            (catch Throwable t
                              (diagnostic! {:kind :cleanup-error :message (message t)}))))
+            _ (when observe! (observe! process))
             initial (descendants-of process)
             interrupted? (when (pos? interrupt-grace-ms)
                            (interrupt! (cons (.pid process) (map #(.pid ^ProcessHandle %) initial))
                                        diagnostic!))
             exited-on-interrupt? (and interrupted?
-                                      (.waitFor process interrupt-grace-ms TimeUnit/MILLISECONDS))
+                                      (wait-after-interrupt! process interrupt-grace-ms observe!))
             ;; Descendants started during the grace are only visible while the child lives.
             later (when-not exited-on-interrupt? (descendants-of process))
             known (when (or initial later)
@@ -291,6 +304,12 @@
         control (atom {:finished? false :stop nil})
         lock (Object.)
         process (atom nil)
+        tracking (when (:track-descendants? options) (descendants/tracker))
+        observe! (when tracking
+                   (fn [child]
+                     (let [n (descendants/observe! tracking child)]
+                       (when (not= n (get-in @state [:process :descendants-observed]))
+                         (swap! state assoc-in [:process :descendants-observed] n)))))
         ;; The last event-log-limit accepted events, so a turn can be read
         ;; without a callback. Appended under lock with evidence acceptance.
         event-log (atom {:entries clojure.lang.PersistentQueue/EMPTY
@@ -310,7 +329,7 @@
         stdout-done (promise)
         codex-home (atom nil)
         callback (:on-event options)
-        observer-wait-ms (atom 0)
+        excluded-ms (atom 0)
         observer-queue (when callback (ArrayBlockingQueue. observer-capacity))
         _ (when callback
             (swap! state assoc :observer
@@ -318,6 +337,21 @@
                     :enqueued-count 0 :started-count 0 :completed-count 0
                     :overflow-count 0 :discarded-count 0}))
         diagnostic! (fn [data] (swap! diagnostic #(vec (take-last 16 (conj % data)))))
+        settlement (when tracking
+                     (delay
+                       (let [child @process
+                             exited-at (when (and child (not (.isAlive ^Process child))) (elapsed))
+                             cleanup (if child
+                                       (try (descendants/settle! tracking child)
+                                            (catch Exception e
+                                              (diagnostic! {:kind :cleanup-error :message (message e)})
+                                              {:confirmed false :reason "Descendant inspection failed."
+                                               :observed (get-in @state [:process :descendants-observed] 0)
+                                               :surviving-pids []}))
+                                       {:confirmed true :observed 0 :surviving-pids []})]
+                         (when exited-at (swap! excluded-ms + (- (elapsed) exited-at)))
+                         (swap! state update :process assoc :cleanup cleanup
+                                :descendants-observed (:observed cleanup)))))
         log! (fn [[event cut?]]
                (swap! event-log
                       (fn [{:keys [entries cursor] :as log}]
@@ -339,7 +373,8 @@
                                  :stop-reason (or (get-in @state [:process :stop-reason])
                                                   (:stop @control)))
                           (let [facts (terminate! child diagnostic!
-                                                  {:interrupt-grace-ms (get options :interrupt-grace-ms
+                                                  {:observe! observe!
+                                                   :interrupt-grace-ms (get options :interrupt-grace-ms
                                                                             interrupt-grace-ms)})]
                             (swap! state update :process merge facts
                                    {:alive? (.isAlive child)}))
@@ -426,7 +461,7 @@
                       (locking lock
                         (let [reason (cond
                                        (and (:timeout-ms request)
-                                            (>= (- (elapsed) @observer-wait-ms) (:timeout-ms request)))
+                                            (>= (- (elapsed) @excluded-ms) (:timeout-ms request)))
                                        :timeout
                                        ;; Never overwrite a finished turn: only a launched, live
                                        ;; child that has not produced a terminal event can be idle.
@@ -495,6 +530,7 @@
                      (:env plan) (hermetic/environment! builder (:env plan) @codex-home))
                  child (.start builder)]
              (reset! process child)
+             (when observe! (observe! child))
              ;; The idle clock starts at launch, not while artifacts are prepared.
              (reset! last-event (System/nanoTime))
              (locking lock
@@ -555,12 +591,17 @@
                           (.write ^java.io.Writer writer ^String (:stdin plan))))]
                (loop []
                  (deadline!)
+                 (when observe! (observe! child))
                  (if (:stop @control)
                    (stop-child! child)
                    (when-not (.waitFor child 25 TimeUnit/MILLISECONDS) (recur))))
                (when-not (.isAlive child) (reset! exit-code (.exitValue child)))
                (swap! state update :process assoc :phase :draining :alive? (.isAlive child)
                       :exit-code @exit-code)
+               ;; Release pipes inherited by known descendants before waiting for EOF.
+               (when settlement
+                 (deadline!)
+                 (force settlement))
                (doseq [[label task] [[:stdout out] [:stderr err] [:stdin in]]]
                  (let [drain-begun (elapsed)
                        result (loop []
@@ -626,6 +667,7 @@
              (stop-child! child)
              (when-not (.isAlive ^Process child) (reset! exit-code (.exitValue ^Process child)))))
          (finally
+           (when settlement (force settlement))
            (try (clean! @artifacts)
                 (catch Throwable t (diagnostic! {:kind :cleanup-error :message (message t)})))
            (when-let [home @codex-home]
@@ -657,11 +699,12 @@
                           (or (:in-flight? facts)
                               (< (:started-count facts) (:enqueued-count facts)))
                           (< (- (elapsed) drain-begun) observer-drain-ms)
-                          (or (nil? (:timeout-ms request)) (< (elapsed) (:timeout-ms request))))
+                          (or (nil? (:timeout-ms request))
+                              (< (- (elapsed) @excluded-ms) (:timeout-ms request))))
                  (Thread/sleep 5)
                  (recur))))
            (close-observer!)
-           (reset! observer-wait-ms (- (elapsed) drain-begun))))
+           (swap! excluded-ms + (- (elapsed) drain-begun))))
        (let [projection (try
                           (evidence/project provider @collected
                                             {:request request :exit-code @exit-code

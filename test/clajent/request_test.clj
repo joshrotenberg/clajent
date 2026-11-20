@@ -145,7 +145,8 @@
                      {:frame-limit-bytes nil} {:frame-limit-bytes 1023} {:frame-limit-bytes 1.5}
                      {:frame-limit-bytes "1048576"} {:frame-limit-bytes (inc (* 256 1024 1024))}
                      {:interrupt-grace-ms nil} {:interrupt-grace-ms -1} {:interrupt-grace-ms 1.5}
-                     {:interrupt-grace-ms 60001}]]
+                     {:interrupt-grace-ms 60001}
+                     {:track-descendants? nil} {:track-descendants? "true"}]]
     (is (= :invalid-input (:kind (error-data #(request/plan (base :claude) execution)))))))
 
 (deftest keyword-schema-keys-and-values-are-written-as-strings

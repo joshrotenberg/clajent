@@ -22,7 +22,7 @@ the CLI as strings (`{:type :object}` as `{"type":"object"}`, `:a/b` as
 `:data` keeps string keys either way.
 
 The optional second argument to `plan`, `start!`, and `run!` accepts only
-`:binary`, `:on-event`, `:retain-events`, `:interrupt-grace-ms`, and
+`:binary`, `:on-event`, `:retain-events`, `:interrupt-grace-ms`, `:track-descendants?`, and
 `:frame-limit-bytes` (the stdout frame limit below, an integer from 1,024 to
 268,435,456). Binary overrides make deployment and deterministic
 testing possible. No shell is used; even a Unicode, multiline prompt beginning
@@ -446,6 +446,26 @@ at most a further 1,000 ms wait for the child. This is best effort, not
 process-group containment, recovery, or durable supervision: `ProcessBuilder`
 cannot start a child in its own process group, and descendants that daemonize
 or are orphaned before they are listed can escape.
+
+For a one-shot turn, pass the boolean execution option `:track-descendants? true`
+to sample descendants from launch through the provider's lifetime and interrupt
+grace. This also works with `start-prepared!`. Tracking is off by default.
+Clajent retains up to 256 PID and start-time identities per turn. On natural
+exit as well as a stop, it sends TERM, then KILL if needed, to observed
+descendants that still match. This sweep runs before waiting for pipe EOF.
+Once the provider has exited, the sweep has its own grace periods (250 ms for
+TERM and 500 ms for KILL). Its time counts toward `:duration-ms` and is
+excluded from the invocation deadline.
+
+Read `(get-in @turn [:native :process :cleanup])` for the final result.
+`:observed` counts retained identities. `:surviving-pids` lists those still
+seen alive and includes the provider if it survived. Java can report an
+unreaped zombie as alive. When available, `:unverified-pids`,
+`:inspection-failed?`, `:tracking-limited?` and `:signal-failed?` describe gaps.
+A launched provider always gives `:confirmed false` with this tracker. Even an
+empty final list cannot account for a child that reparented between samples.
+A turn that never launched gives `:confirmed true`. The final snapshot exposes
+the same report under `[:process :cleanup]`.
 
 One JVM shutdown hook, installed on the first `start!`, runs the same sequence for
 every handle still running when the host exits (normal exit, SIGINT, SIGTERM).
