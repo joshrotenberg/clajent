@@ -42,14 +42,25 @@
              (Thread/sleep 5) (recur (inc n#))))
          ~@body
          (finally (when ~handle (session/close! ~handle)))))))
+(defn forbid-on
+  "f, except that a call on thread throws an AssertionError with message.
+  with-redefs changes a var for every thread, and a turn already running on its
+  own thread must keep working while the body checks this thread's calls."
+  [thread message f]
+  (fn [& args]
+    (if (identical? thread (Thread/currentThread))
+      (throw (AssertionError. ^String message))
+      (apply f args))))
+
 (defmacro no-turn-effects [& body]
-  `(with-redefs [stdio/claim-messages! (fn [& _#] (throw (AssertionError. "No lease")))
-                 stdio/send! (fn [& _#] (throw (AssertionError. "No write")))
-                 stdio/next-message! (fn [& _#] (throw (AssertionError. "No frame consumption")))
-                 connection/request! (fn [& _#] (throw (AssertionError. "No RPC")))
-                 process/daemon! (fn [& _#] (throw (AssertionError. "No worker")))
-                 codex-turn/start! (fn [& _#] (throw (AssertionError. "No native start")))
-                 claude-turn/start! (fn [& _#] (throw (AssertionError. "No native start")))] ~@body))
+  `(let [t# (Thread/currentThread)]
+     (with-redefs [stdio/claim-messages! (forbid-on t# "No lease" stdio/claim-messages!)
+                   stdio/send! (forbid-on t# "No write" stdio/send!)
+                   stdio/next-message! (forbid-on t# "No frame consumption" stdio/next-message!)
+                   connection/request! (forbid-on t# "No RPC" connection/request!)
+                   process/daemon! (forbid-on t# "No worker" process/daemon!)
+                   codex-turn/start! (forbid-on t# "No native start" codex-turn/start!)
+                   claude-turn/start! (forbid-on t# "No native start" claude-turn/start!)] ~@body)))
 
 (deftest closed-literal-turn-envelope-and-native-domain-boundary
   (doseq [value [{:prompt "λ\n$(literal)"} {:prompt "literal" :provider-options {}}]]

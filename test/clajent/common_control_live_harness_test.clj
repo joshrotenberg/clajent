@@ -128,7 +128,8 @@
                                               (let [r (poll turn ms)]
                                                 (assoc r :status :observed :native {:frame {:type :future :native {"toy" false}}})))
                     session/turn-snapshot (fn [turn] (assoc (snapshot turn) :text-preview ""))]
-        (let [r (exercise :codex cwd 2000) d (edn/read-string (slurp (:diagnostic-file r)))]
+        ;; The trace limit ends the run; a slow macOS runner took over 2 s to reach it.
+        (let [r (exercise :codex cwd 10000) d (edn/read-string (slurp (:diagnostic-file r)))]
           (is (= :failed (:status r)))
           (is (= :trace-limit (get-in r [:error :reason])))
           (is (= 1 (:start-attempts r)))
