@@ -6,7 +6,10 @@
   Markdown resolve, that tracked Markdown, Clojure, EDN and JSON files contain
   no em dash, and that commits in origin/main..HEAD have conventional-commit
   subjects and no attribution trailers. Prints a report as EDN and exits 1 when
-  a step failed. Every step runs even when an earlier one fails."
+  a step failed. Every step runs even when an earlier one fails.
+
+  bb lint [base] runs only the checks that need no test run (clj-kondo, links,
+  em dashes, commits), with commits checked in base..HEAD; CI uses it."
   (:require [clojure.java.io :as io]
             [clojure.java.shell :as shell]
             [clojure.pprint :as pprint]
@@ -86,12 +89,14 @@
   #"^(feat|fix|docs|refactor|test|chore|build|perf|ci|style|revert)(\([^)]+\))?!?: \S")
 
 (defn commit-messages
-  "Commits in origin/main..HEAD: conventional subjects, and no Co-Authored-By
-  or Generated with lines. Skipped when origin/main does not exist."
-  [root]
-  (if-not (zero? (:exit (sh root "git" "rev-parse" "--verify" "-q" "origin/main")))
-    {:ok? true :skipped "origin/main does not exist"}
-    (let [{:keys [out]} (sh root "git" "log" "--format=%H%x00%s%x00%b%x01" "origin/main..HEAD")
+  "Commits in base..HEAD (base defaults to origin/main): conventional subjects,
+  and no Co-Authored-By or Generated with lines. Skipped when base does not
+  exist."
+  ([root] (commit-messages root "origin/main"))
+  ([root base]
+  (if-not (zero? (:exit (sh root "git" "rev-parse" "--verify" "-q" base)))
+    {:ok? true :skipped (str base " does not exist")}
+    (let [{:keys [out]} (sh root "git" "log" "--format=%H%x00%s%x00%b%x01" (str base "..HEAD"))
           commits (for [entry (str/split out #"\u0001") :when (not (str/blank? entry))
                         :let [[sha subject body] (str/split (str/triml entry) #"\u0000" 3)]]
                     {:sha (subs sha 0 (min 12 (count sha))) :subject subject :body (str body)})
@@ -102,7 +107,7 @@
                     :when (seq problems)]
                 {:sha sha :subject subject :problems problems})]
       (cond-> {:ok? (empty? bad) :checked (count commits)}
-        (seq bad) (assoc :bad (vec bad))))))
+        (seq bad) (assoc :bad (vec bad)))))))
 
 (defn steps
   "The steps for root as [name f] pairs in run order."
@@ -114,17 +119,38 @@
    [:em-dashes #(em-dashes root)]
    [:commits #(commit-messages root)]])
 
-(defn report [root skip-jvm]
-  (let [results (into (array-map) (for [[k f] (steps root skip-jvm)] [k (f)]))]
+(defn lint-steps
+  "The steps bb lint runs: everything but the test suites."
+  [root base]
+  [[:lint #(lint root)]
+   [:links #(broken-links root)]
+   [:em-dashes #(em-dashes root)]
+   [:commits #(commit-messages root base)]])
+
+(defn- run-steps [root steps]
+  (let [results (into (array-map) (for [[k f] steps] [k (f)]))]
     {:ok? (every? :ok? (vals results))
      :failed (vec (for [[k r] results :when (not (:ok? r))] k))
      :skipped (vec (for [[k r] results :when (:skipped r)] k))
      :root root
      :steps results}))
 
+(defn report [root skip-jvm]
+  (run-steps root (steps root skip-jvm)))
+
+(defn- root []
+  (str/trim (:out (shell/sh "git" "rev-parse" "--show-toplevel"))))
+
+(defn- exit! [r]
+  (pprint/pprint r)
+  (shutdown-agents)
+  (System/exit (if (:ok? r) 0 1)))
+
 (defn -main [& args]
-  (let [root (str/trim (:out (shell/sh "git" "rev-parse" "--show-toplevel")))
-        r (report root (some #{"--skip-jvm"} args))]
-    (pprint/pprint r)
-    (shutdown-agents)
-    (System/exit (if (:ok? r) 0 1))))
+  (exit! (report (root) (some #{"--skip-jvm"} args))))
+
+(defn lint-main
+  "bb lint [base]: the checks that need no test run, commits in base..HEAD."
+  [& [base]]
+  (let [r (root)]
+    (exit! (run-steps r (lint-steps r (or base "origin/main"))))))

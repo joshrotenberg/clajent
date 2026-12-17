@@ -11,6 +11,8 @@
                                :task (apply (requiring-resolve 'clajent.codex-structured-live-test-runner/-main) *command-line-args*)}
   check {:doc "The pre-push checks: both suites, links, em dashes, commits (--skip-jvm)."
          :task (apply (requiring-resolve 'clajent.check-runner/-main) *command-line-args*)}
+  lint {:doc "clj-kondo, links, em dashes and commit messages in [base]..HEAD (default origin/main); no test run."
+        :task (apply (requiring-resolve 'clajent.check-runner/lint-main) *command-line-args*)}
   test {:doc "Run the library's synthetic behavior tests; never launches Claude or Codex."
         :task (apply (requiring-resolve 'clajent.test-runner/-main) *command-line-args*)}
   test:live:codex:queue:selection {:doc "Opt-in non-head queue selection and automatic tail: three expected total turns."
