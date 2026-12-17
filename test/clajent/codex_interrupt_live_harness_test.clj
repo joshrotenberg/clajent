@@ -150,7 +150,8 @@
   (with-redefs [live/live-enabled? (constantly true)]
     (fixture/with-fixture [cwd (assoc settings "control_cases" [{}])]
       (with-redefs [turn/next-message! (fn [& _] {:type :notification :method "fixture/side" :params nil})]
-        (let [r (exercise! cwd 2000)
+        ;; The trace limit ends the run; a slow macOS runner took over 2 s to reach it.
+        (let [r (exercise! cwd 10000)
               saved (edn/read-string (slurp (:diagnostic-file r)))]
           (is (= :failed (:status r)))
           (is (= :trace-limit (get-in r [:error :reason])))

@@ -115,7 +115,14 @@
 (defn- run-turn [conn turn request requests owner]
   (let [early (loop [frames []]
                 (if (realized? (:reply request))
-                  frames
+                  ;; The reader queues every frame that came before the reply, then
+                  ;; delivers the reply: take what is queued now, so frames sent before
+                  ;; the acknowledgement stay this turn's. Past the buffer's size the
+                  ;; rest stay queued, in order, for the loop below.
+                  (loop [frames frames]
+                    (if-let [frame (when (< (count frames) 64) (connection/next-message! conn 0 owner))]
+                      (recur (conj frames frame))
+                      frames))
                   (if-let [frame (connection/next-message! conn 10 owner)]
                     (if (< (count frames) 64) (recur (conj frames frame))
                         (throw (ex-info "Turn pre-ack buffer overflow" (issue :capacity :turn-pre-ack-overflow))))
@@ -138,7 +145,11 @@
       (cond
         (:terminal evidence) (do (doseq [frame frames] (side! turn (approval/late! conn frame))) (finish turn evidence))
         :else
-        (let [frame (or (first frames) (connection/next-message! conn 25 owner))]
+        (let [frame (or (first frames) (connection/next-message! conn 25 owner)
+                        ;; The reader queues its last frames before it marks the
+                        ;; connection closed: once closed, take what it left.
+                        (when (:closed? (connection/snapshot conn))
+                          (connection/next-message! conn 0 owner)))]
           (if frame
             (let [observed (observe turn evidence frame turn-id)]
               (when (> (:event-count observed) (:event-count evidence))

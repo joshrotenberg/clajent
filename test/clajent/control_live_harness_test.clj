@@ -128,7 +128,8 @@
   (with-redefs [live/live-enabled? (constantly true)]
     (fixture/with-fixture [cwd settings]
       (with-redefs [turn/next-message! (fn [& _] {:type :event :native {"type" "future_event"}})]
-        (let [r (exercise! (launch cwd) 2000) saved (edn/read-string (slurp (:diagnostic-file r)))]
+        ;; The trace limit ends the run; a slow macOS runner took over 2 s to reach it.
+        (let [r (exercise! (launch cwd) 10000) saved (edn/read-string (slurp (:diagnostic-file r)))]
           (is (= :failed (:status r)))
           (is (= :trace-limit (get-in r [:error :reason])))
           (is (nil? (:reuse-status r)))

@@ -106,7 +106,8 @@
                                                 (let [r (poll turn wait-ms)]
                                                   (swap! calls inc)
                                                   (assoc r :status :observed :native {:frame {:type :future :native {"toy" false}}})))]
-        (let [r (common/exercise! request "Final managed answer" 2000)
+        ;; The trace limit ends the run; a slow macOS runner took over 2 s to reach it.
+        (let [r (common/exercise! request "Final managed answer" 10000)
               d (edn/read-string (slurp (:diagnostic-file r)))]
           (is (= :failed (:status r)))
           (is (= :trace-limit (get-in r [:error :reason])))

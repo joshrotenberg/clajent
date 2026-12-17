@@ -470,7 +470,9 @@
                     (fn [c owner]
                       (claim c owner)
                       (stdio/send! c {"type" "fixture/x" "action" "flood" "count" n} nil)
-                      (wait! :after-claim #(= n (.size ^java.util.concurrent.ArrayBlockingQueue (:messages c))))
+                      ;; Count only the flood: under load another frame can land in the
+                      ;; queue too, and a size check can step past n between two polls.
+                      (wait! :after-claim #(= n (count (flood-frames (seq (:messages c))))))
                       (wait! :settled #(empty? (stdio/pending-written c))))]
         (let [[turn _] (start-captured! :claude h)]
           (session/await-turn turn 3000))))))

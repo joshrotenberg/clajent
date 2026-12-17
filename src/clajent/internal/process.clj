@@ -24,6 +24,22 @@
     (.start thread)
     done))
 
+(defn- watched-input
+  "input, recording in waiting? (a volatile) whether a reader is inside a read
+  of it. A reader waiting there has handled everything it read before; Linux
+  does not wake such a read when another thread closes the pipe."
+  ^java.io.InputStream [^java.io.InputStream input waiting?]
+  (proxy [java.io.InputStream] []
+    (read
+      ([] (vreset! waiting? true)
+          (try (.read input) (finally (vreset! waiting? false))))
+      ([^bytes b] (vreset! waiting? true)
+                  (try (.read input b) (finally (vreset! waiting? false))))
+      ([^bytes b off len] (vreset! waiting? true)
+                          (try (.read input b (int off) (int len)) (finally (vreset! waiting? false)))))
+    (available [] (.available input))
+    (close [] (.close input))))
+
 (defn- message [^Throwable t]
   (or (.getMessage t) (.getName (class t))))
 
@@ -321,6 +337,8 @@
         diagnostic (atom [])
         failure (atom nil)
         closed-streams (atom #{})
+        ;; Whether each stream's reader is waiting inside a read (see watched-input).
+        waiting {:stdout (volatile! false) :stderr (volatile! false)}
         stderr (atom "")
         exit-code (atom nil)
         last-message (atom nil)
@@ -540,7 +558,7 @@
              (let [out (stream!
                         :stdout
                         #(try
-                           (with-open [input (io/input-stream (.getInputStream child))]
+                           (with-open [input (io/input-stream (watched-input (.getInputStream child) (:stdout waiting)))]
                            (let [read-frame! (jsonl/frame-reader input (or (:frame-limit-bytes options) jsonl/frame-limit-bytes))]
                              (loop []
                                (when-not @failure
@@ -578,7 +596,8 @@
                            (finally (deliver stdout-done true))))
                    err (stream!
                         :stderr
-                        #(with-open [reader (io/reader (.getErrorStream child) :encoding "UTF-8")]
+                        #(with-open [reader (io/reader (watched-input (.getErrorStream child) (:stderr waiting))
+                                                   :encoding "UTF-8")]
                            (let [buffer (char-array 4096)]
                              (loop []
                                (let [n (.read ^java.io.Reader reader buffer)]
@@ -645,6 +664,12 @@
                              ;; accepted result stands, and cleanup still completes.
                              (and (= ::pending settled) @shutting-down?)
                              (stop-child! child)
+                             ;; The reader still waits inside a read after our close: Linux
+                             ;; does not wake it, but it has handled every frame it read, so
+                             ;; the finished turn stands and the reader is left to end when
+                             ;; the descendant lets go of the pipe.
+                             (and (= ::pending settled) (some-> (get waiting label) deref))
+                             (diagnostic! {:kind :reader-left-waiting :stream label})
                              (= ::pending settled)
                              (do (stop-child! child)
                                  (fail! {:kind :transport

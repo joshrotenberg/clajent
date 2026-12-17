@@ -12,6 +12,16 @@ their login, configuration, or permissions; a hermetic `:context` keeps a turn
 from loading the machine's configuration when that matters
 ([CONTEXT-HERMETICITY.md](docs/CONTEXT-HERMETICITY.md)).
 
+From Clojars, once the first release is published:
+
+<!-- x-release-please-start-version -->
+```clojure
+{:deps {io.github.joshrotenberg/clajent {:mvn/version "0.0.0"}}}
+```
+<!-- x-release-please-end -->
+
+Or from git:
+
 ```clojure
 {:deps {io.github.joshrotenberg/clajent {:git/url "https://github.com/joshrotenberg/clajent.git"
                                          :git/sha "SHA"}}}

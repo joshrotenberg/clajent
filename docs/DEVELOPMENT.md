@@ -20,11 +20,16 @@ squash-merged.
 
 ## Checks
 
-Run the checks before pushing. There is no hosted CI.
+Run the checks before pushing. CI (`.github/workflows/ci.yml`) runs `bb test`
+on the minimum and latest Babashka and on macOS, `clojure -Srepro -M:test` and
+the release jar on JDK 21 and 25, and `bb lint` against the pull request's
+base. Recall's tests skip in CI, as they do anywhere without pod-sqlite and
+`zstd`. Releases are described in [RELEASING.md](../RELEASING.md).
 
 ```sh
 bb test                    # the suite, Babashka
 clojure -Srepro -M:test    # the suite, JVM
+bb lint [base]             # clj-kondo, links, em dashes, commits in base..HEAD
 bb check                   # both suites and the repository checks
 ```
 

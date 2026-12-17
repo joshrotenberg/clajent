@@ -60,13 +60,15 @@
           [[:claude {"stream_flood" 300} 304]
            [:codex {"delta_flood" 300} 305]]]
     (fixtures/with-session [h conn cwd provider {"managed" true "turn_cases" [settings]} false]
+      ;; The fixture sleeps 5 ms per flood frame; macOS runners stretch those
+      ;; sleeps well past 5 s for 300 frames, so the waits allow 30 s.
       (let [turn (session/start-turn! h {:prompt "fixture root flood"})
-            root (session/await-turn turn 5000)]
+            root (session/await-turn turn 30000)]
         (is (= :completed (:status root)))
         (is (= {:limit 256 :dropped-count (- expected-roots 256)} (:root-queue (session/turn-snapshot turn))))
         (is (= 256 (count (roots turn))))
         (is (= :completed (:status (session/await-turn turn 1))))
-        (is (= :completed (:status (session/await-turn (session/start-turn! h {:prompt "reuse"}) 5000)))
+        (is (= :completed (:status (session/await-turn (session/start-turn! h {:prompt "reuse"}) 30000)))
             "the session stays usable")))))
 
 (deftest root-polls-validate-budgets-and-handles
