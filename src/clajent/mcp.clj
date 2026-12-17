@@ -348,7 +348,7 @@
   [server part]."
   [opts]
   (let [p (part opts)]
-    [(server/server {:name "clajent-mcp" :version "0.0.0" ; x-release-please-version
+    [(server/server {:name "clajent-mcp" :version "0.1.0" ; x-release-please-version
                      :versions protocol/versions
                      :instructions (:instructions p)
                      :tools (:tools p)

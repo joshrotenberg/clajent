@@ -16,7 +16,7 @@ From Clojars, once the first release is published:
 
 <!-- x-release-please-start-version -->
 ```clojure
-{:deps {io.github.joshrotenberg/clajent {:mvn/version "0.0.0"}}}
+{:deps {io.github.joshrotenberg/clajent {:mvn/version "0.1.0"}}}
 ```
 <!-- x-release-please-end -->
 
