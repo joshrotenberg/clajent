@@ -149,7 +149,11 @@
                                collected preexisting))]
       (if (:terminal collected)
         (project conn turn collected)
-        (if-let [frame (stdio/next-message! conn 25 owner)]
+        (if-let [frame (or (stdio/next-message! conn 25 owner)
+                           ;; The reader queues its last frames before it marks the
+                           ;; connection closed: once closed, take what it left.
+                           (when (:closed? (stdio/snapshot conn))
+                             (stdio/next-message! conn 0 owner)))]
           (recur (observe conn turn collected frame))
           (if (:closed? (stdio/snapshot conn))
             {:status :closed :session (session-ref conn) :text (:partial-text collected)

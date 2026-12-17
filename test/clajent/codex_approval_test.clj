@@ -161,7 +161,11 @@
 (defn- emit! [conn frames]
   (is (= :ok (:status (deref (:reply (connection/request! conn "fixture/emit" {"frames" frames})) 2000 ::stuck)))))
 (defn- sync! [conn]
-  (is (= :ok (:status (deref (:reply (connection/request! conn "echo" {})) 2000 ::stuck)))))
+  ;; fixture/emit answers before it writes the frames, so an answer clajent sends
+  ;; on reading one of them can reach the fixture after the first echo. The
+  ;; second echo is written after that answer was queued, so it follows it.
+  (dotimes [_ 2]
+    (is (= :ok (:status (deref (:reply (connection/request! conn "echo" {})) 2000 ::stuck))))))
 (defn- decline-reply [id method]
   {"id" id "error" {"code" -32601 "message" (str "Unsupported Codex server request: " method)}})
 (defn- next-frame-with-id [op id]

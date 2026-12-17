@@ -138,7 +138,11 @@
       (cond
         (:terminal evidence) (do (doseq [frame frames] (side! turn (approval/late! conn frame))) (finish turn evidence))
         :else
-        (let [frame (or (first frames) (connection/next-message! conn 25 owner))]
+        (let [frame (or (first frames) (connection/next-message! conn 25 owner)
+                        ;; The reader queues its last frames before it marks the
+                        ;; connection closed: once closed, take what it left.
+                        (when (:closed? (connection/snapshot conn))
+                          (connection/next-message! conn 0 owner)))]
           (if frame
             (let [observed (observe turn evidence frame turn-id)]
               (when (> (:event-count observed) (:event-count evidence))
