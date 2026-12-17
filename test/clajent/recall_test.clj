@@ -605,7 +605,10 @@
             out (redact s)
             ms (/ (- (System/nanoTime) start) 1e6)]
         (is (string? out))
-        (is (< ms 1500) (str label ": " ms " ms"))))))
+        ;; A quadratic pass over 1 MB takes minutes; a linear one well under a
+        ;; second on a laptop but nearly 2 s on a shared CI runner under older
+        ;; Babashka, so the bound leaves room for slow machines.
+        (is (< ms 5000) (str label ": " ms " ms"))))))
 
 (defn- on-path? [cmd]
   (some #(.canExecute (io/file % cmd)) (str/split (or (System/getenv "PATH") "") #":")))
