@@ -125,7 +125,10 @@
   (with-redefs [live/live-enabled? (constantly true)]
     (fixture/with-fixture [cwd (assoc settings "turn_cases" [{"mode" "gated"}])]
       (with-redefs [turn/next-message! (fn [& _] {:type :event :native {"type" "future_event"}})]
-        (let [r (exercise! (launch cwd) token 2000)
+        ;; Reaching the 2048-entry trace limit takes 32 polling rounds of 20 ms
+        ;; plus the copying; a slow macOS runner can spend over 2 s on it, so the
+        ;; harness wait is longer here. The limit ends the turn, not the wait.
+        (let [r (exercise! (launch cwd) token 10000)
               saved (edn/read-string (slurp (:diagnostic-file r)))]
           (is (= :failed (:status r)))
           (is (false? (:resume-attempted? r)))
