@@ -4,10 +4,12 @@
             [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.java.io :as io]
+            [clojure.java.shell :as sh]
             [clajent.core :as core]
             [clajent.claude :as claude]
             [clajent.codex :as codex]
             [clajent.internal.artifact :as artifact]
+            [clajent.internal.descendants :as descendants]
             [clajent.internal.jsonl :as jsonl]
             [clajent.internal.owned-stdio :as owned-stdio]
             [clajent.internal.evidence :as evidence]
@@ -68,6 +70,72 @@
              (> (System/nanoTime) deadline)
              (throw (ex-info "Fixture file did not appear" {:cwd cwd :file name :limit-ms limit-ms}))
              :else (do (Thread/sleep 5) (recur)))))))
+
+(deftest prepared-codex-turn-uses-exact-environment-and-owned-artifacts
+  (with-fixture [cwd {"record_context" true "session" "opaque-ID" "data" {"n" 42}}]
+    (let [req (assoc (request :codex cwd) :session {:provider :codex :id "opaque-ID"}
+                     :output-schema {"type" "object"})
+          argv ["--tag" "abc" "--tag" "" "exec" "resume" "opaque-ID" "--json"
+                "--output-last-message" "{clajent:last-message}"
+                "--output-schema" "{clajent:output-schema}" "-"]
+          env {"HOME" cwd "LC_ALL" "C" "SECRET_VALUE" "private-prepared-environment-value"}
+          launch {:env env :argv argv}
+          opts {:binary fixture-binary}
+          handle (core/start-prepared! req launch opts)
+          result (deref handle 5000 ::stuck)
+          seen (json/read-str (slurp (io/file cwd "seen.json")))
+          child-env (get (json/read-str (slurp (io/file cwd "context.json"))) "env")
+          child-args (get seen "argv")
+          final-file (nth child-args 9)
+          schema-file (nth child-args 11)]
+      (is (= :completed (:status result)) (pr-str result))
+      (is (= {"n" 42} (:data result)))
+      (is (= env (select-keys child-env (keys env))))
+      (is (nil? (get child-env "PATH")))
+      (is (= (:prompt req) (get seen "stdin")))
+      (is (= argv (assoc child-args 9 "{clajent:last-message}" 11 "{clajent:output-schema}")))
+      (is (every? #(.isAbsolute (io/file %)) [final-file schema-file]))
+      (is (not-any? #(.exists (io/file %)) [final-file schema-file]))
+      (is (not (str/includes? (pr-str [result (core/snapshot handle) (core/events handle)])
+                              (get env "SECRET_VALUE"))))
+      (spit (io/file cwd "fixture.json") (json/write-str {"session" "opaque-id"}))
+      (is (= :session-mismatch
+             (get-in @(core/start-prepared! req launch opts) [:native :session-error :reason]))))))
+
+(deftest prepared-codex-preserves-placeholder-text-in-an-unowned-operand
+  (with-fixture [cwd {}]
+    (let [marker "{clajent:last-message}"
+          argv ["exec" "--json" "--output-last-message" marker "--output-schema" marker "-"]
+          result @(core/start-prepared! (request :codex cwd) {:argv argv :env {}} {:binary fixture-binary})
+          seen (get (json/read-str (slurp (io/file cwd "seen.json"))) "argv")]
+      (is (= :completed (:status result)))
+      (is (.isAbsolute (io/file (nth seen 3))))
+      (is (= argv (assoc seen 3 marker))))))
+
+(deftest prepared-codex-looks-up-rollout-in-child-environment
+  (with-fixture [cwd {"mode" "usage-limit" "codex_home" "private-codex-home"}]
+    (let [req (request :codex cwd)
+          opts {:binary fixture-binary}
+          argv (:argv (core/plan req opts))
+          result @(core/start-prepared! req {:argv argv :env {"CODEX_HOME" "private-codex-home"}} opts)]
+      (is (= :usage-limit (get-in result [:error :kind])))
+      (is (= "usage_limit_exceeded" (get-in result [:native :turn-error "codex_error_info"])))
+      (is (nil? (get-in @(core/start-prepared! req {:argv argv :env {}} opts)
+                        [:native :turn-error]))))))
+
+(deftest prepared-claude-turn-is-cancellable
+  (with-fixture [cwd {"mode" "interrupt-handled"}]
+    (let [req (request :claude cwd)
+          opts {:binary fixture-binary}
+          handle (core/start-prepared! req {:argv (:argv (core/plan req opts)) :env {}}
+                                       opts)]
+      (try
+        (wait-ready! cwd)
+        (is (true? (core/cancel! handle)))
+        (is (= :cancelled (:status (deref handle 5000 ::stuck))))
+        (is (false? (get-in (core/snapshot handle) [:process :alive?])))
+        (is (false? (core/cancel! handle)))
+        (finally (core/cancel! handle))))))
 
 (deftest wait-file-waits-on-a-time-limit
   (with-directory
@@ -270,6 +338,71 @@
     (if reason
       (println (str "skipping " test-name ": " reason))
       (f))))
+
+(defn- child-running? [^ProcessHandle child]
+  (and (.isAlive child)
+       ;; An orphan can stay in the process table as a zombie until PID 1 reaps it.
+       (let [{:keys [exit out err]} (sh/sh "ps" "-p" (str (.pid child)) "-o" "stat=")]
+         (cond (zero? exit) (not (str/starts-with? (str/trim out) "Z"))
+               (and (= 1 exit) (str/blank? out) (str/blank? err)) false
+               :else (throw (ex-info "Could not inspect the fixture child" {:pid (.pid child) :error err}))))))
+
+(deftest tracked-turn-stops-observed-child-on-natural-exit
+  (with-descendant-enumeration
+    "tracked-turn-stops-observed-child-on-natural-exit"
+    (fn []
+      (doseq [prepared? [false true]]
+        (with-fixture [cwd {"mode" "exit-leaving-child"}]
+          (let [req (request :claude cwd)
+                opts {:binary fixture-binary :track-descendants? true}
+                handle (if prepared?
+                         (core/start-prepared! req {:argv ["--print"] :env {}} opts)
+                         (core/start! req opts))]
+            (try
+              (wait-file! cwd "child-pid")
+              (let [pid (parse-long (slurp (io/file cwd "child-pid")))
+                    ^ProcessHandle child (.orElseThrow (ProcessHandle/of pid))
+                    parent (some-> (.parent child) (.orElse nil) (.pid))]
+                (when-not (= (get-in (core/snapshot handle) [:process :pid]) parent)
+                  (throw (ex-info "Unexpected fixture child" {:pid pid :parent parent})))
+                (try
+                  (is (child-running? child))
+                  (let [deadline (+ (System/nanoTime) 5000000000)]
+                    (is (loop []
+                          (cond (pos? (get-in (core/snapshot handle) [:process :descendants-observed] 0)) true
+                                (or (realized? handle) (> (System/nanoTime) deadline)) false
+                                :else (do (Thread/sleep 10) (recur))))
+                        "Clajent samples the live child before its parent exits"))
+                  (spit (io/file cwd "release") "")
+                  (let [result (deref handle 5000 ::stuck)
+                        cleanup (get-in result [:native :process :cleanup])]
+                    (is (= :completed (:status result)) (pr-str result))
+                    (is (= 0 (get-in result [:native :process :exit-code])))
+                    (is (= "Terminal answer" (:text result)))
+                    (is (pos? (get cleanup :observed 0)))
+                    (is (false? (:confirmed cleanup)) "sampling leaves gaps in ancestry")
+                    (is (vector? (:surviving-pids cleanup)))
+                    (is (= cleanup (get-in (core/snapshot handle) [:process :cleanup])))
+                    (is (not (child-running? child)))
+                    (when-not (.isAlive child)
+                      (is (not (some #{pid} (:surviving-pids cleanup))))))
+                  (finally (when (.isAlive child) (.destroyForcibly child)))))
+              (finally
+                (core/cancel! handle)
+                (deref handle 5000 nil)))))))))
+
+(deftest tracked-spawn-failure-confirms-nothing-was-started
+  (with-directory
+    (fn [cwd]
+      (let [handle (core/start! (request :claude cwd)
+                                {:binary (str cwd "/missing") :track-descendants? true})
+            result (deref handle 5000 ::stuck)
+            process (get-in result [:native :process])]
+        (is (= :failed (:status result)))
+        (is (= :not-started (:phase process)))
+        (is (nil? (:pid process)))
+        (is (true? (get-in process [:cleanup :confirmed])))
+        (is (= (:cleanup process) (get-in (core/snapshot handle) [:process :cleanup])))))))
 
 (deftest grandchild-started-during-the-grace-is-stopped
   (with-descendant-enumeration
@@ -1742,6 +1875,26 @@
       (is (true? (get-in result [:native :observer :closed?])))
       (is (true? (get-in result [:native :observer :in-flight?])))
       (is (< (:duration-ms result) 1500)))))
+
+(deftest a-final-descendant-sweep-cannot-time-out-a-completed-provider
+  (with-fixture [cwd {}]
+    (let [timeout-ms 1000
+          settle! descendants/settle!
+          provider-exited (promise)]
+      (with-redefs [descendants/settle! (fn [tracking ^Process provider]
+                                          (deliver provider-exited (not (.isAlive provider)))
+                                          (Thread/sleep (+ timeout-ms 100))
+                                          (settle! tracking provider))]
+        (let [handle (core/start! (assoc (request :claude cwd) :timeout-ms timeout-ms)
+                                  {:binary fixture-binary :track-descendants? true})]
+          (try
+            (is (true? (deref provider-exited 3000 ::stuck)))
+            (let [result (deref handle 5000 ::stuck)]
+              (is (= :completed (:status result)) (pr-str result))
+              (is (= "Terminal answer" (:text result)))
+              (is (false? (get-in result [:native :process :cleanup :confirmed])))
+              (is (> (get result :duration-ms 0) timeout-ms)))
+            (finally (core/cancel! handle) (deref handle 5000 nil))))))))
 
 (deftest deadline-still-covers-result-projection-after-evidence-closure
   (doseq [provider [:claude :codex]]

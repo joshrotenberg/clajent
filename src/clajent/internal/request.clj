@@ -11,7 +11,8 @@
 (def ^:private common-keys
   #{:provider :prompt :cwd :model :session :output-schema :timeout-ms :idle-timeout-ms
     :provider-options :metadata :context})
-(def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms :frame-limit-bytes})
+(def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms :frame-limit-bytes
+                                :track-descendants?})
 (def frame-limit-min 1024)
 (def frame-limit-max (* 256 1024 1024))
 (def retain-events-max 10000)
@@ -86,7 +87,8 @@
   "Validate request/options data without filesystem access or provider launch.
   Optional keys must be omitted, rather than present with nil. Returns request."
   ([request] (validate-data request {}))
-  ([request execution-options]
+  ([request execution-options] (validate-data request execution-options false))
+  ([request execution-options prepared?]
    (plain-map! request [])
    (plain-map! execution-options [:execution-options])
    (known-keys! request common-keys [] false)
@@ -119,7 +121,7 @@
        (when-not (= (:provider request) (:provider session))
          (invalid! "A session must identify the requested provider"
                    {:path [:session :provider] :provider (:provider request)}))
-       (if (= :codex (:provider request))
+       (if (and (= :codex (:provider request)) (not prepared?))
          (exact-codex-session! (:id session))
          (option-value! (:id session) [:session :id]))))
    (when (contains? request :output-schema)
@@ -135,6 +137,9 @@
        (invalid! "metadata must contain ordinary EDN data" {:path [:metadata]})))
    (when (contains? execution-options :binary)
      (nonblank! (:binary execution-options) [:execution-options :binary]))
+   (when (and (contains? execution-options :track-descendants?)
+              (not (boolean? (:track-descendants? execution-options))))
+     (invalid! "track-descendants? must be a boolean" {:path [:execution-options :track-descendants?]}))
    (when (contains? execution-options :on-event)
      (when-not (fn? (:on-event execution-options))
        (invalid! "on-event must be a function" {:path [:execution-options :on-event]})))
@@ -170,8 +175,9 @@
 (defn validate
   "Validate data and check that explicit cwd currently names a directory."
   ([request] (validate request {}))
-  ([request execution-options]
-   (validate-data request execution-options)
+  ([request execution-options] (validate request execution-options false))
+  ([request execution-options prepared?]
+   (validate-data request execution-options prepared?)
    (when-not (.isDirectory (java.io.File. ^String (:cwd request)))
      (invalid! "cwd must name an existing directory" {:path [:cwd] :cwd (:cwd request)}))
    request))
@@ -183,8 +189,9 @@
   Codex, :codex-home (the home to generate at launch). A hermetic Claude turn's
   appended system prompt is a :context-prompt artifact, a file at launch."
   ([request] (plan request {}))
-  ([request execution-options]
-   (validate request execution-options)
+  ([request execution-options] (plan request execution-options nil))
+  ([request execution-options launch]
+   (validate request execution-options (some? launch))
    (let [{:keys [provider model session]} request
          schema (output-schema (:output-schema request))
          prepared (hermetic/prepare request (System/getenv))
@@ -197,28 +204,29 @@
          last-placeholder "{clajent:last-message}"
          schema-placeholder "{clajent:output-schema}"
          fork-from (:fork-from provider-options)
-         argv (case provider
-                :claude
-                (into (cond-> ["--print" "--output-format" "stream-json" "--verbose"]
-                        model (into ["--model" model])
-                        session (into ["--resume" (:id session)])
-                        schema? (into ["--json-schema" (json/write-str schema)]))
-                      (claude-options/argv provider-options request))
-                :codex
-                (cond-> (into (cond-> (into ["exec"]
-                                          (codex-options/parent-argv provider-options request))
-                                session (conj "resume")
-                                fork-from (conj "fork"))
-                              ["--json" "--output-last-message" last-placeholder])
-                  model (into ["--model" model])
-                  true (into (codex-options/argv provider-options request))
-                  schema? (into ["--output-schema" schema-placeholder])
-                  ;; Fresh --image is variadic. End option parsing explicitly so
-                  ;; it cannot consume the stdin marker as another image path.
-                  (seq (:images provider-options)) (conj "--")
-                  session (conj (:id session))
-                  fork-from (conj fork-from)
-                  true (conj "-")))
+         argv (or (:argv launch)
+                  (case provider
+                    :claude
+                    (into (cond-> ["--print" "--output-format" "stream-json" "--verbose"]
+                            model (into ["--model" model])
+                            session (into ["--resume" (:id session)])
+                            schema? (into ["--json-schema" (json/write-str schema)]))
+                          (claude-options/argv provider-options request))
+                    :codex
+                    (cond-> (into (cond-> (into ["exec"]
+                                              (codex-options/parent-argv provider-options request))
+                                    session (conj "resume")
+                                    fork-from (conj "fork"))
+                                  ["--json" "--output-last-message" last-placeholder])
+                      model (into ["--model" model])
+                      true (into (codex-options/argv provider-options request))
+                      schema? (into ["--output-schema" schema-placeholder])
+                      ;; Fresh --image is variadic. End option parsing explicitly so
+                      ;; it cannot consume the stdin marker as another image path.
+                      (seq (:images provider-options)) (conj "--")
+                      session (conj (:id session))
+                      fork-from (conj fork-from)
+                      true (conj "-"))))
          artifacts (cond-> []
                      (= provider :codex)
                      (conj {:id :last-message :placeholder last-placeholder})
@@ -231,9 +239,44 @@
      (cond-> {:provider provider
               :executable (or (:binary execution-options) (name provider))
               :argv argv :cwd (:cwd request) :stdin (:prompt request) :artifacts artifacts}
+       launch (assoc :env (vec (sort (keys (:env launch)))))
        prepared (assoc :context (:report prepared))
        (:env prepared) (assoc :env (:env prepared))
        (and (:env prepared) (= :codex provider)) (assoc :codex-home (:codex-home prepared))))))
+
+(def artifact-flags
+  {:last-message "--output-last-message"
+   :output-schema "--output-schema"
+   :context-prompt "--append-system-prompt-file"})
+
+(defn- argument? [arg]
+  (and (string? arg) (not (str/includes? arg "\u0000"))))
+
+(defn plan-prepared
+  "Plan a caller-vetted provider argv and exact environment. The public plan
+  holds the environment names and the artifact placeholders; process/start!
+  receives the private environment values separately."
+  [request launch options]
+  (plain-map! launch [:launch])
+  (known-keys! launch #{:argv :env} [:launch] false)
+  (let [{:keys [argv env]} launch]
+    (when-not (and (vector? argv) (seq argv) (every? argument? argv))
+      (invalid! "Prepared argv must be a nonempty vector of strings without NUL" {:path [:launch :argv]}))
+    (plain-map! env [:launch :env])
+    (when-not (every? (fn [[k v]] (and (argument? k) (seq k) (not (str/includes? k "="))
+                                       (argument? v))) env)
+      (invalid! "Invalid entry in the prepared child environment" {:path [:launch :env]}))
+    (when (= :hermetic (get-in request [:context :mode]))
+      (unsupported! "A prepared invocation supplies its own argv and environment"
+                    {:path [:context] :reason :conflicting-option}))
+    (let [p (plan request options launch)]
+      (doseq [{:keys [id placeholder]} (:artifacts p)]
+        (let [flag (get artifact-flags id)
+              supplied (keep-indexed (fn [i arg] (when (= flag arg) (get argv (inc i) ::missing))) argv)]
+          (when-not (= [placeholder] supplied)
+            (invalid! (str "Prepared argv requires exactly one " flag " with its artifact placeholder")
+                      {:path [:launch :argv] :artifact id}))))
+      p)))
 
 (defn native-request
   "Translate provider-native options into a common request.

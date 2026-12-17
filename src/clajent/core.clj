@@ -19,6 +19,22 @@
    (let [plan (plan request execution-options)]
      (process/start! request execution-options plan))))
 
+(defn plan-prepared
+  "Inspect a trusted adapter's ordered :argv and exact child :env with the
+  usual request and execution options. Reports only the environment names."
+  ([request launch] (plan-prepared request launch {}))
+  ([request launch execution-options]
+   (request/plan-prepared request launch execution-options)))
+
+(defn start-prepared!
+  "Start a caller-vetted invocation using the same turn handle and provider
+  protocol as start!. The caller owns argv policy; Clajent owns the process,
+  request stdin, artifact files, event delivery and cancellation."
+  ([request launch] (start-prepared! request launch {}))
+  ([request launch execution-options]
+   (let [p (plan-prepared request launch execution-options)]
+     (process/start! request (assoc execution-options :child-env (:env launch)) p))))
+
 (defn run!
   "Run one turn through the same execution path as start!, returning terminal data."
   ([request] (run! request {}))
