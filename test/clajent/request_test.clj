@@ -15,6 +15,35 @@
   (try (f) nil (catch clojure.lang.ExceptionInfo e (ex-data e))))
 (defn pairs [argv] (set (map vec (partition 2 1 argv))))
 
+(deftest prepared-invocation-validates-host-input-and-typed-request
+  (let [req (assoc (base :codex) :session {:provider :codex :id "opaque-id"})
+        argv ["exec" "resume" "opaque-id" "--json" "--output-last-message" "{clajent:last-message}" "-"]
+        secret "private-prepared-environment-value"
+        launch {:argv argv :env {"ONE" secret "EMPTY" ""}}
+        p (core/plan-prepared req launch)]
+    (is (= argv (:argv p)))
+    (is (= ["EMPTY" "ONE"] (:env p)))
+    (is (not (str/includes? (pr-str p) secret)))
+    (is (= :exact-session-required (:reason (error-data #(core/plan req)))))
+    (doseq [[bad-req bad-launch path]
+            [[req (assoc launch :env {"A=B" secret}) [:launch :env]]
+             [req (assoc launch :env {"ONE" (str secret "\u0000")}) [:launch :env]]
+             [req (dissoc launch :env) [:launch :env]]
+             [req (assoc launch :argv ["bad\u0000argument"]) [:launch :argv]]
+             [req (assoc launch :argv ["exec" "--json" "-"]) [:launch :argv]]
+             [req (update launch :argv into ["--output-last-message" "/other"]) [:launch :argv]]
+             [(assoc req :output-schema {}) launch [:launch :argv]]
+             [(assoc req :context {:mode :hermetic}) launch [:context]]
+             [(assoc-in req [:session :id] "-option") launch [:session :id]]
+             [(assoc req :provider-options {:unsupported true}) launch [:provider-options]]]]
+      (let [e (try (core/start-prepared! bad-req bad-launch) nil
+                   (catch clojure.lang.ExceptionInfo e e))]
+        (is (= path (:path (ex-data e))))
+        (is (not (str/includes? (str (ex-message e) (ex-data e)) secret)))))
+    (is (= ["--print" "" "--tag" "one" "--tag" "two"]
+           (:argv (core/plan-prepared (base :claude)
+                                      {:argv ["--print" "" "--tag" "one" "--tag" "two"] :env {}}))))))
+
 (deftest four-explicit-invocation-cases
   (doseq [provider [:claude :codex]
           resumed? [false true]]
@@ -116,7 +145,8 @@
                      {:frame-limit-bytes nil} {:frame-limit-bytes 1023} {:frame-limit-bytes 1.5}
                      {:frame-limit-bytes "1048576"} {:frame-limit-bytes (inc (* 256 1024 1024))}
                      {:interrupt-grace-ms nil} {:interrupt-grace-ms -1} {:interrupt-grace-ms 1.5}
-                     {:interrupt-grace-ms 60001}]]
+                     {:interrupt-grace-ms 60001}
+                     {:track-descendants? nil} {:track-descendants? "true"}]]
     (is (= :invalid-input (:kind (error-data #(request/plan (base :claude) execution)))))))
 
 (deftest keyword-schema-keys-and-values-are-written-as-strings

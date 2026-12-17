@@ -22,13 +22,45 @@ the CLI as strings (`{:type :object}` as `{"type":"object"}`, `:a/b` as
 `:data` keeps string keys either way.
 
 The optional second argument to `plan`, `start!`, and `run!` accepts only
-`:binary`, `:on-event`, `:retain-events`, `:interrupt-grace-ms`, and
+`:binary`, `:on-event`, `:retain-events`, `:interrupt-grace-ms`, `:track-descendants?`, and
 `:frame-limit-bytes` (the stdout frame limit below, an integer from 1,024 to
 268,435,456). Binary overrides make deployment and deterministic
 testing possible. No shell is used; even a Unicode, multiline prompt beginning
 with `--` is stdin data. Unknown, conflicting, cross-provider, or wrongly typed
 settings throw `ex-info` before launch. Plans include argv, cwd, stdin and named
 temporary artifact placeholders; they do not prove authentication or capability.
+
+A trusted CLI adapter that already computes a provider's complete ordered argv
+and child environment can call `core/plan-prepared` or `core/start-prepared!`.
+Both take the ordinary typed request, a launch map and optional execution
+options.
+
+```clojure
+(def launch {:argv ["exec" "--json" "--output-last-message" "{clajent:last-message}" "-"]
+             :env {"HOME" "/srv/agent" "PATH" "/usr/bin:/bin"}})
+(def turn (core/start-prepared! {:provider :codex :cwd "/srv/project" :prompt "Summarize the README"}
+                                launch {:binary "/opt/bin/codex"}))
+@turn
+```
+
+The adapter selects the native switches and enforces its policy. Clajent passes
+the vector directly to the executable, preserving repeated switches and empty arguments.
+Keep this host-only input separate from user-provided request arguments. The
+request still supplies stdin, timeout, expected session identity, typed provider
+settings validation, and decoding. Use `:binary` with an absolute path for
+predictable executable selection. `:env` completely replaces inherited
+variables (an empty map clears them). The plan lists environment variable names.
+
+For Codex supply exactly one `--output-last-message` followed by
+`{clajent:last-message}`. A Codex request with `:output-schema` also requires
+`--output-schema` followed by `{clajent:output-schema}`. Clajent creates the
+files at launch, substitutes the operand paths and removes them on completion.
+A prepared invocation cannot also request hermetic context, which constructs
+its own argv, artifacts and environment. The trusted adapter can supply an opaque
+Codex resume selector. Clajent checks the reported thread ID against the request,
+comparing opaque IDs case-sensitively. A different identity fails the turn.
+Ordinary `start!` takes UUID selectors. Prepared
+handles use the same `snapshot`, `events`, `cancel!` and deref operations.
 
 Native options use native **string** enum values. Claude exposes its expanded
 print-runner settings; Codex adds typed exec settings in verified checkpoints:
@@ -414,6 +446,26 @@ at most a further 1,000 ms wait for the child. This is best effort, not
 process-group containment, recovery, or durable supervision: `ProcessBuilder`
 cannot start a child in its own process group, and descendants that daemonize
 or are orphaned before they are listed can escape.
+
+For a one-shot turn, pass the boolean execution option `:track-descendants? true`
+to sample descendants from launch through the provider's lifetime and interrupt
+grace. This also works with `start-prepared!`. Tracking is off by default.
+Clajent retains up to 256 PID and start-time identities per turn. On natural
+exit as well as a stop, it sends TERM, then KILL if needed, to observed
+descendants that still match. This sweep runs before waiting for pipe EOF.
+Once the provider has exited, the sweep has its own grace periods (250 ms for
+TERM and 500 ms for KILL). Its time counts toward `:duration-ms` and is
+excluded from the invocation deadline.
+
+Read `(get-in @turn [:native :process :cleanup])` for the final result.
+`:observed` counts retained identities. `:surviving-pids` lists those still
+seen alive and includes the provider if it survived. Java can report an
+unreaped zombie as alive. When available, `:unverified-pids`,
+`:inspection-failed?`, `:tracking-limited?` and `:signal-failed?` describe gaps.
+A launched provider always gives `:confirmed false` with this tracker. Even an
+empty final list cannot account for a child that reparented between samples.
+A turn that never launched gives `:confirmed true`. The final snapshot exposes
+the same report under `[:process :cleanup]`.
 
 One JVM shutdown hook, installed on the first `start!`, runs the same sequence for
 every handle still running when the host exits (normal exit, SIGINT, SIGTERM).

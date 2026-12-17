@@ -133,7 +133,8 @@
           (finally (when h (session/close! h))))))))
 
 (deftest existing-one-shot-core-remains-separate-and-compatible
-  (is (= #{'plan 'start! 'run! 'snapshot 'cancel! 'events 'conversation 'turn!}
+  (is (= #{'plan 'start! 'run! 'plan-prepared 'start-prepared!
+           'snapshot 'cancel! 'events 'conversation 'turn!}
          (set (keys (ns-publics 'clajent.core)))))
   (doseq [provider [:claude :codex]]
     (fixture/with-fixture [cwd {"text" "one-shot literal"}]
