@@ -275,6 +275,15 @@
   (doto (.environment builder) (.clear) (.putAll values))
   builder)
 
+(defn- child-environment
+  "The environment the child got, when it differs from this process's: a
+  prepared turn's :child-env, with any :extra-env on top; nil otherwise."
+  [options]
+  (let [{:keys [child-env extra-env]} options]
+    (cond
+      (seq extra-env) (merge (or child-env (into {} (System/getenv))) extra-env)
+      :else child-env)))
+
 (defn- rollout-home [plan child-env]
   (cond
     (:codex-home plan) (get-in plan [:codex-home :source])
@@ -546,6 +555,8 @@
                  _ (cond
                      (:child-env options) (replace-environment! builder (:child-env options))
                      (:env plan) (hermetic/environment! builder (:env plan) @codex-home))
+                 _ (when-let [extra (not-empty (:extra-env options))]
+                     (.putAll (.environment builder) ^java.util.Map extra))
                  child (.start builder)]
              (reset! process child)
              (when observe! (observe! child))
@@ -734,8 +745,8 @@
                           (evidence/project provider @collected
                                             {:request request :exit-code @exit-code
                                              :last-message @last-message :stderr @stderr
-                                             :turn-error (codex-turn-error provider plan (:child-env options) @collected @exit-code started-ms)
-                                             :rollout-context (codex-context provider plan (:child-env options) @collected started-ms)})
+                                             :turn-error (codex-turn-error provider plan (child-environment options) @collected @exit-code started-ms)
+                                             :rollout-context (codex-context provider plan (child-environment options) @collected started-ms)})
                           (catch Throwable t
                             {:status :failed :text (or (:partial-text @collected) "")
                              :session (when-let [id (:session-id @collected)] {:provider provider :id id})
