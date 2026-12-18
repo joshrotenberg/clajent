@@ -22,9 +22,13 @@ the CLI as strings (`{:type :object}` as `{"type":"object"}`, `:a/b` as
 `:data` keeps string keys either way.
 
 The optional second argument to `plan`, `start!`, and `run!` accepts only
-`:binary`, `:on-event`, `:retain-events`, `:interrupt-grace-ms`, `:track-descendants?`, and
+`:binary`, `:on-event`, `:retain-events`, `:interrupt-grace-ms`, `:track-descendants?`,
 `:frame-limit-bytes` (the stdout frame limit below, an integer from 1,024 to
-268,435,456). Binary overrides make deployment and deterministic
+268,435,456), and `:extra-env`. `:extra-env` is a map of variable name to
+string value added to the environment the child inherits (on top of a prepared
+turn's `:child-env`), for example a caller's run or task id. A plan lists its
+names under `:extra-env`, never the values; a hermetic `:context` turn rejects
+it, since that turn chooses its own environment. Binary overrides make deployment and deterministic
 testing possible. No shell is used; even a Unicode, multiline prompt beginning
 with `--` is stdin data. Unknown, conflicting, cross-provider, or wrongly typed
 settings throw `ex-info` before launch. Plans include argv, cwd, stdin and named
