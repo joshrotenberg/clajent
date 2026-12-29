@@ -1,7 +1,7 @@
 # Working on clajent
 
-clajent is a Clojure/Babashka library that runs the `claude` and `codex` CLIs
-and returns their results as EDN. Read [README.md](README.md) for the library
+clajent is a Clojure/Babashka library that runs the `claude` and `codex` CLIs,
+and one turn of the `gemini` CLI, and returns their results as EDN. Read [README.md](README.md) for the library
 and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for layout, workflow, and checks.
 
 - Work on a branch and open a PR; do not commit to `main`.

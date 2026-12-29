@@ -262,7 +262,10 @@
    :session-error (fn [evidence request]
                     (or (continuation-session-error evidence request)
                         (fork-session-error evidence request)))
-   :exit-error classified-error-event
+   ;; The turn completed but the process failed: keep a structured
+   ;; classification an earlier error event had.
+   :exit-error (fn [evidence base-error _context]
+                 (when (nil? base-error) (classified-error-event evidence)))
    :final-text (fn [_evidence {:keys [last-message]}]
                  (when (ev/nonblank-string? last-message) last-message))
    :decode (fn [text]

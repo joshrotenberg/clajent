@@ -69,19 +69,21 @@
 (defn accounting-error
   "A :protocol error when terminal's usage is not an object or holds an invalid
   count for one of usage-keys, or, for a provider that reports cost (cost?),
-  when its cost is invalid; else nil."
-  [usage-keys cost? terminal]
-  (let [native-usage (get terminal "usage")
-        cost (or (get terminal "total_cost_usd") (get terminal "cost_usd"))]
-    (cond
-      (and (some? native-usage) (not (map? native-usage)))
-      {:kind :protocol :message "Native terminal usage is not an object"}
-      (and (map? native-usage)
-           (some #(and (contains? native-usage %) (not (valid-count? (get native-usage %))))
-                 (keys usage-keys)))
-      {:kind :protocol :message "Native terminal token counts are invalid"}
-      (and cost? (some? cost) (not (and (number? cost) (not (neg? cost)))))
-      {:kind :protocol :message "Native terminal cost is invalid"})))
+  when its cost is invalid; else nil. usage-key is the terminal key that holds
+  the counts, \"usage\" by default."
+  ([usage-keys cost? terminal] (accounting-error usage-keys cost? terminal "usage"))
+  ([usage-keys cost? terminal usage-key]
+   (let [native-usage (get terminal usage-key)
+         cost (or (get terminal "total_cost_usd") (get terminal "cost_usd"))]
+     (cond
+       (and (some? native-usage) (not (map? native-usage)))
+       {:kind :protocol :message "Native terminal usage is not an object"}
+       (and (map? native-usage)
+            (some #(and (contains? native-usage %) (not (valid-count? (get native-usage %))))
+                  (keys usage-keys)))
+       {:kind :protocol :message "Native terminal token counts are invalid"}
+       (and cost? (some? cost) (not (and (number? cost) (not (neg? cost)))))
+       {:kind :protocol :message "Native terminal cost is invalid"}))))
 
 (defn provider-error-message [terminal fallback]
   (or (when (nonblank-string? (get terminal "result")) (get terminal "result"))

@@ -41,6 +41,7 @@
             clajent.live-harness-test
             clajent.request-test
             clajent.provider-test
+            clajent.gemini-test
             clajent.evidence-test
             clajent.jsonl-test
             clajent.artifact-test
@@ -127,6 +128,7 @@
                                'clajent.live-harness-test
                                'clajent.request-test
                                'clajent.provider-test
+                               'clajent.gemini-test
                                'clajent.evidence-test
                                'clajent.jsonl-test
                                'clajent.artifact-test

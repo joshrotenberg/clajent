@@ -23,6 +23,8 @@ durable against a machine reboot or a killed worker: such a run reads as lost an
 is never replayed, because rerunning a provider turn is not safe to do silently.
 
 New providers that expose a headless or session mode fit the same contract: a
-turn request in, a turn result out.
+turn request in, a turn result out. Each is an entry in the provider registry
+([DEVELOPMENT.md](DEVELOPMENT.md#providers)); the Gemini CLI is the first one
+added that way, for one turn.
 
 Output and configuration are EDN. JSON appears only where a provider defines it.

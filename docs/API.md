@@ -8,9 +8,11 @@ Common requests accept only `:provider`, `:prompt`, `:cwd`, `:model`, `:session`
 `:output-schema`, `:timeout-ms`, `:idle-timeout-ms`, `:provider-options`, `:metadata`, and `:context`
 (how much ambient context from the machine the turn sees; see
 [CONTEXT-HERMETICITY.md](CONTEXT-HERMETICITY.md)). Optional
-keys must be omitted instead of set to nil. `:provider` is `:claude` or
-`:codex`; any other keyword is refused before launch with `:kind
-:unsupported-configuration` and the registered names in `:providers`.
+keys must be omitted instead of set to nil. `:provider` is `:claude`, `:codex`
+or `:gemini`; any other keyword is refused before launch with `:kind
+:unsupported-configuration` and the registered names in `:providers`. Gemini
+is a one-turn provider with no `:output-schema` and no hermetic `:context`;
+its options, events and failures are in [GEMINI-OPTIONS.md](GEMINI-OPTIONS.md).
 `:session` contains exactly
 `:provider` and `:id`, with the same provider as the request. Codex IDs must be
 36-character hyphenated UUID strings, such as

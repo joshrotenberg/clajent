@@ -30,6 +30,16 @@ boundary. Experimental opt-in gates are checked locally; fixtures do not establi
 server entitlement/adoption. The optional Malli pilot and semantic/state checks
 remain separate from native effects.
 
+## Gemini CLI
+
+Gemini is a one-turn provider (`clajent.core` only). There is no opt-in live
+group for it yet. It was checked by hand against Gemini CLI 0.74.1 through
+`clajent.core` on Babashka: a fresh turn, a second turn that resumed the first
+one's session and recalled its answer, and a turn in an untrusted directory
+that failed with `:reason :untrusted-directory`. The JVM was not run live.
+[GEMINI-OPTIONS.md](GEMINI-OPTIONS.md) lists what else was observed from the
+CLI directly.
+
 ## Limits that apply across groups
 
 - Native approvals, complete parameter effects, Claude queue/steer semantics and

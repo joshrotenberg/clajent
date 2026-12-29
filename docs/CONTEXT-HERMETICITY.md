@@ -3,7 +3,9 @@
 A turn that runs without supervision should see the context it is given and
 nothing it picks up from the machine. The `:context` request option says which
 of the two a turn gets. It is accepted by `clajent.core` requests and by `clajent.session` opening
-requests.
+requests, for Claude and Codex. A Gemini turn takes `{:mode :ambient}` only: a
+hermetic one is refused at `plan`, because clajent has no rules yet for sealing
+that CLI ([GEMINI-OPTIONS.md](GEMINI-OPTIONS.md)).
 
 ```clojure
 {:mode :hermetic                          ; or :ambient
