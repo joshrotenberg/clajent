@@ -4,8 +4,8 @@ clajent runs the `claude` and `codex` CLIs from Clojure and returns their
 results as EDN. It starts the installed CLIs with explicit requests, owns their
 processes, and turns their native streams into plain data: one turn with
 `clajent.core`, or a long-lived session with native interrupts, follow-ups and
-permission callbacks with `clajent.session`. It runs on Babashka and on the
-JVM.
+permission callbacks with `clajent.session`. `clajent.core` also runs one turn
+of the `gemini` CLI. It runs on Babashka and on the JVM.
 
 Reasoning and agent tools stay in the installed CLIs. clajent does not change
 their login, configuration, or permissions; a hermetic `:context` keeps a turn
@@ -34,7 +34,8 @@ Requiring a namespace starts nothing.
 
 ## Agent turns
 
-`clajent.core` runs one turn of `claude` or `codex` and returns a terminal map.
+`clajent.core` runs one turn of `claude`, `codex` or `gemini` and returns a
+terminal map.
 
 ```clojure
 (require '[clajent.core :as agent])
@@ -60,7 +61,9 @@ Requiring a namespace starts nothing.
 ```
 
 For Codex use `:provider :codex` with native options such as
-`{:sandbox "read-only" :approval-policy "never"}`. `:context {:mode :hermetic
+`{:sandbox "read-only" :approval-policy "never"}`. For the Gemini CLI use
+`:provider :gemini` with options such as `{:approval-mode "plan" :skip-trust
+true}`; it takes no `:output-schema` and no hermetic `:context`. `:context {:mode :hermetic
 :house-rules [...] :instructions [...]}` runs the turn without ambient context
 from the machine and with those files given explicitly; see
 [CONTEXT-HERMETICITY.md](docs/CONTEXT-HERMETICITY.md). Results carry `:status`
@@ -68,8 +71,9 @@ from the machine and with those files given explicitly; see
 `:output-schema` was given), `:session`, `:usage`, `:cost-usd`, and `:error`.
 `:completed` means the provider finished the turn, not that the work is correct.
 Request fields, events, errors, and limits are in [API.md](docs/API.md);
-provider options are in [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md) and
-[CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md).
+provider options are in [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md),
+[CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md) and
+[GEMINI-OPTIONS.md](docs/GEMINI-OPTIONS.md).
 
 ## Owned sessions
 
@@ -139,7 +143,7 @@ repository.
 ## Docs
 
 - [API.md](docs/API.md): request fields, results, events, errors and limits.
-- [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md) and [CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md): provider options.
+- [CLAUDE-OPTIONS.md](docs/CLAUDE-OPTIONS.md), [CODEX-OPTIONS.md](docs/CODEX-OPTIONS.md) and [GEMINI-OPTIONS.md](docs/GEMINI-OPTIONS.md): provider options.
 - [UNIFIED-SESSIONS.md](docs/UNIFIED-SESSIONS.md), [CLAUDE-DUPLEX.md](docs/CLAUDE-DUPLEX.md) and [CODEX-APP-SERVER.md](docs/CODEX-APP-SERVER.md): owned sessions.
 - [CONTEXT-HERMETICITY.md](docs/CONTEXT-HERMETICITY.md): what a turn sees.
 - [NATIVE-COVERAGE.md](docs/NATIVE-COVERAGE.md), [LIVE-TESTS.md](docs/LIVE-TESTS.md) and [PORTABILITY.md](docs/PORTABILITY.md): what is covered, live checks, and JVM and Babashka differences.
@@ -147,8 +151,8 @@ repository.
 ## Development
 
 Requirements: Babashka 1.13.225 or later, or JDK 17+ with the Clojure CLI;
-Python 3 for the synthetic CLI doubles the tests use. Live runs need `claude`
-and/or `codex` on PATH and logged in.
+Python 3 for the synthetic CLI doubles the tests use. Live runs need `claude`,
+`codex` or `gemini` on PATH and logged in.
 
 ```sh
 bb test                    # the suite, Babashka

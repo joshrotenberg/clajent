@@ -19,7 +19,8 @@ The one-turn path (`clajent.core`: `plan`, `start!`, `run!`, `events`,
 `conversation`) does not branch on the provider keyword. It reads the
 provider's entry from the registry in `clajent.internal.provider`. An entry is
 a map of data and functions in a namespace of its own
-(`clajent.internal.provider.claude`, `clajent.internal.provider.codex`):
+(`clajent.internal.provider.claude`, `clajent.internal.provider.codex`,
+`clajent.internal.provider.gemini`):
 
 - the `:provider-options` keys it accepts and how they validate;
 - its argv for a turn, a resumed turn and a schema, and the files a launch
@@ -83,7 +84,7 @@ clj-kondo integration pick up the same configuration.
 New test namespaces must be added to `test/clajent/test_runner.clj` in both the
 `:require` list and the `run-tests` call.
 
-Tests use Python doubles for `claude` and `codex`, so they need no network or
+Tests use Python doubles for `claude`, `codex` and `gemini`, so they need no network or
 login. The doubles need Python 3. `test/clajent/python_fixtures.clj` resolves
 one interpreter per run: `CLAJENT_TEST_PYTHON` when set, otherwise the
 `sys.executable` that `python3` on PATH reports. The tests start the doubles

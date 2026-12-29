@@ -68,20 +68,25 @@
 (def ^:private provider-kinds
   #{:provider :max-turns :max-budget :invalid-schema :capacity :usage-limit})
 
+(defn- usage-key
+  "The terminal event key that holds the provider's token counts."
+  [entry]
+  (:usage-key entry "usage"))
+
 (defn- terminal-error [entry evidence context]
   (let [terminal (:terminal evidence)]
     (or (:protocol-error evidence)
         (when-not terminal {:kind :protocol :message "Missing native terminal event"})
         ((:terminal-error entry) evidence context)
-        (ev/accounting-error (:usage-keys entry) (:cost? entry) terminal))))
+        (ev/accounting-error (:usage-keys entry) (:cost? entry) terminal (usage-key entry)))))
 
 (defn- summed-usage
   ;; Claude result usage covers only its own segment of a continued invocation,
   ;; while total_cost_usd is cumulative, so usage is summed and cost is not. A
   ;; count is summed only when every segment reports it; otherwise it is unknown
   ;; and left out, and a segment with no usage makes the whole usage unknown.
-  [usage-keys results]
-  (let [counts (map #(ev/usage usage-keys (get % "usage")) results)]
+  [usage-keys usage-key results]
+  (let [counts (map #(ev/usage usage-keys (get % usage-key)) results)]
     (when (and (seq counts) (every? some? counts))
       (not-empty
        (into {} (for [k (keys (first counts))
@@ -111,15 +116,15 @@
         evidence (if-let [f (:with-context entry)] (f evidence context) evidence)
         terminal (:terminal evidence)
         schema? (contains? request :output-schema)
-        raw-usage (get terminal "usage")
+        raw-usage (get terminal (usage-key entry))
         native-text ((:final-text entry) evidence context)
         session-error (when-let [f (:session-error entry)] (f evidence request))
         base-error (terminal-error entry evidence context)
         error (or (when (and (integer? exit-code) (not (zero? exit-code)))
                     (assoc (cond (provider-kinds (:kind base-error)) base-error
-                                 ;; The turn completed but the process failed: keep a
-                                 ;; structured classification an earlier error event had.
-                                 :else (or (when-let [f (and (nil? base-error) (:exit-error entry))] (f evidence))
+                                 ;; The process failed without a provider error for
+                                 ;; the turn: the entry may know a more specific one.
+                                 :else (or (when-let [f (:exit-error entry)] (f evidence base-error context))
                                            {:kind :provider :message "Provider exited unsuccessfully"}))
                            :provider-exit-code exit-code))
                   base-error
@@ -144,7 +149,7 @@
         result {:status (if error :failed :completed)
                 :text (or native-text (when error (:partial-text evidence)) "")
                 :session (when (:session-id evidence) {:provider provider :id (:session-id evidence)})
-                :usage (summed-usage (:usage-keys entry) (conj (vec (:intermediate-results evidence)) terminal))
+                :usage (summed-usage (:usage-keys entry) (usage-key entry) (conj (vec (:intermediate-results evidence)) terminal))
                 :context-size ((:context-size entry) evidence context)
                 :cost-usd cost
                 :schema-validation (if schema? :not-performed :not-requested)

@@ -111,6 +111,10 @@
          (check (:id session))
          (option-value! (:id session) [:session :id]))))
    (when (contains? request :output-schema)
+     (when-not (= :native (get-in (provider/get (:provider request)) [:capabilities :structured-output]))
+       (unsupported! "This provider has no native structured output; ask for the shape in the prompt and check the answer"
+                     {:path [:output-schema] :provider (:provider request)
+                      :reason :no-structured-output}))
      (let [schema (output-schema (:output-schema request))]
        (when-not (and (or (map? schema) (boolean? schema)) (json-data? schema))
          (invalid! "output-schema must be a JSON object or boolean; object keys must be strings or keywords"
