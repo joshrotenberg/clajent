@@ -280,6 +280,9 @@
     (idle-snapshot! h #(= 3 (:idle-requests %)))
     (let [[turn _] (start-captured! :claude h)]
       (proc/wait-file! cwd "controlled-ready")
+      ;; controlled-ready means the fixture wrote its frames, not that the turn
+      ;; has taken every handed-over request.
+      (wait! :handed-over #(= 3 (count (:requests (session/pending-callbacks turn)))))
       (is (= ["idle-request-0" "idle-request-1" "idle-request-2"]
              (mapv :request-id (:requests (session/pending-callbacks turn)))))
       (is (= ["idle-request-0" "idle-request-1" "idle-request-2"]
