@@ -1,6 +1,7 @@
 (ns clajent.internal.native
   (:refer-clojure :exclude [run!])
   (:require [clajent.core :as core]
+            [clajent.internal.provider :as provider]
             [clajent.internal.request :as request]))
 
 (defn run! [provider options execution-options]
@@ -13,7 +14,4 @@
         result (core/run! common host-options)]
     (merge (:native result)
            (select-keys result [:run-id :provider :status :duration-ms :error])
-           (if (= provider :claude)
-             {:result (get-in result [:native :terminal])
-              :session-id (get-in result [:session :id])}
-             {:thread-id (get-in result [:session :id])}))))
+           ((:native-result (provider/entry provider)) result))))
