@@ -577,7 +577,7 @@
 (defn codex-home!
   "Create a Codex home for spec (prepare's :codex-home) in the temp directory:
   links to the user's auth.json and sessions/ (created when missing, so
-  transcripts land where recall reads them), rules/ and config.toml when they
+  transcripts land in the user's own Codex home), rules/ and config.toml when they
   exist and are linked, and an AGENTS.md with the house rules and instructions.
   Returns its absolute path."
   [{:keys [source links agents-md]}]

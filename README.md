@@ -105,37 +105,6 @@ queues up to n follow-up turns that start in order as the turn ahead settles;
 [CLAUDE-DUPLEX.md](docs/CLAUDE-DUPLEX.md), and
 [CODEX-APP-SERVER.md](docs/CODEX-APP-SERVER.md).
 
-## MCP: subagents, recall and recipes
-
-`clajent.mcp` and its sub-namespaces serve these over MCP, as
-[presa](https://github.com/joshrotenberg/presa) parts that a server combines.
-They need presa, which clajent does not declare: add
-`io.github.joshrotenberg/presa {:mvn/version "0.1.2"}` (or later) to use them. Running a recipe from a command
-line (`clajent.mcp.recipe/run!`) also needs babashka.cli, which Babashka
-includes; on the JVM, add `org.babashka/cli`.
-
-| Namespace | Does |
-|---|---|
-| `clajent.mcp` | `part`: spawn, follow_up, inspect, wait and interrupt over `clajent.core` turns, with profiles, affinity lanes (related spawns continue one conversation until it reaches a context limit), provider health (a provider at its usage limit or overloaded is picked around until it recovers; `status` shows it), worktree isolation (a run works in its own git worktree beside the checkout, and what it changed is committed when it succeeds) and structured output; `recipe-part`; `serve!` and `-main` for a server of this part alone |
-| `clajent.mcp.store` | where an engine keeps runs, sessions and lanes beyond its memory: `memory`, or `sqlite` (a file several servers share, through pod-sqlite, with optional retention), so runs, sessions, lanes and provider health outlive a server and are shared between servers |
-| `clajent.mcp.recipe` | assignments as data (arguments, a prompt template with optional sections, a profile, and targets that pick what to look at), run from a bb task or offered as tools, optionally in a worktree |
-| `clajent.recall` | local Claude Code and Codex sessions: an SQLite FTS5 index (through [pod-sqlite](https://github.com/joshrotenberg/babashka-pod)), `refresh!`, `sessions`, `search`, `transcript`, redacted |
-| `clajent.mcp.recall` | the recall part: search, sessions, transcript |
-| `clajent.mcp.plugin` | install a toolkit as a Claude Code and Codex plugin, versioned by its contents so a reinstall updates it in place |
-| `clajent.mcp.install` | install a toolkit's files over an existing copy with a three-way merge, keeping edits to it |
-
-Detached runs: with a shared sqlite store and a `:launcher` (the reference one
-is `clajent.internal.detached/launcher`, for Linux and macOS), `spawn` and
-`follow_up` take `detached true` and recipes take `--detached` (a flag) or a
-boolean `detached` argument. The turn then runs in a worker process of its own.
-The run is `starting` until the worker claims it, then `running`; any server on
-the store can wait on, inspect or interrupt it. It survives the starting server's
-exit. It does not survive a machine reboot or a killed worker: that run reads as
-`lost` and is never replayed. See [API.md](docs/API.md#runs-that-outlive-their-server-detached).
-
-A user-level toolkit (mozzo) is built on `clajent.mcp` in a separate
-repository.
-
 ## Docs
 
 - [API.md](docs/API.md): request fields, results, events, errors and limits.
@@ -162,9 +131,12 @@ the layout, workflow and checks.
 
 ## Elsewhere
 
-The `stack` branch holds what used to live here alongside the wrappers: the
-`cj` command (recipes, skills and its plugin), the resident kernel and its
-clients (`protocol/`, `kernel/`, `client/`, `tui/`, `mcp/`), and the toolkit
-namespaces (Git and GitHub, worktrees, workflows and schedules, durable runs,
-history and recall, HTTP and direct API turns, checks). Application work (a
-dashboard) is parked on `apps-paused`; see [PARKED-APPS.md](docs/PARKED-APPS.md).
+clajent is provider access only: one turn and sessions. Product behavior
+(awaitable runs, named agents, tasks, MCP tools, history) belongs in the layer
+above it, [banco](https://github.com/joshrotenberg/banco).
+
+Code that used to live here is kept on branches, listed in
+[PARKED-APPS.md](docs/PARKED-APPS.md): `mcp-recall` holds `clajent.mcp`,
+`clajent.mcp.*` and `clajent.recall` (subagent runs, recipes and session
+history over MCP); `stack` holds the `cj` command, the resident kernel and its
+clients, and the toolkit namespaces; `apps-paused` holds a dashboard.

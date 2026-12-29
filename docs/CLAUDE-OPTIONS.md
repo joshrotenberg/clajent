@@ -61,8 +61,7 @@ Background tasks can be turned off for a run with
 `run_in_background` parameter and the invocation emits one result. Clajent has
 no `:env` option, but the variable takes effect through settings:
 `:settings {"env" {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" "1"}}`. Both the
-environment variable and the settings route were checked live with 2.1.312. The
-`work-issue` recipe passes it this way.
+environment variable and the settings route were checked live with 2.1.312.
 
 ## Native and common calls
 
@@ -111,7 +110,7 @@ envelope with the original event in `:native`. There is no `:env`, `:inherit-env
 or arbitrary argv option. The subprocess inherits the host environment normally.
 
 That includes `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` when the host itself runs
-inside Claude Code, as recipes do. Clajent passes them through. Two print-mode
+inside Claude Code. Clajent passes them through. Two print-mode
 runs with 2.1.312 and `haiku`, one with both variables and one without, showed
 no difference: the same hooks ran, hook commands saw `CLAUDECODE=1` and
 `CLAUDE_CODE_ENTRYPOINT=sdk-cli` in both runs because `claude` sets them for its

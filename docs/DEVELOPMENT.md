@@ -4,13 +4,14 @@
 
 | Path | Contents |
 |---|---|
-| `src/clajent/*.clj` | Public namespaces: `core`, `session`, `claude`, `codex`, `recall`, `mcp`, and `mcp/*` |
+| `src/clajent/*.clj` | Public namespaces: `core`, `session`, `claude` and `codex` |
 | `src/clajent/internal/` | Implementation; not a supported API |
 | `deps.edn`, `bb.edn` | The library, its test alias and the opt-in live test aliases and tasks |
 | `test/` | Behavior tests, live harnesses, the check runner, and the Python CLI doubles in `test/fixtures/` |
 
-The `stack` branch holds cj, the kernel stack and the toolkit namespaces that
-used to live here; see [PARKED-APPS.md](PARKED-APPS.md).
+The `mcp-recall` branch holds `clajent.mcp*` and `clajent.recall`, and the
+`stack` branch holds cj, the kernel stack and the toolkit namespaces, all of
+which used to live here; see [PARKED-APPS.md](PARKED-APPS.md).
 
 ## Workflow
 
@@ -23,8 +24,7 @@ squash-merged.
 Run the checks before pushing. CI (`.github/workflows/ci.yml`) runs `bb test`
 on the minimum and latest Babashka and on macOS, `clojure -Srepro -M:test` and
 the release jar on JDK 21 and 25, and `bb lint` against the pull request's
-base. Recall's tests skip in CI, as they do anywhere without pod-sqlite and
-`zstd`. Releases are described in [RELEASING.md](../RELEASING.md).
+base. Releases are described in [RELEASING.md](../RELEASING.md).
 
 ```sh
 bb test                    # the suite, Babashka
