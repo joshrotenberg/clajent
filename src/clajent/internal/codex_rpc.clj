@@ -43,13 +43,18 @@
       result? (assoc :result (get native "result"))
       error? (assoc :error (get native "error")))))
 
-(defn router []
-  (atom {:next-id 0 :pending {} :closed? false :close-error nil
-         :message-count 0 :unmatched-response-count 0}))
+(defn router
+  "A router. stamp, when given, is applied to each answer just before it is
+  delivered, on the reading thread."
+  ([] (router nil))
+  ([stamp]
+   (atom (cond-> {:next-id 0 :pending {} :closed? false :close-error nil
+                  :message-count 0 :unmatched-response-count 0}
+           stamp (assoc :stamp stamp)))))
 
 (defn snapshot [router]
   (locking router
-    (-> @router (dissoc :pending) (assoc :pending-count (count (:pending @router))))))
+    (-> @router (dissoc :pending :stamp) (assoc :pending-count (count (:pending @router))))))
 
 (defn register!
   "Register a monotonically increasing numeric ID before a future writer sends it.
@@ -96,8 +101,9 @@
       (swap! router update :message-count inc)
       (if (#{:response :error} (:type frame))
         (if-let [{:keys [reply method]} (get-in @router [:pending (:id frame)])]
-          (let [answer (assoc frame :status (if (= :error (:type frame)) :rpc-error :ok)
-                             :method method)]
+          (let [answer (cond-> (assoc frame :status (if (= :error (:type frame)) :rpc-error :ok)
+                                      :method method)
+                         (:stamp @router) ((:stamp @router)))]
             (swap! router update :pending dissoc (:id frame))
             (deliver reply answer)
             answer)

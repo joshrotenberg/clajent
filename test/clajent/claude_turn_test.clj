@@ -120,6 +120,12 @@
   (peer/with-peer [conn cwd {"managed" true "turn_cases" [{"mode" "gated"}]} false]
     (let [op (turn/start! conn "run")]
       (fixture/wait-file! cwd "turn-ready")
+      ;; turn-ready means the fixture wrote the partial, not that the reader has
+      ;; queued it; a local close drops frames read after it. Wait for the turn
+      ;; to see the partial before closing.
+      (loop [n 0]
+        (when (and (not= "Root partial" (:text-preview (turn/snapshot op))) (< n 400))
+          (Thread/sleep 5) (recur (inc n))))
       (duplex/close! conn)
       (let [result (deref (:result op) 2000 ::stuck)]
         (is (= :closed (:status result)))

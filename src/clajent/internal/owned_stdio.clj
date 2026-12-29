@@ -7,7 +7,8 @@
             [clojure.java.io :as io]
             [clojure.string :as str])
   (:import (java.util UUID)
-           (java.util.concurrent ArrayBlockingQueue TimeUnit)))
+           (java.util.concurrent ArrayBlockingQueue TimeUnit)
+           (java.util.concurrent.atomic AtomicLong)))
 
 (def write-capacity 64)
 (def message-capacity 64)
@@ -135,7 +136,9 @@
 (defn- drain-queue!
   "Caller holds the lock: move whatever the connection queue still holds to the idle buffer."
   [{:keys [messages] :as connection}]
-  (loop [] (when-let [frame (.poll ^ArrayBlockingQueue messages)] (idle-add! connection frame) (recur))))
+  (loop [] (when-let [frame (.poll ^ArrayBlockingQueue messages)]
+             (.incrementAndGet ^AtomicLong (:taken connection))
+             (idle-add! connection frame) (recur))))
 
 (defn enable-idle-drain!
   "Frames that arrive while no turn owns the connection go to a bounded idle
@@ -188,13 +191,21 @@
 
 (defn next-message!
   ([connection timeout-ms] (next-message! connection timeout-ms nil))
-  ([{:keys [lock consumer messages]} timeout-ms owner]
+  ([{:keys [lock consumer messages taken]} timeout-ms owner]
    (locking lock
      (when-not (identical? owner (:owner @consumer))
        (throw (ex-info "Connection message stream already in use" {:kind :busy :reason :message-consumer})))
      (swap! consumer update :pollers inc))
-   (try (.poll ^ArrayBlockingQueue messages timeout-ms TimeUnit/MILLISECONDS)
+   (try (let [frame (.poll ^ArrayBlockingQueue messages timeout-ms TimeUnit/MILLISECONDS)]
+          (when frame (.incrementAndGet ^AtomicLong taken))
+          frame)
         (finally (locking lock (swap! consumer update :pollers dec))))))
+
+(defn queue-counts
+  "Frames ever put on and taken from the connection queue: {:offered :taken}.
+  offered minus taken is what the queue holds."
+  [{:keys [offered taken]}]
+  {:offered (.get ^AtomicLong offered) :taken (.get ^AtomicLong taken)})
 
 (defn open!
   "Launch one explicitly selected binary/argv in cwd; raw internal transport only.
@@ -241,7 +252,8 @@
                                  :requests clojure.lang.PersistentQueue/EMPTY
                                  :held []
                                  :received 0 :requests-received 0 :dropped 0})
-                    :writes (ArrayBlockingQueue. write-capacity) :messages (ArrayBlockingQueue. message-capacity)}
+                    :writes (ArrayBlockingQueue. write-capacity) :messages (ArrayBlockingQueue. message-capacity)
+                    :offered (AtomicLong.) :taken (AtomicLong.)}
         {:keys [writes messages]} connection
         stop-id (str "owned-" (:connection-id @state))
         out (process/daemon!
@@ -259,7 +271,8 @@
                                  (when-not (:closed? @state)
                                    (if (idle? connection)
                                      (idle-add! connection frame)
-                                     (when-not (.offer ^ArrayBlockingQueue messages frame)
+                                     (if (.offer ^ArrayBlockingQueue messages frame)
+                                       (.incrementAndGet ^AtomicLong (:offered connection))
                                        (close! connection (error connection :capacity :message-overflow)))))))
                              (recur))
                            (close! connection (error connection :transport :eof)))))))

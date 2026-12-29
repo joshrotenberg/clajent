@@ -11,6 +11,7 @@
 (def claim-messages! stdio/claim-messages!)
 (def release-messages! stdio/release-messages!)
 (def next-message! stdio/next-message!)
+(def queue-counts stdio/queue-counts)
 
 (defn- error [kind reason]
   {:kind kind :transport :codex-app-server :reason reason})
@@ -48,7 +49,11 @@
   (stdio/send! connection {"method" method "params" params} nil))
 
 (defn open! [options]
-  (let [router (rpc/router) approval-owner (atom nil) self (promise)
+  (let [self (promise)
+        ;; Each answer carries how many frames the connection had queued when it
+        ;; arrived, so a turn can tell the frames sent before it from those after.
+        router (rpc/router #(assoc % :queued-before (:offered (stdio/queue-counts @self))))
+        approval-owner (atom nil)
         connection (assoc (stdio/open! options
                                        {:transport :codex-app-server
                                         :receive! #(approval/connection-handle! @self (rpc/receive! router %))

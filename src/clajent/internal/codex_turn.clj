@@ -116,13 +116,16 @@
   (let [early (loop [frames []]
                 (if (realized? (:reply request))
                   ;; The reader queues every frame that came before the reply, then
-                  ;; delivers the reply: take what is queued now, so frames sent before
-                  ;; the acknowledgement stay this turn's. Past the buffer's size the
-                  ;; rest stay queued, in order, for the loop below.
-                  (loop [frames frames]
-                    (if-let [frame (when (< (count frames) 64) (connection/next-message! conn 0 owner))]
-                      (recur (conj frames frame))
-                      frames))
+                  ;; delivers it stamped with that count: take those still queued, so
+                  ;; frames sent before the acknowledgement stay this turn's, and
+                  ;; leave later ones (which may follow its terminal) to the loop below.
+                  (let [before (:queued-before @(:reply request))]
+                    (loop [frames frames]
+                      (if-let [frame (when (and before (< (count frames) 64)
+                                                (< (:taken (connection/queue-counts conn)) before))
+                                       (connection/next-message! conn 0 owner))]
+                        (recur (conj frames frame))
+                        frames)))
                   (if-let [frame (connection/next-message! conn 10 owner)]
                     (if (< (count frames) 64) (recur (conj frames frame))
                         (throw (ex-info "Turn pre-ack buffer overflow" (issue :capacity :turn-pre-ack-overflow))))

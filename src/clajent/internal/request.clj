@@ -12,7 +12,7 @@
   #{:provider :prompt :cwd :model :session :output-schema :timeout-ms :idle-timeout-ms
     :provider-options :metadata :context})
 (def ^:private execution-keys #{:binary :on-event :retain-events :interrupt-grace-ms :frame-limit-bytes
-                                :track-descendants?})
+                                :track-descendants? :extra-env})
 (def frame-limit-min 1024)
 (def frame-limit-max (* 256 1024 1024))
 (def retain-events-max 10000)
@@ -158,6 +158,17 @@
        (when-not (and (integer? n) (<= frame-limit-min n frame-limit-max))
          (invalid! (str "frame-limit-bytes must be an integer from " frame-limit-min " to " frame-limit-max)
                    {:path [:execution-options :frame-limit-bytes]}))))
+   (when (contains? execution-options :extra-env)
+     (let [env (:extra-env execution-options)]
+       (plain-map! env [:execution-options :extra-env])
+       (when-not (every? (fn [[k v]] (and (string? k) (seq k) (not (str/includes? k "="))
+                                          (not (str/includes? k "\u0000"))
+                                          (string? v) (not (str/includes? v "\u0000")))) env)
+         (invalid! "extra-env entries must be variable names and string values without NUL"
+                   {:path [:execution-options :extra-env]}))
+       (when (= :hermetic (get-in request [:context :mode]))
+         (unsupported! "A hermetic turn chooses its own environment; extra-env is for ambient turns"
+                       {:path [:execution-options :extra-env]}))))
    (when (contains? request :provider-options)
      (let [options (:provider-options request)]
        (plain-map! options [:provider-options])
@@ -240,6 +251,7 @@
               :executable (or (:binary execution-options) (name provider))
               :argv argv :cwd (:cwd request) :stdin (:prompt request) :artifacts artifacts}
        launch (assoc :env (vec (sort (keys (:env launch)))))
+       (seq (:extra-env execution-options)) (assoc :extra-env (vec (sort (keys (:extra-env execution-options)))))
        prepared (assoc :context (:report prepared))
        (:env prepared) (assoc :env (:env prepared))
        (and (:env prepared) (= :codex provider)) (assoc :codex-home (:codex-home prepared))))))

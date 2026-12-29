@@ -102,6 +102,29 @@
       (is (= :session-mismatch
              (get-in @(core/start-prepared! req launch opts) [:native :session-error :reason]))))))
 
+(deftest extra-env-adds-variables-to-the-inherited-environment
+  (doseq [provider [:claude :codex]]
+    (with-fixture [cwd {"record_context" true}]
+      (let [extra {"CLAJENT_TEST_RUN" "run-λ-1" "CLAJENT_TEST_DEPTH" "2"}
+            opts {:binary fixture-binary :extra-env extra}
+            handle (core/start! (request provider cwd) opts)
+            result (deref handle 5000 ::stuck)
+            child-env (get (json/read-str (slurp (io/file cwd "context.json"))) "env")]
+        (is (= :completed (:status result)) (pr-str result))
+        (is (= extra (select-keys child-env (keys extra))))
+        (is (= (System/getenv "PATH") (get child-env "PATH")) "the rest is inherited")
+        (is (= ["CLAJENT_TEST_DEPTH" "CLAJENT_TEST_RUN"] (:extra-env (core/plan (request provider cwd) opts))))
+        (is (not (str/includes? (pr-str (core/plan (request provider cwd) opts)) "run-λ-1"))
+            "the plan names the variables, not their values")))))
+
+(deftest extra-env-is-validated
+  (with-fixture [cwd {}]
+    (doseq [bad [[] {"A=B" "x"} {"" "x"} {:A "x"} {"A" 1} {"A" "a\u0000b"}]]
+      (is (= [:execution-options :extra-env]
+             (try (core/plan (request :claude cwd) {:extra-env bad}) nil
+                  (catch clojure.lang.ExceptionInfo e (:path (ex-data e)))))
+          (pr-str bad)))))
+
 (deftest prepared-codex-preserves-placeholder-text-in-an-unowned-operand
   (with-fixture [cwd {}]
     (let [marker "{clajent:last-message}"
