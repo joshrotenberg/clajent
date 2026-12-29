@@ -40,6 +40,7 @@
             clajent.managed-live-harness-test
             clajent.live-harness-test
             clajent.request-test
+            clajent.provider-test
             clajent.evidence-test
             clajent.jsonl-test
             clajent.artifact-test
@@ -125,6 +126,7 @@
                                'clajent.managed-live-harness-test
                                'clajent.live-harness-test
                                'clajent.request-test
+                               'clajent.provider-test
                                'clajent.evidence-test
                                'clajent.jsonl-test
                                'clajent.artifact-test

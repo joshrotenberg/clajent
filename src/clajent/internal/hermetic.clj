@@ -133,6 +133,16 @@
                   [:context :env-passthrough]))))
   context)
 
+(declare rules)
+
+(defn- kept-env-names
+  "env-names for a provider's rules (see rules)."
+  [env {:keys [credential-env cloud-env]} passthrough settings-env]
+  (let [clouds (filter #(or (not-empty (get env (first %))) (not-empty (get settings-env (first %)))) cloud-env)
+        allowed (into (set base-env) (concat opt-out-env credential-env passthrough (mapcat second clouds)))
+        prefixes (into ["LC_"] (mapcat #(nth % 2)) clouds)]
+    (vec (sort (filter (fn [k] (or (allowed k) (some #(str/starts-with? k %) prefixes))) (keys env))))))
+
 (defn env-names
   "Sorted names of the variables in env (the parent environment) a hermetic
   child of provider keeps: base-env, LC_*, opt-out-env, the provider's
@@ -140,11 +150,7 @@
   keeps from Claude settings) selects (Claude), and passthrough."
   ([env provider passthrough] (env-names env provider passthrough {}))
   ([env provider passthrough settings-env]
-   (let [clouds (when (= :claude provider)
-                  (filter #(or (not-empty (get env (first %))) (not-empty (get settings-env (first %)))) cloud-env))
-         allowed (into (set base-env) (concat opt-out-env (credential-env provider) passthrough (mapcat second clouds)))
-         prefixes (into ["LC_"] (mapcat #(nth % 2)) clouds)]
-     (vec (sort (filter (fn [k] (or (allowed k) (some #(str/starts-with? k %) prefixes))) (keys env)))))))
+   (kept-env-names env (get rules provider) passthrough settings-env)))
 
 (defn- home-dir [env] (or (not-empty (get env "HOME")) (System/getProperty "user.home")))
 
@@ -407,21 +413,23 @@
   and local settings, and for Codex the skills directories outside its home.
   For :hermetic, returns {:report :keep :text :env :codex-home}, for Claude
   :claude-md-excludes and :kept-settings, and for Codex :skills; :report is the
-  result's :context."
-  [request env]
-  (when-let [context (:context request)]
-    (validate! context)
-    (if (= :ambient (:mode context))
-      {:report {:mode :ambient}}
-      (let [provider (:provider request)
-            cwd (:cwd request)
-            files (read-layers context (home-dir env) cwd)
-            text (layer-text files)
-            kept (set (:keep context))
-            kept-settings (when (= :claude provider) (claude-kept env cwd))
-            names (env-names env provider (:env-passthrough context) (get kept-settings "env"))
-            report (fn [kind] (mapv #(select-keys % [:path :bytes :imported-by]) (filter #(= kind (:kind %)) files)))]
-        (cond-> {:keep kept :text text :env names
+  result's :context. provider-rules are the provider's hermetic rules (see
+  rules), by default those of the request's :provider."
+  ([request env] (prepare request env (get rules (:provider request))))
+  ([request env provider-rules]
+   (when-let [context (:context request)]
+     (validate! context)
+     (if (= :ambient (:mode context))
+       {:report {:mode :ambient}}
+       (let [cwd (:cwd request)
+             files (read-layers context (home-dir env) cwd)
+             text (layer-text files)
+             kept (set (:keep context))
+             own (when-let [f (:prepare provider-rules)] (f env cwd))
+             names (kept-env-names env provider-rules (:env-passthrough context)
+                                   (get-in own [:kept-settings "env"]))
+             report (fn [kind] (mapv #(select-keys % [:path :bytes :imported-by]) (filter #(= kind (:kind %)) files)))]
+         (merge {:keep kept :text text :env names
                  ;; rules/ holds the user's execpolicy rules, which restrict
                  ;; commands and carry no instructions.
                  :codex-home {:source (codex-source-home env)
@@ -432,11 +440,7 @@
                           :instructions (report :instructions)
                           :keep kept
                           :env names}}
-          (= :claude provider)
-          (assoc :claude-md-excludes (claude-md-excludes (with-canonical cwd) (with-canonical (claude-config-dir env)))
-                 :kept-settings kept-settings)
-          (= :codex provider)
-          (assoc :skills (codex-skill-files (home-dir env) cwd)))))))
+                own))))))
 
 (defn claude-prompt
   "What a hermetic Claude turn appends to its system prompt, from a file: the
@@ -521,15 +525,31 @@
   (update options :config-overrides (fnil into [])
           (cond-> [codex-project-docs-off] (seq skills) (conj (codex-skills-off skills)))))
 
-(defn provider-options
-  "options sealed for provider when prepared is hermetic, else options.
-  prompt-file names Claude's appended system prompt file."
-  [provider options prepared prompt-file]
-  (if-not (:env prepared)
-    options
-    (case provider
-      :claude (claude-options options prepared prompt-file)
-      :codex (codex-options options prepared))))
+(def rules
+  "Each provider's own hermetic context rules, which its provider entry holds
+  (see clajent.internal.provider) and prepare reads:
+
+  :credential-env  the credential and connection variables its child keeps
+  :cloud-env       cloud selections that keep more variables (see cloud-env)
+  :prepare         (fn [env cwd]): what prepare adds for it, from the machine
+  :options         (fn [options prepared prompt-file]): its provider options
+                   sealed for a hermetic turn
+  :context-prompt  (fn [options prepared]): the text of the prompt file a turn
+                   is given at launch, or nil
+  :home?           true when a turn runs in a generated home (prepare's
+                   :codex-home)"
+  {:claude {:credential-env (:claude credential-env)
+            :cloud-env cloud-env
+            :prepare (fn [env cwd]
+                       {:claude-md-excludes (claude-md-excludes (with-canonical cwd)
+                                                                (with-canonical (claude-config-dir env)))
+                        :kept-settings (claude-kept env cwd)})
+            :options claude-options
+            :context-prompt claude-prompt}
+   :codex {:credential-env (:codex credential-env)
+           :prepare (fn [env cwd] {:skills (codex-skill-files (home-dir env) cwd)})
+           :options (fn [options prepared _prompt-file] (codex-options options prepared))
+           :home? true}})
 
 (defn session-launch
   "How an owned session opens for prepared (hermetic) with the opening request's

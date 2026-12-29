@@ -6,11 +6,38 @@
 |---|---|
 | `src/clajent/*.clj` | Public namespaces: `core`, `session`, `claude`, `codex`, `recall`, `mcp`, and `mcp/*` |
 | `src/clajent/internal/` | Implementation; not a supported API |
+| `src/clajent/internal/provider.clj`, `provider/` | The provider registry and one entry per CLI (see [Providers](#providers)) |
 | `deps.edn`, `bb.edn` | The library, its test alias and the opt-in live test aliases and tasks |
 | `test/` | Behavior tests, live harnesses, the check runner, and the Python CLI doubles in `test/fixtures/` |
 
 The `stack` branch holds cj, the kernel stack and the toolkit namespaces that
 used to live here; see [PARKED-APPS.md](PARKED-APPS.md).
+
+## Providers
+
+The one-turn path (`clajent.core`: `plan`, `start!`, `run!`, `events`,
+`conversation`) does not branch on the provider keyword. It reads the
+provider's entry from the registry in `clajent.internal.provider`. An entry is
+a map of data and functions in a namespace of its own
+(`clajent.internal.provider.claude`, `clajent.internal.provider.codex`):
+
+- the `:provider-options` keys it accepts and how they validate;
+- its argv for a turn, a resumed turn and a schema, and the files a launch
+  creates;
+- how its stream becomes the common events and the result;
+- what it can do (`:capabilities`: structured output, resume, interrupt,
+  sandbox);
+- its own hermetic `:context` rules.
+
+The registry's docstring lists every key. `clajent.internal.provider.evidence`
+holds what entries share for reading a stream. To add a provider, write its
+entry and add it to `clajent.internal.provider/entries`; `request`, `process`,
+`evidence` and `native` then need no change. A provider that is not registered
+is refused at `plan` with `:kind :unsupported-configuration` and the registered
+names in `:providers`.
+
+Owned sessions (`clajent.internal.session` and the namespaces under it) still
+branch on the keyword and take `:claude` and `:codex` only.
 
 ## Workflow
 

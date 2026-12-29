@@ -4,9 +4,9 @@
             [clajent.internal.evidence :as evidence]
             [clajent.internal.request :as request]
             [clajent.internal.artifact :as artifact]
-            [clajent.internal.codex-rollout :as codex-rollout]
             [clajent.internal.hermetic :as hermetic]
             [clajent.internal.jsonl :as jsonl]
+            [clajent.internal.provider :as provider]
             [clojure.java.io :as io])
   (:import (java.lang ProcessHandle)
            (java.nio.file Files Path)
@@ -274,37 +274,6 @@
 (defn- replace-environment! [^ProcessBuilder builder values]
   (doto (.environment builder) (.clear) (.putAll values))
   builder)
-
-(defn- rollout-home [plan child-env]
-  (cond
-    (:codex-home plan) (get-in plan [:codex-home :source])
-    (nil? child-env) (hermetic/codex-source-home (System/getenv))
-    :else
-    (when-let [home (or (some-> (not-empty (get child-env "CODEX_HOME")) io/file)
-                        (some-> (not-empty (get child-env "HOME")) (io/file ".codex")))]
-      (str (if (.isAbsolute ^java.io.File home) home (io/file (:cwd plan) home))))))
-
-(defn- codex-turn-error
-  "For a Codex turn that failed (turn.failed, an error event, or a nonzero
-  exit), the error its session rollout recorded (see
-  clajent.internal.codex-rollout), read from the user's Codex home, which a
-  hermetic turn's generated home links sessions/ to; else nil."
-  [provider plan child-env evidence exit-code started-ms]
-  (when (and (= :codex provider)
-             (:session-id evidence)
-             (or (= "turn.failed" (get-in evidence [:terminal "type"]))
-                 (:native-error evidence)
-                 (and (integer? exit-code) (not (zero? exit-code)))))
-    (codex-rollout/turn-error (rollout-home plan child-env)
-                              (:session-id evidence) started-ms)))
-
-(defn- codex-context
-  "For a Codex turn with a native session, the conversation's size its
-  session rollout recorded (see clajent.internal.codex-rollout); else nil."
-  [provider plan child-env evidence started-ms]
-  (when (and (= :codex provider) (:session-id evidence))
-    (codex-rollout/context (rollout-home plan child-env)
-                           (:session-id evidence) started-ms)))
 
 (defn start! [request options plan]
   (let [run-id (str (UUID/randomUUID))
@@ -732,10 +701,13 @@
            (swap! excluded-ms + (- (elapsed) drain-begun))))
        (let [projection (try
                           (evidence/project provider @collected
-                                            {:request request :exit-code @exit-code
-                                             :last-message @last-message :stderr @stderr
-                                             :turn-error (codex-turn-error provider plan (:child-env options) @collected @exit-code started-ms)
-                                             :rollout-context (codex-context provider plan (:child-env options) @collected started-ms)})
+                                            (merge
+                                             {:request request :exit-code @exit-code
+                                             :last-message @last-message :stderr @stderr}
+                                            (when-let [after-turn (:after-turn (provider/get provider))]
+                                              (after-turn {:plan plan :child-env (:child-env options)
+                                                           :evidence @collected :exit-code @exit-code
+                                                           :started-ms started-ms}))))
                           (catch Throwable t
                             {:status :failed :text (or (:partial-text @collected) "")
                              :session (when-let [id (:session-id @collected)] {:provider provider :id id})

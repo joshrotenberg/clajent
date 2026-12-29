@@ -1,11 +1,8 @@
 (ns clajent.internal.request
   "Internal request validation and side-effect-free CLI invocation descriptions."
-  (:require [clajent.internal.claude-options :as claude-options]
-            [clajent.internal.codex-id :as codex-id]
-            [clajent.internal.codex-options :as codex-options]
-            [clajent.internal.data :as data]
+  (:require [clajent.internal.data :as data]
             [clajent.internal.hermetic :as hermetic]
-            [clojure.data.json :as json]
+            [clajent.internal.provider :as provider]
             [clojure.string :as str]))
 
 (def ^:private common-keys
@@ -17,10 +14,6 @@
 (def frame-limit-max (* 256 1024 1024))
 (def retain-events-max 10000)
 (def interrupt-grace-max-ms 60000)
-(def ^:private provider-keys
-  {:claude claude-options/option-keys
-   :codex codex-options/option-keys})
-
 (defn- invalid! [message data]
   (throw (ex-info message (assoc data :kind :invalid-input))))
 
@@ -49,13 +42,6 @@
   (nonblank! x path)
   (when (str/starts-with? x "-")
     (invalid! "Option values and session ids must not begin with '-'" {:path path})))
-
-(defn- exact-codex-session! [id]
-  ;; Native resume can start fresh when a thread-name lookup finds no match.
-  ;; UUID syntax selects the exact-id path without that fallback.
-  (when-not (codex-id/uuid-string? id)
-    (invalid! "Codex continuation requires a canonical hyphenated UUID string; session names are unsupported because native name lookup can fall back to a fresh session"
-              {:path [:session :id] :reason :exact-session-required})))
 
 (defn- positive-integer! [x path]
   (when-not (and (integer? x) (pos? x) (<= x Long/MAX_VALUE))
@@ -95,8 +81,7 @@
    (known-keys! execution-options execution-keys [:execution-options] false)
    (when-not (keyword? (:provider request))
      (invalid! "An explicit provider keyword is required" {:path [:provider]}))
-   (when-not (contains? provider-keys (:provider request))
-     (unsupported! "Unsupported provider" {:path [:provider] :provider (:provider request)}))
+   (provider/entry (:provider request) {:path [:provider]})
    (nonblank! (:prompt request) [:prompt])
    (when (nil? (:cwd request))
      (invalid! ":cwd is required: an absolute directory" {:path [:cwd]}))
@@ -121,8 +106,9 @@
        (when-not (= (:provider request) (:provider session))
          (invalid! "A session must identify the requested provider"
                    {:path [:session :provider] :provider (:provider request)}))
-       (if (and (= :codex (:provider request)) (not prepared?))
-         (exact-codex-session! (:id session))
+       ;; A prepared adapter's selector is opaque; the provider checks its own.
+       (if-let [check (and (not prepared?) (:validate-session-id (provider/get (:provider request))))]
+         (check (:id session))
          (option-value! (:id session) [:session :id]))))
    (when (contains? request :output-schema)
      (let [schema (output-schema (:output-schema request))]
@@ -166,10 +152,9 @@
          (unsupported! "Common settings cannot be duplicated inside provider-options"
                        {:path [:provider-options] :keys (vec conflicts)
                         :reason :conflicting-option}))
-       (known-keys! options (provider-keys (:provider request)) [:provider-options] true)
-       (case (:provider request)
-         :claude (claude-options/validate options request)
-         :codex (codex-options/validate options request))))
+       (let [entry (provider/get (:provider request))]
+         (known-keys! options (:option-keys entry) [:provider-options] true)
+         ((:validate-options entry) options request))))
    request))
 
 (defn validate
@@ -192,62 +177,37 @@
   ([request execution-options] (plan request execution-options nil))
   ([request execution-options launch]
    (validate request execution-options (some? launch))
-   (let [{:keys [provider model session]} request
+   (let [entry (provider/get (:provider request))
+         rules (:hermetic entry)
+         _ (when (and (= :hermetic (get-in request [:context :mode])) (nil? rules))
+             (unsupported! "A hermetic :context is not supported for this provider"
+                           {:path [:context :mode] :provider (:provider request)}))
          schema (output-schema (:output-schema request))
-         prepared (hermetic/prepare request (System/getenv))
+         prepared (hermetic/prepare request (System/getenv) rules)
+         hermetic? (some? (:env prepared))
          raw-options (or (:provider-options request) {})
-         context-prompt (when (and (:env prepared) (= provider :claude))
-                          (hermetic/claude-prompt raw-options prepared))
-         provider-options (hermetic/provider-options provider raw-options prepared
-                                                     hermetic/context-prompt-placeholder)
-         schema? (contains? request :output-schema)
-         last-placeholder "{clajent:last-message}"
-         schema-placeholder "{clajent:output-schema}"
-         fork-from (:fork-from provider-options)
-         argv (or (:argv launch)
-                  (case provider
-                    :claude
-                    (into (cond-> ["--print" "--output-format" "stream-json" "--verbose"]
-                            model (into ["--model" model])
-                            session (into ["--resume" (:id session)])
-                            schema? (into ["--json-schema" (json/write-str schema)]))
-                          (claude-options/argv provider-options request))
-                    :codex
-                    (cond-> (into (cond-> (into ["exec"]
-                                              (codex-options/parent-argv provider-options request))
-                                    session (conj "resume")
-                                    fork-from (conj "fork"))
-                                  ["--json" "--output-last-message" last-placeholder])
-                      model (into ["--model" model])
-                      true (into (codex-options/argv provider-options request))
-                      schema? (into ["--output-schema" schema-placeholder])
-                      ;; Fresh --image is variadic. End option parsing explicitly so
-                      ;; it cannot consume the stdin marker as another image path.
-                      (seq (:images provider-options)) (conj "--")
-                      session (conj (:id session))
-                      fork-from (conj fork-from)
-                      true (conj "-"))))
-         artifacts (cond-> []
-                     (= provider :codex)
-                     (conj {:id :last-message :placeholder last-placeholder})
-                     (and (= provider :codex) schema?)
-                     (conj {:id :output-schema :placeholder schema-placeholder
-                            :content (json/write-str schema)})
+         context-prompt (when-let [f (and hermetic? (:context-prompt rules))]
+                          (f raw-options prepared))
+         provider-options (if hermetic?
+                            ((:options rules) raw-options prepared hermetic/context-prompt-placeholder)
+                            raw-options)
+         invocation {:request request :provider-options provider-options :schema schema}
+         argv (or (:argv launch) ((:argv entry) invocation))
+         artifacts (cond-> (vec ((:artifacts entry) invocation))
                      context-prompt
                      (conj {:id :context-prompt :placeholder hermetic/context-prompt-placeholder
                             :file hermetic/prompt-file-name :content context-prompt}))]
-     (cond-> {:provider provider
-              :executable (or (:binary execution-options) (name provider))
+     (cond-> {:provider (:provider request)
+              :executable (or (:binary execution-options) (:executable entry))
               :argv argv :cwd (:cwd request) :stdin (:prompt request) :artifacts artifacts}
        launch (assoc :env (vec (sort (keys (:env launch)))))
        prepared (assoc :context (:report prepared))
-       (:env prepared) (assoc :env (:env prepared))
-       (and (:env prepared) (= :codex provider)) (assoc :codex-home (:codex-home prepared))))))
+       hermetic? (assoc :env (:env prepared))
+       (and hermetic? (:home? rules)) (assoc :codex-home (:codex-home prepared))))))
 
 (def artifact-flags
-  {:last-message "--output-last-message"
-   :output-schema "--output-schema"
-   :context-prompt "--append-system-prompt-file"})
+  "Artifact id to the flag its file path follows in argv, for every provider."
+  (apply merge (map :artifact-flags (vals provider/entries))))
 
 (defn- argument? [arg]
   (and (string? arg) (not (str/includes? arg "\u0000"))))
@@ -282,16 +242,16 @@
   "Translate provider-native options into a common request.
   This validates data only; execution performs the cwd existence check."
   [provider native-options]
-  (when-not (contains? provider-keys provider)
-    (unsupported! "Unsupported provider" {:provider provider}))
-  (plain-map! native-options [:native-options])
-  (let [shared #{:prompt :cwd :model :resume :timeout-ms :idle-timeout-ms :metadata}
-        schema-key (case provider :claude :json-schema :codex :output-schema)
-        allowed (conj (into shared (provider-keys provider)) schema-key)]
+  (let [entry (provider/entry provider)
+        _ (plain-map! native-options [:native-options])
+        provider-keys (:option-keys entry)
+        shared #{:prompt :cwd :model :resume :timeout-ms :idle-timeout-ms :metadata}
+        schema-key (:native-schema-key entry)
+        allowed (conj (into shared provider-keys) schema-key)]
     (known-keys! native-options allowed [:native-options] true)
     (let [request (cond-> (assoc (select-keys native-options (disj shared :resume))
                                 :provider provider
-                                :provider-options (select-keys native-options (provider-keys provider)))
+                                :provider-options (select-keys native-options provider-keys))
                     (contains? native-options :resume)
                     (assoc :session {:provider provider :id (:resume native-options)})
                     (contains? native-options schema-key)
