@@ -1,7 +1,6 @@
 ;; clj-kondo configuration. bb check runs clj-kondo through its pod (see
 ;; test/clajent/check_runner.clj).
-{:lint-as {clajent.recall-test/deftest-recall clojure.test/deftest}
- :hooks {:macroexpand {clajent.process-test/with-fixture hooks.clajent-test/with-fixture
+{:hooks {:macroexpand {clajent.process-test/with-fixture hooks.clajent-test/with-fixture
                        clajent.claude-duplex-test/with-peer hooks.clajent-test/with-peer
                        clajent.codex-connection-test/with-peer hooks.clajent-test/with-peer
                        clajent.claude-duplex-options-test/with-options hooks.clajent-test/with-peer

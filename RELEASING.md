@@ -10,8 +10,7 @@ on either (`:mvn/version`, or `:git/tag` with its `:git/sha`).
 2. `.github/workflows/release-please.yml` keeps a release pull request
    open, titled `chore(main): release X.Y.Z`, with the next version in
    `version.txt`, the version in `README.md`'s coordinate block (other docs
-   show `0.1.0` as an example and are not updated), the version the MCP
-   server reports in `clajent.mcp`, and the changelog in
+   show `0.1.0` as an example and are not updated), and the changelog in
    `CHANGELOG.md`. Before 1.0, `feat` and `fix` commits both bump the patch
    version, and a breaking change bumps the minor version
    (`bump-patch-for-minor-pre-major` and `bump-minor-pre-major` in

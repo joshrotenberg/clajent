@@ -6,21 +6,14 @@ events and evidence as plain data. Provider identity, permissions, context and
 process lifecycle stay explicit, and the CLIs keep their own login,
 configuration and loop.
 
-The library stays that narrow. The `clajent.mcp*` and `clajent.recall`
-namespaces live here too: they offer subagent runs, recipes and session
-history as plain functions and MCP tools. A user-level toolkit (mozzo) is built
-from them in a separate repository. It succeeds cj with less: no workflows, no
-merging, no resident kernel. Workflows, Git and GitHub helpers, a resident kernel and
-frontends are built elsewhere (the `stack` branch holds what used to live
-here) and come back only when they are part of running the CLIs themselves.
-
-Subagent runs can be detached: a worker process of its own runs the turn, owned
-by that worker and reachable through the shared store (wait, inspect, interrupt
-from any server), so it outlives the server that started it. The library records
-the run and hands a launcher references only; the application supplies the
-launcher (a POSIX reference one is included). Detaching does not make a run
-durable against a machine reboot or a killed worker: such a run reads as lost and
-is never replayed, because rerunning a provider turn is not safe to do silently.
+The library stays that narrow: provider access, one turn and sessions. Product
+behavior belongs in the layer above. Runs a lead can await, named agents,
+tasks, review workflows, MCP tools and session history are built in
+[banco](https://github.com/joshrotenberg/banco), which wraps clajent. The
+`clajent.mcp*` and `clajent.recall` namespaces that once offered some of that
+here are kept on the `mcp-recall` branch, and cj, the resident kernel and the
+toolkit namespaces on `stack`; see [PARKED-APPS.md](PARKED-APPS.md). They come
+back only when they are part of running the CLIs themselves.
 
 New providers that expose a headless or session mode fit the same contract: a
 turn request in, a turn result out.

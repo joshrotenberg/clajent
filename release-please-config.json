@@ -8,8 +8,7 @@
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true,
       "extra-files": [
-        "README.md",
-        "src/clajent/mcp.clj"
+        "README.md"
       ]
     }
   }
